@@ -81,7 +81,7 @@ func (e *filePerCommit) Recovered(context.Context) ([]crash.Record, error) {
 	return records, nil
 }
 
-func (e *filePerCommit) Close() error { return nil }
+func (e *filePerCommit) Close(context.Context) error { return nil }
 
 var _ = Describe("Directory change order", func() {
 	// violations returns the error of each of 16 run keys on which a Partial run of a

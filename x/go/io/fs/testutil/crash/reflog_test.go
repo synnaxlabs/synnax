@@ -308,4 +308,4 @@ func (l *refLog) Recovered(context.Context) ([]crash.Record, error) {
 	return append([]crash.Record(nil), l.records...), nil
 }
 
-func (l *refLog) Close() error { return l.file.Close() }
+func (l *refLog) Close(context.Context) error { return l.file.Close() }

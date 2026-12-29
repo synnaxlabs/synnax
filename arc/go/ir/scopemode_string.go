@@ -27,9 +27,9 @@ const _ScopeMode_name = "ScopeModeUnspecifiedScopeModeParallelScopeModeSequentia
 var _ScopeMode_index = [...]uint8{0, 20, 37, 56}
 
 func (i ScopeMode) String() string {
-	idx := int(i) - 0
-	if i < 0 || idx >= len(_ScopeMode_index)-1 {
+	if i < 0 || i > 2 {
 		return "ScopeMode(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 0
 	return _ScopeMode_name[_ScopeMode_index[idx]:_ScopeMode_index[idx+1]]
 }

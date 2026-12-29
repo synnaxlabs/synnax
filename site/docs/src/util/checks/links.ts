@@ -61,7 +61,7 @@ const checkRef = async (
   try {
     url = new URL(href, `${INTERNAL}${base}`);
   } catch {
-    return { reason: `unparseable href "${href}"`, external: false };
+    return { reason: `unparsable href "${href}"`, external: false };
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.host === SELF_HOST)
@@ -106,6 +106,7 @@ export const links = (fullCrawl: boolean, strict: boolean): Check => {
   };
   return {
     name: "links",
+    warning: "broken external links fail only a strict run",
     page: ({ route, html }) => {
       ids.set(normalizeRoute(route), new Set(idValues(html)));
       for (const href of attrValues(html, "a", "href")) {

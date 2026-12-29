@@ -11,7 +11,7 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import { compare, record, unique } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { query } from "@/query";
+import type { query } from "@/query";
 import {
   type ID,
   idToString,
@@ -191,12 +191,7 @@ export class Client {
   ): query.Live<Resource> | query.Live<Resource[]> | query.list.List<Resource, string> {
     if (Array.isArray(target)) return this.byKeys.watch(idToString(target));
     if (isID(target)) return this.byKey.watch(idToString(target));
-    const { searchTerm, types, limit } = target;
-    return this.lists.list({
-      ...(searchTerm != null && searchTerm !== "" && { searchTerm }),
-      ...(types != null && types.length > 0 && { types }),
-      ...(limit != null && { limit }),
-    });
+    return this.lists.list(normalize(target));
   }
 
   /**
@@ -228,6 +223,8 @@ export class Client {
         onChange: (changed) => {
           const keys = changed.map(({ key }) => toKey(key));
           const unheld = keys.filter((k) => !table.has(k));
+          // A read in flight that predates the change reads its record again.
+          unheld.forEach((k) => table.stampWrite(k));
           if (unheld.length > 0) {
             const covers = (q: { types?: Type[] }) => q.types?.includes(type) ?? true;
             this.searches.refetchMatching(covers);
@@ -239,12 +236,18 @@ export class Client {
         },
       }),
     };
-    return [
-      onSet,
-      query.createDeleteListener<typeof keyZ, string, Resource>(del, keyZ, {
-        key: toKey,
+    const onDelete: query.ListenerSpec<string, Resource> = {
+      bind: (table): query.Listener<typeof keyZ> => ({
+        channel: del,
+        records: table.name,
+        schema: keyZ,
+        onChange: (changed) => {
+          const keys = changed.map(toKey);
+          table.mirrorDelete(keys);
+        },
       }),
-    ];
+    };
+    return [onSet, onDelete];
   }
 
   private async execSearch(q: Search): Promise<Resource[]> {

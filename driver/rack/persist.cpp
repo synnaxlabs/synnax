@@ -13,6 +13,7 @@
 
 #include "absl/log/log.h"
 
+#include "x/cpp/json/json.h"
 #include "x/cpp/kv/kv.h"
 
 #include "driver/rack/rack.h"
@@ -28,6 +29,18 @@ constexpr auto PERSISTED_STATE_DIR_PERMISSIONS = fs::perms::owner_all;
 
 namespace {
 const std::string STATE_FILE = "persisted-state.json";
+
+/// @brief returns the saved connection with the secure field of Drivers before 0.63
+/// replaced by insecure, its inverse, so the Driver does not warn about a field that
+/// the user did not write.
+std::string upgrade_conn_params(const std::string &conn) {
+    auto j = x::json::json::parse(conn, nullptr, false);
+    if (!j.is_object() || !j.contains("secure")) return conn;
+    if (!j.contains("insecure") && j["secure"].is_boolean())
+        j["insecure"] = !j["secure"].get<bool>();
+    j.erase("secure");
+    return j.dump();
+}
 }
 
 std::pair<std::string, x::errors::Error>
@@ -174,7 +187,7 @@ x::errors::Error rack::Config::load_persisted_state(x::args::Parser &args) {
     std::string conn = "{}";
     const auto c_err = kv->get("conn_params", conn);
     if (c_err && !c_err.matches(x::errors::NOT_FOUND)) return c_err;
-    auto conn_parser = x::json::Parser(conn);
+    auto conn_parser = x::json::Parser(upgrade_conn_params(conn));
     this->connection.override(conn_parser);
 
     std::string remote_info = "{}";

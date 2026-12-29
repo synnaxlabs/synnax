@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type mqtt, type rack, type Synnax, task } from "@synnaxlabs/client";
+import { type mqtt, rack, type Synnax, task } from "@synnaxlabs/client";
+import { startRackHeartbeat } from "@synnaxlabs/client/testutil";
 import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen, within } from "@testing-library/react";
@@ -15,7 +16,6 @@ import { onTestFinished } from "vitest";
 
 import { Broker } from "@/feature/mqtt/broker";
 import { bindingsOf, type StoredProperties } from "@/feature/mqtt/task/stored";
-import { startRackHeartbeat } from "@/platform/device/testutil";
 import { awaitCommand, clickListButton } from "@/platform/task/testutil";
 
 export interface CreateBrokerOptions {
@@ -65,7 +65,7 @@ export const openScanner = async (
   const rck = await client.racks.retrieve({ key: rackKey });
   onTestFinished(await startRackHeartbeat(client, rck));
   const scanTask = await rck.createTask({
-    name: "MQTT scanner",
+    name: uniqueName("MQTT scanner"),
     type: Broker.SCAN_TYPE,
     config: {},
   });
@@ -105,7 +105,10 @@ export const openAddData = async () => {
 
 /** Creates a rack that runs the MQTT integration on the live Core. */
 export const createRack = async (client: Synnax): Promise<rack.Rack> =>
-  await client.racks.create({ name: uniqueName("mqtt_rack"), integrations: ["mqtt"] });
+  await client.racks.create({
+    name: uniqueName("mqtt_rack"),
+    integrations: [rack.integrationZ.enum.mqtt],
+  });
 
 /** Creates a typed MQTT broker on the live Core. */
 export const createTypedBroker = async (

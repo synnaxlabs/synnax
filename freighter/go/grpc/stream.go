@@ -16,24 +16,12 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
-
-type StreamClient[RQ, RQT, RS, RST freighter.Payload] struct {
-	RequestTranslator  Translator[RQ, RQT]
-	ResponseTranslator Translator[RS, RST]
-	ServiceDesc        *grpc.ServiceDesc
-	Pool               *Pool
-	ClientFunc         func(context.Context, grpc.ClientConnInterface) (GRPCClientStream[RQT, RST], error)
-	// Errors decodes the errors that the server sends.
-	Errors *errors.Codec
-	freighter.MiddlewareCollector
-}
 
 type StreamServerCore[RQ, RQT, RS, RST freighter.Payload] struct {
 	RequestTranslator  BackwardTranslator[RQ, RQT]
@@ -45,10 +33,6 @@ type StreamServerCore[RQ, RQT, RS, RST freighter.Payload] struct {
 	Errors *errors.Codec
 	freighter.MiddlewareCollector
 	Internal bool
-}
-
-func (s *StreamClient[RQ, RQT, RS, RST]) Report() alamos.Report {
-	return report()
 }
 
 func (s *StreamServerCore[RQ, RQT, RS, RST]) Report() alamos.Report {
@@ -111,60 +95,6 @@ func (s *StreamServerCore[RQ, RQT, RS, RST]) sendHeader(
 	return stream.SendHeader(md)
 }
 
-func (s *StreamClient[RQ, RQT, RS, RST]) Stream(
-	ctx context.Context,
-	target address.Address,
-) (stream freighter.ClientStream[RQ, RS], _ error) {
-	_, err := s.Exec(
-		freighter.Context{
-			Context:  ctx,
-			Variant:  freighter.VariantStream,
-			Role:     freighter.RoleClient,
-			Target:   target,
-			Protocol: protocol,
-			Params:   make(freighter.Params),
-		},
-		freighter.FinalizerFunc(
-			func(ctx freighter.Context) (oCtx freighter.Context, err error) {
-				ctx = attachContext(ctx)
-				conn, err := s.Pool.Acquire(target)
-				if err != nil {
-					return oCtx, err
-				}
-				sCtx, cancel := context.WithCancel(ctx.Context)
-				grpcClient, err := s.ClientFunc(sCtx, conn.ClientConn)
-				oCtx = freighter.Context{
-					Context:  ctx.Context,
-					Role:     ctx.Role,
-					Protocol: ctx.Protocol,
-					Target:   target,
-					Params:   make(freighter.Params),
-					Variant:  ctx.Variant,
-				}
-				if err != nil {
-					cancel()
-					return oCtx, translateGRPCError(s.Errors, err)
-				}
-				md, hdrErr := grpcClient.Header()
-				if hdrErr != nil {
-					cancel()
-					return oCtx, translateGRPCError(s.Errors, hdrErr)
-				}
-				if errVals := md.Get("error"); len(errVals) > 0 {
-					cancel()
-					return oCtx, s.Errors.Decode(errors.ParsePayload(errVals[0]))
-				}
-				stream = s.adaptStream(grpcClient, cancel)
-				return oCtx, nil
-			},
-		),
-	)
-	if err != nil {
-		return nil, err
-	}
-	return stream, nil
-}
-
 func (s *StreamServerCore[RQ, RQT, RS, RST]) adaptStream(
 	ctx context.Context,
 	stream grpcServerStream[RQT, RST],
@@ -181,19 +111,6 @@ func (s *StreamServerCore[RQ, RQT, RS, RST]) adaptStream(
 		requestTranslator:  requestTranslator,
 		responseTranslator: responseTranslator,
 		internal:           stream,
-		errs:               s.Errors,
-	}
-}
-
-func (s *StreamClient[RQ, RQT, RS, RST]) adaptStream(
-	stream GRPCClientStream[RQT, RST],
-	cancel context.CancelFunc,
-) freighter.ClientStream[RQ, RS] {
-	return &clientStream[RQ, RQT, RS, RST]{
-		requestTranslator:  s.RequestTranslator,
-		responseTranslator: s.ResponseTranslator,
-		internal:           stream,
-		cancel:             cancel,
 		errs:               s.Errors,
 	}
 }
@@ -299,44 +216,6 @@ func (s *serverStream[RQ, RQT, RS, RST]) Send(res RS) error {
 	}
 }
 
-type clientStream[RQ, RQT, RS, RST freighter.Payload] struct {
-	internal           GRPCClientStream[RQT, RST]
-	requestTranslator  Translator[RQ, RQT]
-	responseTranslator Translator[RS, RST]
-	// cancel ends the stream's context once Receive reports the stream ended.
-	cancel    context.CancelFunc
-	errs      *errors.Codec
-	closeSent bool
-}
-
-// Receive implements the freighter.ClientStream interface.
-func (c *clientStream[RQ, RQT, RS, RST]) Receive() (res RS, err error) {
-	tRes, err := c.internal.Recv()
-	if err != nil {
-		c.cancel()
-		return res, translateGRPCError(c.errs, err)
-	}
-	return c.responseTranslator.Backward(c.internal.Context(), tRes)
-}
-
-// Send implements the freighter.ClientStream interface.
-func (c *clientStream[RQ, RQT, RS, RST]) Send(req RQ) error {
-	if c.closeSent {
-		return freighter.ErrStreamClosed
-	}
-	tReq, err := c.requestTranslator.Forward(c.internal.Context(), req)
-	if err != nil {
-		return err
-	}
-	return translateGRPCError(c.errs, c.internal.Send(tReq))
-}
-
-// CloseSend implements the freighter.ClientStream interface.
-func (c *clientStream[RQ, RQT, RS, RST]) CloseSend() error {
-	c.closeSent = true
-	return translateGRPCError(c.errs, c.internal.CloseSend())
-}
-
 type grpcServerStream[RQ, RS freighter.Payload] interface {
 	Context() context.Context
 	Send(msg RS) error
@@ -345,14 +224,6 @@ type grpcServerStream[RQ, RS freighter.Payload] interface {
 	SetHeader(md metadata.MD) error
 	SendHeader(md metadata.MD) error
 	SetTrailer(md metadata.MD)
-}
-
-type GRPCClientStream[RQ, RS freighter.Payload] interface {
-	Context() context.Context
-	Send(msg RQ) error
-	Recv() (RS, error)
-	CloseSend() error
-	Header() (metadata.MD, error)
 }
 
 func translateGRPCError(codec *errors.Codec, err error) error {

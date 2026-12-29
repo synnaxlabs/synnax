@@ -35,6 +35,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -90,6 +91,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -112,7 +116,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("mqtt.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
@@ -130,13 +134,13 @@ type Service struct {
 	// Brokers stores MQTT brokers.
 	Brokers *broker.Service
 	// Read stores mqtt_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores mqtt_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores mqtt_scan task configuration records.
-	Scan *config.Service[ScanConfig]
+	Scan *config.Service[ScanConfig, *ScanConfig]
 	// Edge stores mqtt_sparkplug_edge task configuration records.
-	Edge   *config.Service[EdgeConfig]
+	Edge   *config.Service[EdgeConfig, *EdgeConfig]
 	writes writeResolver
 	closer xio.MultiCloser
 	cfg    ServiceConfig
@@ -198,18 +202,22 @@ func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan, s.Edge}
 }
 
-func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
+func readServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	channels := icd.ReadChannels(cfg.Channel)
 	resolver := readResolver{
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
+		imported:     icd.ImportChannels(cfg.Channel),
 		reads:        read.NewResolver(cfg.ICD, channels),
 		ins:          cfg.Instrumentation,
 	}
-	return config.ServiceConfig[ReadConfig]{
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
+		Points:          readPoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            ReadTaskType,
 		Ladder:          versions.ReadConfigLadder,
@@ -226,7 +234,7 @@ func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     icd.HashedTables(),
+		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
@@ -237,10 +245,11 @@ func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 func writeServiceConfig(
 	cfg ServiceConfig,
 	resolver writeResolver,
-) config.ServiceConfig[WriteConfig] {
-	return config.ServiceConfig[WriteConfig]{
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:               cfg.DB,
 		References:       writeConfigReferences(),
+		Points:           writePoints,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             WriteTaskType,
 		Ladder:           versions.WriteConfigLadder,
@@ -251,17 +260,34 @@ func writeServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     icd.HashedTables(),
+		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,
+		InlineReads:      inlineReads,
 		ValidateEntry:    (*WriteConfig).Validate,
 	}
 }
 
-func scanServiceConfig(cfg ServiceConfig) config.ServiceConfig[ScanConfig] {
-	return config.ServiceConfig[ScanConfig]{
+// inlineReads returns the fields of c that hold a channel to send, in a config from
+// before ICDs.
+func inlineReads(c *WriteConfig) []*channel.Key {
+	if c.Inline == nil {
+		return nil
+	}
+	keys := make([]*channel.Key, len(c.Inline.Targets))
+	for i := range c.Inline.Targets {
+		keys[i] = &c.Inline.Targets[i].Channel.Channel
+	}
+	return keys
+}
+
+func scanServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ScanConfig, *ScanConfig] {
+	return config.ServiceConfig[ScanConfig, *ScanConfig]{
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
 		Type:            ScanTaskType,
+		Rates:           scanRates,
 		Ladder:          versions.ScanConfigLadder,
 		SetEntryKey:     (*ScanConfig).SetKey,
 		PatchEntry:      (*ScanConfig).Patch,
@@ -270,10 +296,13 @@ func scanServiceConfig(cfg ServiceConfig) config.ServiceConfig[ScanConfig] {
 	}
 }
 
-func edgeServiceConfig(cfg ServiceConfig) config.ServiceConfig[EdgeConfig] {
-	return config.ServiceConfig[EdgeConfig]{
+func edgeServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[EdgeConfig, *EdgeConfig] {
+	return config.ServiceConfig[EdgeConfig, *EdgeConfig]{
 		DB:              cfg.DB,
 		References:      edgeConfigReferences(),
+		Points:          edgePoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            EdgeTaskType,
 		Ladder:          versions.EdgeConfigLadder,
@@ -284,3 +313,11 @@ func edgeServiceConfig(cfg ServiceConfig) config.ServiceConfig[EdgeConfig] {
 		ValidateEntry:   (*EdgeConfig).Validate,
 	}
 }
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
+}
+
+// hashedTables returns the tables of the records that the hash of a config depends on:
+// those of its ICD messages, and the channels whose data types it binds.
+func hashedTables() []string { return append(icd.HashedTables(), "channel") }

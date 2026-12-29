@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import { useEffect, useSyncExternalStore } from "react";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
@@ -19,51 +17,21 @@ export const colorFallback = gauge.colorFallback;
 type State = z.input<typeof gauge.Gauge.z>;
 
 export interface UseProps
-  extends Omit<State, "color" | "stale">, Partial<Pick<State, "color">> {
+  extends Omit<State, "color" | "stale" | "received">, Partial<Pick<State, "color">> {
   aetherKey: string;
 }
 
 export interface UseReturn {
   stale: boolean;
+  /** Whether a sample has arrived. */
+  received: boolean;
 }
 
-export const use = ({
-  aetherKey,
-  box,
-  telem,
-  color,
-  precision,
-  minWidth,
-  level = "small",
-  notation,
-  location,
-  units,
-  bounds,
-  barWidth,
-  stalenessTimeout,
-}: UseProps): UseReturn => {
-  const memoProps = useMemoDeepEqual({
-    box,
-    telem,
-    color,
-    precision,
-    level,
-    minWidth,
-    notation,
-    location,
-    units,
-    bounds,
-    barWidth,
-    stalenessTimeout,
-  });
-  const { setState, subscribe, getSnapshot } = Aether.useLifecycle({
+export const use = ({ aetherKey, level = "small", ...rest }: UseProps): UseReturn =>
+  Aether.useControlled({
     aetherKey,
     type: gauge.Gauge.TYPE,
     schema: gauge.Gauge.z,
-    initialState: memoProps,
-  });
-  useEffect(() => setState((prev) => ({ ...prev, ...memoProps })), [memoProps]);
-  // Selects only the staleness, so a state push re-renders only on a transition.
-  const stale = useSyncExternalStore(subscribe, () => getSnapshot().stale);
-  return { stale };
-};
+    props: { level, ...rest },
+    select: ({ stale, received }) => ({ stale, received }),
+  }).reported;

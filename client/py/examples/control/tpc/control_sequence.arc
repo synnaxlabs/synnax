@@ -9,7 +9,7 @@
 
 authority 150
 
-start_seq_cmd => main
+start_seq_cmd => main()
 
 func control_tpc() {
     if ox_pt_1 > 25 {
@@ -24,7 +24,7 @@ func control_tpc() {
 }
 
 
-sequence main {
+sequence main() {
     stage initialize {
         0 -> ox_press_cmd
         0 -> ox_mpv_cmd

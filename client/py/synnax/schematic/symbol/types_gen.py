@@ -16,7 +16,13 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import color, enumeration as enumeration_, group as group_, resource
+from synnax import (
+    color,
+    enumeration as enumeration_,
+    group as group_,
+    project as project_,
+    resource,
+)
 from synnax.resource import ID
 from x import filter, spatial, telem
 from x.filter import shorthand
@@ -25,6 +31,25 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
 OrderField = Literal["name"]
+
+GRAY_ROLE_GROUND: Literal["ground"] = "ground"
+
+GRAY_ROLE_BOX: Literal["box"] = "box"
+
+GRAY_ROLE_WALL: Literal["wall"] = "wall"
+
+GRAY_ROLE_QUIET: Literal["quiet"] = "quiet"
+
+GRAY_ROLE_LINE: Literal["line"] = "line"
+
+GRAY_ROLE_REST: Literal["rest"] = "rest"
+
+GRAY_ROLE_TEXT: Literal["text"] = "text"
+
+GRAY_ROLE_KEY: Literal["key"] = "key"
+
+
+GrayRole = Literal["ground", "box", "wall", "quiet", "line", "rest", "text", "key"]
 
 Key: TypeAlias = UUID
 
@@ -207,9 +232,16 @@ class ColorPaint(BaseModel):
     value: color.Ref
 
 
+class ThemePaint(BaseModel):
+    """Is a gray of the theme, so the paint follows the theme."""
+
+    type: Literal["theme"] = "theme"
+    role: GrayRole
+
+
 # Is the color of a fill or stroke.
 Paint = Annotated[
-    EntryPaint | ContrastPaint | NodePaint | ColorPaint,
+    EntryPaint | ContrastPaint | NodePaint | ColorPaint | ThemePaint,
     Field(discriminator="type"),
 ]
 
@@ -241,6 +273,8 @@ class LevelMotion(BaseModel):
 class RotateMotion(BaseModel):
     """Turns a part to an angle."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     type: Literal["rotate"] = "rotate"
     state: str
     from_: float = Field(alias="from")
@@ -249,6 +283,8 @@ class RotateMotion(BaseModel):
 
 class MoveMotion(BaseModel):
     """Moves a part between two offsets."""
+
+    model_config = ConfigDict(populate_by_name=True)
 
     type: Literal["move"] = "move"
     state: str
@@ -273,6 +309,7 @@ class Where(BaseModel):
         key: Selects by key.
         groups: Matches the symbols in any of the given groups.
         grouped: Matches the symbols in a group, or in no group when false.
+        projects: Matches the symbols in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -283,8 +320,9 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -301,6 +339,7 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -457,6 +496,20 @@ class RetrieveRequest(BaseModel):
     include_uses: bool = False
 
 
+class Builtin(BaseModel):
+    """Is a symbol that the Core ships. Pluto holds its drawing.
+
+    Attributes:
+        name: Is the shipped name of the built-in, which never changes.
+        states: Are what the built-in shows.
+        commands: Are the requests that the built-in sends.
+    """
+
+    name: str
+    states: list[State] = Field(default_factory=list)
+    commands: list[Command] = Field(default_factory=list)
+
+
 class Spec(BaseModel):
     """Is the complete symbol definition: its drawing, parts, states, commands, looks,
     interactions, and handles.
@@ -495,6 +548,7 @@ class Symbol(BaseModel):
         name: Is a human-readable name for the symbol.
         data: Is the complete symbol specification.
         group: Is the group the symbol sits in, if any.
+        project: Is the project that holds the symbol. Absent when global.
         uses: Are the schematics that use the symbol and that the caller can read,
             filled only when a retrieve request asks for them.
     """
@@ -503,6 +557,7 @@ class Symbol(BaseModel):
     name: str = Field(min_length=1)
     data: Spec
     group: group_.Key | None = None
+    project: project_.Key | None = None
     uses: list[resource.ID] | None = None
 
     @_override

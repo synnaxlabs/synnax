@@ -48,28 +48,18 @@ var _ = Describe("NI cut", func() {
 		Expect(d.Name).To(Equal("Module"))
 		Expect(d.ResourceName).To(Equal("Dev1"))
 		Expect(layer.Device.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device]("01BB4F2A")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("01BB4F2A")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 
 	It("Should point the policies on a legacy NI device at the moved device", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			device.Device{Key: "01BB4F2A"}.ResourceID(),
-		)
-		every := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			resource.ID{Type: resource.TypeDevice},
-		)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
+		one, every := cutPolicies(ctx, node, "01BB4F2A")
+		Expect(one).To(Equal([]resource.ID{
 			nidevice.ResourceID(device.TypedKey("01BB4F2A")),
 		}))
-		Expect(policyObjects(ctx, layer, node.DB, every)).To(ConsistOf(
+		Expect(every).To(ConsistOf(
 			resource.ID{Type: resource.TypeDevice},
 			resource.ID{Type: resource.TypeNIChassis},
 			resource.ID{Type: resource.TypeNIDevice},

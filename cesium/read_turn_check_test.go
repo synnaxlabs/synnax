@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,6 +47,18 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					Channels: []cesium.ChannelKey{index, data},
 					Clock:    index,
 					Start:    start * telem.SecondTS,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      index,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{
+							Key:      data,
+							Index:    index,
+							DataType: telem.Float64T,
+						},
+					),
 				}))
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(
 					[]cesium.ChannelKey{index, data},
@@ -55,7 +68,7 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					},
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			// openDomains opens a database that holds 1 2 3 at 10, 11, and 12 s and 4 5
 			// 6 at 20, 21, and 22 s, each in a domain of its own.
@@ -66,7 +79,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				GinkgoHelper()
 				db := mustOpenDBOnFS(ctx, openFS(), opts...)
 				index, data := GenerateChannelKey(), GenerateChannelKey()
-				createWithIndex(ctx, db, index, data, telem.Float64T)
 				write(ctx, db, index, data, 10, 1, 2, 3)
 				write(ctx, db, index, data, 20, 4, 5, 6)
 				return db, index, data
@@ -106,14 +118,14 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 						limited,
 						data,
 					)))
-					Expect(it.SeekLast()).To(BeTrue())
-					Expect(it.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(it.SeekLast(ctx)).To(BeTrue())
+					Expect(it.Prev(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 					By("Reading to the start of the first domain")
-					Expect(it.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(it.Prev(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 					By("Stepping on to the domain after it")
-					Expect(it.Next(10 * telem.Second)).To(BeTrue())
+					Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 					Expect(it.Error()).To(Succeed())
 				},
@@ -125,14 +137,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					0*telem.SecondTS, true),
 				Entry("under a limit, when the bounds start at the first domain",
 					10*telem.SecondTS, true),
-				Entry(
-					"on the pointer log, when the bounds start before the first domain",
-					0*telem.SecondTS,
-					false,
-					cesium.WithPointerLog(),
-				),
-				Entry("on the pointer log under a limit, when the bounds start at the "+
-					"first domain", 10*telem.SecondTS, true, cesium.WithPointerLog()),
 			)
 
 			DescribeTable(
@@ -147,27 +151,21 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					)
 					cfg.AutoChunkSize = 3
 					it := MustOpen(db.OpenIterator(cfg))
-					Expect(it.SeekLast()).To(BeTrue())
-					Expect(it.Prev(cesium.AutoSpan)).To(BeTrue())
+					Expect(it.SeekLast(ctx)).To(BeTrue())
+					Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
-					Expect(it.Prev(cesium.AutoSpan)).To(BeTrue())
+					Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
-					Expect(it.Prev(cesium.AutoSpan)).To(BeFalse())
+					Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeFalse())
 					By("Stepping on from the start of the first domain")
-					Expect(it.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(it.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
-					Expect(it.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(it.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 					Expect(it.Error()).To(Succeed())
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry("on the pointer log", false, cesium.WithPointerLog()),
-				Entry(
-					"on the pointer log under a limit",
-					true,
-					cesium.WithPointerLog(),
-				),
 			)
 
 			DescribeTable(
@@ -182,13 +180,13 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					)
 					cfg.Timed = []cesium.ChannelKey{data}
 					it := MustOpen(db.OpenIterator(cfg))
-					Expect(it.SeekFirst()).To(BeTrue())
-					Expect(it.Next(10 * telem.Second)).To(BeTrue())
-					Expect(it.Next(10 * telem.Second)).To(BeTrue())
-					Expect(it.Next(10 * telem.Second)).To(BeFalse())
-					Expect(it.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(it.SeekFirst(ctx)).To(BeTrue())
+					Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
+					Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
+					Expect(it.Next(ctx, 10*telem.Second)).To(BeFalse())
+					Expect(it.Prev(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
-					Expect(it.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(it.Prev(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 					stamps := make([]telem.TimeStamp, 0, 3)
 					for _, s := range it.Value().Get(index).Series {
@@ -203,11 +201,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry(
-					"on the pointer log under a limit",
-					true,
-					cesium.WithPointerLog(),
-				),
 			)
 
 			DescribeTable(
@@ -216,7 +209,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				func(ctx SpecContext, limited bool, opts ...cesium.Option) {
 					db, _, data := openDomains(ctx, opts...)
 					index2, data2 := GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, index2, data2, telem.Float64T)
 					// The sample at 10 s starts both channels at the same instant.
 					write(ctx, db, index2, data2, 10, 0)
 					write(ctx, db, index2, data2, 30, 7, 8, 9)
@@ -226,34 +218,28 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 						data,
 						data2,
 					)))
-					Expect(it.SeekFirst()).To(BeTrue())
-					Expect(it.Next(10 * telem.Second)).To(BeTrue())
+					Expect(it.SeekFirst(ctx)).To(BeTrue())
+					Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 					Expect(valuesOf(it, data2)).To(Equal([]float64{0}))
-					Expect(it.Next(10 * telem.Second)).To(BeTrue())
+					Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 					Expect(valuesOf(it, data2)).To(BeEmpty())
 					By("Reading past the last domain of the first channel")
-					Expect(it.Next(10 * telem.Second)).To(BeTrue())
+					Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(BeEmpty())
 					Expect(valuesOf(it, data2)).To(Equal([]float64{7, 8, 9}))
 					By("Stepping back to the last domain of the first channel")
-					Expect(it.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(it.Prev(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 					Expect(valuesOf(it, data2)).To(BeEmpty())
-					Expect(it.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(it.Prev(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 					Expect(valuesOf(it, data2)).To(Equal([]float64{0}))
 					Expect(it.Error()).To(Succeed())
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry("on the pointer log", false, cesium.WithPointerLog()),
-				Entry(
-					"on the pointer log under a limit",
-					true,
-					cesium.WithPointerLog(),
-				),
 			)
 
 			DescribeTable(
@@ -269,23 +255,19 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					)
 					cfg.AutoChunkSize = 3
 					it := MustOpen(db.OpenIterator(cfg))
-					Expect(it.SeekFirst()).To(BeTrue())
-					Expect(it.Next(10 * telem.Second)).To(BeTrue())
+					Expect(it.SeekFirst(ctx)).To(BeTrue())
+					Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 					it.SetBounds((10 * telem.SecondTS).Range(23 * telem.SecondTS))
-					Expect(it.Prev(span)).To(BeTrue())
+					Expect(it.Prev(ctx, span)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
-					Expect(it.Prev(span)).To(BeTrue())
+					Expect(it.Prev(ctx, span)).To(BeTrue())
 					Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 					Expect(it.Error()).To(Succeed())
 				},
 				Entry("in spans of 10 s", 10*telem.Second, false),
 				Entry("in spans of 10 s under a limit", 10*telem.Second, true),
 				Entry("in automatic spans", cesium.AutoSpan, false),
-				Entry("on the pointer log in spans of 10 s under a limit",
-					10*telem.Second, true, cesium.WithPointerLog()),
-				Entry("on the pointer log in automatic spans", cesium.AutoSpan, false,
-					cesium.WithPointerLog()),
 			)
 		})
 	}

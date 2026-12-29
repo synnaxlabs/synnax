@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import write_df
+
 SCRIPT = Path(__file__).resolve().parents[1] / "job-started.sh"
 
 
@@ -40,17 +42,7 @@ def cache(tmp_path: Path) -> Path:
 def with_free_mb(tmp_path: Path, free_mb: int | None) -> dict[str, str]:
     """An environment whose df reports free_mb free on every disk, or fails when
     free_mb is None."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    df = bin_dir / "df"
-    df.write_text(
-        "#!/bin/sh\nexit 1\n"
-        if free_mb is None
-        else "#!/bin/sh\n"
-        "echo 'Filesystem 1048576-blocks Used Available Capacity Mounted'\n"
-        f"echo '/dev/root 100 0 {free_mb} 0% /'\n"
-    )
-    df.chmod(0o755)
+    bin_dir = write_df(tmp_path / "bin", free_mb)
     return {
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "RUNNER_TEMP": str(tmp_path / "_temp"),

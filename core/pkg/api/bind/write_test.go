@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
@@ -29,15 +30,18 @@ import (
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
@@ -143,8 +147,8 @@ func openConfigs[E gorp.Entry[string]](ctx context.Context) *gorp.Table[string, 
 				Tables:   []string{task},
 				OnDelete: gorp.Cascade,
 				Kind:     gorp.Place,
-				Targets: func(c *E) []gorp.Target {
-					return []gorp.Target{gorp.NewTarget(task, (*c).GorpKey())}
+				Targets: func(c E) []gorp.Target {
+					return []gorp.Target{gorp.NewTarget(task, c.GorpKey())}
 				},
 			}),
 		},
@@ -241,7 +245,7 @@ func denied(u user.User, action access.Action, object resource.ID) types.GomegaM
 
 func createLabel(ctx context.Context) label.Label {
 	GinkgoHelper()
-	l := label.Label{Name: "label", Color: labelColor}
+	l := label.Label{Name: uuid.New().String(), Color: labelColor}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Label.NewWriter(tx).Create(ctx, &l)
 	})).To(Succeed())
@@ -278,8 +282,8 @@ func createTask(ctx context.Context) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
-		Rack: svc.Rack.EmbeddedKey,
-		Name: "task",
+		Rack: new(svc.Rack.EmbeddedKey),
+		Name: uuid.New().String(),
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Task.NewWriter(tx).Create(ctx, &t)
@@ -288,7 +292,8 @@ func createTask(ctx context.Context) task.Task {
 }
 
 func createPair(ctx context.Context, tx gorp.Tx, rng ranger.Key, value string) error {
-	return svc.KV.NewWriter(tx).Create(ctx, kv.Pair{Range: rng, Key: "k", Value: value})
+	return svc.RangeMetadata.NewWriter(tx).
+		Create(ctx, metadata.Pair{Range: rng, Key: "k", Value: value})
 }
 
 func labelExists(ctx context.Context, key label.Key) bool {
@@ -451,7 +456,7 @@ var _ = Describe("Write", func() {
 			key := uuid.New()
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
-					l := label.Label{Key: key, Name: source.Name, Color: labelColor}
+					l := label.Label{Key: key, Name: key.String(), Color: labelColor}
 					return svc.Label.NewWriter(tx).Create(ctx, &l)
 				},
 				sources: []resource.ID{source.ResourceID()},
@@ -507,18 +512,6 @@ var _ = Describe("Write", func() {
 			},
 		),
 		Entry(
-			"update on the range of a new range key-value pair",
-			func(ctx context.Context) rule {
-				r := createRange(ctx, nil)
-				return rule{
-					write: func(ctx context.Context, tx gorp.Tx) error {
-						return createPair(ctx, tx, r.Key, "new")
-					},
-					needed: need{access.ActionUpdate, r.ResourceID()},
-				}
-			},
-		),
-		Entry(
 			"update on the range of a changed range key-value pair",
 			func(ctx context.Context) rule {
 				r := createRange(ctx, nil)
@@ -527,11 +520,11 @@ var _ = Describe("Write", func() {
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).Apply(
+						return svc.RangeMetadata.NewWriter(tx).Apply(
 							ctx,
-							kv.Pair{Range: r.Key, Key: "k"}.GorpKey(),
-							kv.NewSetAction(
-								kv.SetPayload{
+							metadata.Pair{Range: r.Key, Key: "k"}.GorpKey(),
+							metadata.NewSetAction(
+								metadata.SetPayload{
 									Path:  []string{"value"},
 									Value: "changed",
 								},
@@ -551,7 +544,7 @@ var _ = Describe("Write", func() {
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).Delete(ctx, r.Key, "k")
+						return svc.RangeMetadata.NewWriter(tx).Delete(ctx, r.Key, "k")
 					},
 					needed: need{access.ActionUpdate, r.ResourceID()},
 				}
@@ -562,12 +555,37 @@ var _ = Describe("Write", func() {
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					_, _, err := svc.APIKey.NewWriter(tx).
-						Create(ctx, other.ResourceID(), "key", 0)
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
+		Entry("update on the user of a new API key", func(ctx context.Context) rule {
+			other := newUser(ctx)
+			return rule{
+				write: func(ctx context.Context, tx gorp.Tx) error {
+					_, _, err := svc.APIKey.NewWriter(tx).
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
+					return err
+				},
+				granted: []need{{access.ActionCreate, other.ResourceID()}},
+				needed:  need{access.ActionUpdate, other.ResourceID()},
+			}
+		}),
+		Entry(
+			"only create on the user of a new avatar",
+			func(ctx context.Context) rule {
+				other := newUser(ctx)
+				return rule{
+					write: func(ctx context.Context, tx gorp.Tx) error {
+						return svc.Avatar.NewWriter(tx).Remove(ctx, other.ResourceID())
+					},
+					needed: need{access.ActionCreate, other.ResourceID()},
+				}
+			},
+		),
 		Entry(
 			"delete on the user of a deleted API key",
 			func(ctx context.Context) rule {
@@ -575,7 +593,7 @@ var _ = Describe("Write", func() {
 				var k apikey.APIKey
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					k, _, err = svc.APIKey.NewWriter(tx).
-						Create(ctx, other.ResourceID(), "key", 0)
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				})).To(Succeed())
 				return rule{
@@ -588,25 +606,26 @@ var _ = Describe("Write", func() {
 		),
 		Entry("create on the user of a new password", func(ctx context.Context) rule {
 			other := newUser(ctx)
-			h := MustSucceed(svc.Password.Hash("secret"))
+			h := MustSucceed(svc.Password.Hash("synnax-password"))
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, h)
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
 		Entry(
 			"update on the user of a changed password",
 			func(ctx context.Context) rule {
 				other := newUser(ctx)
-				stored := MustSucceed(svc.Password.Hash("stored"))
+				stored := MustSucceed(svc.Password.Hash("stored-password-1"))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, stored)
 				})).To(Succeed())
-				changed := MustSucceed(svc.Password.Hash("changed"))
+				changed := MustSucceed(svc.Password.Hash("changed-password"))
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						return svc.Password.NewWriter(tx).SetHash(
@@ -633,7 +652,7 @@ var _ = Describe("Write", func() {
 		Entry("update on the task of a new task config record", func(
 			ctx context.Context,
 		) rule {
-			configs := openConfigs[taskConfig](ctx)
+			configs := openConfigs[*taskConfig](ctx)
 			t := createTask(ctx)
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
@@ -647,7 +666,7 @@ var _ = Describe("Write", func() {
 		Entry("update on the task of a changed task config record", func(
 			ctx context.Context,
 		) rule {
-			configs := openConfigs[taskConfig](ctx)
+			configs := openConfigs[*taskConfig](ctx)
 			t := createTask(ctx)
 			c := taskConfig{Key: t.Key.String()}
 			Expect(configs.NewCreate().Entry(&c).Exec(ctx, db)).To(Succeed())
@@ -661,15 +680,15 @@ var _ = Describe("Write", func() {
 		Entry(
 			"update on the task of a task config record that moves to another table",
 			func(ctx context.Context) rule {
-				configs := openConfigs[taskConfig](ctx)
-				moved := openConfigs[movedTaskConfig](ctx)
+				configs := openConfigs[*taskConfig](ctx)
+				moved := openConfigs[*movedTaskConfig](ctx)
 				t := createTask(ctx)
 				c := taskConfig{Key: t.Key.String()}
 				Expect(configs.NewCreate().Entry(&c).Exec(ctx, db)).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						if err := configs.NewDelete().
-							Where(gorp.MatchKeys[string, taskConfig](c.Key)).
+							Where(gorp.MatchKeys[string, *taskConfig](c.Key)).
 							Exec(ctx, tx); err != nil {
 							return err
 						}
@@ -684,7 +703,7 @@ var _ = Describe("Write", func() {
 		Entry("update on the task of a deleted task config record", func(
 			ctx context.Context,
 		) rule {
-			configs := openConfigs[taskConfig](ctx)
+			configs := openConfigs[*taskConfig](ctx)
 			t := createTask(ctx)
 			k := t.Key.String()
 			Expect(configs.NewCreate().
@@ -693,7 +712,7 @@ var _ = Describe("Write", func() {
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return configs.NewDelete().
-						Where(gorp.MatchKeys[string, taskConfig](k)).
+						Where(gorp.MatchKeys[string, *taskConfig](k)).
 						Exec(ctx, tx)
 				},
 				needed: need{access.ActionUpdate, task.ResourceID(t.Key)},
@@ -748,7 +767,9 @@ var _ = Describe("Write", func() {
 			}
 		}),
 		Entry("a use target created", func(context.Context) (apply, []need) {
-			l := label.Label{Key: uuid.New(), Name: "new", Color: labelColor}
+			l := label.Label{
+				Key: uuid.New(), Name: uuid.New().String(), Color: labelColor,
+			}
 			r := newRange(nil, l.Key)
 			return func(ctx context.Context, tx gorp.Tx) error {
 				if err := svc.Label.NewWriter(tx).Create(ctx, &l); err != nil {
@@ -795,7 +816,8 @@ var _ = Describe("Write", func() {
 		u := newUser(ctx)
 		var k apikey.APIKey
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) (err error) {
-			k, _, err = svc.APIKey.NewWriter(tx).Create(ctx, u.ResourceID(), "own", 0)
+			k, _, err = svc.APIKey.NewWriter(tx).
+				Create(ctx, u.ResourceID(), "own", apikey.Expiry{})
 			return err
 		})).To(Succeed())
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
@@ -810,13 +832,13 @@ var _ = Describe("Write", func() {
 			var k apikey.APIKey
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				k, _, err = svc.APIKey.NewWriter(tx).
-					Create(ctx, other.ResourceID(), "key", 0)
+					Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 				return err
 			})).To(Succeed())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-				return gorp.NewUpdate[apikey.Key, apikey.APIKey]().
-					Where(gorp.MatchKeys[apikey.Key, apikey.APIKey](k.Key)).
-					Change(func(_ gorp.Context, k apikey.APIKey) apikey.APIKey {
+				return gorp.NewUpdate[apikey.Key, *apikey.APIKey]().
+					Where(gorp.MatchKeys[apikey.Key, *apikey.APIKey](k.Key)).
+					Change(func(_ gorp.Context, k *apikey.APIKey) *apikey.APIKey {
 						k.Subject = u.ResourceID()
 						return k
 					}).
@@ -931,16 +953,15 @@ var _ = Describe("Write", func() {
 		func(ctx SpecContext) {
 			u := newUser(ctx)
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-				return gorp.NewCreate[string, unmapped]().
+				return gorp.NewCreate[string, *unmapped]().
 					Entry(&unmapped{Key: "k"}).
 					Exec(ctx, tx)
 			})).To(MatchError(
 				"[bind] - table unmapped has no resource type, and k is placed in 0 " +
 					"records",
 			))
-			Expect(gorp.NewRetrieve[string, unmapped]().
-				Where(gorp.MatchKeys[string, unmapped]("k")).
-				Entry(&unmapped{}).
+			Expect(gorp.BindValue(gorp.NewRetrieve[string, *unmapped]().
+				Where(gorp.MatchKeys[string, *unmapped]("k")), &unmapped{}).
 				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 		},
 	)
@@ -952,25 +973,27 @@ var _ = Describe("Write", func() {
 			u := newUser(ctx)
 			first, second := createRange(ctx, nil), createRange(ctx, nil)
 			rng := string(resource.TypeRange)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, placedTwice]{
-				DB: db,
-				References: []gorp.Reference[string, placedTwice]{
-					gorp.NewTargetReference(
-						gorp.TargetReferenceConfig[string, placedTwice]{
-							Name:     "ranges",
-							Tables:   []string{rng},
-							OnDelete: gorp.Cascade,
-							Kind:     gorp.Place,
-							Targets: func(p *placedTwice) []gorp.Target {
-								return []gorp.Target{
-									gorp.NewTarget(rng, p.First),
-									gorp.NewTarget(rng, p.Second),
-								}
+			table := MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *placedTwice]{
+					DB: db,
+					References: []gorp.Reference[string, *placedTwice]{
+						gorp.NewTargetReference(
+							gorp.TargetReferenceConfig[string, *placedTwice]{
+								Name:     "ranges",
+								Tables:   []string{rng},
+								OnDelete: gorp.Cascade,
+								Kind:     gorp.Place,
+								Targets: func(p *placedTwice) []gorp.Target {
+									return []gorp.Target{
+										gorp.NewTarget(rng, p.First),
+										gorp.NewTarget(rng, p.Second),
+									}
+								},
 							},
-						},
-					),
-				},
-			}))
+						),
+					},
+				}),
+			)
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
 				return table.NewCreate().Entry(&placedTwice{
 					Key:    "k",
@@ -992,7 +1015,7 @@ var _ = Describe("Write", func() {
 				if err := stage(ctx, tx, u); err != nil {
 					return err
 				}
-				l := label.Label{Name: "staged", Color: labelColor}
+				l := label.Label{Name: uuid.New().String(), Color: labelColor}
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
 			}
 			Expect(write(ctx, u, f)).To(MatchError(access.ErrDenied))
@@ -1005,7 +1028,7 @@ var _ = Describe("Write", func() {
 			"a policy",
 			func(ctx context.Context, tx gorp.Tx, u user.User) error {
 				p := policy.Policy{
-					Name: "staged",
+					Name: uuid.New().String(),
 					Role: u.Role,
 					Objects: []resource.ID{
 						{Type: resource.TypeLabel},
@@ -1132,7 +1155,7 @@ var _ = Describe("Mirror records", func() {
 	It("Should refuse a write that changes only mirror records", func(ctx SpecContext) {
 		u := newUser(ctx)
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewCreate[channel.Key, channel.Tombstone]().
+			return gorp.NewCreate[channel.Key, *channel.Tombstone]().
 				Entry(&channel.Tombstone{Key: 1, Name: "orphan"}).
 				Exec(ctx, tx)
 		})).To(MatchError(
@@ -1153,7 +1176,7 @@ var _ = Describe("Mirror records", func() {
 			})).To(Succeed())
 		})
 		deleteKeepingTombstone := func(ctx context.Context, tx gorp.Tx) error {
-			if err := gorp.NewCreate[channel.Key, channel.Tombstone]().
+			if err := gorp.NewCreate[channel.Key, *channel.Tombstone]().
 				Entry(&channel.Tombstone{Key: ch.Key(), Name: ch.Name}).
 				Exec(ctx, tx); err != nil {
 				return err
@@ -1163,13 +1186,13 @@ var _ = Describe("Mirror records", func() {
 		stored := func(ctx SpecContext) (channelStored, tombstoneStored bool) {
 			GinkgoHelper()
 			channelStored = MustSucceed(
-				gorp.NewRetrieve[channel.Key, channel.Channel]().
-					Where(gorp.MatchKeys[channel.Key, channel.Channel](ch.Key())).
+				gorp.NewRetrieve[channel.Key, *channel.Channel]().
+					Where(gorp.MatchKeys[channel.Key, *channel.Channel](ch.Key())).
 					Exists(ctx, db),
 			)
 			tombstoneStored = MustSucceed(
-				gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-					Where(gorp.MatchKeys[channel.Key, channel.Tombstone](ch.Key())).
+				gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+					Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](ch.Key())).
 					Exists(ctx, db),
 			)
 			return channelStored, tombstoneStored
@@ -1204,22 +1227,17 @@ var _ = Describe("Owned records", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		owner, other = newUser(ctx), newUser(ctx)
-		proj = project.Project{Name: "drafts"}
+		proj = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
 		grant(ctx, owner, access.ActionRetrieve, proj.ResourceID())
 	})
-	createDraftIn := func(
-		ctx context.Context,
-		by, of user.User,
-		g *group.Key,
-	) (panel.Panel, error) {
+	createDraft := func(ctx context.Context, by, of user.User) (panel.Panel, error) {
 		p := panel.Panel{
 			Key:     uuid.New(),
 			Name:    "draft",
 			Project: &proj.Key,
-			Group:   g,
 			Owner:   &of.Key,
 		}
 		if err := write(ctx, by, func(ctx context.Context, tx gorp.Tx) error {
@@ -1229,32 +1247,11 @@ var _ = Describe("Owned records", func() {
 		}
 		return p, nil
 	}
-	createDraft := func(ctx context.Context, by, of user.User) (panel.Panel, error) {
-		return createDraftIn(ctx, by, of, nil)
-	}
-	createGroup := func(ctx context.Context) group.Group {
-		g := group.Group{Name: "shared", Parent: new(proj.ResourceID())}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Group.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
-	setGroup := func(key panel.Key, to *group.Key) apply {
-		return func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewUpdate[panel.Key, panel.Panel]().
-				Where(gorp.MatchKeys[panel.Key, panel.Panel](key)).
-				Change(func(_ gorp.Context, p panel.Panel) panel.Panel {
-					p.Group = to
-					return p
-				}).
-				Exec(ctx, tx)
-		}
-	}
 	setOwner := func(key panel.Key, to *user.Key) apply {
 		return func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewUpdate[panel.Key, panel.Panel]().
-				Where(gorp.MatchKeys[panel.Key, panel.Panel](key)).
-				Change(func(_ gorp.Context, p panel.Panel) panel.Panel {
+			return gorp.NewUpdate[panel.Key, *panel.Panel]().
+				Where(gorp.MatchKeys[panel.Key, *panel.Panel](key)).
+				Change(func(_ gorp.Context, p *panel.Panel) *panel.Panel {
 					p.Owner = to
 					return p
 				}).
@@ -1267,12 +1264,11 @@ var _ = Describe("Owned records", func() {
 		func(ctx SpecContext) {
 			p := MustSucceed(createDraft(ctx, owner, owner))
 			Expect(write(ctx, owner, func(ctx context.Context, tx gorp.Tx) error {
-				_, err := svc.Panel.NewWriter(tx).Apply(
+				return svc.Panel.NewWriter(tx).Apply(
 					ctx,
 					p.Key,
 					panel.NewSetAction(panel.SetPayload{Path: []string{"name"}, Value: "x"}),
 				)
-				return err
 			})).To(Succeed())
 			Expect(write(ctx, owner, func(ctx context.Context, tx gorp.Tx) error {
 				return svc.Panel.NewWriter(tx).Delete(ctx, p.Key)
@@ -1288,37 +1284,6 @@ var _ = Describe("Owned records", func() {
 	It("Should require create to make a draft for another user", func(ctx SpecContext) {
 		Expect(createDraft(ctx, owner, other)).
 			Error().To(MatchError(access.ErrDenied))
-	})
-
-	It("Should require update on a group to put an own draft in it", func(
-		ctx SpecContext,
-	) {
-		g := createGroup(ctx)
-		grant(ctx, owner, access.ActionRetrieve, g.ResourceID())
-		Expect(createDraftIn(ctx, owner, owner, &g.Key)).
-			Error().To(denied(owner, access.ActionUpdate, g.ResourceID()))
-		p := MustSucceed(createDraft(ctx, owner, owner))
-		Expect(write(ctx, owner, setGroup(p.Key, &g.Key))).
-			To(denied(owner, access.ActionUpdate, g.ResourceID()))
-	})
-
-	It("Should require update on a group to take an own draft out of it", func(
-		ctx SpecContext,
-	) {
-		g := createGroup(ctx)
-		grant(ctx, owner, access.ActionRetrieve, g.ResourceID())
-		p := panel.Panel{
-			Key:     uuid.New(),
-			Name:    "draft",
-			Project: &proj.Key,
-			Group:   &g.Key,
-			Owner:   &owner.Key,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Panel.NewWriter(tx).Create(ctx, &p)
-		})).To(Succeed())
-		Expect(write(ctx, owner, setGroup(p.Key, nil))).
-			To(denied(owner, access.ActionUpdate, g.ResourceID()))
 	})
 
 	It(
@@ -1356,6 +1321,282 @@ var _ = Describe("Owned records", func() {
 	})
 })
 
+// A rack holds the Driver role, which can edit every device and no project.
+var _ = Describe("Carried records", func() {
+	var (
+		rck            rack.Rack
+		stand3, stand4 project.Project
+	)
+	BeforeEach(func(ctx SpecContext) {
+		rck = rack.Rack{
+			Name: "rack-" + uuid.New().String(),
+			Integrations: []rack.Integration{
+				rack.IntegrationNI, rack.IntegrationEtherCAT,
+			},
+		}
+		stand3 = project.Project{Name: uuid.New().String()}
+		stand4 = project.Project{Name: uuid.New().String()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
+				return err
+			}
+			w := svc.Project.NewWriter(tx)
+			if err := w.Create(ctx, &stand3); err != nil {
+				return err
+			}
+			return w.Create(ctx, &stand4)
+		})).To(Succeed())
+	})
+	createChassis := func(ctx context.Context, p *project.Key) chassis.Chassis {
+		GinkgoHelper()
+		c := chassis.Chassis{
+			Rack:         rck.Key,
+			Name:         "PXIe-1071 " + uuid.New().String(),
+			Serial:       uuid.New().String(),
+			ResourceName: uuid.New().String(),
+			Model:        "PXIe-1071",
+			Project:      p,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Create(ctx, &c)
+		})).To(Succeed())
+		return c
+	}
+	newModule := func(in *chassis.Key, p *project.Key) device.Device {
+		return device.Device{
+			Key:          uuid.New(),
+			Rack:         rck.Key,
+			Name:         "PXI-6255 " + uuid.New().String(),
+			Serial:       new(uuid.New().String()),
+			ResourceName: uuid.New().String(),
+			Model:        "PXI-6255",
+			Chassis:      in,
+			Project:      p,
+		}
+	}
+	store := func(d device.Device) apply {
+		return func(ctx context.Context, tx gorp.Tx) error {
+			return svc.NI.Devices.NewWriter(tx).Create(ctx, &d)
+		}
+	}
+	createModule := func(
+		ctx context.Context, in *chassis.Key, p *project.Key,
+	) device.Device {
+		GinkgoHelper()
+		d := newModule(in, p)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return store(d)(ctx, tx)
+		})).To(Succeed())
+		return d
+	}
+	edit := func(key device.Key, acts ...device.Action) apply {
+		return func(ctx context.Context, tx gorp.Tx) error {
+			return svc.NI.Devices.NewWriter(tx).Apply(ctx, key, acts...)
+		}
+	}
+	moveTo := func(key device.Key, to chassis.Key) apply {
+		return edit(key, device.NewSetAction(
+			device.SetPayload{Path: []string{"chassis"}, Value: to},
+		))
+	}
+	projectOf := func(ctx context.Context, key device.Key) *project.Key {
+		GinkgoHelper()
+		var d device.Device
+		Expect(svc.NI.Devices.NewRetrieve().
+			Where(device.MatchKeys(key)).
+			Entry(&d).
+			Exec(ctx, db)).To(Succeed())
+		return d.Project
+	}
+	deniedUpdate := func(object resource.ID) OmegaMatcher {
+		return SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring(
+				"%s cannot update %s", rck.ResourceID(), object,
+			)),
+		)
+	}
+
+	It("Should let a rack add a module to a chassis in a project", func(
+		ctx SpecContext,
+	) {
+		d := newModule(new(createChassis(ctx, &stand3.Key).Key), nil)
+		Expect(writeAs(ctx, rck.ResourceID(), store(d))).To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand3.Key))
+	})
+
+	It("Should let a rack add a slave to a master in a project", func(
+		ctx SpecContext,
+	) {
+		m := master.Master{
+			Rack:      rck.Key,
+			Name:      "EtherCAT eth0",
+			Interface: "e" + uuid.New().String()[:8],
+			Project:   &stand3.Key,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.EtherCAT.Masters.NewWriter(tx).Create(ctx, &m)
+		})).To(Succeed())
+		s := slave.Slave{Rack: rck.Key, Name: "EL3102", Serial: 1001, Master: m.Key}
+		Expect(writeAs(
+			ctx,
+			rck.ResourceID(),
+			func(ctx context.Context, tx gorp.Tx) error {
+				return svc.EtherCAT.Slaves.NewWriter(tx).Create(ctx, &s)
+			},
+		)).To(Succeed())
+		Expect(s.Project).To(Equal(&stand3.Key))
+	})
+
+	It("Should let a rack move a module to a chassis in another project", func(
+		ctx SpecContext,
+	) {
+		from, to := createChassis(ctx, &stand3.Key), createChassis(ctx, &stand4.Key)
+		d := createModule(ctx, &from.Key, nil)
+		Expect(writeAs(ctx, rck.ResourceID(), moveTo(d.Key, to.Key))).To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand4.Key))
+	})
+
+	It("Should let a rack delete a module of a chassis in a project", func(
+		ctx SpecContext,
+	) {
+		d := createModule(ctx, new(createChassis(ctx, &stand3.Key).Key), nil)
+		Expect(writeAs(
+			ctx,
+			rck.ResourceID(),
+			func(ctx context.Context, tx gorp.Tx) error {
+				return svc.NI.Devices.NewWriter(tx).Delete(ctx, d.Key)
+			},
+		)).To(Succeed())
+	})
+
+	It("Should require update on the project to add a device with no chassis", func(
+		ctx SpecContext,
+	) {
+		Expect(writeAs(ctx, rck.ResourceID(), store(newModule(nil, &stand3.Key)))).
+			To(deniedUpdate(stand3.ResourceID()))
+	})
+
+	It("Should require update on the project of a module in a Core-wide chassis", func(
+		ctx SpecContext,
+	) {
+		d := createModule(ctx, new(createChassis(ctx, nil).Key), &stand3.Key)
+		Expect(writeAs(ctx, rck.ResourceID(), edit(d.Key, device.NewRemoveAction(
+			device.RemovePayload{Key: "project"},
+		)))).To(deniedUpdate(stand3.ResourceID()))
+	})
+
+	It("Should let a rack move a module with its own project to a chassis", func(
+		ctx SpecContext,
+	) {
+		d := createModule(ctx, new(createChassis(ctx, nil).Key), &stand3.Key)
+		to := createChassis(ctx, &stand4.Key)
+		Expect(writeAs(ctx, rck.ResourceID(), moveTo(d.Key, to.Key))).To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand4.Key))
+	})
+
+	It("Should require update on the project that a chassis takes a module from", func(
+		ctx SpecContext,
+	) {
+		c := createChassis(ctx, nil)
+		d := createModule(ctx, &c.Key, &stand3.Key)
+		u := newUser(ctx)
+		grant(ctx, u, access.ActionRetrieve, stand3.ResourceID())
+		grant(
+			ctx,
+			u,
+			access.ActionUpdate,
+			c.ResourceID(),
+			d.ResourceID(),
+			stand4.ResourceID(),
+		)
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
+				chassis.SetPayload{Path: []string{"project"}, Value: stand4.Key},
+			))
+		})).To(denied(u, access.ActionUpdate, stand3.ResourceID()))
+	})
+
+	It("Should require update on the project to move the chassis", func(
+		ctx SpecContext,
+	) {
+		c := createChassis(ctx, nil)
+		createModule(ctx, &c.Key, nil)
+		Expect(writeAs(
+			ctx,
+			rck.ResourceID(),
+			func(ctx context.Context, tx gorp.Tx) error {
+				return svc.NI.Chassis.NewWriter(tx).Apply(
+					ctx,
+					c.Key,
+					chassis.NewSetAction(
+						chassis.SetPayload{
+							Path: []string{"project"}, Value: stand3.Key,
+						},
+					),
+				)
+			},
+		)).To(deniedUpdate(stand3.ResourceID()))
+	})
+
+	It("Should require update on each module that moves with its chassis", func(
+		ctx SpecContext,
+	) {
+		c := createChassis(ctx, nil)
+		d := createModule(ctx, &c.Key, nil)
+		u := newUser(ctx)
+		grant(ctx, u, access.ActionRetrieve, d.ResourceID())
+		grant(ctx, u, access.ActionUpdate, c.ResourceID(), stand3.ResourceID())
+		move := func(ctx context.Context, tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
+				chassis.SetPayload{Path: []string{"project"}, Value: stand3.Key},
+			))
+		}
+		Expect(write(ctx, u, move)).To(denied(u, access.ActionUpdate, d.ResourceID()))
+		grant(ctx, u, access.ActionUpdate, d.ResourceID())
+		Expect(write(ctx, u, move)).To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand3.Key))
+	})
+
+	It("Should not name a module that the user cannot retrieve", func(
+		ctx SpecContext,
+	) {
+		c := createChassis(ctx, nil)
+		createModule(ctx, &c.Key, nil)
+		u := newUser(ctx)
+		grant(ctx, u, access.ActionUpdate, c.ResourceID(), stand3.ResourceID())
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
+				chassis.SetPayload{Path: []string{"project"}, Value: stand3.Key},
+			))
+		})).To(MatchError(fmt.Sprintf(
+			"%s cannot update a record that it cannot retrieve: %s",
+			u.ResourceID(),
+			access.ErrDenied,
+		)))
+	})
+
+	It("Should let a user delete a chassis of a project with its modules", func(
+		ctx SpecContext,
+	) {
+		c := createChassis(ctx, &stand3.Key)
+		d := createModule(ctx, &c.Key, nil)
+		u := newUser(ctx)
+		grant(
+			ctx,
+			u,
+			access.ActionDelete,
+			c.ResourceID(),
+			d.ResourceID(),
+			resource.ID{Type: resource.TypeStatus},
+		)
+		grant(ctx, u, access.ActionUpdate, rck.ResourceID(), stand3.ResourceID())
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Delete(ctx, c.Key)
+		})).To(Succeed())
+	})
+})
+
 var _ = Describe("Records placed in owned records", func() {
 	var (
 		rck, other rack.Rack
@@ -1373,7 +1614,7 @@ var _ = Describe("Records placed in owned records", func() {
 				return err
 			}
 			cert = certificate.Certificate{Variant: certificate.FileCertificate{
-				Base: certificate.Base{Name: "Driver"},
+				Base: certificate.Base{Name: uuid.New().String()},
 				Path: "/var/lib/synnax/driver.der",
 				Rack: rck.Key,
 			}}
@@ -1457,7 +1698,9 @@ var _ = Describe("Vouched records", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		rck = newRack(ctx)
-		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "key"}}}
+		s := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: uuid.New().String()},
+		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("sift-api-key"))
 		})).To(Succeed())
@@ -1468,7 +1711,7 @@ var _ = Describe("Vouched records", func() {
 		e.SetDefaults()
 		e.Key = uuid.New()
 		e.Rack = rck.Key
-		e.Name = "sift"
+		e.Name = "sift " + e.Key.String()
 		e.Address = xnet.Address{Host: "grpc-api.siftstack.com"}
 		e.APIKey = &key
 		return e
@@ -1521,7 +1764,7 @@ var _ = Describe("Vouched records", func() {
 		return opcua.Server{
 			Key:        uuid.New(),
 			Rack:       rck.Key,
-			Name:       "plc",
+			Name:       "plc " + uuid.New().String(),
 			Connection: conn,
 		}
 	}
@@ -1535,7 +1778,7 @@ var _ = Describe("Vouched records", func() {
 	createCertificate := func(ctx SpecContext, certPEM, keyPEM string) certificate.Key {
 		GinkgoHelper()
 		c := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "plc"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem:  certPEM,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1652,7 +1895,11 @@ var _ = Describe("Vouched records", func() {
 		// createAlertTask creates an alert task on rck, then applies acts to it.
 		createAlertTask := func(ctx SpecContext, acts ...task.Action) task.Task {
 			GinkgoHelper()
-			t := task.Task{Type: pagerduty.AlertTaskType, Rack: rck.Key, Name: "Alerts"}
+			t := task.Task{
+				Type: pagerduty.AlertTaskType,
+				Rack: new(rck.Key),
+				Name: uuid.New().String(),
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.Task.NewWriter(tx)
 				if err := w.Create(ctx, &t); err != nil || len(acts) == 0 {
@@ -1807,6 +2054,29 @@ var _ = Describe("WriteRetrievable", func() {
 	})
 })
 
+var _ = Describe("WriteRights", func() {
+	It("Should pass apply the rights of the subject", func(ctx SpecContext) {
+		u := newUser(ctx)
+		seen, hidden := createLabel(ctx), createLabel(ctx)
+		grant(ctx, u, access.ActionRetrieve, seen.ResourceID())
+		Expect(bind.WriteRights(
+			binder,
+			func(
+				_ context.Context,
+				_ gorp.Tx,
+				rights rbac.Rights,
+				_ string,
+			) ([]bool, error) {
+				return []bool{
+					rights.Allows(access.ActionRetrieve, seen.ResourceID()),
+					rights.Allows(access.ActionUpdate, seen.ResourceID()),
+					rights.Allows(access.ActionRetrieve, hidden.ResourceID()),
+				}, nil
+			},
+		)(AuthedCtx(ctx, u), "request")).To(Equal([]bool{true, false, false}))
+	})
+})
+
 var _ = Describe("RehearseRetrievable", func() {
 	createLabelAs := func(
 		ctx context.Context,
@@ -1814,7 +2084,8 @@ var _ = Describe("RehearseRetrievable", func() {
 		_ bind.Retrievable,
 		l label.Label,
 	) (label.Label, error) {
-		return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+		err := svc.Label.NewWriter(tx).Create(ctx, &l)
+		return l, err
 	}
 
 	It("Should return the error that the write fails with", func(ctx SpecContext) {
@@ -1881,9 +2152,10 @@ var _ = Describe("WriteUnchecked", func() {
 		l := MustSucceed(bind.WriteUnchecked(
 			db,
 			func(ctx context.Context, tx gorp.Tx, l label.Label) (label.Label, error) {
-				return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+				err := svc.Label.NewWriter(tx).Create(ctx, &l)
+				return l, err
 			},
-		)(ctx, label.Label{Name: "label", Color: labelColor}))
+		)(ctx, label.Label{Name: uuid.New().String(), Color: labelColor}))
 		Expect(labelExists(ctx, l.Key)).To(BeTrue())
 	})
 	It("Should roll back the writes and return a zero response on an error", func(
@@ -1901,9 +2173,44 @@ var _ = Describe("WriteUnchecked", func() {
 				created = l
 				return l, failed
 			},
-		)(ctx, label.Label{Name: "label", Color: labelColor})).Error().To(MatchError(failed))
+		)(ctx, label.Label{Name: uuid.New().String(), Color: labelColor})).Error().To(MatchError(failed))
 		Expect(created.Key).ToNot(BeZero())
 		Expect(labelExists(ctx, created.Key)).To(BeFalse())
+	})
+})
+
+var _ = Describe("WriteUncheckedPrepared", func() {
+	It("Should commit what apply writes with the result of prepare", func(
+		ctx SpecContext,
+	) {
+		l := MustSucceed(bind.WriteUncheckedPrepared(
+			db,
+			func(_ context.Context, name string) (label.Label, error) {
+				return label.Label{Name: name, Color: labelColor}, nil
+			},
+			func(
+				ctx context.Context, tx gorp.Tx, _ string, l label.Label,
+			) (label.Label, error) {
+				err := svc.Label.NewWriter(tx).Create(ctx, &l)
+				return l, err
+			},
+		)(ctx, uuid.New().String()))
+		Expect(labelExists(ctx, l.Key)).To(BeTrue())
+	})
+	It("Should return the error of prepare without running apply", func(
+		ctx SpecContext,
+	) {
+		failed := errors.New("failed")
+		applied := false
+		Expect(bind.WriteUncheckedPrepared(
+			db,
+			func(context.Context, string) (string, error) { return "", failed },
+			func(context.Context, gorp.Tx, string, string) (string, error) {
+				applied = true
+				return "response", nil
+			},
+		)(ctx, "request")).Error().To(MatchError(failed))
+		Expect(applied).To(BeFalse())
 	})
 })
 

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
@@ -62,23 +63,23 @@ var _ = Describe("Group migrations", func() {
 		StartRun(db.Run)
 		for k, name := range names {
 			g := groupv0.Group{Key: k, Name: name}
-			Expect(gorp.NewCreate[groupv0.Key, groupv0.Group]().
+			Expect(gorp.NewCreate[groupv0.Key, *groupv0.Group]().
 				Entry(&g).
 				Exec(ctx, db)).To(Succeed())
 		}
-		Expect(gorp.NewCreate[string, ontology.Relationship]().
-			Entries(&edges).
+		Expect(gorp.NewCreate[string, *ontology.Relationship]().
+			Entries(new(lo.ToSlicePtr(edges))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "group",
 			Migrations: []gorp.Migration{groupv1.Migration, groupv1.ParentMigration},
 		})).To(Succeed())
-		Expect(gorp.NewCreate[rack.Key, rack.Rack]().
-			Entries(&rackRows).
+		Expect(gorp.NewCreate[rack.Key, *rack.Rack]().
+			Entries(new(lo.ToSlicePtr(rackRows))).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[v2.Key, v2.Device]().
-			Entries(&deviceRows).
+		Expect(gorp.NewCreate[v2.Key, *v2.Device]().
+			Entries(new(lo.ToSlicePtr(deviceRows))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:        db,
@@ -93,8 +94,7 @@ var _ = Describe("Group migrations", func() {
 	retrieveGroups := func(ctx context.Context) map[groupv1.Key]groupv1.Group {
 		GinkgoHelper()
 		var out []groupv1.Group
-		Expect(gorp.NewRetrieve[groupv1.Key, groupv1.Group]().
-			Entries(&out).
+		Expect(gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group](), &out).
 			Exec(ctx, db)).To(Succeed())
 		byKey := make(map[groupv1.Key]groupv1.Group, len(out))
 		for _, g := range out {
@@ -106,9 +106,8 @@ var _ = Describe("Group migrations", func() {
 	retrieveDevice := func(ctx context.Context, key v2.Key) v2.Device {
 		GinkgoHelper()
 		var d v2.Device
-		Expect(gorp.NewRetrieve[v2.Key, v2.Device]().
-			Where(gorp.MatchKeys[v2.Key, v2.Device](key)).
-			Entry(&d).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Device]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Device](key)), &d).
 			Exec(ctx, db)).To(Succeed())
 		return d
 	}
@@ -315,7 +314,7 @@ var _ = Describe("MakeModelMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v2.Key, v2.Device]().Entry(&in).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v2.Key, *v2.Device]().Entry(&in).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -323,9 +322,9 @@ var _ = Describe("MakeModelMigration", func() {
 			Migrations: []gorp.Migration{v2.MakeModelMigration},
 		})).To(Succeed())
 		var out v2.Device
-		Expect(gorp.NewRetrieve[v2.Key, v2.Device]().
-			Where(gorp.MatchKeys[v2.Key, v2.Device](in.Key)).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Device]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Device](in.Key)),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	DescribeTable(

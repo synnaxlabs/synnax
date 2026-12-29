@@ -7,13 +7,25 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.channel.actions import (
+    Action,
+    InsertPayload,
+    MovePayload,
+    RemovePayload,
+    RenamePayload,
+    SetPayload,
+    insert,
+    move,
+    remove,
+    rename,
+    set,
+)
 from synnax.channel.client import Channel, Client
 from synnax.channel.payload import Key, Lookup, Params, lookups
 from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import (
     CommandStatePair,
     Cursor,
-    Operation,
     Order,
     Payload,
     Where,
@@ -22,19 +34,29 @@ from synnax.channel.types_gen import (
 from synnax.channel.writer import Writer
 
 __all__ = [
+    "Action",
     "Channel",
     "Client",
     "CommandStatePair",
     "Cursor",
+    "InsertPayload",
     "Key",
     "Lookup",
-    "Operation",
+    "MovePayload",
     "Order",
     "Params",
     "Payload",
+    "RemovePayload",
+    "RenamePayload",
     "Retriever",
+    "SetPayload",
     "Where",
     "WhereInput",
     "Writer",
+    "insert",
     "lookups",
+    "move",
+    "remove",
+    "rename",
+    "set",
 ]

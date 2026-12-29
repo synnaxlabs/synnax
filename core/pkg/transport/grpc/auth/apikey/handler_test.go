@@ -26,6 +26,7 @@ import (
 	grpcapikey "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -47,6 +48,12 @@ type (
 		*grpcauth.APIKeyDeleteRequest,
 		struct{},
 		*emptypb.Empty,
+	]
+	rotateServer = grpc.UnaryServer[
+		apikey.RotateRequest,
+		*grpcauth.APIKeyRotateRequest,
+		apikey.CreateResponse,
+		*grpcauth.APIKeyCreateResponse,
 	]
 )
 
@@ -89,6 +96,8 @@ var _ = Describe("APIKey", func() {
 	Expect(ok).To(BeTrue())
 	keyDelete, ok := transport.AuthAPIKeyDelete.(*deleteServer)
 	Expect(ok).To(BeTrue())
+	keyRotate, ok := transport.AuthAPIKeyRotate.(*rotateServer)
+	Expect(ok).To(BeTrue())
 
 	Describe("New", func() {
 		It("Should bind every API key server onto the API transport", func() {
@@ -96,6 +105,7 @@ var _ = Describe("APIKey", func() {
 				BeIdenticalTo(keyCreate),
 				BeIdenticalTo(keyRetrieve),
 				BeIdenticalTo(keyDelete),
+				BeIdenticalTo(keyRotate),
 			))
 		})
 	})
@@ -152,6 +162,26 @@ var _ = Describe("APIKey", func() {
 		})
 	})
 
+	Describe("APIKeyRotateRequest", func() {
+		It("Should translate the token", func(ctx SpecContext) {
+			Expect(MustSucceed(keyRotate.RequestTranslator.Backward(
+				ctx,
+				&grpcauth.APIKeyRotateRequest{Token: "syk_old"},
+			)).Token).To(Equal("syk_old"))
+		})
+	})
+
+	Describe("APIKeyRotateResponse", func() {
+		It("Should translate the token and new key", func(ctx SpecContext) {
+			pb := MustSucceed(keyRotate.ResponseTranslator.Forward(
+				ctx,
+				apikey.CreateResponse{Token: "syk_new", Key: apiKey},
+			))
+			Expect(pb.Token).To(Equal("syk_new"))
+			Expect(pb.Key).To(matchAPIKey(apiKey))
+		})
+	})
+
 	Describe("APIKeyRetrieveRequest", func() {
 		It("Should translate the subjects", func(ctx SpecContext) {
 			id := bob.ResourceID()
@@ -186,7 +216,10 @@ var _ = Describe("APIKey", func() {
 			Expect(keyDelete.RequestTranslator.Backward(
 				ctx,
 				&grpcauth.APIKeyDeleteRequest{Keys: []string{"bad"}},
-			)).Error().To(MatchError(errInvalidUUID))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(errInvalidUUID)),
+			))
 		})
 	})
 })

@@ -629,6 +629,24 @@ var _ = Describe("Resolver", func() {
 				Expect(adder.Imports).To(HaveLen(1))
 			})
 
+			It("Should pass the type args of a generic distinct type", func() {
+				tp := resolution.TypeParam{Name: "T"}
+				Expect(table.Add(resolution.Type{
+					Name:          "Wrapper",
+					QualifiedName: "test.Wrapper",
+					Namespace:     "test",
+					Form: resolution.DistinctForm{
+						TypeParams: []resolution.TypeParam{tp},
+						Base:       resolution.TypeRef{Name: "T", TypeParam: &tp},
+					},
+				})).To(Succeed())
+				typeRef := resolution.TypeRef{
+					Name:     "test.Wrapper",
+					TypeArgs: []resolution.TypeRef{{Name: "test.UserID"}},
+				}
+				Expect(r.ResolveTypeRef(typeRef, ctx)).To(Equal("Wrapper[UserID]"))
+			})
+
 			It("Should return fallback for distinct with empty output path", func() {
 				Expect(table.Add(resolution.Type{
 					Name:          "NoOutputID",

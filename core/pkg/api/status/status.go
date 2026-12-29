@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.status")
+	v := validate.New()
 	v.NotNil("status", c.Status)
 	return v.Error()
 }
@@ -104,20 +104,25 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeNode, resource.TypePanel, resource.TypePolicy,
 		resource.TypeProject, resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol,
-		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeView,
+		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeVideo,
+		resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
+		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeScale,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
-		resource.TypeWebsocketServer:
+		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
+		resource.TypeRTSPCamera:
 	case resource.TypeDevice:
 		fallthrough
 	default:
@@ -257,9 +262,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single status. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single status.
 type DispatchRequest = actions.DispatchRequest[status.Key, status.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as the

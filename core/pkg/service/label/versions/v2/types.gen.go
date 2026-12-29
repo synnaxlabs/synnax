@@ -12,7 +12,7 @@
 package v2
 
 import (
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/label/versions/v1"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -35,7 +35,7 @@ type Label struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Label) Validate() error {
-	v := validate.New("Label")
+	v := validate.New()
 	v.NotEmptyString("name", l.Name)
 	v.Exec(func() error { return validate.PathedError(l.Color.Validate(), "color") })
 	return v.Error()

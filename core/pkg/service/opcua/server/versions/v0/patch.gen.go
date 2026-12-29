@@ -60,8 +60,6 @@ func (r *Read) Patch(c patch.Cursor) error {
 		return patch.Value(&r.Node, c.Next())
 	case "field":
 		return patch.Value(&r.Field, c.Next())
-	case "index":
-		return patch.Value(&r.Index, c.Next())
 	case "channel":
 		return patch.Value(&r.Channel, c.Next())
 	default:
@@ -94,6 +92,8 @@ func (s *Server) Patch(c patch.Cursor) error {
 		return patch.List(&s.Unresolved, c.Next())
 	case "group":
 		return patch.OptionalValue(&s.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&s.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -346,6 +346,8 @@ func (pt *PinnedTrust) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "certificate":
 		return patch.Value(&pt.Certificate, c.Next())
+	case "unconfirmed":
+		return patch.Value(&pt.Unconfirmed, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -413,8 +415,6 @@ func (ru *ReadUnresolved) Patch(c patch.Cursor) error {
 		return patch.Value(&ru.Read.Node, c.Next())
 	case "field":
 		return patch.Value(&ru.Read.Field, c.Next())
-	case "index":
-		return patch.Value(&ru.Read.Index, c.Next())
 	case "channel":
 		return patch.Value(&ru.Read.Channel, c.Next())
 	default:

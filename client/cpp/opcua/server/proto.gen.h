@@ -264,7 +264,6 @@ Read::to_proto() const {
     pb.set_key(this->key);
     pb.set_node(this->node);
     pb.set_field(this->field);
-    pb.set_index(this->index);
     pb.set_channel(this->channel);
     return {pb, x::errors::NIL};
 }
@@ -275,7 +274,6 @@ Read::from_proto(const ::service::opcua_server::pb::Read &pb) {
     cpp.key = pb.key();
     cpp.node = pb.node();
     cpp.field = pb.field();
-    cpp.index = pb.index();
     cpp.channel = pb.channel();
     return {cpp, x::errors::NIL};
 }
@@ -644,6 +642,7 @@ inline std::pair<::service::opcua_server::pb::TrustPinnedPayload, x::errors::Err
 PinnedTrust::to_proto() const {
     ::service::opcua_server::pb::TrustPinnedPayload pb;
     pb.set_certificate(this->certificate.to_string());
+    pb.set_unconfirmed(this->unconfirmed);
     return {pb, x::errors::NIL};
 }
 
@@ -655,6 +654,7 @@ PinnedTrust::from_proto(const ::service::opcua_server::pb::TrustPinnedPayload &p
         if (err) return {{}, err};
         cpp.certificate = v;
     }
+    cpp.unconfirmed = pb.unconfirmed();
     return {cpp, x::errors::NIL};
 }
 
@@ -772,7 +772,6 @@ ReadUnresolved::to_proto() const {
     pb.set_key(this->key);
     pb.set_node(this->node);
     pb.set_field(this->field);
-    pb.set_index(this->index);
     pb.set_channel(this->channel);
     return {pb, x::errors::NIL};
 }
@@ -784,7 +783,6 @@ inline std::pair<ReadUnresolved, x::errors::Error> ReadUnresolved::from_proto(
     cpp.key = pb.key();
     cpp.node = pb.node();
     cpp.field = pb.field();
-    cpp.index = pb.index();
     cpp.channel = pb.channel();
     return {cpp, x::errors::NIL};
 }

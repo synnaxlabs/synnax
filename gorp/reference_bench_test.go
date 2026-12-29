@@ -28,8 +28,8 @@ type refBenchHolder struct {
 
 func (h refBenchHolder) GorpKey() int32 { return h.Key }
 
-func newRefBenchReference() *gorp.KeyReference[int32, refBenchHolder, int32] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[int32, refBenchHolder, int32]{
+func newRefBenchReference() *gorp.KeyReference[int32, *refBenchHolder, int32] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[int32, *refBenchHolder, int32]{
 		Name:     "targets",
 		Table:    "ref_target",
 		OnDelete: gorp.Detach,
@@ -48,28 +48,28 @@ func newRefBenchReference() *gorp.KeyReference[int32, refBenchHolder, int32] {
 func openRefBench(
 	b *testing.B,
 	n int,
-) (*gorp.DB, *gorp.Table[int32, refBenchHolder], refBenchHolder) {
+) (*gorp.DB, *gorp.Table[int32, *refBenchHolder], *refBenchHolder) {
 	b.Helper()
 	db := openBenchDB(b)
 	ctx := b.Context()
-	targets, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, benchEntry]{
+	targets, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, *benchEntry]{
 		DB:   db,
 		Name: "ref_target",
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
-	entries := make([]benchEntry, n+1)
+	entries := make([]*benchEntry, n+1)
 	for i := range entries {
-		entries[i] = benchEntry{ID: int32(i)}
+		entries[i] = &benchEntry{ID: int32(i)}
 	}
 	if err = targets.NewCreate().Entries(&entries).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
-	holders, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, refBenchHolder]{
+	holders, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, *refBenchHolder]{
 		DB:         db,
 		Name:       "ref_holder",
-		References: []gorp.Reference[int32, refBenchHolder]{newRefBenchReference()},
+		References: []gorp.Reference[int32, *refBenchHolder]{newRefBenchReference()},
 	})
 	if err != nil {
 		b.Fatal(err)
@@ -79,11 +79,11 @@ func openRefBench(
 			b.Error(err)
 		}
 	})
-	h := refBenchHolder{Key: 1, Targets: make([]int32, n)}
+	h := &refBenchHolder{Key: 1, Targets: make([]int32, n)}
 	for i := range h.Targets {
 		h.Targets[i] = int32(i)
 	}
-	if err = holders.NewCreate().Entry(&h).Exec(ctx, db); err != nil {
+	if err = holders.NewCreate().Entry(h).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
 	return db, holders, h
@@ -109,7 +109,7 @@ func BenchmarkReferenceWrite(b *testing.B) {
 					case "shift":
 						h.Targets = all[(i+1)%2:]
 					}
-					if err := holders.NewCreate().Entry(&h).Exec(ctx, db); err != nil {
+					if err := holders.NewCreate().Entry(h).Exec(ctx, db); err != nil {
 						b.Fatal(err)
 					}
 				}

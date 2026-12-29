@@ -30,7 +30,7 @@ const AnyOf = <V,>({ value }: View.Filter.ConditionProps<V[]>): ReactElement => 
 );
 
 /** @returns the names of the groups from the top down to the group with the key. */
-export const groupPath = (key: group.Key, groups: group.Group[]): string[] => {
+const groupPath = (key: group.Key, groups: group.Group[]): string[] => {
   const byKey = new Map(groups.map((g) => [g.key, g]));
   const names: string[] = [];
   let current = byKey.get(key);
@@ -56,7 +56,7 @@ const GroupItem = ({
       {item.name}
       {parents.length > 0 && (
         <Text.Text level="small" color={9} overflow="fade">
-          {parents.join(" / ")}
+          {parents.join(".")}
         </Text.Text>
       )}
     </Select.Item>
@@ -128,8 +128,6 @@ const GROUP: View.Filter.Property<channel.Where, group.Key[]> = {
   Value: GroupValue,
 };
 
-const DATA_TYPES = DataType.ALL;
-
 const nameOf = (dataType: string): string =>
   Telem.resolveDataTypeName(new DataType(dataType));
 
@@ -144,7 +142,7 @@ const DataTypePicker = ({
   >
     <Select.Dialog surface="menu" aria-label="Data types">
       <Select.List>
-        {DATA_TYPES.map((d) => {
+        {DataType.ALL.map((d) => {
           const DataTypeIcon = Telem.resolveDataTypeIcon(d);
           return (
             <Select.Item<string> key={d.toString()} itemKey={d.toString()}>

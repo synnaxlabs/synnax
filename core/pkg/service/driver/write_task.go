@@ -75,6 +75,9 @@ type WriteTaskConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Channels are the keys of the channels to stream to the sink.
 	//
@@ -112,7 +115,7 @@ func (c WriteTaskConfig) Override(other WriteTaskConfig) WriteTaskConfig {
 
 // Validate implements config.Config.
 func (c WriteTaskConfig) Validate() error {
-	v := validate.New("driver.write_task")
+	v := validate.New()
 	v.NotNil("sink", c.Sink)
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)

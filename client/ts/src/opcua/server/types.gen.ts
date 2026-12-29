@@ -15,6 +15,7 @@ import * as z from "zod";
 import { certificate } from "@/certificate";
 import { channel } from "@/channel";
 import { group } from "@/group";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { secret } from "@/secret";
@@ -55,8 +56,6 @@ const readZSchema = z.object({
    * and '&' escapes the next character. Empty binds the whole value.
    */
   field: z.string().default(""),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the node. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
@@ -108,7 +107,7 @@ const usernameAuthZSchema = z.object({
   /** username is the user name to log in with. */
   username: z.string().min(1, "Username is required"),
   /** password is the secret that holds the password. Absent for no password. */
-  password: secret.keyZ.optional(),
+  password: zod.nullToUndefined(secret.keyZ),
 });
 type UsernameAuthZSchema = typeof usernameAuthZSchema;
 export interface UsernameAuthZ extends UsernameAuthZSchema {}
@@ -182,6 +181,11 @@ const pinnedTrustZSchema = z.object({
       (v) => v !== "00000000-0000-0000-0000-000000000000",
       "Certificate is required",
     ),
+  /**
+   * unconfirmed is true when the Driver pinned the certificate itself and no person has
+   * confirmed it yet.
+   */
+  unconfirmed: z.boolean().default(false),
 });
 type PinnedTrustZSchema = typeof pinnedTrustZSchema;
 export interface PinnedTrustZ extends PinnedTrustZSchema {}
@@ -296,6 +300,7 @@ export type Where = {
   rack?: filter.Set<typeof rack.keyZ>;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -309,6 +314,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the servers in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the servers in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -332,7 +339,7 @@ const securedChannelZSchema = z.object({
    * clientCertificate is the certificate that the Driver presents. Absent for the
    * Driver certificate.
    */
-  clientCertificate: certificate.keyZ.optional(),
+  clientCertificate: zod.nullToUndefined(certificate.keyZ),
   /** serverTrust is which server certificates the Driver trusts. */
   serverTrust: trustZ.prefault({ type: "first_use" }),
 });
@@ -442,7 +449,7 @@ const connectionZSchema = z.object({
    * readNodeTimeout is the longest time that reading the details of one node may take.
    * Absent for the Driver default of 20 seconds.
    */
-  readNodeTimeout: telem.numericTimeSpanZ.check(z.gt(0)).optional(),
+  readNodeTimeout: zod.nullToUndefined(telem.numericTimeSpanZ.check(z.gt(0))),
 });
 type ConnectionZSchema = typeof connectionZSchema;
 export interface ConnectionZ extends ConnectionZSchema {}
@@ -473,7 +480,9 @@ const serverZSchema = z.object({
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
+  /** project is the project that holds the server. Absent when the server is global. */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type ServerZSchema = typeof serverZSchema;
 export interface ServerZ extends ServerZSchema {}

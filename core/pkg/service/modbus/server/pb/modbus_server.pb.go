@@ -602,10 +602,10 @@ func (x *BaseLocation) GetAddress() uint32 {
 // Read binds a value that read tasks read to its channel.
 type Read struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// key uniquely identifies the binding within the server.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// location is the value that the channel holds.
-	Location *Location `protobuf:"bytes,1,opt,name=location,proto3" json:"location,omitempty"`
-	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,2,opt,name=index,proto3" json:"index,omitempty"`
+	Location *Location `protobuf:"bytes,2,opt,name=location,proto3" json:"location,omitempty"`
 	// channel is the channel that holds the samples of the value.
 	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -642,18 +642,18 @@ func (*Read) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{5}
 }
 
+func (x *Read) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
 func (x *Read) GetLocation() *Location {
 	if x != nil {
 		return x.Location
 	}
 	return nil
-}
-
-func (x *Read) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
 }
 
 func (x *Read) GetChannel() uint32 {
@@ -666,10 +666,12 @@ func (x *Read) GetChannel() uint32 {
 // Write binds a value that write tasks write to its command channel.
 type Write struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// key uniquely identifies the binding within the server.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// location is the value that the channel commands.
-	Location *WriteLocation `protobuf:"bytes,1,opt,name=location,proto3" json:"location,omitempty"`
+	Location *WriteLocation `protobuf:"bytes,2,opt,name=location,proto3" json:"location,omitempty"`
 	// channel is the channel whose commands write tasks send to the value.
-	Channel       uint32 `protobuf:"varint,2,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -702,6 +704,13 @@ func (x *Write) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Write.ProtoReflect.Descriptor instead.
 func (*Write) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Write) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
 }
 
 func (x *Write) GetLocation() *WriteLocation {
@@ -2562,14 +2571,15 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\vRegisterBit\x12\x10\n" +
 	"\x03bit\x18\x01 \x01(\rR\x03bit\"(\n" +
 	"\fBaseLocation\x12\x18\n" +
-	"\aaddress\x18\x01 \x01(\rR\aaddress\"v\n" +
-	"\x04Read\x12>\n" +
-	"\blocation\x18\x01 \x01(\v2\".service.modbus_server.pb.LocationR\blocation\x12\x14\n" +
-	"\x05index\x18\x02 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x03 \x01(\rR\achannel\"f\n" +
-	"\x05Write\x12C\n" +
-	"\blocation\x18\x01 \x01(\v2'.service.modbus_server.pb.WriteLocationR\blocation\x12\x18\n" +
-	"\achannel\x18\x02 \x01(\rR\achannel\"\xc1\x01\n" +
+	"\aaddress\x18\x01 \x01(\rR\aaddress\"r\n" +
+	"\x04Read\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12>\n" +
+	"\blocation\x18\x02 \x01(\v2\".service.modbus_server.pb.LocationR\blocation\x12\x18\n" +
+	"\achannel\x18\x03 \x01(\rR\achannel\"x\n" +
+	"\x05Write\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12C\n" +
+	"\blocation\x18\x02 \x01(\v2'.service.modbus_server.pb.WriteLocationR\blocation\x12\x18\n" +
+	"\achannel\x18\x03 \x01(\rR\achannel\"\xc1\x01\n" +
 	"\x05Stats\x12\x1a\n" +
 	"\brequests\x18\x01 \x01(\x04R\brequests\x12\x18\n" +
 	"\aretries\x18\x02 \x01(\x04R\aretries\x12\x1a\n" +
@@ -2584,7 +2594,7 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
 	"\tconnected\x18\x03 \x01(\bR\tconnected\x12:\n" +
 	"\x05stats\x18\x04 \x01(\v2\x1f.service.modbus_server.pb.StatsH\x00R\x05stats\x88\x01\x01B\b\n" +
-	"\x06_stats\"\xaf\x03\n" +
+	"\x06_stats\"\xb5\x03\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -2598,7 +2608,8 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
 	"\x05group\x18\t \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"D\n" +
+	"\x06_groupJ\x04\b\n" +
+	"\x10\v\"D\n" +
 	"\tWhereList\x127\n" +
 	"\x06values\x18\x01 \x03(\v2\x1f.service.modbus_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -2615,7 +2626,7 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2%.service.modbus_server.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xdf\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xe5\x03\n" +
 	"\x05Where\x125\n" +
 	"\x03and\x18\x01 \x01(\v2#.service.modbus_server.pb.WhereListR\x03and\x123\n" +
 	"\x02or\x18\x02 \x01(\v2#.service.modbus_server.pb.WhereListR\x02or\x126\n" +
@@ -2630,7 +2641,8 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_grouped\"\\\n" +
+	"\b_groupedJ\x04\b\t\x10\n" +
+	"\"\\\n" +
 	"\x14ConnectionTcpPayload\x12+\n" +
 	"\aaddress\x18\x01 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x17\n" +
 	"\aunit_id\x18\x02 \x01(\rR\x06unitId\"\x8c\x02\n" +

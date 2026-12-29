@@ -15,7 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v2"
@@ -43,7 +43,7 @@ type Base struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Base) Validate() error {
-	v := validate.New("Base")
+	v := validate.New()
 	v.NotEmptyString("name", b.Name)
 	return v.Error()
 }
@@ -68,21 +68,26 @@ func (t Type) IsValid() bool {
 	}
 }
 
-// ChannelLayout is how a channel view shows its channels.
-type ChannelLayout string
+// ChannelGrouping is how a channel view groups its channels.
+type ChannelGrouping string
 
 const (
-	// ChannelLayoutTree shows each channel under the group it sits in.
-	ChannelLayoutTree ChannelLayout = "tree"
-	// ChannelLayoutList shows the channels in one flat list.
-	ChannelLayoutList ChannelLayout = "list"
+	// ChannelGroupingFolder puts each channel under the group it sits in.
+	ChannelGroupingFolder ChannelGrouping = "folder"
+	// ChannelGroupingDevice puts each channel under the device that feeds it or that it
+	// drives.
+	ChannelGroupingDevice ChannelGrouping = "device"
+	// ChannelGroupingTask puts each channel under the task that writes it or reads it.
+	ChannelGroupingTask ChannelGrouping = "task"
+	// ChannelGroupingNone shows the channels with no groups.
+	ChannelGroupingNone ChannelGrouping = "none"
 )
 
-// IsValid reports whether c is one of the defined ChannelLayout
+// IsValid reports whether c is one of the defined ChannelGrouping
 // values.
-func (c ChannelLayout) IsValid() bool {
+func (c ChannelGrouping) IsValid() bool {
 	switch c {
-	case ChannelLayoutTree, ChannelLayoutList:
+	case ChannelGroupingFolder, ChannelGroupingDevice, ChannelGroupingTask, ChannelGroupingNone:
 		return true
 	default:
 		return false
@@ -162,7 +167,7 @@ func (r *RangeView) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RangeView) Validate() error {
-	v := validate.New("RangeView")
+	v := validate.New()
 	v.Ternaryf("sort", !r.Sort.IsValid(), "invalid sort: %v", r.Sort)
 	v.Ternaryf("layout", !r.Layout.IsValid(), "invalid layout: %v", r.Layout)
 	v.Exec(r.Base.Validate)
@@ -181,7 +186,7 @@ func (StatusView) isViewVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StatusView) Validate() error {
-	v := validate.New("StatusView")
+	v := validate.New()
 	v.Exec(s.Base.Validate)
 	if s.Where != nil {
 		v.Exec(func() error { return validate.PathedError(s.Where.Validate(), "where") })
@@ -194,23 +199,26 @@ type ChannelView struct {
 	Base
 	// Where selects the channels the view shows. An absent where shows all.
 	Where *channel.Where `json:"where,omitzero" msgpack:"where,omitempty"`
-	// Layout is how the view lays out the channels.
-	Layout ChannelLayout `json:"layout" msgpack:"layout"`
+	// Grouping is how the view groups the channels.
+	Grouping ChannelGrouping `json:"grouping" msgpack:"grouping"`
 }
 
 func (ChannelView) isViewVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *ChannelView) SetDefaults() {
-	c.Layout = ChannelLayoutTree
+	c.Grouping = ChannelGroupingFolder
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ChannelView) Validate() error {
-	v := validate.New("ChannelView")
-	v.Ternaryf("layout", !c.Layout.IsValid(), "invalid layout: %v", c.Layout)
+	v := validate.New()
+	v.Ternaryf("grouping", !c.Grouping.IsValid(), "invalid grouping: %v", c.Grouping)
 	v.Exec(c.Base.Validate)
+	if c.Where != nil {
+		v.Exec(func() error { return validate.PathedError(c.Where.Validate(), "where") })
+	}
 	return v.Error()
 }
 
@@ -320,7 +328,7 @@ func (u View) Type() Type {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u View) Validate() error {
-	v := validate.New("View")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case RangeView:

@@ -115,7 +115,7 @@ type ModuleConfig struct {
 }
 
 func NewModule(ctx context.Context, cfg ModuleConfig) (node.Factory, error) {
-	v := validate.New("arc.status")
+	v := validate.New()
 	v.NotNil("status", cfg.Status)
 	v.NotNil("reporter", cfg.Reporter)
 	if cfg.Runtime != nil {

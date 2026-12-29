@@ -59,22 +59,21 @@ var _ = Describe("Device keys", func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		MustOpen(
-			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.EdgeConfig]{DB: db}),
+			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v2.EdgeConfig]{DB: db}),
 		)
 		old := v2.EdgeConfig{
 			Key:    uuid.New(),
 			Device: "plant",
 			Group:  "g",
 		}
-		Expect(gorp.NewCreate[uuid.UUID, v2.EdgeConfig]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[uuid.UUID, *v2.EdgeConfig]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v3.EdgeConfig]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v3.EdgeConfig]{
 			DB: db, Migrations: []gorp.Migration{v3.EdgeMigration},
 		}))
 		var got v3.EdgeConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.EdgeConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.EdgeConfig](old.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.EdgeConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.EdgeConfig](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Device).To(HaveValue(Equal(device.TypedKey("plant"))))
 		Expect(got.Group).To(Equal("g"))

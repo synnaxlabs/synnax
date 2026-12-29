@@ -28,6 +28,9 @@ inline const x::errors::Error TEMPORARY = driver::errors::TEMPORARY_HARDWARE_ERR
 /// connects again.
 inline const x::errors::Error UNREACHABLE = TEMPORARY.sub("unreachable");
 inline const x::errors::Error NO_CONNECTION = UNREACHABLE.sub("no_connection");
+/// @brief a connection attempt that ended before the server opened a channel, such as
+/// on a server that is off. It holds no Session on the server.
+inline const x::errors::Error NOT_OPENED = UNREACHABLE.sub("not_opened");
 /// @brief the server refused to open or activate a Session. The Driver tries again,
 /// since a server with a full Session table refuses valid credentials.
 inline const x::errors::Error SESSION_REJECTED = TEMPORARY.sub("session_rejected");
@@ -63,6 +66,16 @@ inline const x::errors::Error CLIENT_CERTIFICATE_REJECTED = SECURITY.sub(
 inline const x::errors::Error SERVER_CERTIFICATE_UNTRUSTED = SECURITY.sub(
     "server_certificate_untrusted"
 );
+/// @brief the configuration trusts the first server certificate, and no certificate
+/// is pinned yet. Only the health check that pins one trusts the first, so a task that
+/// gets it tries again until the pin lands.
+inline const x::errors::Error SERVER_CERTIFICATE_UNPINNED(
+    TEMPORARY.sub("server_certificate_unpinned"),
+    "Waiting for the server certificate to be trusted. The OPC UA scan task of the "
+    "Driver trusts the certificate that the server presents on its next check of the "
+    "server, so that task must run. You can also trust it in the server's connection "
+    "settings."
+);
 /// @brief the server certificate is outside its validity period.
 inline const x::errors::Error SERVER_CERTIFICATE_TIME_INVALID = SECURITY.sub(
     "server_certificate_time_invalid"
@@ -71,6 +84,11 @@ inline const x::errors::Error SERVER_CERTIFICATE_TIME_INVALID = SECURITY.sub(
 /// @brief specific OPC UA error codes mapped to error types
 inline const x::errors::Error INVALID_ENDPOINT = CRITICAL.sub(
     "BadTcpEndpointUrlInvalid"
+);
+/// @brief the server refused a whole request, since it names more nodes than the
+/// server allows.
+inline const x::errors::Error TOO_MANY_OPERATIONS = CRITICAL.sub(
+    "BadTooManyOperations"
 );
 
 /// @brief converts the status of a service call to an error. A status that means the

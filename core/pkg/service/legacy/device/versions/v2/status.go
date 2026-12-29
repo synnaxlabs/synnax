@@ -38,8 +38,7 @@ func NewUnknownStatusMigration(statuses *status.Service) gorp.Migration {
 		"v63_device_unknown_status_disabled",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var devices []Device
-			if err := gorp.NewRetrieve[Key, Device]().
-				Entries(&devices).
+			if err := gorp.BindValues(gorp.NewRetrieve[Key, *Device](), &devices).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -63,7 +62,7 @@ func NewUnknownStatusMigration(statuses *status.Service) gorp.Migration {
 					continue
 				}
 				s.Variant = status.VariantDisabled
-				if err := w.Set(ctx, s.ToAny()); err != nil {
+				if err := w.Set(ctx, new(s.ToAny())); err != nil {
 					return err
 				}
 			}

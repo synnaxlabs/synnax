@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,9 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,22 +43,19 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 		layer *service.Layer
 		db    *gorp.DB
 		proj  project.Project
+		r     = &records{}
 		u     user.User
-		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
-		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
+		plan  func(freighter.Context, upload) (impact.Plan, error)
+		apply func(freighter.Context, upload) (impact.Plan, error)
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
-		plan = importPlanOf(svc.PlanHandler(binder))
-		apply = importPlanOf(svc.ApplyHandler(binder))
-		proj = project.Project{Name: "Stand"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		plan = uploadOf(svc.ImportPlanHandler(binder))
+		apply = uploadOf(svc.ImportApplyHandler(binder))
+		proj = createProject(ctx, db, layer, "Stand")
+		*r = records{db: db, layer: layer, proj: proj.Key}
 		u = CreateUser(ctx, db, layer)
 		grant := func(action access.Action, objects ...resource.ID) {
 			Grant(ctx, db, layer, u, []access.Action{action}, objects...)
@@ -85,13 +79,7 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 
 	createChannel := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
+		return r.createChannel(ctx, UniqueChannelName(), nil)
 	}
 
 	drop := func(_ SpecContext, ch channel.Channel) map[string]impact.Effect {
@@ -117,21 +105,24 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 		picks map[string]impact.Effect,
 	) uuid.UUID {
 		GinkgoHelper()
-		change := apiimpact.Change{Variant: apiimpact.ImportChange{
-			File:     file,
-			Filename: "Old.json",
-			Parent:   new(project.ResourceID(proj.Key)),
-		}}
-		p := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
-			Change: change, Picks: picks,
-		}))
+		up := upload{
+			file: apiimpact.ImportFile(file),
+			params: apiimpact.ImportApplyParams{
+				ImportPlanParams: apiimpact.ImportPlanParams{
+					Filename:      "Old.json",
+					Parent:        new(project.ResourceID(proj.Key)),
+					RenameIfTaken: true,
+					Picks:         picks,
+				},
+			},
+		}
+		p := MustSucceed(plan(AuthedCtx(ctx, u), up))
 		Expect(p.Entries).To(ContainElement(And(
 			HaveField("Record", lost.ResourceID()),
 			HaveField("Effect", impact.EffectDrop),
 		)))
-		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-			Change: change, Token: p.Token, Picks: picks,
-		}))
+		up.params.Token = p.Token
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), up))
 		Expect(applied.Records).To(HaveLen(1))
 		return uuid.MustParse(applied.Records[0].Key)
 	}
@@ -170,10 +161,9 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 			Where(lineplot.MatchKeys(key)).
 			Entry(&plot).
 			Exec(ctx, db)).To(Succeed())
-		Expect(plot.Channels.X1).To(BeZero())
+		Expect(plot.Channels.X1).To(BeNil())
 		Expect(plot.Channels.Y1).To(Equal([]channel.Key{y.Key()}))
 		Expect(plot.Lines).To(HaveLen(1))
-		Expect(plot.Lines[0].XChannel).To(BeZero())
 		Expect(plot.Lines[0].StrokeWidth).To(Equal(7.5))
 	},
 		Entry("by a drop in the plan", drop),

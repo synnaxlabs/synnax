@@ -38,7 +38,7 @@ type Role struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Role) Validate() error {
-	v := validate.New("Role")
+	v := validate.New()
 	v.NotEmptyString("name", r.Name)
 	return v.Error()
 }

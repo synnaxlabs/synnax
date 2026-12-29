@@ -9,32 +9,24 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
-import { xy } from "@synnaxlabs/x";
+import { Store } from "@synnaxlabs/lyra/store";
+import { deep, xy } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 
 import { port } from "@/schematic/port";
+import type { Tube } from "@/schematic/tube";
 import { Diagram } from "@/vis/diagram";
-
-/** Tube is the tube of a pipe, as the symbol it meets sees it. */
-export interface Tube {
-  /** width is the outer width of the tube. */
-  width: number;
-  /** wall is the width of each of the tube's two walls. */
-  wall: number;
-  /** inner is the outer width of the tube inside a jacket, absent with no jacket. */
-  inner?: number;
-}
 
 /** Held is the line that holds a handle. */
 export interface Held {
   key: string;
   /** tube is the line's tube, absent for a line with no tube, such as a wire. */
-  tube?: Tube;
+  tube?: Tube.Tube;
 }
 
 /** HeldLine is a line and the handles at its two ends. */
 export interface HeldLine extends Pick<schematic.Edge, "key" | "source" | "target"> {
-  tube?: Tube;
+  tube?: Tube.Tube;
 }
 
 /** Occupied holds, by node key and then handle key, the line that holds each handle. */
@@ -42,13 +34,38 @@ type Occupied = ReadonlyMap<string, ReadonlyMap<string, Held>>;
 
 const NONE: ReadonlyMap<string, Held> = new Map();
 
-const [Context, useContext] = context.create<Occupied>({
-  defaultValue: new Map(),
-  displayName: "Handle.Context",
-});
+const Lines = Store.createEntries<ReadonlyMap<string, Held>>(
+  "Handle.Lines",
+  deep.equal,
+);
 
 /** OccupiedProvider tells each handle which line holds it. */
-export const OccupiedProvider = Context;
+export const OccupiedProvider = Lines.Context;
+
+/** useHeld returns the line that holds each handle of the node, by handle key. It keeps
+ * its identity until one of those lines changes. */
+export const useHeld = (node: string | null): ReadonlyMap<string, Held> =>
+  Lines.useEntry(node ?? "") ?? NONE;
+
+/** tubesOf returns the outer width of the pipe on each handle that a pipe holds. */
+const tubesOf = (held: ReadonlyMap<string, Held>): ReadonlyMap<string, number> => {
+  const tubes = new Map<string, number>();
+  held.forEach(({ tube }, key) => {
+    if (tube != null) tubes.set(key, tube.width);
+  });
+  return tubes;
+};
+
+/** useTubes returns the outer width of the pipe on each handle of the node. */
+export const useTubes = (node: string): ReadonlyMap<string, number> =>
+  tubesOf(useHeld(node));
+
+/** useAllTubes returns a function that returns the outer width of the pipe on each
+ * handle of a node. */
+export const useAllTubes = (): ((node: string) => ReadonlyMap<string, number>) => {
+  const lines = Lines.useEntries();
+  return (node) => tubesOf(lines.get(node) ?? NONE);
+};
 
 const widthOf = (held: Held | undefined): number => held?.tube?.width ?? 0;
 
@@ -72,24 +89,21 @@ export const occupiedOf = (lines: HeldLine[]): Occupied => {
   return out;
 };
 
-/** useOccupied returns true when a line holds the port of the node's handle param: that
- * handle, or another handle of the node at its point. */
-export const useOccupied = (node: string | null, param: string): boolean => {
-  const occupied = useContext();
-  const handleBounds = useNodesStore((s) =>
-    node == null ? undefined : s.nodeLookup.get(node)?.internals.handleBounds,
+/** useOccupied returns the handles of the node whose port a line holds: each handle
+ * that a line holds, and each other handle at its point. */
+export const useOccupied = (node: string): ReadonlySet<string> => {
+  const held = useHeld(node);
+  const handleBounds = useNodesStore(
+    (s) => s.nodeLookup.get(node)?.internals.handleBounds,
   );
-  const held = node == null ? undefined : occupied.get(node);
-  if (held == null) return false;
   const ports = Diagram.portsOf({ positionAbsolute: xy.ZERO, handleBounds });
-  return port.keysAt(ports, param).some((key) => held.has(key));
+  return new Set([...held.keys()].flatMap((key) => port.keysAt(ports, key)));
 };
 
-/** useHeld returns the line that holds each handle of the node, by handle key. */
-export const useHeld = (node: string | null): ReadonlyMap<string, Held> => {
-  const occupied = useContext();
-  return (node == null ? undefined : occupied.get(node)) ?? NONE;
-};
+/** OccupiedContext hands useOccupied of a node to each of its handles. */
+export const [OccupiedContext, useOccupiedContext] = context.create<
+  ReadonlySet<string>
+>({ defaultValue: new Set(), displayName: "Handle.OccupiedContext" });
 
 const [EndsContext, useEndsContext] = context.create<schematic.Ends | undefined>({
   defaultValue: undefined,

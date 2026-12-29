@@ -17,6 +17,8 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -29,7 +31,7 @@ const tableName = "can_bus"
 // Retrieve is used to retrieve Bus records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Bus]
+	gorp    gorp.Retrieve[Key, *Bus]
 	indexes indexes
 }
 
@@ -38,12 +40,13 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name          *gorp.SortedIndex[Key, Bus, string]
-	rack          *gorp.KeyReference[Key, Bus, rack.Key]
-	readsIndex    *gorp.KeyReference[Key, Bus, channel.Key]
-	readsChannels *gorp.KeyReference[Key, Bus, channel.Key]
-	writesChannel *gorp.KeyReference[Key, Bus, channel.Key]
-	search        *gorp.SearchIndex[Key, Bus]
+	name          *gorp.SortedIndex[Key, *Bus, string]
+	rack          *gorp.KeyReference[Key, *Bus, rack.Key]
+	project       *gorp.KeyReference[Key, *Bus, project.Key]
+	readsChannels *gorp.KeyReference[Key, *Bus, channel.Key]
+	writesChannel *gorp.KeyReference[Key, *Bus, channel.Key]
+	search        *gorp.SearchIndex[Key, *Bus]
+	sibling       *gorp.UniqueIndex[Key, *Bus, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -51,11 +54,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Bus, string](
+		name: gorp.NewSortedIndex[Key, *Bus, string](
 			"name",
 			func(e *Bus) string { return compare.TextKey(string(e.Name)) },
 		),
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Bus, rack.Key]{
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Bus, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Restrict,
@@ -75,53 +78,33 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Bus, channel.Key]{
-			Name:     "reads.index",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Bus) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					if v1.Index != 0 {
-						targets = append(targets, v1.Index)
-					}
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Bus, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Owner:    true,
+			Targets: func(e *Bus) []project.Key {
+				if e.Project == nil {
+					return nil
 				}
-				return targets
-			},
-			Locate: func(e *Bus, t channel.Key) []string {
-				for k6, v7 := range e.Reads {
-					if v7.Index == t {
-						return []string{"reads", fmt.Sprint(k6), "index"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Bus, t channel.Key) {
-				for k3, v2 := range e.Reads {
-					if v2.Index == t {
-						v2.Index = 0
-					}
-					e.Reads[k3] = v2
-				}
+				return []project.Key{*e.Project}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *Bus,
-				to map[channel.Key]channel.Key,
+				to map[project.Key]project.Key,
 			) error {
-				for k5, v4 := range e.Reads {
-					if t, ok := to[v4.Index]; ok {
-						v4.Index = t
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
 					}
-					e.Reads[k5] = v4
 				}
 				return nil
 			},
 		}),
-		readsChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Bus, channel.Key]{
+		readsChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Bus, channel.Key]{
 			Name:     "reads.channels",
 			Table:    "channel",
 			OnDelete: gorp.Detach,
@@ -174,7 +157,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Bus, channel.Key]{
+		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Bus, channel.Key]{
 			Name:     "writes.channel",
 			Table:    "channel",
 			OnDelete: gorp.Detach,
@@ -220,30 +203,54 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Bus](
+		search: gorp.NewSearchIndex[Key, *Bus](
 			"search",
 			func(e *Bus) []string {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex("device", siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Bus records.
+func siblingOf(e *Bus) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Bus],
+) group.NamedTable[Key, *Bus] {
+	return group.NamedTable[Key, *Bus]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Bus, name string) { e.Name = name },
 	}
 }
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Bus] {
-	return []gorp.Index[Key, Bus]{
+func (i indexes) all() []gorp.Index[Key, *Bus] {
+	return []gorp.Index[Key, *Bus]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Bus] {
-	return []gorp.Reference[Key, Bus]{
+func (i indexes) references() []gorp.Reference[Key, *Bus] {
+	return []gorp.Reference[Key, *Bus]{
 		i.rack,
-		i.readsIndex,
+		i.project,
 		i.readsChannels,
 		i.writesChannel,
 	}
@@ -252,13 +259,13 @@ func (i indexes) references() []gorp.Reference[Key, Bus] {
 // MatchSearch matches the buses whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Bus] {
+	return func(r Retrieve) gorp.Filter[Key, *Bus] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Bus]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Bus]
 
 // OrderBy walks the buses in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -268,7 +275,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Bus] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Bus] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -280,7 +287,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Bus] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Bus] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -297,27 +304,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Bus]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Bus]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Bus) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Bus](f)
+	return gorp.MatchBound[Retrieve, Key, *Bus](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Bus](fs...)
+	return gorp.AndBound[Retrieve, Key, *Bus](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Bus](fs...)
+	return gorp.OrBound[Retrieve, Key, *Bus](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Bus](f)
+	return gorp.NotBound[Retrieve, Key, *Bus](f)
 }
 
 // Search filters the buses to those whose text matches
@@ -335,8 +342,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Bus] {
-		return gorp.MatchKeys[Key, Bus](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Bus] {
+		return gorp.MatchKeys[Key, *Bus](keys...)
 	}
 }
 
@@ -344,7 +351,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Rack matches any of the provided
 // values.
 func MatchRacks(vals ...rack.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Bus] {
+	return func(r Retrieve) gorp.Filter[Key, *Bus] {
 		return r.indexes.rack.Filter(vals...)
 	}
 }
@@ -353,7 +360,7 @@ func MatchRacks(vals ...rack.Key) Filter {
 // buses whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Bus] {
+	return func(r Retrieve) gorp.Filter[Key, *Bus] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -365,6 +372,23 @@ func MatchNames(vals ...string) Filter {
 				return want.Contains(e.Name), nil
 			}),
 		)
+	}
+}
+
+// MatchProjects returns a filter for buses
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Bus] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for buses whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Bus] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 
@@ -381,14 +405,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple buses match, the first one is
 // used.
 func (r Retrieve) Entry(e *Bus) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of buses as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Bus) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

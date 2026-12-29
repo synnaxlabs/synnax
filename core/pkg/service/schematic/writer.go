@@ -12,10 +12,12 @@ package schematic
 import (
 	"context"
 	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
@@ -29,9 +31,12 @@ import (
 // method.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Schematic]
+	table      *gorp.Table[Key, *Schematic]
+	named      group.NamedTable[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
+	lines      map[EdgeConfigType]symbol.Builtin
+	outlines   set.Set[string]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -42,15 +47,29 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a schematic whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given schematic, assigning a new key when s.Key is zero. The
 // schematic must belong to a project. A schematic in a group belongs to the project
 // that holds the group. Create returns an error wrapping validate.ErrValidation when a
-// schematic with s.Key exists.
+// schematic with s.Key exists, another one has its name in its group or project, or an
+// off-page reference links to a page of another project.
 func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if err := w.prepare(ctx, s); err != nil {
 		return err
 	}
 	if err := w.checkBindings(ctx, *s, nil); err != nil {
+		return err
+	}
+	if err := w.checkOutlines(*s, nil); err != nil {
+		return err
+	}
+	if err := w.checkPages(ctx, nil, s); err != nil {
 		return err
 	}
 	return w.insert(ctx, s)
@@ -68,23 +87,14 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 		}
 		s.Project = proj
 	}
-	if err := s.Validate(); err != nil {
-		return err
-	}
-	if err := validateKeys(*s); err != nil {
-		return err
-	}
-	if err := validateNozzles(*s); err != nil {
-		return err
-	}
-	if err := validateParents(*s); err != nil {
+	if err := validateDocument(*s); err != nil {
 		return err
 	}
 	return project.CheckMember(s.Project)
 }
 
 func (w Writer) insert(ctx context.Context, s *Schematic) error {
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -101,12 +111,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.table.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, Schematic](keys...),
+			gorp.MatchKeys[Key, *Schematic](keys...),
 			gorp.Match(func(_ gorp.Context, e *Schematic) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e Schematic) Schematic {
+		Change(func(_ gorp.Context, e *Schematic) *Schematic {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -141,7 +151,7 @@ func (w Writer) Delete(
 	keys ...Key,
 ) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Schematic](keys...)).
+		Where(gorp.MatchKeys[Key, *Schematic](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -153,15 +163,15 @@ func (w Writer) Delete(
 // and stores nothing, if the actions leave the schematic invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Schematic](key)).
-		ChangeErr(func(_ gorp.Context, prev Schematic) (Schematic, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Schematic](key)).
+		ChangeErr(func(_ gorp.Context, prev *Schematic) (*Schematic, error) {
+			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return Schematic{}, err
+				return nil, err
 			}
 			only, err := rebound(acts)
 			if err != nil {
-				return Schematic{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -173,30 +183,92 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return Schematic{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = next.Validate(); err != nil {
-				return Schematic{}, err
+			if err := validateDocument(next); err != nil {
+				return nil, err
 			}
-			if err = validateKeys(next); err != nil {
-				return Schematic{}, err
+			if err := w.checkBindings(ctx, next, only); err != nil {
+				return nil, err
 			}
-			if err = validateNozzles(next); err != nil {
-				return Schematic{}, err
+			if err := w.checkOutlines(next, only); err != nil {
+				return nil, err
 			}
-			if err = validateParents(next); err != nil {
-				return Schematic{}, err
+			if err := w.checkPages(ctx, prev, &next); err != nil {
+				return nil, err
 			}
-			if err = w.checkBindings(ctx, next, only); err != nil {
-				return Schematic{}, err
-			}
-			return next, project.CheckMember(next.Project)
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil
+}
+
+// checkPages returns a gorp.OwnerError when an off-page reference of next links to a
+// page of another project that no node of prev links to. prev is nil for a new
+// schematic. A page is one of several types, so no reference of the table covers it.
+// The pages stay when the schematic moves into another project, as the tabs of a panel
+// do.
+func (w Writer) checkPages(ctx context.Context, prev, next *Schematic) error {
+	var held set.Set[Page]
+	for i, n := range next.Nodes {
+		page, ok := pageOf(n)
+		if !ok {
+			continue
+		}
+		if held == nil {
+			held = pagesOf(prev)
+		}
+		if held.Contains(page) {
+			continue
+		}
+		if err := w.table.CheckOwners(
+			ctx,
+			w.tx,
+			next,
+			"nodes.config.page",
+			gorp.Target{Table: string(page.Type), Key: page.Key},
+		); err != nil {
+			return validate.PathedError(err, "nodes", strconv.Itoa(i), "config", "page")
+		}
+	}
+	return nil
+}
+
+// pagesOf returns the pages that the nodes of s link to. It is never nil.
+func pagesOf(s *Schematic) set.Set[Page] {
+	pages := make(set.Set[Page])
+	if s == nil {
+		return pages
+	}
+	for _, n := range s.Nodes {
+		if page, ok := pageOf(n); ok {
+			pages.Add(page)
+		}
+	}
+	return pages
+}
+
+// pageOf returns the page that n links to, and false when it links to none.
+func pageOf(n Node) (Page, bool) {
+	ref, ok := n.Config.Variant.(OffPageReferenceNodeConfig)
+	return ref.Page, ok && ref.Page.Key != ""
+}
+
+// validateDocument returns an error when s breaks a rule that needs no other record.
+func validateDocument(s Schematic) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := validateKeys(s); err != nil {
+		return err
+	}
+	if err := validateNozzles(s); err != nil {
+		return err
+	}
+	return validateParents(s)
 }
 
 // validateKeys returns an error wrapping validate.ErrValidation when a node or edge of

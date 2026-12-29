@@ -419,6 +419,22 @@ var _ = Describe("LiftMessage", func() {
 		)
 	})
 
+	It("Should drop a disabled index field, so the read takes its time on arrival",
+		func() {
+			old := inlineField("")
+			old.Disabled = true
+			f, read := lift(old, true)
+			Expect(f.Type()).To(Equal(payload.KindTimestamp))
+			Expect(read.Index).To(BeNil())
+			Expect(read.Bindings).To(BeEmpty())
+			Expect(paths).To(ContainElement("e.index"))
+			Expect(changes).To(ContainElement(
+				"index field f1 is disabled and was dropped, so the read takes its " +
+					"time on arrival",
+			))
+		},
+	)
+
 	It("Should drop an index that names no field", func() {
 		_, read := v0.LiftMessage(
 			[]v0.InlineField{inlineField(telem.Float64T)}, "gone", found, "e", note,

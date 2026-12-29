@@ -68,7 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("table")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	return v.Error()
@@ -76,9 +76,8 @@ func (c ServiceConfig) Validate() error {
 
 // Service is the primary service for retrieving and modifying tables from Synnax.
 type Service struct {
-	cfg     ServiceConfig
 	closer  io.MultiCloser
-	table   *gorp.Table[Key, Table]
+	table   *gorp.Table[Key, *Table]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -92,13 +91,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
 		state:   actions.NewState[Key, Action](cfg.DB),
 		indexes: newIndexes(),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Table]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Table]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -106,9 +104,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Migrations: versions.Migrations,
 		// A named color delete rewrites the table outside any table write, so the
 		// service sends the table as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, t Table) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, t *Table) error {
 			s.state.Dispatcher().
-				Attach(tx, t.Key, NewCreateAction(CreatePayload{Table: t}))
+				Attach(tx, t.Key, NewCreateAction(CreatePayload{Table: *t}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
@@ -127,7 +125,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}); !ok(err, nil) {
 			return nil, err
 		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Table]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Table]{
 			Changes:     s.table.Changes,
 			Resource:    ResourceID,
 			SetDisabled: new(true),
@@ -157,8 +155,18 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		tbl:        s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored table whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of tables.

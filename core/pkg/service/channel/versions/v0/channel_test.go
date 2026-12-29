@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/control"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -74,36 +73,6 @@ var _ = Describe("Channel", func() {
 		It("Should return false for a leased channel", func() {
 			Expect(v0.Channel{Leaseholder: 1}.Free()).To(BeFalse())
 		})
-	})
-
-	Describe("Distribution", func() {
-		It(
-			"Should return the distribution-layer representation of the channel",
-			func() {
-				ch := v0.Channel{
-					Name:        "temp",
-					Leaseholder: 1,
-					DataType:    telem.Float32T,
-					IsIndex:     true,
-					LocalKey:    2,
-					LocalIndex:  3,
-					Virtual:     true,
-					Concurrency: control.ConcurrencyShared,
-					Internal:    true,
-					Expression:  "a + b",
-				}
-				Expect(ch.Distribution()).To(Equal(channel.Channel{
-					Name:        "temp",
-					Leaseholder: 1,
-					DataType:    telem.Float32T,
-					IsIndex:     true,
-					LocalKey:    2,
-					LocalIndex:  3,
-					Virtual:     true,
-					Concurrency: control.ConcurrencyShared,
-				}))
-			},
-		)
 	})
 
 	Describe("Equals", func() {
@@ -384,14 +353,14 @@ var _ = Describe("NormalizeKeys", func() {
 				e.GorpKey(),
 				e,
 			)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Channel]{
+			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Channel]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.NormalizeKeys},
 			}))
 			var res v0.Channel
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[v0.Key, v0.Channel](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[v0.Key, *v0.Channel](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

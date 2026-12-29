@@ -15,6 +15,7 @@ import * as z from "zod";
 import { color } from "@/color";
 import { enumeration } from "@/enumeration";
 import { group } from "@/group";
+import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
@@ -23,6 +24,22 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
+
+export const GRAY_ROLES = [
+  "ground",
+  "box",
+  "wall",
+  "quiet",
+  "line",
+  "rest",
+  "text",
+  "key",
+] as const;
+const grayRoleZSchema = z.enum(GRAY_ROLES);
+type GrayRoleZSchema = typeof grayRoleZSchema;
+export interface GrayRoleZ extends GrayRoleZSchema {}
+export const grayRoleZ: GrayRoleZ = grayRoleZSchema;
+export type GrayRole = z.infer<typeof grayRoleZ>;
 const handleZSchema = z.object({
   /** key is the handle identifier. */
   key: z.string(),
@@ -292,7 +309,18 @@ export interface ColorPaintZ extends ColorPaintZSchema {}
 export const colorPaintZ: ColorPaintZ = colorPaintZSchema;
 export interface ColorPaint extends z.infer<typeof colorPaintZ> {}
 
-export const PAINT_TYPES = ["entry", "contrast", "node", "color"] as const;
+const themePaintZSchema = z.object({
+  type: z.literal("theme"),
+  /** role is the gray of the theme, named by its use. */
+  role: grayRoleZ,
+});
+type ThemePaintZSchema = typeof themePaintZSchema;
+export interface ThemePaintZ extends ThemePaintZSchema {}
+/** ThemePaint is a gray of the theme, so the paint follows the theme. */
+export const themePaintZ: ThemePaintZ = themePaintZSchema;
+export interface ThemePaint extends z.infer<typeof themePaintZ> {}
+
+export const PAINT_TYPES = ["entry", "contrast", "node", "color", "theme"] as const;
 const paintTypeZSchema = z.enum(PAINT_TYPES);
 type PaintTypeZSchema = typeof paintTypeZSchema;
 export interface PaintTypeZ extends PaintTypeZSchema {}
@@ -304,12 +332,13 @@ const paintZSchema = z.discriminatedUnion("type", [
   contrastPaintZ,
   nodePaintZ,
   colorPaintZ,
+  themePaintZ,
 ]);
 type PaintZSchema = typeof paintZSchema;
 export interface PaintZ extends PaintZSchema {}
 /** Paint is the color of a fill or stroke. */
 export const paintZ: PaintZ = paintZSchema;
-export type Paint = EntryPaint | ContrastPaint | NodePaint | ColorPaint;
+export type Paint = EntryPaint | ContrastPaint | NodePaint | ColorPaint | ThemePaint;
 
 export const PAINT_SCHEMAS: {
   [K in PaintType]: z.ZodType<Extract<Paint, { type: K }>>;
@@ -318,6 +347,7 @@ export const PAINT_SCHEMAS: {
   contrast: contrastPaintZ,
   node: nodePaintZ,
   color: colorPaintZ,
+  theme: themePaintZ,
 };
 
 const spinMotionZSchema = z.object({
@@ -485,6 +515,7 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -494,6 +525,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the symbols in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the symbols in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -722,6 +755,8 @@ const symbolZSchema = z.object({
   data: specZ,
   /** group is the group the symbol sits in, if any. */
   group: group.keyZ.optional(),
+  /** project is the project that holds the symbol. Absent when global. */
+  project: project.keyZ.optional(),
   /**
    * uses are the schematics that use the symbol and that the caller can read, filled
    * only when a retrieve request asks for them.

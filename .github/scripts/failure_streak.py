@@ -28,6 +28,7 @@ script reads:
   runs since the last pass.
 
 A workflow that runs once a day posts each failure, since each failure starts a streak.
+A failure post names the failed jobs.
 
 When a later attempt of a run decides, the newest earlier attempt that passed or failed
 stands just before it. So a later attempt that passes after a failed attempt posts the
@@ -38,6 +39,7 @@ nothing when a newer run already decided.
 
 import json
 import os
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -45,6 +47,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import failed_jobs
 import gh
 
 Api = Callable[..., str]
@@ -217,9 +220,25 @@ def message(api: Api, repo: str, run: dict[str, Any]) -> str:
     return decide(run["name"], run["html_url"], runs, complete)
 
 
+def failed_line(api: Api, repo: str, run: dict[str, Any]) -> str:
+    """Returns the line that names the failed jobs of the run attempt, or no text when
+    they cannot be read, so the failure still posts."""
+    attempt = run.get("run_attempt") or 1
+    path = f"actions/runs/{run['id']}/attempts/{attempt}/jobs?per_page=100"
+    try:
+        return failed_jobs.failed(failed_jobs.read(api, repo, path))
+    except subprocess.CalledProcessError as e:
+        print(f"Could not read the jobs: {e}", file=sys.stderr)
+        return ""
+
+
 def main(argv: list[str]) -> None:
     run = json.loads(Path(argv[1]).read_text())
-    print(message(gh.api, os.environ["GITHUB_REPOSITORY"], run))
+    repo = os.environ["GITHUB_REPOSITORY"]
+    text = message(gh.api, repo, run)
+    print(text)
+    if text and parse(run).failed:
+        print(failed_line(gh.api, repo, run))
 
 
 if __name__ == "__main__":

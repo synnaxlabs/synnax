@@ -14,8 +14,8 @@ import (
 )
 
 // Resources returns the resource.Provider of schematics.
-func (s *Service) Resources() *resource.TableProvider[Key, Schematic] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Schematic]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Schematic] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Schematic]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

@@ -67,7 +67,7 @@ type Order struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Order) Validate() error {
-	v := validate.New("Order")
+	v := validate.New()
 	v.Ternaryf("field", !o.Field.IsValid(), "invalid field: %v", o.Field)
 	return v.Error()
 }
@@ -89,7 +89,7 @@ type RetrieveRequest struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
-	v := validate.New("RetrieveRequest")
+	v := validate.New()
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
 	}
@@ -108,7 +108,7 @@ type RetrieveResponse struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveResponse) Validate() error {
-	v := validate.New("RetrieveResponse")
+	v := validate.New()
 	for i := range r.Ranges {
 		v.Exec(func() error { return validate.PathedError(r.Ranges[i].Validate(), "ranges", strconv.Itoa(i)) })
 	}

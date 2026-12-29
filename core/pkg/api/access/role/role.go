@@ -42,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.access.role")
+	v := validate.New()
 	v.NotNil("rbac", c.RBAC)
 	return v.Error()
 }
@@ -68,6 +68,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a role whose name is taken the first free number, such as
+		// "Overview (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	// CreateResponse holds the created roles.
 	CreateResponse struct {
@@ -118,7 +121,9 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.Role.NewWriter(tx, allowInternal).WithDispatchKey(req.DispatchKey)
+	w := s.internal.Role.NewWriter(tx, allowInternal).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	if err := w.CreateMany(ctx, &req.Roles); err != nil {
 		return CreateResponse{}, err
 	}

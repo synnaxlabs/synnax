@@ -260,8 +260,8 @@ var _ = Describe("Directories", func() {
 			)
 			first = defaults.Fill(first)
 			second = defaults.Fill(second)
-			Expect(gorp.NewCreate[arc.Key, arc.Arc]().
-				Entries(&[]arc.Arc{first, second}).
+			Expect(gorp.NewCreate[arc.Key, *arc.Arc]().
+				Entries(&[]*arc.Arc{&first, &second}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(w.Move(ctx, root, lib.Key, first.ResourceID(), second.ResourceID())).
 				To(MatchError(ContainSubstring(`name "dup" is already used`)))
@@ -326,7 +326,7 @@ var _ = Describe("Directories", func() {
 					arc.Base{Key: uuid.New(), Name: "time", Directory: &lib.Key},
 				)
 				m = defaults.Fill(m)
-				Expect(gorp.NewCreate[arc.Key, arc.Arc]().
+				Expect(gorp.NewCreate[arc.Key, *arc.Arc]().
 					Entry(&m).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(setDirectory(ctx, m, root)).

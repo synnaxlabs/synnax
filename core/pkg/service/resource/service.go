@@ -72,7 +72,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("resource")
+	v := validate.New()
 	v.NotNil("providers", c.Providers)
 	for t, p := range c.Providers {
 		v.NotNil(fmt.Sprintf("providers.%s", t), p)
@@ -134,7 +134,7 @@ func (s *Service) Search(
 	snap gorp.Snapshot,
 	q SearchQuery,
 ) ([]Resource, error) {
-	v := validate.New("resource.search")
+	v := validate.New()
 	v.GreaterThanEq("limit", q.Limit, 0)
 	v.LessThanEq("limit", q.Limit, maxSearchLimit)
 	for _, t := range q.Types {
@@ -213,7 +213,7 @@ func (s *Service) Retrieve(
 	allowed func(ID) bool,
 	ids ...ID,
 ) ([]Resource, error) {
-	v := validate.New("resource.retrieve")
+	v := validate.New()
 	for _, id := range ids {
 		s.validateType(v, "ids", id.Type)
 	}

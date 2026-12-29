@@ -10,6 +10,8 @@
 package opcua_test
 
 import (
+	"context"
+	"encoding/json/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,14 +21,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -37,6 +42,7 @@ import (
 var _ = Describe("Service", func() {
 	var (
 		svc        *opcua.Service
+		scales     *scale.Service
 		channelSvc *channel.Service
 		racks      *rack.Service
 		tasks      *tasktestutil.Tasks
@@ -45,20 +51,19 @@ var _ = Describe("Service", func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: db,
 		}))
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groupSvc := channeltestutil.OpenGroups(ctx, db)
 		channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 		secrets := secrettestutil.OpenService(
 			ctx,
 			db,
 			secret.ServiceConfig{EncryptionKey: secretsKey},
 		)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		svc = MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
-			DB:     db,
-			Status: statusSvc,
-			Secret: secrets,
+			DB:      db,
+			Status:  statusSvc,
+			Secret:  secrets,
+			Channel: channelSvc,
 			Certificate: MustOpen(
 				certificate.OpenService(ctx, certificate.ServiceConfig{
 					DB:      db,
@@ -68,6 +73,7 @@ var _ = Describe("Service", func() {
 					HostKey: node.Identity.HostKey,
 				}),
 			),
+			Scale: scales,
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -96,7 +102,71 @@ var _ = Describe("Service", func() {
 			Entry("status", "status"),
 			Entry("secret", "secret"),
 			Entry("certificate", "certificate"),
+			Entry("channel", "channel"),
+			Entry("scale", "scale"),
 		)
+	})
+
+	It("Should change the config hash with the scale of an enabled channel", func(
+		ctx SpecContext,
+	) {
+		key := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+		create := func(ctx context.Context, disabled bool) task.Key {
+			GinkgoHelper()
+			return MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{
+					"key": "a", "node_id": "ns=2;i=1", "data_type": "float32",
+					"scale":    key,
+					"disabled": disabled,
+				}},
+			}))
+		}
+		used, unused := create(ctx, false), create(ctx, true)
+		before := MustSucceed(svc.Read.Hash(ctx, db, used))
+		beforeUnused := MustSucceed(svc.Read.Hash(ctx, db, unused))
+		Expect(scaletestutil.Set(ctx, db, scales, key, 250, "curve", "slope")).
+			To(Succeed())
+		Expect(svc.Read.Hash(ctx, db, used)).ToNot(Equal(before))
+		Expect(svc.Read.Hash(ctx, db, unused)).To(Equal(beforeUnused))
+	})
+
+	It("Should bound the samples that one read holds", func(ctx SpecContext) {
+		in := msgpack.EncodedJSON{
+			"sample_rate": 1e9,
+			"stream_rate": 1,
+			"channels": []any{
+				map[string]any{"key": "a", "node_id": "ns=2;i=1"},
+				map[string]any{"key": "b", "node_id": "ns=2;i=2", "disabled": true},
+			},
+		}
+		By("Refusing the config in the generated validation")
+		var parsed opcua.ReadConfig
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
+		Expect(parsed.Validate()).To(MatchError(ContainSubstring(
+			"sample_rate: must be at most 100,000,000 times the stream rate",
+		)))
+		parsed.StreamRate = 10
+		if err := parsed.Validate(); err != nil {
+			Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
+		}
+		By("Refusing an import at the current version as a save refuses it")
+		_, saveErr := svc.Read.Prepare(ctx, db, uuid.New(), "", in)
+		Expect(saveErr).To(MatchError(ContainSubstring(
+			"sample_rate: must be at most 100,000,000 times the stream rate",
+		)))
+		current := MustSucceed(
+			MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+				Normalize(ctx, db),
+		)
+		Expect(current["stream_rate"]).To(BeNumerically("==", 1))
+		Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", current)).
+			Error().To(MatchError(saveErr.Error()))
+		By("Raising the stream rate of an older import, counting enabled channels")
+		older := MustSucceed(
+			MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+				Normalize(ctx, db),
+		)
+		Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
 	})
 
 	Describe("Normalize", func() {
@@ -225,14 +295,15 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	DescribeTable("Should reject a scan config whose rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a scan config with an invalid rate",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"rate": rate,
-			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
+			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "rate: must be greater than 0"),
+		Entry("negative", -1.0, "rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "rate: must be less than or equal to 1e+09"),
 	)
 
 	DescribeTable(
@@ -255,8 +326,39 @@ var _ = Describe("Service", func() {
 			"negative stream rate",
 			10.0,
 			-1.0,
-			"stream_rate: must be greater than 0",
+			"stream_rate: must be greater than or equal to 0",
 		),
+		Entry(
+			"stream rate above 1 GHz",
+			10.0,
+			2e9,
+			"stream_rate: must be less than or equal to 1e+09",
+		),
+	)
+
+	DescribeTable("Should leave disabled channels out of the read-size bound",
+		func(ctx SpecContext, disabled bool) {
+			second := map[string]any{"key": "b", "node_id": "NS=2;I=2"}
+			second["disabled"] = disabled
+			cfg := msgpack.EncodedJSON{
+				"sample_rate": 6e7,
+				"stream_rate": 1.0,
+				"channels": []any{
+					map[string]any{"key": "a", "node_id": "NS=2;I=1"},
+					second,
+				},
+			}
+			if disabled {
+				MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg))
+				return
+			}
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg)).
+				Error().To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+		},
+		Entry("an enabled channel", false),
+		Entry("a disabled channel", true),
 	)
 
 	It("Should accept a zero stream rate under array sampling", func(ctx SpecContext) {
@@ -265,5 +367,104 @@ var _ = Describe("Service", func() {
 			"stream_rate": 0,
 			"sampling":    map[string]any{"type": "array", "size": 1},
 		})).Error().ToNot(HaveOccurred())
+	})
+
+	It("Should bound an imported scan rate above 1 GHz by its version", func(
+		ctx SpecContext,
+	) {
+		in := msgpack.EncodedJSON{"rate": 1e10}
+		By("Refusing an import at the current version as a save refuses it")
+		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
+		Expect(saveErr).To(MatchError(ContainSubstring(
+			"rate: must be less than or equal to 1e+09",
+		)))
+		current := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version(), in,
+		)).Normalize(ctx, db))
+		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
+			Error().To(MatchError(saveErr.Error()))
+		By("Lowering the rate of an older import to 1 GHz")
+		older := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version()-1, in,
+		)).Normalize(ctx, db))
+		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
+
+	Describe("Points", func() {
+		var (
+			channels channel.Keys
+			srv      server.Server
+		)
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 2),
+			)
+			var conn server.Connection
+			conn.SetDefaults()
+			conn.Endpoint = "opc.tcp://localhost:4840"
+			srv = server.Server{
+				Rack:       racks.EmbeddedKey,
+				Name:       uuid.New().String(),
+				Connection: conn,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Servers.NewWriter(tx).Create(ctx, &srv)
+			})).To(Succeed())
+		})
+
+		DescribeTable("Should return the node that a task reads or writes each "+
+			"channel at",
+			func(ctx SpecContext, store func() config.Store, channelField string) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv.Key,
+					"channels": []any{
+						map[string]any{
+							"key":        "a",
+							"node_id":    "NS=2;I=8",
+							channelField: channels[0],
+						},
+						map[string]any{
+							"key":        "b",
+							"node_id":    "NS=2;S=Valve",
+							channelField: channels[1],
+							"disabled":   true,
+						},
+						map[string]any{"key": "c", "node_id": "NS=2;I=9"},
+					},
+				}))
+				id := server.ResourceID(srv.Key)
+				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+					{
+						Channel:  channels[1],
+						Device:   id,
+						Address:  "NS=2;S=Valve",
+						Disabled: true,
+					},
+					{Device: id, Address: "NS=2;I=9"},
+				}))
+			},
+			Entry("read", func() config.Store { return svc.Read }, "channel"),
+			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
+		)
+
+		It("Should return the node of the raw readings of a channel", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": srv.Key,
+				"channels": []any{map[string]any{
+					"key":     "a",
+					"node_id": "NS=2;I=8",
+					"channel": channels[0],
+					"raw":     map[string]any{"channel": channels[1]},
+				}},
+			}))
+			id := server.ResourceID(srv.Key)
+			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+				{Channel: channels[1], Device: id, Address: "NS=2;I=8"},
+			}))
+		})
 	})
 })

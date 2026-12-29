@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { render } from "@testing-library/react";
+import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,17 +24,28 @@ vi.mock("@xyflow/react", async (importOriginal) => {
   return {
     ...actual,
     useNodeId: () => mocks.nodeID,
-    useUpdateNodeInternals: () => {
+    useReactFlowStoreApi: () => {
       if (mocks.nodeID == null) throw new Error("not in RF context");
-      return mocks.updateInternals;
+      return {
+        optionsStore: {
+          getState: () => ({
+            domNode: document,
+            updateNodeInternals: mocks.updateInternals,
+          }),
+        },
+      };
     },
   };
 });
 
 const boundary = (props: Partial<Handle.BoundaryProps> = {}): ReactElement => (
-  <Handle.Boundary orientation="left" {...props}>
-    <span data-testid="child">child</span>
-  </Handle.Boundary>
+  <ReactFlowProvider>
+    <Handle.Boundary orientation="left" {...props}>
+      <span className="react-flow__node" data-id={mocks.nodeID} data-testid="child">
+        child
+      </span>
+    </Handle.Boundary>
+  </ReactFlowProvider>
 );
 
 describe("Handle.Boundary", () => {
@@ -76,7 +88,7 @@ describe("Handle.Boundary", () => {
       expect(mocks.updateInternals).not.toHaveBeenCalled();
       rerender(boundary({ orientation: "top" }));
       expect(mocks.updateInternals).toHaveBeenCalledTimes(1);
-      expect(mocks.updateInternals).toHaveBeenCalledWith("my-node");
+      expect(mocks.updateInternals.mock.calls[0][0].get("my-node").force).toBe(true);
     });
 
     it("should call updateInternals when refreshDeps changes", () => {
@@ -84,7 +96,7 @@ describe("Handle.Boundary", () => {
       const { rerender } = render(boundary({ refreshDeps: 1 }));
       rerender(boundary({ refreshDeps: 2 }));
       expect(mocks.updateInternals).toHaveBeenCalledTimes(1);
-      expect(mocks.updateInternals).toHaveBeenCalledWith("my-node");
+      expect(mocks.updateInternals.mock.calls[0][0].get("my-node").force).toBe(true);
     });
 
     it("should not re-fire updateInternals when neither orientation nor refreshDeps changes", () => {

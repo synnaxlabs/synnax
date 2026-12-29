@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,14 +30,26 @@ var _ = Describe("Check: commits of a stored writer behind the end of a commit o
 				func(ctx SpecContext, opts ...cesium.Option) {
 					db := mustOpenDBOnFS(ctx, openFS(), opts...)
 					index, data := GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, index, data, telem.Int64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      index,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{
+							Key:      data,
+							Index:    index,
+							DataType: telem.Int64T,
+						},
+					)
 					open := func(unstored bool) *cesium.Writer {
 						GinkgoHelper()
-						return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+						return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{index, data},
 							Clock:    index,
 							Start:    10 * telem.SecondTS,
 							Unstored: unstored,
+							Types:    types,
 						}))
 					}
 					write := func(w *cesium.Writer, stamp telem.TimeStamp, v int64) {
@@ -68,8 +81,8 @@ var _ = Describe("Check: commits of a stored writer behind the end of a commit o
 					half := 11*telem.SecondTS + 500*telem.MillisecondTS
 					write(s, half, 3)
 					Expect(commit(s)).To(Equal(half + 1))
-					Expect(s.Close()).To(Succeed())
-					Expect(u.Close()).To(Succeed())
+					Expect(s.Close(ctx)).To(Succeed())
+					Expect(u.Close(ctx)).To(Succeed())
 					stored := func(key cesium.ChannelKey) []telem.Series {
 						GinkgoHelper()
 						return MustSucceed(
@@ -92,10 +105,8 @@ var _ = Describe("Check: commits of a stored writer behind the end of a commit o
 					}))
 				},
 				Entry("with the default file size"),
-				Entry("on the pointer log", cesium.WithPointerLog()),
 				Entry(
 					"on the pointer log, with a file switch at the commit of 11 s",
-					cesium.WithPointerLog(),
 					cesium.WithFileSizeCap(10*telem.Byte),
 				),
 			)

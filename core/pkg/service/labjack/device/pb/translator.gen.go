@@ -110,14 +110,6 @@ func DeviceToPB(r device.Device) (*Device, error) {
 		Model:      modelVal,
 		Ports:      portsVal,
 	}
-	if r.ReadIndex != nil {
-		v := uint32(*r.ReadIndex)
-		pb.ReadIndex = &v
-	}
-	if r.WriteStateIndex != nil {
-		v := uint32(*r.WriteStateIndex)
-		pb.WriteStateIndex = &v
-	}
 	if r.Status != nil {
 		var err error
 		pb.Status, err = statuspb.StatusToPB(*r.Status, xpb.ToAny[device.StatusDetails])
@@ -165,14 +157,6 @@ func DeviceFromPB(pb *Device) (device.Device, error) {
 	r.Name = pb.Name
 	r.Serial = pb.Serial
 	r.Identifier = pb.Identifier
-	if pb.ReadIndex != nil {
-		v := channel.Key(*pb.ReadIndex)
-		r.ReadIndex = &v
-	}
-	if pb.WriteStateIndex != nil {
-		v := channel.Key(*pb.WriteStateIndex)
-		r.WriteStateIndex = &v
-	}
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.FromAny[device.StatusDetails])
 		if err != nil {

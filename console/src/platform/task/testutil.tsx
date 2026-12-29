@@ -9,7 +9,7 @@
 
 import {
   channel,
-  type framer,
+  framer,
   group,
   mqtt,
   panel,
@@ -18,7 +18,7 @@ import {
   rack,
   type resource,
   sift,
-  type Synnax as Client,
+  type Synnax,
   task,
 } from "@synnaxlabs/client";
 import {
@@ -30,8 +30,9 @@ import { Drift } from "@synnaxlabs/drift";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { Panel } from "@synnaxlabs/pluto";
+import { latestSample } from "@synnaxlabs/pluto/ether";
+import { caseconv, id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -48,7 +49,7 @@ import {
   type ReactElement,
   useImperativeHandle,
 } from "react";
-import { expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
+import { describe, expect, it, onTestFailed, onTestFinished, TestRunner } from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -100,9 +101,9 @@ const TASK_FORM_READS = [
  * @param reads - Further types the client may read, such as the servers of the task.
  */
 export const createChannelReadOnlyClient = async (
-  client: Client,
+  client: Synnax,
   reads: resource.ID[] = [],
-): Promise<Client> =>
+): Promise<Synnax> =>
   await createTestClientWithGrants(client, {
     retrieve: [...TASK_FORM_READS, ...reads],
     update: [task.TYPE_RESOURCE_ID],
@@ -112,13 +113,19 @@ export const createChannelReadOnlyClient = async (
  * Creates a client that may read but not update tasks, so a task form stays in
  * preview mode.
  * @param reads - Further types the client may read, such as the servers of the task.
+ * @param commands - The tasks that the client may update and send commands to.
  */
 export const createTaskReadOnlyClient = async (
-  client: Client,
+  client: Synnax,
   reads: resource.ID[] = [],
-): Promise<Client> =>
+  commands: resource.ID[] = [],
+): Promise<Synnax> =>
   await createTestClientWithGrants(client, {
     retrieve: [...TASK_FORM_READS, ...reads],
+    ...(commands.length > 0 && {
+      create: [framer.TYPE_RESOURCE_ID],
+      update: commands,
+    }),
   });
 
 export type TaskFormValues = Record<string, unknown>;
@@ -224,7 +231,6 @@ export const createTaskStatus = (
       running: false,
       cmd: "",
       configHash: "",
-      rack: 0,
       ...details,
     },
   };
@@ -239,8 +245,8 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
   key: undefined,
   name: "Test Task",
   type: "test",
-  rack: 0,
   configHash: "",
+  tares: [],
   status: createTaskStatus({
     variant: "disabled",
     message: "Task not deployed",
@@ -250,7 +256,9 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
 
 export interface CreatedPanel {
   /** The client whose cache holds the created panel doc. */
-  client: Client;
+  client: Synnax;
+  /** The project of the panel, which the session selects. */
+  project: project.Key;
   panelKey: panel.Key;
   /** Keys of the tabs seeded into the panel's single leaf, in order. */
   tabKeys: panel.TabKey[];
@@ -263,7 +271,7 @@ export interface CreatedPanel {
  */
 export const createSelectedPanel = async (
   store: TestStore,
-  client: Client,
+  client: Synnax,
   tabs: panel.Tab[] = [],
   key: panel.Key = uuid.create(),
 ): Promise<CreatedPanel> => {
@@ -272,17 +280,19 @@ export const createSelectedPanel = async (
     name: uniqueName("panel"),
     root: { variant: "leaf", tabs },
   });
-  await client.panels.create({ ...doc, project: await createPanelProject(client) });
+  const project = await createPanelProject(client);
+  await client.panels.create({ ...doc, project });
   // Prime the query cache the way the mosaic's retrieve does, and keep the
   // answer live for the test: unsubscribed answers go stale by design.
   onTestFinished(client.panels.watch(doc.key).onChange(() => {}));
   await client.panels.retrieve(doc.key);
   act(() => {
+    store.dispatch(Session.Project.select(project));
     store.dispatch(
       Session.Panel.select({ key: doc.key, windowKey: Drift.MAIN_WINDOW }),
     );
   });
-  return { client, panelKey: doc.key, tabKeys: tabs.map((t) => t.key) };
+  return { client, project, panelKey: doc.key, tabKeys: tabs.map((t) => t.key) };
 };
 
 /**
@@ -357,11 +367,9 @@ interface PanelScopesProps extends PropsWithChildren {
  * tab-scoped hooks (Session.Panel.useSelectIsFocused, panel view args) resolve.
  */
 const PanelScopes = ({ panelKey, tabKey, children }: PanelScopesProps) => (
-  <PlutoPanel.Scope.Provider value={panelKey}>
-    <PlutoPanel.TabScope.Provider value={tabKey}>
-      {children}
-    </PlutoPanel.TabScope.Provider>
-  </PlutoPanel.Scope.Provider>
+  <Panel.Scope.Provider value={panelKey}>
+    <Panel.TabScope.Provider value={tabKey}>{children}</Panel.TabScope.Provider>
+  </Panel.Scope.Provider>
 );
 
 /**
@@ -402,7 +410,7 @@ export const renderInTaskForm = async (
 };
 
 export interface RenderInTaskFormWithClientOptions extends RenderInTaskFormOptions {
-  client?: Client | null;
+  client?: Synnax | null;
 }
 
 export interface RenderInTaskFormWithClientResult extends RenderInTaskFormResult {
@@ -441,6 +449,8 @@ export const renderInTaskFormWithClient = async (
     client,
     preloadedState,
     store,
+    telemetry: true,
+    additionalRegistry: latestSample.REGISTRY,
   });
   const panelKey = uuid.create();
   const tabKey = uuid.create();
@@ -463,9 +473,9 @@ export const renderInTaskFormWithClient = async (
 
 export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtError"> {
   /** Client backing the Console wrapper; falls back to a shared test client. */
-  client?: Client | null;
+  client?: Synnax | null;
   /** Client the Console renders as; the panel and task are created with `client`. */
-  as?: Client;
+  as?: Synnax;
   /** Key of the task row the form edits. */
   taskKey?: task.Key;
   /** Row to create and open when `taskKey` is omitted. */
@@ -554,11 +564,20 @@ const renderTaskFormTabSteps = async (
   const as = options.as ?? client;
   const taskKey =
     options.taskKey ??
-    (options.task == null ? "" : (await client.tasks.create(options.task)).key);
+    (options.task == null
+      ? ""
+      : (await client.tasks.create(options.task, undefined, { renameIfTaken: true }))
+          .key);
   // The forwarder misses a status that the Core writes before its stream is live.
   if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();
-  const { wrapper } = await createConsoleWrapper({ client: as, store });
+  const { wrapper } = await createConsoleWrapper({
+    client: as,
+    store,
+    // A running task shows the newest value of an input.
+    additionalRegistry: latestSample.REGISTRY,
+    telemetry: true,
+  });
   const tab: panel.Tab = {
     variant: "resource",
     key: uuid.create(),
@@ -606,7 +625,7 @@ export const preloadForms = async (forms: Forms): Promise<void> => {
  * it from the render helper of any spec that queries form fields.
  */
 export const awaitEditableForm = async (): Promise<void> => {
-  await screen.findByRole("textbox", { name: /^Name/u });
+  await screen.findByRole("textbox", { name: "Name" });
 };
 
 /**
@@ -779,7 +798,7 @@ export const awaitCommand = async (
     for (;;) {
       const frame = await streamer.read();
       for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
-        const cmd = task.commandZ.parse(sample);
+        const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
         if (cmd.task === taskKey && (type == null || cmd.type === type)) return cmd;
       }
     }
@@ -796,18 +815,25 @@ export const awaitCommand = async (
 };
 
 /**
- * Runs the action, then resolves with the arguments of the tare command that it sends
- * to the task.
+ * Runs the action, then answers the tare command that it sends to the task as a Driver
+ * does, and resolves with the arguments of the command.
  */
 export const awaitTare = async (
-  client: Client,
+  client: Synnax,
   taskKey: task.Key,
   action: () => Promise<void>,
 ): Promise<unknown> => {
   const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
   try {
     await action();
-    return (await awaitCommand(streamer, taskKey, "tare")).args;
+    const cmd = await awaitCommand(streamer, taskKey, "tare");
+    await client.statuses.set(
+      createTaskStatus({
+        owner: task.resourceID(taskKey),
+        details: { cmd: cmd.key, running: true },
+      }),
+    );
+    return cmd.args;
   } finally {
     streamer.close();
   }
@@ -819,7 +845,7 @@ export const awaitTare = async (
  * and issues the command in one pass.
  */
 export const deployAndAwaitTask = async <S extends task.Schemas = task.Schemas>(
-  client: Client,
+  client: Synnax,
   container: HTMLElement,
   key: task.Key,
   schemas?: S,
@@ -839,7 +865,7 @@ export const deployAndAwaitTask = async <S extends task.Schemas = task.Schemas>(
  * A hash other than the task's own marks the task as drifted.
  */
 export const reportTaskRunning = async (
-  client: Client,
+  client: Synnax,
   tsk: task.Task,
   configHash: string = tsk.configHash,
 ): Promise<void> => {
@@ -857,7 +883,7 @@ export const reportTaskRunning = async (
  * form offers no way to deploy again.
  */
 export const reportTaskStopped = async (
-  client: Client,
+  client: Synnax,
   tsk: task.Payload,
 ): Promise<void> => {
   await client.statuses.set(
@@ -881,7 +907,7 @@ export interface CommandAnswer extends Omit<CreateTaskStatusOverrides, "details"
  * fields.
  */
 export const answerCommand = async (
-  client: Client,
+  client: Synnax,
   tsk: task.Task,
   cmd: task.Command,
   { data, ...answer }: Omit<CommandAnswer, "type"> = {},
@@ -902,7 +928,7 @@ export const answerCommand = async (
  * that resolves with the command after the answer is written.
  */
 export const answerNextCommand = async (
-  client: Client,
+  client: Synnax,
   tsk: task.Task,
   { type, ...answer }: CommandAnswer = {},
 ): Promise<{ answered: Promise<task.Command> }> => {
@@ -926,7 +952,7 @@ export const answerNextCommand = async (
  * 10 seconds without one.
  */
 export const answerCommandsUntil = async (
-  client: Client,
+  client: Synnax,
   tasks: task.Task[],
   last: string,
   answers: Record<string, Omit<CommandAnswer, "type">> = {},
@@ -937,7 +963,7 @@ export const answerCommandsUntil = async (
     for (;;) {
       const frame = await streamer.read();
       for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
-        const cmd = task.commandZ.parse(sample);
+        const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
         const tsk = tasks.find((t) => t.key === cmd.task);
         if (tsk == null) continue;
         commands.push(cmd);
@@ -995,4 +1021,28 @@ export const expectRedeployTooltip = async (text: string): Promise<void> => {
   await waitFor(async () =>
     expect((await screen.findByRole("tooltip")).textContent).toBe(text),
   );
+};
+
+/**
+ * Declares a spec for each form that a stale running task names its device in the
+ * tooltip of Redeploy.
+ */
+export const describeRedeploy = (client: Synnax, forms: Forms): void => {
+  describe("Redeploy", () => {
+    it.each(Object.entries(forms))(
+      "should name the device in the tooltip of an %s task",
+      async (type, Form) => {
+        const draft = await client.tasks.create({
+          name: uniqueName("redeploy"),
+          type,
+          config: {},
+        });
+        await renderTaskFormTab(Form, { client, taskKey: draft.key });
+        await reportTaskRunning(client, draft, "stale");
+        await expectRedeployTooltip(
+          "This task or its device changed since deploy. Redeploy to apply.",
+        );
+      },
+    );
+  });
 };

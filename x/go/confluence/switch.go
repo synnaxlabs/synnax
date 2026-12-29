@@ -21,31 +21,6 @@ import (
 // the error as fatal to the context.
 type SwitchFunc[V Value] func(context.Context, V) (address.Address, bool, error)
 
-// Switch is a Segment that reads a value from Inlet(sink), resolves its address, and
-// writes the value to the matching Outlet.
-type Switch[V Value] struct {
-	Switch SwitchFunc[V]
-	UnarySink[V]
-	AbstractAddressableSource[V]
-}
-
-// Flow implements the Flow interface, reading values from the Outlet, resolving their
-// address, and sending them to the correct Inlet. If an address cannot be found, the
-// switch will exit with an address.ErrNotFound error.
-func (sw *Switch[V]) Flow(ctx signal.Context, opts ...Option) {
-	fo := NewOptions(opts)
-	fo.AttachClosables(InletMapToClosables(sw.Out)...)
-	sw.GoRange(ctx, sw._switch, fo.Signal...)
-}
-
-func (sw *Switch[V]) _switch(ctx context.Context, v V) error {
-	target, ok, err := sw.Switch(ctx, v)
-	if !ok || err != nil {
-		return err
-	}
-	return sw.Send(ctx, target, v)
-}
-
 // BatchSwitchFunc resolves the address of the input value. The caller should bind
 // output addresses and values to the provided out map. If error is non-nil, the switch
 // terminates and returns the error as fatal to the context.
@@ -56,7 +31,7 @@ type BatchSwitchFunc[I, O Value] func(context.Context, I, map[address.Address]O)
 // BatchSwitch should be used in cases where certain parts of a value may need to be
 // routed to different locations.
 type BatchSwitch[I, O Value] struct {
-	UnarySink[I]
+	AbstractUnarySink[I]
 	Switch  BatchSwitchFunc[I, O]
 	addrMap map[address.Address]O
 	AbstractAddressableSource[O]

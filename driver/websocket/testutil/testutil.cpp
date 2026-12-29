@@ -34,7 +34,6 @@ namespace driver::websocket::testutil {
 namespace {
 const std::string LOOPBACK = "127.0.0.1";
 
-/// @returns s in lower case.
 std::string lower(std::string s) {
     for (auto &c: s)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

@@ -102,12 +102,6 @@ const lineActions = (
   });
 };
 
-const depthOf = (key: string, parentOf: Map<string, string>): number => {
-  let depth = 0;
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) depth++;
-  return depth;
-};
-
 interface PositionParams {
   nodes: readonly schematic.Node[];
   moved: readonly schematic.Node[];
@@ -138,7 +132,8 @@ const positionActions = ({
   const children = Group.childrenOf(parentOf);
   // Inner boxes go first, since an outer box fits around them.
   const sorted = [...boxes].sort(
-    (a, b) => depthOf(b.key, parentOf) - depthOf(a.key, parentOf),
+    (a, b) =>
+      Node.GroupBox.depthOf(b.key, parentOf) - Node.GroupBox.depthOf(a.key, parentOf),
   );
   for (const g of sorted) {
     const members = children.get(g.key) ?? [];
@@ -181,10 +176,7 @@ export const actions = ({
   const byKey = new Map(doc.nodes.map((n) => [n.key, n]));
   const parentOf = Group.buildParentOf(doc.nodes);
   const pinned = Group.pinnedOf(doc.nodes, doc.edges);
-  const selected = Group.withMembers(
-    keys.filter((k) => byKey.has(k)),
-    parentOf,
-  );
+  const selected = Group.withMembers(keys, parentOf);
   const free = selected.flatMap((k) => {
     const n = byKey.get(k);
     return n == null || pinned.has(k) ? [] : [n];
@@ -195,8 +187,7 @@ export const actions = ({
       : [],
   );
   if (turns.length === 0) return [];
-  const isBox = (n: schematic.Node): boolean =>
-    n.config.variant === Node.GroupBox.VARIANT;
+  const isBox = (n: schematic.Node): boolean => Node.GroupBox.isConfig(n.config);
   const moved = free.filter((n) => !isBox(n));
   if (moved.length === 1) {
     const [only] = moved;

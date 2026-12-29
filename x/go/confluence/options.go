@@ -65,19 +65,10 @@ func RecoverWithErrOnPanic() Option {
 	}
 }
 
-// RecoverWithoutErrOnPanic recovers the goroutine run in the segment and makes it exit
-// instead of panicking.
-func RecoverWithoutErrOnPanic() Option {
-	return func(fo *Options) {
-		fo.Signal = append(fo.Signal, signal.RecoverWithoutErrOnPanic())
-	}
-}
-
-// WithRetryOnPanic attempts to recover the segment if it panics and restarts it.
-// If an argument is passed into it, it retries at most that many times and exits with
-// an error if it panics on its last attempt.
-// If at any retry the goroutine exits with or without error, the goroutine exits and
-// no longer attempts to restart.
+// WithRetryOnPanic attempts to recover the segment if it panics and restarts it. If an
+// argument is passed into it, it retries at most that many times and exits with an
+// error if it panics on its last attempt. If at any retry the goroutine exits with or
+// without error, the goroutine exits and no longer attempts to restart.
 func WithRetryOnPanic(maxRetries ...int) Option {
 	return func(fo *Options) {
 		fo.Signal = append(fo.Signal, signal.WithRetryOnPanic(maxRetries...))
@@ -103,23 +94,14 @@ func CloseOutputInletsOnExit() Option {
 	return func(fo *Options) { fo.CloseOutputInletsOnExit = true }
 }
 
-// WithClosables is only meaningful when CloseOutputInletsOnExit is also set. It
-// defers a variadic list of closables (objects implementing Close() and Acquire())
-// methods to be called Close() when the segment exits. It is commonly used to close
-// resources after the segment finishes.
-func WithClosables(closables ...Closable) Option {
-	return func(fo *Options) { fo.AttachClosables(closables...) }
-}
-
 // Defer adds a function to be executed when the segment exits (fail or done). Deferred
 // functions run in LIFO order.
 func Defer(fn func(), opts ...signal.RoutineOption) Option {
 	return func(fo *Options) { fo.Signal = append(fo.Signal, signal.Defer(fn, opts...)) }
 }
 
-// DeferErr attaches the provided function f to the segment to run after exit like
-// in Defer.
-// Unlike Defer, if the function returns a non-nil error, the segment will fail.
+// DeferErr attaches the provided function f to the segment to run after exit like in
+// Defer. Unlike Defer, if the function returns a non-nil error, the segment will fail.
 func DeferErr(fn func() error, opts ...signal.RoutineOption) Option {
 	return func(fo *Options) { fo.Signal = append(fo.Signal, signal.DeferErr(fn, opts...)) }
 }

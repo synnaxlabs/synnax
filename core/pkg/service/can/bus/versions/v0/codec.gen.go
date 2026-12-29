@@ -13,6 +13,7 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -24,6 +25,15 @@ func (a Adapter) EncodeOrc(w *orc.Writer) error {
 	case SocketcanAdapter:
 		w.String("socketcan")
 		w.String(v.Interface)
+	case KvaserAdapter:
+		w.String("kvaser")
+		w.String(v.Ean)
+		w.Uint64(uint64(v.Serial))
+		w.Uint8(uint8(v.Interface))
+	case GsUSBAdapter:
+		w.String("gs_usb")
+		w.String(v.Serial)
+		w.Uint8(uint8(v.Interface))
 	default:
 		return errors.Newf("Adapter: nil or unknown variant %T", a.Variant)
 	}
@@ -40,6 +50,27 @@ func (a *Adapter) DecodeOrc(r *orc.Reader) error {
 	case "socketcan":
 		var v SocketcanAdapter
 		if v.Interface, err = r.String(); err != nil {
+			return err
+		}
+		a.Variant = v
+	case "kvaser":
+		var v KvaserAdapter
+		if v.Ean, err = r.String(); err != nil {
+			return err
+		}
+		if v.Serial, err = r.Uint64(); err != nil {
+			return err
+		}
+		if v.Interface, err = r.Uint8(); err != nil {
+			return err
+		}
+		a.Variant = v
+	case "gs_usb":
+		var v GsUSBAdapter
+		if v.Serial, err = r.String(); err != nil {
+			return err
+		}
+		if v.Interface, err = r.Uint8(); err != nil {
 			return err
 		}
 		a.Variant = v
@@ -86,6 +117,12 @@ func (bv Bus) EncodeOrc(w *orc.Writer) error {
 				return err
 			}
 		}
+	}
+	if bv.Project != nil {
+		w.Bool(true)
+		w.Write((*bv.Project)[:])
+	} else {
+		w.Bool(false)
 	}
 	return nil
 }
@@ -176,6 +213,19 @@ func (bv *Bus) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bv.Project = &hv
+		}
+	}
 	return nil
 }
 
@@ -196,7 +246,6 @@ func (fd *FD) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadChannels) EncodeOrc(w *orc.Writer) error {
-	w.Uint32(uint32(rc.Index))
 	w.Bool(rc.Channels != nil)
 	if rc.Channels != nil {
 		w.Uint32(uint32(len(rc.Channels)))
@@ -210,13 +259,6 @@ func (rc ReadChannels) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rc *ReadChannels) DecodeOrc(r *orc.Reader) error {
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		rc.Index = channel.Key(rawV)
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {

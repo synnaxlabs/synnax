@@ -41,7 +41,7 @@ var _ = Describe("PebbleKV", func() {
 			DeferCleanup(func() { Expect(os.RemoveAll(dbPath)).To(Succeed()) })
 			logger := pebblekv.NewNoopLogger()
 			pdb := MustSucceed(pebble.Open(dbPath, &pebble.Options{Logger: logger}))
-			db = DeferClose(pebblekv.Wrap(pdb, logger))
+			db = DeferClose(pebblekv.Wrap(pdb, pebblekv.Config{Logger: logger}))
 		})
 
 		It("Should handle basic CRUD operations", func(ctx SpecContext) {
@@ -197,7 +197,7 @@ var _ = Describe("PebbleKV", func() {
 				GinkgoT().TempDir(),
 				&pebble.Options{Logger: logger},
 			))
-			db := DeferClose(pebblekv.Wrap(pdb, logger))
+			db := DeferClose(pebblekv.Wrap(pdb, pebblekv.Config{Logger: logger}))
 			key := []byte("applied-key")
 			tx := db.OpenTx()
 			Expect(tx.Set(ctx, key, []byte("applied-value"))).To(Succeed())
@@ -221,7 +221,7 @@ var _ = Describe("PebbleKV", func() {
 				FS:     errorfs.Wrap(vfs.NewMem(), walSync),
 				Logger: logger,
 			}))
-			db := pebblekv.Wrap(pdb, logger)
+			db := pebblekv.Wrap(pdb, pebblekv.Config{Logger: logger})
 			walSync.On()
 			Expect(
 				db.Set(ctx, []byte("key"), []byte("value")),

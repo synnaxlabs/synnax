@@ -179,7 +179,7 @@ func (t *Title) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Title) Validate() error {
-	v := validate.New("Title")
+	v := validate.New()
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
 	return v.Error()
 }
@@ -226,7 +226,7 @@ func (l *Legend) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Legend) Validate() error {
-	v := validate.New("Legend")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(l.Position.Validate(), "position") })
 	return v.Error()
 }
@@ -322,7 +322,7 @@ func (a *Axis) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a Axis) Validate() error {
-	v := validate.New("Axis")
+	v := validate.New()
 	v.Ternaryf("key", !a.Key.IsValid(), "invalid key: %v", a.Key)
 	v.Ternaryf("label_direction", !a.LabelDirection.IsValid(), "invalid label_direction: %v", a.LabelDirection)
 	v.Ternaryf("label_level", !a.LabelLevel.IsValid(), "invalid label_level: %v", a.LabelLevel)
@@ -390,7 +390,7 @@ func (a *Axes) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a Axes) Validate() error {
-	v := validate.New("Axes")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(a.X1.Validate(), "x1") })
 	v.Exec(func() error { return validate.PathedError(a.X2.Validate(), "x2") })
 	v.Exec(func() error { return validate.PathedError(a.Y1.Validate(), "y1") })
@@ -450,7 +450,7 @@ func (l *Line) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Line) Validate() error {
-	v := validate.New("Line")
+	v := validate.New()
 	v.Ternaryf("downsample_mode", !l.DownsampleMode.IsValid(), "invalid downsample_mode: %v", l.DownsampleMode)
 	return v.Error()
 }
@@ -503,7 +503,7 @@ func (r *Rule) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Rule) Validate() error {
-	v := validate.New("Rule")
+	v := validate.New()
 	v.Ternaryf("axis", !r.Axis.IsValid(), "invalid axis: %v", r.Axis)
 	return v.Error()
 }
@@ -563,7 +563,7 @@ func (l *LinePlot) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LinePlot) Validate() error {
-	v := validate.New("LinePlot")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(l.Title.Validate(), "title") })
 	v.Exec(func() error { return validate.PathedError(l.Legend.Validate(), "legend") })
 	v.Exec(func() error { return validate.PathedError(l.Axes.Validate(), "axes") })

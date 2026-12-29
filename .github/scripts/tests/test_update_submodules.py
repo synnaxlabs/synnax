@@ -50,9 +50,9 @@ def commit(path: Path, file: str) -> None:
     git(path, "commit", "-q", "-m", file)
 
 
-def run(work: Path) -> subprocess.CompletedProcess[str]:
+def run(work: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(SCRIPT)], cwd=work, env=ENV, capture_output=True, text=True
+        [str(SCRIPT), *args], cwd=work, env=ENV, capture_output=True, text=True
     )
 
 
@@ -233,3 +233,17 @@ class TestUpdateSubmodules:
         assert result.returncode == 0, result.stderr
         assert result.stdout.count("::warning::") == 1
         assert (work / "vendor/outer/untracked.txt").read_text() == "kept"
+
+    def test_should_reset_only_set_up_submodules_with_initialized(
+        self, work: Path
+    ) -> None:
+        recorded = git(work, "rev-parse", "HEAD:vendor/plain")
+        git(work, "submodule", "deinit", "-q", "-f", "vendor/outer")
+        git(work / "vendor/plain", "fetch", "-q", "origin")
+        git(work / "vendor/plain", "checkout", "-q", "origin/main")
+        assert git(work, "status", "--porcelain") == "M vendor/plain"
+        result = run(work, "--initialized")
+        assert result.returncode == 0, result.stderr
+        assert git(work / "vendor/plain", "rev-parse", "HEAD") == recorded
+        assert git(work, "status", "--porcelain") == ""
+        assert not any((work / "vendor/outer").iterdir())

@@ -76,18 +76,18 @@ func openBenchTable[K gorp.Key, E gorp.Entry[K]](
 	return t, db
 }
 
-func makeBenchEntries(n int) []benchEntry {
-	entries := make([]benchEntry, n)
+func makeBenchEntries(n int) []*benchEntry {
+	entries := make([]*benchEntry, n)
 	for i := range entries {
-		entries[i] = benchEntry{ID: int32(i), Data: "data-" + strconv.Itoa(i)}
+		entries[i] = &benchEntry{ID: int32(i), Data: "data-" + strconv.Itoa(i)}
 	}
 	return entries
 }
 
-func makeBenchStringEntries(n int) []benchStringEntry {
-	entries := make([]benchStringEntry, n)
+func makeBenchStringEntries(n int) []*benchStringEntry {
+	entries := make([]*benchStringEntry, n)
 	for i := range entries {
-		entries[i] = benchStringEntry{
+		entries[i] = &benchStringEntry{
 			ID:   fmt.Sprintf("key-%06d", i),
 			Data: "data-" + strconv.Itoa(i),
 		}
@@ -95,14 +95,14 @@ func makeBenchStringEntries(n int) []benchStringEntry {
 	return entries
 }
 
-func makeBenchLargeEntries(n int) []benchLargeEntry {
-	entries := make([]benchLargeEntry, n)
+func makeBenchLargeEntries(n int) []*benchLargeEntry {
+	entries := make([]*benchLargeEntry, n)
 	for i := range entries {
 		var tags [10]string
 		for j := range tags {
 			tags[j] = fmt.Sprintf("tag-%d-%d", i, j)
 		}
-		entries[i] = benchLargeEntry{
+		entries[i] = &benchLargeEntry{
 			ID:          int32(i),
 			Name:        fmt.Sprintf("entry-%d", i),
 			Description: strings.Repeat("x", 512),
@@ -118,7 +118,7 @@ func makeBenchLargeEntries(n int) []benchLargeEntry {
 func populateEntries(b *testing.B, db *gorp.DB, n int) []int32 {
 	b.Helper()
 	entries := makeBenchEntries(n)
-	if err := gorp.NewCreate[int32, benchEntry]().Entries(&entries).Exec(
+	if err := gorp.NewCreate[int32, *benchEntry]().Entries(&entries).Exec(
 		context.Background(), db,
 	); err != nil {
 		b.Fatal(err)
@@ -133,7 +133,7 @@ func populateEntries(b *testing.B, db *gorp.DB, n int) []int32 {
 func populateStringEntries(b *testing.B, db *gorp.DB, n int) []string {
 	b.Helper()
 	entries := makeBenchStringEntries(n)
-	if err := gorp.NewCreate[string, benchStringEntry]().Entries(&entries).Exec(
+	if err := gorp.NewCreate[string, *benchStringEntry]().Entries(&entries).Exec(
 		context.Background(), db,
 	); err != nil {
 		b.Fatal(err)
@@ -164,14 +164,14 @@ func benchmarkCreateInt32Key(b *testing.B) {
 			for i := range b.N {
 				// Use offset keys so each iteration inserts fresh entries rather than
 				// overwriting the same keys.
-				e := make([]benchEntry, len(entries))
+				e := make([]*benchEntry, len(entries))
 				for j := range e {
-					e[j] = benchEntry{
+					e[j] = &benchEntry{
 						ID:   int32(i*size+j) + 1,
 						Data: entries[j].Data,
 					}
 				}
-				if err := gorp.NewCreate[int32, benchEntry]().Entries(&e).
+				if err := gorp.NewCreate[int32, *benchEntry]().Entries(&e).
 					Exec(ctx, db); err != nil {
 					b.Fatal(err)
 				}
@@ -189,14 +189,14 @@ func benchmarkCreateStringKey(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := range b.N {
-				e := make([]benchStringEntry, len(base))
+				e := make([]*benchStringEntry, len(base))
 				for j := range e {
-					e[j] = benchStringEntry{
+					e[j] = &benchStringEntry{
 						ID:   fmt.Sprintf("key-%d-%06d", i, j),
 						Data: base[j].Data,
 					}
 				}
-				if err := gorp.NewCreate[string, benchStringEntry]().Entries(&e).
+				if err := gorp.NewCreate[string, *benchStringEntry]().Entries(&e).
 					Exec(ctx, db); err != nil {
 					b.Fatal(err)
 				}
@@ -214,12 +214,12 @@ func benchmarkCreateLargeValue(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := range b.N {
-				e := make([]benchLargeEntry, len(base))
+				e := make([]*benchLargeEntry, len(base))
 				for j := range e {
-					e[j] = base[j]
+					e[j] = new(*base[j])
 					e[j].ID = int32(i*size+j) + 1
 				}
-				if err := gorp.NewCreate[int32, benchLargeEntry]().Entries(&e).
+				if err := gorp.NewCreate[int32, *benchLargeEntry]().Entries(&e).
 					Exec(ctx, db); err != nil {
 					b.Fatal(err)
 				}
@@ -232,68 +232,55 @@ func BenchmarkRetrieveByKeys(b *testing.B) {
 	b.Run("int32_key_no_table", func(b *testing.B) {
 		b.Run("n=1", func(b *testing.B) {
 			db := setupBenchDB(b)
-			ctx := b.Context()
 			keys := populateEntries(b, db, 1)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for range b.N {
-				var results []benchEntry
-				if err := gorp.NewRetrieve[int32, benchEntry]().
-					Where(gorp.MatchKeys[int32, benchEntry](keys...)).
-					Entries(&results).
-					Exec(ctx, db); err != nil {
-					b.Fatal(err)
-				}
-			}
+			benchRetrieveKeys(b, db, gorp.NewRetrieve[int32, *benchEntry], keys)
 		})
 	})
 	b.Run("int32_key", func(b *testing.B) {
 		for _, size := range crudSizes {
 			b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-				t, db := openBenchTable[int32, benchEntry](b)
-				ctx := b.Context()
+				t, db := openBenchTable[int32, *benchEntry](b)
 				keys := populateEntries(b, db, size)
-				b.ReportAllocs()
-				b.ResetTimer()
-				for range b.N {
-					var results []benchEntry
-					if err := t.NewRetrieve().
-						Where(gorp.MatchKeys[int32, benchEntry](keys...)).
-						Entries(&results).
-						Exec(ctx, db); err != nil {
-						b.Fatal(err)
-					}
-				}
+				benchRetrieveKeys(b, db, t.NewRetrieve, keys)
 			})
 		}
 	})
 	b.Run("string_key", func(b *testing.B) {
 		for _, size := range crudSizes {
 			b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-				t, db := openBenchTable[string, benchStringEntry](b)
-				ctx := b.Context()
+				t, db := openBenchTable[string, *benchStringEntry](b)
 				keys := populateStringEntries(b, db, size)
-				b.ReportAllocs()
-				b.ResetTimer()
-				for range b.N {
-					var results []benchStringEntry
-					if err := t.NewRetrieve().
-						Where(gorp.MatchKeys[string, benchStringEntry](keys...)).
-						Entries(&results).
-						Exec(ctx, db); err != nil {
-						b.Fatal(err)
-					}
-				}
+				benchRetrieveKeys(b, db, t.NewRetrieve, keys)
 			})
 		}
 	})
+}
+
+// benchRetrieveKeys times a retrieve of keys from db into a slice of values.
+func benchRetrieveKeys[K gorp.Key, T any, E interface {
+	*T
+	gorp.Entry[K]
+}](b *testing.B, db *gorp.DB, newRetrieve func() gorp.Retrieve[K, E], keys []K) {
+	b.Helper()
+	ctx := b.Context()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		var results []T
+		if err := gorp.BindValues(
+			newRetrieve().Where(gorp.MatchKeys[K, E](keys...)),
+			&results,
+		).Exec(ctx, db); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 // BenchmarkRetrieveByKey exercises the single-entry Retrieve path
 // (.Entry(&out) instead of .Entries(&slice)). The key is pre-allocated and
 // spread into MatchKeys so the variadic call doesn't allocate.
 func BenchmarkRetrieveByKey(b *testing.B) {
-	t, db := openBenchTable[int32, benchEntry](b)
+	t, db := openBenchTable[int32, *benchEntry](b)
 	ctx := b.Context()
 	populateEntries(b, db, 1000)
 	keys := []int32{500}
@@ -301,10 +288,11 @@ func BenchmarkRetrieveByKey(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		var result benchEntry
-		if err := t.NewRetrieve().
-			Where(gorp.MatchKeys[int32, benchEntry](keys...)).
-			Entry(&result).
-			Exec(ctx, db); err != nil {
+		if err := gorp.BindValue(
+			t.NewRetrieve().
+				Where(gorp.MatchKeys[int32, *benchEntry](keys...)),
+			&result,
+		).Exec(ctx, db); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -313,7 +301,7 @@ func BenchmarkRetrieveByKey(b *testing.B) {
 func BenchmarkRetrieveByFilter(b *testing.B) {
 	for _, size := range []int{100, 1000, 10000} {
 		b.Run(fmt.Sprintf("dbSize=%d", size), func(b *testing.B) {
-			t, db := openBenchTable[int32, benchEntry](b)
+			t, db := openBenchTable[int32, *benchEntry](b)
 			ctx := b.Context()
 			populateEntries(b, db, size)
 			half := int32(size / 2)
@@ -321,12 +309,13 @@ func BenchmarkRetrieveByFilter(b *testing.B) {
 			b.ResetTimer()
 			for range b.N {
 				var results []benchEntry
-				if err := t.NewRetrieve().
-					Where(gorp.Match(func(_ gorp.Context, e *benchEntry) (bool, error) {
-						return e.ID < half, nil
-					})).
-					Entries(&results).
-					Exec(ctx, db); err != nil {
+				if err := gorp.BindValues(
+					t.NewRetrieve().
+						Where(gorp.Match(func(_ gorp.Context, e *benchEntry) (bool, error) {
+							return e.ID < half, nil
+						})),
+					&results,
+				).Exec(ctx, db); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -336,28 +325,28 @@ func BenchmarkRetrieveByFilter(b *testing.B) {
 
 func BenchmarkRetrieveExists(b *testing.B) {
 	b.Run("present", func(b *testing.B) {
-		t, db := openBenchTable[int32, benchEntry](b)
+		t, db := openBenchTable[int32, *benchEntry](b)
 		ctx := b.Context()
 		populateEntries(b, db, 1000)
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
 			if _, err := t.NewRetrieve().
-				Where(gorp.MatchKeys[int32, benchEntry](500)).
+				Where(gorp.MatchKeys[int32, *benchEntry](500)).
 				Exists(ctx, db); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("absent", func(b *testing.B) {
-		t, db := openBenchTable[int32, benchEntry](b)
+		t, db := openBenchTable[int32, *benchEntry](b)
 		ctx := b.Context()
 		populateEntries(b, db, 1000)
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
 			if _, err := t.NewRetrieve().
-				Where(gorp.MatchKeys[int32, benchEntry](9999)).
+				Where(gorp.MatchKeys[int32, *benchEntry](9999)).
 				Exists(ctx, db); err != nil {
 				b.Fatal(err)
 			}
@@ -375,9 +364,9 @@ func BenchmarkUpdateByKeys(b *testing.B) {
 			b.ResetTimer()
 			for i := range b.N {
 				suffix := strconv.Itoa(i)
-				if err := gorp.NewUpdate[int32, benchEntry]().
-					Where(gorp.MatchKeys[int32, benchEntry](keys...)).
-					Change(func(_ gorp.Context, entry benchEntry) benchEntry {
+				if err := gorp.NewUpdate[int32, *benchEntry]().
+					Where(gorp.MatchKeys[int32, *benchEntry](keys...)).
+					Change(func(_ gorp.Context, entry *benchEntry) *benchEntry {
 						entry.Data = "updated-" + suffix
 						return entry
 					}).
@@ -400,14 +389,14 @@ func BenchmarkDeleteByKeys(b *testing.B) {
 				// Each iteration creates fresh entries with unique keys,
 				// then deletes them. This avoids StopTimer/StartTimer which
 				// distorts benchmark calibration.
-				e := make([]benchEntry, len(base))
+				e := make([]*benchEntry, len(base))
 				for j := range e {
-					e[j] = benchEntry{
+					e[j] = &benchEntry{
 						ID:   int32(i*size + j),
 						Data: base[j].Data,
 					}
 				}
-				if err := gorp.NewCreate[int32, benchEntry]().Entries(&e).
+				if err := gorp.NewCreate[int32, *benchEntry]().Entries(&e).
 					Exec(ctx, db); err != nil {
 					b.Fatal(err)
 				}
@@ -415,8 +404,8 @@ func BenchmarkDeleteByKeys(b *testing.B) {
 				for j := range keys {
 					keys[j] = int32(i*size + j)
 				}
-				if err := gorp.NewDelete[int32, benchEntry]().
-					Where(gorp.MatchKeys[int32, benchEntry](keys...)).
+				if err := gorp.NewDelete[int32, *benchEntry]().
+					Where(gorp.MatchKeys[int32, *benchEntry](keys...)).
 					Exec(ctx, db); err != nil {
 					b.Fatal(err)
 				}
@@ -434,16 +423,17 @@ func BenchmarkWithTx(b *testing.B) {
 		for i := range b.N {
 			key := int32(i % 10000)
 			if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-				entry := benchEntry{ID: key, Data: "data"}
-				if err := gorp.NewCreate[int32, benchEntry]().Entry(&entry).
+				entry := &benchEntry{ID: key, Data: "data"}
+				if err := gorp.NewCreate[int32, *benchEntry]().Entry(entry).
 					Exec(ctx, tx); err != nil {
 					return err
 				}
 				var result benchEntry
-				return gorp.NewRetrieve[int32, benchEntry]().
-					Where(gorp.MatchKeys[int32, benchEntry](key)).
-					Entry(&result).
-					Exec(ctx, tx)
+				return gorp.BindValue(
+					gorp.NewRetrieve[int32, *benchEntry]().
+						Where(gorp.MatchKeys[int32, *benchEntry](key)),
+					&result,
+				).Exec(ctx, tx)
 			}); err != nil {
 				b.Fatal(err)
 			}
@@ -456,16 +446,17 @@ func BenchmarkWithTx(b *testing.B) {
 		b.ResetTimer()
 		for i := range b.N {
 			key := int32(i % 10000)
-			entry := benchEntry{ID: key, Data: "data"}
-			if err := gorp.NewCreate[int32, benchEntry]().Entry(&entry).
+			entry := &benchEntry{ID: key, Data: "data"}
+			if err := gorp.NewCreate[int32, *benchEntry]().Entry(entry).
 				Exec(ctx, db); err != nil {
 				b.Fatal(err)
 			}
 			var result benchEntry
-			if err := gorp.NewRetrieve[int32, benchEntry]().
-				Where(gorp.MatchKeys[int32, benchEntry](key)).
-				Entry(&result).
-				Exec(ctx, db); err != nil {
+			if err := gorp.BindValue(
+				gorp.NewRetrieve[int32, *benchEntry]().
+					Where(gorp.MatchKeys[int32, *benchEntry](key)),
+				&result,
+			).Exec(ctx, db); err != nil {
 				b.Fatal(err)
 			}
 		}

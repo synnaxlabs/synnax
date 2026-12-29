@@ -88,6 +88,20 @@ TEST(TypesTest, NodeIdToString) {
     UA_NodeId_clear(&string_node);
 }
 
+/// @brief it should name each node class.
+TEST(TypesTest, NodeClassToString) {
+    EXPECT_EQ(node_class_to_string(UA_NODECLASS_OBJECT), "Object");
+    EXPECT_EQ(node_class_to_string(UA_NODECLASS_VARIABLE), "Variable");
+    EXPECT_EQ(node_class_to_string(UA_NODECLASS_VIEW), "View");
+}
+
+/// @brief it should name a node class outside the standard set as Unknown.
+TEST(TypesTest, NodeClassToStringUnknown) {
+    EXPECT_EQ(node_class_to_string(UA_NODECLASS_UNSPECIFIED), "Unknown");
+    EXPECT_EQ(node_class_to_string(static_cast<UA_NodeClass>(3)), "Unknown");
+    EXPECT_EQ(node_class_to_string(static_cast<UA_NodeClass>(0x7FFFFFFF)), "Unknown");
+}
+
 /// @brief it should properly manage Variant lifecycle with RAII.
 TEST(TypesTest, VariantRAII) {
     Variant var1;
@@ -338,6 +352,8 @@ TEST(TypesTest, NodeIdToStringByteString) {
     std::string nodeIdStr = NodeId::to_string(nodeId);
     EXPECT_EQ(nodeIdStr, "NS=4;B=3q2+7w==");
 }
+
+// cspell:ignore AAEA AAEC
 
 /// @brief it should decode a base64 ByteString identifier byte for byte.
 TEST(TypesTest, ParseByteStringNodeId) {
@@ -600,5 +616,19 @@ TEST(TypesTest, NodeWithDataTypeRoundTrips) {
     const Node parsed(parser);
     ASSERT_NIL(parser.error());
     EXPECT_EQ(parsed.data_type, x::telem::FLOAT32_T);
+}
+
+/// @brief it should keep the index of a namespace whose URI is not valid UTF-8, so the
+/// text still names the node.
+TEST(TypesTest, NodeIdToStringWithInvalidNamespaceURI) {
+    const std::vector<std::string> namespaces = {
+        "http://opcfoundation.org/UA/",
+        "urn:\xFF",
+    };
+    auto node_id = ASSERT_NIL_P(NodeId::parse("NS=1;S=Tank1"));
+    const auto printed = NodeId::to_string(node_id.resolve({}).value(), namespaces);
+    EXPECT_EQ(printed, "ns=1;s=Tank1");
+    auto parsed = ASSERT_NIL_P(NodeId::parse(printed));
+    EXPECT_EQ(NodeId::to_string(parsed.resolve(namespaces).value()), "NS=1;S=Tank1");
 }
 }

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { array, destructor, type record } from "@synnaxlabs/x";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 export interface UseItemsProps<K extends record.Key, E> {
   keys: K[];
@@ -17,25 +17,6 @@ export interface UseItemsProps<K extends record.Key, E> {
   /** Returns the stored items for the given keys. */
   getItem: (keys: K[]) => E[];
 }
-
-const createStore = <K extends record.Key, E>({
-  keys,
-  subscribe,
-  getItem,
-}: UseItemsProps<K, E>) => {
-  let snapshot: E[] = [];
-  return {
-    subscribe: (listener: () => void): destructor.Destructor => {
-      const destructors = keys.map((key) => subscribe(listener, key));
-      return () => destructor.unwind(...destructors);
-    },
-    getSnapshot: (): E[] => {
-      const next = getItem(keys);
-      if (!array.equal(next, snapshot)) snapshot = next;
-      return snapshot;
-    },
-  };
-};
 
 /**
  * Returns the items for the given keys and re-renders when any of them changes. A
@@ -47,6 +28,15 @@ export const useItems = <K extends record.Key, E>({
   subscribe,
   getItem,
 }: UseItemsProps<K, E>): E[] => {
-  const store = createStore({ keys, subscribe, getItem });
-  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const snapshot = useRef<E[]>([]);
+  const handleSubscribe = (listener: () => void): destructor.Destructor => {
+    const destructors = keys.map((key) => subscribe(listener, key));
+    return () => destructor.unwind(...destructors);
+  };
+  const getSnapshot = (): E[] => {
+    const next = getItem(keys);
+    if (!array.equal(next, snapshot.current)) snapshot.current = next;
+    return snapshot.current;
+  };
+  return useSyncExternalStore(handleSubscribe, getSnapshot);
 };

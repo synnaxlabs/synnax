@@ -11,8 +11,8 @@ import { test } from "vitest";
 
 import { DataType, Series } from "@/telem";
 
-// Streaming caches append small series into a large allocated buffer at high
-// rates, then read the partial view back on every render.
+// Streaming caches append small series into a large allocated buffer at high rates,
+// then read the partial view back on every render.
 test("write", async ({ bench }) => {
   // Wire-decoded series are ArrayBuffer-backed, matching the streaming path.
   const source = new Series({
@@ -26,9 +26,9 @@ test("write", async ({ bench }) => {
   }).run();
 });
 
-// Rolling plots query y bounds over a moving sub-range every frame. The block
-// summaries should keep the warm query cost flat as the series grows, while a
-// naive scan grows linearly with the window.
+// Rolling plots query y bounds over a moving sub-range every frame. The block summaries
+// should keep the warm query cost flat as the series grows, while a naive scan grows
+// linearly with the window.
 test("boundsFor", async ({ bench }) => {
   const makeSeries = (samples: number): Series => {
     const data = new Float32Array(samples);
@@ -121,4 +121,26 @@ test("string sample read", async ({ bench }) => {
       sink.length += large.asString(i++ % 40_000, true).length;
     }),
   );
+});
+
+// Each data type takes its own branch of at and of the iterator, so a change to one
+// branch should not slow the others.
+test("sample read by data type", async ({ bench }) => {
+  const LENGTH = 1000;
+  const indexes = Array.from({ length: LENGTH }, (_, i) => i);
+  const series = {
+    float32: new Series(new Float32Array(indexes)),
+    int64: new Series(new BigInt64Array(indexes.map(BigInt))),
+    string: new Series(indexes.map((i) => `log line number ${i}`)),
+  };
+  const sink: { value: unknown } = { value: null };
+  for (const [name, s] of Object.entries(series))
+    await bench.compare(
+      bench(`${name} at`, () => {
+        for (let i = 0; i < LENGTH; i++) sink.value = s.at(i, true);
+      }),
+      bench(`${name} iterate`, () => {
+        for (const v of s) sink.value = v;
+      }),
+    );
 });

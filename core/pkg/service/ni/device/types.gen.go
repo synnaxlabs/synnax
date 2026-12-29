@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
@@ -69,36 +70,27 @@ const (
 type AIChannelType = versions.AIChannelType
 
 const (
-	AIChannelTypeAIVoltage                   AIChannelType = versions.AIChannelTypeAIVoltage
-	AIChannelTypeAIAccel                     AIChannelType = versions.AIChannelTypeAIAccel
-	AIChannelTypeAIBridge                    AIChannelType = versions.AIChannelTypeAIBridge
-	AIChannelTypeAICurrent                   AIChannelType = versions.AIChannelTypeAICurrent
-	AIChannelTypeAIForceBridgeTable          AIChannelType = versions.AIChannelTypeAIForceBridgeTable
-	AIChannelTypeAIForceBridgeTwoPointLin    AIChannelType = versions.AIChannelTypeAIForceBridgeTwoPointLin
-	AIChannelTypeAIForceIEPE                 AIChannelType = versions.AIChannelTypeAIForceIEPE
-	AIChannelTypeAIMicrophone                AIChannelType = versions.AIChannelTypeAIMicrophone
-	AIChannelTypeAIPressureBridgeTable       AIChannelType = versions.AIChannelTypeAIPressureBridgeTable
-	AIChannelTypeAIPressureBridgeTwoPointLin AIChannelType = versions.AIChannelTypeAIPressureBridgeTwoPointLin
-	AIChannelTypeAIResistance                AIChannelType = versions.AIChannelTypeAIResistance
-	AIChannelTypeAIRTD                       AIChannelType = versions.AIChannelTypeAIRTD
-	AIChannelTypeAIStrainGauge               AIChannelType = versions.AIChannelTypeAIStrainGauge
-	AIChannelTypeAITempBuiltin               AIChannelType = versions.AIChannelTypeAITempBuiltin
-	AIChannelTypeAIThermocouple              AIChannelType = versions.AIChannelTypeAIThermocouple
-	AIChannelTypeAITorqueBridgeTable         AIChannelType = versions.AIChannelTypeAITorqueBridgeTable
-	AIChannelTypeAITorqueBridgeTwoPointLin   AIChannelType = versions.AIChannelTypeAITorqueBridgeTwoPointLin
-	AIChannelTypeAIVelocityIEPE              AIChannelType = versions.AIChannelTypeAIVelocityIEPE
-	AIChannelTypeAIAccel4WireDCVoltage       AIChannelType = versions.AIChannelTypeAIAccel4WireDCVoltage
-	AIChannelTypeAIAccelCharge               AIChannelType = versions.AIChannelTypeAIAccelCharge
-	AIChannelTypeAICharge                    AIChannelType = versions.AIChannelTypeAICharge
-	AIChannelTypeAICurrentRMS                AIChannelType = versions.AIChannelTypeAICurrentRMS
-	AIChannelTypeAIForceBridgePolynomial     AIChannelType = versions.AIChannelTypeAIForceBridgePolynomial
-	AIChannelTypeAIFreqVoltage               AIChannelType = versions.AIChannelTypeAIFreqVoltage
-	AIChannelTypeAIPressureBridgePolynomial  AIChannelType = versions.AIChannelTypeAIPressureBridgePolynomial
-	AIChannelTypeAIThermistorIEx             AIChannelType = versions.AIChannelTypeAIThermistorIEx
-	AIChannelTypeAIThermistorVEx             AIChannelType = versions.AIChannelTypeAIThermistorVEx
-	AIChannelTypeAITorqueBridgePolynomial    AIChannelType = versions.AIChannelTypeAITorqueBridgePolynomial
-	AIChannelTypeAIVoltageRMS                AIChannelType = versions.AIChannelTypeAIVoltageRMS
-	AIChannelTypeAIVoltageWithExcit          AIChannelType = versions.AIChannelTypeAIVoltageWithExcit
+	AIChannelTypeAIVoltage             AIChannelType = versions.AIChannelTypeAIVoltage
+	AIChannelTypeAIAccel               AIChannelType = versions.AIChannelTypeAIAccel
+	AIChannelTypeAIBridge              AIChannelType = versions.AIChannelTypeAIBridge
+	AIChannelTypeAICurrent             AIChannelType = versions.AIChannelTypeAICurrent
+	AIChannelTypeAIForceIEPE           AIChannelType = versions.AIChannelTypeAIForceIEPE
+	AIChannelTypeAIMicrophone          AIChannelType = versions.AIChannelTypeAIMicrophone
+	AIChannelTypeAIResistance          AIChannelType = versions.AIChannelTypeAIResistance
+	AIChannelTypeAIRTD                 AIChannelType = versions.AIChannelTypeAIRTD
+	AIChannelTypeAIStrainGauge         AIChannelType = versions.AIChannelTypeAIStrainGauge
+	AIChannelTypeAITempBuiltin         AIChannelType = versions.AIChannelTypeAITempBuiltin
+	AIChannelTypeAIThermocouple        AIChannelType = versions.AIChannelTypeAIThermocouple
+	AIChannelTypeAIVelocityIEPE        AIChannelType = versions.AIChannelTypeAIVelocityIEPE
+	AIChannelTypeAIAccel4WireDCVoltage AIChannelType = versions.AIChannelTypeAIAccel4WireDCVoltage
+	AIChannelTypeAIAccelCharge         AIChannelType = versions.AIChannelTypeAIAccelCharge
+	AIChannelTypeAICharge              AIChannelType = versions.AIChannelTypeAICharge
+	AIChannelTypeAICurrentRMS          AIChannelType = versions.AIChannelTypeAICurrentRMS
+	AIChannelTypeAIFreqVoltage         AIChannelType = versions.AIChannelTypeAIFreqVoltage
+	AIChannelTypeAIThermistorIEx       AIChannelType = versions.AIChannelTypeAIThermistorIEx
+	AIChannelTypeAIThermistorVEx       AIChannelType = versions.AIChannelTypeAIThermistorVEx
+	AIChannelTypeAIVoltageRMS          AIChannelType = versions.AIChannelTypeAIVoltageRMS
+	AIChannelTypeAIVoltageWithExcit    AIChannelType = versions.AIChannelTypeAIVoltageWithExcit
 )
 
 // AOChannelType is the type of an analog output channel.
@@ -175,6 +167,8 @@ type Where struct {
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the devices in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the devices in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }
 
 // Identity holds the device fields that the scanner owns.
@@ -199,7 +193,7 @@ type Identity struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i Identity) Validate() error {
-	v := validate.New("Identity")
+	v := validate.New()
 	v.NonZero("rack", i.Rack)
 	if i.Serial != nil {
 		v.NotEmptyString("serial", *i.Serial)
@@ -234,7 +228,7 @@ type Configuration struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Configuration) Validate() error {
-	v := validate.New("Configuration")
+	v := validate.New()
 	v.NotEmptyString("name", c.Name)
 	if c.Identifier != nil {
 		v.Ternary("identifier", !validatePattern0.MatchString(string(*c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")

@@ -30,8 +30,22 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/labjack/device/pb/labjack_device.pb.h"
-#include "core/pkg/service/labjack/device/pb/labjack_device.pb.h"
+namespace api::labjack_device::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::labjack_device::pb {
+class Device;
+class Ports;
+class PortsT4Payload;
+class PortsT7Payload;
+class PortsT8Payload;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::labjack::device {
 
@@ -513,12 +527,6 @@ struct Device {
     /// @brief identifier is the prefix of the device's channel names. The device is
     /// unconfigured while it is empty.
     std::string identifier = "";
-    /// @brief read_index is the index channel of the channels that the device reads
-    /// into.
-    std::optional<::synnax::channel::Key> read_index;
-    /// @brief write_state_index is the index channel of the state channels of the
-    /// device's outputs.
-    std::optional<::synnax::channel::Key> write_state_index;
     /// @brief status is the current operational status of the device.
     std::optional<Status> status;
     /// @brief model is the model of the device. It selects the ports the device has.

@@ -25,16 +25,16 @@ import (
 var _ = Describe("Service", func() {
 	var (
 		db       *gorp.DB
-		channels fixture[channelEntry]
-		racks    fixture[rackEntry]
+		channels fixture[*channelEntry]
+		racks    fixture[*rackEntry]
 		svc      *resource.Service
 	)
 	all := func(resource.ID) bool { return true }
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		channels = openFixture[channelEntry](ctx, db, resource.TypeChannel)
-		racks = openFixture[rackEntry](ctx, db, resource.TypeRack)
+		channels = openFixture[*channelEntry](ctx, db, resource.TypeChannel)
+		racks = openFixture[*rackEntry](ctx, db, resource.TypeRack)
 		svc = MustSucceed(resource.NewService(resource.ServiceConfig{
 			Providers: map[resource.Type]resource.Provider{
 				resource.TypeChannel: channels.provider,
@@ -44,15 +44,15 @@ var _ = Describe("Service", func() {
 		channels.create(
 			ctx,
 			db,
-			channelEntry{Key: "1", Name: "pump pressure"},
-			channelEntry{Key: "2", Name: "pump"},
-			channelEntry{Key: "3", Name: "valve"},
+			&channelEntry{Key: "1", Name: "pump pressure"},
+			&channelEntry{Key: "2", Name: "pump"},
+			&channelEntry{Key: "3", Name: "valve"},
 		)
 		racks.create(
 			ctx,
 			db,
-			rackEntry{Key: "1", Name: "pump"},
-			rackEntry{Key: "2", Name: "pump station rack"},
+			&rackEntry{Key: "1", Name: "pump"},
+			&rackEntry{Key: "2", Name: "pump station rack"},
 		)
 	})
 
@@ -238,7 +238,7 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					tx := db.OpenTx()
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
-					racks.create(ctx, tx, rackEntry{Key: "3", Name: "staged"})
+					racks.create(ctx, tx, &rackEntry{Key: "3", Name: "staged"})
 					Expect(MustSucceed(svc.Search(ctx, tx, resource.SearchQuery{
 						Types: []resource.Type{resource.TypeRack},
 					}))).To(ContainElement(resource.Resource{
@@ -253,7 +253,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				tx := db.OpenTx()
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
-				channels.create(ctx, tx, channelEntry{Key: "4", Name: "staged"})
+				channels.create(ctx, tx, &channelEntry{Key: "4", Name: "staged"})
 				Expect(MustSucceed(svc.Search(ctx, tx, resource.SearchQuery{
 					Term: "staged",
 				}))).To(Equal([]resource.Resource{

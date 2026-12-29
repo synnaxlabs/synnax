@@ -206,7 +206,7 @@ var _ = Describe("Writer", func() {
 
 	DescribeTable("ValidateFilename",
 		func(name string, matcher types.GomegaMatcher) {
-			v := validate.New("secret")
+			v := validate.New()
 			secret.ValidateFilename(v, "filename", name)
 			Expect(v.Error()).To(matcher)
 		},
@@ -240,7 +240,7 @@ var _ = Describe("Writer", func() {
 			kept := e.createFile(ctx, "Core key", "core.key", coreRack)
 			gone := e.createFile(ctx, "Other key", "other.key", otherRack)
 			Expect(e.racks.NewDelete().
-				Where(gorp.MatchKeys[rack.Key, rack.Rack](otherRack)).
+				Where(gorp.MatchKeys[rack.Key, *rack.Rack](otherRack)).
 				Exec(ctx, e.db)).To(Succeed())
 			Expect(e.svc.NewRetrieve().
 				Where(secret.MatchKeys(gone.Base().Key)).

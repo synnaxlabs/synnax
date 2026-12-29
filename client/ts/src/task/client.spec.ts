@@ -49,6 +49,8 @@ const createStreamedClient = async (recordCap?: number) => {
     unary,
     file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
+    retrieveTopLevel: async () => [],
+    lookUpProject: async () => "",
   });
   const statuses = new status.Client({ unary, cache });
   const tasks = new task.Client({ unary, framer: frames, cache, statuses });
@@ -137,12 +139,12 @@ describe("task.Client", () => {
     const untyped = (tasks: task.Client, config: record.Unknown): task.Task =>
       tasks.sugar({
         key: KEY,
-        rack: 0,
         name: "alert",
         type: "pagerduty_alert",
         config,
         configHash: "",
         internal: false,
+        tares: [],
       });
 
     it("should fill schema defaults on an untyped task", async () => {
@@ -207,6 +209,22 @@ describe("task.Client", () => {
 });
 
 describe("Task", () => {
+  it("should carry every stored field in its payload", () => {
+    const payload: task.Payload = {
+      key: "0a7d3c2e-6f1b-4c5d-9e8f-1a2b3c4d5e6f",
+      rack: 1,
+      project: "7c9f5a3e-4b6d-4e8f-a0b1-2c3d4e5f6a7b",
+      name: "t",
+      type: "x",
+      config: { a: 1 },
+      configHash: "h",
+      tares: [{ channel: 7, offset: 0.4, input: "in", time: new TimeStamp(1) }],
+      internal: false,
+      status: undefined,
+    };
+    expect(new task.Task(payload).payload).toEqual(payload);
+  });
+
   describe("executeCommandSync", () => {
     it("should close its streamer when the command write fails", async () => {
       const close = vi.fn();
@@ -227,6 +245,7 @@ describe("Task", () => {
           type: "x",
           config: {},
           configHash: "",
+          tares: [],
           internal: false,
         },
         undefined,

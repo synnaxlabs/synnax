@@ -101,6 +101,15 @@ public:
     Blackhole &operator=(const Blackhole &) = delete;
 };
 
+using TestStreamClient = StreamClient<
+    test::Message,
+    test::Message,
+    test::StreamMessageService>;
+using TestUnaryClient = UnaryClient<
+    test::Message,
+    test::Message,
+    test::UnaryMessageService>;
+
 /// @brief serves the test services behind a Blackhole, with a pool that pings soon.
 class KeepaliveTest : public ::testing::Test {
 protected:
@@ -119,6 +128,14 @@ protected:
         this->target = "127.0.0.1:" + std::to_string(this->hole->port);
     }
 
+    [[nodiscard]] TestStreamClient stream_client() const {
+        return {this->pool, this->target};
+    }
+
+    [[nodiscard]] TestUnaryClient unary_client() const {
+        return {this->pool, this->target};
+    }
+
     void TearDown() override {
         this->hole.reset();
         this->server.reset();
@@ -129,10 +146,7 @@ protected:
 /// pings.
 TEST_F(KeepaliveTest, FailsStreamOnLostConnection) {
     this->serve({.time = 500ms, .timeout = 500ms});
-    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
-        this->pool,
-        this->target
-    );
+    auto client = this->stream_client();
     auto stream = ASSERT_NIL_P(client.stream(""));
     test::Message msg;
     msg.set_payload("ping");
@@ -156,10 +170,7 @@ TEST_F(KeepaliveTest, FailsStreamOnLostConnection) {
 /// when its server stops answering pings.
 TEST_F(KeepaliveTest, FailsReceiveOnlyStream) {
     this->serve({.time = 200ms, .timeout = 500ms});
-    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
-        this->pool,
-        this->target
-    );
+    auto client = this->stream_client();
     auto stream = ASSERT_NIL_P(client.stream(""));
     // Lets keepalive pings go out and come back before the drop. The sleep picks the
     // ping that finds the drop, not the result.
@@ -178,10 +189,7 @@ TEST_F(KeepaliveTest, FailsReceiveOnlyStream) {
 /// pings.
 TEST_F(KeepaliveTest, FailsUnaryOnLostConnection) {
     this->serve({.time = 200ms, .timeout = 500ms});
-    UnaryClient<test::Message, test::Message, test::UnaryMessageService> client(
-        this->pool,
-        this->target
-    );
+    auto client = this->unary_client();
     test::Message msg;
     msg.set_payload("ping");
     ASSERT_NIL_P(client.send("", msg));
@@ -199,10 +207,7 @@ TEST_F(KeepaliveTest, FailsUnaryOnLostConnection) {
 /// cancels.
 TEST_F(KeepaliveTest, CancelsUnaryToSilentServer) {
     this->serve({.time = 60s, .timeout = 60s});
-    UnaryClient<test::Message, test::Message, test::UnaryMessageService> client(
-        this->pool,
-        this->target
-    );
+    auto client = this->unary_client();
     test::Message msg;
     msg.set_payload("ping");
     ASSERT_NIL_P(client.send("", msg));
@@ -220,10 +225,7 @@ TEST_F(KeepaliveTest, CancelsUnaryToSilentServer) {
 /// @brief it should fail a unary call at once when its canceler already cancelled.
 TEST_F(KeepaliveTest, FailsUnaryWithCancelledCanceler) {
     this->serve({.time = 60s, .timeout = 60s});
-    UnaryClient<test::Message, test::Message, test::UnaryMessageService> client(
-        this->pool,
-        this->target
-    );
+    auto client = this->unary_client();
     test::Message msg;
     msg.set_payload("ping");
     const auto canceler = std::make_shared<Canceler>();
@@ -239,10 +241,7 @@ TEST_F(KeepaliveTest, FailsUnaryWithCancelledCanceler) {
 /// cancelled, and fail the calls after.
 TEST_F(KeepaliveTest, KeepsResponseOfCallCompletedBeforeCancel) {
     this->serve({.time = 60s, .timeout = 60s});
-    UnaryClient<test::Message, test::Message, test::UnaryMessageService> client(
-        this->pool,
-        this->target
-    );
+    auto client = this->unary_client();
     test::Message msg;
     msg.set_payload("ping");
     const auto canceler = std::make_shared<Canceler>();
@@ -259,10 +258,7 @@ TEST_F(KeepaliveTest, KeepsResponseOfCallCompletedBeforeCancel) {
 /// canceler cancels.
 TEST_F(KeepaliveTest, CancelsStreamOpenToSilentServer) {
     this->serve({.time = 60s, .timeout = 60s});
-    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
-        this->pool,
-        this->target
-    );
+    auto client = this->stream_client();
     ASSERT_NIL_P(client.stream(""));
     this->hole->drop();
     const auto canceler = std::make_shared<Canceler>();
@@ -279,10 +275,7 @@ TEST_F(KeepaliveTest, CancelsStreamOpenToSilentServer) {
 /// canceler cancels.
 TEST_F(KeepaliveTest, CancelsReceiveOfOpenStream) {
     this->serve({.time = 60s, .timeout = 60s});
-    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
-        this->pool,
-        this->target
-    );
+    auto client = this->stream_client();
     const auto canceler = std::make_shared<Canceler>();
     auto stream = ASSERT_NIL_P(client.stream_cancellable("", canceler));
     auto received = std::async(std::launch::async, [&stream] {
@@ -297,10 +290,7 @@ TEST_F(KeepaliveTest, CancelsReceiveOfOpenStream) {
 /// @brief it should fail a stream open at once when its canceler already cancelled.
 TEST_F(KeepaliveTest, FailsStreamOpenWithCancelledCanceler) {
     this->serve({.time = 60s, .timeout = 60s});
-    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
-        this->pool,
-        this->target
-    );
+    auto client = this->stream_client();
     const auto canceler = std::make_shared<Canceler>();
     canceler->cancel();
     ASSERT_OCCURRED_AS_P(client.stream_cancellable("", canceler), x::errors::CANCELLED);

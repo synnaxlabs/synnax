@@ -42,7 +42,7 @@ type CrashConfig struct {
 }
 
 func (c CrashConfig) validate() error {
-	v := validate.New("fault.CrashConfig")
+	v := validate.New()
 	validateRate(v, "data_survival_rate", c.DataSurvivalRate)
 	validateRate(v, "torn_rate", c.TornRate)
 	validateRate(v, "entry_survival_rate", c.EntrySurvivalRate)

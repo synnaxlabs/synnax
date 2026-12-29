@@ -21,6 +21,7 @@ import (
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -34,6 +35,22 @@ var (
 )
 
 var _ = Describe("Codec", func() {
+	Describe("EdgeCommand", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.EdgeCommand) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.EdgeCommand
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("none variant", v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}}),
+			Entry("channel variant", v3.EdgeCommand{Variant: v3.ChannelEdgeCommand{Channel: channel.Key(2)}}),
+			Entry("create variant", v3.EdgeCommand{Variant: v3.CreateEdgeCommand{Name: "test_1"}}),
+		)
+	})
 	Describe("EdgeConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v3.EdgeConfig) {
@@ -54,13 +71,12 @@ var _ = Describe("Codec", func() {
 				Authority: control.Authority(7),
 				Tags: []v3.EdgeTag{
 					{
-						Key:                "test_8",
-						Disabled:           true,
-						Name:               "test_10",
-						Channel:            channel.Key(12),
-						TagType:            v3.SparkplugDataType("int8"),
-						CommandChannel:     channel.Key(14),
-						CommandChannelName: new(string("test_14")),
+						Key:      "test_8",
+						Disabled: true,
+						Name:     "test_10",
+						Channel:  channel.Key(12),
+						TagType:  v3.SparkplugDataType("int8"),
+						Command:  v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}},
 					},
 				},
 			}),
@@ -88,6 +104,35 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v3.EdgeConfig]()).To(Equal("mqtt_sparkplug_edge_config"))
 		})
 	})
+	Describe("EdgeTag", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.EdgeTag) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.EdgeTag
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v3.EdgeTag{
+				Key:      "test_1",
+				Disabled: false,
+				Name:     "test_3",
+				Channel:  channel.Key(5),
+				TagType:  v3.SparkplugDataType("int8"),
+				Command:  v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}},
+			}),
+			Entry("zero values", v3.EdgeTag{
+				Key:      "",
+				Disabled: false,
+				Name:     "",
+				Channel:  channel.Key(0),
+				TagType:  v3.SparkplugDataType(""),
+				Command:  v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}},
+			}),
+		)
+	})
 	Describe("ReadConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v3.ReadConfig) {
@@ -114,12 +159,14 @@ var _ = Describe("Codec", func() {
 						Messages: []icd.ReadMessage{
 							{
 								Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-								Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+								Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 								Bindings: []icd.ReadBinding{
 									{
 										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 										Channel:  channel.Key(16),
 										DataType: new(telem.DataType("test_16")),
+										Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+										Raw:      new(scale.RawReadings{}),
 									},
 								},
 							},
@@ -167,12 +214,14 @@ var _ = Describe("Codec", func() {
 				Messages: []icd.ReadMessage{
 					{
 						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
-						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+						Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 						Bindings: []icd.ReadBinding{
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 								Channel:  channel.Key(11),
 								DataType: new(telem.DataType("test_11")),
+								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+								Raw:      new(scale.RawReadings{}),
 							},
 						},
 					},
@@ -187,7 +236,25 @@ var _ = Describe("Codec", func() {
 				Channel:       channel.Key(6),
 				Name:          "test_6",
 				DataType:      telem.DataType("test_7"),
+				Scale:         new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Raw:           new(scale.RawReadings{Channel: channel.Key(11)}),
 			}}),
+		)
+	})
+	Describe("WriteCommand", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.WriteCommand) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.WriteCommand
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("none variant", v3.WriteCommand{Variant: v3.NoneWriteCommand{}}),
+			Entry("channel variant", v3.WriteCommand{Variant: v3.ChannelWriteCommand{Channel: channel.Key(2)}}),
+			Entry("create variant", v3.WriteCommand{Variant: v3.CreateWriteCommand{Name: "test_1"}}),
 		)
 	})
 	Describe("WriteConfig", func() {
@@ -282,12 +349,28 @@ var _ = Describe("Codec", func() {
 				Device:          "test_3",
 				Tag:             "test_4",
 				TagType:         v3.SparkplugDataType("int8"),
-				Channel:         channel.Key(7),
-				Name:            "test_7",
+				Command:         v3.WriteCommand{Variant: v3.NoneWriteCommand{}},
 			}}),
 		)
 	})
 })
+
+func BenchmarkEncodeDecodeEdgeCommand(b *testing.B) {
+	seed := v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.EdgeCommand
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
 	seed := v3.EdgeConfig{
@@ -299,13 +382,12 @@ func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
 		Authority: control.Authority(7),
 		Tags: []v3.EdgeTag{
 			{
-				Key:                "test_8",
-				Disabled:           true,
-				Name:               "test_10",
-				Channel:            channel.Key(12),
-				TagType:            v3.SparkplugDataType("int8"),
-				CommandChannel:     channel.Key(14),
-				CommandChannelName: new(string("test_14")),
+				Key:      "test_8",
+				Disabled: true,
+				Name:     "test_10",
+				Channel:  channel.Key(12),
+				TagType:  v3.SparkplugDataType("int8"),
+				Command:  v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}},
 			},
 		},
 	}
@@ -317,6 +399,30 @@ func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v3.EdgeConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeEdgeTag(b *testing.B) {
+	seed := v3.EdgeTag{
+		Key:      "test_1",
+		Disabled: false,
+		Name:     "test_3",
+		Channel:  channel.Key(5),
+		TagType:  v3.SparkplugDataType("int8"),
+		Command:  v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.EdgeTag
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -340,12 +446,14 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Messages: []icd.ReadMessage{
 					{
 						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+						Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 						Bindings: []icd.ReadBinding{
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 								Channel:  channel.Key(16),
 								DataType: new(telem.DataType("test_16")),
+								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+								Raw:      new(scale.RawReadings{}),
 							},
 						},
 					},
@@ -378,12 +486,14 @@ func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
 		Messages: []icd.ReadMessage{
 			{
 				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
-				Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 				Bindings: []icd.ReadBinding{
 					{
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 						Channel:  channel.Key(11),
 						DataType: new(telem.DataType("test_11")),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+						Raw:      new(scale.RawReadings{}),
 					},
 				},
 			},
@@ -397,6 +507,23 @@ func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v3.ReadEntry
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeWriteCommand(b *testing.B) {
+	seed := v3.WriteCommand{Variant: v3.NoneWriteCommand{}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.WriteCommand
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -481,6 +608,53 @@ func BenchmarkEncodeDecodeWriteTarget(b *testing.B) {
 	}
 }
 
+func FuzzDecodeEdgeCommand(f *testing.F) {
+	{
+		seed := v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.EdgeCommand{Variant: v3.ChannelEdgeCommand{Channel: channel.Key(2)}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.EdgeCommand{Variant: v3.CreateEdgeCommand{Name: "test_1"}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.EdgeCommand
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.EdgeCommand
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeEdgeConfig(f *testing.F) {
 	{
 		seed := v3.EdgeConfig{
@@ -492,13 +666,12 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 			Authority: control.Authority(7),
 			Tags: []v3.EdgeTag{
 				{
-					Key:                "test_8",
-					Disabled:           true,
-					Name:               "test_10",
-					Channel:            channel.Key(12),
-					TagType:            v3.SparkplugDataType("int8"),
-					CommandChannel:     channel.Key(14),
-					CommandChannelName: new(string("test_14")),
+					Key:      "test_8",
+					Disabled: true,
+					Name:     "test_10",
+					Channel:  channel.Key(12),
+					TagType:  v3.SparkplugDataType("int8"),
+					Command:  v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}},
 				},
 			},
 		}
@@ -562,6 +735,59 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 	})
 }
 
+func FuzzDecodeEdgeTag(f *testing.F) {
+	{
+		seed := v3.EdgeTag{
+			Key:      "test_1",
+			Disabled: false,
+			Name:     "test_3",
+			Channel:  channel.Key(5),
+			TagType:  v3.SparkplugDataType("int8"),
+			Command:  v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.EdgeTag{
+			Key:      "",
+			Disabled: false,
+			Name:     "",
+			Channel:  channel.Key(0),
+			TagType:  v3.SparkplugDataType(""),
+			Command:  v3.EdgeCommand{Variant: v3.NoneEdgeCommand{}},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.EdgeTag
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.EdgeTag
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeReadConfig(f *testing.F) {
 	{
 		seed := v3.ReadConfig{
@@ -579,12 +805,14 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Messages: []icd.ReadMessage{
 						{
 							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
-							Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+							Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 							Bindings: []icd.ReadBinding{
 								{
 									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 									Channel:  channel.Key(16),
 									DataType: new(telem.DataType("test_16")),
+									Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+									Raw:      new(scale.RawReadings{}),
 								},
 							},
 						},
@@ -659,12 +887,14 @@ func FuzzDecodeReadEntry(f *testing.F) {
 			Messages: []icd.ReadMessage{
 				{
 					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
-					Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+					Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 					Bindings: []icd.ReadBinding{
 						{
 							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 							Channel:  channel.Key(11),
 							DataType: new(telem.DataType("test_11")),
+							Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+							Raw:      new(scale.RawReadings{}),
 						},
 					},
 				},
@@ -686,6 +916,8 @@ func FuzzDecodeReadEntry(f *testing.F) {
 			Channel:       channel.Key(6),
 			Name:          "test_6",
 			DataType:      telem.DataType("test_7"),
+			Scale:         new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Raw:           new(scale.RawReadings{Channel: channel.Key(11)}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -705,6 +937,53 @@ func FuzzDecodeReadEntry(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v3.ReadEntry
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeWriteCommand(f *testing.F) {
+	{
+		seed := v3.WriteCommand{Variant: v3.NoneWriteCommand{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.WriteCommand{Variant: v3.ChannelWriteCommand{Channel: channel.Key(2)}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.WriteCommand{Variant: v3.CreateWriteCommand{Name: "test_1"}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.WriteCommand
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.WriteCommand
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -832,8 +1111,7 @@ func FuzzDecodeWriteTarget(f *testing.F) {
 			Device:          "test_3",
 			Tag:             "test_4",
 			TagType:         v3.SparkplugDataType("int8"),
-			Channel:         channel.Key(7),
-			Name:            "test_7",
+			Command:         v3.WriteCommand{Variant: v3.NoneWriteCommand{}},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

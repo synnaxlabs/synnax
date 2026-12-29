@@ -240,7 +240,7 @@ class ImportGoldens(ConsoleCase):
         path = get_core_fixture_path(relative_path)
         # The Console reads the chosen file lazily, so it must outlive the import.
         with named_envelope_copy(path, name=name) as tmp_path:
-            self.console.layout.choose_import_file(tmp_path)
+            self.console.layout.import_files(tmp_path)
             self.console.arc.wait_for_item(name)
         tab = self.console.layout.get_tab(name)
         if tab.is_visible():
@@ -260,7 +260,7 @@ class ImportGoldens(ConsoleCase):
                 shutil.copyfile(src, path)
                 paths.append(path)
                 names.append(name)
-            self.console.layout.choose_import_file(paths)
+            self.console.layout.import_files(paths)
             for name in names:
                 self.console.tasks.wait_for(name)
         # Every import opens a resource tab; drop them all before cleanup.

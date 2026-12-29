@@ -67,7 +67,9 @@ const ZERO_DRAFT: task.New<Kafka.Task.WriteSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: kafka.WriteConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, Kafka.Task.WRITE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, Kafka.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const retrieveTargets = async (key: task.Key) =>
   (await client.tasks.retrieve({ key, schemas: Kafka.Task.WRITE_SCHEMAS })).config

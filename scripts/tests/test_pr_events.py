@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -16,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import read_lines, stub_env, write_stubs
 
 from agent import pr_board, pr_events, pr_watch
 from agent.fleet import Fleet
@@ -71,11 +71,7 @@ class FakeGitHub:
     """A fake `gh` on the PATH for the event subscription commands."""
 
     def __init__(self, path: Path) -> None:
-        self.dir = path / "gh-bin"
-        self.dir.mkdir()
-        gh = self.dir / "gh"
-        gh.write_text(f"#!{sys.executable}\n{FAKE}")
-        gh.chmod(0o755)
+        self.dir = write_stubs(path / "gh-bin", {"gh": f"#!{sys.executable}\n{FAKE}"})
         self.state({"subs": []})
         (self.dir / "calls.jsonl").touch()
 
@@ -96,7 +92,7 @@ class FakeGitHub:
 @pytest.fixture
 def gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     fake = FakeGitHub(tmp_path)
-    monkeypatch.setenv("PATH", f"{fake.dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("PATH", stub_env(fake.dir)["PATH"])
     return fake
 
 
@@ -146,9 +142,7 @@ def until(check: Callable[[], bool], step: Callable[[], None]) -> None:
 
 def lines(root: Path, name: str) -> list[dict[str, Any]]:
     path = root / "events" / f"{name}.jsonl"
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines()]
+    return [json.loads(line) for line in read_lines(path)]
 
 
 @pytest.fixture

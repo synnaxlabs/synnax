@@ -20,12 +20,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 )
 
 // readConfigReferences returns the references of ReadConfig.
-func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
-	return []gorp.Reference[uuid.UUID, ReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, server.Key]{
+func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
+	return []gorp.Reference[uuid.UUID, *ReadConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, server.Key]{
 			Name:     "device",
 			Table:    "opcua_server",
 			OnDelete: gorp.Restrict,
@@ -56,7 +57,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
 			Name:     "channels.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -111,13 +112,134 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, scale.Key]{
+			Name:     "channels.scale",
+			Table:    "scale",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *ReadConfig) []scale.Key {
+				var targets []scale.Key
+				for _, v1 := range e.Channels {
+					if v1.Scale != nil {
+						if targets == nil {
+							targets = make([]scale.Key, 0, len(e.Channels))
+						}
+						targets = append(targets, *v1.Scale)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t scale.Key) []string {
+				for i4, v5 := range e.Channels {
+					if v5.Scale != nil && *v5.Scale == t {
+						return []string{"channels", strconv.Itoa(i4), "scale"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t scale.Key) {
+				for i2 := range e.Channels {
+					if e.Channels[i2].Scale != nil && *e.Channels[i2].Scale == t {
+						e.Channels[i2].Scale = nil
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t scale.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v6 ReadChannel) bool {
+					if v6.Scale != nil && *v6.Scale == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[scale.Key]scale.Key,
+			) error {
+				for i3 := range e.Channels {
+					if e.Channels[i3].Scale != nil {
+						if t, ok := to[*e.Channels[i3].Scale]; ok {
+							*e.Channels[i3].Scale = t
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "channels.raw.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Channels {
+					if v1.Raw != nil {
+						if v1.Raw.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
+							targets = append(targets, v1.Raw.Channel)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i4, v5 := range e.Channels {
+					if v5.Raw != nil {
+						if v5.Raw.Channel == t {
+							return []string{"channels", strconv.Itoa(i4), "raw", "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				for i2 := range e.Channels {
+					if e.Channels[i2].Raw != nil {
+						if e.Channels[i2].Raw.Channel == t {
+							e.Channels[i2].Raw.Channel = 0
+						}
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v6 ReadChannel) bool {
+					if v6.Raw != nil {
+						if v6.Raw.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i3 := range e.Channels {
+					if e.Channels[i3].Raw != nil {
+						if t, ok := to[e.Channels[i3].Raw.Channel]; ok {
+							e.Channels[i3].Raw.Channel = t
+						}
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }
 
 // writeConfigReferences returns the references of WriteConfig.
-func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
-	return []gorp.Reference[uuid.UUID, WriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, server.Key]{
+func writeConfigReferences() []gorp.Reference[uuid.UUID, *WriteConfig] {
+	return []gorp.Reference[uuid.UUID, *WriteConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, server.Key]{
 			Name:     "device",
 			Table:    "opcua_server",
 			OnDelete: gorp.Restrict,
@@ -148,7 +270,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, channel.Key]{
 			Name:     "channels.cmd_channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,

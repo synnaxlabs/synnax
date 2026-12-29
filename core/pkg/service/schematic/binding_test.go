@@ -220,9 +220,9 @@ var _ = Describe("Symbol node bindings", func() {
 			// A raw update skips the symbol Writer, so no save removes the level
 			// binding. A built-in that a new Core changes leaves a node stale the same
 			// way.
-			Expect(gorp.NewUpdate[symbol.Key, symbol.Symbol]().
-				Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](sym.Key)).
-				Change(func(_ gorp.Context, sym symbol.Symbol) symbol.Symbol {
+			Expect(gorp.NewUpdate[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](sym.Key)).
+				Change(func(_ gorp.Context, sym *symbol.Symbol) *symbol.Symbol {
 					sym.Data.States = sym.Data.States[:1]
 					return sym
 				}).
@@ -260,13 +260,13 @@ var _ = Describe("Symbol node bindings", func() {
 			},
 			Entry("a label of another node", func() schematic.Action {
 				return schematic.NewSetAction(schematic.SetPayload{
-					Path:  []string{"nodes", "other", "config", "label", "label"},
+					Path:  []string{"nodes", "other", "config", "label", "text"},
 					Value: "Inlet",
 				})
 			}, Succeed()),
 			Entry("a label of the stale node", func() schematic.Action {
 				return schematic.NewSetAction(schematic.SetPayload{
-					Path:  []string{"nodes", "stale", "config", "label", "label"},
+					Path:  []string{"nodes", "stale", "config", "label", "text"},
 					Value: "Heater",
 				})
 			}, Succeed()),
@@ -363,7 +363,8 @@ var _ = Describe("Symbol node bindings", func() {
 		save := func(ctx SpecContext, act symbol.Action) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Symbol.NewWriter(tx).Apply(ctx, sym.Key, act)
+				_, err := svc.Symbol.NewWriter(tx).Apply(ctx, sym.Key, act)
+				return err
 			})).To(Succeed())
 		}
 		stored := func(ctx SpecContext) schematic.Schematic {
@@ -538,7 +539,7 @@ var _ = Describe("Symbol node bindings", func() {
 		Entry(
 			"the overrides that a number state lacks",
 			func(ctx SpecContext) schematic.SymbolNodeConfig {
-				enums := []enumeration.Enumeration{{Name: "Level"}}
+				enums := []enumeration.Enumeration{{Name: "Level", Project: &proj.Key}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return enumSvc.NewWriter(tx).CreateMany(ctx, enums)
 				})).To(Succeed())

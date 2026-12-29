@@ -94,16 +94,17 @@ var _ = Describe("Migrations", func() {
 				},
 			}},
 		}
-		Expect(gorp.NewCreate[device.Key, device.Device]().
+		Expect(gorp.NewCreate[device.Key, *device.Device]().
 			Entry(&server).Exec(ctx, db)).To(Succeed())
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		svc := openDevices(ctx, db, stat)
 		var got device.Device
-		Expect(svc.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device](server.Key)).
-			Entry(&got).
-			Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(
+			svc.NewRetrieve().
+				Where(gorp.MatchKeys[device.Key, *device.Device](server.Key)),
+			&got,
+		).Exec(ctx, db)).To(Succeed())
 		Expect(got.Properties["health_check"]).To(HaveKeyWithValue(
 			"headers",
 			[]any{map[string]any{"name": "X-Trace", "value": "on"}},
@@ -123,7 +124,7 @@ var _ = Describe("Migrations", func() {
 			Make:     "http",
 			Model:    "HTTP server",
 		}
-		Expect(gorp.NewCreate[device.Key, device.Device]().
+		Expect(gorp.NewCreate[device.Key, *device.Device]().
 			Entry(&server).Exec(ctx, db)).To(Succeed())
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
@@ -137,7 +138,7 @@ var _ = Describe("Migrations", func() {
 		}
 		// The device table is not open yet, so the status skips reference checks.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return stat.NewMigrationWriter(tx).Set(ctx, stored.ToAny())
+			return stat.NewMigrationWriter(tx).Set(ctx, new(stored.ToAny()))
 		})).To(Succeed())
 		openDevices(ctx, db, stat)
 		var got v2.Status

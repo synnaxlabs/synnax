@@ -43,7 +43,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.schematic")
+	v := validate.New()
 	v.NotNil("schematic", c.Schematic)
 	return v.Error()
 }
@@ -66,6 +66,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a schematic whose name is taken the first free number,
+		// such as "Overview (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	CreateResponse struct {
 		Schematics []schematic.Schematic `json:"schematics"`
@@ -117,6 +120,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.Schematics); err != nil {
 		return CreateResponse{}, err
 	}
@@ -124,9 +128,6 @@ func (s *Service) Create(
 }
 
 // DispatchRequest carries an action sequence to apply to a single schematic.
-// DispatchKey is a client-generated identifier for the batch, registered as outstanding
-// on the originator before the request is sent. The server echoes it verbatim on the
-// broadcast frame so the originator can recognize its own echo race-safely.
 type DispatchRequest = actions.DispatchRequest[schematic.Key, schematic.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set

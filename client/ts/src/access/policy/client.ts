@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { filter, zod } from "@synnaxlabs/x";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { createOf, reduceAll } from "@/access/policy/actions";
@@ -36,16 +36,14 @@ import {
 import { actions } from "@/actions";
 import { query } from "@/query";
 import { user } from "@/user";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_policy_action_set";
 export const DELETE_CHANNEL_NAME = "sy_policy_delete";
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 export type RetrieveSingleParams = { key: Key };
@@ -67,7 +65,11 @@ export const multipleCreateParamsZ = policyZ
 export const createParamsZ = z.union([singleCreateParamsZ, multipleCreateParamsZ]);
 export type CreateParams = z.input<typeof createParamsZ>;
 
-const createReqZ = z.object({ policies: policyZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  policies: policyZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 
 const createResZ = z.object({ policies: policyZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -132,9 +134,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Po
     this.dispatcher = dispatcher;
   }
 
-  async create(policy: New): Promise<Policy>;
-  async create(policies: New[]): Promise<Policy[]>;
-  async create(policies: CreateParams): Promise<Policy | Policy[]> {
+  async create(policy: New, opts?: query.NameOptions): Promise<Policy>;
+  async create(policies: New[], opts?: query.NameOptions): Promise<Policy[]>;
+  async create(
+    policies: CreateParams,
+    opts: query.NameOptions = {},
+  ): Promise<Policy | Policy[]> {
     const isMany = Array.isArray(policies);
     // Parsed once so the create holds the keys it generated.
     const req = zod.parse(createParamsZ, policies, { label: "policy" });
@@ -143,7 +148,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Po
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/access/policy/create",
-          { ...req, dispatchKey },
+          { ...req, dispatchKey, renameIfTaken: opts.renameIfTaken },
           createReqZ,
           createResZ,
         ),

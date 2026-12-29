@@ -105,5 +105,22 @@ var _ = Describe("Config", func() {
 				cfg.Validate(),
 			).To(MatchError(ContainSubstring("host_key: must be non-zero")))
 		})
+
+		It("should fail when StopTimeout is negative", func() {
+			cfg := driver.Config{
+				DB:          db,
+				Rack:        rackService,
+				RackKey:     coreRack,
+				Task:        taskService,
+				Framer:      framerSvc,
+				Channel:     channelSvc,
+				Factories:   []driver.Factory{&mockFactory{name: "test"}},
+				HostKey:     1,
+				StopTimeout: -1,
+			}
+			Expect(
+				cfg.Validate(),
+			).To(MatchError(ContainSubstring("stop_timeout: must be positive")))
+		})
 	})
 })

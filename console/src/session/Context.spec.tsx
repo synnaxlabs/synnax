@@ -12,9 +12,11 @@ import {
   createEmptyRole,
   createTestClient,
   createTestUser,
+  TEST_CREDENTIALS,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
 import { Synnax } from "@synnaxlabs/pluto";
+import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { useSelector } from "react-redux";
@@ -57,7 +59,7 @@ interface Credentials {
   password: string;
 }
 
-const ROOT: Credentials = { username: "synnax", password: "seldon" };
+const ROOT: Credentials = TEST_CREDENTIALS;
 
 const createCoreState = ({
   username,
@@ -115,7 +117,7 @@ const createStreamlessUser = async (): Promise<Credentials> => {
   const root = createTestClient();
   const role = await createEmptyRole(root);
   await root.access.policies.create({
-    name: "all but streams",
+    name: `all but streams ${id.create()}`,
     role: role.key,
     objects: resource.TYPES.filter((type) => type !== "framer").map((type) => ({
       type,
@@ -140,8 +142,11 @@ describe("Session.useSettled", () => {
 
   it("should keep its client when it caches the cluster key", async () => {
     const { store, clients } = await renderSettled();
-    expect(Session.Core.selectClusterKey(store.getState())).toBeDefined();
     expect(clients.size).toBe(1);
+    const [client] = clients;
+    expect(Session.Core.selectClusterKey(store.getState())).toBe(
+      client.connection.status.details.clusterKey,
+    );
   });
 
   it("should settle when the Core denies the stream of changes", async () => {

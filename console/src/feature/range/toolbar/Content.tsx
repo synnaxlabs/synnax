@@ -791,9 +791,7 @@ export const Content = (): ReactElement => {
   };
   const addPast = () => {
     const now = TimeStamp.now();
-    void openCreate({
-      timeRange: { start: now.sub(TimeSpan.HOUR).nanoseconds, end: now.nanoseconds },
-    });
+    void openCreate({ timeRange: now.sub(TimeSpan.HOUR).range(now).string });
   };
   const canCreate = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const canRetrieve = Access.useRetrieveGranted(ranger.TYPE_RESOURCE_ID);

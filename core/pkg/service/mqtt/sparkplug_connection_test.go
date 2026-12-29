@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 const stateTopic = "spBv1.0/STATE/synnax"
@@ -47,7 +46,7 @@ func parseHostState(payload string) hostState {
 
 func newTimedFactory(rebirthInterval, birthGrace time.Duration) driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -57,7 +56,7 @@ func newTimedFactory(rebirthInterval, birthGrace time.Duration) driver.Factory {
 		RebirthInterval:   rebirthInterval,
 		BirthGrace:        birthGrace,
 		ReconnectInterval: testReconnectInterval,
-	}))
+	})
 }
 
 var _ = Describe("Sparkplug B host session", func() {
@@ -103,7 +102,7 @@ var _ = Describe("Sparkplug B host session", func() {
 		It("Should retain an online message while a task runs and an offline one after",
 			func(ctx SpecContext) {
 				dev := createBroker(ctx, rackKey, broker.port, primary("synnax"))
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				before := int64(telem.Now() / telem.MillisecondTS)
 				configured, _ := run(ctx, readConfig(
 					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
@@ -117,7 +116,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					BeNumerically(">=", before),
 					BeNumerically("<=", int64(telem.Now()/telem.MillisecondTS)),
 				))
-				Expect(configured.Stop()).To(Succeed())
+				Expect(configured.Stop(ctx)).To(Succeed())
 				offline := retainedState()
 				Expect(offline.Online).To(BeFalse())
 				Expect(offline.Timestamp).To(BeNumerically(">=", online.Timestamp))
@@ -129,13 +128,13 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should publish no STATE message with no host ID", func(ctx SpecContext) {
 			dev := createBroker(ctx, rackKey, broker.port)
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			configured, _ := run(ctx, readConfig(
 				ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
 			))
 			Eventually(broker.subscriptions).Should(Equal(1))
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
-			Expect(configured.Stop()).To(Succeed())
+			Expect(configured.Stop(ctx)).To(Succeed())
 			Eventually(broker.clientCount).Should(BeZero())
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
 		})
@@ -153,7 +152,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					return out
 				}
 				dev := createBroker(ctx, rackKey, broker.port, primary("synnax"))
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				_, t := run(ctx, readConfig(
 					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
 				))
@@ -189,8 +188,8 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should share one connection and ask for a birth for each new task",
 			func(ctx SpecContext) {
-				_, a := createIndexed(ctx, telem.Float64T)
-				_, b := createIndexed(ctx, telem.Float64T)
+				a := createChannels(ctx, telem.Float64T)
+				b := createChannels(ctx, telem.Float64T)
 				node.setTags(
 					"",
 					tagValue{
@@ -242,8 +241,8 @@ var _ = Describe("Sparkplug B host session", func() {
 				// request, after a start and a write, which take hundreds of
 				// milliseconds on a loaded runner.
 				factory = newTimedFactory(time.Second, 2*time.Second)
-				_, a := createIndexed(ctx, telem.Float64T)
-				_, b := createIndexed(ctx, telem.Float64T)
+				a := createChannels(ctx, telem.Float64T)
+				b := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 1.5, timestamp: 1700000000000,
 				})
@@ -285,7 +284,7 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should ask a born node for a rebirth on data of a device with no birth",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{
 					name: "uptime", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
@@ -312,7 +311,7 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should ask for a rebirth again after the broker returns",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
@@ -347,7 +346,7 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should keep an edge node online that is born again after a drop",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
@@ -366,9 +365,9 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should follow an edge node again after its last task stopped",
 			func(ctx SpecContext) {
-				_, plain := createIndexed(ctx, telem.Float64T)
-				_, a := createIndexed(ctx, telem.Float64T)
-				_, b := createIndexed(ctx, telem.Float64T)
+				plain := createChannels(ctx, telem.Float64T)
+				a := createChannels(ctx, telem.Float64T)
+				b := createChannels(ctx, telem.Float64T)
 				// A plain task keeps the connection open while no task follows the edge
 				// node.
 				run(ctx, readConfig(
@@ -382,7 +381,7 @@ var _ = Describe("Sparkplug B host session", func() {
 				))
 				Eventually(func() int64 { return stored(ctx, a[0]).Len() }).
 					Should(BeEquivalentTo(1))
-				Expect(first.Stop()).To(Succeed())
+				Expect(first.Stop(ctx)).To(Succeed())
 				Expect(broker.clientCount()).To(Equal(1))
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 2.0, timestamp: 1700000001000,
@@ -410,8 +409,8 @@ var _ = Describe("Sparkplug B host session", func() {
 			func(ctx SpecContext) {
 				dev := createBroker(ctx, rackKey, broker.port)
 				node := startEdgeNode(broker, "plant", "line1")
-				_, plain := createIndexed(ctx, telem.Float64T)
-				_, tag := createIndexed(ctx, telem.Float64T)
+				plain := createChannels(ctx, telem.Float64T)
+				tag := createChannels(ctx, telem.Float64T)
 				node.setTags("", tagValue{
 					name:      "temperature",
 					alias:     1,

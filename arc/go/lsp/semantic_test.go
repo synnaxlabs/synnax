@@ -237,7 +237,7 @@ var _ = Describe("Semantic Tokens", func() {
 			"routes a call of a built-in func to the function token type when a "+
 				"channel shares its name",
 			func(ctx SpecContext) {
-				server = MustSucceed(lsp.New(lsp.Config{
+				server, _ = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol {
 						return NewRoot(StaticResolver{{
 							Name: "len",
@@ -246,8 +246,7 @@ var _ = Describe("Semantic Tokens", func() {
 							ID:   44,
 						}})
 					},
-				}))
-				server.SetClient(&MockClient{})
+				})
 				OpenArcDocument(server, ctx, uri, "func test() {s str} i64 {\n"+
 					"    x := len\n"+
 					"    return len(s)\n"+
@@ -783,7 +782,7 @@ var _ = Describe("Semantic Tokens", func() {
 					server,
 					ctx,
 					uri,
-					"sequence main {\n    stage first {\n    }\n}",
+					"sequence main() {\n    stage first {\n    }\n}",
 				)
 				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
 				var mainTok, firstTok *decodedToken
@@ -842,7 +841,7 @@ var _ = Describe("Semantic Tokens", func() {
 				server, uri = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
 				})
-				OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+				OpenArcDocument(server, ctx, uri, "sequence main() {\n"+
 					"\tal := crw_a\n"+
 					"\tstage first {\n"+
 					"\t\t1.0 -> al, al = crw_b\n"+
@@ -896,27 +895,6 @@ func cat() {
 		})
 	})
 
-	It("should color a dashed channel name as one token", func(ctx SpecContext) {
-		channels := []symbol.Symbol{{
-			Name: "sensor-1",
-			Type: types.Chan(types.F64()),
-			Kind: symbol.KindChannel,
-		}}
-		server, uri = SetupTestServer(lsp.Config{
-			NewRoot:          func() *symbol.Symbol { return NewRoot(nil, channels...) },
-			AllowDashedNames: true,
-		})
-		OpenArcDocument(server, ctx, uri, "func f() f64 {\n    return sensor-1\n}\n")
-		tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
-		Expect(filterByType(tokens, tokenTypeNumber)).To(BeEmpty())
-		Expect(filterByType(tokens, tokenTypeChannel)).To(ConsistOf(decodedToken{
-			Line:      1,
-			StartChar: 11,
-			Length:    8,
-			TokenType: tokenTypeChannel,
-		}))
-	})
-
 	Describe("variable kinds", func() {
 		It("classifies a sequence parameter as an input", func(ctx SpecContext) {
 			OpenArcDocument(
@@ -959,7 +937,7 @@ func cat() {
 					server,
 					ctx,
 					uri,
-					"stage s {\ncount := 0\ntotal $= 0\ncpu := sensorData\nrate := sensorData + 1.0\n}\n",
+					"stage s() {\ncount := 0\ntotal $= 0\ncpu := sensorData\nrate := sensorData + 1.0\n}\n",
 				)
 				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
 
@@ -1017,7 +995,7 @@ func cat() {
 					server,
 					ctx,
 					uri,
-					"sequence main {\n\tal := crw_a\n\tal -> out\n\tal = crw_b\n}",
+					"sequence main() {\n\tal := crw_a\n\tal -> out\n\tal = crw_b\n}",
 				)
 				channelVariable := filterByType(
 					decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data),

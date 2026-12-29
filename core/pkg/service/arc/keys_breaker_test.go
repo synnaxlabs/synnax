@@ -17,7 +17,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
@@ -55,15 +54,6 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	retrieveArc := func(ctx SpecContext, key arc.Key) arc.Arc {
-		GinkgoHelper()
-		var a arc.Arc
-		Expect(svc.NewRetrieve().
-			Where(arc.MatchKeys(key)).
-			Entry(&a).
-			Exec(ctx, db)).To(Succeed())
-		return a
-	}
 	lists := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
 		return func() [2][]channel.Key {
 			b := retrieveArc(ctx, key).Base()
@@ -79,7 +69,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		b.Reads, b.Writes = nil, nil
 		a.SetBase(b)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 		})).To(Succeed())
 		Expect(lists(ctx, key)()).To(Equal([2][]channel.Key{nil, nil}))
 	}
@@ -93,7 +83,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		}
 		a.SetBase(b)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 		})).To(Succeed())
 	}
 	// startCore opens a second Arc service over the stored Arcs and fills their lists,
@@ -114,23 +104,6 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		}))
 		StartRun(started.Run)
 		Expect(started.FillLists(ctx)).To(Succeed())
-	}
-	graphBase := func(name string, source, sink channel.Key) arc.Base {
-		return arc.Base{
-			Name: name,
-			Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
-				Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
-				Edges: graph.Edges{{
-					Key:    "edge",
-					Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
-					Target: ir.Handle{Node: "sink", Param: ir.DefaultInputParam},
-				}},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"source": {"type": "on", "channel": float64(source)},
-					"sink":   {"type": "write", "channel": float64(sink)},
-				},
-			}}},
-		}
 	}
 
 	BeforeAll(func(ctx SpecContext) {
@@ -248,7 +221,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 
 	It("Should import a graph Arc whose node holds a channel key this Core never "+
 		"issued", func(ctx SpecContext) {
-		a := createArc(ctx, graphBase("kb_g", in.Key(), out.Key()))
+		a := createArc(ctx, pipeBase("kb_g", in.Key(), out.Key()))
 		env := MustSucceed(svc.Export(ctx, db, a.ResourceID()))
 		var body map[string]any
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
@@ -285,7 +258,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		ctx SpecContext,
 	) {
 		// A graph's lists hold the channels of its functions only.
-		b := graphBase("kb_gs", in.Key(), out.Key())
+		b := pipeBase("kb_gs", in.Key(), out.Key())
 		src, ok := b.Source.Variant.(arc.GraphSource)
 		Expect(ok).To(BeTrue())
 		src.Graph.Functions = ir.Functions{{
@@ -312,7 +285,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		seq := newChannel(ctx, "kb_mseq")
 		m := newModule(textBase("kb_mod_seq", `
 export func f() {t u8} f64 { return kb_in }
-export sequence s { stage a { 1.0 -> kb_mseq } }
+export sequence s() { stage a { 1.0 -> kb_mseq } }
 `))
 		Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &m) })).
 			To(Succeed())
@@ -338,8 +311,8 @@ export sequence s { stage a { 1.0 -> kb_mseq } }
 import kb_mod_f
 
 kb_trig -> kb_mod_f.f() -> kb_fn
-kb_trig == 1 => s
-sequence s { stage a { 2.0 -> kb_seq_out } }
+kb_trig == 1 => s()
+sequence s() { stage a { 2.0 -> kb_seq_out } }
 `)).Base().Key
 		sorted := func(chs ...channel.Channel) []channel.Key {
 			keys := make([]channel.Key, len(chs))

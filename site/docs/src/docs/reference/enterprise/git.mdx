@@ -1,0 +1,376 @@
+---
+title: "Connect a Git repository"
+description:
+  "Let a Synnax Core follow a Git repository, and push to it, with a credential of your
+  Git host."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { mdxOverrides } from "@/components/mdxOverrides";
+
+export const components = mdxOverrides;
+
+A Synnax Core can follow one branch of one Git repository. It fetches the branch when
+you connect the repository, and then once a minute. A fetch changes nothing in Synnax.
+The Core writes to the repository only when a person pushes.
+
+The Core works with these hosts:
+
+- **GitHub**, GitHub Enterprise Server included
+- **GitLab**, on GitLab.com or on your own computers
+- **Bitbucket Cloud**
+
+Synnax does not support other hosts. Azure DevOps and AWS CodeCommit, for example, need
+a part of the Git protocol that the Core does not speak.
+
+Only the **Owner** and **Engineer** roles can connect a repository. You connect it with
+a client library.
+
+<Divider.Divider x />
+
+## Make a credential
+
+Give the Core a credential for one repository and nothing else. A credential that can
+only read is enough to follow the branch. To [push](#push-to-the-repository), the Core
+needs write access.
+
+### GitHub
+
+1. In your organization or account, open **Settings** -> **Developer settings** ->
+   **GitHub Apps**, and click **New GitHub App**.
+2. Enter a name and a homepage URL. Under **Webhook**, clear **Active**.
+3. Under **Repository permissions**, set **Contents** to **Read and write**, or to
+   **Read-only** if nobody pushes from Synnax. Click **Create GitHub App**.
+4. Copy the **Client ID**, and generate a private key. GitHub downloads it as a PEM
+   file.
+5. Click **Install App**, select **Only select repositories**, and select the
+   repository.
+
+The Core uses the key to get a token for this repository only. Each token ends after one
+hour, and the Core gets the next one itself. It asks for a token that can write only
+when it pushes. When you add a permission to an App later, the owner of each account
+with the App must approve it.
+
+### GitLab
+
+In the project, open **Settings** -> **Access tokens** and add a token with the
+**Reporter** role and the `read_repository` scope. To push, use the `write_repository`
+scope and a role that can push to the branch. By default, **Developer** can push to a
+branch with no protection, and **Maintainer** also to a protected one. The Core shows a
+warning 30 days before the token expires, when GitLab gives it the date.
+
+### Bitbucket Cloud
+
+In the repository, make a repository access token that can read repositories, and write
+them if you push. Its user name is `x-token-auth`.
+
+### SSH
+
+Each of these hosts also accepts an SSH key for one repository. GitHub and GitLab call
+it a deploy key, and Bitbucket Cloud calls it an access key. A Bitbucket Cloud access
+key can only read, so use a token there to push.
+
+1. Make a key with no passphrase:
+
+   ```bash
+   ssh-keygen -t ed25519 -N "" -f core_deploy_key
+   ```
+
+2. Add `core_deploy_key.pub` to the repository on the host. Allow write access only if
+   you push.
+3. Get the public key of the host, and compare its fingerprint with the one that the
+   host publishes:
+
+   ```bash
+   ssh-keyscan -t ed25519 github.com | cut -d " " -f 2- | tee host_key.pub
+   ssh-keygen -lf host_key.pub
+   ```
+
+The Core connects only to a host with this key.
+
+<Divider.Divider x />
+
+## Connect the Core
+
+Store the credential as a secret, then create the remote. A Core has one remote at most.
+If the secret is a file, the file must be in the secrets folder of the Core
+(`--secrets-dir`). The Core refuses a secret or a certificate in a file of another rack.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+With a GitHub App:
+
+```python
+import synnax as sy
+from synnax.git import remote
+
+client = sy.Synnax()
+
+with open("rig-config.private-key.pem", encoding="utf-8") as f:
+    key = client.secrets.create(name="GitHub App key", value=f.read())
+
+rig = client.git.remotes.create(
+    remote.Remote(
+        url="https://github.com/fridge/rig.git",
+        auth=remote.GithubAppAuth(
+            client_id="<your-client-id>",
+            private_key=key.key,
+        ),
+    )
+)
+```
+
+With a GitLab token:
+
+```python
+token = client.secrets.create(name="GitLab token", value="<your-token>")
+
+auth = remote.GitlabTokenAuth(token=token.key)
+```
+
+With a Bitbucket Cloud token:
+
+```python
+token = client.secrets.create(name="Bitbucket token", value="<your-token>")
+
+auth = remote.TokenAuth(username="x-token-auth", token=token.key)
+```
+
+With an SSH key, the address starts with `ssh://`, such as
+`ssh://git@github.com/fridge/rig.git`:
+
+```python
+with open("core_deploy_key", encoding="utf-8") as f:
+    key = client.secrets.create(name="Deploy key", value=f.read())
+with open("host_key.pub", encoding="utf-8") as f:
+    auth = remote.SSHAuth(private_key=key.key, host_key=f.read().strip())
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+With a GitHub App:
+
+```typescript
+import { readFile } from "node:fs/promises";
+
+const key = await client.secrets.create({
+  name: "GitHub App key",
+  source: "stored",
+  value: await readFile("rig-config.private-key.pem", "utf-8"),
+});
+
+const rig = await client.git.remotes.create({
+  url: "https://github.com/fridge/rig.git",
+  auth: { type: "github_app", clientId: "<your-client-id>", privateKey: key.key },
+});
+```
+
+With a GitLab token:
+
+```typescript
+const token = await client.secrets.create({
+  name: "GitLab token",
+  source: "stored",
+  value: "<your-token>",
+});
+
+const auth = { type: "gitlab_token", token: token.key } as const;
+```
+
+With a Bitbucket Cloud token:
+
+```typescript
+const token = await client.secrets.create({
+  name: "Bitbucket token",
+  source: "stored",
+  value: "<your-token>",
+});
+
+const auth = { type: "token", username: "x-token-auth", token: token.key } as const;
+```
+
+With an SSH key, the address starts with `ssh://`, such as
+`ssh://git@github.com/fridge/rig.git`:
+
+```typescript
+const key = await client.secrets.create({
+  name: "Deploy key",
+  source: "stored",
+  value: await readFile("core_deploy_key", "utf-8"),
+});
+
+const auth = {
+  type: "ssh",
+  privateKey: key.key,
+  hostKey: (await readFile("host_key.pub", "utf-8")).trim(),
+} as const;
+```
+
+  </Fragment>
+</Client.Tabs>
+
+The Core trusts the system roots of its computer. If your Git host has a certificate
+from your own certificate authority, store the certificate of the authority in Synnax as
+`ca`. In Python, pass
+`server_trust=sy.tls.CertificateAuthorityServerTrust(certificate=ca.key)` to the
+credential. In TypeScript, add
+`serverTrust: { type: "certificate_authority", certificate: ca.key }` to it.
+
+<Divider.Divider x />
+
+## Check the connection
+
+The remote has a [status](/reference/alarms/statuses) with the address as its name.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+[status] = client.statuses.retrieve(owners=[remote.resource_id(rig.key)])
+print(status.message, status.description)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { git } from "@synnaxlabs/client";
+
+const [status] = await client.statuses.retrieveOwned([git.remote.resourceID(rig.key)]);
+console.log(status.message, status.description);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+| Message                     | Meaning                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------- |
+| `Fetched <branch>`          | The Core has the newest commit of the branch.                                     |
+| `Access token expires soon` | The Core has the newest commit, and the GitLab token expires within 30 days.      |
+| `Failed to fetch <branch>`  | The last fetch failed. The description gives the cause, and the Core tries again. |
+
+<Divider.Divider x />
+
+## See how far a project is behind
+
+After each fetch and each apply, the Core compares each project that has applied a
+commit with the branch. It does the same for the Global tier, the records that are in no
+project. At the top of a project or of the tree, a hidden file does not count, and
+neither does a file that is not JSON, such as a README.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+for unit in client.git.units.retrieve():
+    print(unit.project or "Global", unit.state.type)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+for (const { project, state } of await client.git.units.retrieve())
+  console.log(project ?? "Global", state.type);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+| State        | Meaning                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------- |
+| `current`    | The branch holds the files that the project last applied.                                               |
+| `behind`     | The branch has newer files. `commits` is how many changes it got. A merge is one change.                |
+| `off_branch` | The branch never held the files that the project last applied, as after an apply from a feature branch. |
+| `missing`    | The branch no longer has the folder of the project. Somebody moved or deleted it.                       |
+
+The states are as of the last fetch, so look at the status of the remote too. They
+compare files with files: a change that you make in Synnax does not show here.
+
+<Divider.Divider x />
+
+## Push to the repository
+
+A push sends the commits of the Core that the branch does not have. It needs a
+credential with write access. Only the **Owner** and **Engineer** roles can push.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+push = client.git.push()
+print(push.type)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const push = await client.git.push();
+console.log(push.type);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+| Result       | Meaning                                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------------------- |
+| `up_to_date` | The branch has every commit of the Core.                                                                    |
+| `pushed`     | The branch took the commits, and `commit` is its newest one. If it had other commits, the Core merged them. |
+| `conflict`   | The branch and the Core both changed the `files`. The commits are on a new branch.                          |
+| `refused`    | The host did not take the push, as for a protected branch. The commits are on a new branch.                 |
+
+For `conflict` and `refused`, `branch` is the name of the new branch, such as
+`synnax/3b4fcf4924`. `pull_request_url` is the page that opens a pull request for it,
+when the Core knows that page. The `message` of `refused` gives the reason of the host.
+
+<Divider.Divider x />
+
+## Change or remove the connection
+
+Change a field with an action. The Core then fetches at once.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+client.git.remotes.dispatch(
+    rig.key,
+    remote.set(remote.SetPayload(path=["branch"], value="stand-3")),
+)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+await client.git.remotes.dispatch(
+  rig.key,
+  git.remote.set({ path: ["branch"], value: "stand-3" }),
+);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+To use a new token or key, replace the value of its secret. To disconnect, delete the
+remote. Its secrets stay, so delete them too, and revoke the credential on the host.
+
+<Divider.Divider x />
+
+## Remote options
+
+| Field    | Default  | Notes                                                                                      |
+| -------- | -------- | ------------------------------------------------------------------------------------------ |
+| `url`    |          | The address of the repository, `https://` or `ssh://git@`. It holds no password or token.  |
+| `branch` | `"main"` | The branch that the Core follows.                                                          |
+| `folder` | `""`     | The folder of the configuration in the repository, such as `"synnax"`. Empty for the root. |
+| `auth`   |          | The credential: a GitHub App, a GitLab token, a user name and a token, or an SSH key.      |
+
+A repository can hold files of 10 MB at most, in older commits too, and a fetch can
+download 256 MB at most. A fetch with nothing new only reads the list of branches, tags,
+and pull requests, which is about 1 MB for a repository with 15,000 of them.

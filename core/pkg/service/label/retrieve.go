@@ -13,6 +13,6 @@ import "github.com/synnaxlabs/gorp"
 
 // Retrieve is a builder for querying labels.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Label]
+	gorp    gorp.Retrieve[Key, *Label]
 	indexes indexes
 }

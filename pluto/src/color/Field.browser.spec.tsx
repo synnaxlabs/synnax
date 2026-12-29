@@ -33,6 +33,7 @@ import * as z from "zod";
 
 import { Access } from "@/access";
 import { Color } from "@/color";
+import { untilStored } from "@/color/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -61,8 +62,7 @@ describe("Color.Field", () => {
   let wrapper: FC<PropsWithChildren>;
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-    // `other` serves a cached read until its stream goes live, which can outlast a
-    // poll.
+    // `other` serves a cached read until its stream goes live.
     await waitForStreamLive(other.connection);
   });
 
@@ -360,9 +360,11 @@ describe("Color.Field", () => {
       fireEvent.change(await screen.findByLabelText("Hex"), {
         target: { value: "0000ff" },
       });
-      await expect
-        .poll(async () => xcolor.hex((await other.colors.retrieve(named.key)).light))
-        .toBe("#0000ff");
+      await untilStored(
+        other,
+        named.key,
+        ({ light }) => xcolor.hex(light) === "#0000ff",
+      );
     });
 
     it("should save a dark edit and clear it on Auto from the edit view", async () => {
@@ -374,13 +376,13 @@ describe("Color.Field", () => {
       const view = within(await screen.findByRole("group", { name: "Edit color" }));
       fireEvent.click(view.getByText("Dark"));
       fireEvent.change(view.getByLabelText("Hex"), { target: { value: "112233" } });
-      const darkOf = async (): Promise<string | undefined> => {
-        const { dark } = await other.colors.retrieve(named.key);
-        return dark == null ? undefined : xcolor.hex(dark);
-      };
-      await expect.poll(darkOf).toBe("#112233");
+      await untilStored(
+        other,
+        named.key,
+        ({ dark }) => dark != null && xcolor.hex(dark) === "#112233",
+      );
       fireEvent.click(view.getByLabelText("Auto"));
-      await expect.poll(darkOf).toBeUndefined();
+      await untilStored(other, named.key, ({ dark }) => dark == null);
     });
 
     it("should keep a rename when Back closes the view before a blur", async () => {
@@ -393,9 +395,7 @@ describe("Color.Field", () => {
         target: { value: name },
       });
       fireEvent.click(screen.getByLabelText("Back"));
-      await expect
-        .poll(async () => (await other.colors.retrieve(named.key)).name)
-        .toBe(name);
+      await untilStored(other, named.key, (stored) => stored.name === name);
     });
 
     describe("focus", () => {

@@ -24,7 +24,8 @@ var _ = Describe("UniqueError", func() {
 		err := gorp.UniqueError{
 			Space:  "namespace.item",
 			Holder: gorp.NewTarget("item", uint32(7)),
-			Value:  "pt",
+			Value:  "stand_3 pt",
+			Held:   "pt",
 		}
 		Expect(err).To(MatchError(query.ErrUniqueViolation))
 		Expect(err.Error()).
@@ -58,10 +59,10 @@ var _ = Describe("UniqueIndex delete checks", func() {
 		ctx SpecContext,
 	) {
 		Expect(folders.NewCreate().
-			Entry(new(&uniqueFolder{Key: "a", Name: "pt"})).
+			Entry(&uniqueFolder{Key: "a", Name: "pt"}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(items.NewCreate().
-			Entry(new(&uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
+			Entry(&uniqueItem{Key: 1, Folder: "a", Name: "pt"}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(folders.NewDelete().
 			Where(gorp.MatchKeys[string, *uniqueFolder]("a")).
@@ -81,7 +82,7 @@ var _ = Describe("UniqueIndex delete checks", func() {
 			Entries(&[]*uniqueFolder{{Key: "x", Name: "x"}, {Key: "y", Name: "pt"}}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(items.NewCreate().
-			Entry(new(&uniqueItem{Key: 1, Folder: "x", Name: "pt"})).
+			Entry(&uniqueItem{Key: 1, Folder: "x", Name: "pt"}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(folders.NewDelete().
 			Where(gorp.MatchKeys[string, *uniqueFolder]("x", "y")).

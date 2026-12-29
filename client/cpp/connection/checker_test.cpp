@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -16,6 +17,9 @@
 #include <unordered_map>
 #include <vector>
 
+#include "absl/base/log_severity.h"
+#include "absl/log/scoped_mock_log.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/connection/checker.h"
@@ -51,6 +55,16 @@ std::unique_ptr<MockClient> mock_client(
     return std::make_unique<MockClient>(std::vector(errs.size(), res), std::move(errs));
 }
 
+/// @returns a checker of a 0.54.0 client that checks the Core through client every 30
+/// seconds.
+Checker create_checker(std::unique_ptr<CheckClient> client) {
+    return Checker(
+        std::move(client),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
+}
+
 TEST(TestVersionsCompatible, EqualMinor) {
     EXPECT_TRUE(versions_compatible("0.59.2", "0.59.0"));
     EXPECT_FALSE(versions_compatible("0.59.2", "0.60.0"));
@@ -69,12 +83,7 @@ TEST(TestVersionsCompatible, DevBuild) {
 
 TEST(TestChecker, ConnectedOnValidResponse) {
     auto res = make_response();
-    auto mock = mock_client(res);
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(mock_client(res));
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::CONNECTED);
     EXPECT_EQ(s.cluster_key, "test-cluster");
@@ -83,12 +92,7 @@ TEST(TestChecker, ConnectedOnValidResponse) {
 
 TEST(TestChecker, FailedOnError) {
     auto res = make_response();
-    auto mock = mock_client(res, {freighter::UNREACHABLE});
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(mock_client(res, {freighter::UNREACHABLE}));
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::FAILED);
     checker.stop();
@@ -112,26 +116,16 @@ TEST(TestChecker, ClockSkewExceeded) {
 
 TEST(TestChecker, StopHaltsThread) {
     auto res = make_response();
-    auto mock = mock_client(
+    auto checker = create_checker(mock_client(
         res,
         {x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL}
-    );
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    ));
     checker.stop();
 }
 
 TEST(TestChecker, VersionIncompatible) {
     auto res = make_response("test-cluster", "99.0.0");
-    auto mock = mock_client(res);
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(mock_client(res));
     auto s = checker.state();
     EXPECT_FALSE(s.client_server_compatible);
     checker.stop();
@@ -139,12 +133,7 @@ TEST(TestChecker, VersionIncompatible) {
 
 TEST(TestChecker, VersionCompatible) {
     auto res = make_response("test-cluster", "0.54.1");
-    auto mock = mock_client(res);
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(mock_client(res));
     auto s = checker.state();
     EXPECT_TRUE(s.client_server_compatible);
     checker.stop();
@@ -153,17 +142,125 @@ TEST(TestChecker, VersionCompatible) {
 /// @brief it should clear the error of a failed check once a later check connects.
 TEST(TestChecker, ClearsErrorOnReconnect) {
     auto res = make_response();
-    auto mock = mock_client(res, {freighter::UNREACHABLE, x::errors::NIL});
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
+    auto checker = create_checker(
+        mock_client(res, {freighter::UNREACHABLE, x::errors::NIL})
     );
     ASSERT_EQ(checker.state().status, Status::FAILED);
     const auto s = checker.check();
     EXPECT_EQ(s.status, Status::CONNECTED);
     EXPECT_NIL(s.error);
     checker.stop();
+}
+
+/// @brief answers each check after delay with the time at its start, as a Core does
+/// when the network stalls the response. The clock of the host is ahead of the Core by
+/// skew.
+class StalledClient final : public CheckClient {
+public:
+    std::chrono::milliseconds delay;
+    x::telem::TimeSpan skew;
+
+    explicit StalledClient(
+        const std::chrono::milliseconds delay = std::chrono::milliseconds(0),
+        const x::telem::TimeSpan skew = x::telem::TimeSpan::ZERO()
+    ):
+        delay(delay), skew(skew) {}
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::connectivity::CheckRequest &,
+        const freighter::SendOptions &
+    ) override {
+        const auto node_time = x::telem::Timestamp::now() - this->skew;
+        std::this_thread::sleep_for(this->delay);
+        return {
+            make_response("test-cluster", "0.54.0", node_time.nanoseconds()),
+            x::errors::NIL
+        };
+    }
+};
+
+/// @brief a delay that puts the skew of a check in doubt by 100 ms, twice
+/// SKEW_THRESHOLD.
+constexpr auto STALL = std::chrono::milliseconds(200);
+const auto SKEW_THRESHOLD = 50 * x::telem::MILLISECOND;
+
+/// @brief returns a checker that runs no check on its own after the first.
+std::unique_ptr<Checker> skew_checker(
+    std::unique_ptr<CheckClient> client,
+    const x::telem::TimeSpan threshold = SKEW_THRESHOLD
+) {
+    return std::make_unique<Checker>(
+        std::move(client),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.54.0"),
+        "",
+        threshold
+    );
+}
+
+/// @brief it should keep the last skew when a stalled check cannot tell skew from
+/// delay.
+TEST(TestChecker, IgnoresTheSkewOfAStalledCheck) {
+    auto client = std::make_unique<StalledClient>();
+    auto *raw = client.get();
+    const auto checker = skew_checker(std::move(client));
+    raw->delay = STALL;
+    const auto s = checker->check();
+    EXPECT_EQ(s.status, Status::CONNECTED);
+    EXPECT_FALSE(s.clock_skew_exceeded);
+    EXPECT_LT(s.clock_skew.abs(), SKEW_THRESHOLD);
+}
+
+/// @brief it should report no skew when the first check stalls.
+TEST(TestChecker, IgnoresTheSkewOfAStalledFirstCheck) {
+    const auto checker = skew_checker(std::make_unique<StalledClient>(STALL));
+    const auto s = checker->state();
+    EXPECT_FALSE(s.clock_skew_exceeded);
+    EXPECT_EQ(s.clock_skew, x::telem::TimeSpan::ZERO());
+}
+
+/// @brief it should report a skew that the delay of a slow check cannot explain, and
+/// clear it when a later slow check shows that the clocks agree.
+TEST(TestChecker, MeasuresALargeSkewOnASlowLink) {
+    auto client = std::make_unique<StalledClient>(STALL, x::telem::HOUR);
+    auto *raw = client.get();
+    const auto checker = skew_checker(std::move(client));
+    const auto skewed = checker->state();
+    EXPECT_TRUE(skewed.clock_skew_exceeded);
+    EXPECT_GE(skewed.clock_skew, x::telem::HOUR);
+    raw->skew = x::telem::TimeSpan::ZERO();
+    EXPECT_FALSE(checker->check().clock_skew_exceeded);
+}
+
+/// @brief it should keep an excessive skew when the delay of a stalled check hides it.
+TEST(TestChecker, KeepsAnExcessiveSkewAfterAStalledCheck) {
+    auto client = std::make_unique<StalledClient>(
+        std::chrono::milliseconds(0),
+        -200 * x::telem::MILLISECOND
+    );
+    auto *raw = client.get();
+    const auto checker = skew_checker(std::move(client));
+    const auto last = checker->state();
+    ASSERT_TRUE(last.clock_skew_exceeded);
+    raw->delay = STALL;
+    const auto s = checker->check();
+    EXPECT_TRUE(s.clock_skew_exceeded);
+    EXPECT_EQ(s.clock_skew, last.clock_skew);
+}
+
+/// @brief it should report only a skew beyond the delay when the threshold is zero.
+TEST(TestChecker, MeasuresSkewWithAZeroThreshold) {
+    auto client = std::make_unique<StalledClient>(std::chrono::milliseconds(20));
+    auto *raw = client.get();
+    const auto checker = skew_checker(std::move(client), x::telem::TimeSpan::ZERO());
+    EXPECT_FALSE(checker->state().clock_skew_exceeded);
+    raw->skew = x::telem::HOUR;
+    EXPECT_TRUE(checker->check().clock_skew_exceeded);
+    raw->skew = x::telem::TimeSpan::ZERO();
+    EXPECT_FALSE(checker->check().clock_skew_exceeded);
 }
 
 /// @brief answers each check with the midpoint of its own call, as a Core with a clock
@@ -211,17 +308,11 @@ public:
 };
 
 /// @brief it should measure the skew of each check from its own start when two checks
-/// run at once.
+/// run at once. The threshold is above the delay, so each check stores its own skew.
 TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     auto client = std::make_unique<InSyncClient>();
     auto *raw = client.get();
-    auto checker = Checker(
-        std::move(client),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0"),
-        "",
-        100 * x::telem::MILLISECOND
-    );
+    auto checker = create_checker(std::move(client));
     State slow;
     std::thread slow_check([&] { slow = checker.check(); });
     raw->wait_second_entered();
@@ -230,7 +321,26 @@ TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     slow_check.join();
     EXPECT_LT(fast.clock_skew.abs(), 50 * x::telem::MILLISECOND);
     EXPECT_LT(slow.clock_skew.abs(), 50 * x::telem::MILLISECOND);
-    EXPECT_FALSE(slow.clock_skew_exceeded);
+    checker.stop();
+}
+
+/// @brief it should log a clock skew once while it lasts, since a caller can check
+/// before each call.
+TEST(TestChecker, LogsALastingClockSkewOnce) {
+    const auto late = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto res = make_response("test-cluster", "0.54.0", late.nanoseconds());
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(
+        log,
+        Log(absl::LogSeverity::kWarning,
+            ::testing::_,
+            ::testing::HasSubstr("Measured excessive clock skew"))
+    )
+        .Times(1);
+    log.StartCapturingLogs();
+    auto checker = create_checker(mock_client(res));
+    EXPECT_TRUE(checker.check().clock_skew_exceeded);
+    log.StopCapturingLogs();
     checker.stop();
 }
 
@@ -318,5 +428,41 @@ TEST(TestChecker, KeepsTheReplayRoutesOnAHit) {
     EXPECT_EQ(requests[0].replayable_hash(), "");
     EXPECT_EQ(requests[1].replayable_hash(), REPLAY_HASH);
     EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_REPLAY_PARAMS));
+}
+
+/// @brief it should run each handler it started with when a handler registers while a
+/// check runs the handlers.
+TEST(TestChecker, RegistersAHandlerWhileACheckRunsTheHandlers) {
+    Checker checker(
+        mock_client(make_response(), {x::errors::NIL, freighter::UNREACHABLE}),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.54.0")
+    );
+    std::mutex mu;
+    std::condition_variable cv;
+    bool entered = false;
+    bool released = false;
+    std::atomic<int> second_calls = 0;
+    checker.on_change([&](const State &) {
+        std::unique_lock lock(mu);
+        entered = true;
+        cv.notify_all();
+        cv.wait(lock, [&] { return released; });
+    });
+    checker.on_change([&](const State &) { ++second_calls; });
+    std::thread check([&] { checker.check(); });
+    {
+        std::unique_lock lock(mu);
+        cv.wait(lock, [&] { return entered; });
+    }
+    for (int i = 0; i < 64; i++)
+        checker.on_change([](const State &) {});
+    {
+        std::lock_guard lock(mu);
+        released = true;
+    }
+    cv.notify_all();
+    check.join();
+    EXPECT_EQ(second_calls, 1);
 }
 }

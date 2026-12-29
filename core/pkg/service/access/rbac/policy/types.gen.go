@@ -24,8 +24,8 @@ import (
 type Key = versions.Key
 
 // Policy is an access control policy that defines which actions are permitted on which
-// resources. Each policy belongs to one role, and a subject holds the policies of each
-// role in its roles.
+// resources. Each policy belongs to one role, and a subject holds the policies of its
+// role.
 type Policy = versions.Policy
 
 // Where is a filter that selects policies.
@@ -49,7 +49,7 @@ type Where struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w Where) Validate() error {
-	v := validate.New("Where")
+	v := validate.New()
 	for i := range w.And {
 		v.Exec(func() error { return validate.PathedError(w.And[i].Validate(), "and", strconv.Itoa(i)) })
 	}

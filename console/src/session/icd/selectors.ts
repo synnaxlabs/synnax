@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
+import { useSelector } from "react-redux";
 
 import {
   SLICE_NAME,
@@ -15,7 +16,6 @@ import {
   type StoreState,
   ZERO_STATE,
 } from "@/session/icd/slice";
-import { Select } from "@/session/select";
 import { Window } from "@/session/window";
 
 const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
@@ -25,12 +25,12 @@ const selectState = (state: StoreState, key: icd.Key) =>
 
 /** @returns the keys of the messages selected in this window's editor of the ICD. */
 export const useSelectSelected = (key: icd.Key): icd.MessageKey[] =>
-  Select.useMemo((state: StoreState) => selectState(state, key).selected, [key]);
+  useSelector((state: StoreState) => selectState(state, key).selected);
 
 /** @returns the field that this window's editor of the ICD focuses next, if any. */
 export const useSelectFocused = (key: icd.Key): icd.FieldKey | undefined =>
-  Select.useMemo((state: StoreState) => selectState(state, key).focused, [key]);
+  useSelector((state: StoreState) => selectState(state, key).focused);
 
 /** @returns whether this window just created the ICD and has not focused its name. */
 export const useSelectCreated = (key: icd.Key): boolean =>
-  Select.useMemo((state: StoreState) => selectState(state, key).created, [key]);
+  useSelector((state: StoreState) => selectState(state, key).created);

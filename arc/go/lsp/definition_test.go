@@ -114,10 +114,10 @@ func main() {
 
 	Describe("Sequence and stage definitions", func() {
 		It("should give the range of the sequence name", func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+			OpenArcDocument(server, ctx, uri, "sequence main() {\n"+
 				"    stage first {}\n"+
 				"}\n"+
-				"1 => main")
+				"1 => main()")
 			locations := Definition(server, ctx, uri, 3, 7) // 1 => m|ain
 			Expect(locations).To(HaveLen(1))
 			Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
@@ -126,7 +126,7 @@ func main() {
 		})
 
 		It("should give the range of the stage name", func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+			OpenArcDocument(server, ctx, uri, "sequence main() {\n"+
 				"    stage first {\n"+
 				"        1 => second\n"+
 				"    }\n"+
@@ -157,6 +157,18 @@ func main() {
 				locations[0].Range.Start.Line,
 			).To(Equal(uint32(1)))
 			// Line 1: x i32 := 42
+		})
+
+		It("should jump to the declaration of a second name for a parameter", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, uri, `stage watch(run sequence) {
+    r := run
+    r
+}`)
+			locations := Definition(server, ctx, uri, 2, 4)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(uint32(1)))
 		})
 
 		It("should jump to stateful variable declaration", func(ctx SpecContext) {
@@ -193,21 +205,6 @@ func main() {
 				Expect(locations[0].Range.End.Character).To(Equal(uint32(12)))
 			},
 		)
-
-		It("should jump to a dashed variable declaration", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{
-				NewRoot:          func() *symbol.Symbol { return NewRoot(nil) },
-				AllowDashedNames: true,
-			}))
-			server.SetClient(&MockClient{})
-			OpenArcDocument(server, ctx, uri, "func test() {\n"+
-				"    ox-pt-1 f64 := 1.0\n"+
-				"    y := ox-pt-1 + 1.0\n"+
-				"}")
-			locations := Definition(server, ctx, uri, 2, 13)
-			Expect(locations).To(HaveLen(1))
-			Expect(locations[0].Range.Start.Line).To(Equal(uint32(1)))
-		})
 	})
 
 	Describe("Parameter Definitions", func() {

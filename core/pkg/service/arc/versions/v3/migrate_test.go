@@ -245,8 +245,8 @@ func migrateFromV1(ctx SpecContext, seed v1.Arc) v3.Arc {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Arc]{DB: db}))
-	Expect(gorp.NewCreate[v1.Key, v1.Arc]().Entry(&seed).Exec(ctx, db)).To(Succeed())
+	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Arc]{DB: db}))
+	Expect(gorp.NewCreate[v1.Key, *v1.Arc]().Entry(&seed).Exec(ctx, db)).To(Succeed())
 	prior := append([]gorp.Migration{v0.Migration}, v1.Migrations...)
 	applied := make([]gorp.Migration, 0, len(prior)+1)
 	for _, m := range prior {
@@ -261,9 +261,9 @@ func migrateFromV1(ctx SpecContext, seed v1.Arc) v3.Arc {
 		Migrations: append(applied, v3.Migration, v3.ModeMigration),
 	})).To(Succeed())
 	var got v3.Arc
-	Expect(gorp.NewRetrieve[v3.Key, v3.Arc]().
-		Where(gorp.MatchKeys[v3.Key, v3.Arc](seed.Key)).
-		Entry(&got).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.BindValue(gorp.NewRetrieve[v3.Key, *v3.Arc]().
+		Where(gorp.MatchKeys[v3.Key, *v3.Arc](seed.Key)),
+		&got).Exec(ctx, db)).To(Succeed())
 	return got
 }
 
@@ -273,8 +273,8 @@ func migrateFromV0(ctx SpecContext, seed v0.Arc) v3.Arc {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Arc]{DB: db}))
-	Expect(gorp.NewCreate[v0.Key, v0.Arc]().Entry(&seed).Exec(ctx, db)).To(Succeed())
+	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Arc]{DB: db}))
+	Expect(gorp.NewCreate[v0.Key, *v0.Arc]().Entry(&seed).Exec(ctx, db)).To(Succeed())
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:        db,
 		Namespace: "Arc",
@@ -284,8 +284,8 @@ func migrateFromV0(ctx SpecContext, seed v0.Arc) v3.Arc {
 		),
 	})).To(Succeed())
 	var got v3.Arc
-	Expect(gorp.NewRetrieve[v3.Key, v3.Arc]().
-		Where(gorp.MatchKeys[v3.Key, v3.Arc](seed.Key)).
-		Entry(&got).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.BindValue(gorp.NewRetrieve[v3.Key, *v3.Arc]().
+		Where(gorp.MatchKeys[v3.Key, *v3.Arc](seed.Key)),
+		&got).Exec(ctx, db)).To(Succeed())
 	return got
 }

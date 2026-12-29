@@ -8,13 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  expectProjectMove,
+  expectSearchRename,
+  waitForStreamLive,
+} from "@/testutil";
 import { websocket } from "@/websocket";
 
 const client = createTestClient();
@@ -23,7 +29,7 @@ const other = createTestClient();
 describe("WebSocket server", async () => {
   await other.connect();
   const rack = await client.racks.create({ name: "websocket-server-test" });
-  const createNew = (name = "Feed"): websocket.server.New => ({
+  const createNew = (name = uniqueName("Feed")): websocket.server.New => ({
     rack: rack.key,
     name,
     address: { host: "feed.example.com" },
@@ -70,14 +76,16 @@ describe("WebSocket server", async () => {
     });
 
     it("should create several servers", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const servers = await client.websocket.servers.create([
-        createNew("A"),
-        createNew("B"),
+        createNew(a),
+        createNew(b),
       ]);
-      expect(servers.map((s) => s.name)).toEqual(["A", "B"]);
+      expect(servers.map((s) => s.name)).toEqual([a, b]);
     });
 
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.websocket.servers.create(
         { ...createNew(), key },
@@ -85,12 +93,12 @@ describe("WebSocket server", async () => {
       );
       const renamed = client.websocket.servers.dispatch(
         key,
-        websocket.server.set({ path: ["name"], value: "Right after" }),
+        websocket.server.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
       const retrieved = await client.websocket.servers.retrieve({ key });
-      expect(retrieved.name).toBe("Right after");
+      expect(retrieved.name).toBe(name);
     });
 
     it("should throw a ValidationError for a key that another server holds", async () => {
@@ -156,9 +164,10 @@ describe("WebSocket server", async () => {
   describe("order", () => {
     it("should retrieve servers by name, ignoring case", async () => {
       const r = await client.racks.create({ name: "websocket-order" });
+      const base = uniqueName("websocket");
       await client.websocket.servers.create(
         ["beta", "Alpha", "gamma"].map((name): websocket.server.New => ({
-          ...createNew(name),
+          ...createNew(`${base} ${name}`),
           rack: r.key,
         })),
       );
@@ -166,7 +175,11 @@ describe("WebSocket server", async () => {
         rack: r.key,
         order: { field: "name" },
       });
-      expect(servers.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
+      expect(servers.map(({ name }) => name)).toEqual([
+        `${base} Alpha`,
+        `${base} beta`,
+        `${base} gamma`,
+      ]);
     });
   });
 
@@ -199,6 +212,44 @@ describe("WebSocket server", async () => {
   });
 
   describe("dispatch", () => {
+    it("should set and clear the port of the address in both sessions", async () => {
+      const s = await create();
+      await other.websocket.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const local = client.websocket.servers.watch(s.key);
+      const remote = other.websocket.servers.watch(s.key);
+      const setPort = async (port: number | null | undefined): Promise<void> => {
+        await client.websocket.servers.dispatch(
+          s.key,
+          websocket.server.set({ path: ["address", "port"], value: port }),
+        );
+        const expected = { host: s.address.host, port: port ?? undefined };
+        expect(expectLive(local.getCached()).address).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).address)
+          .toEqual(expected);
+      };
+      await setPort(8443);
+      await setPort(undefined);
+      await setPort(9443);
+      await setPort(null);
+    });
+
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const s = await create();
+        const live = client.websocket.servers.watch(s.key);
+        const sent = client.websocket.servers.dispatch(
+          s.key,
+          websocket.server.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+      },
+    );
+
     it("should apply the actions to the cached server before the Core replies", async () => {
       const s = await create();
       await client.websocket.servers.retrieve({ key: s.key });
@@ -234,7 +285,7 @@ describe("WebSocket server", async () => {
           s.key,
           websocket.server.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.websocket.servers.retrieve({ key: s.key })).key).toBe(s.key);
     });
 
@@ -265,13 +316,12 @@ describe("WebSocket server", async () => {
     });
 
     it("should replace the reads and writes that deploys made", async () => {
-      const [index, y, cmd] = await client.channels.create([
-        { name: `websocket_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [y, cmd] = await client.channels.create([
         { name: `websocket_y_${id.create()}`, dataType: "float64", virtual: true },
         { name: `websocket_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const s = await create();
-      const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
+      const reads = { "a#m": { channels: { "/y": y.key } } };
       const writes = { "t#f": { channel: cmd.key } };
       await client.websocket.servers.dispatch(s.key, [
         websocket.server.set({ path: ["reads"], value: reads }),
@@ -328,19 +378,16 @@ describe("WebSocket server", async () => {
     it("should rename a server in a subscribed search", async () => {
       const token = `ws${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["websocket_server" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await client.websocket.servers.dispatch(
-        s.key,
-        websocket.server.set({ path: ["name"], value: `${token} renamed` }),
+      await expectSearchRename(
+        client,
+        websocket.server.resourceID(s.key),
+        token,
+        async (to) =>
+          await client.websocket.servers.dispatch(
+            s.key,
+            websocket.server.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(websocket.server.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
     });
   });
 
@@ -360,6 +407,13 @@ describe("WebSocket server", async () => {
       expect(grouped.map((r) => r.key)).toEqual([key]);
       await client.batch.send(client.groups.moveRequests([id], rackID));
       expect((await client.websocket.servers.retrieve({ key })).group).toBeUndefined();
+    });
+  });
+
+  describe("project", () => {
+    it("should move a server into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.websocket.servers, key });
     });
   });
 });

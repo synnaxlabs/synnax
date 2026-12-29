@@ -27,7 +27,7 @@ var _ = Describe("EtherCATMakeMigration", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			d := v1.Device{Key: "slave", Make: stored}
-			Expect(gorp.NewCreate[v1.Key, v1.Device]().Entry(&d).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v1.Key, *v1.Device]().Entry(&d).Exec(ctx, db)).
 				To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -35,9 +35,9 @@ var _ = Describe("EtherCATMakeMigration", func() {
 				Migrations: []gorp.Migration{v1.EtherCATMakeMigration},
 			})).To(Succeed())
 			var got v1.Device
-			Expect(gorp.NewRetrieve[v1.Key, v1.Device]().
-				Where(gorp.MatchKeys[v1.Key, v1.Device](d.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Device]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Device](d.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Make).To(Equal(want))
 		},
 		Entry("of a slave a released Python client made", "EtherCAT", "ethercat"),
@@ -50,7 +50,7 @@ var _ = Describe("EtherCATChannelMapMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v1.Key, v1.Device]().Entry(&d).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Device]().Entry(&d).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -58,9 +58,9 @@ var _ = Describe("EtherCATChannelMapMigration", func() {
 			Migrations: []gorp.Migration{v1.EtherCATChannelMapMigration},
 		})).To(Succeed())
 		var got v1.Device
-		Expect(gorp.NewRetrieve[v1.Key, v1.Device]().
-			Where(gorp.MatchKeys[v1.Key, v1.Device](d.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Device]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Device](d.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		return got
 	}
 	// The properties a released Console stored for a slave with two "Input" entries
@@ -218,7 +218,7 @@ var _ = Describe("EtherCATChannelMapMigration", func() {
 			Make:       "ethercat",
 			Properties: msgpack.EncodedJSON{"pdos": "garbage"},
 		}
-		Expect(gorp.NewCreate[v1.Key, v1.Device]().Entry(&d).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Device]().Entry(&d).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

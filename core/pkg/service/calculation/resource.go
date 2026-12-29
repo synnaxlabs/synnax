@@ -141,9 +141,8 @@ func (s *Service) calculationsOf(
 		return nil, err
 	}
 	var calcs []Calculation
-	if err = s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Calculation](keys...)).
-		Entries(&calcs).
+	if err = gorp.BindValues(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Calculation](keys...)), &calcs).
 		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
 		return nil, err
 	}

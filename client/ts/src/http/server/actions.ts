@@ -27,7 +27,7 @@ const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   transport: tls.transportZ,
-  address: net.addressZ,
+  address: net.addressZ.extend({ port: zod.nullToUndefined(zod.uint16.min(1)) }),
   basePath: z.string(),
   timeout: numericTimeSpanZ,
   maxConcurrentRequests: z.number(),
@@ -36,6 +36,7 @@ const documentZ = z.object({
   reads: readZ.array(),
   writes: writeZ.array(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>

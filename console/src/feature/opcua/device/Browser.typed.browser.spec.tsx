@@ -47,7 +47,7 @@ const renderBrowser = async (
   const { wrapper } = await createConsoleWrapper({ client });
   const target = await OPCUA.Device.retrieveTarget(client, server.key);
   render(<OPCUA.Device.Browser target={target} />, { wrapper });
-  return { target, scan, args: (await root.answered).args };
+  return { server, target, scan, args: (await root.answered).args };
 };
 
 describe("Browser with typed servers", () => {
@@ -55,39 +55,37 @@ describe("Browser with typed servers", () => {
     vi.restoreAllMocks();
   });
 
-  it("should browse with the connection of the server in place of a key", async () => {
-    const { args } = await renderBrowser({ endpoint: "opc.tcp://plc:4840" });
-    expect(args).toMatchObject({
-      serverConnection: { endpoint: "opc.tcp://plc:4840" },
-      nodeId: "",
-    });
-    expect(args).not.toHaveProperty("device");
+  it("should browse the stored server by its key", async () => {
+    const { server, args } = await renderBrowser({ endpoint: "opc.tcp://plc:4840" });
+    expect(args).toEqual({ device: server.key, nodeId: "", field: "" });
   });
 
-  it("should send a connection with a password through a grant", async () => {
+  it("should browse a server with a password by its key, with no grant", async () => {
     const password = await client.secrets.create({
       name: uniqueName("opcua_password"),
       source: "stored",
       value: "hunter2",
     });
-    const { args } = await renderBrowser({
+    const { server, args } = await renderBrowser({
       endpoint: "opc.tcp://plc:4840",
       auth: { type: "username", username: "op", password: password.key },
     });
-    expect(args).toEqual({ grant: expect.any(String) });
+    expect(args).toEqual({ device: server.key, nodeId: "", field: "" });
   });
 
   it("should wait the Driver default read node timeout when unset", async () => {
-    const { target } = await renderBrowser({ endpoint: "opc.tcp://plc:4840" });
-    const clientTimeout = new TimeSpan(target.connection?.clientTimeout ?? 0);
+    const { server, target } = await renderBrowser({
+      endpoint: "opc.tcp://plc:4840",
+    });
+    const clientTimeout = new TimeSpan(server.connection.clientTimeout);
     expect(target.readNodeTimeout).toEqual(
       clientTimeout.mult(2).add(TimeSpan.seconds(22)),
     );
   });
 
-  it("should read a selected node through the connection of the server", async () => {
+  it("should read a selected node of the stored server by its key", async () => {
     const sent = vi.spyOn(task.Task.prototype, "executeCommandSync");
-    const { target, scan } = await renderBrowser(
+    const { server, scan } = await renderBrowser(
       {
         endpoint: "opc.tcp://plc:4840",
         readNodeTimeout: TimeSpan.seconds(3).nanoseconds,
@@ -105,13 +103,9 @@ describe("Browser with typed servers", () => {
     });
     fireEvent.click(await screen.findByText(TANK.name));
     const { args } = await read.answered;
-    expect(args).toMatchObject({
-      serverConnection: { endpoint: "opc.tcp://plc:4840" },
-      nodeId: TANK.nodeId,
-    });
-    expect(args).not.toHaveProperty("device");
+    expect(args).toEqual({ device: server.key, nodeId: TANK.nodeId, field: "" });
     await screen.findByText("Double");
-    const clientTimeout = new TimeSpan(target.connection?.clientTimeout ?? 0);
+    const clientTimeout = new TimeSpan(server.connection.clientTimeout);
     expect(sent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: OPCUA.Device.READ_NODE_COMMAND_TYPE,

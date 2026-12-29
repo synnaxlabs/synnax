@@ -167,7 +167,7 @@ again. See [Activate a license](/reference/enterprise/license).
 
 A Driver config or state file that sets `ca_cert_file` without `secure` now connects in
 plain text. Set `secure: true`.
-[A secure connection](/reference/driver/installation#connecting-to-a-secure-core)
+[A secure connection](/reference/enterprise/driver/install#log-in-to-a-core-that-uses-tls)
 verifies the Core against the system trust store, or against the PEM file that
 `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` names. `client_cert_file` and `client_key_file` are
 ignored, so the Driver no longer supports mutual TLS. In LabVIEW, the

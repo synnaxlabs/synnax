@@ -25,10 +25,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const valve = await capture.place(session, "Gate", { x: 500, y: 200 });
     await capture.deselect(session, { x: 100, y: 290 });
     await capture.fitView(session);
-    await session.moveTo({ x: 800, y: 450 });
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { hold: 1800 });
 
     await session.click(valve, { zoom: false });
     const properties = page.locator(".console-schematic__properties").first();

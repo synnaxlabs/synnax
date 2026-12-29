@@ -19,6 +19,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { url } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
@@ -28,6 +29,7 @@ import { useConnectModal } from "@/platform/core/useConnectModal";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Link } from "@/platform/link";
+import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 
 export interface ListProps
@@ -54,19 +56,21 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
   const handleCopyAddress = (key: string): void => {
     const core = cores.find((c) => c.key === key);
     if (core == null) return;
-    copy(`${core.host}:${core.port}`, "Core address", core.name);
+    copy(url.formatAddress(core.host, core.port), "Core address", core.name);
   };
 
   const handleRetest = async (key: string): Promise<void> => {
     const core = cores.find((c) => c.key === key);
     if (core == null) return;
     setTesting(key);
-    const status =
-      Session.Core.proxyStatusOf(core.cnsa2) ??
+    let status: connection.Status =
+      Session.Core.proxyStatusOf(core) ??
       (await connection.check({
         ...Session.Core.reachParamsOf(core),
         name: core.name,
       }));
+    if (status.variant === "error" && status.details.reason === "unreachable")
+      status = Trust.statusOf(core, await Trust.retrieve(core)) ?? status;
     setTesting(null);
     if (status.variant === "success")
       addStatus({ variant: "success", name: core.name, message: "Connected to Core" });

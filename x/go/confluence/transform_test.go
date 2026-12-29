@@ -33,8 +33,11 @@ var _ = Describe("transform", func() {
 		square.Flow(sCtx)
 		inlet.Inlet() <- 1
 		inlet.Inlet() <- 2
-		Expect(<-outlet.Outlet()).To(Equal(1))
-		Expect(<-outlet.Outlet()).To(Equal(4))
+		var v int
+		Eventually(outlet.Outlet()).Should(Receive(&v))
+		Expect(v).To(Equal(1))
+		Eventually(outlet.Outlet()).Should(Receive(&v))
+		Expect(v).To(Equal(4))
 		cancel()
 		Expect(errors.Is(sCtx.Wait(), context.Canceled)).To(BeTrue())
 	})

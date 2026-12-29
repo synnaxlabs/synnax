@@ -74,19 +74,25 @@ var _ = Describe("Discover", func() {
 	BeforeEach(func(ctx SpecContext) {
 		t = newTask(ctx, kafka.ScanTaskType, map[string]any{"disabled": true})
 		dt = MustSucceed(newFactory().ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
 	})
 
-	// useShortTimeouts runs the scan task again on a factory from
-	// newShortTimeoutFactory.
-	useShortTimeouts := func(ctx SpecContext) {
+	// restartOn runs the scan task again on f.
+	restartOn := func(ctx SpecContext, f driver.Factory) {
 		GinkgoHelper()
-		Expect(dt.Stop()).To(Succeed())
-		dt = MustSucceed(
-			newShortTimeoutFactory().ConfigureTask(ctx, t, driver.NoCommand),
-		)
+		Expect(dt.Stop(ctx)).To(Succeed())
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 		StartRun(dt.Run)
+	}
+	// useShortFetchTimeout runs the scan task again with a fetch timeout of 1.5 s. The
+	// stage timeout keeps its default, so a slow dial or metadata request does not end
+	// a spec that waits out the fetch.
+	useShortFetchTimeout := func(ctx SpecContext) {
+		GinkgoHelper()
+		restartOn(ctx, newFactory(kafka.FactoryConfig{
+			FetchTimeout: 1500 * telem.Millisecond,
+		}))
 	}
 
 	// command runs a command of typ with args, decodes the data that answers it into
@@ -276,7 +282,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should report a topic whose newest record does not arrive in time",
 			func(ctx SpecContext) {
-				useShortTimeouts(ctx)
+				useShortFetchTimeout(ctx)
 				topic := uniqueTopic()
 				slow := newSlowCluster(ctx, topic)
 				t := named(
@@ -383,7 +389,7 @@ var _ = Describe("Discover", func() {
 		)
 
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
-			useShortTimeouts(ctx)
+			restartOn(ctx, newShortTimeoutFactory())
 			dev := createCluster(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},
@@ -866,12 +872,15 @@ var _ = Describe("Discover", func() {
 
 		It("Should not wait for the fetch timeout on a topic written in transactions",
 			func(ctx SpecContext) {
+				// A sample that waits out the fetch timeout never answers the command.
+				restartOn(
+					ctx,
+					newFactory(kafka.FactoryConfig{FetchTimeout: telem.Hour}),
+				)
 				topic := uniqueTopic()
 				Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
 				produceInTransaction(ctx, topic, 2)
-				start := time.Now()
 				samples, _ := sample(ctx, []string{topic}, 0)
-				Expect(time.Since(start)).To(BeNumerically("<", 3*time.Second))
 				Expect(samples[0].Records).To(HaveLen(2))
 			},
 		)
@@ -921,7 +930,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should report a topic whose records do not arrive in time",
 			func(ctx SpecContext) {
-				useShortTimeouts(ctx)
+				useShortFetchTimeout(ctx)
 				topic := uniqueTopic()
 				slow := newSlowCluster(ctx, topic)
 				var res struct {
@@ -962,7 +971,7 @@ var _ = Describe("Discover", func() {
 		)
 
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
-			useShortTimeouts(ctx)
+			restartOn(ctx, newShortTimeoutFactory())
 			dev := createCluster(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},

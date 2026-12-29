@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
+import { box } from "@synnaxlabs/x";
 import {
   act,
   render as rtlRender,
@@ -14,7 +16,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { createRef, StrictMode } from "react";
+import { createRef, type ReactElement, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
@@ -24,7 +26,12 @@ import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
 import { Status } from "@/status";
 import { status } from "@/status/aether";
-import { createAetherProvider, render, stubResizeObserver } from "@/testutil";
+import {
+  aetherTest,
+  createAetherProvider,
+  render,
+  stubResizeObserver,
+} from "@/testutil";
 import { Theming } from "@/theming";
 import { theming } from "@/theming/aether";
 import { Canvas } from "@/vis/canvas";
@@ -37,22 +44,13 @@ const Probe = () => <span>{Canvas.useGPUMissing() ? "missing" : "present"}</span
 const offscreen = (context: unknown) =>
   Object.assign(new EventTarget(), { width: 0, height: 0, getContext: () => context });
 
-// The canvas transfers its gl, upper 2D, and lower 2D canvases in that order.
+// The canvas transfers its gl, upper 2D, and lower 2D canvases in that order. A canvas
+// with no WebGL transfers the last two.
 const installOffscreen = (contexts: unknown[]) =>
   Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
     configurable: true,
     value: () => offscreen(contexts.shift()),
   });
-
-const findCanvas = (node: aether.Component): canvas.Canvas | null => {
-  if (node instanceof canvas.Canvas) return node;
-  if (!(node instanceof aether.Composite)) return null;
-  for (const child of node.children) {
-    const found = findCanvas(child);
-    if (found != null) return found;
-  }
-  return null;
-};
 
 const probeStateZ = z.object({});
 const probeUpdated = vi.fn();
@@ -75,9 +73,9 @@ const Drawn = (): null => {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-const renderCanvas = (handoff?: Canvas.Handoff) =>
+const renderCanvas = (handoff?: Canvas.Handoff, webgl?: boolean) =>
   render(
-    <Canvas.Canvas resizeDebounce={0} handoff={handoff}>
+    <Canvas.Canvas resizeDebounce={0} handoff={handoff} webgl={webgl}>
       <Probe />
     </Canvas.Canvas>,
     { registry: canvas.REGISTRY },
@@ -252,6 +250,20 @@ describe("Canvas", () => {
       );
     });
 
+    it("should show the frames of a canvas with no WebGL", async () => {
+      const recorder = canvasTest.record();
+      canvasTest.stubHandoff([recorder.lower2d.raw, recorder.upper2d.raw]);
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 200, 100),
+      );
+      const { container } = renderCanvas("bitmap", false);
+      await waitFor(() =>
+        expect(renderer.transferFromImageBitmap).toHaveBeenCalledTimes(2),
+      );
+      expect(container.querySelectorAll("canvas")).toHaveLength(2);
+      expect(screen.getByText("present")).toBeDefined();
+    });
+
     it("should drop the frame port from the state once the worker takes it", async () => {
       const recorder = canvasTest.record();
       canvasTest.stubHandoff([
@@ -261,7 +273,7 @@ describe("Canvas", () => {
       ]);
       const { root } = renderCanvas("bitmap");
       await waitFor(() =>
-        expect(findCanvas(root)?.state).toMatchObject({
+        expect(aetherTest.find(root, canvas.Canvas)?.state).toMatchObject({
           bootstrap: false,
           bootstrapped: true,
           framePort: undefined,
@@ -274,6 +286,69 @@ describe("Canvas", () => {
       renderCanvas("bitmap");
       await screen.findByText("missing");
       expect(ports.map((p) => p.closed)).toEqual([true]);
+    });
+  });
+
+  describe("without WebGL", () => {
+    it("should mount and transfer only the 2D canvases", async () => {
+      const recorder = canvasTest.record();
+      const contexts = [recorder.upper2d.raw, recorder.lower2d.raw];
+      installOffscreen(contexts);
+      const { container, root } = renderCanvas("canvas", false);
+      expect(await screen.findByText("present")).toBeDefined();
+      expect(container.querySelectorAll("canvas")).toHaveLength(2);
+      expect(contexts).toHaveLength(0);
+      const { renderCtx } = aetherTest.find(root, canvas.Canvas) ?? {};
+      expect(renderCtx).toBeInstanceOf(visRender.Context);
+      expect(renderCtx).not.toBeInstanceOf(visRender.GLContext);
+    });
+  });
+
+  describe("useRegion", () => {
+    it("should measure from the canvas that holds the element", async () => {
+      const recorder = canvasTest.record();
+      installOffscreen([
+        canvasTest.createGL().gl,
+        recorder.upper2d.raw,
+        recorder.lower2d.raw,
+        canvasTest.record().upper2d.raw,
+        canvasTest.record().lower2d.raw,
+      ]);
+      const regions: Record<string, box.Box> = {};
+      const Region = ({ id }: { id: string }): ReactElement => {
+        const ref = Canvas.useRegion((b) => {
+          regions[id] = b;
+        });
+        return <div ref={ref} data-testid={id} />;
+      };
+      render(
+        <Canvas.Canvas resizeDebounce={0} data-testid="window">
+          <Region id="behind" />
+          <Canvas.Canvas resizeDebounce={0} webgl={false} data-testid="dialog">
+            <Region id="within" />
+          </Canvas.Canvas>
+        </Canvas.Canvas>,
+        { registry: canvas.REGISTRY },
+      );
+      const behind = await screen.findByTestId("behind");
+      const within = await screen.findByTestId("within");
+      const place = (el: HTMLElement, ...at: [number, number, number, number]) =>
+        vi
+          .spyOn(el, "getBoundingClientRect")
+          .mockImplementation(mockBoundingClientRect(...at));
+      place(screen.getByTestId("window"), 0, 0, 800, 600);
+      place(screen.getByTestId("dialog"), 100, 200, 400, 300);
+      place(behind, 110, 220, 50, 40);
+      place(within, 110, 220, 50, 40);
+      act(() => resizes.forEach((resize) => resize()));
+      expect(regions.behind).toEqual(box.construct(220, 110, 50, 40));
+      expect(regions.within).toEqual(box.construct(20, 10, 50, 40));
+    });
+
+    it("should throw outside a canvas", () => {
+      expect(() => renderHook(() => Canvas.useRegion(() => {}))).toThrow(
+        "Canvas.Pointer",
+      );
     });
   });
 
@@ -340,7 +415,7 @@ describe("Canvas", () => {
       ]);
       const { root } = renderCanvas();
       await waitFor(() =>
-        expect(findCanvas(root)?.state).toMatchObject({
+        expect(aetherTest.find(root, canvas.Canvas)?.state).toMatchObject({
           bootstrap: false,
           bootstrapped: true,
           glCanvas: undefined,

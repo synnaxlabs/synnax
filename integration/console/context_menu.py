@@ -18,8 +18,8 @@ from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-# Menu items may carry a shortcut badge whose letters join the label in
-# textContent ("Rename" renders as "RenameE"), so label matching must strip it.
+# Menu items may carry a shortcut badge whose letters join the label in textContent
+# ("Rename" renders as "RenameE"), so label matching must strip it.
 _ITEM_LABELS_JS = """(els) => els.map((el) => {
     const clone = el.cloneNode(true);
     clone
@@ -124,10 +124,9 @@ class ContextMenu:
         """
         menu = self._visible_menu()
         option = self._wait_for_option(text, exact=exact)
-        # Fixed-position menus may extend beyond the viewport, causing
-        # both click() and click(force=True) to fail. dispatch_event
-        # fires the click via the DOM and does not require the element
-        # to be within the viewport.
+        # Fixed-position menus may extend beyond the viewport, causing both click() and
+        # click(force=True) to fail. dispatch_event fires the click via the DOM and does
+        # not require the element to be within the viewport.
         option.dispatch_event("click")
         try:
             menu.wait_for(state="hidden", timeout=3000)

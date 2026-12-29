@@ -29,29 +29,6 @@ mkdir -p "$RUNNER_TEMP/gotmp"
     echo "GOTMPDIR=$RUNNER_TEMP/gotmp"
 } >> "$GITHUB_ENV"
 
-free_mb() {
-    df -Pm "$1" | awk 'NR == 2 {print $4}'
-}
-
-trim_go_cache() {
-    local cache=${XDG_CACHE_HOME:-${HOME:-/nonexistent}/.cache}/go-build
-    [ -d "$cache" ] || return 0
-    local before need entries total
-    before=$(free_mb "$cache") && [[ $before =~ ^[0-9]+$ ]] || return 1
-    need=$(((${JOB_FREE_FLOOR_GB:-30} * 1024 - before) * 1024 * 1024))
-    ((need > 0)) || return 0
-    # Go marks a used entry by its modification time.
-    entries=$(find "$cache" -type f -printf '%T@ %s %p\n' | sort -n) || return 1
-    total=$(awk '{sum += $2} END {print sum + 0}' <<< "$entries")
-    # Removing the whole cache would only make each job a cold build.
-    if ((total < need)); then
-        echo "::warning::The Go build cache cannot restore the floor: $before MB free"
-        return 0
-    fi
-    awk -v need="$need" 'sum < need {print $3; sum += $2}' <<< "$entries" \
-        | xargs -r -d '\n' rm -f -- || return 1
-    echo "Trimmed the Go build cache: $before MB free, now $(free_mb "$cache") MB"
-}
-
 # A failed trim leaves the job to its own cleanup.
-trim_go_cache || echo "::warning::The Go build cache trim failed"
+"$(dirname "${BASH_SOURCE[0]}")/go-cache-floor.sh" "${JOB_FREE_FLOOR_GB:-30}" \
+    || echo "::warning::The Go build cache trim failed"

@@ -32,15 +32,7 @@ TEST_F(SchedulerTest, ReRunsAnAlreadyVisitedNodeWhenALaterNodeWritesBackToIt) {
     b.on_next = [&b](node::Context &ctx) {
         if (b.next_called == 1) ctx.mark_changed(0);
     };
-    auto program = program_of(
-        {ir_node("A", {"output"}), ir_node("B", {"output"})},
-        {continuous_edge("A", "output", "B", "in"),
-         continuous_edge("B", "output", "A", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
-    const auto s = build(std::move(program));
+    const auto s = build(cycle_program(continuous_edge("B", "output", "A", "in")));
     // B's backward write lands on already-visited A, forcing a second pass
     // within the same cycle.
     s->next(tick(x::telem::MICROSECOND));
@@ -58,15 +50,7 @@ TEST_F(SchedulerTest, DoesNotRePassWhenAConditionalBackwardEdgeStaysFalsy) {
     auto &b = mock("B");
     a.on_next = mark_on_next(0);
     b.on_next = mark_on_next(0);
-    auto program = program_of(
-        {ir_node("A", {"output"}), ir_node("B", {"output"})},
-        {continuous_edge("A", "output", "B", "in"),
-         conditional_edge("B", "output", "A", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
-    const auto s = build(std::move(program));
+    const auto s = build(cycle_program(conditional_edge("B", "output", "A", "in")));
     // B marks its falsy output each run; the gated backward edge never lands
     // the change, so each cycle stays a single pass.
     s->next(tick(x::telem::MICROSECOND));
@@ -97,15 +81,7 @@ TEST_F(SchedulerTest, BoundsSettlePassesForAMutuallyMarkingCycle) {
     auto &b = mock("B");
     a.on_next = mark_on_next(0);
     b.on_next = mark_on_next(0);
-    auto program = program_of(
-        {ir_node("A", {"output"}), ir_node("B", {"output"})},
-        {continuous_edge("A", "output", "B", "in"),
-         continuous_edge("B", "output", "A", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
-    const auto s = build(std::move(program));
+    const auto s = build(cycle_program(continuous_edge("B", "output", "A", "in")));
     s->next(tick(x::telem::MICROSECOND));
     // Every pass unsettles, so the cycle runs to the bound of node-count + 1
     // passes and stops.
@@ -212,10 +188,11 @@ TEST_F(SchedulerTest, ReFiresAnEntryNodeWhenItsScopeReActivates) {
     EXPECT_EQ(entry_node.next_called, 2);
 }
 
-/// @brief it should not re-fire a once entry node when its scope re-activates.
+/// @brief it should not re-fire a once entry node when its scope re-activates, and
+/// should fire it again after a reset.
 TEST_F(SchedulerTest, DoesNotReFireAOnceEntryNodeWhenItsScopeReActivates) {
     auto &trigger = mock("trigger", {true});
-    fire_on_cycles(trigger, {1, 3});
+    fire_on_cycles(trigger, {1, 3, 4});
     auto &once = mock("once_node", {true});
     auto first = node_scope("first", "once_node");
     const auto t = output_transition("once_node", exit_target());
@@ -238,6 +215,9 @@ TEST_F(SchedulerTest, DoesNotReFireAOnceEntryNodeWhenItsScopeReActivates) {
         s->next(tick(i * x::telem::MICROSECOND));
     EXPECT_EQ(once.reset_called, 2) << "main activated twice";
     EXPECT_EQ(once.next_called, 1) << "a once node never re-fires";
+    (*s).reset();
+    s->next(tick(4 * x::telem::MICROSECOND));
+    EXPECT_EQ(once.next_called, 2);
 }
 
 TEST_F(SchedulerTest, RunsAnEntrySequentialFlowStepOnceWhileTheStepStaysActive) {

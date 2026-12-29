@@ -132,21 +132,21 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 	) {
 		var held channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "sy_task_cmd", Leaseholder: node.KeyFree, Virtual: true},
+			keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
+				{Name: "sy_task_cmd", RawKey: distchannel.FreeKey, Virtual: true},
 			}))
 			// The output holds JSON, as each built-in does, so a Declare that runs
 			// before the calculation chain retypes it would adopt it.
 			held = channelv1.Channel{
 				Name:        keys[0].Name,
 				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
+				LocalKey:    keys[0].Key().LocalKey(),
 				DataType:    telem.JSONT,
 				Virtual:     true,
 				Expression:  "return 1",
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, held)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &held)).To(Succeed())
 		})
 		l := MustOpenContext(layer.Open(ctx, n))
 		var builtin channel.Channel

@@ -25,18 +25,20 @@ var _ = Describe("NewMigration", func() {
 	It("Should move each file secret to the given rack", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Secret]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Secret]{DB: db}))
 		file := v0.Base{Key: uuid.New(), Name: "Key"}
 		stored := v0.Base{Key: uuid.New(), Name: "Password"}
-		Expect(gorp.NewCreate[v0.Key, v0.Secret]().Entries(&[]v0.Secret{
+		Expect(gorp.NewCreate[v0.Key, *v0.Secret]().Entries(&[]*v0.Secret{
 			{Variant: v0.FileSecret{Base: file, FileName: "k.pem"}},
 			{Variant: v0.StoredSecret{Base: stored, Value: []byte{1, 2}}},
 		}).Exec(ctx, db)).To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Secret]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Secret]{
 			DB: db, Migrations: []gorp.Migration{v1.NewMigration(7)},
 		}))
 		var got []v1.Secret
-		Expect(gorp.NewRetrieve[v1.Key, v1.Secret]().Entries(&got).Exec(ctx, db)).
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Secret](), &got).Exec(ctx, db),
+		).
 			To(Succeed())
 		Expect(got).To(ConsistOf(
 			v1.Secret{Variant: v1.FileSecret{Base: file, Filename: "k.pem", Rack: 7}},

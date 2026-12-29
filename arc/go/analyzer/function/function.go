@@ -248,6 +248,17 @@ func collectOutputs[T antlr.ParserRuleContext](
 		return
 	}
 
+	// A struct is no return type, and a name that is no struct has its own error.
+	if structType := outputType.StructType(); structType != nil {
+		if _, decl := structs.ParamType(ctx, structType); decl != nil {
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				structType, "a function cannot return the struct '%s'",
+				structType.GetText(),
+			).WithNote("a function returns a value, such as `f32`"))
+		}
+		return
+	}
+
 	// Case 3: Multiple or parenthesized outputs (e.g., "(result f64)" or "(a f64, b
 	// f64)")
 	if multiOutputBlock := outputType.MultiOutputBlock(); multiOutputBlock != nil {
@@ -285,17 +296,17 @@ func Analyze(ctx acontext.Context[parser.IFunctionDeclarationContext]) {
 
 	if block := ctx.AST.Block(); block != nil {
 		statement.AnalyzeBlock(ctx.Child(block).WithScope(fn))
-		oParam, hasOutput := fn.Type.Outputs.Get(ir.DefaultOutputParam)
-		if hasOutput && !blockAlwaysReturns(block) {
+		outputs := fn.Type.Outputs
+		returns := len(outputs) == 1 && outputs[0].Name == ir.DefaultOutputParam
+		if returns && !blockAlwaysReturns(block) {
 			ctx.Diagnostics.Add(codes.ReturnValue.Atf(ctx.AST,
 				"function '%s' must return a value of type %s on all paths",
 				name,
-				oParam.Type,
+				outputs[0].Type,
 			))
 		}
-		for _, output := range fn.Type.Outputs {
-			if output.Name != ir.DefaultOutputParam &&
-				!checkOutputAssignedInBlock(block, output.Name) {
+		for _, output := range outputs {
+			if !returns && !checkOutputAssignedInBlock(block, output.Name) {
 				ctx.Diagnostics.Add(codes.OutputNeverAssigned.Atf(ctx.AST,
 					"output '%s' is never assigned in function '%s'",
 					output.Name,

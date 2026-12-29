@@ -13,8 +13,8 @@
 const UNSAFE_FILENAME_CHARS = /[/\\<>:"|?*\x00-\x1f]/gu;
 
 // Matches the device names Windows refuses to open a file under, bare or carrying an
-// extension.
-const RESERVED_FILENAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+// extension. Windows reads the superscript digits as digits too.
+const RESERVED_FILENAMES = /^(con|prn|aux|nul|(com|lpt)[1-9¹²³])(\.|$)/iu;
 
 // The longest single path element ext4, APFS, and NTFS accept. It counts bytes, which
 // bounds NTFS's UTF-16 limit too: a code point never takes more UTF-16 code units than

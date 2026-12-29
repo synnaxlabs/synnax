@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { rack } from "@synnaxlabs/client";
+
 /** The make of the tasks that run on a CAN bus. */
 export const MAKE = "can";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
-export const INTEGRATION_KEY = "can";
+export const INTEGRATION_KEY = rack.integrationZ.enum.can;

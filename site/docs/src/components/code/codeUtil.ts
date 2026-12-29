@@ -16,8 +16,8 @@ export const addCodeButtonListeners = (): void => {
     navigator.clipboard
       .writeText(code.innerText)
       .then(() => {
-        const copy = button.querySelector(".copy") as HTMLElement;
-        const check = button.querySelector(".check") as HTMLElement;
+        const copy = button.querySelector<HTMLElement>(".copy");
+        const check = button.querySelector<HTMLElement>(".check");
         if (copy == null || check == null) return;
         copy.style.display = "none";
         check.style.display = "block";
@@ -33,7 +33,6 @@ export const addCodeButtonListeners = (): void => {
       .catch(console.error);
   };
 
-  // Use event delegation - one listener handles all code buttons
   document.addEventListener("click", (e) => {
     const button = (e.target as Element).closest(".astro-code-wrapper button");
     if (button) handleCopy(button);

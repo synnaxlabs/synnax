@@ -31,7 +31,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -51,19 +50,10 @@ var _ = Describe("Compile keys", Ordered, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	retrieve := func(ctx SpecContext, key arc.Key) arc.Base {
-		GinkgoHelper()
-		var a arc.Arc
-		Expect(svc.NewRetrieve().
-			Where(arc.MatchKeys(key)).
-			Entry(&a).
-			Exec(ctx, db)).To(Succeed())
-		return a.Base()
-	}
 	// lists returns the stored reads and writes of the Arc with key.
 	lists := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
 		return func() [2][]channel.Key {
-			b := retrieve(ctx, key)
+			b := retrieveArc(ctx, key).Base()
 			return [2][]channel.Key{b.Reads, b.Writes}
 		}
 	}
@@ -78,25 +68,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 	// overwrite replaces the text of the Arc with key by raw.
 	overwrite := func(ctx SpecContext, key arc.Key, raw string) {
 		GinkgoHelper()
-		doc := textOf(retrieve(ctx, key)).Doc
 		editor++
-		client := crdt.New(editor)
-		client.Load(doc.Inserts, doc.Deletes)
-		deletes := client.Delete(0, client.Len())
-		inserts := client.Insert(0, raw)
-		acts := make([]arc.Action, 0, len(deletes)+len(inserts))
-		for _, op := range deletes {
-			acts = append(
-				acts,
-				arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID}),
-			)
-		}
-		for _, op := range inserts {
-			acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
-				ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-			}))
-		}
-		Expect(dispatch(ctx, key, "ck", acts)).To(Succeed())
+		replaceText(ctx, retrieveArc(ctx, key).Base(), editor, "ck", raw)
 	}
 	configHash := func(ctx SpecContext, key task.Key) func() string {
 		return func() string {
@@ -223,8 +196,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 			`func count(target chan f64) {
 	target = 1.0
 }
-ck_other => main
-sequence main {
+ck_other => main()
+sequence main() {
 	stage first {
 		ck_in > 25.0 => count(target=ck_out)
 	}
@@ -249,8 +222,8 @@ ck_other -> positional_read(ck_in) -> ck_out`,
 			`func count(target chan f64) {
 	target = 1.0
 }
-ck_other => main
-sequence main {
+ck_other => main()
+sequence main() {
 	v f64 := 0.0
 	ck_in -> v
 }`,
@@ -279,7 +252,7 @@ sequence main {
 		b.Reads, b.Writes = nil, nil
 		stored.SetBase(b)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, stored)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &stored)
 		})).To(Succeed())
 		started := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 			DB:               db,

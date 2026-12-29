@@ -22,6 +22,7 @@ import (
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -49,7 +50,7 @@ func newCoreRackNode(
 		types.Name[rack.Rack](),
 		rackversions.NewMigrations(rackversions.MigrationsConfig{}),
 	)
-	Expect(gorp.WrapWriter[rack.Key, rack.Rack](node.DB).Set(ctx, rack.Rack{
+	Expect(gorp.WrapWriter[rack.Key, *rack.Rack](node.DB).Set(ctx, &rack.Rack{
 		Key:          coreRack.Key,
 		Name:         coreRack.Name,
 		Embedded:     true,
@@ -75,6 +76,26 @@ func newLegacyDeviceNode(
 	return node, rackKey
 }
 
+// cutPolicies stores, in the store of node, a retrieve policy on the legacy device of
+// key and one on every device. It opens a layer on node and returns the objects of
+// each policy after the cut.
+func cutPolicies(
+	ctx context.Context,
+	node testutil.Node,
+	key string,
+) (one, every []resource.ID) {
+	GinkgoHelper()
+	oneKey := storeRetrievePolicy(ctx, node.DB, device.Device{Key: key}.ResourceID())
+	everyKey := storeRetrievePolicy(
+		ctx,
+		node.DB,
+		resource.ID{Type: resource.TypeDevice},
+	)
+	layer := MustOpenContext(svclayer.Open(ctx, node))
+	return policyObjects(ctx, layer, node.DB, oneKey),
+		policyObjects(ctx, layer, node.DB, everyKey)
+}
+
 // storeLegacyDevices marks the whole device chain as applied and stores devices on
 // rackKey.
 func storeLegacyDevices(
@@ -92,7 +113,7 @@ func storeLegacyDevices(
 	)
 	for _, d := range devices {
 		d.Rack = rackKey
-		Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, d)).
+		Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &d)).
 			To(Succeed())
 	}
 }

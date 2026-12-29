@@ -115,16 +115,6 @@ func (m *Manager) HasImports() bool {
 	return len(m.external) > 0 || len(m.internal) > 0
 }
 
-// ExternalImports returns sorted external import paths.
-func (m *Manager) ExternalImports() []string {
-	result := make([]string, 0, len(m.external))
-	for imp := range m.external {
-		result = append(result, imp)
-	}
-	sort.Strings(result)
-	return result
-}
-
 // stdlib reports whether an import path belongs to the standard library: its first
 // segment carries no dot.
 func stdlib(path string) bool {
@@ -179,21 +169,4 @@ type InternalImportData struct {
 // when the alias differs from the name the path is already assumed to bind.
 func (i InternalImportData) NeedsAlias() bool {
 	return i.Alias != "" && i.Alias != naming.AssumedImportName(i.Path)
-}
-
-// InternalImports returns sorted internal imports, excluding any that are already in
-// the external imports list to avoid duplicates.
-func (m *Manager) InternalImports() []InternalImportData {
-	result := make([]InternalImportData, 0, len(m.internal))
-	for _, imp := range m.internal {
-		if m.external.Contains(imp.Path) {
-			continue
-		}
-		result = append(result, InternalImportData{
-			Path:  imp.Path,
-			Alias: imp.Alias,
-		})
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
-	return result
 }

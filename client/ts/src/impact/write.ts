@@ -124,7 +124,12 @@ const createChangeWrite = async (
           channels.store,
           since.channels,
           channels.store.get([change.channel]),
-          (ch) => patchChannel(ch, { name: change.name }),
+          (ch) =>
+            patchChannel(ch, {
+              name: change.name,
+              description: change.description ?? ch.description,
+              dataType: change.dataType ?? ch.dataType,
+            }),
         );
     case "rename_group":
       return (since) =>
@@ -146,9 +151,6 @@ const createChangeWrite = async (
           parent,
         }));
     }
-    case "import":
-      // The record that an import makes is in no cache yet.
-      return () => {};
   }
 };
 

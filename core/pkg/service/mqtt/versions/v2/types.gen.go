@@ -123,7 +123,7 @@ func (in *InlineEntry) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineEntry) Validate() error {
-	v := validate.New("InlineEntry")
+	v := validate.New()
 	v.Ternaryf("qos", !in.Qos.IsValid(), "invalid qos: %v", in.Qos)
 	for i := range in.Fields {
 		v.Exec(func() error { return validate.PathedError(in.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
@@ -140,7 +140,7 @@ type InlineRead struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineRead) Validate() error {
-	v := validate.New("InlineRead")
+	v := validate.New()
 	for i := range in.Entries {
 		v.Exec(func() error { return validate.PathedError(in.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}
@@ -190,7 +190,7 @@ func (p *PlainReadEntry) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainReadEntry) Validate() error {
-	v := validate.New("PlainReadEntry")
+	v := validate.New()
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
 	return v.Error()
 }
@@ -311,7 +311,7 @@ func (u ReadEntry) Type() ReadEntryType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadEntry) Validate() error {
-	v := validate.New("ReadEntry")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainReadEntry:
@@ -346,7 +346,7 @@ func (u *ReadEntry) SetBase(base BaseReadEntry) {
 }
 
 // ReadConfig configures an MQTT read task, which subscribes to topics and Sparkplug B
-// tags on a broker device and writes their values to Synnax channels.
+// tags on a broker and writes their values to Synnax channels.
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the broker device to read from.
@@ -361,7 +361,7 @@ type ReadConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	for i := range r.Entries {
 		v.Exec(func() error { return validate.PathedError(r.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}

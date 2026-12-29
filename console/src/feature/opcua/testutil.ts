@@ -8,12 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
-import { uuid } from "@synnaxlabs/x";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 
 import { Device } from "@/feature/opcua/device";
-import { createRunningRack } from "@/platform/device/testutil";
 import { dragOnto } from "@/testutil";
 
 /** A real self-signed certificate, with the details a Driver reports for it. */
@@ -37,17 +36,14 @@ IQDyvwdbi7qXLS7bkjYtMlxZ94PTGKApVOsBgqdDntq6EA==
 export interface CreateOPCServerOptions {
   /** The rack of the server. A new rack when absent. */
   rack?: rack.Key;
-  /** The key of the server. A new key when absent. */
-  key?: string;
 }
 
 /** Creates an OPC UA server on the live Core. */
 export const createOPCServer = async (
   client: Synnax,
-  { rack, key = uuid.create() }: CreateOPCServerOptions = {},
+  { rack }: CreateOPCServerOptions = {},
 ): Promise<opcua.server.Server> =>
   await client.opcua.servers.create({
-    key,
     rack: rack ?? (await client.racks.create({ name: uniqueName("rack") })).key,
     name: uniqueName("opc_server"),
     connection: { endpoint: "opc.tcp://localhost:4840" },

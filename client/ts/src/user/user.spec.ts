@@ -13,7 +13,12 @@ import { beforeAll, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
 import { role } from "@/access/role";
-import { AccessDeniedError, AuthError, NotFoundError, ValidationError } from "@/index";
+import {
+  AccessDeniedError,
+  NotFoundError,
+  RepeatedUsernameError,
+  ValidationError,
+} from "@/index";
 import { query } from "@/query";
 import {
   createEmptyRole,
@@ -276,7 +281,7 @@ describe("User", () => {
       } = await createTestUser(client, { role: r.key });
       // a self-rename needs update on the user, as any rename does
       await client.access.policies.create({
-        name: "self rename",
+        name: `self rename ${id.create()}`,
         role: r.key,
         objects: [user.resourceID(u.key)],
         actions: ["update"],
@@ -298,7 +303,7 @@ describe("User", () => {
       const { username } = await createTestUser(client, { role: empty.key });
       const { user: u } = await createTestUser(client, { role: empty.key });
       await expect(client.users.changeUsername(u.key, username)).rejects.toThrow(
-        AuthError,
+        RepeatedUsernameError,
       );
     });
     test("should refuse a user with no password", async () => {
@@ -462,6 +467,7 @@ describe("cached reads", () => {
     const off = client.users.watch(u.key).onChange(handler);
     try {
       await client.users.retrieve(u.key);
+      await waitForStreamLive(client.connection);
       await remote.users.rename(u.key, "Abigail Adams");
       await expect
         .poll(() => {
@@ -492,6 +498,7 @@ describe("cached reads", () => {
     const r = await createEmptyRole(client);
     const u = await createUser();
     await client.users.retrieve(u.key);
+    await waitForStreamLive(client.connection);
     await remote.users.setRole(u.key, r.key);
     await expect
       .poll(() => expectLive(client.users.watch(u.key).getCached()).role)
@@ -504,6 +511,7 @@ describe("cached reads", () => {
     const off = client.users.watch(u.key).onChange((res) => results.push(res));
     try {
       await client.users.retrieve(u.key);
+      await waitForStreamLive(client.connection);
       await remote.users.delete(u.key);
       await expect
         .poll(() => query.Deleted.matches(client.users.watch(u.key).getCached()))

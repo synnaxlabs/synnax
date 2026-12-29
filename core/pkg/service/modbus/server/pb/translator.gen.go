@@ -358,7 +358,7 @@ func ReadToPB(r server.Read) (*Read, error) {
 		return nil, err
 	}
 	pb := &Read{
-		Index:    uint32(r.Index),
+		Key:      r.Key,
 		Channel:  uint32(r.Channel),
 		Location: locationVal,
 	}
@@ -382,7 +382,7 @@ func ReadFromPB(pb *Read) (server.Read, error) {
 			return server.Read{}, err
 		}
 	}
-	r.Index = channel.Key(pb.Index)
+	r.Key = pb.Key
 	r.Channel = channel.Key(pb.Channel)
 	defaults.FillGroups(&r)
 	return r, nil
@@ -421,6 +421,7 @@ func WriteToPB(r server.Write) (*Write, error) {
 		return nil, err
 	}
 	pb := &Write{
+		Key:      r.Key,
 		Channel:  uint32(r.Channel),
 		Location: locationVal,
 	}
@@ -444,6 +445,7 @@ func WriteFromPB(pb *Write) (server.Write, error) {
 			return server.Write{}, err
 		}
 	}
+	r.Key = pb.Key
 	r.Channel = channel.Key(pb.Channel)
 	defaults.FillGroups(&r)
 	return r, nil

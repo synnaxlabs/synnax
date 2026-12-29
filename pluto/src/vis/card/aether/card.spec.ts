@@ -22,7 +22,7 @@ describe("card", () => {
       const { upper2d } = canvasTest.record();
       const region = box.construct(1, 2, 30, 40);
       card.draw(upper2d, THEME, region);
-      const radius = Math.round(THEME.sizes.border.radius.tiny * THEME.sizes.base);
+      const radius = Math.round(THEME.sizes.border.radius.small * THEME.sizes.base);
       expect(upper2d.calls).toContainEqual({
         op: "set:fillStyle",
         args: [color.hex(THEME.colors.gray.l1)],
@@ -98,6 +98,45 @@ describe("card", () => {
         bound,
       });
       expect(box.top(boxes[0])).toEqual(box.top(bound));
+    });
+
+    it("should leave the offset between the position and a card to its left", () => {
+      const boxes = list({
+        length: 1,
+        position: xy.construct(200, 100),
+        root: location.TOP_RIGHT,
+        itemHeight: 10,
+        width: 50,
+        offset: xy.construct(4),
+        padding: xy.construct(3),
+      });
+      expect(box.right(boxes[0]) + 3).toEqual(200 - 4);
+    });
+
+    it("should leave the offset between the position and a card above it", () => {
+      const boxes = list({
+        length: 2,
+        position: xy.construct(200, 100),
+        root: location.TOP_LEFT,
+        itemHeight: 10,
+        width: 50,
+        offset: xy.construct(4),
+        padding: xy.construct(3),
+      });
+      expect(box.bottom(boxes[1]) + 3).toEqual(100 - 4);
+    });
+
+    it("should leave the offset between the position and a card below it", () => {
+      const boxes = list({
+        length: 1,
+        position: xy.construct(200, 100),
+        root: location.BOTTOM_RIGHT,
+        itemHeight: 10,
+        width: 50,
+        offset: xy.construct(4),
+        padding: xy.construct(3),
+      });
+      expect(box.top(boxes[0]) - 3).toEqual(100 + 4);
     });
 
     it("should not draw any item for an empty list", () => {

@@ -20,7 +20,11 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/service/color/pb/color.pb.h"
+namespace service::color::pb {
+class Ref;
+class RefFixedPayload;
+class RefNamedPayload;
+}
 
 namespace synnax::color {
 using Key = x::uuid::UUID;

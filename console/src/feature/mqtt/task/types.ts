@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type icd, mqtt, type task } from "@synnaxlabs/client";
+import { channel, type icd, mqtt, rack, type task } from "@synnaxlabs/client";
 import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { Broker } from "@/feature/mqtt/broker";
 import { Task } from "@/platform/task";
 
-export const PREFIX = "mqtt";
+export const PREFIX = rack.integrationZ.enum.mqtt;
 
 export type QoS = mqtt.QoS;
 

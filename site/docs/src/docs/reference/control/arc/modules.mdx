@@ -32,7 +32,7 @@ export func psi_to_kpa() {v f64} f64 {
     return v * 6.895
 }
 
-export sequence press {
+export sequence press() {
     stage fill {
         1 -> press_vlv_cmd
         tank_pt > 300 => next
@@ -42,7 +42,7 @@ export sequence press {
     }
 }
 
-export stage vent {
+export stage vent() {
     0 -> press_vlv_cmd
     1 -> vent_vlv_cmd
 }

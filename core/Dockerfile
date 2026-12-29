@@ -2,7 +2,7 @@
 
 # Stage 1: Download dependencies
 # The tag must match the go line in go.mod.
-FROM golang:1.27.4@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf AS deps
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS deps
 WORKDIR /workspace
 
 # Copy go.mod and go.sum files from all modules for better caching
@@ -49,26 +49,6 @@ ARG BUILD_DATE=unknown
 
 WORKDIR /workspace/core
 
-RUN if [ "$DRIVER_ENABLED" = "true" ]; then \
-      if [ ! -s "pkg/driver/assets/driver" ]; then \
-        echo "ERROR: DRIVER_ENABLED=true but driver binary missing or empty"; \
-        ls -la pkg/driver/assets/ 2>/dev/null || echo "assets directory does not exist"; \
-        exit 1; \
-      fi; \
-      echo "Driver binary found:"; \
-      file pkg/driver/assets/driver || ls -la pkg/driver/assets/driver; \
-    fi
-
-RUN if [ "$CONSOLE_ENABLED" = "true" ]; then \
-      if [ ! -d "pkg/console/dist" ] || [ -z "$(ls -A pkg/console/dist 2>/dev/null)" ]; then \
-        echo "ERROR: CONSOLE_ENABLED=true but console assets missing or empty"; \
-        ls -la pkg/console/dist/ 2>/dev/null || echo "dist directory does not exist"; \
-        exit 1; \
-      fi; \
-      echo "Console assets found:"; \
-      ls pkg/console/dist/ | head -10; \
-    fi
-
 # GOPROXY=off makes a module that the download missed fail the build.
 RUN --mount=type=cache,target=/root/.cache/go-build \
     GOPROXY=off GOOS=${TARGETOS} GOARCH=${TARGETARCH} ./docker-build.sh .
@@ -80,7 +60,7 @@ COPY --from=builder /workspace/core/synnax /synnax
 
 # Stage 3: Minimal runtime image with glibc for driver support. The base is Ubuntu 26.04
 # with curl for health checks, so the build installs no packages from an Ubuntu mirror.
-FROM buildpack-deps:26.04-curl@sha256:34c4efba19abf9bdf07ba9c90430a7efeb7b9e1e3c62a8c69a2a40bf8a0ebc70
+FROM buildpack-deps:26.04-curl@sha256:67639ca52d052e9bae8cd9688295d33c11e9ce42c80d1058383da6efa3a70a3b
 
 # Pass build args to final stage
 ARG VERSION=

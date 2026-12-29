@@ -10,15 +10,19 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #ifdef _WIN32
 #include <winsock2.h>
 #endif
 #include <curl/curl.h>
+
+#include "client/cpp/synnax.h"
 
 #include "driver/curl/curl.h"
 #include "driver/curl/secrets.h"
@@ -79,18 +83,23 @@ static std::string build_url(
 }
 
 Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
-    std::map<std::string, std::string> query_params = req.query_params;
+    std::map<std::string, std::string> public_params = req.query_params;
+    for (const auto &param: conn.auth_query_params)
+        public_params.erase(param.first);
+    std::map<std::string, std::string> query_params = public_params;
     for (const auto &[k, v]: conn.auth_query_params)
         query_params[k] = v;
 
     Request r;
     r.url = build_url(conn.base_url, req.path, query_params);
+    r.public_url = build_url(conn.base_url, req.path, public_params);
     r.base_url = conn.base_url;
     r.max_concurrent_requests = conn.max_concurrent_requests;
     r.max_response_size = conn.max_response_size;
     r.method = req.method;
     r.timeout = conn.timeout;
     r.tls = conn.tls;
+    r.idempotent = req.idempotent;
 
     // Merge headers into a map first to handle deduplication, then format.
     std::map<std::string, std::string> headers = req.headers;
@@ -111,6 +120,15 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
     return r;
 }
 
+std::vector<Request>
+build_requests(const ConnectionConfig &conn, const std::vector<RequestConfig> &reqs) {
+    std::vector<Request> out;
+    out.reserve(reqs.size());
+    for (const auto &req: reqs)
+        out.push_back(build_request(conn, req));
+    return out;
+}
+
 namespace srv = ::synnax::http::server;
 
 std::string base_url(const srv::Server &server) {
@@ -122,19 +140,22 @@ std::string base_url(const srv::Server &server) {
     return url + curl::encode_path(server.base_path);
 }
 
-std::pair<ConnectionConfig, x::errors::Error>
-read_connection(const srv::Server &server, const secret::Reader &reader) {
+std::pair<ConnectionConfig, x::errors::Error> read_connection(
+    const srv::Server &server,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant
+) {
     ConnectionConfig conn{
         .base_url = base_url(server),
         .timeout = server.timeout,
         .max_concurrent_requests = server.max_concurrent_requests,
     };
-    auto [creds, auth_err] = curl::read_auth(server.auth, reader);
+    auto [creds, auth_err] = curl::read_auth(server.auth, reader, grant);
     if (auth_err) return {ConnectionConfig{}, auth_err};
     conn.auth_headers = std::move(creds.headers);
     conn.auth_query_params = std::move(creds.query_params);
     if (const auto *tls = std::get_if<synnax::tls::TLSTransport>(&server.transport)) {
-        auto [cfg, tls_err] = curl::read_tls(*tls, reader);
+        auto [cfg, tls_err] = curl::read_tls(*tls, reader, grant);
         if (tls_err) return {ConnectionConfig{}, tls_err};
         conn.tls = std::move(cfg);
     }

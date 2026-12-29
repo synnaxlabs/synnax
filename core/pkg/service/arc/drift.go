@@ -45,9 +45,8 @@ func (s *Service) RetrieveDrift(
 			continue
 		}
 		var rec drift.Record
-		err := s.drifts.NewRetrieve().
-			Where(gorp.MatchKeys[drift.Key, drift.Record](tasks[0].Key)).
-			Entry(&rec).
+		err := gorp.BindValue(s.drifts.NewRetrieve().
+			Where(gorp.MatchKeys[drift.Key, *drift.Record](tasks[0].Key)), &rec).
 			Exec(ctx, snap)
 		if errors.Is(err, query.ErrNotFound) {
 			continue
@@ -108,9 +107,8 @@ func Changes(rec drift.Record) []Change {
 // when none is stored.
 func (w Writer) record(ctx context.Context, key task.Key) (drift.Record, error) {
 	var rec drift.Record
-	err := w.drifts.NewRetrieve().
-		Where(gorp.MatchKeys[drift.Key, drift.Record](key)).
-		Entry(&rec).
+	err := gorp.BindValue(w.drifts.NewRetrieve().
+		Where(gorp.MatchKeys[drift.Key, *drift.Record](key)), &rec).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
 		return drift.Record{Task: key}, nil

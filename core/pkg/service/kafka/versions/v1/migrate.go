@@ -17,6 +17,7 @@ import (
 	"encoding/json/v2"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -88,8 +89,7 @@ var ReadMigration = migrate.New(
 	"v63_kafka_read_stage",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 		var olds []v0.ReadConfig
-		if err := gorp.NewRetrieve[uuid.UUID, v0.ReadConfig]().
-			Entries(&olds).
+		if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v0.ReadConfig](), &olds).
 			Exec(ctx, tx); err != nil || len(olds) == 0 {
 			return err
 		}
@@ -111,7 +111,9 @@ var ReadMigration = migrate.New(
 			}
 			news[i] = cfg
 		}
-		return gorp.WrapWriter[uuid.UUID, ReadConfig](tx).Set(ctx, news...)
+		return gorp.WrapWriter[uuid.UUID, *ReadConfig](
+			tx,
+		).Set(ctx, lo.ToSlicePtr(news)...)
 	},
 )
 
@@ -132,9 +134,9 @@ var WriteMigration = migrate.New(
 	"v63_kafka_write_targets",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 		var olds []v0.WriteConfig
-		if err := gorp.NewRetrieve[uuid.UUID, v0.WriteConfig]().
-			Entries(&olds).
-			Exec(ctx, tx); err != nil || len(olds) == 0 {
+		if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v0.WriteConfig](), &olds).
+			Exec(ctx, tx); err != nil ||
+			len(olds) == 0 {
 			return err
 		}
 		news := make([]WriteConfig, len(olds))
@@ -155,6 +157,8 @@ var WriteMigration = migrate.New(
 			}
 			news[i] = cfg
 		}
-		return gorp.WrapWriter[uuid.UUID, WriteConfig](tx).Set(ctx, news...)
+		return gorp.WrapWriter[uuid.UUID, *WriteConfig](
+			tx,
+		).Set(ctx, lo.ToSlicePtr(news)...)
 	},
 )

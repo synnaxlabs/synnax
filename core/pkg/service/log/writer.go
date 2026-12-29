@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
@@ -30,7 +31,7 @@ func validateWrite(l Log) error {
 	if err := l.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Log")
+	v := validate.New()
 	seen := make(set.Set[channel.Key], len(l.Channels))
 	for i, e := range l.Channels {
 		v.Ternaryf(
@@ -48,7 +49,8 @@ func validateWrite(l Log) error {
 // all operations within the transaction provided to the Service.NewWriter method.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Log]
+	table      *gorp.Table[Key, *Log]
+	named      group.NamedTable[Key, *Log]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -59,9 +61,17 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a log whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given log, assigning a new key when l.Key is zero. The log must
 // belong to a project. A log in a group belongs to the project that holds the group.
-// Create returns an error wrapping validate.ErrValidation when a log with l.Key exists.
+// Create returns an error wrapping validate.ErrValidation when a log with l.Key exists,
+// or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, l *Log) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
@@ -79,7 +89,7 @@ func (w Writer) Create(ctx context.Context, l *Log) error {
 	if err := project.CheckMember(l.Project); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(l).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, l); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -96,12 +106,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.table.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, Log](keys...),
+			gorp.MatchKeys[Key, *Log](keys...),
 			gorp.Match(func(_ gorp.Context, e *Log) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e Log) Log {
+		Change(func(_ gorp.Context, e *Log) *Log {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -135,7 +145,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.
 		table.
 		NewDelete().
-		Where(gorp.MatchKeys[Key, Log](keys...)).
+		Where(gorp.MatchKeys[Key, *Log](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -147,11 +157,11 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 // nothing, if the actions leave the log invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Log](key)).
-		ChangeErr(func(_ gorp.Context, prev Log) (Log, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Log](key)).
+		ChangeErr(func(_ gorp.Context, prev *Log) (*Log, error) {
+			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return Log{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -163,15 +173,15 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return Log{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = validateWrite(next); err != nil {
-				return Log{}, err
+			if err := validateWrite(next); err != nil {
+				return nil, err
 			}
-			return next, project.CheckMember(next.Project)
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

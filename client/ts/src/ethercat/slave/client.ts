@@ -34,6 +34,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/ethercat/slave/where.gen";
+import { project } from "@/project";
 import { statused } from "@/statused";
 import type { util } from "@/util";
 
@@ -43,11 +44,7 @@ export const DELETE_CHANNEL_NAME = "sy_ethercat_slave_delete";
 
 type Stored = Omit<Slave, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -83,11 +80,10 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...slave }: Slave): Stored => slave,
       request: {
         list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
+        matches: (d, req) => matches(project.MEMBER_LINES, d, req.where),
+        serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
       },
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },

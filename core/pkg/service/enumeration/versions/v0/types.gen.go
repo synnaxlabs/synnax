@@ -41,7 +41,7 @@ type Entry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Entry) Validate() error {
-	v := validate.New("Entry")
+	v := validate.New()
 	v.NotEmptyString("key", e.Key)
 	v.Finite("value", e.Value)
 	if e.Color != nil {
@@ -67,7 +67,7 @@ type Enumeration struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Enumeration) Validate() error {
-	v := validate.New("Enumeration")
+	v := validate.New()
 	v.NotEmptyString("name", e.Name)
 	for i := range e.Entries {
 		v.Exec(func() error { return validate.PathedError(e.Entries[i].Validate(), "entries", strconv.Itoa(i)) })

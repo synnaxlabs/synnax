@@ -16,11 +16,14 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/rack/rack.h"
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/serial/json.gen.h"
 #include "client/cpp/serial/port/json.gen.h"
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/serial/types.gen.h"
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -30,6 +33,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/configure.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/serial/serial.h"
 #include "driver/task/status_cache.h"
@@ -42,77 +46,26 @@ using bus::testutil::create_lines;
 using bus::testutil::create_setpoints;
 
 /// @brief SerialConfigure configures serial tasks on a serial port of a live Core.
-class SerialConfigure : public ::testing::Test {
+class SerialConfigure
+    : public bus::testutil::
+          ConfigureFixture<synnax::serial::ReadConfig, synnax::serial::WriteConfig> {
 protected:
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
-        new_test_client()
-    );
-    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
-        this->client
-    );
-    std::unique_ptr<task::Factory> factory = create_factory();
     synnax::serial::port::Port port;
+
+    SerialConfigure():
+        ConfigureFixture("serial", READ_TASK_TYPE, WRITE_TASK_TYPE, create_factory()) {}
 
     void SetUp() override {
         const auto rack = ASSERT_NIL_P(this->client->racks.create("serial_configure"));
         this->port = synnax::serial::port::Port{
             .rack = rack.key,
-            .name = "serial port",
+            .name = make_unique_name("serial port"),
             .path = "/dev/synnax-missing-port",
         };
         ASSERT_NIL(this->client->serial.ports.create(this->port));
     }
 
-    /// @returns the task of a commanded configure of a read task named name with
-    /// entries, or nullptr when the configure fails.
-    std::unique_ptr<task::Task> configure_task(
-        const std::vector<synnax::bus::ReadEntry> &entries,
-        const std::string &name = "serial read"
-    ) {
-        synnax::serial::ReadConfig cfg;
-        cfg.device = this->port.key;
-        cfg.entries = entries;
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = name,
-                .type = READ_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
-
-    /// @returns the status of a commanded configure of a read task with entries that
-    /// fails.
-    synnax::task::Status configure(const std::vector<synnax::bus::ReadEntry> &entries) {
-        EXPECT_EQ(this->configure_task(entries), nullptr);
-        EXPECT_FALSE(this->ctx->snapshot().empty());
-        return this->ctx->last_status();
-    }
-
-    /// @returns the task of a commanded configure of a write task with targets, or
-    /// nullptr when the configure fails.
-    std::unique_ptr<task::Task>
-    configure_write_task(const std::vector<synnax::bus::WriteTarget> &targets) {
-        synnax::serial::WriteConfig cfg;
-        cfg.device = this->port.key;
-        cfg.targets = targets;
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = "serial write",
-                .type = WRITE_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
+    [[nodiscard]] x::uuid::UUID device() const override { return this->port.key; }
 
     /// @returns the description of the status of a commanded configure of a write task
     /// with targets that fails.
@@ -124,17 +77,6 @@ protected:
         if (statuses.empty()) return "";
         EXPECT_EQ(statuses.back().message, "Failed to configure task");
         return statuses.back().description;
-    }
-
-    /// @returns a virtual float64 channel that it creates.
-    synnax::channel::Channel channel() {
-        synnax::channel::Channel ch{
-            .name = make_unique_channel_name("serial_value"),
-            .data_type = x::telem::FLOAT64_T,
-            .is_virtual = true,
-        };
-        EXPECT_NIL(this->client->channels.create(ch));
-        return ch;
     }
 };
 }
@@ -161,6 +103,18 @@ TEST_F(SerialConfigure, NamesChannelOfBadBinding) {
         status.description,
         "message reading: channel " + std::to_string(missing) + " does not exist"
     );
+}
+
+/// @brief it should fail to configure a binding whose scale the Core does not hold, and
+/// configure it once the Core holds the scale.
+TEST_F(SerialConfigure, RefusesMissingScale) {
+    const auto scale = synnax::scale::testutil::line(2);
+    auto entry = create_lines(*this->client, this->channel().key);
+    entry.messages[0].bindings[0].scale = scale.key;
+    this->client->scales = synnax::scale::testutil::client({});
+    EXPECT_EQ(this->configure({entry}).message, "Failed to configure task");
+    this->client->scales = synnax::scale::testutil::client({scale});
+    EXPECT_NE(this->configure_task(entry), nullptr);
 }
 
 /// @brief it should refuse a second read task on a device and name the first, and
@@ -281,7 +235,7 @@ TEST_F(SerialConfigure, FailsOnMissingPort) {
 TEST_F(SerialConfigure, RetrievesPort) {
     const auto dev = ASSERT_NIL_P(retrieve(*this->client, this->port.key.to_string()));
     EXPECT_EQ(dev.key, this->port.key.to_string());
-    EXPECT_EQ(dev.name, "serial port");
+    EXPECT_EQ(dev.name, this->port.name);
     EXPECT_EQ(dev.rack, this->port.rack);
     EXPECT_EQ(dev.props.path, "/dev/synnax-missing-port");
     EXPECT_EQ(dev.props.line.baud_rate, this->port.line.baud_rate);
@@ -321,11 +275,32 @@ TEST_F(SerialConfigure, WritesPortStatusToCore) {
     ));
     ASSERT_TRUE(stored.status.has_value());
     const auto &status = stored.status.value();
-    EXPECT_EQ(status.name, "serial port");
+    EXPECT_EQ(status.name, this->port.name);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Device connected");
     EXPECT_EQ(status.details.port, this->port.key);
     EXPECT_EQ(status.details.rack, this->port.rack);
     EXPECT_TRUE(status.details.connected);
+}
+
+/// @brief it should put one internal scan task on the rack, and no second one when the
+/// Driver starts again.
+TEST_F(SerialConfigure, CreatesOneScanTask) {
+    const auto host = ASSERT_NIL_P(this->client->racks.retrieve(this->port.rack));
+    this->cancel.start();
+    const auto first = this->factory
+                           ->configure_initial_tasks(this->ctx, host, this->cancel);
+    const auto second = this->factory
+                            ->configure_initial_tasks(this->ctx, host, this->cancel);
+    this->cancel.stop();
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_NE(first.front().second, nullptr);
+    EXPECT_TRUE(second.empty());
+    const auto tasks = ASSERT_NIL_P(
+        host.tasks.retrieve(synnax::task::Where{.type = SCAN_TASK_TYPE})
+    );
+    ASSERT_EQ(tasks.size(), 1);
+    EXPECT_EQ(tasks.front().name, SCAN_TASK_NAME);
+    EXPECT_TRUE(tasks.front().internal);
 }
 }

@@ -123,7 +123,7 @@ export sequence press(at chan f32) {
 
 # The stage has a wrong member, and no flow calls the stage.
 UNCALLED_SOURCE = """
-sequence cycle {
+sequence cycle() {
     stage low {
         1 -> bt_err
     }
@@ -177,9 +177,6 @@ stage name_inner(v sequence ox) {
 stage name_whole(v sequence ox) {
     bt_go => v
 }
-stage name_place(v sequence ox) {
-    v
-}
 name_seq_v := ox(bt_name_seq)
 name_second_v := ox(bt_name_second)
 name_second_w := name_second_v
@@ -188,7 +185,6 @@ name_below_v := late(bt_name_below)
 name_nested_v := ox(bt_name_nested)
 name_inner_v := ox(bt_name_inner)
 name_whole_v := ox(bt_name_whole)
-name_place_v := ox(bt_name_place)
 bt_start => name_seq(name_seq_v)
 bt_start => name_seq(name_second_w)
 bt_start => name_stage(name_stage_v)
@@ -196,7 +192,6 @@ bt_start => name_below(name_below_v)
 bt_start => name_nested(name_nested_v)
 bt_start => name_inner(name_inner_v)
 bt_start => name_whole(name_whole_v)
-bt_go => name_place(name_place_v)
 
 // ──── a list of members ────
 stage list_one(v sequence { stage s2 }) {
@@ -310,13 +305,13 @@ bt_start => pass_member_list(pass_member_list_v)
 bt_start => pass_member_stage(pass_member_stage_v)
 
 // ──── a variable of a sequence as an argument ────
-sequence member_main {
-    c := ox(bt_member)
+sequence member_main() {
     stage hold {
         name_seq(c)
     }
+    c := ox(bt_member)
 }
-bt_start => member_main
+bt_start => member_main()
 
 // ──── a member of a variable as an argument ────
 member_list_v := ox(bt_member_list)
@@ -333,12 +328,13 @@ bt_start => share_list(shared)
 
 // ──── named arguments, with a channel parameter ────
 stage mixed(go chan bool, v sequence ox, done stage safe) {
-    go => v.s3.open
     bt_again => done
+    go => v.s3.open
 }
 mixed_v := ox(bt_mixed)
 mixed_done := safe(bt_mixed_done)
 bt_start => mixed(done=mixed_done, v=mixed_v, go=bt_go)
+bt_start => mixed(v=mixed_v, go=bt_again, done=mixed_done)
 
 // ──── a module ────
 stage mod_name(v sequence $library.vent) {
@@ -396,10 +392,10 @@ bt_start => rl.settle(mod_settle_v)
 bt_start => mod_member(mod_member_v.purge)
 
 // ──── ready ────
-stage ready {
+stage ready() {
     true -> bt_ready
 }
-bt_start => ready
+bt_start => ready()
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -417,7 +413,6 @@ AFTER_GO: dict[str, float] = {
     "bt_name_nested": 4,
     "bt_name_inner": 3,
     "bt_name_whole": 1,
-    "bt_name_place": 1,
     "bt_list_one": 2,
     "bt_list_inner": 14,
     "bt_list_commas": 4,
@@ -489,7 +484,7 @@ bt_start => only(f)
 stage guard(target stage safe) {
     bt_go => target
 }
-sequence main {
+sequence main() {
     stage press {
         guard(vent)
     }
@@ -497,7 +492,7 @@ sequence main {
         0 -> bt_err
     }
 }
-bt_start => main
+bt_start => main()
 """,
         "argument for parameter 'target' of stage 'guard' must be a 'safe' stage",
         "'vent' is no copy of a top-level stage or sequence",
@@ -656,7 +651,7 @@ bt_start => skip(x)
 stage skip(v sequence { stage open }) {
     bt_go => v.open
 }
-sequence main {
+sequence main() {
     stage press {
         skip(s3)
     }
@@ -666,7 +661,7 @@ sequence main {
         }
     }
 }
-bt_start => main
+bt_start => main()
 """,
         "argument for parameter 'v' of stage 'skip' cannot be a step",
         "'s3' is no copy of a top-level stage or sequence",

@@ -16,4 +16,7 @@ const (
 	Kilohertz Rate = versions.Kilohertz
 	// Megahertz is a data rate of 1 MHz.
 	Megahertz Rate = versions.Megahertz
+	// MaxRate is the highest rate whose period is at least 1 ns. A higher rate rounds
+	// its period down to zero.
+	MaxRate = 1000 * Megahertz
 )

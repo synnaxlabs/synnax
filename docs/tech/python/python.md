@@ -92,6 +92,6 @@ files in each library's directory.
 
 ## 5 Before you submit a pull request
 
-Once you're ready to submit a pull request, do two things:
-
-1. Make sure you've bumped any changed libraries to their appropriate semantic version.
+Do not bump a version. Every manifest carries `0.0.0`, and Release resolves each version
+from Git tags. Run the checks in the [Python guide](../../agents/toolchains/python.md)
+before you mark the pull request ready.

@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Group } from "@/platform/group";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findLastButton, findModalWithText } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createScopeTree,
@@ -207,6 +207,45 @@ describe("useCreateFromSelection", () => {
     await expectGrouped(created.key, [a, b]);
   });
 
+  it("should group items under different parents in their nearest common parent", async () => {
+    const container = await createContainer();
+    const containerID = group.resourceID(container.key);
+    const outer = await client.groups.create({
+      parent: containerID,
+      name: uniqueName("outer"),
+    });
+    const outerID = group.resourceID(outer.key);
+    const loose = await client.groups.create({
+      parent: outerID,
+      name: uniqueName("loose"),
+    });
+    const folder = await client.groups.create({
+      parent: outerID,
+      name: uniqueName("folder"),
+    });
+    const nested = await client.groups.create({
+      parent: group.resourceID(folder.key),
+      name: uniqueName("nested"),
+    });
+    await renderScopeTree(container);
+    await screen.findByText(outer.name);
+    expandTreeRow(outer.name);
+    await screen.findByText(folder.name);
+    expandTreeRow(folder.name);
+    await screen.findByText(nested.name);
+    const editable = await groupSelection(loose.name, nested.name);
+    const name = uniqueName("grp");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    const created = await findGroup(name);
+    expect(created.parent).toEqual(outerID);
+    await expectGrouped(created.key, [loose, nested]);
+    expect(await retrieveChildGroupKeys(client, group.resourceID(folder.key))).toEqual(
+      [],
+    );
+  });
+
   it("should group search results under their real parent", async () => {
     const { subID, a, b } = await setupSearch();
     const editable = await awaitTextEditingElement();
@@ -377,8 +416,7 @@ describe("useCreateFromSelection in the channel tree", () => {
     await act(async () => {
       commitTextEdit(editable, name);
     });
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText(
+    const dialog = await findModalWithText(
       "Failed to list the records that this move touches",
     );
     within(dialog).getByText("the plan failed");

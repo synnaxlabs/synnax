@@ -28,7 +28,7 @@ var Migration = migrate.NewEntry("v61_task_add_range", autoMigrateTask)
 // points at it from a stored range. It then deletes every parent edge into a task from
 // a range or an Arc. It checks only that a range key is stored, so it is correct for
 // any stored range shape.
-var RangeMigration = ontology.NewFieldMigration(ontology.FieldConfig[Key, Task]{
+var RangeMigration = ontology.NewFieldMigration(ontology.FieldConfig[Key, *Task]{
 	Name: "v61_task_range",
 	Converts: func(rel ontology.Relationship) bool {
 		return rel.Type == ontology.RelationshipTypeParentOf &&
@@ -52,8 +52,8 @@ func setRange(
 	if err != nil {
 		return false, errors.Wrapf(err, "range of task %s", t.Key)
 	}
-	exists, err := gorp.NewRetrieve[ranger.Key, ranger.Range]().
-		Where(gorp.MatchKeys[ranger.Key, ranger.Range](key)).
+	exists, err := gorp.NewRetrieve[ranger.Key, *ranger.Range]().
+		Where(gorp.MatchKeys[ranger.Key, *ranger.Range](key)).
 		Exists(ctx, tx)
 	if err != nil || !exists {
 		return false, err

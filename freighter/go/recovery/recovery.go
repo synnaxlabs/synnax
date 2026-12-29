@@ -52,11 +52,11 @@ func ErrorProvider() errors.Provider {
 	return errors.Provider{Encode: encodeErr, Decode: decodeErr}
 }
 
-// Middleware returns a freighter.Middleware that recovers from panics in any
-// downstream middleware or in the handler itself, converting them into ErrPanic so the
-// transport can encode and return the error to the caller. Install it as the first
-// (outermost) middleware so it also covers panics raised by other middleware. guard
-// checks each recovered panic.
+// Middleware returns a freighter.Middleware that recovers from panics in any downstream
+// middleware or in the handler itself, converting them into ErrPanic so the transport
+// can encode and return the error to the caller. Install it as the first (outermost)
+// middleware so it also covers panics raised by other middleware. guard checks each
+// recovered panic.
 func Middleware(ins alamos.Instrumentation, guard fault.Guard) freighter.Middleware {
 	return freighter.MiddlewareFunc(func(
 		ctx freighter.Context,

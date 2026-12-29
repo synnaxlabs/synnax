@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -39,7 +38,7 @@ var _ = Describe("Built-in key migration", func() {
 		policies *policy.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		kv = hookkv.Wrap(memkv.New())
+		kv = hookkv.New()
 		db = DeferClose(gorp.Wrap(kv))
 		StartRun(db.Run)
 		roles = MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -64,16 +63,19 @@ var _ = Describe("Built-in key migration", func() {
 	}
 	store := func(ctx SpecContext, r role.Role, ps ...policy.Policy) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[role.Key, role.Role](db).Set(ctx, r)).To(Succeed())
-		Expect(gorp.WrapWriter[policy.Key, policy.Policy](db).Set(ctx, ps...)).
+		Expect(gorp.WrapWriter[role.Key, *role.Role](db).Set(ctx, &r)).To(Succeed())
+		Expect(
+			gorp.WrapWriter[policy.Key, *policy.Policy](
+				db,
+			).Set(ctx, lo.ToSlicePtr(ps)...),
+		).
 			To(Succeed())
 	}
 	fixed := func(name string) builtin.Role {
 		GinkgoHelper()
-		b, ok := lo.Find(builtin.Roles(), func(b builtin.Role) bool {
+		b := MustBeOK(lo.Find(builtin.Roles(), func(b builtin.Role) bool {
 			return b.Role.Name == name
-		})
-		Expect(ok).To(BeTrue())
+		}))
 		return b
 	}
 	exists := func(ctx SpecContext, key role.Key) bool {

@@ -20,6 +20,7 @@ import (
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -157,7 +158,7 @@ func (b *BaseConnection) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BaseConnection) Validate() error {
-	v := validate.New("BaseConnection")
+	v := validate.New()
 	v.GreaterThanEq("timeout", b.Timeout, 1000000)
 	v.LessThanEq("timeout", b.Timeout, 60000000000)
 	v.LessThanEq("retries", b.Retries, 10)
@@ -199,7 +200,7 @@ func (t *TCPConnection) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TCPConnection) Validate() error {
-	v := validate.New("TCPConnection")
+	v := validate.New()
 	v.Exec(t.BaseConnection.Validate)
 	v.Exec(func() error { return validate.PathedError(t.Address.Validate(), "address") })
 	return v.Error()
@@ -235,7 +236,7 @@ func (r *RtuConnection) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RtuConnection) Validate() error {
-	v := validate.New("RtuConnection")
+	v := validate.New()
 	v.Ternaryf("baud_rate", !r.BaudRate.IsValid(), "invalid baud_rate: %v", r.BaudRate)
 	v.Ternaryf("parity", !r.Parity.IsValid(), "invalid parity: %v", r.Parity)
 	v.Ternaryf("stop_bits", !r.StopBits.IsValid(), "invalid stop_bits: %v", r.StopBits)
@@ -336,7 +337,7 @@ func (u Connection) Transport() ConnectionType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Connection) Validate() error {
-	v := validate.New("Connection")
+	v := validate.New()
 	v.Ternary("transport", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case TCPConnection:
@@ -425,7 +426,7 @@ func (r *RequestPolicy) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RequestPolicy) Validate() error {
-	v := validate.New("RequestPolicy")
+	v := validate.New()
 	v.Ternaryf("write_function", !r.WriteFunction.IsValid(), "invalid write_function: %v", r.WriteFunction)
 	v.GreaterThanEq("max_read_registers", r.MaxReadRegisters, 1)
 	v.LessThanEq("max_read_registers", r.MaxReadRegisters, 125)
@@ -459,7 +460,7 @@ func (n *Number) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n Number) Validate() error {
-	v := validate.New("Number")
+	v := validate.New()
 	v.Ternaryf("data_type", !n.DataType.IsValid(), "invalid data_type: %v", n.DataType)
 	return v.Error()
 }
@@ -473,7 +474,7 @@ type RegisterBit struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RegisterBit) Validate() error {
-	v := validate.New("RegisterBit")
+	v := validate.New()
 	v.LessThanEq("bit", r.Bit, 15)
 	return v.Error()
 }
@@ -510,7 +511,7 @@ func (w *WholeValue) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WholeValue) Validate() error {
-	v := validate.New("WholeValue")
+	v := validate.New()
 	v.Exec(w.Number.Validate)
 	return v.Error()
 }
@@ -525,7 +526,7 @@ func (BitValue) isValueVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BitValue) Validate() error {
-	v := validate.New("BitValue")
+	v := validate.New()
 	v.Exec(b.RegisterBit.Validate)
 	return v.Error()
 }
@@ -543,7 +544,7 @@ func (StringValue) isValueVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StringValue) Validate() error {
-	v := validate.New("StringValue")
+	v := validate.New()
 	v.GreaterThanEq("length", s.Length, 1)
 	v.LessThanEq("length", s.Length, 250)
 	return v.Error()
@@ -653,7 +654,7 @@ func (u Value) Type() ValueType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Value) Validate() error {
-	v := validate.New("Value")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case WholeValue:
@@ -718,7 +719,7 @@ func (HoldingRegisterLocation) isLocationVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HoldingRegisterLocation) Validate() error {
-	v := validate.New("HoldingRegisterLocation")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(h.Value.Validate(), "value") })
 	return v.Error()
 }
@@ -735,7 +736,7 @@ func (InputRegisterLocation) isLocationVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputRegisterLocation) Validate() error {
-	v := validate.New("InputRegisterLocation")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(i.Value.Validate(), "value") })
 	return v.Error()
 }
@@ -859,7 +860,7 @@ func (u Location) Table() LocationType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Location) Validate() error {
-	v := validate.New("Location")
+	v := validate.New()
 	v.Ternary("table", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case HoldingRegisterLocation:
@@ -935,7 +936,7 @@ func (w *WholeWriteValue) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WholeWriteValue) Validate() error {
-	v := validate.New("WholeWriteValue")
+	v := validate.New()
 	v.Exec(w.Number.Validate)
 	return v.Error()
 }
@@ -950,7 +951,7 @@ func (BitWriteValue) isWriteValueVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BitWriteValue) Validate() error {
-	v := validate.New("BitWriteValue")
+	v := validate.New()
 	v.Exec(b.RegisterBit.Validate)
 	return v.Error()
 }
@@ -1043,7 +1044,7 @@ func (u WriteValue) Type() WriteValueType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteValue) Validate() error {
-	v := validate.New("WriteValue")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case WholeWriteValue:
@@ -1088,7 +1089,7 @@ func (HoldingRegisterWriteLocation) isWriteLocationVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HoldingRegisterWriteLocation) Validate() error {
-	v := validate.New("HoldingRegisterWriteLocation")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(h.Value.Validate(), "value") })
 	return v.Error()
 }
@@ -1181,7 +1182,7 @@ func (u WriteLocation) Table() WriteLocationType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteLocation) Validate() error {
-	v := validate.New("WriteLocation")
+	v := validate.New()
 	v.Ternary("table", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case HoldingRegisterWriteLocation:
@@ -1217,10 +1218,10 @@ func (u *WriteLocation) SetBase(base BaseLocation) {
 
 // Read binds a value that read tasks read to its channel.
 type Read struct {
+	// Key uniquely identifies the binding within the server.
+	Key string `json:"key" msgpack:"key"`
 	// Location is the value that the channel holds.
 	Location Location `json:"location" msgpack:"location"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -1228,8 +1229,8 @@ type Read struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Read) Validate() error {
-	v := validate.New("Read")
-	v.NonZero("index", r.Index)
+	v := validate.New()
+	v.NotEmptyString("key", r.Key)
 	v.NonZero("channel", r.Channel)
 	v.Exec(func() error { return validate.PathedError(r.Location.Validate(), "location") })
 	return v.Error()
@@ -1237,6 +1238,8 @@ func (r Read) Validate() error {
 
 // Write binds a value that write tasks write to its command channel.
 type Write struct {
+	// Key uniquely identifies the binding within the server.
+	Key string `json:"key" msgpack:"key"`
 	// Location is the value that the channel commands.
 	Location WriteLocation `json:"location" msgpack:"location"`
 	// Channel is the channel whose commands write tasks send to the value.
@@ -1246,7 +1249,8 @@ type Write struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w Write) Validate() error {
-	v := validate.New("Write")
+	v := validate.New()
+	v.NotEmptyString("key", w.Key)
 	v.NonZero("channel", w.Channel)
 	v.Exec(func() error { return validate.PathedError(w.Location.Validate(), "location") })
 	return v.Error()
@@ -1303,6 +1307,8 @@ type Server struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the server sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the server. Absent when the server is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1332,10 +1338,12 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Server) Validate() error {
-	v := validate.New("Server")
+	v := validate.New()
 	v.NotEmptyString("name", s.Name)
 	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
+	v.Unique("reads", "key", len(s.Reads), func(i int) any { return s.Reads[i].Key })
 	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
+	v.Unique("writes", "key", len(s.Writes), func(i int) any { return s.Writes[i].Key })
 	v.Exec(func() error { return validate.PathedError(s.Connection.Validate(), "connection") })
 	v.Exec(func() error { return validate.PathedError(s.RequestPolicy.Validate(), "request_policy") })
 	for i := range s.Reads {

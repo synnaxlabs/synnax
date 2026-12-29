@@ -22,9 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/opcua/server/pb"
 	svcserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	serverpb "github.com/synnaxlabs/synnax/pkg/service/opcua/server/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -77,10 +76,7 @@ func (createRequestTranslator) Backward(
 ) (server.CreateRequest, error) {
 	servers, err := serverpb.ServersFromPB(req.Servers)
 	if err != nil {
-		return server.CreateRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"servers",
-		)
+		return server.CreateRequest{}, common.Invalid(err, "servers")
 	}
 	return server.CreateRequest{Servers: servers}, nil
 }
@@ -102,20 +98,11 @@ func (dispatchRequestTranslator) Backward(
 ) (server.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return server.DispatchRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"key",
-		)
+		return server.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svcserver.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return server.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svcserver.Action](req.Actions)
+	if err != nil {
+		return server.DispatchRequest{}, err
 	}
 	return server.DispatchRequest{
 		Key:         key,
@@ -128,13 +115,9 @@ func (dispatchResponseTranslator) Forward(
 	_ context.Context,
 	res server.DispatchResponse,
 ) (*DispatchResponse, error) {
-	acts := make([][]byte, len(res.Actions))
-	for i, a := range res.Actions {
-		b, err := json.Codec.Encode(a)
-		if err != nil {
-			return nil, err
-		}
-		acts[i] = b
+	acts, err := common.EncodeActions(res.Actions)
+	if err != nil {
+		return nil, err
 	}
 	return &DispatchResponse{Actions: acts}, nil
 }
@@ -147,11 +130,7 @@ func (deleteRequestTranslator) Backward(
 	for i, k := range req.Keys {
 		key, err := uuid.Parse(k)
 		if err != nil {
-			return server.DeleteRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"keys",
-				strconv.Itoa(i),
-			)
+			return server.DeleteRequest{}, common.Invalid(err, "keys", strconv.Itoa(i))
 		}
 		keys[i] = key
 	}

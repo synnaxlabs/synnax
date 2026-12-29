@@ -50,6 +50,13 @@ func declare(ctx context.Context[parser.IStructDeclarationContext]) {
 			))
 			continue
 		}
+		if field.Type_() == nil {
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				field, "field '%s' of struct '%s' cannot have the type '%s'",
+				fieldName, name, field.StructType().GetText(),
+			).WithNote("a field holds a channel or a value, such as `pt chan f32`"))
+			continue
+		}
 		t, err := atypes.InferFromTypeContext(field.Type_())
 		if err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, field))

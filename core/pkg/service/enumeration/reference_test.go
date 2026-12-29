@@ -62,7 +62,7 @@ func (l *light) DecodeOrc(r *orc.Reader) (err error) {
 	return nil
 }
 
-var lightConfig = enumeration.ReferenceConfig[string, light]{
+var lightConfig = enumeration.ReferenceConfig[string, *light]{
 	Name:    "enum",
 	Targets: func(l *light) []enumeration.Key { return []enumeration.Key{l.Enum} },
 	Entries: func(l *light, _ enumeration.Key) []enumeration.EntryRef {
@@ -91,22 +91,22 @@ var _ = Describe("NewReference", func() {
 	var (
 		db     *gorp.DB
 		svc    *enumeration.Service
-		lights *gorp.Table[string, light]
+		lights *gorp.Table[string, *light]
 		valve  enumeration.Enumeration
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
-		lights = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, light]{
+		lights = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *light]{
 			DB:   db,
 			Name: "light",
-			References: []gorp.Reference[string, light]{
+			References: []gorp.Reference[string, *light]{
 				enumeration.NewReference(svc, lightConfig),
 			},
 		}))
 		valve = enumeration.Enumeration{
-			Name: "Valve",
+			Name: "Vent",
 			Entries: []enumeration.Entry{
 				{Key: "closed", Value: 0, Name: "Closed"},
 				{Key: "open", Value: 1, Name: "Open"},
@@ -136,7 +136,7 @@ var _ = Describe("NewReference", func() {
 		})).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(
-				`entries.1: enumeration "Valve" has no entry "stuck": validation error`,
+				`entries.1: enumeration "Vent" has no entry "stuck": validation error`,
 			),
 		))
 	})

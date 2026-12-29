@@ -26,7 +26,6 @@ Environment: GH_TOKEN, GITHUB_REPOSITORY.
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -34,6 +33,7 @@ from datetime import datetime
 from typing import Any
 
 from classify import BOT, HUMAN
+from gh import api
 
 TIERS = {BOT, HUMAN}
 STACK_POLL_SECONDS = 15
@@ -139,17 +139,23 @@ def tier_problem(labels: list[str], *, files: list[str]) -> str | None:
 
 
 def performance_text(body: str) -> str:
-    """Returns the text of the ## Performance section without HTML comments."""
-    body = REVIEWS.sub("", body)
-    lines = body.splitlines()
-    headings = [line.rstrip() for line in lines]
-    if PERFORMANCE not in headings:
+    """Returns the text of the ## Performance section without HTML comments. A line in
+    a code block is never a heading."""
+    lines = REVIEWS.sub("", body).splitlines()
+    start = end = None
+    fenced = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif fenced:
+            continue
+        elif start is None and line.rstrip() == PERFORMANCE:
+            start = i
+        elif start is not None and HEADING.match(line):
+            end = i
+            break
+    if start is None:
         return ""
-    start = headings.index(PERFORMANCE)
-    end = next(
-        (i for i in range(start + 1, len(lines)) if HEADING.match(lines[i])),
-        len(lines),
-    )
     return COMMENT.sub("", "\n".join(lines[start + 1 : end])).strip()
 
 
@@ -173,16 +179,9 @@ def problems(
     return [p for p in found if p is not None]
 
 
-def gh(*args: str) -> str:
-    return subprocess.run(
-        ["gh", *args], capture_output=True, text=True, check=True
-    ).stdout
-
-
 def graphql(repo: str, query: str, *fields: str) -> dict[str, Any]:
     owner, name = repo.split("/")
-    out = gh(
-        "api",
+    out = api(
         "graphql",
         *("-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"),
         *fields,
@@ -193,7 +192,7 @@ def graphql(repo: str, query: str, *fields: str) -> dict[str, Any]:
 
 def read_pull(repo: str, number: int) -> dict[str, Any]:
     """Reads the pull request through REST, with its native stack from GraphQL."""
-    pull: dict[str, Any] = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
+    pull: dict[str, Any] = json.loads(api(f"repos/{repo}/pulls/{number}"))
     found = graphql(repo, STACK_QUERY, "-F", f"number={number}")
     pull["stack"] = found["pullRequest"]["stack"]
     return pull
@@ -228,8 +227,7 @@ def stack_deadline(
 
 
 def read_base_changes(repo: str, number: int) -> list[str]:
-    return gh(
-        "api",
+    return api(
         "--paginate",
         f"repos/{repo}/issues/{number}/timeline?per_page=100",
         "--jq",
@@ -249,8 +247,7 @@ def main() -> None:
     while unstacked(pull) and time.time() < deadline:
         time.sleep(STACK_POLL_SECONDS)
         pull = read_pull(repo, number)
-    files = gh(
-        "api",
+    files = api(
         "--paginate",
         f"repos/{repo}/pulls/{number}/files?per_page=100",
         "--jq",

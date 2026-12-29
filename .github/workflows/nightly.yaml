@@ -63,12 +63,34 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
+        id: sparse-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: scripts
           persist-credentials: false
 
-      - name: Check the oldest supported TypeScript
+      - name: Checkout repository (try 2)
+        id: sparse-checkout-2
+        if: steps.sparse-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.sparse-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Check the supported TypeScript minors
         run: scripts/check_declarations_ts.sh --window
 
   # Not in PR CI, so a Node.js end of life or a new LTS line never fails every open PR.
@@ -80,6 +102,40 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+            alamos/ts
+            client/ts
+            freighter/ts
+            x/ts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+            alamos/ts
+            client/ts
+            freighter/ts
+            x/ts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: |
@@ -93,6 +149,99 @@ jobs:
 
       - name: Check the Node.js lines
         run: python3 .github/scripts/check_node_lines.py
+
+  # Not in PR CI, so a new IANA release never fails every open PR.
+  zone-data:
+    name: Check the time zone data against the newest IANA release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            x/go/tz
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            x/go/tz
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            x/go/tz
+          persist-credentials: false
+
+      - name: Check the time zone data
+        run: python3 .github/scripts/check_zone_data.py
+
+  # Not in PR CI, so a credential near its expiry never fails every open PR.
+  certificate-expiry:
+    name: Check the expiry of the signing credentials
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check the credentials
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_INSTALLER_CERTIFICATE: ${{ secrets.APPLE_INSTALLER_CERTIFICATE }}
+          APPLE_INSTALLER_CERTIFICATE_PASSWORD:
+            ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD }}
+          # Only Azure knows when these end. Change the date with each renewal.
+          AZURE_CLIENT_SECRET_EXPIRES: "2027-12-28"
+          AZURE_IDENTITY_VALIDATION_EXPIRES: "2028-05-01"
+        run: python3 .github/scripts/certificate_expiry.py
 
   # Outside CI, so a new Deno, Bun, or Electron release fails neither PRs nor a Release
   # that reuses this run.
@@ -115,6 +264,53 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # Pull requests check the minimum browsers only with static analysis. No download of
+  # Safari 17.4 runs on our runners, so it has no test here.
+  oldest-browsers:
+    name: Smoke-test the client on the oldest Chrome and Firefox
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Start Core
+        uses: ./.github/actions/start-service
+        env:
+          SYNNAX_INSECURE: true
+          SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          name: synnax
+          image: ${{ needs.ci.outputs.core_image }}
+          port: 9090
+          token: ${{ github.token }}
+          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY SYNNAX_PASSWORD
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      # Playwright's list of packages for Firefox and Chromium covers the old ones too.
+      - name: Install the packages that the browsers need
+        timeout-minutes: 20
+        run: |
+          .github/scripts/apt_install.sh --playwright \
+            pnpm --filter @synnaxlabs/client exec playwright install-deps \
+            chromium firefox
+
+      - name: Smoke-test the packed client
+        timeout-minutes: 10
+        run: pnpm --filter @synnaxlabs/client smoke:oldest
 
   # Outside CI, so a new major or pre-release of a dependency fails neither PRs nor a
   # Release that reuses this run. The published packages set no upper bound on their
@@ -168,6 +364,16 @@ jobs:
       windows: true
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Outside CI, so a wheel that piwheels lacks, or an outage there, fails neither PRs nor
+  # a Release that reuses this run.
+  raspberry-pi:
+    name: Test the Python client for 32-bit Raspberry Pi OS
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      raspberry_pi: true
 
   # The published TypeScript packages set caret ranges on their runtime dependencies, so
   # these jobs test the newest version in each range before users install it.
@@ -250,6 +456,28 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/scripts
@@ -291,6 +519,7 @@ jobs:
     if: ${{ !cancelled() }}
     permissions:
       actions: write
+      contents: read
     uses: ./.github/workflows/prune.caches.yaml
 
   triage-prompt:
@@ -305,6 +534,28 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
+        id: sparse-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/agents
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: sparse-checkout-2
+        if: steps.sparse-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/agents
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.sparse-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/agents
@@ -361,6 +612,28 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/scripts
@@ -385,6 +658,7 @@ jobs:
       - name: Post the triage to Slack
         if: steps.last.outputs.last == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ needs.triage.outputs.pr-url }}
           RESULT: ${{ needs.triage.result }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
@@ -393,6 +667,10 @@ jobs:
             REPORT="Opened <$PR_URL|a fix> for the failed run."
           else
             REPORT="Opened no fix ($RESULT)."
+            if [ "$RESULT" != success ]; then
+              REPORT+=" $(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID")" ||
+                true
+            fi
           fi
           printf '*Nightly triage*\n%s\n<%s|Run>\n' "$REPORT" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" |
@@ -409,10 +687,14 @@ jobs:
       - go-bench
       - typescript-window
       - node-lines
+      - zone-data
+      - certificate-expiry
+      - oldest-browsers
       - latest-runtimes
       - newest-python
       - newest-python-freighter
       - newest-python-client
+      - raspberry-pi
       - newest-ts
       - newest-ts-freighter
       - newest-ts-client
@@ -426,4 +708,3 @@ jobs:
     uses: ./.github/workflows/relay.failure.yaml
     with:
       requeue: true
-      report: true

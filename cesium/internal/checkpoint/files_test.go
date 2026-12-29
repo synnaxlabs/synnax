@@ -10,8 +10,10 @@
 package checkpoint_test
 
 import (
+	"context"
 	"os"
 	"strconv"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -53,7 +55,7 @@ var _ = Describe("Files", func() {
 						b := fileBytes(fs, name)
 						Expect(fs.Ops()).To(Equal([]string{
 							"truncate " + name + " " + itoa(len(b)),
-							"write " + name + " 4096 " + itoa(len(b)-4096),
+							"write " + name + " 512 " + itoa(len(b)-512),
 							"sync " + name,
 							`syncdir ""`,
 							"write " + name + " 0 512",
@@ -117,26 +119,20 @@ var _ = Describe("Files", func() {
 				})
 			})
 
-			Describe("RewriteSector", func() {
-				It("Should write the header sector back in place and sync the head",
-					func() {
-						Expect(
-							checkpoint.Write(fs, db, generation, sample(2)),
-						).To(Succeed())
-						b := fileBytes(fs, name)
-						writes := len(fs.Ops())
-						Expect(checkpoint.RewriteSector(fs, generation)).To(Succeed())
-						Expect(fs.Ops()[writes:]).To(HaveExactElements(
-							"write "+name+" 0 512",
-							"sync "+name,
-						))
-						Expect(fileBytes(fs, name)).To(Equal(b))
-						_, s := MustSucceed2(checkpoint.Read(fs, generation))
-						Expect(s.Channels).To(HaveLen(3))
-					})
+			Describe("Sync", func() {
+				It("Should sync the head and write nothing to it", func() {
+					Expect(
+						checkpoint.Write(fs, db, generation, sample(2)),
+					).To(Succeed())
+					b := fileBytes(fs, name)
+					ops := len(fs.Ops())
+					Expect(checkpoint.Sync(fs, generation)).To(Succeed())
+					Expect(fs.Ops()[ops:]).To(HaveExactElements("sync " + name))
+					Expect(fileBytes(fs, name)).To(Equal(b))
+				})
 
 				It("Should return the open error of a missing head", func() {
-					Expect(checkpoint.RewriteSector(fs, generation)).
+					Expect(checkpoint.Sync(fs, generation)).
 						To(MatchError(os.ErrNotExist))
 				})
 			})
@@ -183,6 +179,55 @@ var _ = Describe("Files", func() {
 					},
 					Entry("header sector", int64(30), "header sector fails"),
 					Entry("first chunk", int64(4096), "chunk at 4096 fails"),
+				)
+
+				// failFirst fails the first n reads of the head with failure, and
+				// returns the number of reads of the head.
+				failFirst := func(n int, failure error) func() int {
+					var (
+						readsMu sync.Mutex
+						reads   int
+					)
+					fs.mu.Lock()
+					defer fs.mu.Unlock()
+					fs.onRead = func(file string, _ int64, _ int, err error) error {
+						if file != name {
+							return err
+						}
+						readsMu.Lock()
+						defer readsMu.Unlock()
+						if reads++; reads <= n {
+							return failure
+						}
+						return err
+					}
+					return func() int {
+						readsMu.Lock()
+						defer readsMu.Unlock()
+						return reads
+					}
+				}
+
+				It("Should pass when the first read of the head fails", func() {
+					reads := failFirst(1, errRead)
+					_, s := MustSucceed2(checkpoint.Read(fs, generation))
+					Expect(s.Channels).To(HaveLen(3))
+					Expect(reads()).To(Equal(2))
+				})
+
+				DescribeTable(
+					"Should return the read error when both reads of the head fail",
+					func(failure error) {
+						reads := failFirst(2, failure)
+						Expect(checkpoint.Read(fs, generation)).Error().To(SatisfyAll(
+							MatchError(failure),
+							Not(MatchError(place.ErrCorrupt)),
+						))
+						Expect(reads()).To(Equal(2))
+					},
+					Entry("a disk fault", errRead),
+					Entry("a head gone after the open", os.ErrNotExist),
+					Entry("a canceled read", context.Canceled),
 				)
 
 				It(
@@ -276,6 +321,26 @@ var _ = Describe("Files", func() {
 					return names
 				}
 				head, lg := checkpoint.Name, log.Name
+				// clean runs the first step of an owner whose recovery opened the head
+				// of live, which cleans the root against it, and returns the error that
+				// the owner sent to OnFailed, or nil.
+				clean := func(live uint64) error {
+					GinkgoHelper()
+					var failure error
+					c := MustSucceed(checkpoint.New(checkpoint.Config{
+						FS:         fs,
+						DB:         db,
+						LogSize:    log.BlockSize,
+						OnPrepared: func(uint64, error) {},
+						OnFailed:   func(_ uint64, err error) { failure = err },
+						Executor:   goExec,
+						Live:       live,
+					}))
+					ctx, cancel := context.WithCancel(context.Background())
+					cancel()
+					c.Run(ctx)
+					return failure
+				}
 				// complete writes a head that Read takes for each generation of gs.
 				complete := func(gs ...uint64) {
 					GinkgoHelper()
@@ -291,7 +356,7 @@ var _ = Describe("Files", func() {
 					func() {
 						complete(1, 2, 3)
 						create(lg(1), lg(2), lg(3), lg(4))
-						Expect(checkpoint.Clean(fs, 3)).To(Succeed())
+						Expect(clean(3)).To(Succeed())
 						Expect(
 							left(),
 						).To(ConsistOf(head(2), head(3), lg(2), lg(3), lg(4)))
@@ -304,7 +369,7 @@ var _ = Describe("Files", func() {
 					func() {
 						complete(1, 3)
 						create(lg(1), lg(2), lg(3))
-						Expect(checkpoint.Clean(fs, 3)).To(Succeed())
+						Expect(clean(3)).To(Succeed())
 						Expect(
 							left(),
 						).To(ConsistOf(head(1), head(3), lg(1), lg(2), lg(3)))
@@ -314,7 +379,7 @@ var _ = Describe("Files", func() {
 				It("Should read only names of 16 hex digits as generations", func() {
 					complete(1, 4)
 					create("3.head", lg(1), lg(2), lg(3), lg(4))
-					Expect(checkpoint.Clean(fs, 4)).To(Succeed())
+					Expect(clean(4)).To(Succeed())
 					Expect(
 						left(),
 					).To(ConsistOf(head(1), "3.head", head(4), lg(1), lg(2),
@@ -325,7 +390,7 @@ var _ = Describe("Files", func() {
 					func() {
 						complete(1, 3)
 						create(head(2), lg(1), lg(2), lg(3))
-						Expect(checkpoint.Clean(fs, 3)).To(Succeed())
+						Expect(clean(3)).To(Succeed())
 						Expect(left()).To(ConsistOf(head(1), head(2), head(3), lg(1),
 							lg(2), lg(3)))
 					})
@@ -336,7 +401,10 @@ var _ = Describe("Files", func() {
 						complete(1, 2, 3)
 						create(lg(2), lg(3), lg(4))
 						fs.failRead = head(2)
-						Expect(checkpoint.Clean(fs, 3)).To(MatchError(errRead))
+						Expect(clean(3)).To(SatisfyAll(
+							MatchError(errRead),
+							beMarked(checkpoint.ErrCleanFailed),
+						))
 						Expect(
 							left(),
 						).To(ConsistOf(head(1), head(2), head(3), lg(2), lg(3), lg(4)))
@@ -346,7 +414,7 @@ var _ = Describe("Files", func() {
 				It("Should keep no older head whose logs are not all there", func() {
 					complete(1, 2, 4)
 					create(lg(1), lg(3), lg(4), "meta.json", head(1)+".damaged")
-					Expect(checkpoint.Clean(fs, 4)).To(Succeed())
+					Expect(clean(4)).To(Succeed())
 					Expect(left()).
 						To(ConsistOf(head(4), lg(4), "meta.json", head(1)+".damaged"))
 				})

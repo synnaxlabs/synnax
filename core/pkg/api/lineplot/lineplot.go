@@ -42,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.lineplot")
+	v := validate.New()
 	v.NotNil("line_plot", c.LinePlot)
 	return v.Error()
 }
@@ -65,6 +65,9 @@ type CreateRequest struct {
 	LinePlots []lineplot.LinePlot `json:"line_plots"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives a line plot whose name is taken the first free number, such
+	// as "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 type CreateResponse struct {
@@ -116,6 +119,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.LinePlots); err != nil {
 		return CreateResponse{}, err
 	}
@@ -123,8 +127,6 @@ func (s *Service) Create(
 }
 
 // DispatchRequest carries an action sequence to apply to a single line plot.
-// DispatchKey identifies the originating client's batch so cluster broadcasts can be
-// deduplicated against the local optimistic update.
 type DispatchRequest = actions.DispatchRequest[lineplot.Key, lineplot.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set

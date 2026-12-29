@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include <include/gtest/gtest.h>
 
@@ -16,7 +17,9 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::channel {
 /// @brief it should create a rate based channel and assign it a non-zero key.
@@ -30,38 +33,25 @@ TEST(TestChannel, testCreate) {
     ASSERT_FALSE(channel.key == 0);
 }
 
-/// @brief it should return a validation error when an index channel has the
-/// wrong data type.
-TEST(TestChannel, testCreateValidation) {
+/// @brief it should create a stored channel from a name and a data type.
+TEST(TestChannel, testCreateStoredByDefault) {
     const auto client = new_test_client();
-    ASSERT_OCCURRED_AS_P(
-        client.channels.create(
-            make_unique_channel_name("validation"),
-            x::telem::FLOAT64_T,
-            0,
-            true
-        ),
-        x::errors::VALIDATION
+    const auto created = ASSERT_NIL_P(
+        client.channels.create(make_unique_channel_name("stored"), x::telem::FLOAT64_T)
     );
+    const auto channel = ASSERT_NIL_P(client.channels.retrieve(created.key));
+    ASSERT_FALSE(channel.is_virtual);
 }
 
-/// @brief it should create an index based channel and assign it a non-zero key.
-TEST(TestChannel, testCreateIndex) {
-    auto client = new_test_client();
-    const auto index_name = make_unique_channel_name("test_index");
-    auto index = ASSERT_NIL_P(
-        client.channels.create(index_name, x::telem::TIMESTAMP_T, 0, true)
-    );
-    const auto indexed_name = make_unique_channel_name("test_indexed");
-    auto indexed = ASSERT_NIL_P(
-        client.channels.create(indexed_name, x::telem::FLOAT64_T, index.key, false)
-    );
-    ASSERT_EQ(index.name, index_name);
-    ASSERT_FALSE(index.key == 0);
-    ASSERT_EQ(indexed.name, indexed_name);
-    ASSERT_FALSE(indexed.key == 0);
-    ASSERT_EQ(indexed.index, index.key);
-}
+template<typename C, typename T>
+concept CreatesWith = requires(const C &client, const T third) {
+    client.create(std::string{}, x::telem::FLOAT64_T, third);
+};
+
+/// @brief it should refuse a key after the data type, which would convert to a true
+/// is_virtual.
+static_assert(CreatesWith<Client, bool>);
+static_assert(!CreatesWith<Client, Key>);
 
 /// @brief it should create a virtual channel and assign it a non-zero key.
 TEST(TestChannel, testCreateVirtual) {
@@ -112,19 +102,13 @@ TEST(TestChannel, testCreateMany) {
 /// @brief it should retrieve a channel by key.
 TEST(TestChannel, testRetrieve) {
     auto client = new_test_client();
-    auto channel = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("retrieve"),
-        x::telem::FLOAT64_T,
-        true
-    ));
+    auto channel = create_virtual_channel(client, x::telem::FLOAT64_T, "retrieve");
     auto retrieved = ASSERT_NIL_P(client.channels.retrieve(channel.key));
     ASSERT_EQ(channel.name, retrieved.name);
     ASSERT_EQ(channel.key, retrieved.key);
     ASSERT_EQ(channel.data_type, retrieved.data_type);
     ASSERT_EQ(channel.is_virtual, retrieved.is_virtual);
-    ASSERT_EQ(channel.is_index, retrieved.is_index);
     ASSERT_EQ(channel.leaseholder, retrieved.leaseholder);
-    ASSERT_EQ(channel.index, retrieved.index);
 }
 
 /// @brief it should return a query error when the channel cannot be found.
@@ -144,10 +128,8 @@ TEST(TestChannel, testRetrieveByName) {
     ASSERT_EQ(channel.name, retrieved.name);
     ASSERT_EQ(channel.key, retrieved.key);
     ASSERT_EQ(channel.data_type, retrieved.data_type);
-    ASSERT_EQ(channel.is_index, retrieved.is_index);
     ASSERT_EQ(channel.is_virtual, retrieved.is_virtual);
     ASSERT_EQ(channel.leaseholder, retrieved.leaseholder);
-    ASSERT_EQ(channel.index, retrieved.index);
 }
 
 /// @brief it should return the Core's error when no channel is at a path.
@@ -159,11 +141,15 @@ TEST(TestChannel, testRetrieveByNameNotFound) {
     ASSERT_EQ(err.data(), name + " does not exist");
 }
 
-/// @brief it should read a path that holds only digits as a key.
-TEST(TestChannel, testRetrieveDigitsAsKey) {
+/// @brief it should read a string that holds only digits as a path, not as a key.
+TEST(TestChannel, testRetrieveDigitsAsPath) {
     const auto client = new_test_client();
     const auto ch = create_virtual_channel(client);
-    const auto got = ASSERT_NIL_P(client.channels.retrieve(std::to_string(ch.key)));
+    const auto digits = std::to_string(ch.key);
+    const auto [_, err] = client.channels.retrieve(digits);
+    ASSERT_MATCHES(err, x::errors::NOT_FOUND);
+    ASSERT_EQ(err.data(), digits + " does not exist");
+    const auto got = ASSERT_NIL_P(client.channels.retrieve(ch.key));
     ASSERT_EQ(got.key, ch.key);
 }
 
@@ -218,9 +204,7 @@ TEST(TestChannel, testRetrieveMany) {
                 ASSERT_EQ(channel.key, r.key);
                 ASSERT_EQ(channel.data_type, r.data_type);
                 ASSERT_EQ(channel.is_virtual, r.is_virtual);
-                ASSERT_EQ(channel.is_index, r.is_index);
                 ASSERT_EQ(channel.leaseholder, r.leaseholder);
-                ASSERT_EQ(channel.index, r.index);
             }
         }
         ASSERT_TRUE(found);
@@ -358,6 +342,58 @@ TEST(TestChannel, testRetrievePathRejectsLimit) {
     );
     ASSERT_MATCHES(err, x::errors::VALIDATION);
     ASSERT_NE(err.data().find("a strict retrieve takes no limit"), std::string::npos);
+}
+
+/// @brief it should find a Core-wide path that it reads in one project.
+TEST(TestChannel, testRetrievePathInProject) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    const x::json::json input{{"name", "Stand 3"}};
+    const auto res = ASSERT_NIL_P(post_api(
+        "/project/create",
+        x::json::json{{"projects", x::json::json::array({input})}}
+    ));
+    const auto project = ASSERT_NIL_P(
+        x::uuid::UUID::parse(res.at("projects").at(0).at("key").get<std::string>())
+    );
+    const RetrieveOptions options{.project = project};
+    const auto one = ASSERT_NIL_P(client.channels.retrieve(ch.name, options));
+    ASSERT_EQ(one.key, ch.key);
+    const auto many = ASSERT_NIL_P(
+        client.channels.retrieve(std::vector{ch.name}, options)
+    );
+    ASSERT_EQ(many.size(), 1);
+    ASSERT_EQ(many[0].key, ch.key);
+    ASSERT_FALSE(many[0].path.has_value());
+}
+
+/// @brief it should return the path of each channel of a list when the caller asks.
+TEST(TestChannel, testRetrieveManyByNameIncludePath) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    const auto many = ASSERT_NIL_P(
+        client.channels.retrieve(std::vector{ch.name}, {.include_path = true})
+    );
+    ASSERT_EQ(many.size(), 1);
+    ASSERT_EQ(many[0].path.value(), ch.name);
+    const auto without = ASSERT_NIL_P(client.channels.retrieve(std::vector{ch.name}));
+    ASSERT_EQ(without.size(), 1);
+    ASSERT_FALSE(without[0].path.has_value());
+}
+
+/// @brief it should return an error for a path in a project that does not exist.
+TEST(TestChannel, testRetrievePathInMissingProject) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    const auto missing = x::uuid::create();
+    const auto want = "project " + missing.to_string() + " not found";
+    for (const auto &err: {
+             client.channels.retrieve(ch.name, {.project = missing}).second,
+             client.channels.retrieve(std::vector{ch.name}, {.project = missing}).second
+         }) {
+        ASSERT_MATCHES(err, x::errors::NOT_FOUND);
+        ASSERT_EQ(err.data(), want);
+    }
 }
 
 /// @brief it should reject a limit or a cursor on a retrieve of one channel.

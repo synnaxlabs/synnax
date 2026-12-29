@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -25,12 +26,9 @@ import (
 // each request with an acknowledgement, after one data response for each chunk that a
 // Next or a Prev reads.
 type storage struct {
-	confluence.UnarySink[Request]
+	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	iter *cesium.Iterator
-	// err is the error of the last failed read. The storage reads nothing more while
-	// it holds one, and a seek or SetBounds clears it.
-	err error
 	// seqNum is the sequence number of the next request.
 	seqNum int
 }
@@ -60,14 +58,16 @@ func (s *Service) newStorage(
 func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
+	// A deferral also runs after a read that panics.
+	o.Signal = append(o.Signal, signal.DeferErr(s.iter.Close))
 	sCtx.Go(func(ctx context.Context) error {
 		for {
 			select {
 			case <-ctx.Done():
-				return errors.Combine(s.close(), ctx.Err())
+				return ctx.Err()
 			case req, ok := <-s.In.Outlet():
 				if !ok {
-					return s.close()
+					return nil
 				}
 				seqNum := s.seqNum
 				s.seqNum++
@@ -79,64 +79,41 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 					Ack:     ok,
 					Error:   err,
 				}); sendErr != nil {
-					return errors.Combine(s.close(), sendErr)
+					return sendErr
 				}
 			}
 		}
 	}, o.Signal...)
 }
 
-func (s *storage) close() error { return errors.Combine(s.err, s.iter.Close()) }
-
 func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, error) {
-	var sendErr error
 	emit := func(fr cesium.Frame) error {
-		sendErr = signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
+		return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
 			Variant: ResponseVariantData,
 			// The wire labels the data of a Prev as CommandNext too.
 			Command: CommandNext,
 			SeqNum:  seqNum,
 			Frame:   frame.NewFromStorage(fr),
 		})
-		return sendErr
-	}
-	// read keeps the error of a failed read, which the chunked reads of the storage
-	// iterator do not keep. A failed send is not a failed read.
-	read := func(ok bool, err error) (bool, error) {
-		if err != nil && sendErr == nil {
-			s.err = err
-		}
-		return ok, err
 	}
 	switch req.Command {
 	case CommandNext:
-		if s.err != nil {
-			return false, s.err
-		}
-		return read(s.iter.NextChunks(ctx, req.Span, emit))
+		return s.iter.NextChunks(ctx, req.Span, emit)
 	case CommandPrev:
-		if s.err != nil {
-			return false, s.err
-		}
-		return read(s.iter.PrevChunks(ctx, req.Span, emit))
+		return s.iter.PrevChunks(ctx, req.Span, emit)
 	case CommandSeekFirst:
-		s.err = nil
-		return s.iter.SeekFirst(), nil
+		return s.iter.SeekFirst(ctx), nil
 	case CommandSeekLast:
-		s.err = nil
-		return s.iter.SeekLast(), nil
+		return s.iter.SeekLast(ctx), nil
 	case CommandSeekLE:
-		s.err = nil
-		return s.iter.SeekLE(req.Stamp), nil
+		return s.iter.SeekLE(ctx, req.Stamp), nil
 	case CommandSeekGE:
-		s.err = nil
-		return s.iter.SeekGE(req.Stamp), nil
+		return s.iter.SeekGE(ctx, req.Stamp), nil
 	case CommandValid:
 		return s.iter.Valid(), nil
 	case CommandError:
-		return false, errors.Combine(s.err, s.iter.Error())
+		return false, s.iter.Error()
 	case CommandSetBounds:
-		s.err = nil
 		s.iter.SetBounds(req.Bounds)
 		return true, nil
 	default:
@@ -148,23 +125,37 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 	}
 }
 
-// timedOf returns each key of cfg outside cfg.UntimedKeys that an index outside
-// cfg.Keys times, so each frame of the read holds the stamps of its series.
+// timedOf returns each key of cfg outside cfg.UntimedKeys, so each frame of the read
+// holds the stamps of the series of the key.
 func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error) {
-	var timed channel.Keys
+	rp := s.resolver.Load()
+	if rp == nil || *rp == nil {
+		return nil, errors.New(
+			"cannot open an iterator: no channel resolver configured",
+		)
+	}
+	var (
+		untimed = set.New(cfg.UntimedKeys...)
+		timed   = make(channel.Keys, 0, len(cfg.Keys))
+	)
 	for _, key := range cfg.Keys {
-		if cfg.UntimedKeys.Contains(key) {
-			continue
+		if !untimed.Contains(key) {
+			timed = append(timed, key)
 		}
-		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(key))
-		if err != nil {
-			return nil, err
+	}
+	if len(timed) == 0 {
+		return nil, nil
+	}
+	records, err := (*rp).Resolve(ctx, timed)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range timed {
+		ch, ok := records[key]
+		// Storage holds no data of a virtual channel.
+		if !ok || ch.Virtual {
+			return nil, channel.Error{Key: key, Err: cesium.ErrChannelNotFound}
 		}
-		index := channel.Key(ch.Index)
-		if index == 0 || cfg.Keys.Contains(index) {
-			continue
-		}
-		timed = append(timed, key)
 	}
 	return timed, nil
 }

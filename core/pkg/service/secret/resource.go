@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of secrets.
-func (s *Service) Resources() *resource.TableProvider[Key, Secret] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Secret]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Secret] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Secret]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -46,9 +46,4 @@ func ResourceID(key Key) resource.ID {
 // ResourceIDs returns the resource IDs of the secrets with the given keys.
 func ResourceIDs(keys []Key) []resource.ID {
 	return lo.Map(keys, func(k Key, _ int) resource.ID { return ResourceID(k) })
-}
-
-// ResourceIDsFromSecrets returns the resource IDs of the given secrets.
-func ResourceIDsFromSecrets(secrets []Secret) []resource.ID {
-	return lo.Map(secrets, func(s Secret, _ int) resource.ID { return s.ResourceID() })
 }

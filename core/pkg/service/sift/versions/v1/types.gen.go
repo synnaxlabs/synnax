@@ -16,7 +16,7 @@ import (
 	label "github.com/synnaxlabs/synnax/pkg/service/label/versions/v2"
 	environment "github.com/synnaxlabs/synnax/pkg/service/sift/environment/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 )
 
 // ScanConfig configures a Sift scan task.

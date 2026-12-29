@@ -136,6 +136,20 @@ var _ = Describe("Disabled API key method", func() {
 			apiapikey.CreateRequest{Name: "ci"},
 		)).Error().To(MatchError(validate.ErrValidation))
 	})
+	It("Should refuse to rotate a key", func(ctx SpecContext) {
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+			DB: other,
+			Authenticators: auth.Authenticators{
+				Password: passwordSvc,
+			},
+		})))
+		Expect(
+			disabled.Rotate(requestCtx(ctx), nil, apiapikey.RotateRequest{}),
+		).Error().
+			To(MatchError(validate.ErrValidation))
+	})
 
 	It("Should refuse to replay an API key create", func(ctx SpecContext) {
 		other := DeferClose(gorp.Wrap(memkv.New()))
@@ -172,7 +186,7 @@ var _ = Describe("API key replay", func() {
 			APIKey: keys,
 			Seal:   seal,
 		}))
-		users := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[user.Key, user.User]{
+		users := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[user.Key, *user.User]{
 			DB:   other,
 			Name: string(resource.TypeUser),
 		}))
@@ -183,7 +197,7 @@ var _ = Describe("API key replay", func() {
 				ctx,
 				dave.ResourceID(),
 				"driver",
-				telem.NewTimeStamp(clock.Now().Add(time.Hour)),
+				apikey.Expiry{Variant: apikey.LifetimeExpiry{Value: telem.Hour}},
 			)
 			return err
 		})).To(Succeed())
@@ -278,11 +292,11 @@ var _ = Describe("API keys", func() {
 		)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		eng = createUser(ctx, "eng-"+uuid.New().String(), "p")
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		eng = createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
 		setBuiltinRole(ctx, eng.Key, "Engineer")
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
-		engToken = logIn(ctx, passwordProof(eng.Name, "p"))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
+		engToken = logIn(ctx, passwordProof(eng.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 		r := rack.Rack{Name: "rack-" + uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -369,22 +383,28 @@ var _ = Describe("API keys", func() {
 				Expect(second.Key.Key).ToNot(Equal(first.Key.Key))
 			})
 
-			It(
-				"Should refuse a retry from a caller that lost create on the owner",
-				func(
-					ctx SpecContext,
-				) {
-					carol := createUser(ctx, "carol-"+uuid.New().String(), "p")
+			DescribeTable(
+				"Should refuse a retry from a caller that lost a grant on the owner",
+				func(ctx SpecContext, lost, kept access.Action) {
+					carol := createUser(
+						ctx,
+						"carol-"+uuid.New().String(),
+						"synnax-password",
+					)
 					p := MustSucceed(rbactestutil.Grant(
 						ctx,
 						db,
 						rbacSvc,
 						userSvc,
 						carol.Key,
-						[]access.Action{access.ActionCreate, access.ActionRetrieve},
+						[]access.Action{lost},
 						rackID,
 					))
-					carolToken := logIn(ctx, passwordProof(carol.Name, "p"))
+					grant(ctx, carol.Key, kept, rackID)
+					carolToken := logIn(
+						ctx,
+						passwordProof(carol.Name, "synnax-password"),
+					)
 					req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
 					MustSucceed(send(ctx, carolToken, req))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -393,6 +413,8 @@ var _ = Describe("API keys", func() {
 					Expect(send(ctx, carolToken, req)).
 						Error().To(MatchError(access.ErrDenied))
 				},
+				Entry("create", access.ActionCreate, access.ActionUpdate),
+				Entry("update", access.ActionUpdate, access.ActionCreate),
 			)
 
 			It("Should return a not found error for a deleted key", func(
@@ -406,6 +428,23 @@ var _ = Describe("API keys", func() {
 				))
 				Expect(send(ctx, bobToken, req)).
 					Error().To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should not return the old token for a retry after a rotation", func(
+				ctx SpecContext,
+			) {
+				req := apiapikey.CreateRequest{Name: "ci"}
+				first := MustSucceed(send(ctx, bobToken, req))
+				MustSucceed(rotateKey(
+					authed(ctx, logIn(ctx, keyProof(first.Token))),
+					apiapikey.RotateRequest{Token: first.Token},
+				))
+				res, err := send(ctx, bobToken, req)
+				Expect(err).To(SatisfyAll(
+					MatchError(query.ErrNotFound),
+					MatchError(ContainSubstring("is gone")),
+				))
+				Expect(res.Token).ToNot(Equal(first.Token))
 			})
 		})
 
@@ -466,24 +505,80 @@ var _ = Describe("API keys", func() {
 			))
 			Expect(session.Subject).To(Equal(rackID))
 		})
+		// A create and a rack delete each run in one write transaction, and Gorp runs
+		// one at a time, so these are the only two orders they can take.
+		Describe("With a rack delete", func() {
+			var r rack.Rack
+			BeforeEach(func(ctx SpecContext) {
+				r = rack.Rack{Name: "rack-" + uuid.New().String()}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rackSvc.NewWriter(tx).Create(ctx, &r)
+				})).To(Succeed())
+			})
+			deleteRack := func(ctx SpecContext) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rackSvc.NewWriter(tx).Delete(ctx, nil, r.Key)
+				})).To(Succeed())
+			}
+			keyExists := func(ctx SpecContext) bool {
+				GinkgoHelper()
+				return MustSucceed(apiKeySvc.NewRetrieve().
+					Where(apikey.MatchSubjects(r.ResourceID())).
+					Exists(ctx, db))
+			}
+			It("Should refuse a key for a rack deleted first", func(ctx SpecContext) {
+				deleteRack(ctx)
+				Expect(create(ctx, rootToken, r.ResourceID())).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("does not exist")),
+					))
+				Expect(keyExists(ctx)).To(BeFalse())
+			})
+			It("Should delete a key created first", func(ctx SpecContext) {
+				res := MustSucceed(create(ctx, rootToken, r.ResourceID()))
+				deleteRack(ctx)
+				Expect(keyExists(ctx)).To(BeFalse())
+				Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+			})
+		})
 		It("Should deny an Engineer a key for another user", func(ctx SpecContext) {
 			Expect(create(ctx, engToken, bob.ResourceID())).Error().
 				To(MatchError(access.ErrDenied))
 		})
-		It("Should let a caller that may create on a user create a key for it", func(
-			ctx SpecContext,
-		) {
-			grant(ctx, bob.Key, access.ActionCreate, eng.ResourceID())
-			res := MustSucceed(create(ctx, bobToken, eng.ResourceID()))
-			Expect(res.Key.Subject).To(Equal(eng.ResourceID()))
-		})
-		It("Should deny a key for a user the caller may only update", func(
-			ctx SpecContext,
-		) {
-			grant(ctx, bob.Key, access.ActionUpdate, eng.ResourceID())
-			Expect(create(ctx, bobToken, eng.ResourceID())).Error().
-				To(MatchError(access.ErrDenied))
-		})
+		It(
+			"Should let a caller that may create and update a user create a key for it",
+			func(
+				ctx SpecContext,
+			) {
+				grant(ctx, bob.Key, access.ActionCreate, eng.ResourceID())
+				grant(ctx, bob.Key, access.ActionUpdate, eng.ResourceID())
+				res := MustSucceed(create(ctx, bobToken, eng.ResourceID()))
+				Expect(res.Key.Subject).To(Equal(eng.ResourceID()))
+			},
+		)
+		DescribeTable(
+			"Should deny a key for another subject to a caller with one grant",
+			func(ctx SpecContext, action access.Action, subject func() resource.ID) {
+				grant(ctx, bob.Key, action, subject())
+				Expect(create(ctx, bobToken, subject())).Error().
+					To(MatchError(access.ErrDenied))
+			},
+			Entry("create on a user", access.ActionCreate, func() resource.ID {
+				return eng.ResourceID()
+			}),
+			Entry("update on a user", access.ActionUpdate, func() resource.ID {
+				return eng.ResourceID()
+			}),
+			Entry("create on a rack", access.ActionCreate, func() resource.ID {
+				return rackID
+			}),
+			Entry("update on a rack", access.ActionUpdate, func() resource.ID {
+				return rackID
+			}),
+		)
 		It("Should deny a user without a role a key for a rack", func(ctx SpecContext) {
 			Expect(create(ctx, bobToken, rackID)).Error().
 				To(MatchError(access.ErrDenied))
@@ -619,6 +714,127 @@ var _ = Describe("API keys", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(del(ctx, bobToken, p.Key)).To(Succeed())
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
+		})
+	})
+	Describe("Rotate", func() {
+		rotate := func(
+			ctx context.Context,
+			sessionToken string,
+			keyToken string,
+		) (apiapikey.CreateResponse, error) {
+			return rotateKey(
+				authed(ctx, sessionToken),
+				apiapikey.RotateRequest{Token: keyToken},
+			)
+		}
+		It("Should replace the secret and keep the sessions of the key", func(
+			ctx SpecContext,
+		) {
+			old := MustSucceed(create(ctx, rootToken, rackID))
+			rackToken := logIn(ctx, keyProof(old.Token))
+			other := logIn(ctx, keyProof(old.Token))
+			caller := MustSucceed(authSvc.Authenticate(ctx, rackToken))
+			ended, release := MustSucceed2(authSvc.Hold(ctx, caller.Key))
+			defer release()
+			res := MustSucceed(rotate(ctx, rackToken, old.Token))
+			Expect(authSvc.CheckHolds(ctx)).To(Succeed())
+			Consistently(ended).ShouldNot(BeClosed())
+			Expect(res.Key.Key).To(Equal(old.Key.Key))
+			Expect(res.Key.Subject).To(Equal(rackID))
+			Expect(res.Key.Name).To(Equal(old.Key.Name))
+			for _, token := range []string{rackToken, other} {
+				session := MustSucceed(authSvc.Authenticate(ctx, token))
+				Expect(session.Credential).To(Equal(res.Key.Key))
+			}
+			session := MustSucceed(authSvc.Authenticate(
+				ctx,
+				logIn(ctx, keyProof(res.Token)),
+			))
+			Expect(session.Subject).To(Equal(rackID))
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should rotate again with the old token when a response is lost", func(
+			ctx SpecContext,
+		) {
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			keyToken := logIn(ctx, keyProof(old.Token))
+			MustSucceed(rotate(ctx, keyToken, old.Token))
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
+			logIn(ctx, keyProof(res.Token))
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should keep the lifetime of the old key", func(ctx SpecContext) {
+			lifetime := telem.TimeSpan(30 * 24 * time.Hour)
+			old := MustSucceed(createKey(
+				authed(ctx, bobToken),
+				apiapikey.CreateRequest{
+					Name: "ci",
+					Expiry: apikey.Expiry{
+						Variant: apikey.LifetimeExpiry{Value: lifetime},
+					},
+				},
+			))
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
+			Expect(res.Key.Created.Span(res.Key.Expires)).
+				To(BeNumerically("~", lifetime, telem.Second))
+		})
+		It("Should replace a key that never expires with one that never expires", func(
+			ctx SpecContext,
+		) {
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
+			Expect(res.Key.Expires).To(Equal(telem.TimeStampMax))
+		})
+		It("Should refuse a session that logged in with a password", func(
+			ctx SpecContext,
+		) {
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			Expect(rotate(ctx, bobToken, old.Token)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a session token without the key's token", func(
+			ctx SpecContext,
+		) {
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			keyToken := logIn(ctx, keyProof(old.Token))
+			Expect(rotate(ctx, keyToken, "")).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+		It("Should refuse the token of another key", func(ctx SpecContext) {
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			other := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			keyToken := logIn(ctx, keyProof(old.Token))
+			Expect(rotate(ctx, keyToken, other.Token)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should keep the sent token and refuse the first after two rotations", func(
+			ctx SpecContext,
+		) {
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			keyToken := logIn(ctx, keyProof(old.Token))
+			second := MustSucceed(rotate(ctx, keyToken, old.Token))
+			third := MustSucceed(rotate(ctx, keyToken, second.Token))
+			Expect(rotate(ctx, keyToken, old.Token)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			logIn(ctx, keyProof(second.Token))
+			logIn(ctx, keyProof(third.Token))
+		})
+		It("Should end a rotated key when the key is deleted", func(ctx SpecContext) {
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			keyToken := logIn(ctx, keyProof(old.Token))
+			res := MustSucceed(rotate(ctx, keyToken, old.Token))
+			MustSucceed(deleteKeys(
+				authed(ctx, bobToken),
+				apiapikey.DeleteRequest{Keys: []apikey.Key{old.Key.Key}},
+			))
+			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
+				To(MatchError(auth.ErrInvalidToken))
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
 		})
 	})
 })

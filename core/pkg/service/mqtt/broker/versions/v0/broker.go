@@ -34,7 +34,7 @@ func (b Broker) ValidateWrite() error {
 	if err := b.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Broker")
+	v := validate.New()
 	v.Ternary(
 		"keep_alive",
 		b.KeepAlive%telem.Second != 0,
@@ -108,6 +108,15 @@ func validateWrites(v *validate.Validator, writes []Write) {
 				path,
 				plain.Contains(k),
 				"duplicates the write to topic %s",
+				w.Topic,
+			)
+			plain.Add(k)
+		case MessageWrite:
+			k := plainKey{topic: w.Topic}
+			v.Ternaryf(
+				path,
+				plain.Contains(k),
+				"duplicates the whole message of topic %s",
 				w.Topic,
 			)
 			plain.Add(k)

@@ -15,15 +15,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("SetReads checks", func() {
@@ -32,38 +28,11 @@ var _ = Describe("SetReads checks", func() {
 	It("Should write and broadcast nothing when the record holds the reads", func(
 		ctx SpecContext,
 	) {
-		node := disttestutil.OpenNode(ctx)
-		DeferCleanup(func() { Expect(node.Close()).To(Succeed()) })
-		statuses := MustSucceed(
-			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
-		)
-		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
-		groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
-		DeferCleanup(func() { Expect(groups.Close()).To(Succeed()) })
-		channels := MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Framer:  node.Framer,
-			Group:   groups,
-		}))
-		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
-		svc := MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
-		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
+		node, channels, svc := openService(ctx)
 		virtual := func(name string) channel.Channel {
+			GinkgoHelper()
 			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channels, &ch)
 			return ch
 		}
 		a, b, out := virtual("a"), virtual("b"), virtual("sum")
@@ -80,6 +49,7 @@ var _ = Describe("SetReads checks", func() {
 		rec := &Recorder[calculation.Key, calculation.Action]{}
 		DeferCleanup(svc.Actions().OnChange(rec.Record))
 		readsSets := func() [][]channel.Key {
+			GinkgoHelper()
 			var sets [][]channel.Key
 			for _, s := range rec.Snapshot() {
 				for _, act := range s.Actions {

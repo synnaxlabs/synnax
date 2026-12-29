@@ -7,10 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import re
 import subprocess
 from pathlib import Path
+
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[3] / "infra" / "agent-runner" / "seat.sh"
 ACCOUNT = re.search(r"^account=(\d+)$", SCRIPT.read_text(), re.MULTILINE)
@@ -55,23 +56,12 @@ def run(
     seat: dict[str, str] | None = None,
 ) -> tuple[int, str]:
     """Runs seat.sh with a stub aws and gh, and returns its exit code and stderr."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, stub in (("aws", aws_stub), ("gh", GH)):
-        path = bin_dir / name
-        path.write_text(stub)
-        path.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"aws": aws_stub, "gh": GH})
     calls = tmp_path / "calls"
     calls.touch()
     result = subprocess.run(
         ["bash", str(SCRIPT), *args],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "CALLS": str(calls),
-            "ACCOUNT": account,
-            **(seat or {}),
-        },
+        env=stub_env(bin_dir, CALLS=str(calls), ACCOUNT=account, **(seat or {})),
         input=stdin,
         capture_output=True,
         text=True,

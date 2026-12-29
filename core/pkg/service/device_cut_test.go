@@ -52,28 +52,18 @@ var _ = Describe("HTTP cut", func() {
 		Expect(s.Rack).To(Equal(rackKey))
 		By("Deleting the legacy row")
 		Expect(layer.Device.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device]("weather-api")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("weather-api")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 
 	It("Should point policies on a legacy HTTP device at the moved server", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			device.Device{Key: "weather-api"}.ResourceID(),
-		)
-		every := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			resource.ID{Type: resource.TypeDevice},
-		)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
+		one, every := cutPolicies(ctx, node, "weather-api")
+		Expect(one).To(Equal([]resource.ID{
 			server.ResourceID(device.TypedKey("weather-api")),
 		}))
-		Expect(policyObjects(ctx, layer, node.DB, every)).To(ContainElement(
+		Expect(every).To(ContainElement(
 			resource.ID{Type: resource.TypeHTTPServer},
 		))
 	})

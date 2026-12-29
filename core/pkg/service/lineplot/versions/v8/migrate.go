@@ -276,21 +276,23 @@ var StrokeWidthMigration = migrate.NewEntry(
 
 // MembersMigration sets the group of each stored lineplot from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, LinePlot]{
-	Name:         "v61_lineplot_group_membership",
-	Type:         resource.TypeLineplot,
-	SetGroup:     func(e *LinePlot, g groupv1.Key) { e.Group = &g },
-	ProjectOwned: true,
-})
+var MembersMigration = groupv1.NewMembersMigration(
+	groupv1.MembersConfig[Key, *LinePlot]{
+		Name:         "v61_lineplot_group_membership",
+		Type:         resource.TypeLineplot,
+		SetGroup:     func(e *LinePlot, g groupv1.Key) { e.Group = &g },
+		ProjectOwned: true,
+	},
+)
 
 // OwnersMigration sets the project or range of each stored line plot from the ontology
 // edge that owned it, and deletes each line plot with no owner.
 var OwnersMigration = projectv3.NewOwnersMigration(
-	projectv3.OwnersConfig[Key, LinePlot]{
+	projectv3.OwnersConfig[Key, *LinePlot]{
 		Name:     "v61_lineplot_owner",
 		Type:     resource.TypeLineplot,
-		Owned:    func(e LinePlot) bool { return e.Project != nil || e.Range != nil },
-		NameOf:   func(e LinePlot) string { return e.Name },
+		Owned:    func(e *LinePlot) bool { return e.Project != nil || e.Range != nil },
+		NameOf:   func(e *LinePlot) string { return e.Name },
 		SetOwner: func(e *LinePlot, p, r *uuid.UUID) { e.Project, e.Range = p, r },
 	},
 )

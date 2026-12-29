@@ -140,8 +140,9 @@ func put(ctx context.Context, tx Tx, k []byte, stored storedIdempotencyRecord) e
 	return tx.Set(ctx, k, b)
 }
 
-// clearData removes, in tx, the data of each record whose create made one of keys.
-func (i IdempotencyIndex[K]) clearData(ctx context.Context, tx Tx, keys []K) error {
+// ClearData removes, in tx, the data of each record whose create made one of keys, so
+// a replay of that create finds no data.
+func (i IdempotencyIndex[K]) ClearData(ctx context.Context, tx Tx, keys []K) error {
 	if len(keys) == 0 {
 		return nil
 	}

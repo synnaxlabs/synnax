@@ -11,12 +11,14 @@ package types
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/omit"
-	"github.com/synnaxlabs/oracle/plugin/enum"
-	"github.com/synnaxlabs/oracle/plugin/output"
+	"github.com/synnaxlabs/oracle/domain/validation"
+	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -78,10 +80,19 @@ func (fp *FieldProcessor) AddTyping(name string) { fp.data.imports.addTyping(nam
 // AddPydantic imports name from pydantic.
 func (fp *FieldProcessor) AddPydantic(name string) { fp.data.imports.addPydantic(name) }
 
+// AddSensitiveModel imports SensitiveModel, the base of a model that contains a secret,
+// and returns the name to call it by. Reserve every name of the module first.
+func (fp *FieldProcessor) AddSensitiveModel() string {
+	return fp.data.imports.addSensitiveModel()
+}
+
 // ProcessField returns the declaration of field, a field of a model in the module.
 func (fp *FieldProcessor) ProcessField(field resolution.Field) FieldData {
 	fd := processField(field, fp.table, fp.data, nil)
 	fp.importNamespaceTypes(field.Type)
+	if field.Default != nil {
+		fp.importDefaultTypes(field.Type, *field.Default)
+	}
 	return fd
 }
 
@@ -95,23 +106,93 @@ func (fp *FieldProcessor) importNamespaceTypes(ref resolution.TypeRef) {
 		fp.importNamespaceTypes(arg)
 	}
 	resolved, ok := ref.Resolve(fp.table)
-	if !ok || !fp.data.declares(resolved) ||
-		omit.IsSkipped(resolved, "py") {
+	if !ok {
 		return
 	}
-	var outputPath string
-	if _, isEnum := resolved.Form.(resolution.EnumForm); isEnum {
-		outputPath = enum.FindOutputPath(resolved, fp.table, "py")
-	} else {
-		outputPath = output.GetPath(resolved, "py")
+	if form, isAlias := resolved.Form.(resolution.AliasForm); isAlias {
+		if target, bound := boundAliasTarget(form, ref.TypeArgs); bound {
+			fp.importNamespaceTypes(target)
+			return
+		}
 	}
-	if outputPath == "" {
+	fp.importDeclared(resolved, getPyName(resolved))
+}
+
+// importDefaultTypes imports the namespace classes that the literal of val, a default
+// of type ref, constructs or reads a member of.
+func (fp *FieldProcessor) importDefaultTypes(
+	ref resolution.TypeRef,
+	val resolution.ExpressionValue,
+) {
+	switch val.Kind {
+	case resolution.ValueKindIdent:
+		if uv, ok := validation.ResolveUnionVariant(val.IdentValue, ref, fp.table); ok {
+			fp.importVariant(uv.Type, uv.Variant)
+		}
+		// A string enum value is a plain string, so only an IntEnum needs its class.
+		ev, ok := validation.ResolveEnumVariant(val.IdentValue, ref, fp.table)
+		if form, isEnum := ev.Type.Form.(resolution.EnumForm); ok && isEnum &&
+			form.IsIntEnum {
+			fp.importDeclared(ev.Type, getPyName(ev.Type))
+		}
+	case resolution.ValueKindArray:
+		elem := pyArrayElementType(ref, fp.table)
+		for _, el := range val.Elements {
+			fp.importDefaultTypes(elem, el)
+		}
+	case resolution.ValueKindStruct:
+		if value, ok := dictValueType(ref, fp.table); ok {
+			for _, fv := range val.Fields {
+				fp.importDefaultTypes(value, fv.Value)
+			}
+			return
+		}
+		var fields []resolution.Field
+		union, _, _ := resolution.Dealias(ref, fp.table)
+		if form, ok := union.Form.(resolution.UnionForm); ok {
+			disc, _ := lo.Find(val.Fields, func(fv resolution.StructFieldValue) bool {
+				return fv.Name == form.Discriminator
+			})
+			variant, ok := form.Variant(disc.Value.StringValue)
+			if !ok {
+				return
+			}
+			fp.importVariant(union, variant)
+			fields = resolution.UnifiedVariantFields(union, variant, fp.table)
+		} else if resolved, ok := ref.Resolve(fp.table); ok {
+			fp.importDeclared(resolved, getPyName(resolved))
+			fields = structFields(ref, fp.table)
+		}
+		byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+		for _, fv := range val.Fields {
+			fp.importDefaultTypes(byName[fv.Name].Type, fv.Value)
+		}
+	case resolution.ValueKindString,
+		resolution.ValueKindInt,
+		resolution.ValueKindFloat,
+		resolution.ValueKindBool:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
+	}
+}
+
+// importVariant imports the class of variant, a variant of union.
+func (fp *FieldProcessor) importVariant(
+	union resolution.Type,
+	variant resolution.UnionVariant,
+) {
+	fp.importDeclared(union, casing.VariantTypeName(getPyName(union), variant.Name))
+}
+
+// importDeclared imports name, the class of typ, from the types module of the
+// namespace when that module declares typ.
+func (fp *FieldProcessor) importDeclared(typ resolution.Type, name string) {
+	if !fp.data.declares(typ) || omit.IsSkipped(typ, "py") {
 		return
 	}
-	name := getPyName(resolved)
-	module := toPythonModulePath(outputPath) + "." + generatedModule()
+	module := toPythonModulePath(fp.data.OutputPath) + "." + generatedModule()
 	if alias := fp.data.imports.addModuleImport(module, name); alias != name {
-		fp.collisions.Add(resolved.QualifiedName)
+		fp.collisions.Add(typ.QualifiedName)
 	}
 }
 

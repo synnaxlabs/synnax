@@ -36,7 +36,7 @@ func RetrieveRelationships(
 	tx gorp.Tx,
 	keep func(Relationship) bool,
 ) (out []Relationship, err error) {
-	iter, err := gorp.WrapReader[string, Relationship](tx).
+	iter, err := gorp.WrapReader[string, *Relationship](tx).
 		OpenIterator(gorp.IterOptions{})
 	if err != nil {
 		return nil, err
@@ -56,12 +56,12 @@ func DeleteRelationships(ctx context.Context, tx gorp.Tx, rels ...Relationship) 
 	for i, r := range rels {
 		keys[i] = r.GorpKey()
 	}
-	return gorp.WrapWriter[string, Relationship](tx).Delete(ctx, keys...)
+	return gorp.WrapWriter[string, *Relationship](tx).Delete(ctx, keys...)
 }
 
 // ResourceExists reports whether a resource with id is stored.
 func ResourceExists(ctx context.Context, tx gorp.Tx, id resource.ID) (bool, error) {
-	r := gorp.WrapReader[string, Resource](tx)
+	r := gorp.WrapReader[string, *Resource](tx)
 	_, err := r.Get(ctx, id.String())
 	if errors.Is(err, query.ErrNotFound) {
 		return false, nil
@@ -80,7 +80,7 @@ type FieldConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	Holder func(rel Relationship) string
 	// Set moves rel into a field of e and reports whether e changed. tx holds the
 	// migrated entries, so Set can check that the target of rel exists.
-	Set func(ctx context.Context, tx gorp.Tx, e *E, rel Relationship) (bool, error)
+	Set func(ctx context.Context, tx gorp.Tx, e E, rel Relationship) (bool, error)
 }
 
 // NewFieldMigration returns a migration that moves each relationship that cfg.Converts
@@ -107,7 +107,7 @@ func migrateFields[K gorp.Key, E gorp.Entry[K]](
 		return err
 	}
 	var entries []E
-	if err = gorp.NewRetrieve[K, E]().Entries(&entries).Exec(ctx, tx); err != nil {
+	if err := gorp.NewRetrieve[K, E]().Entries(&entries).Exec(ctx, tx); err != nil {
 		return err
 	}
 	byKey := make(map[string]int, len(entries))
@@ -120,7 +120,7 @@ func migrateFields[K gorp.Key, E gorp.Entry[K]](
 		if !ok {
 			continue
 		}
-		moved, err := cfg.Set(ctx, tx, &entries[i], rel)
+		moved, err := cfg.Set(ctx, tx, entries[i], rel)
 		if err != nil {
 			return err
 		}
@@ -132,7 +132,7 @@ func migrateFields[K gorp.Key, E gorp.Entry[K]](
 	for i := range changed {
 		updated = append(updated, entries[i])
 	}
-	if err = gorp.WrapWriter[K, E](tx).Set(ctx, updated...); err != nil {
+	if err := gorp.WrapWriter[K, E](tx).Set(ctx, updated...); err != nil {
 		return err
 	}
 	return DeleteRelationships(ctx, tx, rels...)
@@ -140,11 +140,13 @@ func migrateFields[K gorp.Key, E gorp.Entry[K]](
 
 // DefineResources stores a resource for each of ids.
 func DefineResources(ctx context.Context, tx gorp.Tx, ids ...resource.ID) error {
-	resources := make([]Resource, len(ids))
+	values := make([]Resource, len(ids))
+	resources := make([]*Resource, len(ids))
 	for i, id := range ids {
-		resources[i] = Resource{ID: id}
+		values[i] = Resource{ID: id}
+		resources[i] = &values[i]
 	}
-	return gorp.WrapWriter[string, Resource](tx).Set(ctx, resources...)
+	return gorp.WrapWriter[string, *Resource](tx).Set(ctx, resources...)
 }
 
 // DeleteResources deletes the resources with ids and every relationship from or to
@@ -160,20 +162,20 @@ func DeleteResources(ctx context.Context, tx gorp.Tx, ids ...resource.ID) error 
 	if err != nil {
 		return err
 	}
-	if err = DeleteRelationships(ctx, tx, rels...); err != nil {
+	if err := DeleteRelationships(ctx, tx, rels...); err != nil {
 		return err
 	}
 	keys := make([]string, len(ids))
 	for i, id := range ids {
 		keys[i] = id.String()
 	}
-	return gorp.WrapWriter[string, Resource](tx).Delete(ctx, keys...)
+	return gorp.WrapWriter[string, *Resource](tx).Delete(ctx, keys...)
 }
 
 // Drop deletes every stored resource and relationship.
 func Drop(ctx context.Context, tx gorp.Tx) error {
-	if err := gorp.NewDelete[string, Resource]().Exec(ctx, tx); err != nil {
+	if err := gorp.NewDelete[string, *Resource]().Exec(ctx, tx); err != nil {
 		return err
 	}
-	return gorp.NewDelete[string, Relationship]().Exec(ctx, tx)
+	return gorp.NewDelete[string, *Relationship]().Exec(ctx, tx)
 }

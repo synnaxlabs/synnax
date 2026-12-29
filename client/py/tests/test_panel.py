@@ -67,7 +67,7 @@ class TestPanel:
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.project.Key:
     """Creates a project to own the panels of a test."""
-    return client.projects.create(name="Panel Project").key
+    return client.projects.create(name=f"Panel Project {uuid4()}").key
 
 
 @pytest.mark.panel
@@ -128,17 +128,6 @@ class TestClient:
         panels = client.panels.retrieve(keys=[p1.key, p2.key])
         assert {p.key for p in panels} == {p1.key, p2.key}
 
-    def test_retrieve_by_group(
-        self, client: sy.Synnax, project: sy.project.Key
-    ) -> None:
-        """Should filter the panels by group."""
-        made = client.panels.create(name="Ungrouped", project=project)
-        g = client.groups.create("Empty", parent=sy.project.resource_id(project))
-        assert client.panels.retrieve(groups=g.key) == []
-        ungrouped = client.panels.retrieve(projects=project, grouped=False)
-        assert [r.key for r in ungrouped] == [made.key]
-        assert client.panels.retrieve(projects=project, grouped=True) == []
-
     def test_retrieve_where(self, client: sy.Synnax, project: sy.project.Key) -> None:
         """Should keep the panels that match the where and the other filters."""
         a = client.panels.create(name="A", project=project)
@@ -153,7 +142,7 @@ class TestClient:
         """Should retrieve only the panels the project owns."""
         p1 = client.panels.create(name="Child 1", project=project)
         p2 = client.panels.create(name="Child 2", project=project)
-        other = client.projects.create(name="Other Project")
+        other = client.projects.create(name=f"Other Project {uuid4()}")
         client.panels.create(name="Other", project=other.key)
         panels = client.panels.retrieve(projects=[project])
         assert {p.key for p in panels} == {p1.key, p2.key}
@@ -161,7 +150,7 @@ class TestClient:
 
     def test_retrieve_drafts(self, client: sy.Synnax, project: sy.project.Key) -> None:
         """Should keep a draft's owner and filter by owners and owned."""
-        role = client.access.roles.create(sy.Role(name="panel drafts"))
+        role = client.access.roles.create(sy.Role(name=f"panel drafts {uuid4()}"))
         user = client.users.create(name=str(uuid4()), role=role.key)
         shared = client.panels.create(name="Shared", project=project)
         draft = client.panels.create(
@@ -253,6 +242,26 @@ class TestClient:
         p = client.panels.create(name="Before Rename", project=project)
         client.panels.rename(p.key, "After Rename")
         assert client.panels.retrieve(key=p.key).name == "After Rename"
+
+    def test_dispatch(self, client: sy.Synnax, project: sy.project.Key) -> None:
+        """Should insert tabs into a panel, then split one off."""
+        p = client.panels.create(name="Edit", project=project)
+        a = panel.ViewTab(type="docs")
+        b = panel.ViewTab(type="ranges")
+        client.panels.dispatch(
+            p.key,
+            [
+                panel.insert_tabs(panel.InsertTabsPayload(tabs=[a, b])),
+                panel.split_tab(panel.SplitTabPayload(key=b.key, direction="x")),
+            ],
+        )
+        root = client.panels.retrieve(key=p.key).root
+        assert isinstance(root, panel.SplitNode)
+        assert root.direction == "x"
+        assert isinstance(root.first, panel.LeafNode)
+        assert isinstance(root.last, panel.LeafNode)
+        assert [t.key for t in root.first.tabs] == [a.key]
+        assert [t.key for t in root.last.tabs] == [b.key]
 
     def test_delete(self, client: sy.Synnax, project: sy.project.Key) -> None:
         """Should delete a panel."""

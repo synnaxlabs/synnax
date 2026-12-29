@@ -202,7 +202,6 @@ var _ = Describe("ExportGroup", func() {
 			Expect(filenames(files)).
 				To(ConsistOf("manifest.json", firstFile, secondFile))
 		},
-		Entry("identical names", "Inlet", "Inlet", "Inlet.json", "Inlet (1).json"),
 		Entry("differing past the filename limit",
 			strings.Repeat("a", 300)+"one", strings.Repeat("a", 300)+"two",
 			strings.Repeat("a", 250)+".json", strings.Repeat("a", 246)+" (1).json"),
@@ -320,7 +319,7 @@ var _ = Describe("ImportGroup", func() {
 		tx = DeferClose(db.OpenTx())
 		g := importGroup(ctx, files)
 		Expect(g.Key).ToNot(Equal(src.Key))
-		Expect(g.Name).To(Equal(src.Name))
+		Expect(g.Name).To(Equal("Valves (1)"))
 		Expect(childNames(ctx, g)).To(ConsistOf("Inlet"))
 	})
 	It("Should name a nameless member after its file", func(ctx SpecContext) {

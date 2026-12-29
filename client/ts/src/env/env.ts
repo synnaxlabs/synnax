@@ -59,11 +59,6 @@ export interface System {
    * signal stops the program.
    */
   run: (path: string, signal?: AbortSignal) => Promise<Run | null>;
-  /**
-   * True in Deno, where TLS trusts only the store that --cert or DENO_CERT fills, so
-   * the SYNNAX_CLIENT_CA_CERT file is not read.
-   */
-  caCertUnsupported?: boolean;
 }
 
 interface Resolved {
@@ -363,7 +358,6 @@ const resolveTLS = (
       `${path.name} requires TLS; leave ${envInsecure.name} out or set it to ${tls}`,
     );
   }
-  if (system?.caCertUnsupported === true) return { insecure: false };
   return { insecure: false, caCert: readCA(system, path) };
 };
 
@@ -443,7 +437,6 @@ export const nodeSystem = (
   return {
     platform: proc.platform,
     modified: (path) => proc.getBuiltinModule("node:fs").statSync(expand(path)).mtimeMs,
-    caCertUnsupported: "Deno" in globalThis,
     readFile: (path) => {
       try {
         return proc.getBuiltinModule("node:fs").readFileSync(expand(path), "utf8");
@@ -510,11 +503,9 @@ export const nodeSystem = (
  * SYNNAX_API_KEY, SYNNAX_CA_CERT, and SYNNAX_SECURE as the inverse of
  * SYNNAX_CLIENT_INSECURE), with a warning, only when the new name is unset. The one
  * exception to the order is the deprecated SYNNAX_CA_CERT: when a variable or Synnax
- * Desktop turns TLS off, the client ignores it, with no warning. When
- * system.caCertUnsupported is true, SYNNAX_CLIENT_CA_CERT turns TLS on but its file is
- * not read. Reads only the variables of missing fields. Variable values are trimmed,
- * and an empty value is unset. In Deno, a variable the script has no permission to read
- * is unset.
+ * Desktop turns TLS off, the client ignores it, with no warning. Reads only the
+ * variables of missing fields. Variable values are trimmed, and an empty value is
+ * unset. In Deno, a variable the script has no permission to read is unset.
  * @param vars - The environment variables. Undefined in a runtime that has none, such
  * as a page.
  * @param system - Finds Synnax Desktop and reads the SYNNAX_CLIENT_CA_CERT file.

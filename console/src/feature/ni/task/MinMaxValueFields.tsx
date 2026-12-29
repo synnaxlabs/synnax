@@ -82,7 +82,7 @@ export const MinMaxValueFields = ({
       return;
     }
     setHeld(undefined);
-    // The Core edits a range only as a whole.
+    // A held range can differ from the stored one at both ends.
     ctx.set(path.range, next);
   };
 

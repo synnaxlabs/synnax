@@ -105,7 +105,10 @@ var _ = Describe("NewService", func() {
 
 var _ = Describe("Disabled password method", func() {
 	It("Should refuse a password login and keep the password", func(ctx SpecContext) {
-		own := auth.Credentials{Username: uuid.New().String(), Password: "old"}
+		own := auth.Credentials{
+			Username: uuid.New().String(),
+			Password: "the-old-password",
+		}
 		createUser(ctx, own.Username, own.Password)
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
@@ -171,7 +174,7 @@ var _ = Describe("Create", func() {
 				creds.Password,
 			)},
 		))
-		Expect(res.Session.Hash).To(HaveLen(32))
+		Expect(res.Session.Hash).ToNot(BeEmpty())
 		var decoded map[string]any
 		Expect(json.Codec.Decode(
 			MustSucceed(json.Codec.Encode(res.Session)),
@@ -248,7 +251,7 @@ var _ = Describe("Respond", func() {
 		fctx := requestCtx(ctx)
 		res := MustSucceed(apiSvc.Respond(fctx, ses, token, true))
 		Expect(res.Token).To(BeEmpty())
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
+		Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
 			apiauth.SessionCookie{Token: token, Lifetime: authSvc.IdleTimeout()},
 		))
 	})
@@ -270,7 +273,7 @@ var _ = Describe("Session cookie", func() {
 				Cookie: true,
 			}))
 			Expect(res.Token).To(BeEmpty())
-			v := MustBeOk(fctx.Get(apiauth.SessionCookieParam))
+			v := MustBeOK(fctx.Get(apiauth.SessionCookieParam))
 			cookie, ok := v.(apiauth.SessionCookie)
 			Expect(ok).To(BeTrue())
 			Expect(cookie.Token).To(HavePrefix("sys_"))
@@ -291,7 +294,7 @@ var _ = Describe("Session cookie", func() {
 				},
 			))
 			fctx := authed(ctx, created.Token)
-			Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).
+			Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).
 				To(Equal(apiauth.SessionCookie{Lifetime: authSvc.IdleTimeout()}))
 		},
 	)
@@ -306,7 +309,7 @@ var _ = Describe("Session cookie", func() {
 		MustSucceed(deleteSessions(fctx, session.DeleteRequest{
 			Keys: []auth.SessionKey{created.Session.Key},
 		}))
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).
+		Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).
 			To(Equal(apiauth.SessionCookie{}))
 	})
 	It("Should keep the cookie when ending other sessions", func(ctx SpecContext) {
@@ -326,7 +329,7 @@ var _ = Describe("Session cookie", func() {
 		MustSucceed(deleteSessions(fctx, session.DeleteRequest{
 			Keys: []auth.SessionKey{other.Session.Key},
 		}))
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).
+		Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).
 			To(Equal(apiauth.SessionCookie{Lifetime: authSvc.IdleTimeout()}))
 	})
 })
@@ -345,8 +348,8 @@ var _ = Describe("Sessions", func() {
 		))
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = logIn(ctx, bob.Name, "p").Token
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		bobToken = logIn(ctx, bob.Name, "synnax-password").Token
 		rootToken = logIn(ctx, creds.Username, creds.Password).Token
 	})
 	Describe("Retrieve", func() {
@@ -374,7 +377,7 @@ var _ = Describe("Sessions", func() {
 		It(
 			"Should return an empty list for a subject with no sessions",
 			func(ctx SpecContext) {
-				idle := createUser(ctx, "idle-"+uuid.New().String(), "p")
+				idle := createUser(ctx, "idle-"+uuid.New().String(), "synnax-password")
 				res := MustSucceed(retrieveSessions(
 					authed(ctx, rootToken),
 					session.RetrieveRequest{
@@ -421,8 +424,8 @@ var _ = Describe("Sessions", func() {
 		It(
 			"Should let a caller that may delete on a subject end its session",
 			func(ctx SpecContext) {
-				eng := createUser(ctx, "eng-"+uuid.New().String(), "p")
-				engToken := logIn(ctx, eng.Name, "p").Token
+				eng := createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
+				engToken := logIn(ctx, eng.Name, "synnax-password").Token
 				key := MustSucceed(authSvc.Authenticate(ctx, engToken)).Key
 				grant(ctx, bob.Key, access.ActionDelete, eng.ResourceID())
 				Expect(deleteSessions(

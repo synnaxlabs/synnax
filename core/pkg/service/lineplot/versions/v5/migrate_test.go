@@ -57,8 +57,8 @@ func migrateSeed(ctx SpecContext, seed v0.LinePlot) v5.LinePlot {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v0.LinePlot]{DB: db}))
-	Expect(gorp.NewCreate[uuid.UUID, v0.LinePlot]().Entry(&seed).Exec(ctx, db)).
+	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v0.LinePlot]{DB: db}))
+	Expect(gorp.NewCreate[uuid.UUID, *v0.LinePlot]().Entry(&seed).Exec(ctx, db)).
 		To(Succeed())
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
@@ -66,9 +66,9 @@ func migrateSeed(ctx SpecContext, seed v0.LinePlot) v5.LinePlot {
 		Migrations: []gorp.Migration{v0.Migration, v5.Migration},
 	})).To(Succeed())
 	var got v5.LinePlot
-	Expect(gorp.NewRetrieve[v5.Key, v5.LinePlot]().
-		Where(gorp.MatchKeys[v5.Key, v5.LinePlot](seed.Key)).
-		Entry(&got).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.LinePlot]().
+		Where(gorp.MatchKeys[v5.Key, *v5.LinePlot](seed.Key)),
+		&got).Exec(ctx, db)).To(Succeed())
 	return got
 }
 

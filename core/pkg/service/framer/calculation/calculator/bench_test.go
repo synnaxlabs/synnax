@@ -35,7 +35,6 @@ import (
 )
 
 type benchEnv struct {
-	ctx        context.Context
 	node       testutil.Node
 	closer     io.MultiCloser
 	channelSvc *channel.Service
@@ -74,11 +73,9 @@ func newBenchEnv(b *testing.B) *benchEnv {
 		calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		},
 	))
 	return &benchEnv{
-		ctx:        b.Context(),
 		node:       node,
 		channelSvc: channelSvc,
 		creator: calctestutil.Creator{
@@ -106,22 +103,23 @@ func (e *benchEnv) openCalculator(
 	cfgs ...calculator.Config,
 ) *calculator.Calculator {
 	b.Helper()
+	ctx := b.Context()
 	if len(bases) > 0 {
-		if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-			return e.channelSvc.NewWriter(tx).CreateMany(e.ctx, &bases)
+		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 		}); err != nil {
 			b.Fatalf("failed to create base channels: %v", err)
 		}
 	}
-	out, err := e.creator.Create(e.ctx, calc)
+	out, err := e.creator.Create(ctx, calc)
 	if err != nil {
 		b.Fatalf("failed to create calc channel: %v", err)
 	}
-	record, err := e.creator.CalculationOf(e.ctx, out.Key())
+	record, err := e.creator.CalculationOf(ctx, out.Key())
 	if err != nil {
 		b.Fatalf("failed to retrieve calculation: %v", err)
 	}
-	mod, err := compiler.Compile(e.ctx, e.node.DB, compiler.Config{
+	mod, err := compiler.Compile(ctx, e.node.DB, compiler.Config{
 		ChannelService: e.channelSvc,
 		Channel:        out,
 		Calculation:    record,
@@ -130,7 +128,7 @@ func (e *benchEnv) openCalculator(
 		b.Fatalf("failed to compile calculator: %v", err)
 	}
 	c, err := calculator.Open(
-		e.ctx,
+		ctx,
 		append([]calculator.Config{{Module: mod}}, cfgs...)...,
 	)
 	if err != nil {
@@ -149,11 +147,15 @@ func advanceAlignment(f frame.Frame) {
 	}
 }
 
-// closeBench closes the calculator or group c, and reports a failure to close as an
-// error of b.
-func closeBench(b *testing.B, c interface{ Close() error }) {
+// closer is a calculator or a group.
+type closer interface {
+	Close(ctx context.Context) error
+}
+
+// closeBench closes c, and reports a failure to close as an error of b.
+func closeBench(b *testing.B, c closer) {
 	b.Helper()
-	if err := c.Close(); err != nil {
+	if err := c.Close(b.Context()); err != nil {
 		b.Errorf("failed to close calculator: %v", err)
 	}
 }
@@ -167,12 +169,13 @@ func (e *benchEnv) runCalculator(
 	samples int,
 ) {
 	b.Helper()
+	ctx := b.Context()
 	output := frame.Frame{}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
 		advanceAlignment(input)
-		if _, _, err := c.Next(e.ctx, input, output); err != nil {
+		if _, _, err := c.Next(ctx, input, output); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -189,11 +192,12 @@ func (e *benchEnv) runGroup(
 	samples int,
 ) {
 	b.Helper()
+	ctx := b.Context()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
 		advanceAlignment(input)
-		_, _ = g.Next(e.ctx, input, saveReport)
+		_, _ = g.Next(ctx, input, saveReport)
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(samples*b.N)/b.Elapsed().Seconds(), "samples/sec")
@@ -314,7 +318,7 @@ func BenchmarkCalculator_NestedTwoLevel(b *testing.B) {
 	}
 	c2 := env.openCalculator(b, nil, calc2)
 
-	group := calculator.Group{c1, c2}
+	group := groupOf(c1, c2)
 	defer closeBench(b, group)
 
 	inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](10, 20, 30))
@@ -407,7 +411,7 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 					bases = base
 				}
 				c := env.openCalculator(b, bases, calcCh)
-				group = append(group, c)
+				group = append(group, &calculator.Member{Calculator: c})
 				prevName = calcCh.Name
 			}
 			defer closeBench(b, group)
@@ -442,11 +446,12 @@ func BenchmarkCalculator_Chain(b *testing.B) {
 						bases = base
 					}
 					name := fmt.Sprintf("chain_%d", i)
-					group[i] = env.openCalculator(b, bases, calctestutil.Calculation{
+					c := env.openCalculator(b, bases, calctestutil.Calculation{
 						Name:       name,
 						DataType:   telem.Int64T,
 						Expression: "return " + prev + " + 1",
 					})
+					group[i] = &calculator.Member{Calculator: c}
 					prev = name
 				}
 				defer closeBench(b, group)
@@ -462,8 +467,8 @@ func BenchmarkCalculator_Chain(b *testing.B) {
 }
 
 // BenchmarkCalculator_Clocks steps a live calculator of two stored inputs, fast + slow,
-// on frames of 100 ms. With one clock, both inputs share the index of fast. With two
-// clocks, slow has its own index at 1 Hz, with one sample in every tenth frame.
+// on frames of 100 ms. With one clock, both inputs share that of fast. With two
+// clocks, slow has its own at 1 Hz, with one sample in every tenth frame.
 func BenchmarkCalculator_Clocks(b *testing.B) {
 	for _, bc := range []struct {
 		name      string
@@ -479,55 +484,31 @@ func BenchmarkCalculator_Clocks(b *testing.B) {
 	}
 }
 
-// createClockIndexes creates the index of the fast input, and a second index for the
-// slow input when twoClocks is true. It returns the indexes, and the inputs on them for
-// openCalculator to create.
-func (e *benchEnv) createClockIndexes(
-	b *testing.B,
-	twoClocks bool,
-) ([]channel.Channel, []channel.Channel) {
-	b.Helper()
-	indexes := []channel.Channel{{
-		Name: "fast_time", DataType: telem.TimestampT, IsIndex: true,
-	}}
-	if twoClocks {
-		indexes = append(indexes, channel.Channel{
-			Name: "slow_time", DataType: telem.TimestampT, IsIndex: true,
-		})
-	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).CreateMany(e.ctx, &indexes)
-	}); err != nil {
-		b.Fatalf("failed to create index channels: %v", err)
-	}
-	return indexes, []channel.Channel{
-		{Name: "fast", DataType: telem.Float32T, LocalIndex: indexes[0].LocalKey},
-		{
-			Name:       "slow",
-			DataType:   telem.Float32T,
-			LocalIndex: indexes[len(indexes)-1].LocalKey,
-		},
-	}
-}
-
 // clockFrameSpan is the span of the samples of each frame of
 // BenchmarkCalculator_Clocks.
 const clockFrameSpan = 100 * telem.Millisecond
 
 func benchClocks(b *testing.B, rate int, twoClocks bool) {
 	b.Helper()
+	ctx := b.Context()
 	env := newBenchEnv(b)
 	defer env.close(b)
-	indexes, bases := env.createClockIndexes(b, twoClocks)
+	bases := []channel.Channel{
+		{Name: "fast", DataType: telem.Float32T},
+		{Name: "slow", DataType: telem.Float32T},
+	}
 	// Each frame arrives at the end of its 100 ms, as it would live.
 	var now telem.TimeStamp
 	c := env.openCalculator(b, bases, calctestutil.Calculation{
 		Name:       "sum",
 		DataType:   telem.Float32T,
 		Expression: "return fast + slow",
-	}, calculator.Config{Now: func() telem.TimeStamp { return now }})
+	}, calculator.Config{
+		Now:     func() telem.TimeStamp { return now },
+		Elapsed: func() telem.TimeSpan { return telem.TimeSpan(now) },
+	})
 	defer closeBench(b, c)
-	frames := newClockFrames(indexes, bases, rate, twoClocks)
+	frames := newClockFrames(bases, rate, twoClocks)
 	var (
 		outputFrame frame.Frame
 		outputs     int64
@@ -537,7 +518,7 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 	for i := range b.N {
 		start := telem.SecondTS + telem.TimeStamp(i)*telem.TimeStamp(clockFrameSpan)
 		now = start + telem.TimeStamp(clockFrameSpan)
-		out, _, err := c.Next(env.ctx, frames.at(i, start), outputFrame)
+		out, _, err := c.Next(ctx, frames.at(i, start), outputFrame)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -567,34 +548,37 @@ type clockFrames struct {
 }
 
 func newClockFrames(
-	indexes, bases []channel.Channel,
+	bases []channel.Channel,
 	rate int,
 	twoClocks bool,
 ) clockFrames {
+	const fastClock, slowClock = channel.Key(7<<20 | 1), channel.Key(7<<20 | 2)
+	// on returns n samples on clock.
+	on := func(clock channel.Key, n int) telem.Series {
+		s := telem.NewSeries(make([]float32, n))
+		s.Clock = uint32(clock)
+		return s
+	}
 	var (
 		n        = rate / 10
 		fastTime = telem.NewSeries(make([]telem.TimeStamp, n))
 		slowTime = telem.NewSeries(make([]telem.TimeStamp, 1))
-		keys     = []channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()}
+		keys     = []channel.Key{fastClock, bases[0].Key(), bases[1].Key()}
 		series   = []telem.Series{
 			fastTime,
-			telem.NewSeries(make([]float32, n)),
-			telem.NewSeries(make([]float32, n)),
+			on(fastClock, n),
+			on(fastClock, n),
 		}
 	)
 	if twoClocks {
-		keys = []channel.Key{indexes[0].Key(), bases[0].Key()}
+		keys = []channel.Key{fastClock, bases[0].Key()}
 		series = series[:2]
 	}
 	return clockFrames{
 		plain: frame.NewMulti(keys, series),
 		withSlow: frame.NewMulti(
-			append(slices.Clone(keys), indexes[len(indexes)-1].Key(), bases[1].Key()),
-			append(
-				slices.Clone(series),
-				slowTime,
-				telem.NewSeries(make([]float32, 1)),
-			),
+			append(slices.Clone(keys), slowClock, bases[1].Key()),
+			append(slices.Clone(series), slowTime, on(slowClock, 1)),
 		),
 		fastStamp:  unsafe.CastSlice[byte, telem.TimeStamp](fastTime.Data),
 		slowStamp:  unsafe.CastSlice[byte, telem.TimeStamp](slowTime.Data),

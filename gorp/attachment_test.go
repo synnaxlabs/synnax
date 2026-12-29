@@ -27,7 +27,7 @@ var _ = Describe("Attachment", func() {
 		notes   *gorp.Attachment[string]
 		create  = func(ctx context.Context, tx gorp.Tx, key int32) error {
 			return records.NewCreate().
-				Entry(new(&entry{ID: key, Data: "data"})).
+				Entry(&entry{ID: key, Data: "data"}).
 				Exec(ctx, tx)
 		}
 		collect = func() *[]gorp.Commit {

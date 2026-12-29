@@ -20,7 +20,7 @@ import (
 )
 
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Policy]
+	gorp    gorp.Retrieve[Key, *Policy]
 	indexes indexes
 	rolesOf RolesOf
 }
@@ -44,8 +44,8 @@ func (r Retrieve) ResolveRolesWith(rolesOf RolesOf) Retrieve {
 // subjects hold. A subject that does not exist holds no roles. The filter fails on a
 // retrieve opened without [Retrieve.ResolveRolesWith].
 func MatchSubjects(subjects ...resource.ID) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Policy] {
-		return gorp.MatchKeysFunc[Key, Policy](func(ctx gorp.Context) ([]Key, error) {
+	return func(r Retrieve) gorp.Filter[Key, *Policy] {
+		return gorp.MatchKeysFunc[Key, *Policy](func(ctx gorp.Context) ([]Key, error) {
 			if r.rolesOf == nil {
 				return nil, errors.New("this policy retrieve cannot filter by subject")
 			}

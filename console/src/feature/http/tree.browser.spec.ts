@@ -31,7 +31,6 @@ import { createTestStore, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
-// Renders the tree of the host with the servers that the query matches.
 const renderHostTree = async (query: http.server.RetrieveRequest) =>
   await renderLiveTree({
     client,

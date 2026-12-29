@@ -185,6 +185,11 @@ var (
 			Detail: protocol.NewOptional("Retrieve requests can search the field"),
 		},
 		{
+			Label:  "sensitive",
+			Kind:   protocol.CompletionItemKindProperty,
+			Detail: protocol.NewOptional("The field holds a secret, which errors hide"),
+		},
+		{
 			Label:  "patch",
 			Kind:   protocol.CompletionItemKindProperty,
 			Detail: protocol.NewOptional("Path actions can edit the field"),
@@ -219,7 +224,7 @@ var (
 		{
 			Label:  "request",
 			Kind:   protocol.CompletionItemKindProperty,
-			Detail: protocol.NewOptional("A bool option of a filter's retrieve"),
+			Detail: protocol.NewOptional("An option of a filter's retrieve"),
 		},
 		{
 			Label:  "go",
@@ -275,6 +280,11 @@ var (
 			Detail: protocol.NewOptional("Maximum string length"),
 		},
 		{
+			Label:  "max_samples_per_read",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Most samples in one read of a read config"),
+		},
+		{
 			Label:  "max_bytes",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Maximum UTF-8 byte length of a string"),
@@ -315,6 +325,11 @@ var (
 			Label:  "finite",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Refuse NaN and infinite floats"),
+		},
+		{
+			Label:  "non_nil",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Refuse the nil UUID, also when optional"),
 		},
 	}
 

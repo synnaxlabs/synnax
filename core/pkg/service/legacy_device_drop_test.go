@@ -17,7 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -50,6 +50,7 @@ var _ = Describe("Legacy device drop", func() {
 	var (
 		node    testutil.Node
 		rackKey = func(ctx context.Context) rack.Key {
+			GinkgoHelper()
 			probe := testutil.NewNode(ctx)
 			return MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
 		}
@@ -63,8 +64,7 @@ var _ = Describe("Legacy device drop", func() {
 	tableEmpty := func(ctx context.Context) {
 		GinkgoHelper()
 		var left []device.Device
-		Expect(gorp.NewRetrieve[device.Key, device.Device]().
-			Entries(&left).
+		Expect(gorp.BindValues(gorp.NewRetrieve[device.Key, *device.Device](), &left).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(left).To(BeEmpty())
 		itr := MustSucceed(node.DB.KV().OpenIterator(
@@ -133,16 +133,16 @@ var _ = Describe("Legacy device drop", func() {
 			Name:       "Bus",
 			Properties: msgpack.EncodedJSON{"port": "can0"},
 		}
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
+		Expect(gorp.WrapWriter[device.Key, *device.Device](node.DB).Set(
 			ctx,
-			unknown,
-			badNI,
-			knownNI,
-			canDev,
+			&unknown,
+			&badNI,
+			&knownNI,
+			&canDev,
 		)).To(Succeed())
-		Expect(gorp.WrapWriter[status.Key, status.Status[any]](node.DB).Set(
+		Expect(gorp.WrapWriter[status.Key, *status.Status[any]](node.DB).Set(
 			ctx,
-			status.Status[any]{
+			&status.Status[any]{
 				Key:     uuid.New().String(),
 				Name:    unknown.Name,
 				Variant: status.VariantSuccess,
@@ -151,7 +151,9 @@ var _ = Describe("Legacy device drop", func() {
 			},
 		)).To(Succeed())
 		r = role.Role{Key: uuid.New(), Name: "Operator"}
-		Expect(gorp.WrapWriter[role.Key, role.Role](node.DB).Set(ctx, r)).To(Succeed())
+		Expect(
+			gorp.WrapWriter[role.Key, *role.Role](node.DB).Set(ctx, &r),
+		).To(Succeed())
 		pol = policy.Policy{
 			Key:  uuid.New(),
 			Name: "Devices",
@@ -163,35 +165,41 @@ var _ = Describe("Legacy device drop", func() {
 			},
 			Actions: []access.Action{access.ActionRetrieve},
 		}
-		Expect(gorp.WrapWriter[policy.Key, policy.Policy](node.DB).Set(ctx, pol)).
+		Expect(gorp.WrapWriter[policy.Key, *policy.Policy](node.DB).Set(ctx, &pol)).
 			To(Succeed())
 	})
 
 	open := func(ctx context.Context) (*service.Layer, *observer.ObservedLogs) {
 		GinkgoHelper()
-		core, logs := observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
+		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 		layer := MustOpenContext(svclayer.Open(ctx, node, service.LayerConfig{
-			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+			Instrumentation: ins,
 		}))
 		return layer, logs
 	}
 
-	It("Should drop a device whose make has no typed table, and log it", func(
+	It("Should drop and report a device whose make has no typed table", func(
 		ctx SpecContext,
 	) {
-		_, logs := open(ctx)
+		layer, logs := open(ctx)
 		dropped := logs.FilterMessage(
-			"dropped a legacy device that has no typed table",
-		).All()
+			"dropped a legacy device that cannot move to its typed table",
+		).FilterField(zap.String("key", unknown.Key)).All()
 		Expect(dropped).To(HaveLen(1))
 		Expect(dropped[0].ContextMap()).To(Equal(map[string]any{
-			"key":  unknown.Key,
-			"name": unknown.Name,
-			"make": unknown.Make,
+			"key":    unknown.Key,
+			"name":   unknown.Name,
+			"make":   unknown.Make,
+			"reason": "this version does not support its make",
 		}))
+		var all []status.Status[any]
+		Expect(layer.Status.NewRetrieve[any]().
+			Entries(&all).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(all).To(ContainElement(And(
+			HaveField("Name", unknown.Name),
+			HaveField("Message", "Deleted device in the update"),
+		)))
 		tableEmpty(ctx)
 	})
 
@@ -254,7 +262,7 @@ var _ = Describe("Legacy device drop", func() {
 		Expect(layer.Close(ctx)).To(Succeed())
 		_, logs := open(ctx)
 		Expect(logs.FilterMessage(
-			"dropped a legacy device that has no typed table",
+			"dropped a legacy device that cannot move to its typed table",
 		).Len()).To(BeZero())
 		tableEmpty(ctx)
 	})

@@ -401,6 +401,27 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			Expect(e.keyName(ctx, c)).To(Equal("After private key"))
 		})
+		It("Should number the private key secret when another secret has its name",
+			func(ctx SpecContext) {
+				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return e.secrets.NewWriter(tx).Create(ctx, &secret.Secret{
+						Variant: secret.StoredSecret{
+							Base: secret.Base{Name: "After private key"},
+						},
+					}, []byte("abc"))
+				})).To(Succeed())
+				key := newKey()
+				c := e.create(
+					ctx,
+					stored("Before", newCertificate(key, "a", time.Hour)),
+					encodeKey(key),
+				)
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Rename(ctx, c.Base().Key, "After")
+				})).To(Succeed())
+				Expect(e.keyName(ctx, c)).To(Equal("After private key (1)"))
+			},
+		)
 		It("Should reject an empty name", func(ctx SpecContext) {
 			c := e.create(
 				ctx,
@@ -497,7 +518,7 @@ var _ = Describe("Writer", func() {
 			c = e.create(ctx, c, nil)
 			kept := e.create(ctx, file("Core", coreRack), nil)
 			Expect(e.racks.NewDelete().
-				Where(gorp.MatchKeys[rack.Key, rack.Rack](otherRack)).
+				Where(gorp.MatchKeys[rack.Key, *rack.Rack](otherRack)).
 				Exec(ctx, e.db)).To(Succeed())
 			Expect(e.svc.NewRetrieve().
 				Where(certificate.MatchKeys(c.Base().Key)).

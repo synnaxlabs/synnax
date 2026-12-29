@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -119,13 +121,35 @@ func newHarnessOn(
 ) *testHarness {
 	GinkgoHelper()
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
-	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
-	Expect(diagnostics.Ok()).To(BeTrue())
+	parsed := MustSucceed(graph.Parse(g))
+	analyzed, diagnostics := graph.Analyze(ctx, parsed, NewGraphRoot(nil, chans...))
+	Expect(diagnostics).To(HaveNoDiagnostics())
+	h := newProgramHarness(ctx, cfg, prog, analyzed, channelDigests...)
+	h.graph = g
+	return h
+}
+
+// newProgramHarness creates a test harness that runs prog, whose analyzed IR is
+// analyzed, on a runtime with cfg.
+func newProgramHarness(
+	ctx context.Context,
+	cfg wazero.RuntimeConfig,
+	prog program.Program,
+	analyzed ir.IR,
+	channelDigests ...channels.Digest,
+) *testHarness {
+	GinkgoHelper()
 	s := MustSucceed(node.New(analyzed))
 
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
-	channelState := channels.NewProgramState(channelDigests)
+	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
+		return d.Key
+	})...)
+	channelState := channels.NewProgramState(
+		channelDigests,
+		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
+	)
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
@@ -133,7 +157,13 @@ func newHarnessOn(
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
-	MustSucceed(stltime.NewHost(ctx, wasmRT, stringsState, discardReport))
+	MustSucceed(stltime.NewHost(
+		ctx,
+		wasmRT,
+		stringsState,
+		channelState,
+		discardReport,
+	))
 	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
 
 	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
@@ -151,7 +181,6 @@ func newHarnessOn(
 	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
 		module:       module,
-		graph:        g,
 		prog:         prog,
 		analyzed:     analyzed,
 		state:        s,
@@ -248,44 +277,9 @@ func newTextHarness(
 		root.Parent.AddChild(&s)
 	}
 	prog := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
-	s := MustSucceed(node.New(prog.IR))
-
-	stringsState := stlstrings.NewProgramState()
-	seriesState := series.NewProgramState()
-	channelState := channels.NewProgramState(channelDigests)
-
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
-	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
-	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
-	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
-	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
-	MustSucceed(stltime.NewHost(ctx, wasmRT, stringsState, discardReport))
-	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
-
-	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
-	stringsMod.SetMemory(guest.Memory())
-	errorsMod.SetMemory(guest.Memory())
-
-	module := &wasm.Module{
-		Module:        guest,
-		Memory:        guest.Memory(),
-		Strings:       stringsState,
-		Channels:      channelState,
-		NodeKeySetter: statefulMod,
-		BatchCapacity: wasm.DefaultBatchCapacity,
-	}
-	factory := node.CompoundFactory{module, channelMod, mathMod}
-	return &testHarness{
-		module:       module,
-		prog:         prog,
-		analyzed:     prog.IR,
-		state:        s,
-		wasmRT:       wasmRT,
-		guest:        guest,
-		channelState: channelState,
-		factory:      factory,
-	}
+	return newProgramHarness(
+		ctx, wazero.NewRuntimeConfigCompiler(), prog, prog.IR, channelDigests...,
+	)
 }
 
 // singleFunctionGraph creates a simple graph with one function and one node.
@@ -370,6 +364,55 @@ func binaryOpGraph(
 			{
 				Source: ir.Handle{Node: rhsKey, Param: ir.DefaultOutputParam},
 				Target: ir.Handle{Node: opKey, Param: "rhs"},
+			},
+		},
+	}
+}
+
+// sumProductGraph returns a graph of the function math_ops, which writes a + b to sum
+// and a * b to product. The source nodes a and b feed its inputs.
+func sumProductGraph() arc.Graph {
+	source := func(key string) ir.Function {
+		return ir.Function{
+			Key:     key,
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
+			Body:    ir.Body{Raw: `{ return 1 }`},
+		}
+	}
+	return arc.Graph{
+		Functions: []ir.Function{
+			{
+				Key: "math_ops",
+				Inputs: types.Params{
+					{Name: "a", Type: types.I64()},
+					{Name: "b", Type: types.I64()},
+				},
+				Outputs: types.Params{
+					{Name: "sum", Type: types.I64()},
+					{Name: "product", Type: types.I64()},
+				},
+				Body: ir.Body{Raw: `{
+					sum = a + b
+					product = a * b
+				}`},
+			},
+			source("a"),
+			source("b"),
+		},
+		Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "math_ops"}},
+		Inputs: map[string]msgpack.EncodedJSON{
+			"a":        {"type": "a"},
+			"b":        {"type": "b"},
+			"math_ops": {"type": "math_ops"},
+		},
+		Edges: graph.Edges{
+			{
+				Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "math_ops", Param: "a"},
+			},
+			{
+				Source: ir.Handle{Node: "b", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "math_ops", Param: "b"},
 			},
 		},
 	}
@@ -668,61 +711,7 @@ var _ = Describe("WASM", func() {
 		It(
 			"Should handle functions with multiple outputs and mismatched input lengths",
 			func(ctx SpecContext) {
-				g := arc.Graph{
-					Functions: []ir.Function{
-						{
-							Key: "math_ops",
-							Inputs: types.Params{
-								{Name: "a", Type: types.I64()},
-								{Name: "b", Type: types.I64()},
-							},
-							Outputs: types.Params{
-								{Name: "sum", Type: types.I64()},
-								{Name: "product", Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{
-							sum = a + b
-							product = a * b
-						}`},
-						},
-						{
-							Key: "a",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{ return 1 }`},
-						},
-						{
-							Key: "b",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{ return 1 }`},
-						},
-					},
-					Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "math_ops"}},
-					Inputs: map[string]msgpack.EncodedJSON{
-						"a":        {"type": "a"},
-						"b":        {"type": "b"},
-						"math_ops": {"type": "math_ops"},
-					},
-					Edges: graph.Edges{
-						{
-							Source: ir.Handle{
-								Node:  "a",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{Node: "math_ops", Param: "a"},
-						},
-						{
-							Source: ir.Handle{
-								Node:  "b",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{Node: "math_ops", Param: "b"},
-						},
-					},
-				}
+				g := sumProductGraph()
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
@@ -1284,12 +1273,12 @@ trigger_ch -> emit_period(period=1s)
 				ID:   100,
 			}}
 			source := `
-sequence main {
+sequence main() {
 	r := count_ch + 1
 	r = count_ch + 2
 }
 stage {
-    main
+    main()
 }`
 			h := newTextHarness(ctx, source, chans,
 				channels.Digest{Key: 100, DataType: telem.Int64T},
@@ -1418,61 +1407,7 @@ stage {
 		It(
 			"Should propagate alignment and time range to multiple outputs",
 			func(ctx SpecContext) {
-				g := arc.Graph{
-					Functions: []ir.Function{
-						{
-							Key: "math_ops",
-							Inputs: types.Params{
-								{Name: "a", Type: types.I64()},
-								{Name: "b", Type: types.I64()},
-							},
-							Outputs: types.Params{
-								{Name: "sum", Type: types.I64()},
-								{Name: "product", Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{
-							sum = a + b
-							product = a * b
-						}`},
-						},
-						{
-							Key: "a",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{ return 1 }`},
-						},
-						{
-							Key: "b",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{ return 1 }`},
-						},
-					},
-					Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "math_ops"}},
-					Inputs: map[string]msgpack.EncodedJSON{
-						"a":        {"type": "a"},
-						"b":        {"type": "b"},
-						"math_ops": {"type": "math_ops"},
-					},
-					Edges: graph.Edges{
-						{
-							Source: ir.Handle{
-								Node:  "a",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{Node: "math_ops", Param: "a"},
-						},
-						{
-							Source: ir.Handle{
-								Node:  "b",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{Node: "math_ops", Param: "b"},
-						},
-					},
-				}
+				g := sumProductGraph()
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
@@ -3200,8 +3135,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 100, Index: 101, DataType: telem.Int32T},
+						channels.Digest{Key: 100, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(100, 101)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "write_indexed")
@@ -3236,8 +3172,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 200, Index: 201, DataType: telem.Int32T},
+						channels.Digest{Key: 200, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(200, 201)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "write_ts")
@@ -3279,9 +3216,11 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 10, Index: 11, DataType: telem.Int32T},
-						channels.Digest{Key: 20, Index: 21, DataType: telem.Int32T},
+						channels.Digest{Key: 10, DataType: telem.Int32T},
+						channels.Digest{Key: 20, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(10, 11)
+					h.ChannelState().SetClock(20, 21)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "multi_write")
@@ -3320,8 +3259,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 300, Index: 301, DataType: telem.Int32T},
+						channels.Digest{Key: 300, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(300, 301)
 					DeferCleanup(h.Close)
 
 					n := h.CreateNode(ctx, "seq_write")
@@ -3367,8 +3307,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 700, Index: 701, DataType: telem.Int32T},
+					channels.Digest{Key: 700, DataType: telem.Int32T},
 				)
+				h.ChannelState().SetClock(700, 701)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "i32_write")
@@ -3397,8 +3338,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 800, Index: 801, DataType: telem.Uint8T},
+					channels.Digest{Key: 800, DataType: telem.Uint8T},
 				)
+				h.ChannelState().SetClock(800, 801)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "u8_write")
@@ -3429,8 +3371,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 1100, Index: 1101, DataType: telem.Float64T},
+					channels.Digest{Key: 1100, DataType: telem.Float64T},
 				)
+				h.ChannelState().SetClock(1100, 1101)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "f64_write")
@@ -3459,8 +3402,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 1200, Index: 1201, DataType: telem.Float32T},
+					channels.Digest{Key: 1200, DataType: telem.Float32T},
 				)
+				h.ChannelState().SetClock(1200, 1201)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "f32_write")
@@ -3508,7 +3452,7 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 900, Index: 0, DataType: telem.Int32T},
+						channels.Digest{Key: 900, DataType: telem.Int32T},
 					)
 					DeferCleanup(h.Close)
 
@@ -3534,7 +3478,7 @@ stage {
 			Entry(
 				"strings",
 				&wasm.Module{
-					Channels:      channels.NewProgramState(nil),
+					Channels:      channels.NewProgramState(nil, nil),
 					BatchCapacity: wasm.DefaultBatchCapacity,
 				},
 				"strings: must be non-nil",
@@ -3678,8 +3622,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 1000, Index: 1001, DataType: telem.Int32T},
+						channels.Digest{Key: 1000, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(1000, 1001)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "imperative_vs_decl")

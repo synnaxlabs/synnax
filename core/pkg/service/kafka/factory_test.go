@@ -197,7 +197,7 @@ var _ = Describe("Factory", func() {
 		It("Should start a scan task at boot", func(ctx SpecContext) {
 			t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 			StartRun(dt.Run)
 			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
 		})
@@ -206,7 +206,9 @@ var _ = Describe("Factory", func() {
 			func(ctx SpecContext) {
 				t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) },
+				)
 				StartRun(dt.Run)
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
@@ -245,7 +247,7 @@ var _ = Describe("Factory", func() {
 	// readConfig and writeConfig build a minimal task config on the cluster dev.
 	readConfig := func(ctx context.Context, dev kcluster.Key, autoStart bool) any {
 		GinkgoHelper()
-		_, data := createIndexed(ctx, telem.Float64T)
+		data := createChannel(ctx, telem.Float64T)
 		return kafka.ReadConfig{
 			AutoStart: autoStart,
 			Device:    &dev,
@@ -259,7 +261,7 @@ var _ = Describe("Factory", func() {
 	}
 	writeConfig := func(ctx context.Context, dev kcluster.Key, autoStart bool) any {
 		GinkgoHelper()
-		_, data := createIndexed(ctx, telem.Float64T)
+		data := createChannel(ctx, telem.Float64T)
 		m := jsonMessage(
 			"Setpoint", nil, jsonField("value", "/value", icd.FloatJSONField{}),
 		)
@@ -298,7 +300,7 @@ var _ = Describe("Factory", func() {
 			t := newTask(ctx, typ, build(ctx, dev.Key, true))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 			StartRun(dt.Run)
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 			Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 				Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 				Entry(&task.Status{}).
@@ -313,7 +315,7 @@ var _ = Describe("Factory", func() {
 			dev := createCluster(ctx, clusterProperties())
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 			StartRun(dt.Run)
 			exec := func(cmd, key string) task.Status {
 				GinkgoHelper()
@@ -339,7 +341,7 @@ var _ = Describe("Factory", func() {
 			dev := createCluster(ctx, clusterProperties())
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 			StartRun(dt.Run)
 			Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "bogus"})).
 				To(MatchError(driver.ErrUnsupportedCommand))

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, type Synnax as Client } from "@synnaxlabs/client";
+import { panel, type Synnax } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createPanelProject,
@@ -163,7 +163,7 @@ const probePanel = async (): Promise<panel.Panel> =>
 
 const setup = async (
   preloadedState?: ConsolePreloadedState,
-  as: Client = client,
+  as: Synnax = client,
 ): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -182,6 +182,17 @@ const setup = async (
   );
   return { wrapper, store };
 };
+
+const overlay = (
+  store: TestStore,
+  key: panel.Key,
+  tabKey: panel.TabKey,
+  otherTabKeys: panel.TabKey[],
+): void =>
+  act(() => {
+    store.dispatch(Session.Panel.internalSelectTab({ key, tabKey, otherTabKeys }));
+    store.dispatch(Session.Panel.startOverlaying({}));
+  });
 
 const mountCount = (key: panel.Key): number => mounts.filter((k) => k === key).length;
 
@@ -401,16 +412,7 @@ describe("Panel.Mosaic overlay", () => {
       expect(screen.getByText(`tab-content-${tabB.key}`)).toBeTruthy();
     });
 
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: pan.key,
-          tabKey: tabA.key,
-          otherTabKeys: [tabA.key],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, pan.key, tabA.key, [tabA.key]);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
     // Only the overlaid tab stays in the document; the other leaf's content
     // detaches but its React tree stays mounted.
@@ -452,16 +454,7 @@ describe("Panel.Mosaic overlay", () => {
     await screen.findByText("Split horizontally");
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
 
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: pan.key,
-          tabKey: tabA.key,
-          otherTabKeys: [tabA.key, tabB.key],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, pan.key, tabA.key, [tabA.key, tabB.key]);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
 
     fireEvent.contextMenu(screen.getAllByText("probe")[0]);
@@ -483,16 +476,7 @@ describe("Panel.Mosaic overlay", () => {
     await waitFor(() =>
       expect(screen.getByText(`tab-content-${tab.key}`)).toBeTruthy(),
     );
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: pan.key,
-          tabKey: tab.key,
-          otherTabKeys: [tab.key],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, pan.key, tab.key, [tab.key]);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     await waitFor(() => expect(screen.queryByText("Exit focus")).toBeNull());
@@ -512,16 +496,7 @@ describe("Panel.Mosaic overlay", () => {
     await waitFor(() =>
       expect(screen.getByText(`tab-content-${tab.key}`)).toBeTruthy(),
     );
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: pan.key,
-          tabKey: tab.key,
-          otherTabKeys: [tab.key],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, pan.key, tab.key, [tab.key]);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     expect(cancelRuns).toEqual([tab.key]);
@@ -553,16 +528,7 @@ describe("Panel.Mosaic overlay", () => {
     await waitFor(() =>
       expect(screen.getByText(`tab-content-${tabA.key}`)).toBeTruthy(),
     );
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: a.key,
-          tabKey: tabA.key,
-          otherTabKeys: [],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, a.key, tabA.key, []);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
 
     // Overlay is window-level: the newly selected panel shows its own focused
@@ -664,7 +630,7 @@ describe("Panel.Mosaic key area", () => {
 });
 
 describe("Panel.Mosaic empty state permissions", () => {
-  const renderEmpty = async (as: Client) => {
+  const renderEmpty = async (as: Synnax) => {
     const { wrapper } = await setup(undefined, as);
     render(<Panel.Mosaic onCreateTab={createTab} />, { wrapper });
     await screen.findByText("No panels open");

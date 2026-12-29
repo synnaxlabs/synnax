@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource } from "@synnaxlabs/client";
+import type { project, resource } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Access, type Flux } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Access, type Flux, Project, Synnax } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
@@ -19,9 +20,13 @@ import { Export } from "@/platform/export";
 import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
+import { MoveToProject } from "@/platform/vis/MoveToProject";
 import { Session } from "@/session";
 
-export interface ContextMenuProps<K extends string, R extends record.KeyedNamed<K>> {
+/** A visualization, which belongs to a project. */
+type Visualization<K extends string> = record.KeyedNamed<K> & project.Member;
+
+export interface ContextMenuProps<K extends string, R extends Visualization<K>> {
   /** The keys of the visualizations the menu acts on. */
   keys: K[];
   /** Items the surface puts first, such as the actions of a search result. */
@@ -34,12 +39,9 @@ export interface ContextMenuProps<K extends string, R extends record.KeyedNamed<
   extraMenuItems?: ReactNode;
 }
 
-export interface CreateContextMenuParams<
-  K extends string,
-  R extends record.KeyedNamed<K>,
-> {
+export interface CreateContextMenuParams<K extends string, R extends Visualization<K>> {
   /** The resource type of the visualization. */
-  type: resource.Type;
+  type: Project.VisualizationType;
   /** What the visualization is called in the delete prompt, such as "Line plot". */
   typeName: string;
   /** The icon of the delete prompt. Defaults to the one named by `typeName`. */
@@ -48,12 +50,12 @@ export interface CreateContextMenuParams<
   retrieve: Tree.Retrieve;
   useResultMultiple: Flux.UseResult<{ keys: K[] }, R[]>;
   useDelete: Flux.UseUpdate<K | K[]>;
-  /** Removes the window state of deleted visualizations. */
-  remove: (payload: { keys: K[] }) => Session.Action;
+  /** Removes the window state of deleted visualizations, for a type that has some. */
+  remove?: (payload: { keys: K[] }) => Session.Action;
 }
 
 /** Creates the menu of a visualization type, wherever a visualization of it shows. */
-export const createContextMenu = <K extends string, R extends record.KeyedNamed<K>>({
+export const createContextMenu = <K extends string, R extends Visualization<K>>({
   type,
   typeName,
   icon,
@@ -79,11 +81,13 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
     const dispatch = Session.useDispatch();
     const handleLink = Core.useCopyLinkToClipboard();
     const handleExport = Export.useResource();
+    const client = Synnax.use();
+    const handleError = Status.useErrorHandler();
     const confirm = Modals.useConfirmDelete({ type: typeName, icon });
     const { update: handleDelete } = useDelete({
       beforeUpdate: async () => {
         if (!(await confirm(records))) return false;
-        dispatch(remove({ keys }));
+        if (remove != null) dispatch(remove({ keys }));
         return true;
       },
     });
@@ -95,6 +99,15 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
         </Base.Menu>
       );
     const single = records.length === 1 ? records[0] : null;
+    const first = records[0].project;
+    const current = records.every((r) => r.project === first) ? first : undefined;
+    const handleMove = (to: project.Key) =>
+      handleError(async () => {
+        if (client == null) return;
+        await client.batch.send(
+          Project.VISUALIZATIONS[type](client).setProjectRequest(keys, to),
+        );
+      }, "Failed to move to project");
     return (
       <Base.Menu>
         {primaryMenuItems}
@@ -105,6 +118,7 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
               <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
             )}
             {editMenuItems}
+            <MoveToProject current={current} onMove={handleMove} />
           </>
         )}
         <Menu.Divider />

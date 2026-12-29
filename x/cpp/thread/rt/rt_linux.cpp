@@ -24,6 +24,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include "x/cpp/thread/rt/irq.h"
 #include "x/cpp/thread/rt/rt.h"
 
 namespace x::thread::rt {
@@ -69,7 +70,6 @@ bool test_sched_deadline() {
     attr.sched_period = 1000000;
     if (sched_setattr(0, &attr, 0) == 0) {
         struct sched_param param{};
-        param.sched_priority = 0;
         sched_setscheduler(0, SCHED_OTHER, &param);
         return true;
     }
@@ -101,31 +101,12 @@ bool apply_deadline_scheduler(const Config &cfg) {
     return false;
 }
 
-/// @brief builds a hex affinity mask string that excludes the given cores. For example,
-/// on an 8-core system excluding core 7: "7f" (bits 0-6 set).
-std::string build_exclusion_mask(const std::set<int> &excluded_cores, int num_cpus) {
-    std::vector<uint8_t> bytes((num_cpus + 7) / 8, 0);
-    for (int i = 0; i < num_cpus; i++) {
-        if (!excluded_cores.contains(i)) bytes[i / 8] |= (1 << (i % 8));
-    }
-    std::string result;
-    bool leading = true;
-    for (int i = static_cast<int>(bytes.size()) - 1; i >= 0; i--) {
-        if (leading && bytes[i] == 0) continue;
-        leading = false;
-        char buf[3];
-        snprintf(buf, sizeof(buf), "%02x", bytes[i]);
-        result += buf;
-    }
-    return result.empty() ? "0" : result;
-}
-
 /// @brief migrates IRQs off the specified cores by writing to /proc/irq/*/smp_affinity.
 /// Requires root or CAP_SYS_NICE.
 void migrate_irqs(const std::set<int> &cores) {
     const auto num_cpus = static_cast<int>(std::thread::hardware_concurrency());
     if (num_cpus <= 1) return;
-    const auto mask = build_exclusion_mask(cores, num_cpus);
+    const auto mask = irq_affinity_mask(cores, num_cpus);
     DIR *dir = opendir("/proc/irq");
     if (dir == nullptr) return;
     int migrated = 0;
@@ -217,6 +198,9 @@ std::string Capabilities::permissions_guidance() const {
     }
     if (!guidance.empty()) {
         guidance = "To enable real-time features:\n" + guidance;
+        guidance +=
+            "  setcap replaces the capabilities of the binary, so name in one\n";
+        guidance += "  command every capability that `getcap <binary>` lists.\n";
         guidance += "  After editing limits.conf, log out and back in.";
     }
     return guidance;

@@ -26,7 +26,11 @@ import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
 import { View } from "@/platform/view";
 
-const isAnyOf = (count: number): string => (count === 1 ? "is" : "is any of");
+const AnyOf = <V,>({ value }: View.Filter.ConditionProps<V[]>): ReactElement => (
+  <View.Filter.ChipOperator>
+    {value.length === 1 ? "is" : "is any of"}
+  </View.Filter.ChipOperator>
+);
 
 /** @returns the names, or a count when there are more than two. */
 const summarize = (names: string[], noun: string): string =>
@@ -66,9 +70,7 @@ const STAGE: View.Filter.Property<ranger.Where, ranger.Stage[]> = {
       : null,
   encode: (stages) => ({ stages }),
   Picker: StagePicker,
-  Operator: ({ value }) => (
-    <View.Filter.ChipOperator>{isAnyOf(value.length)}</View.Filter.ChipOperator>
-  ),
+  Operator: AnyOf,
   Value: ({ value }) => (
     <>
       {value.map((stage) => {
@@ -134,9 +136,9 @@ const TimePicker = ({
           </Text.Text>
           <Input.Item x label="From" className={CSS.BE("range-filter", "bound")}>
             <Input.DateTime
-              value={value == null ? undefined : range.start.nanoseconds}
+              value={value == null ? undefined : String(range.start.valueOf())}
               onChange={(start) =>
-                onChange(new TimeRange(start, range.end).makeValid())
+                onChange(new TimeRange(BigInt(start), range.end).makeValid())
               }
               bound="start"
               resolution={TimeSpan.MINUTE}
@@ -146,8 +148,10 @@ const TimePicker = ({
           </Input.Item>
           <Input.Item x label="To" className={CSS.BE("range-filter", "bound")}>
             <Input.DateTime
-              value={value == null ? undefined : range.end.nanoseconds}
-              onChange={(end) => onChange(new TimeRange(range.start, end).makeValid())}
+              value={value == null ? undefined : String(range.end.valueOf())}
+              onChange={(end) =>
+                onChange(new TimeRange(range.start, BigInt(end)).makeValid())
+              }
               bound="end"
               resolution={TimeSpan.MINUTE}
               placeholder="Set an end time"
@@ -252,9 +256,7 @@ const PARENT: View.Filter.Property<ranger.Where, ranger.Key[]> = {
       : null,
   encode: (parents) => ({ parents }),
   Picker: ParentPicker,
-  Operator: ({ value }) => (
-    <View.Filter.ChipOperator>{isAnyOf(value.length)}</View.Filter.ChipOperator>
-  ),
+  Operator: AnyOf,
   Value: ParentValue,
 };
 

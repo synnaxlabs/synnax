@@ -34,15 +34,15 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			ctx SpecContext,
 		) {
 			n := testutil.NewNode(ctx)
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "windowed", Leaseholder: node.KeyFree, Virtual: true},
+			keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
+				{Name: "windowed", RawKey: distchannel.FreeKey, Virtual: true},
 			}))
 			unissued := distchannel.NewKey(node.KeyFree, 1<<19)
 			Expect(n.Channel.Issued(unissued)).To(BeFalse())
 			windowed := channelv1.Channel{
 				Name:        keys[0].Name,
 				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
+				LocalKey:    keys[0].Key().LocalKey(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Expression:  "return 3",
@@ -50,8 +50,8 @@ var _ = Describe("Calculation records upgrade checks", func() {
 					{Type: channelv1.OperationTypeMax, ResetChannel: unissued},
 				},
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, windowed)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &windowed)).To(Succeed())
 
 			l := MustOpenContext(layer.Open(ctx, n))
 
@@ -67,26 +67,15 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			ctx SpecContext,
 		) {
 			n := testutil.NewNode(ctx)
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "broken", Leaseholder: node.KeyFree, Virtual: true},
-			}))
-			broken := channelv1.Channel{
-				Name:        keys[0].Name,
-				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Expression:  "return no_such_channel * 2",
-			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, broken)).To(Succeed())
+			broken := storeCalculatedV1(ctx, n, "broken", "return no_such_channel * 2")
 
 			l := MustOpenContext(layer.Open(ctx, n))
 
 			var statuses []status.Status[any]
-			Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-				Entries(&statuses).
-				Exec(ctx, n.DB)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &statuses).
+					Exec(ctx, n.DB),
+			).To(Succeed())
 			owner := calculation.ResourceID(
 				calculationOf(ctx, n, l.Calculation, broken.Key()).Key,
 			)
@@ -106,8 +95,8 @@ var _ = Describe("Calculation records upgrade checks", func() {
 
 	// The name rule of the upgrade keeps a name that repeats in another folder.
 	It(
-		"Should give a calculated channel its index when a channel in another folder "+
-			"holds its name",
+		"Should keep the name of a calculated channel, and leave it no index, when a "+
+			"channel in another folder holds its name",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			other := folder("other")
@@ -129,11 +118,9 @@ var _ = Describe("Calculation records upgrade checks", func() {
 				output:          "doubled",
 				namesake:        "doubled",
 			}))
-			index := storedChannel(ctx, n, l.Channel, output).Index()
-			Expect(index).ToNot(BeZero())
-			Expect(storedChannel(ctx, n, l.Channel, index).Name).
-				To(Equal("doubled_time"))
-			Expect(storedChannel(ctx, n, l.Channel, namesake).LocalIndex).To(BeZero())
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchNames("doubled_time")).
+				Count(ctx, n.DB)).To(BeZero())
 		},
 	)
 

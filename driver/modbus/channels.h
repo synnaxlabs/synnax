@@ -10,8 +10,10 @@
 #pragma once
 
 #include <algorithm>
+#include <format>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
@@ -19,6 +21,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/data_type.h"
 
+#include "driver/common/input.h"
 #include "driver/modbus/device/device.h"
 #include "driver/modbus/util/util.h"
 
@@ -29,15 +32,11 @@ struct Input {
     uint16_t address;
     /// @brief The key of the synnax channel to write data to
     synnax::channel::Key synnax_key;
-    /// @brief The synnax channel object
-    synnax::channel::Channel ch;
+    /// @brief the channel and the curve of the readings, set by the owning task.
+    common::Input input;
 
     explicit Input(const ::synnax::modbus::BaseReadChannel &cfg):
         address(cfg.address), synnax_key(cfg.channel) {}
-
-    void bind_remote_info(const synnax::channel::Channel &remote_ch) {
-        this->ch = remote_ch;
-    }
 };
 
 /// @brief configuration to read from a coil or discrete input.
@@ -92,8 +91,8 @@ struct InputRegister final : Input {
     ):
         Input(base),
         value_type(value.data_type),
-        bytes_swapped(value.bytes_swapped.value_or(conn.swap_bytes)),
-        words_swapped(value.words_swapped.value_or(conn.swap_words)) {}
+        bytes_swapped(value.bytes_swapped.value_or(conn.bytes_swapped)),
+        words_swapped(value.words_swapped.value_or(conn.words_swapped)) {}
 
     InputRegister(
         const ::synnax::modbus::BaseReadChannel &base,
@@ -102,7 +101,7 @@ struct InputRegister final : Input {
     ):
         Input(base),
         value_type(x::telem::STRING_T),
-        bytes_swapped(str.bytes_swapped.value_or(conn.swap_bytes)),
+        bytes_swapped(str.bytes_swapped.value_or(conn.bytes_swapped)),
         length(str.length) {}
 
     InputRegister(
@@ -215,8 +214,8 @@ struct OutputHoldingRegister final : Output {
     ):
         Output(cfg),
         value_type(cfg.data_type),
-        bytes_swapped(cfg.bytes_swapped.value_or(conn.swap_bytes)),
-        words_swapped(cfg.words_swapped.value_or(conn.swap_words)) {}
+        bytes_swapped(cfg.bytes_swapped.value_or(conn.bytes_swapped)),
+        words_swapped(cfg.words_swapped.value_or(conn.words_swapped)) {}
 
     /// @returns the number of registers the channel covers.
     [[nodiscard]] std::size_t width() const { return register_count(value_type); }
@@ -245,6 +244,21 @@ struct OutputRegisterBit final : Output {
         return x::telem::BOOLEAN_T;
     }
 };
+
+/// @returns the type and the address of a channel, such as "input register 5" or
+/// "holding register bit 5.3".
+inline std::string display_name(const ::synnax::modbus::ReadChannel &channel) {
+    return std::visit(
+        [](const auto &cfg) {
+            auto type = cfg.type;
+            std::ranges::replace(type, '_', ' ');
+            auto name = std::format("{} {}", type, cfg.address);
+            if constexpr (requires { cfg.bit; }) name += std::format(".{}", cfg.bit);
+            return name;
+        },
+        channel
+    );
+}
 
 /// @brief sorts a vector of channels in place by their address.
 template<typename Channel>

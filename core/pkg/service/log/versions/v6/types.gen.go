@@ -18,7 +18,7 @@ import (
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v5"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
@@ -82,7 +82,7 @@ func (c *ChannelEntry) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ChannelEntry) Validate() error {
-	v := validate.New("ChannelEntry")
+	v := validate.New()
 	v.Ternaryf("notation", !c.Notation.IsValid(), "invalid notation: %v", c.Notation)
 	v.NonZero("channel", c.Channel)
 	if c.Precision != nil {
@@ -146,7 +146,7 @@ func (l *Log) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Log) Validate() error {
-	v := validate.New("Log")
+	v := validate.New()
 	v.Ternaryf("time_zone", !l.TimeZone.IsValid(), "invalid time_zone: %v", l.TimeZone)
 	v.NotEmptyString("name", l.Name)
 	v.LessThanEq("timestamp_precision", l.TimestampPrecision, 9)

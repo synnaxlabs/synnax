@@ -74,11 +74,11 @@ var _ = Describe("Clash upgrade", func() {
 			Expect(names[bound]).To(Equal("Metrics_2"))
 			Expect(names[other]).To(Equal(channelv1.MetricsFolder))
 			var calc channel.Channel
-			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-				Where(gorp.MatchKeys[channel.Key, channel.Channel](stored[2].Key())).
-				Entry(&calc).
+			Expect(gorp.BindValue(gorp.NewRetrieve[channel.Key, *channel.Channel]().
+				Where(gorp.MatchKeys[channel.Key, *channel.Channel](stored[2].Key())),
+				&calc).
 				Exec(ctx, n.DB)).To(Succeed())
-			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{calc.Key()}, nil)).
+			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{calc.Key()})).
 				To(ConsistOf(bound))
 		},
 	)
@@ -99,12 +99,11 @@ var _ = Describe("Clash upgrade", func() {
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
 			var calcs []channel.Channel
-			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-				Where(gorp.MatchKeys[channel.Key, channel.Channel](
+			Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel]().
+				Where(gorp.MatchKeys[channel.Key, *channel.Channel](
 					stored[1].Key(),
 					stored[3].Key(),
-				)).
-				Entries(&calcs).
+				)), &calcs).
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(calcs).To(HaveLen(2))
 			byKey := map[channel.Key]channel.Channel{}
@@ -116,22 +115,15 @@ var _ = Describe("Clash upgrade", func() {
 				ctx,
 				n.DB,
 				channel.Keys{byKey[stored[3].Key()].Key()},
-				nil,
 			)).To(ConsistOf(stored[2].Key()))
-			// A local in scope holds the new name, so the text keeps the old name and
-			// the report names the place.
+			// A local in scope holds the new name, so only quotes name the channel.
 			Expect(expressionOf(ctx, n, byKey[stored[1].Key()].Key())).
-				To(Equal("Metrics_2 f32 := 2.0\nreturn Metrics * Metrics_2"))
-			Expect(renameStatuses(ctx, n)["scaled"].Description).To(Equal(
-				`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of ` +
-					`calculated channel "scaled" still reads the old name at line 2, ` +
-					`column 8, because a symbol that the text declares holds one of ` +
-					`these names there. Edit the text so that it reads the channel.`,
-			))
+				To(Equal("Metrics_2 f32 := 2.0\nreturn 'Metrics_2' * Metrics_2"))
+			Expect(keptStatuses(ctx, n)).To(BeEmpty())
 		})
 
-	It("Should write the new name of a renamed channel in a folder that Arc cannot "+
-		"read bare yet", func(ctx SpecContext) {
+	It("Should write in quotes the path and the new name of a renamed channel in a "+
+		"folder with a space", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		stand := folder("Stand A")
 		// "pt" reads the user's channel, the higher key, and the built-in of the name
@@ -149,7 +141,8 @@ var _ = Describe("Clash upgrade", func() {
 		)
 		MustOpenContext(layer.Open(ctx, n))
 		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
-		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt_2 * 2"))
+		Expect(expressionOf(ctx, n, stored[2].Key())).
+			To(Equal("return 'Stand A.pt_2' * 2"))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 
@@ -168,10 +161,11 @@ var _ = Describe("Clash upgrade", func() {
 				return d.Parent == nil, nil
 			}
 			var root directory.Directory
-			Expect(gorp.NewRetrieve[directory.Key, directory.Directory]().
-				Where(gorp.Match(isRoot)).
-				Entry(&root).
-				Exec(ctx, n.DB)).To(Succeed())
+			Expect(
+				gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+					Where(gorp.Match(isRoot)), &root).
+					Exec(ctx, n.DB),
+			).To(Succeed())
 			// v0.62 binds the input in the scope of the function, so the body reads
 			// the input and not the channel Metrics.
 			const body = "{ return Metrics * 2 }"
@@ -192,7 +186,7 @@ var _ = Describe("Clash upgrade", func() {
 					}},
 				}}},
 			}}}
-			Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).Set(ctx, a)).
+			Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, &a)).
 				To(Succeed())
 			MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, a.Base().Key)).To(Equal(body))

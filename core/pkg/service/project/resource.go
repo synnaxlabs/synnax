@@ -12,15 +12,14 @@ package project
 import (
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // Resources returns the resource.Provider of projects.
-func (s *Service) Resources() *resource.TableProvider[Key, Project] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Project]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Project] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Project]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -32,13 +31,6 @@ func (s *Service) Resources() *resource.TableProvider[Key, Project] {
 // ResourceID returns the resource ID of the project with key k.
 func ResourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypeProject, Key: k.String()}
-}
-
-// ResourceIDsFromProjects returns the resource ID of each project.
-func ResourceIDsFromProjects(projects []Project) []resource.ID {
-	return lo.Map(projects, func(p Project, _ int) resource.ID {
-		return p.ResourceID()
-	})
 }
 
 // KeyFromResourceID converts id to the Key of the project it identifies. It returns an

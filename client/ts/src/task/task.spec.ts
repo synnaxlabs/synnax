@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import {
+  binary,
   errors,
   id,
+  type MultiSeries,
   sleep,
   type timer,
   TimeSpan,
@@ -30,6 +32,7 @@ import {
   type Synnax,
   ValidationError,
 } from "@/index";
+import { labjack } from "@/labjack";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -53,16 +56,37 @@ import {
 const client = createTestClient();
 const writer = createTestClient();
 
+const parseCommands = (series: MultiSeries): task.Command[] =>
+  series.toStrings().map((s) => binary.JSON_CODEC.decodeString(s, task.commandZ));
+
 const statusKeyOf = (owner: resource.ID): status.Key => {
   const held = client.statuses.ownedBy(owner);
   if (held == null) throw new Error(`${resource.idToString(owner)} holds no status`);
   return held.key;
 };
 
+/** @returns a success status of the task that says it is stopped on the rack. */
+const createStoppedStatus = (t: task.Task, rackKey: rack.Key): task.Status => ({
+  key: statusKeyOf(task.resourceID(t.key)),
+  owner: task.resourceID(t.key),
+  name: "test",
+  variant: "success",
+  labels: [],
+  details: { running: false, cmd: "", configHash: "", rack: rackKey, data: undefined },
+  message: "test",
+  description: "",
+  time: TimeStamp.now(),
+});
+
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<secret.Key> =>
-  (await client.secrets.create({ name: "Routing key", source: "stored", value: "rk" }))
-    .key;
+  (
+    await client.secrets.create({
+      name: `Routing key ${id.create()}`,
+      source: "stored",
+      value: "rk",
+    })
+  ).key;
 const ROUTING_KEY = await createRoutingKey();
 const OTHER_ROUTING_KEY = await createRoutingKey();
 
@@ -121,7 +145,7 @@ describe("Task", async () => {
   describe("create", () => {
     it("should create a task on a rack", async () => {
       const m = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -130,7 +154,11 @@ describe("Task", async () => {
     });
     it("should reject a task with an unknown type", async () => {
       await expect(
-        testRack.createTask({ name: "test", config: {}, type: "made_up_type" }),
+        testRack.createTask({
+          name: `test ${id.create()}`,
+          config: {},
+          type: "made_up_type",
+        }),
       ).rejects.toThrow("unknown task type");
     });
     it("should create a task with a config", async () => {
@@ -140,7 +168,7 @@ describe("Task", async () => {
         alerts: [{ key: "a1", status: "st1" }],
       };
       const m = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config,
         type: "pagerduty_alert",
       });
@@ -162,7 +190,7 @@ describe("Task", async () => {
       };
       const m = await testRack.createTask({
         key,
-        name: "task-with-status",
+        name: `task-with-status ${id.create()}`,
         config: {},
         type: "pagerduty_alert",
         status: customStatus,
@@ -183,17 +211,20 @@ describe("Task", async () => {
   describe("update", () => {
     it("should refuse a task whose key exists and keep the stored task", async () => {
       const m = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
       // Exclude status and internal - these have different input/output types
       const { status: _, internal: __, ...taskFields } = m;
-      const create = client.tasks.create({ ...taskFields, name: "updated" });
+      const create = client.tasks.create({
+        ...taskFields,
+        name: `updated ${id.create()}`,
+      });
       await expect(create).rejects.toThrow(ValidationError);
       await expect(create).rejects.toThrow(`task ${m.key} already exists`);
       const retrieved = await createTestClient().tasks.retrieve(m.key);
-      expect(retrieved.name).toBe("test");
+      expect(retrieved.name).toBe(m.name);
     });
   });
   describe("rename", () => {
@@ -222,40 +253,204 @@ describe("Task", async () => {
     });
     it("should rename a task and keep its config", async () => {
       const m = await testRack.createTask({
-        name: "task-rename",
+        name: `task-rename ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
-      await client.tasks.rename(m.key, "task-renamed");
+      const renamed = `task-renamed ${id.create()}`;
+      await client.tasks.rename(m.key, renamed);
       const retrieved = await createTestClient().tasks.retrieve(m.key);
-      expect(retrieved.name).toBe("task-renamed");
+      expect(retrieved.name).toBe(renamed);
       expect(retrieved.type).toBe("pagerduty_alert");
       expect(retrieved.config).toEqual(m.config);
     });
     it("should update the cache of another client", async () => {
+      const name = `task-rename-remote ${id.create()}`;
       const m = await testRack.createTask({
-        name: "task-rename-remote",
+        name,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
-      expect((await client.tasks.retrieve(m.key)).name).toBe("task-rename-remote");
-      const name = `task-renamed-${id.create()}`;
+      expect((await client.tasks.retrieve(m.key)).name).toBe(name);
+      const renamed = `task-renamed-${id.create()}`;
       await waitForStreamLive(client.connection);
-      await writer.tasks.rename(m.key, name);
+      await writer.tasks.rename(m.key, renamed);
       await expect
         .poll(async () => (await client.tasks.retrieve(m.key)).name)
-        .toBe(name);
+        .toBe(renamed);
     });
     it("should reject an empty name", async () => {
+      const name = `task-rename-empty ${id.create()}`;
       const m = await testRack.createTask({
-        name: "task-rename-empty",
+        name,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
       await expect(client.tasks.rename(m.key, "")).rejects.toThrow();
-      expect((await createTestClient().tasks.retrieve(m.key)).name).toBe(
-        "task-rename-empty",
-      );
+      expect((await createTestClient().tasks.retrieve(m.key)).name).toBe(name);
+    });
+  });
+  describe("configure", () => {
+    it("should create a task that does not exist", async () => {
+      const name = `task-configure-new ${id.create()}`;
+      const key = uuid.create();
+      const configured = await client.tasks.configure({
+        key,
+        name,
+        rack: testRack.key,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      expect(configured.key).toBe(key);
+      const retrieved = await createTestClient().tasks.retrieve(key);
+      expect(retrieved.name).toBe(name);
+      expect(retrieved.rack).toBe(testRack.key);
+    });
+    it("should create a task with no key", async () => {
+      const name = `task-configure-no-key ${id.create()}`;
+      const configured = await client.tasks.configure({
+        name,
+        rack: testRack.key,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      expect(configured.key).not.toHaveLength(0);
+      const retrieved = await createTestClient().tasks.retrieve(configured.key);
+      expect(retrieved.name).toBe(name);
+    });
+    it("should set the name and config of a task that exists", async () => {
+      const name = `task-configure-updated ${id.create()}`;
+      const m = await testRack.createTask({
+        name: `task-configure-old ${id.create()}`,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const configured = await client.tasks.configure({
+        key: m.key,
+        name,
+        config: { routingKey: OTHER_ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      expect(configured.key).toBe(m.key);
+      expect(configured.name).toBe(name);
+      const retrieved = await createTestClient().tasks.retrieve(m.key);
+      expect(retrieved.name).toBe(name);
+      expect(retrieved.config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
+      expect(retrieved.rack).toBe(testRack.key);
+    });
+    it("should set the rack of a task that exists", async () => {
+      const other = await client.racks.create({ name: "task-configure-rack" });
+      const m = await testRack.createTask({
+        name: `task-configure-move ${id.create()}`,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const { key, name, config, type } = m;
+      await client.tasks.configure({ key, name, config, type, rack: other.key });
+      expect((await createTestClient().tasks.retrieve(m.key)).rack).toBe(other.key);
+    });
+    describe("with schemas", () => {
+      const schemas = {
+        type: z.literal("pagerduty_alert"),
+        config: z.object({ routingKey: z.string() }),
+        statusData: z.unknown(),
+      };
+      it("should create a typed task", async () => {
+        const configured = await client.tasks.configure(
+          {
+            key: uuid.create(),
+            name: `task-configure-typed-new ${id.create()}`,
+            rack: testRack.key,
+            config: { routingKey: ROUTING_KEY },
+            type: "pagerduty_alert",
+          },
+          schemas,
+        );
+        expect(configured.config.routingKey).toBe(ROUTING_KEY);
+      });
+      it("should update a typed task", async () => {
+        const name = `task-configure-typed-updated ${id.create()}`;
+        const m = await testRack.createTask({
+          name: `task-configure-typed-old ${id.create()}`,
+          config: { routingKey: ROUTING_KEY },
+          type: "pagerduty_alert",
+        });
+        const configured = await client.tasks.configure(
+          {
+            key: m.key,
+            name,
+            config: { routingKey: OTHER_ROUTING_KEY },
+            type: "pagerduty_alert",
+          },
+          schemas,
+        );
+        expect(configured.name).toBe(name);
+        expect(configured.config.routingKey).toBe(OTHER_ROUTING_KEY);
+      });
+      it("should refuse a config that does not fit the schema before a send", async () => {
+        const name = `task-configure-typed-invalid ${id.create()}`;
+        const m = await testRack.createTask({
+          name,
+          config: { routingKey: ROUTING_KEY },
+          type: "pagerduty_alert",
+        });
+        await expect(
+          client.tasks.configure(
+            {
+              key: m.key,
+              name: `task-configure-typed-renamed ${id.create()}`,
+              config: { routingKey: 1 } as never,
+              type: "pagerduty_alert",
+            },
+            schemas,
+          ),
+        ).rejects.toThrow();
+        const stored = await createTestClient().tasks.retrieve(m.key);
+        expect(stored.name).toBe(name);
+      });
+    });
+    it("should save the same new task from two calls at once", async () => {
+      const key = uuid.create();
+      const save = async (name: string) =>
+        await client.tasks.configure({
+          key,
+          name,
+          rack: testRack.key,
+          config: { routingKey: ROUTING_KEY },
+          type: "pagerduty_alert",
+        });
+      const saved = await Promise.all([
+        save("task-configure-a"),
+        save("task-configure-b"),
+      ]);
+      expect(saved.map((t) => t.key)).toEqual([key, key]);
+    });
+    it("should create a task with the nil key", async () => {
+      const configured = await client.tasks.configure({
+        key: uuid.ZERO,
+        name: `task-configure-nil-key ${id.create()}`,
+        rack: testRack.key,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      expect(configured.key).not.toBe(uuid.ZERO);
+    });
+    it("should reject a config that does not fit the task type", async () => {
+      const m = await testRack.createTask({
+        name: `task-configure-invalid ${id.create()}`,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      await expect(
+        client.tasks.configure({
+          key: m.key,
+          name: m.name,
+          config: { routingKey: uuid.create() },
+          type: "pagerduty_alert",
+        }),
+      ).rejects.toThrow();
+      const retrieved = await createTestClient().tasks.retrieve(m.key);
+      expect(retrieved.config).toMatchObject({ routingKey: ROUTING_KEY });
     });
   });
   describe("retrieve", () => {
@@ -275,12 +470,12 @@ describe("Task", async () => {
       async () => {
         const created = [
           await testRack.createTask({
-            name: "coalesce-a",
+            name: `coalesce-a ${id.create()}`,
             config: { routingKey: ROUTING_KEY },
             type: "pagerduty_alert",
           }),
           await testRack.createTask({
-            name: "coalesce-b",
+            name: `coalesce-b ${id.create()}`,
             config: { routingKey: ROUTING_KEY },
             type: "pagerduty_alert",
           }),
@@ -297,7 +492,7 @@ describe("Task", async () => {
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const created = await testRack.createTask({
-        name: "isolation",
+        name: `isolation ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -315,7 +510,7 @@ describe("Task", async () => {
 
     it("should treat a missing key as a non-match", async () => {
       const created = await testRack.createTask({
-        name: "present",
+        name: `present ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -328,12 +523,12 @@ describe("Task", async () => {
     it("should retrieve the tasks whose config uses an ICD", async () => {
       const createICD = async () =>
         await client.icds.create({
-          name: "Plant",
+          name: `Plant ${id.create()}`,
           messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
         });
       const createUsing = async (ic: icd.ICD) =>
         await testRack.createTask({
-          name: "Setpoints",
+          name: `Setpoints ${id.create()}`,
           type: "kafka_write",
           config: {
             targets: [
@@ -356,27 +551,83 @@ describe("Task", async () => {
       );
     });
 
+    describe("by device", () => {
+      const createDevice = async () =>
+        await client.labjack.devices.create({
+          rack: testRack.key,
+          name: `LabJack ${id.create()}`,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+          ports: { model: "t7" },
+        });
+      const createReading = async ({ key }: labjack.device.Device) =>
+        await testRack.createTask({
+          name: `Read ${id.create()}`,
+          type: "labjack_read",
+          config: { device: key },
+        });
+      const using = ({ key }: labjack.device.Device) => ({
+        where: { devices: [labjack.device.resourceID(key)] },
+      });
+
+      it("should retrieve the tasks whose config uses the device", async () => {
+        const [left, right] = [await createDevice(), await createDevice()];
+        const reading = await createReading(left);
+        await createReading(right);
+        const retrieved = await client.tasks.retrieve(using(left));
+        expect(retrieved.map(({ key }) => key)).toEqual([reading.key]);
+      });
+
+      // The reader is another session, which hears of the change from the Core.
+      it("should follow a task that moves to another device", async () => {
+        const [left, right] = [await createDevice(), await createDevice()];
+        const reading = await createReading(left);
+        const reader = createTestClient();
+        onTestFinished(async () => await reader.close());
+        await reader.connect();
+        await waitForStreamLive(reader.connection);
+        const watch = async (device: labjack.device.Device) => {
+          const live = reader.tasks.watch(using(device));
+          onTestFinished(live.onChange(() => {}));
+          await live.retrieve();
+          return () => live.getCached()?.records.map(({ key }) => key);
+        };
+        const [onLeft, onRight] = [await watch(left), await watch(right)];
+        expect(onLeft()).toEqual([reading.key]);
+        expect(onRight()).toEqual([]);
+        await client.tasks.configure({
+          key: reading.key,
+          name: reading.name,
+          type: "labjack_read",
+          config: { device: right.key },
+        });
+        await expect.poll(onRight).toEqual([reading.key]);
+        await expect.poll(onLeft).toEqual([]);
+      });
+    });
+
     it("should retrieve a task by its key", async () => {
       const m = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
       const retrieved = await client.tasks.retrieve(m.key);
       expect(retrieved.key).toBe(m.key);
-      expect(retrieved.name).toBe("test");
+      expect(retrieved.name).toBe(m.name);
       expect(retrieved.config).toMatchObject({ routingKey: ROUTING_KEY });
       expect(retrieved.type).toBe("pagerduty_alert");
     });
 
     it("should retrieve tasks by a key list in key order", async () => {
       const t1 = await testRack.createTask({
-        name: "t1",
+        name: `t1 ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
       const t2 = await testRack.createTask({
-        name: "t2",
+        name: `t2 ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -386,7 +637,7 @@ describe("Task", async () => {
 
     it("should throw a NotFoundError for a missing key in a key list", async () => {
       const t = await testRack.createTask({
-        name: "t",
+        name: `t ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -398,7 +649,7 @@ describe("Task", async () => {
 
     it("should return one task for a plain key beside other fields", async () => {
       const t = await testRack.createTask({
-        name: "t",
+        name: `t ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -423,14 +674,22 @@ describe("Task", async () => {
       expect(retrieved.key).toBe(m.key);
     });
 
-    it("should reject a name that two tasks share", async () => {
+    it("should reject a name that tasks of two projects share", async () => {
       const name = `test-${id.create()}`;
-      for (let i = 0; i < 2; i++)
-        await testRack.createTask({
-          name,
-          config: { routingKey: ROUTING_KEY },
-          type: "pagerduty_alert",
-        });
+      const projects = await client.projects.create([
+        { name: `stand_3 ${id.create()}` },
+        { name: `stand_4 ${id.create()}` },
+      ]);
+      await Promise.all(
+        projects.map((p) =>
+          testRack.createTask({
+            name,
+            config: { routingKey: ROUTING_KEY },
+            type: "pagerduty_alert",
+            project: p.key,
+          }),
+        ),
+      );
       await expect(client.tasks.retrieve({ name })).rejects.toThrow(MultipleFoundError);
     });
 
@@ -463,27 +722,11 @@ describe("Task", async () => {
     describe("status", () => {
       it("should include task status when requested", async () => {
         const t = await testRack.createTask({
-          name: "test",
+          name: `test ${id.create()}`,
           config: { routingKey: ROUTING_KEY },
           type: "pagerduty_alert",
         });
-        const communicatedStatus: task.Status = {
-          key: statusKeyOf(task.resourceID(t.key)),
-          owner: task.resourceID(t.key),
-          name: "test",
-          variant: "success",
-          labels: [],
-          details: {
-            running: false,
-            cmd: "",
-            configHash: "",
-            rack: testRack.key,
-            data: undefined,
-          },
-          message: "test",
-          description: "",
-          time: TimeStamp.now(),
-        };
+        const communicatedStatus = createStoppedStatus(t, testRack.key);
         await client.statuses.set(communicatedStatus);
         await expect
           .poll(async () => {
@@ -786,7 +1029,7 @@ describe("Task", async () => {
   describe("lifecycle methods", () => {
     it("should start a task", async () => {
       const t = await testRack.createTask({
-        name: "lifecycle-start-test",
+        name: `lifecycle-start-test ${id.create()}`,
         config: {},
         type: "pagerduty_alert",
       });
@@ -795,8 +1038,8 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ task: t.key, type: "start" });
       streamer.close();
@@ -804,7 +1047,7 @@ describe("Task", async () => {
 
     it("should stop a task", async () => {
       const t = await testRack.createTask({
-        name: "lifecycle-stop-test",
+        name: `lifecycle-stop-test ${id.create()}`,
         config: {},
         type: "pagerduty_alert",
       });
@@ -813,8 +1056,8 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ task: t.key, type: "stop" });
       streamer.close();
@@ -822,7 +1065,7 @@ describe("Task", async () => {
 
     it("should run a task with automatic start and stop", async () => {
       const t = await testRack.createTask({
-        name: "lifecycle-run-test",
+        name: `lifecycle-run-test ${id.create()}`,
         config: {},
         type: "pagerduty_alert",
       });
@@ -841,8 +1084,7 @@ describe("Task", async () => {
         .poll(async () => {
           try {
             const fr = await streamer.read();
-            const samples = fr.get(task.COMMAND_CHANNEL_NAME);
-            for (const sample of samples) commands.push(task.commandZ.parse(sample));
+            commands.push(...parseCommands(fr.get(task.COMMAND_CHANNEL_NAME)));
 
             return (
               commands.some((c) => c.task === t.key && c.type === "start") &&
@@ -859,7 +1101,7 @@ describe("Task", async () => {
 
     it("should stop task even if callback throws error", async () => {
       const t = await testRack.createTask({
-        name: "lifecycle-run-error-test",
+        name: `lifecycle-run-error-test ${id.create()}`,
         config: {},
         type: "pagerduty_alert",
       });
@@ -877,11 +1119,10 @@ describe("Task", async () => {
         .poll(async () => {
           try {
             const fr = await streamer.read();
-            const samples = fr.get(task.COMMAND_CHANNEL_NAME);
-            for (const sample of samples) {
-              const cmd = task.commandZ.parse(sample);
+            const cmds = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+            for (const cmd of cmds)
               if (cmd.task === t.key && cmd.type === "stop") stopCommands.push(cmd);
-            }
+
             return stopCommands.length > 0;
           } catch {
             return false;
@@ -898,7 +1139,7 @@ describe("Task", async () => {
       const type = "testCmd";
       const args = { a: "dog" };
       const t = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -911,15 +1152,48 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, type, args });
       streamer.close();
     });
+    it("should send every key in snake_case", async () => {
+      const t = await testRack.createTask({
+        name: `test ${id.create()}`,
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      const key = await client.tasks.executeCommand({
+        task: t.key,
+        type: "testCmd",
+        args: { serverConnection: { nodeId: "a" } },
+        configHash: "seen",
+      });
+      const readCommand = async (): Promise<unknown> => {
+        while (true) {
+          const fr = await streamer.read();
+          const samples = Array.from(
+            fr.get(task.COMMAND_CHANNEL_NAME) as Iterable<unknown>,
+          );
+          const sample = samples.find((s) => (s as { key: string }).key === key);
+          if (sample != null) return sample;
+        }
+      };
+      expect(await readCommand()).toEqual({
+        key,
+        task: t.key,
+        type: "testCmd",
+        args: { server_connection: { node_id: "a" } },
+        config_hash: "seen",
+        pinned: false,
+      });
+      streamer.close();
+    });
     it("should stamp the config hash from the task instance", async () => {
       const t = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -929,15 +1203,15 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, configHash: t.configHash });
       streamer.close();
     });
     it("should stamp the config hash from the cached task row", async () => {
       const t = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -947,15 +1221,15 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, configHash: t.configHash });
       streamer.close();
     });
     it("should send a pinned start with the given hash", async () => {
       const t = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
@@ -969,20 +1243,19 @@ describe("Task", async () => {
       await expect
         .poll<Promise<task.Command>>(async () => {
           const fr = await streamer.read();
-          const sample = fr.at(-1)[task.COMMAND_CHANNEL_NAME];
-          return task.commandZ.parse(sample);
+          const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
+          return commands[commands.length - 1];
         })
         .toMatchObject({ key, task: t.key, configHash: "seen", pinned: true });
       streamer.close();
     });
     it("should release the command channel when the write fails", async () => {
       const t = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
       const cmd = await client.channels.retrieve(task.COMMAND_CHANNEL_NAME);
-      const subject = { key: id.create(), name: "holder" };
       // Cyclic args fail to encode after the writer opens.
       const args: Record<string, unknown> = {};
       args.self = args;
@@ -991,29 +1264,30 @@ describe("Task", async () => {
       );
       const w = await client.openWriter({
         channels: [cmd.key],
-        controlSubject: subject,
+        controlSubject: { name: "holder" },
       });
       try {
         await expect
           .poll(async () => (await client.control.retrieve(cmd.key)).subject)
-          .toMatchObject(subject);
+          .toMatchObject({ key: w.subjectKey, name: "holder" });
       } finally {
         await w.close();
       }
     });
     it("should timeout on a synchronously executed command", async () => {
-      const t = await testRack.createTask({
-        name: "test",
+      const r = await createRunningRack(client);
+      const t = await r.createTask({
+        name: `test ${id.create()}`,
         config: {},
         type: "pagerduty_alert",
       });
       await expect(
         t.executeCommandSync({ type: "test", timeout: TimeSpan.milliseconds(1) }),
-      ).rejects.toThrow(new Error("Command to test timed out after 1ms"));
+      ).rejects.toThrow(new Error(`Command to ${t.name} timed out after 1ms`));
     });
     it("should name the task by key when its name lookup fails", async () => {
       const t = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: {},
         type: "pagerduty_alert",
       });
@@ -1052,7 +1326,7 @@ describe("Task", async () => {
       };
       const t = await testRack.createTask(
         {
-          name: "typed-config-task",
+          name: `typed-config-task ${id.create()}`,
           type: "pagerduty_alert",
           config,
         },
@@ -1073,7 +1347,7 @@ describe("Task", async () => {
     it("should retrieve multiple tasks with schemas", async () => {
       const t1 = await testRack.createTask(
         {
-          name: "multi-schema-1",
+          name: `multi-schema-1 ${id.create()}`,
           type: "pagerduty_alert",
           config: { routingKey: ROUTING_KEY, autoStart: false, alerts: [] },
         },
@@ -1081,7 +1355,7 @@ describe("Task", async () => {
       );
       const t2 = await testRack.createTask(
         {
-          name: "multi-schema-2",
+          name: `multi-schema-2 ${id.create()}`,
           type: "pagerduty_alert",
           config: { routingKey: OTHER_ROUTING_KEY, autoStart: false, alerts: [] },
         },
@@ -1134,7 +1408,7 @@ describe("Task", async () => {
     it("should return one task for a plain key beside other fields", async () => {
       const t = await testRack.createTask(
         {
-          name: "one-schema",
+          name: `one-schema ${id.create()}`,
           type: "pagerduty_alert",
           config: { routingKey: OTHER_ROUTING_KEY, autoStart: false, alerts: [] },
         },
@@ -1176,7 +1450,11 @@ describe("Task", async () => {
       };
       const r = await client.racks.create({ name: "type-status" });
       const created = await r.createTask(
-        { name: "type-status", type: "modbus_scan", config: { rate: 1 } },
+        {
+          name: `type-status ${id.create()}`,
+          type: "modbus_scan",
+          config: { rate: 1 },
+        },
         schemas,
       );
       const retrieved = await client.tasks.retrieve({
@@ -1198,7 +1476,7 @@ describe("Task", async () => {
       const r = await client.racks.create({ name: "type-list" });
       const created = await client.tasks.create(
         [42, 43].map((rate) => ({
-          name: `type-list-${rate}`,
+          name: `type-list-${rate} ${id.create()}`,
           type: "modbus_scan" as const,
           rack: r.key,
           config: { rate },
@@ -1370,7 +1648,7 @@ describe("Task", async () => {
     ): Promise<task.Command> => {
       while (true) {
         const fr = await streamer.read();
-        const commands = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+        const commands = parseCommands(fr.get(task.COMMAND_CHANNEL_NAME));
         const cmd = commands.find((c) => c.task === key);
         if (cmd != null) return cmd;
       }
@@ -1388,6 +1666,115 @@ describe("Task", async () => {
         details: { running: false },
       });
     };
+
+    it("should keep waiting through an error of a Driver that still runs", async () => {
+      const failing = await createRunningRack(client);
+      const { t } = await createAlert(failing, "failing");
+      const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const wait = t.executeCommandSync({ type: "scan", timeout: TimeSpan.minutes(1) });
+      const { key } = await readCommand(streamer, t.key);
+      await writer.statuses.set({
+        owner: rack.resourceID(failing.key),
+        name: "Rack Status",
+        variant: "error",
+        message: "Failed to open outbox",
+        time: TimeStamp.now(),
+        details: { running: true },
+      });
+      await writer.statuses.set(createTaskStatus(t, "success", "Scanned", key));
+      expect(await wait).toMatchObject({ message: "Scanned" });
+    });
+
+    it("should end the wait when the Driver needs an update", async () => {
+      const outdated = await createRunningRack(client);
+      const { t } = await createAlert(outdated, "outdated");
+      const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const wait = t.executeCommandSync({ type: "scan", timeout: TimeSpan.seconds(3) });
+      const ended = expect(wait).rejects.toMatchObject({
+        message: "Driver needs an update",
+      });
+      await readCommand(streamer, t.key);
+      // The tasks of this Driver run on, so its status says that it runs.
+      await writer.statuses.set({
+        owner: rack.resourceID(outdated.key),
+        name: "Rack Status",
+        variant: "error",
+        message: "Driver needs an update",
+        time: TimeStamp.now(),
+        details: { running: true },
+      });
+      await ended;
+    });
+
+    it("should return no replies for an empty batch", async () => {
+      const wait = client.tasks.executeCommandSync({
+        commands: [],
+        timeout: TimeSpan.milliseconds(100),
+        statusDataZ: z.unknown(),
+      });
+      const ended = await Promise.race([
+        wait,
+        sleep.sleep(TimeSpan.seconds(1)).then(() => "waiting"),
+      ]);
+      expect(ended).toEqual([]);
+    });
+
+    it("should take the answer of a disabled task as the reply", async () => {
+      const alive = await createRunningRack(client);
+      const { t } = await createAlert(alive, "disabled");
+      const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const wait = t.executeCommandSync({ type: "start" });
+      const { key } = await readCommand(streamer, t.key);
+      await writer.statuses.set(
+        createTaskStatus(t, "disabled", "Scanner disabled", key),
+      );
+      expect(await wait).toMatchObject({
+        variant: "disabled",
+        message: "Scanner disabled",
+        details: { cmd: key, running: false },
+      });
+    });
+
+    describe.each([
+      ["tare", async (t: task.Task, keys?: channel.Key[]) => await t.tare(keys)],
+      [
+        "clear_tare",
+        async (t: task.Task, keys?: channel.Key[]) => await t.clearTare(keys),
+      ],
+    ] as const)("%s", (type, send) => {
+      it.each([[undefined], [[1048577, 1048578]]])(
+        "should send the channels %j and wait for the Driver",
+        async (keys) => {
+          const { t } = await createAlert(await createRunningRack(client), type);
+          const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => streamer.close());
+          const wait = send(t, keys);
+          const cmd = await readCommand(streamer, t.key);
+          expect(cmd).toMatchObject({ type, args: { keys: keys ?? [] } });
+          await writer.statuses.set(createTaskStatus(t, "success", "Tared", cmd.key));
+          await expect(wait).resolves.toBeUndefined();
+        },
+      );
+
+      it("should throw the error of the Driver", async () => {
+        const { t } = await createAlert(await createRunningRack(client), type);
+        const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        const refused = expect(send(t)).rejects.toMatchObject({
+          message: "Failed to tare",
+          description: "The task is not running.",
+        });
+        const { key } = await readCommand(streamer, t.key);
+        await writer.statuses.set({
+          ...createTaskStatus(t, "error", "Failed to tare", key),
+          description: "The task is not running.",
+        });
+        await refused;
+      });
+    });
 
     it("should end the wait when the Driver of the task goes down", async () => {
       const dying = await createRunningRack(client);
@@ -1570,6 +1957,36 @@ describe("Task", async () => {
       );
     });
 
+    it("should return the reply of each command in a batch to one task", async () => {
+      const r = await createRunningRack(client);
+      const t = await r.createTask({
+        name: `batch-${id.create()}`,
+        config: {},
+        type: "pagerduty_alert",
+      });
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const timers = createManualTimer();
+      const wait = client.tasks.executeCommandSync({
+        commands: [
+          { task: t.key, type: "scan" },
+          { task: t.key, type: "tare" },
+        ],
+        timeout: TimeSpan.minutes(1),
+        timer: timers.start,
+        statusDataZ: z.unknown(),
+      });
+      const fr = await streamer.read();
+      const [scan, tare] = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
+      // The wait for the write starts only when no reply has ended it.
+      await timers.started(0);
+      await setReply(t, tare, "success", "Tared");
+      await setReply(t, scan, "success", "Scanned");
+      // Expires the wait for the final statuses, which both replies have ended.
+      (await timers.started(1)).expire();
+      expect(await wait).toMatchObject([{ message: "Scanned" }, { message: "Tared" }]);
+    });
+
     it("should restart the wait for the final status on each loading reply", async () => {
       const r = await createRunningRack(client);
       const t = await r.createTask({
@@ -1639,6 +2056,262 @@ describe("Task", async () => {
         await readCommand(commands, t.key);
         await setDriverNotRunning(r.key);
         await ended;
+      });
+
+      const setRack = async (key: rack.Key, starting: boolean) =>
+        await writer.statuses.set({
+          owner: rack.resourceID(key),
+          name: "Rack Status",
+          variant: starting ? "loading" : "success",
+          message: starting ? "Driver is starting" : "Driver is running",
+          time: TimeStamp.now(),
+          details: { running: !starting },
+        });
+
+      const createStartingTask = async (c: Synnax = sender) => {
+        const r = await c.racks.create({ name: `starting-${id.create()}` });
+        const t = await r.createTask({
+          name: `starting-${id.create()}`,
+          config: {},
+          type: "pagerduty_alert",
+        });
+        await setRack(r.key, true);
+        if (cache)
+          await expect
+            .poll(() => c.statuses.ownedBy(rack.resourceID(r.key))?.message)
+            .toBe("Driver is starting");
+        const openWriter = vi.spyOn(c, "openWriter");
+        onTestFinished(() => openWriter.mockRestore());
+        return { r, t, openWriter };
+      };
+
+      it("should fail a command that is no start while the Driver starts", async () => {
+        const { t, openWriter } = await createStartingTask();
+        await expect(
+          t.executeCommandSync({ type: "scan", timeout: TimeSpan.milliseconds(300) }),
+        ).rejects.toMatchObject({ message: "Driver is starting" });
+        expect(openWriter).not.toHaveBeenCalled();
+      });
+
+      const sends = [
+        [
+          "executeCommand",
+          async (_: Synnax, t: task.Task) => await t.executeCommand({ type: "start" }),
+        ],
+        [
+          "executeCommand of the client",
+          async (c: Synnax, t: task.Task) =>
+            await c.tasks.executeCommand({ task: t.key, type: "start" }),
+        ],
+        [
+          "executeCommandSync",
+          async (_: Synnax, t: task.Task) =>
+            await t.executeCommandSync({ type: "start" }),
+        ],
+        [
+          "executeCommandSync of the client",
+          async (c: Synnax, t: task.Task) =>
+            await c.tasks.executeCommandSync({
+              task: t.key,
+              type: "start",
+              statusDataZ: z.unknown(),
+            }),
+        ],
+      ] as const;
+
+      describe.each(sends)("a start from %s while the Driver starts", (name, send) => {
+        it("should be sent once, after the Driver runs", async () => {
+          const { r, t, openWriter } = await createStartingTask();
+          const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => commands.close());
+          const wait = send(sender, t);
+          await sleep.sleep(TimeSpan.milliseconds(300));
+          expect(openWriter).not.toHaveBeenCalled();
+          await setRack(r.key, false);
+          const cmd = await readCommand(commands, t.key);
+          expect(cmd.type).toBe("start");
+          if (name.includes("Sync")) await setReply(t, cmd, "success", "Started task");
+          await wait;
+          expect(openWriter).toHaveBeenCalledOnce();
+        });
+
+        it("should be dropped by a stop", async () => {
+          const { r, t } = await createStartingTask();
+          const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => commands.close());
+          const dropped = expect(send(sender, t)).rejects.toThrow(
+            task.StartSupersededError,
+          );
+          await t.stop();
+          await dropped;
+          await setRack(r.key, false);
+          await t.executeCommand({ type: "scan" });
+          expect((await readCommand(commands, t.key)).type).toBe("stop");
+          expect((await readCommand(commands, t.key)).type).toBe("scan");
+        });
+
+        it("should be dropped by a stop that the starting Driver refuses", async () => {
+          const { r, t, openWriter } = await createStartingTask();
+          const dropped = expect(send(sender, t)).rejects.toThrow(
+            task.StartSupersededError,
+          );
+          await expect(t.executeCommandSync({ type: "stop" })).rejects.toMatchObject({
+            message: "Driver is starting",
+          });
+          await dropped;
+          await setRack(r.key, false);
+          expect(openWriter).not.toHaveBeenCalled();
+        });
+
+        it("should stay held through a tare that the starting Driver refuses", async () => {
+          const { r, t, openWriter } = await createStartingTask();
+          const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => commands.close());
+          const wait = send(sender, t);
+          await expect(t.tare()).rejects.toMatchObject({
+            message: "Driver is starting",
+          });
+          await setRack(r.key, false);
+          const cmd = await readCommand(commands, t.key);
+          expect(cmd.type).toBe("start");
+          if (name.includes("Sync")) await setReply(t, cmd, "success", "Started task");
+          await wait;
+          expect(openWriter).toHaveBeenCalledOnce();
+        });
+
+        it("should be dropped when the client closes", async () => {
+          const closing = createTestClient({ cache });
+          await closing.connect();
+          if (cache) await waitForStreamLive(closing.connection);
+          const { t, openWriter } = await createStartingTask(closing);
+          const dropped = expect(send(closing, t)).rejects.toThrow(DisconnectedError);
+          await closing.close();
+          await dropped;
+          expect(openWriter).not.toHaveBeenCalled();
+        });
+      });
+
+      describe.each(sends)("a start from %s that is not sent yet", (_, send) => {
+        it("should be dropped by a stop while its writer opens", async () => {
+          const r = await createRunningRack(sender);
+          const t = await r.createTask({
+            name: `opening-${id.create()}`,
+            config: {},
+            type: "pagerduty_alert",
+          });
+          const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => commands.close());
+          const opening = Promise.withResolvers<void>();
+          const stopped = Promise.withResolvers<void>();
+          const openWriter = sender.openWriter.bind(sender);
+          const slow = vi
+            .spyOn(sender, "openWriter")
+            .mockImplementationOnce(async (cfg) => {
+              opening.resolve();
+              await stopped.promise;
+              return await openWriter(cfg);
+            });
+          onTestFinished(() => slow.mockRestore());
+          const dropped = expect(send(sender, t)).rejects.toThrow(
+            task.StartSupersededError,
+          );
+          await opening.promise;
+          await t.stop();
+          stopped.resolve();
+          await dropped;
+          await t.executeCommand({ type: "scan" });
+          expect((await readCommand(commands, t.key)).type).toBe("stop");
+          expect((await readCommand(commands, t.key)).type).toBe("scan");
+        });
+
+        // A live cache holds the status of the rack, so only the other client reads it.
+        it.skipIf(cache).each([
+          { state: "starting", newer: "stop" },
+          { state: "starting", newer: "start" },
+          { state: "running", newer: "stop" },
+          { state: "running", newer: "start" },
+        ])(
+          "should be dropped by a $newer while it reads the status of a $state Driver",
+          async ({ state, newer }) => {
+            const { r, t } = await createStartingTask();
+            if (state === "running") await setRack(r.key, false);
+            const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+            onTestFinished(() => commands.close());
+            const reading = Promise.withResolvers<void>();
+            const replaced = Promise.withResolvers<void>();
+            const retrieve = sender.statuses.retrieveOwned.bind(sender.statuses);
+            const slow = vi
+              .spyOn(sender.statuses, "retrieveOwned")
+              .mockImplementationOnce(async (owners) => {
+                const statuses = await retrieve(owners);
+                reading.resolve();
+                await replaced.promise;
+                return statuses;
+              });
+            onTestFinished(() => slow.mockRestore());
+            const dropped = expect(send(sender, t)).rejects.toThrow(
+              task.StartSupersededError,
+            );
+            await reading.promise;
+            const next = sender.tasks.executeCommand({ task: t.key, type: newer });
+            replaced.resolve();
+            await dropped;
+            await setRack(r.key, false);
+            const key = await next;
+            await t.executeCommand({ type: "scan" });
+            expect((await readCommand(commands, t.key)).key).toBe(key);
+            expect((await readCommand(commands, t.key)).type).toBe("scan");
+          },
+        );
+      });
+
+      it("should fail a start whose Driver does not start in time", async () => {
+        const { t, openWriter } = await createStartingTask();
+        const began = performance.now();
+        await expect(t.start()).rejects.toThrow("Start the task again.");
+        expect(performance.now() - began).toBeGreaterThan(4900);
+        expect(openWriter).not.toHaveBeenCalled();
+      }, 10_000);
+
+      it("should count the hold in the timeout of the caller", async () => {
+        const { r, t } = await createStartingTask();
+        const timers = createManualTimer();
+        const wait = t.executeCommandSync({
+          type: "start",
+          timeout: TimeSpan.minutes(1),
+          timer: timers.start,
+        });
+        const timedOut = expect(wait).rejects.toThrow("timed out after 1m");
+        await sleep.sleep(TimeSpan.milliseconds(300));
+        await setRack(r.key, false);
+        const left = await timers.started(0);
+        expect(left.span.lessThan(TimeSpan.minutes(1))).toBe(true);
+        expect(left.span.greaterThan(TimeSpan.seconds(50))).toBe(true);
+        left.expire();
+        await timedOut;
+      });
+
+      it("should send the other commands of a batch at once", async () => {
+        const { r, t } = await createStartingTask();
+        const other = await (
+          await createRunningRack(sender)
+        ).createTask({
+          name: `other-${id.create()}`,
+          config: {},
+          type: "pagerduty_alert",
+        });
+        const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => commands.close());
+        const wait = sender.tasks.executeCommand({
+          commands: [
+            { task: t.key, type: "start" },
+            { task: other.key, type: "start" },
+          ],
+        });
+        const sent = await readCommand(commands, other.key);
+        await setRack(r.key, false);
+        const held = await readCommand(commands, t.key);
+        expect(await wait).toEqual([held.key, sent.key]);
       });
 
       it("should start the timeout once the command write ends", async () => {
@@ -1932,6 +2605,39 @@ describe("Task", async () => {
       }
     });
 
+    it("fails a start of a task with no rack at once", async () => {
+      const t = await client.tasks.create({
+        name: `unassigned-${id.create()}`,
+        config: {},
+        type: "pagerduty_alert",
+      });
+      expect(t.rack).toBeUndefined();
+      await client.tasks.retrieve({ key: t.key });
+      const { promise: written, resolve: seeWrite } =
+        Promise.withResolvers<status.Status>();
+      const off = client.statuses.store.subscribe(
+        (event) => {
+          if (event.variant === "set" && event.value.variant !== "disabled")
+            seeWrite(event.value);
+        },
+        statusKeyOf(task.resourceID(t.key)),
+      );
+      try {
+        await client.tasks.executeCommand({ task: t.key, type: "start" });
+        expect(await written).toMatchObject({
+          name: t.name,
+          variant: "error",
+          message: "Failed to start task",
+          description:
+            "The task has no Driver to run it. Select a device or a Driver for the " +
+            "task, then start it again.",
+          details: { running: false },
+        });
+      } finally {
+        off();
+      }
+    });
+
     it("sends a loading status for a rack whose running Driver warns", async () => {
       const warned = await client.racks.create({ name: `warned-${id.create()}` });
       const { t, key } = await createAlert(warned, "warned");
@@ -1952,6 +2658,52 @@ describe("Task", async () => {
       } finally {
         off();
       }
+    });
+
+    describe("a start that waits for its Driver", () => {
+      const holdStart = async () => {
+        await waitForStreamLive(client.connection);
+        const r = await client.racks.create({ name: `held-${id.create()}` });
+        const { t, key } = await createAlert(r, "held");
+        await client.tasks.retrieve({ key: t.key });
+        await setRackAliveAfterEcho(r.key);
+        const before = client.statuses.store.get(key);
+        await setRackStatus(r.key, "loading", "Driver is starting");
+        await expect
+          .poll(() => client.statuses.ownedBy(rack.resourceID(r.key))?.message)
+          .toBe("Driver is starting");
+        const wait = client.tasks.executeCommand({ task: t.key, type: "start" });
+        wait.catch(() => {});
+        await expect
+          .poll(() => client.statuses.store.get(key))
+          .toMatchObject({
+            variant: "loading",
+            message: "Waiting for the Driver to start",
+            details: { running: true },
+          });
+        return { r, t, key, before, wait };
+      };
+
+      it("shows the wait, then the command", async () => {
+        const { r, key, wait } = await holdStart();
+        await setRackStatus(r.key, "success", "Driver is running");
+        await wait;
+        await expect
+          .poll(() => client.statuses.store.get(key)?.message)
+          .toBe("Sending start command");
+      });
+
+      it("puts the last status back when another client stops the task", async () => {
+        const { t, key, before, wait } = await holdStart();
+        const seen: (string | undefined)[] = [];
+        const off = client.statuses.store.subscribe((event) => {
+          if (event.variant === "set") seen.push(event.value.message);
+        }, key);
+        onTestFinished(off);
+        await writer.tasks.executeCommand({ task: t.key, type: "stop" });
+        await expect(wait).rejects.toThrow(task.StartSupersededError);
+        expect(seen[0]).toBe(before?.message);
+      });
     });
 
     it("moves a stand-in to the next problem of its rack", async () => {
@@ -2076,6 +2828,203 @@ describe("Task", async () => {
           variant: "warning",
           message: "No response to the start command",
           details: { running: false },
+        });
+      } finally {
+        vi.useRealTimers();
+        off();
+      }
+    });
+
+    describe("a command sent while the Driver is away", () => {
+      // Once it is back, the Driver sends the status of each task again, with no
+      // command.
+      const resent = (
+        t: task.Task,
+        running: boolean,
+        overrides: Partial<task.Status> = {},
+      ): task.Status => {
+        const stat = createTaskStatus(t, "success", `resent-${id.create()}`);
+        return {
+          ...stat,
+          ...overrides,
+          details: { ...stat.details, running, configHash: t.configHash },
+        };
+      };
+      const send = async (name: string, type: string, running: boolean) => {
+        const r = await client.racks.create({ name: `away-${id.create()}` });
+        const { t, key } = await createAlert(r, name);
+        await client.tasks.retrieve({ key: t.key });
+        await setRackAliveAfterEcho(r.key);
+        await writeAndSee(resent(t, running));
+        await setRackStatus(r.key, "warning", "Driver not running");
+        await expect
+          .poll(() => client.statuses.ownedBy(rack.resourceID(r.key))?.message)
+          .toBe("Driver not running");
+        const cmd = await client.tasks.executeCommand({ task: t.key, type });
+        await expect
+          .poll(() => client.statuses.store.get(key)?.message)
+          .toBe("Driver not running");
+        return { t, key, cmd, rack: r };
+      };
+      const lostStop = {
+        variant: "warning",
+        message: "No response to the stop command",
+        description:
+          "The Driver was away from the Core and may not have got the command. The task still runs. Stop it again.",
+        details: { running: true },
+      };
+
+      it("says that a stop was lost when the task's status comes first", async () => {
+        const { t, key, cmd } = await send("task-first", "stop", true);
+        await writer.statuses.set(resent(t, true));
+        await expect
+          .poll(() => client.statuses.store.get(key))
+          .toMatchObject({ ...lostStop, details: { cmd, running: true } });
+      });
+
+      it("says that a stop was lost when the rack's status comes first", async () => {
+        const { t, key, rack: r } = await send("rack-first", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+      });
+
+      it("keeps the wait through the Core's outage copy", async () => {
+        const { t, key, rack: r } = await send("copy", "stop", true);
+        await writeAndSee(
+          resent(t, false, { variant: "warning", message: "Task stopped responding" }),
+        );
+        await setRackAliveAfterEcho(r.key);
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+      });
+
+      it("keeps the warning of a lost stop for as long as the task runs", async () => {
+        const { t, key, rack: r } = await send("sticky", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+        const later = resent(t, true);
+        const seen = Promise.withResolvers<void>();
+        const repeated: string[] = [];
+        const off = client.statuses.onWrite((s, { local }) => {
+          if (local && s.key === key) repeated.push(s.message);
+          if (s.message === later.message) seen.resolve();
+        });
+        await writer.statuses.set(later);
+        await seen.promise;
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+        off();
+        expect(repeated).toEqual([]);
+        await writeAndSee(resent(t, false));
+        await writeAndSee(resent(t, true));
+      });
+
+      it("hands the warning to write handlers after the Driver's status", async () => {
+        const { t, key, rack: r } = await send("order", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        const written: string[] = [];
+        const off = client.statuses.onWrite((s) => {
+          if (s.key === key) written.push(s.message);
+        });
+        onTestFinished(off);
+        const back = resent(t, true);
+        await writer.statuses.set(back);
+        await expect.poll(() => written).toEqual([back.message, lostStop.message]);
+      });
+
+      it("says that a stop was lost once the start it should have ended ends", async () => {
+        const { t, key, rack: r } = await send("starting", "stop", false);
+        fakeTimeouts();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        await setRackAliveAfterEcho(r.key);
+        await writeAndSee(
+          resent(t, false, { variant: "loading", message: "Starting task" }),
+        );
+        await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE.milliseconds);
+        expect(client.statuses.store.get(key)?.message).toBe("Starting task");
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+      });
+
+      it("shows nothing for a lost stop of a task that no longer runs", async () => {
+        const { t, rack: r } = await send("stopped", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        await writeAndSee(resent(t, false));
+      });
+
+      it("never covers an error of the Driver", async () => {
+        const { t, key, rack: r } = await send("failed", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        await writeAndSee(resent(t, true, { variant: "error", message: "Failed" }));
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+      });
+
+      it("ends the wait when the Driver answers a later command", async () => {
+        const { t, rack: r } = await send("later", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        const later = createTaskStatus(t, "success", "Scanned", id.create());
+        await writeAndSee(later);
+        await writeAndSee(resent(t, true));
+      });
+
+      it("asks to start a task that does not run again", async () => {
+        const { t, key, rack: r } = await send("start", "start", false);
+        await setRackAliveAfterEcho(r.key);
+        await writer.statuses.set(resent(t, false));
+        await expect
+          .poll(() => client.statuses.store.get(key))
+          .toMatchObject({
+            variant: "warning",
+            message: "No response to the start command",
+            description:
+              "The Driver was away from the Core and may not have got the command. Start the task again.",
+            details: { running: false },
+          });
+      });
+
+      it("says that a task runs its last deployed config after a lost redeploy", async () => {
+        const { t, key, rack: r } = await send("redeploy", "start", true);
+        await setRackAliveAfterEcho(r.key);
+        const old = resent(t, true);
+        await writer.statuses.set({
+          ...old,
+          details: { ...old.details, configHash: "deployed" },
+        });
+        await expect
+          .poll(() => client.statuses.store.get(key))
+          .toMatchObject({
+            message: "No response to the start command",
+            description:
+              "The Driver was away from the Core and may not have got the command. The task still runs its last deployed config. Start it again.",
+            details: { running: true, configHash: "deployed" },
+          });
+      });
+    });
+
+    it("keeps a running task running when no Driver answers its redeploy", async () => {
+      const alive = await createRunningRack(client);
+      const { t, key } = await createAlert(alive, "redeploy");
+      const { loading, off } = watchLoading(key);
+      try {
+        await client.tasks.retrieve({ key: t.key });
+        await setRackAliveAfterEcho(alive.key);
+        const running = createTaskStatus(t, "success", "Started task");
+        await writeAndSee({
+          ...running,
+          details: { ...running.details, configHash: "deployed" },
+        });
+        fakeTimeouts();
+        await client.tasks.executeCommand({ task: t.key, type: "start" });
+        await loading;
+        await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE.milliseconds);
+        expect(client.statuses.store.get(key)).toMatchObject({
+          variant: "warning",
+          message: "No response to the start command",
+          details: { running: true, configHash: "deployed" },
         });
       } finally {
         vi.useRealTimers();
@@ -2480,6 +3429,7 @@ describe("drifted", () => {
       config: { rate: 50, port: 8080, host: "localhost" },
       configHash: taskHash,
       internal: false,
+      tares: [],
       status: hasStatus
         ? task.statusZ().parse({
             message: "running",
@@ -2521,27 +3471,11 @@ describe("status composition", () => {
   it("should compose without a predicate scan of the status table", async () => {
     const testRack = await client.racks.create({ name: "status-scan-pin" });
     const t = await testRack.createTask({
-      name: "test",
+      name: `test ${id.create()}`,
       config: { routingKey: ROUTING_KEY },
       type: "pagerduty_alert",
     });
-    const communicatedStatus: task.Status = {
-      key: statusKeyOf(task.resourceID(t.key)),
-      owner: task.resourceID(t.key),
-      name: "test",
-      variant: "success",
-      labels: [],
-      details: {
-        running: false,
-        cmd: "",
-        configHash: "",
-        rack: testRack.key,
-        data: undefined,
-      },
-      message: "test",
-      description: "",
-      time: TimeStamp.now(),
-    };
+    const communicatedStatus = createStoppedStatus(t, testRack.key);
     const spy = vi.spyOn(client.statuses.store, "get");
     onTestFinished(() => spy.mockRestore());
     await client.statuses.set(communicatedStatus);

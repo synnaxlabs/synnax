@@ -165,7 +165,7 @@ func (d *dropper) Recovered(context.Context) ([]crash.Record, error) {
 	return d.records, nil
 }
 
-func (d *dropper) Close() error { return d.f.Close() }
+func (d *dropper) Close(context.Context) error { return d.f.Close() }
 
 var _ = Describe("Losses", func() {
 	It("Should count a commit that a second recovery lost as the rules allow, after "+

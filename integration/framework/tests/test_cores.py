@@ -93,7 +93,7 @@ class TestStart:
             assert ports == [first_port + 1, first_port + 2]
             log = processes[0].core.log_path.read_text()
             assert f"-l localhost:{first_port + 1}" in log
-            assert "--username synnax --password seldon" in log
+            assert "--username synnax --password synnax-test-password" in log
             assert "--disable-integrations ni" in log
             secrets = processes[0]._data / "secrets"
             assert secrets.is_dir()
@@ -169,6 +169,62 @@ class TestStart:
                 count=1,
                 log_dir=tmp_path,
             )
+
+
+class TestStartIsolated:
+    def test_start(self, binary: Path, tmp_path: Path) -> None:
+        """Should start a persisted Core with no Driver on a free local port, with the
+        login of the given connection and no TLS."""
+        login = SynnaxConnection(username="admin", password="pw", secure=True)
+        process = cores.start_isolated(
+            binary=binary, login=login, log_path=tmp_path / "core.log"
+        )
+        try:
+            connection = process.core.connection
+            assert connection.server_address == "localhost"
+            assert not connection.secure
+            log = process.core.log_path.read_text()
+            assert f"-l localhost:{connection.port}" in log
+            assert "--username admin --password pw" in log
+            assert "--no-driver" in log
+            assert " -m" not in log
+        finally:
+            cores.stop([process])
+
+    def test_samples(self, binary: Path, tmp_path: Path) -> None:
+        """Should keep the samples in the given folder, and leave it after a stop."""
+        samples = tmp_path / "samples"
+        samples.mkdir()
+        process = cores.start_isolated(
+            binary=binary,
+            login=SynnaxConnection(),
+            log_path=tmp_path / "core.log",
+            samples=samples,
+        )
+        (process._data / "cesium" / "1.seg").touch()
+        cores.stop([process])
+        assert not process._data.exists()
+        assert (samples / "1.seg").exists()
+
+    def test_not_ready(
+        self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should stop the Core and raise when it does not become ready."""
+        monkeypatch.setenv("FAKE_CORE_UNLICENSED", "1")
+        stopped: list[cores.Process] = []
+        stop = cores.stop
+
+        def record(processes: list[cores.Process]) -> None:
+            stopped.extend(processes)
+            stop(processes)
+
+        monkeypatch.setattr(cores, "stop", record)
+        with pytest.raises(RuntimeError, match="has no active license"):
+            cores.start_isolated(
+                binary=binary, login=SynnaxConnection(), log_path=tmp_path / "c.log"
+            )
+        assert len(stopped) == 1
+        assert stopped[0]._popen.returncode is not None
 
 
 class TestProcess:

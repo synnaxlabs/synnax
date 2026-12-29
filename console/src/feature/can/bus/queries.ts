@@ -86,8 +86,19 @@ const PICKED = {
   listenOnly: true,
 } as const;
 
+const pickedZ = z.string().min(1, "Interface is required");
+
+// A vendor's adapter has no identity until a person picks an interface, which sets a
+// valid one.
+const adapterZ = z.discriminatedUnion("backend", [
+  can.bus.socketcanAdapterZ,
+  can.bus.kvaserAdapterZ.extend({ ean: pickedZ }),
+  can.bus.gsUSBAdapterZ.extend({ serial: pickedZ }),
+]);
+
 /** The fields of a bus that its connect form edits. An empty key is a new bus. */
 export const formSchema = can.bus.busZ.pick(PICKED).extend({
+  adapter: adapterZ,
   rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   key: can.bus.keyZ.or(z.literal("")),
   status: can.bus.statusZ.optional(),
@@ -97,11 +108,18 @@ export type FormValues = z.infer<typeof formSchema>;
 
 export const formPath = deep.path<FormValues>();
 
+/** The adapter of each backend before a person enters an interface. */
+export const EMPTY_ADAPTERS: Record<can.bus.Backend, can.bus.Adapter> = {
+  socketcan: { backend: "socketcan", interface: "" },
+  kvaser: { backend: "kvaser", ean: "", serial: 0, interface: 0 },
+  gs_usb: { backend: "gs_usb", serial: "", interface: 0 },
+};
+
 export const INITIAL_VALUES: FormValues = {
   key: "",
   rack: 0,
   name: "",
-  adapter: { backend: "socketcan", interface: "" },
+  adapter: EMPTY_ADAPTERS.socketcan,
   bitrate: 500000,
   listenOnly: false,
 };

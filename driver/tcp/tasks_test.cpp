@@ -42,6 +42,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/bus/factory.h"
 #include "driver/bus/holders.h"
 #include "driver/bus/tasks.h"

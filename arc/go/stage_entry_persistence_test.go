@@ -64,7 +64,7 @@ var _ = Describe("Stage entry persistence on batched telemetry", func() {
 func is_low() {v f64} bool {
     return v < 300.0
 }
-sequence main {
+sequence main() {
     stage startup {
         600 -> step
         time.wait(250ms) => next
@@ -78,7 +78,7 @@ sequence main {
         900 -> step
     }
 }
-1 => main`
+1 => main()`
 	}
 
 	resolver := channelSymbols(map[string]channelDef{
@@ -88,20 +88,16 @@ sequence main {
 	})
 
 	newHarness := func(ctx SpecContext, check string) *runtimeHarness {
-		return newRuntimeHarness(
+		h := newRuntimeHarness(
 			ctx,
 			program(check),
 			resolver,
-			channels.Digest{Key: stepIdxKey, DataType: telem.TimestampT},
-			channels.Digest{Key: stepKey, DataType: telem.Int64T, Index: stepIdxKey},
-			channels.Digest{Key: sensorIdxKey, DataType: telem.TimestampT},
-			channels.Digest{
-				Key:      sensorKey,
-				DataType: telem.Float64T,
-				Index:    sensorIdxKey,
-			},
+			channels.Digest{Key: stepKey, DataType: telem.Int64T},
+			channels.Digest{Key: sensorKey, DataType: telem.Float64T},
 			channels.Digest{Key: seenKey, DataType: telem.Float64T},
 		)
+		h.channelState.SetClock(stepKey, stepIdxKey)
+		return h
 	}
 
 	stepWrites := func(fr telem.Frame[uint32]) (vals []int64, stamps []telem.TimeStamp) {

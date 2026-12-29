@@ -55,7 +55,8 @@ export const Window = (): ReactElement | null => {
   const ctx = Haul.useContext();
   const dragging = Haul.useDraggingRef();
 
-  const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+  // Capture runs before the drop target under the cursor sees the same dragenter.
+  const handleDragEnter = (event: React.DragEvent<HTMLDivElement>) => {
     if (Haul.isFileDrag(event, dragging.current))
       ctx?.start(Haul.ZERO_ITEM, [Haul.FILE]);
   };
@@ -79,7 +80,7 @@ export const Window = (): ReactElement | null => {
         isMain && CSS.BM("main", "primary"),
         menuProps.className,
       )}
-      onDragOver={handleDragOver}
+      onDragEnterCapture={handleDragEnter}
       onContextMenu={menuProps.open}
     >
       {isMain ? (

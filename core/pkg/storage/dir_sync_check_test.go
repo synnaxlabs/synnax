@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -41,7 +42,7 @@ func dirKey(id uint64) []byte {
 // open makes.
 type dirEngine struct {
 	layer *storage.Layer
-	close func() error
+	stop  func() error
 }
 
 func openDirLayer(
@@ -59,6 +60,7 @@ func openDirLayer(
 		Version:         "0.0.0",
 		KVFS:            pebblefs.New(fs),
 		TSFS:            fs,
+		LogFileSize:     LogFileSize,
 	})
 }
 
@@ -68,11 +70,7 @@ func openDirEngine(dirname string) func(context.Context, xfs.FS) (crash.Engine, 
 		if err != nil {
 			return nil, err
 		}
-		stop := GoRun(ctx, layer.Run)
-		return &dirEngine{
-			layer: layer,
-			close: func() error { return errors.Join(stop(), layer.Close(ctx)) },
-		}, nil
+		return &dirEngine{layer: layer, stop: GoRun(ctx, layer.Run)}, nil
 	}
 }
 
@@ -103,7 +101,9 @@ func (e *dirEngine) Recovered(context.Context) ([]crash.Record, error) {
 	return records, errors.Join(iter.Error(), iter.Close())
 }
 
-func (e *dirEngine) Close() error { return e.close() }
+func (e *dirEngine) Close(ctx context.Context) error {
+	return errors.Join(e.stop(), e.layer.Close(ctx))
+}
 
 var _ = Describe("Storage directory check", func() {
 	DescribeTable("Should keep the stores of a new storage directory after a crash "+

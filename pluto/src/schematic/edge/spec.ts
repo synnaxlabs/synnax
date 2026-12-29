@@ -12,23 +12,33 @@ import type { FC } from "react";
 import type { z } from "zod";
 
 import type { Node } from "@/schematic/node";
-import type { Diagram } from "@/vis/diagram";
 
-export interface EdgeProps extends Diagram.EdgeProps {
+export interface EdgeProps {
+  edgeKey: string;
+  /** sourceNode and targetNode are the keys of the nodes that the line joins. */
+  sourceNode: string;
+  targetNode: string;
+  selected: boolean;
   onChange: (p: Partial<schematic.EdgeConfig>) => void;
+  /** name is the name of the line, which its label draws unless it has its own text. */
+  name: string;
+  onNameChange: (name: string) => void;
   config: schematic.EdgeConfig;
   /** Whether the schematic outlines the line, as for a hover on its layer. */
   highlighted?: boolean;
+  /** Whether the line shows its grips while it is selected. */
+  grips?: boolean;
 }
 
 export type Edge = FC<EdgeProps>;
 
 /** Glyph is the symbol a signal line repeats along its length. */
-export type Glyph = "slash" | "foot" | "circle" | "cross";
+export type Glyph = "circle" | "cross";
 
 /** Stroke draws a thin signal line, plain, dashed, or with a repeated glyph. */
 export interface Stroke {
   dashed?: boolean;
+  heavy?: boolean;
   glyph?: Glyph;
 }
 
@@ -36,11 +46,11 @@ export interface Stroke {
  * Draw is how the line layer draws an edge: as a tube that merges with every tube it
  * meets, as such a tube inside a jacket or as a hose, or as a thin signal stroke.
  */
-export type Draw = "tube" | "jacketed" | "hose" | Stroke;
+type Tube = "tube" | "jacketed" | "hose" | "hydraulic" | "pneumatic" | "vacuum";
+export type Draw = Tube | Stroke;
 
 /** tubular returns true when draw is a tube, with or without a jacket. */
-export const tubular = (draw: Draw): draw is "tube" | "jacketed" | "hose" =>
-  typeof draw === "string";
+export const tubular = (draw: Draw): draw is Tube => typeof draw === "string";
 
 export interface Spec<
   Variant extends string = string,
@@ -54,8 +64,12 @@ export interface Spec<
   Edge: Edge;
   draw: Draw;
   defaultConfig: () => P;
-  /** Returns the full width the edge draws at a stroke width, extra lines included. */
-  renderedWidth: (strokeWidth: number) => number;
+  /** The states a line can read, in the order its properties show them. */
+  states: schematic.symbol.State[];
   /** Overrides the default fallback of each color field it lists. */
   colorFallbacks?: Node.ColorFallbacks;
+  /** wire is true for a line that carries a signal on a conductor, such as an electric
+   * signal or a data link. It passes a container's wall at a feedthrough or a gland,
+   * where a line that carries fluid passes at a port. */
+  wire?: boolean;
 }

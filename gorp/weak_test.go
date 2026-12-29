@@ -52,27 +52,27 @@ func newWeakChannelsRef() *gorp.KeyReference[string, *weakSymbol, uint32] {
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
 		Tag:      weakTag,
-		Targets:  func(s **weakSymbol) []uint32 { return (*s).Channels },
-		Locate: func(s **weakSymbol, k uint32) []string {
-			if i := slices.Index((*s).Channels, k); i >= 0 {
+		Targets:  func(s *weakSymbol) []uint32 { return s.Channels },
+		Locate: func(s *weakSymbol, k uint32) []string {
+			if i := slices.Index(s.Channels, k); i >= 0 {
 				return []string{"channels", strconv.Itoa(i)}
 			}
 			return nil
 		},
-		Detach: func(s **weakSymbol, k uint32) {
-			(*s).Channels = slices.DeleteFunc(
-				slices.Clone((*s).Channels),
+		Detach: func(s *weakSymbol, k uint32) {
+			s.Channels = slices.DeleteFunc(
+				slices.Clone(s.Channels),
 				func(v uint32) bool { return v == k },
 			)
 		},
 		Retarget: func(
 			_ context.Context,
 			_ gorp.Tx,
-			s **weakSymbol,
+			s *weakSymbol,
 			to map[uint32]uint32,
 		) error {
-			(*s).Channels = gorp.RetargetEach(
-				slices.Clone((*s).Channels),
+			s.Channels = gorp.RetargetEach(
+				slices.Clone(s.Channels),
 				to,
 				func(v uint32) uint32 { return v },
 				func(v *uint32, t uint32) { *v = t },
@@ -114,20 +114,20 @@ var _ = Describe("Weak reference", func() {
 		createChannel = func(ctx SpecContext, k uint32) {
 			GinkgoHelper()
 			counter.Store(max(counter.Load(), k))
-			Expect(channels.NewCreate().Entry(new(&weakChannel{Key: k})).Exec(ctx, db)).
+			Expect(channels.NewCreate().Entry(&weakChannel{Key: k}).Exec(ctx, db)).
 				To(Succeed())
 		}
-		deleteChannel = func(ctx SpecContext, k uint32) {
+		deleteChannel = func(ctx SpecContext) {
 			GinkgoHelper()
 			Expect(channels.NewDelete().
-				Where(gorp.MatchKeys[uint32, *weakChannel](k)).
+				Where(gorp.MatchKeys[uint32, *weakChannel](1)).
 				Exec(ctx, db)).To(Succeed())
 		}
-		retrieveSymbol = func(ctx SpecContext, k string) *weakSymbol {
+		retrieveSymbol = func(ctx SpecContext) *weakSymbol {
 			GinkgoHelper()
 			var s *weakSymbol
 			Expect(symbols.NewRetrieve().
-				Where(gorp.MatchKeys[string, *weakSymbol](k)).
+				Where(gorp.MatchKeys[string, *weakSymbol]("a")).
 				Entry(&s).
 				Exec(ctx, db)).To(Succeed())
 			return s
@@ -143,10 +143,10 @@ var _ = Describe("Weak reference", func() {
 			createChannel(ctx, 1)
 			createChannel(ctx, 2)
 			Expect(symbols.NewCreate().
-				Entry(new(&weakSymbol{Key: "a", Channels: []uint32{1, 2}})).
+				Entry(&weakSymbol{Key: "a", Channels: []uint32{1, 2}}).
 				Exec(ctx, db)).To(Succeed())
-			deleteChannel(ctx, 1)
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{1, 2}))
+			deleteChannel(ctx)
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{1, 2}))
 		})
 
 		It("Should keep the holder in the dependents of the deleted key", func(
@@ -154,9 +154,9 @@ var _ = Describe("Weak reference", func() {
 		) {
 			createChannel(ctx, 1)
 			Expect(symbols.NewCreate().
-				Entry(new(&weakSymbol{Key: "a", Channels: []uint32{1}})).
+				Entry(&weakSymbol{Key: "a", Channels: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			Expect(channels.Dependents(ctx, db, 1)).To(Equal([]gorp.Dependent{{
 				Holder:    gorp.Target{Table: "symbol", Key: "a"},
 				Reference: "channels",
@@ -217,7 +217,7 @@ var _ = Describe("Weak reference", func() {
 				createChannel(ctx, 1)
 				createChannel(ctx, 2)
 				Expect(symbols.NewCreate().
-					Entry(new(&weakSymbol{Key: "s", Channels: []uint32{1}})).
+					Entry(&weakSymbol{Key: "s", Channels: []uint32{1}}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(deleteHeld(ctx, planned, nil, 1, 2)).
 					To(Equal([]call{{entry: &weakChannel{Key: 1}, held: held}}))
@@ -232,7 +232,7 @@ var _ = Describe("Weak reference", func() {
 		) {
 			createChannel(ctx, 1)
 			Expect(symbols.NewCreate().
-				Entry(new(&weakSymbol{Key: "s", Channels: []uint32{1}})).
+				Entry(&weakSymbol{Key: "s", Channels: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
 			calls, err := deleteHeld(ctx, false, validate.ErrValidation, 1)
 			Expect(err).To(MatchError(validate.ErrValidation))
@@ -250,7 +250,7 @@ var _ = Describe("Weak reference", func() {
 			func(ctx SpecContext, change func(SpecContext, gorp.Tx) error) {
 				createChannel(ctx, 1)
 				Expect(symbols.NewCreate().
-					Entry(new(&weakSymbol{Key: "s", Channels: []uint32{1}})).
+					Entry(&weakSymbol{Key: "s", Channels: []uint32{1}}).
 					Exec(ctx, db)).To(Succeed())
 				var calls []call
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -283,7 +283,7 @@ var _ = Describe("Weak reference", func() {
 				"a write that drops the link",
 				func(ctx SpecContext, tx gorp.Tx) error {
 					return symbols.NewCreate().
-						Entry(new(&weakSymbol{Key: "s"})).
+						Entry(&weakSymbol{Key: "s"}).
 						Exec(ctx, tx)
 				},
 			),
@@ -296,9 +296,9 @@ var _ = Describe("Weak reference", func() {
 			createChannel(ctx, 1)
 			createChannel(ctx, 2)
 			Expect(symbols.NewCreate().
-				Entry(new(&weakSymbol{Key: "a", Channels: []uint32{1}})).
+				Entry(&weakSymbol{Key: "a", Channels: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 		})
 
 		It("Should move the holders of a deleted key with RetargetFromMissing", func(
@@ -310,7 +310,7 @@ var _ = Describe("Weak reference", func() {
 				map[uint32]uint32{1: 2},
 				gorp.RetargetFromMissing(),
 			)).To(Succeed())
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{2}))
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{2}))
 			Expect(channels.Dependents(ctx, db, 2)).
 				To(ConsistOf(HaveField("Holder", gorp.Target{Table: "symbol", Key: "a"})))
 		})
@@ -322,7 +322,7 @@ var _ = Describe("Weak reference", func() {
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring("channel 1 does not exist")),
 			))
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{1}))
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{1}))
 		})
 
 		It("Should refuse a missing target with RetargetFromMissing", func(
@@ -337,7 +337,7 @@ var _ = Describe("Weak reference", func() {
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring("channel 3 does not exist")),
 			))
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{1}))
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{1}))
 		})
 	})
 
@@ -361,11 +361,11 @@ var _ = Describe("Weak reference", func() {
 
 		It("Should accept a key that was issued and deleted", func(ctx SpecContext) {
 			createChannel(ctx, 1)
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			Expect(symbols.NewCreate().
-				Entry(new(&weakSymbol{Key: "a", Channels: []uint32{1}})).
+				Entry(&weakSymbol{Key: "a", Channels: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{1}))
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{1}))
 		})
 
 		It("Should reject a key that was never issued at its position", func(
@@ -373,7 +373,7 @@ var _ = Describe("Weak reference", func() {
 		) {
 			createChannel(ctx, 1)
 			Expect(symbols.NewCreate().
-				Entry(new(&weakSymbol{Key: "a", Channels: []uint32{1, 2}})).
+				Entry(&weakSymbol{Key: "a", Channels: []uint32{1, 2}}).
 				Exec(ctx, db)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError("channels.1: channel 2 was never issued: validation error"),
@@ -391,23 +391,23 @@ var _ = Describe("Weak reference", func() {
 							Tables:   []string{"channel"},
 							OnDelete: gorp.Weak,
 							Kind:     gorp.Use,
-							Targets: func(n **weakNote) []gorp.Target {
-								if (*n).Target == nil {
+							Targets: func(n *weakNote) []gorp.Target {
+								if n.Target == nil {
 									return nil
 								}
-								return []gorp.Target{*(*n).Target}
+								return []gorp.Target{*n.Target}
 							},
 						},
 					),
 				},
 			}))
 			createChannel(ctx, 1)
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			Expect(notes.NewCreate().
-				Entry(new(&weakNote{Key: "a", Target: &gorp.Target{Table: "channel", Key: "1"}})).
+				Entry(&weakNote{Key: "a", Target: &gorp.Target{Table: "channel", Key: "1"}}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(notes.NewCreate().
-				Entry(new(&weakNote{Key: "b", Target: &gorp.Target{Table: "channel", Key: "2"}})).
+				Entry(&weakNote{Key: "b", Target: &gorp.Target{Table: "channel", Key: "2"}}).
 				Exec(ctx, db),
 			).To(MatchError(ContainSubstring("channel 2 was never issued")))
 		})
@@ -418,18 +418,18 @@ var _ = Describe("Weak reference", func() {
 
 		It("Should keep a deleted key", func(ctx SpecContext) {
 			createChannel(ctx, 1)
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			s := &weakSymbol{Key: "a", Channels: []uint32{1}}
-			Expect(symbols.DropDangling(ctx, db, &s)).To(BeFalse())
+			Expect(symbols.DropDangling(ctx, db, s)).To(BeFalse())
 			Expect(s.Channels).To(Equal([]uint32{1}))
 		})
 
 		It("Should drop a key that was never issued", func(ctx SpecContext) {
 			createChannel(ctx, 1)
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			never := counter.Load() + 1
 			s := &weakSymbol{Key: "a", Channels: []uint32{1, never}}
-			Expect(symbols.DropDangling(ctx, db, &s)).To(BeTrue())
+			Expect(symbols.DropDangling(ctx, db, s)).To(BeTrue())
 			Expect(s.Channels).To(Equal([]uint32{1}))
 		})
 	})
@@ -439,21 +439,29 @@ var _ = Describe("Weak reference", func() {
 			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
 		})
+		openChannels := func(
+			ctx SpecContext,
+		) (*gorp.Table[uint32, *weakChannel], error) {
+			return gorp.OpenTable(ctx, gorp.TableConfig[uint32, *weakChannel]{
+				DB:   db,
+				Name: "channel",
+			})
+		}
+		openSymbols := func(
+			ctx SpecContext,
+		) (*gorp.Table[string, *weakSymbol], error) {
+			return gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
+				DB:         db,
+				Name:       "symbol",
+				References: []gorp.Reference[string, *weakSymbol]{newWeakChannelsRef()},
+			})
+		}
 
 		It("Should reject a holder whose open target table has no Issued", func(
 			ctx SpecContext,
 		) {
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *weakChannel]{
-				DB:   db,
-				Name: "channel",
-			}))
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
-				DB:   db,
-				Name: "symbol",
-				References: []gorp.Reference[string, *weakSymbol]{
-					newWeakChannelsRef(),
-				},
-			})).Error().To(MatchError(
+			MustOpen(openChannels(ctx))
+			Expect(openSymbols(ctx)).Error().To(MatchError(
 				`[gorp] - weak reference channels of table "symbol" points at ` +
 					`table "channel", which has no Issued`,
 			))
@@ -464,17 +472,8 @@ var _ = Describe("Weak reference", func() {
 			func(
 				ctx SpecContext,
 			) {
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
-					DB:   db,
-					Name: "symbol",
-					References: []gorp.Reference[string, *weakSymbol]{
-						newWeakChannelsRef(),
-					},
-				}))
-				Expect(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *weakChannel]{
-					DB:   db,
-					Name: "channel",
-				})).Error().To(MatchError(
+				MustOpen(openSymbols(ctx))
+				Expect(openChannels(ctx)).Error().To(MatchError(
 					`[gorp] - weak reference channels of table "symbol" points at ` +
 						`table "channel", which has no Issued`,
 				))
@@ -484,17 +483,9 @@ var _ = Describe("Weak reference", func() {
 		It(
 			"Should free the holder's name after a rejected open",
 			func(ctx SpecContext) {
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *weakChannel]{
-					DB:   db,
-					Name: "channel",
-				}))
-				Expect(gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
-					DB:   db,
-					Name: "symbol",
-					References: []gorp.Reference[string, *weakSymbol]{
-						newWeakChannelsRef(),
-					},
-				})).Error().To(MatchError(ContainSubstring("which has no Issued")))
+				MustOpen(openChannels(ctx))
+				Expect(openSymbols(ctx)).Error().
+					To(MatchError(ContainSubstring("which has no Issued")))
 				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
 					DB:   db,
 					Name: "symbol",
@@ -542,11 +533,11 @@ var _ = Describe("Held through cascades", func() {
 						Table:    "cascade_node",
 						OnDelete: gorp.Cascade,
 						Kind:     gorp.Place,
-						Targets: func(n **cascadeNode) []uint32 {
-							if (*n).Parent == 0 {
+						Targets: func(n *cascadeNode) []uint32 {
+							if n.Parent == 0 {
 								return nil
 							}
-							return []uint32{(*n).Parent}
+							return []uint32{n.Parent}
 						},
 					},
 				),
@@ -562,8 +553,8 @@ var _ = Describe("Held through cascades", func() {
 						Table:    "cascade_node",
 						OnDelete: gorp.Weak,
 						Kind:     gorp.Use,
-						Targets: func(m **cascadeMark) []uint32 {
-							return []uint32{(*m).Node}
+						Targets: func(m *cascadeMark) []uint32 {
+							return []uint32{m.Node}
 						},
 					},
 				),
@@ -573,11 +564,11 @@ var _ = Describe("Held through cascades", func() {
 						Table:    "cascade_node",
 						OnDelete: gorp.Cascade,
 						Kind:     gorp.Place,
-						Targets: func(m **cascadeMark) []uint32 {
-							if (*m).Owner == 0 {
+						Targets: func(m *cascadeMark) []uint32 {
+							if m.Owner == 0 {
 								return nil
 							}
-							return []uint32{(*m).Owner}
+							return []uint32{m.Owner}
 						},
 					},
 				),
@@ -714,11 +705,11 @@ var _ = Describe("Held with a cascaded holder", func() {
 					Table:    "node",
 					OnDelete: gorp.Cascade,
 					Kind:     gorp.Place,
-					Targets: func(n **heldNode) []uint32 {
-						if (*n).Parent == 0 {
+					Targets: func(n *heldNode) []uint32 {
+						if n.Parent == 0 {
 							return nil
 						}
-						return []uint32{(*n).Parent}
+						return []uint32{n.Parent}
 					},
 				}),
 			},
@@ -733,8 +724,8 @@ var _ = Describe("Held with a cascaded holder", func() {
 						Table:    "node",
 						OnDelete: gorp.Weak,
 						Kind:     gorp.Use,
-						Targets: func(s **heldSymbol) []uint32 {
-							return []uint32{(*s).Node}
+						Targets: func(s *heldSymbol) []uint32 {
+							return []uint32{s.Node}
 						},
 					},
 				),
@@ -750,7 +741,7 @@ var _ = Describe("Held with a cascaded holder", func() {
 				Entries(&[]*heldNode{{Key: 1}, {Key: 2, Parent: 1}}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(symbols.NewCreate().
-				Entry(new(&heldSymbol{Key: "s", Node: 2})).
+				Entry(&heldSymbol{Key: "s", Node: 2}).
 				Exec(ctx, db)).To(Succeed())
 			var called []uint32
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

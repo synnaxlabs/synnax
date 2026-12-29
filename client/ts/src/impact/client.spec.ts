@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { DataType, id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
@@ -17,17 +19,20 @@ import {
   AccessDeniedError,
   NotFoundError,
   PlanChangedError,
+  TooLargeError,
   ValidationError,
 } from "@/index";
-import { lineplot } from "@/lineplot";
 import { project } from "@/project";
+import type { query } from "@/query";
 import { task } from "@/task";
 import {
   createTestClient,
   createTestClientWithPolicy,
   holdChanges,
+  newStoredChannel,
   waitForCacheCurrent,
 } from "@/testutil";
+import { udp } from "@/udp";
 
 const client = createTestClient();
 
@@ -39,12 +44,13 @@ const createChannel = async (): Promise<channel.Channel> =>
     dataType: DataType.FLOAT32,
   });
 
-const createPlot = async (ch: channel.Key): Promise<lineplot.LinePlot> => {
-  const proj = await client.projects.create({ name: id.create() });
-  return await client.lineplots.create({
-    project: proj.key,
+const createSocket = async (ch: channel.Key): Promise<udp.socket.Socket> => {
+  const rack = await client.racks.create({ name: id.create() });
+  return await client.udp.sockets.create({
+    rack: rack.key,
     name: id.create(),
-    channels: { y1: [ch] },
+    local: { port: 5020 },
+    reads: { "entry#message": { channels: { "/lat": ch } } },
   });
 };
 
@@ -52,7 +58,7 @@ const createReadTask = async (ch: channel.Key): Promise<task.Task> => {
   const rack = await client.racks.create({ name: id.create() });
   const device = await client.modbus.servers.create({
     rack: rack.key,
-    name: "plc",
+    name: uniqueName("plc"),
     connection: { transport: "tcp", address: { host: "127.0.0.1" } },
   });
   return await rack.createTask({
@@ -70,11 +76,11 @@ const deleteOf = (...keys: channel.Key[]): impact.Change => impact.deleteChannel
 describe("impact", () => {
   it("should plan a delete and apply it with the plan's token", async () => {
     const ch = await createChannel();
-    const plot = await createPlot(ch.key);
+    const socket = await createSocket(ch.key);
     const plan = await client.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([
       {
-        record: lineplot.resourceID(plot.key),
+        record: udp.socket.resourceID(socket.key),
         effect: "detach",
         choices: [],
         notes: [],
@@ -89,7 +95,7 @@ describe("impact", () => {
 
   it("should apply a delete with no token and return its records", async () => {
     const ch = await createChannel();
-    await createPlot(ch.key);
+    await createSocket(ch.key);
     const applied = await client.impact.apply(deleteOf(ch.key));
     expect(applied.records).toEqual([channel.resourceID(ch.key)]);
     expect(applied.entries).toEqual([]);
@@ -99,7 +105,7 @@ describe("impact", () => {
   it("should refuse a stale token with the plan as it is now", async () => {
     const ch = await createChannel();
     const stale = await client.impact.plan(deleteOf(ch.key));
-    const plot = await createPlot(ch.key);
+    const socket = await createSocket(ch.key);
     const err = await client.impact
       .apply(deleteOf(ch.key), { token: stale.token })
       .catch((e: unknown) => e);
@@ -107,7 +113,7 @@ describe("impact", () => {
     const now = impact.planOf(err as PlanChangedError);
     expect(now.entries).toEqual([
       {
-        record: lineplot.resourceID(plot.key),
+        record: udp.socket.resourceID(socket.key),
         effect: "detach",
         choices: [],
         notes: [],
@@ -203,7 +209,6 @@ describe("impact", () => {
       const ch = await client.channels.create({
         name: id.create(),
         dataType: "timestamp",
-        isIndex: true,
         group: g.key,
       });
       const change = impact.ungroupGroups([g.key]);
@@ -220,11 +225,7 @@ describe("impact", () => {
 
     it("should move a channel into a channel folder", async () => {
       const g = await createFolder();
-      const ch = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const ch = await newStoredChannel(client);
       const change = impact.moveChannels([ch.key], g.key);
       const planned = await client.impact.plan(change);
       expect(planned.records).toEqual([
@@ -240,11 +241,7 @@ describe("impact", () => {
     });
 
     it("should rename a channel", async () => {
-      const ch = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const ch = await newStoredChannel(client);
       const name = id.create();
       const change = impact.renameChannel(ch.key, name);
       const planned = await client.impact.plan(change);
@@ -258,11 +255,7 @@ describe("impact", () => {
     });
 
     it("should refuse the token of a channel rename to another name", async () => {
-      const ch = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const ch = await newStoredChannel(client);
       const planned = await client.impact.plan(
         impact.renameChannel(ch.key, id.create()),
       );
@@ -275,19 +268,16 @@ describe("impact", () => {
 
     it("should edit the expression of a calculation that names a renamed channel", async () => {
       const source = await createChannel();
-      const calc = await client.channels.create({
+      const calc = await client.calculations.create({
         name: id.create(),
-        virtual: true,
-        dataType: DataType.FLOAT32,
         expression: `return ${source.name} * 2`,
       });
-      const { calculation } = (await client.channels.retrieve(calc.key)).payload;
       const name = id.create();
       const change = impact.renameChannel(source.key, name);
       const planned = await client.impact.plan(change);
       expect(planned.entries).toEqual([
         {
-          record: { type: "calculation", key: calculation },
+          record: { type: "calculation", key: calc.key },
           effect: "update_text",
           choices: [],
           notes: [],
@@ -295,7 +285,10 @@ describe("impact", () => {
       ]);
       await client.impact.apply(change, { token: planned.token });
       await expect
-        .poll(async () => (await client.channels.retrieve(calc.key)).expression)
+        .poll(
+          async () =>
+            (await client.calculations.retrieve({ key: calc.key })).expression,
+        )
         .toEqual(`return ${name} * 2`);
     });
 
@@ -351,13 +344,12 @@ describe("impact", () => {
   });
 
   describe("import", () => {
-    const logFile = (...keys: channel.Key[]): string =>
-      JSON.stringify({
-        version: 2,
-        type: "log",
-        name: id.create(),
-        channels: keys.map((key) => ({ channel: key })),
-      });
+    const logText = (keys: channel.Key[], padding: string = ""): string =>
+      `{${padding}"version":2,"type":"log","name":"${id.create()}","channels":${JSON.stringify(
+        keys.map((key) => ({ channel: key })),
+      )}}`;
+    const logFile = (...keys: channel.Key[]): Uint8Array<ArrayBuffer> =>
+      new TextEncoder().encode(logText(keys));
 
     it("should plan the raw keys of a file and import it with the plan's picks", async () => {
       const kept = await createChannel();
@@ -393,6 +385,142 @@ describe("impact", () => {
       expect(applied.records).toHaveLength(1);
       const imported = await client.logs.retrieve({ key: applied.records[0].key });
       expect(imported.channels.map(({ channel }) => channel)).toEqual([kept.key]);
+    });
+
+    it.each([
+      ["refuse a taken name", {}],
+      ["number a taken name with renameIfTaken", { renameIfTaken: true }],
+    ])("should %s", async (_, opts: query.NameOptions) => {
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(logFile(), {
+        filename: "Pressures.json",
+        parent: project.resourceID(proj.key),
+        ...opts,
+      });
+      const [first] = (await client.impact.apply(change)).records;
+      const { name } = await client.logs.retrieve({ key: first.key });
+      const again = client.impact.apply(change);
+      if (opts.renameIfTaken !== true) {
+        await expect(again).rejects.toThrow(`a log named ${name} already exists`);
+        return;
+      }
+      const [second] = (await again).records;
+      expect((await client.logs.retrieve({ key: second.key })).name).toBe(
+        `${name} (1)`,
+      );
+    });
+
+    it("should send a Blob file again for each request", async () => {
+      const kept = await createChannel();
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(
+        new Blob([logText([kept.key])], { type: "application/json" }),
+        { filename: "Pressures.json", parent: project.resourceID(proj.key) },
+      );
+      const plan = await client.impact.plan(change);
+      expect(plan.entries.map(({ record }) => record)).toEqual([
+        channel.resourceID(kept.key),
+      ]);
+      const applied = await client.impact.apply(change, { token: plan.token });
+      expect(applied.records).toHaveLength(1);
+    });
+
+    it("should plan and import a file whose text, escaped as a JSON string, is larger than a request takes", async () => {
+      const kept = await createChannel();
+      // Each newline escapes to two characters, so the text of the file escaped as a
+      // JSON string is about 7.8 MB, and the file is 3.9 MB.
+      const file = new TextEncoder().encode(
+        logText([kept.key], "\n".repeat(3_900_000)),
+      );
+      expect(file.byteLength).toBeLessThan(4 * 1024 * 1024);
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(file, {
+        filename: "Pressures.json",
+        parent: project.resourceID(proj.key),
+      });
+      const plan = await client.impact.plan(change);
+      expect(plan.entries.map(({ record }) => record)).toEqual([
+        channel.resourceID(kept.key),
+      ]);
+      const applied = await client.impact.apply(change, { token: plan.token });
+      expect(applied.records).toHaveLength(1);
+    });
+
+    // sized returns the text of a log of keys padded to size bytes.
+    const sized = (size: number, ...keys: channel.Key[]): Uint8Array<ArrayBuffer> =>
+      new TextEncoder().encode(logText(keys, " ".repeat(size - logText(keys).length)));
+
+    it("should plan a file of the most bytes that an import takes", async () => {
+      const kept = await createChannel();
+      const proj = await client.projects.create({ name: id.create() });
+      const file = sized(REQUEST_SIZE_LIMIT, kept.key);
+      expect(file.byteLength).toEqual(REQUEST_SIZE_LIMIT);
+      const plan = await client.impact.plan(
+        impact.importFile(file, {
+          filename: "Pressures.json",
+          parent: project.resourceID(proj.key),
+        }),
+      );
+      expect(plan.entries.map(({ record }) => record)).toEqual([
+        channel.resourceID(kept.key),
+      ]);
+    });
+
+    it("should refuse a file one byte larger than an import takes, before it sends it", async () => {
+      const file = sized(REQUEST_SIZE_LIMIT + 1);
+      const change = impact.importFile(file, { filename: "Pressures.json" });
+      for (const send of [
+        async () => await client.impact.plan(change),
+        async () => await client.impact.apply(change),
+      ]) {
+        const err = await send().then(
+          () => null,
+          (e: unknown) => e,
+        );
+        expect(err).toBeInstanceOf(TooLargeError);
+        expect(err).toHaveProperty(
+          "message",
+          "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+        );
+        // The cause of an HTTP 413 would have no size.
+        expect(err).toHaveProperty(
+          "cause",
+          expect.objectContaining({ size: 4_194_305, limit: 4_194_304 }),
+        );
+        expect((err as TooLargeError).cause).toBeInstanceOf(RequestTooLarge);
+      }
+    });
+
+    it("should plan an import with the most picks that an import takes", async () => {
+      const kept = await createChannel();
+      const picks: impact.Pick[] = Array.from(
+        { length: impact.MAX_IMPORT_PICKS },
+        (_, i) => ({ record: channel.resourceID(4_294_967_295 - i), effect: "drop" }),
+      );
+      const plan = await client.impact.plan(
+        impact.importFile(logFile(kept.key), { filename: "Pressures.json" }),
+        { picks },
+      );
+      expect(plan.entries.map(({ record }) => record)).toEqual([
+        channel.resourceID(kept.key),
+      ]);
+    });
+
+    it("should refuse an import with more picks than an import takes, before it sends the file", async () => {
+      const change = impact.importFile(logFile(), { filename: "Pressures.json" });
+      const picks: impact.Pick[] = Array.from(
+        { length: impact.MAX_IMPORT_PICKS + 1 },
+        (_, i) => ({ record: channel.resourceID(i + 1), effect: "drop" }),
+      );
+      for (const send of [
+        () => client.impact.plan(change, { picks }),
+        () => client.impact.apply(change, { picks }),
+      ])
+        await expect(send()).rejects.toThrow(
+          new ValidationError(
+            "an import takes at most 2,000 picks, and this one has 2,001",
+          ),
+        );
     });
 
     it("should refuse an import with no filename", async () => {

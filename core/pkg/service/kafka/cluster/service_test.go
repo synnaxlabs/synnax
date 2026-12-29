@@ -17,13 +17,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -49,19 +46,9 @@ var _ = Describe("Service", func() {
 		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, 1)
+		stat = env.Status
+		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
 			ctx,
 			db,
@@ -102,7 +89,7 @@ var _ = Describe("Service", func() {
 		var c cluster.Cluster
 		c.SetDefaults()
 		c.Rack = rackSvc.EmbeddedKey
-		c.Name = "Plant Cluster"
+		c.Name = "Plant Cluster " + uuid.New().String()
 		c.Brokers = []net.Address{{Host: "kafka.example.com"}}
 		return c
 	}
@@ -112,14 +99,13 @@ var _ = Describe("Service", func() {
 			RecordKey: recordKey,
 			Message:   message,
 			Pointer:   pointer,
-			Index:     1,
 			Channel:   2,
 		}
 	}
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Cluster password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -127,7 +113,7 @@ var _ = Describe("Service", func() {
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     r,
 		}}
@@ -146,7 +132,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Cluster CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -161,7 +147,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		pemText, keyText := certtestutil.NewPair()
 		c := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "Cluster client"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem:  pemText,
 		}}
 		var key []byte
@@ -640,10 +626,10 @@ var _ = Describe("Service", func() {
 			changed := make(chan cluster.Cluster, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
 				_ context.Context,
-				r gorp.TxReader[cluster.Key, cluster.Cluster],
+				r gorp.TxReader[cluster.Key, *cluster.Cluster],
 			) {
 				for ch := range r {
-					changed <- ch.Value
+					changed <- *ch.Value
 				}
 			}))
 			c := create(ctx)
@@ -895,58 +881,34 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Group", func() {
-		It(
-			"Should keep a cluster only in a group under its rack",
-			func(ctx SpecContext) {
-				r := create(ctx)
-				under := group.Group{
-					Key:    uuid.New(),
-					Name:   "Pumps",
-					Parent: new(r.Rack.ResourceID()),
-					Scope:  resource.TypeDevice,
-				}
-				top := group.Group{
-					Key:   uuid.New(),
-					Name:  "Top",
-					Scope: resource.TypeDevice,
-				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
-					Exec(ctx, tx)).To(Succeed())
-				move := func(g group.Key) error {
-					act := cluster.NewSetAction(cluster.SetPayload{
-						Path:  []string{"group"},
-						Value: g,
-					})
-					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
-				}
-				Expect(move(under.Key)).To(Succeed())
-				var got cluster.Cluster
-				Expect(svc.NewRetrieve().
-					Where(cluster.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(Equal(&under.Key))
-				other := createRack(ctx, cluster.Integration)
-				toOther := cluster.NewSetAction(cluster.SetPayload{
-					Path:  []string{"rack"},
-					Value: other,
-				})
-				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
-				got = cluster.Cluster{}
-				Expect(svc.NewRetrieve().
-					Where(cluster.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(BeNil())
-				Expect(
-					move(top.Key),
-				).To(MatchError(ContainSubstring("does not sit under rack")))
-				r.Key, r.Group = uuid.Nil(), &top.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &r)).
-					To(MatchError(ContainSubstring("does not sit under rack")))
-			},
-		)
-	})
+	racktestutil.DescribeGroups(
+		"cluster",
+		func() racktestutil.Groups[cluster.Key, cluster.Action] {
+			return racktestutil.Groups[cluster.Key, cluster.Action]{
+				Tx:           tx,
+				Racks:        rackSvc,
+				Integrations: []rack.Integration{cluster.Integration},
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (cluster.Key, rack.Key, error) {
+					e := newCluster()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) cluster.Action {
+					return cluster.NewSetAction(
+						cluster.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key cluster.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

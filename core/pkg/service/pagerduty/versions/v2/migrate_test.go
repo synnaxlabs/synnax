@@ -133,22 +133,21 @@ var _ = Describe("Migrate", func() {
 			withKey.Key, withoutKey.Key = uuid.New(), uuid.New()
 			withKey.RoutingKey = "0123456789abcdef0123456789abcdef"
 			withKey.Alerts = []v1.Alert{{Key: "a", Status: "s"}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.TaskConfig](db).
-				Set(ctx, withKey, withoutKey)).To(Succeed())
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.TaskConfig](db).
+				Set(ctx, &withKey, &withoutKey)).To(Succeed())
 			table := MustOpen(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[uuid.UUID, v2.TaskConfig]{
+				gorp.TableConfig[uuid.UUID, *v2.TaskConfig]{
 					DB:         db,
 					Migrations: []gorp.Migration{v2.Migration},
 				},
 			))
 			var cfgs []v2.TaskConfig
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[uuid.UUID, v2.TaskConfig](
+			Expect(gorp.BindValues(table.NewRetrieve().
+				Where(gorp.MatchKeys[uuid.UUID, *v2.TaskConfig](
 					withKey.Key,
 					withoutKey.Key,
-				)).
-				Entries(&cfgs).
+				)), &cfgs).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfgs[0].Alerts).To(Equal(withKey.Alerts))
 			for _, cfg := range cfgs {

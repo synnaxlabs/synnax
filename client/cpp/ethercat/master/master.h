@@ -14,8 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/ethercat/master/actions.gen.h"
 #include "client/cpp/ethercat/master/json.gen.h"
 #include "client/cpp/ethercat/master/types.gen.h"
@@ -25,8 +23,21 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/ethercat/master/pb/ethercat_master.pb.h"
-#include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
+namespace api::ethercat_master::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::ethercat_master {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+}
 
 namespace synnax::ethercat::master {
 /// @brief the channel on which the Core publishes each EtherCAT master that a write
@@ -54,6 +65,13 @@ using DispatchClient = freighter::
 using DeleteClient = freighter::
     UnaryClient<grpc::ethercat_master::DeleteRequest, google::protobuf::Empty>;
 
+/// @brief the options of Client::create.
+struct CreateOptions {
+    /// @brief whether an EtherCAT master whose name is taken gets the first free
+    /// number, such as "eth0 (1)". Without it, a taken name is a VALIDATION error.
+    bool rename_if_taken = false;
+};
+
 /// @brief creates, retrieves, dispatches actions to, and deletes EtherCAT masters in a
 /// Core.
 class Client {
@@ -65,15 +83,19 @@ public:
         std::unique_ptr<DeleteClient> delete_client
     );
 
-    /// @brief creates the masters, and sets the key the Core assigns to each one.
+    /// @brief creates the masters, and sets the key and the stored name of each one.
     /// @param masters the masters to create.
+    /// @param options the options of the create.
     /// @returns an error if the create failed.
-    [[nodiscard]] x::errors::Error create(std::vector<Master> &masters) const;
+    [[nodiscard]] x::errors::Error
+    create(std::vector<Master> &masters, const CreateOptions &options = {}) const;
 
-    /// @brief creates the master, and sets the key the Core assigns to it.
+    /// @brief creates the master, and sets its key and its stored name.
     /// @param master the master to create.
+    /// @param options the options of the create.
     /// @returns an error if the create failed.
-    [[nodiscard]] x::errors::Error create(Master &master) const;
+    [[nodiscard]] x::errors::Error
+    create(Master &master, const CreateOptions &options = {}) const;
 
     /// @brief retrieves the master with the given key.
     /// @param key the key of the master.

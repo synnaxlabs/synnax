@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group } from "@/group";
 import { createOf, reduceAll } from "@/sift/environment/actions";
 import {
   type Action,
@@ -44,11 +43,7 @@ export const DELETE_CHANNEL_NAME = "sy_sift_environment_delete";
 
 type Stored = Omit<Environment, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -62,7 +57,7 @@ export interface ClientConfig extends statused.Config {}
  * Sift, a client certificate with no private key, or a file certificate or secret of
  * another rack.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -70,14 +65,6 @@ export class Client extends statused.Client<
   New,
   "environments"
 > {
-  /**
-   * Builds requests that move environments between groups. The group must sit under
-   * the rack of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "sift_environment",
@@ -92,12 +79,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...environment }: Environment): Stored => environment,
-      request: {
-        list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
-      },
+      request: statused.grouped({ cursor, compareCursors, matches, serverComputed }),
       createUnkeyed: true,
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },

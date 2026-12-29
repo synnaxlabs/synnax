@@ -45,7 +45,7 @@ func jsonFields(msg icd.Message) []icd.JSONField {
 func variantOf[T icd.JSONFieldVariant](f icd.JSONField) T {
 	GinkgoHelper()
 	v, ok := f.Variant.(T)
-	return MustBeOk(v, ok)
+	return MustBeOK(v, ok)
 }
 
 // writeChannel returns a v0 channel with key that sends ch as a JSON number.
@@ -460,9 +460,8 @@ var _ = Describe("WriteMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v1.WriteConfig {
 		GinkgoHelper()
 		var cfg v1.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v1.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v1.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v1.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v1.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -491,7 +490,7 @@ var _ = Describe("WriteMigration", func() {
 				staticField("/site", payload.JSONTypeString, "north"),
 				generatedField("/id", payload.GeneratorTypeUUID, nil),
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v0.WriteConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v0.WriteConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrate(ctx)
 			cfg := read(ctx, old.Key)
@@ -509,7 +508,7 @@ var _ = Describe("WriteMigration", func() {
 
 	It("Should stage nothing for a config without channels", func(ctx SpecContext) {
 		old := writeConfig()
-		Expect(gorp.WrapWriter[uuid.UUID, v0.WriteConfig](db).Set(ctx, old)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v0.WriteConfig](db).Set(ctx, &old)).
 			To(Succeed())
 		migrate(ctx)
 		Expect(read(ctx, old.Key).Device).To(Equal(new(device.TypedKey(old.Device))))
@@ -520,8 +519,7 @@ var _ = Describe("WriteMigration", func() {
 	It("Should do nothing without stored configs", func(ctx SpecContext) {
 		migrate(ctx)
 		var cfgs []v1.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v1.WriteConfig]().
-			Entries(&cfgs).
+		Expect(gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v1.WriteConfig](), &cfgs).
 			Exec(ctx, db)).To(Succeed())
 		Expect(cfgs).To(BeEmpty())
 	})

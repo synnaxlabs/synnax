@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -81,13 +82,13 @@ func modelOf(before, after map[string]refHolder, touched []string) set.Set[strin
 
 var _ = Describe("Reference changes over random commits", Ordered, func() {
 	var (
-		holders  *gorp.Table[string, refHolder]
+		holders  *gorp.Table[string, *refHolder]
 		channels []channel.Key
 		labels   []uuid.UUID
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, refHolder]{
+		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, *refHolder]{
 			DB:         db,
 			Name:       "signals_test_holder",
 			References: refHolderReferences(),
@@ -106,7 +107,7 @@ var _ = Describe("Reference changes over random commits", Ordered, func() {
 		}
 		for range 3 {
 			l := label.Label{Key: uuid.New(), Name: nextName(), Color: labelColor}
-			Expect(gorp.NewCreate[uuid.UUID, label.Label]().Entry(&l).Exec(ctx, db)).
+			Expect(gorp.NewCreate[uuid.UUID, *label.Label]().Entry(&l).Exec(ctx, db)).
 				To(Succeed())
 			labels = append(labels, l.Key)
 		}
@@ -176,12 +177,14 @@ var _ = Describe("Reference changes over random commits", Ordered, func() {
 					state[key] = h
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					err := holders.NewCreate().Entries(&writes).Exec(ctx, tx)
+					err := holders.NewCreate().
+						Entries(new(lo.ToSlicePtr(writes))).
+						Exec(ctx, tx)
 					if err != nil || len(deletes) == 0 {
 						return err
 					}
 					return holders.NewDelete().
-						Where(gorp.MatchKeys[string, refHolder](deletes...)).
+						Where(gorp.MatchKeys[string, *refHolder](deletes...)).
 						Exec(ctx, tx)
 				})).To(Succeed())
 				want := modelOf(before, state, touched)

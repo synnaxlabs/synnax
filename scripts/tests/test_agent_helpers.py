@@ -12,23 +12,22 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH, git
+from scripts_common import FakeGH, git, stub_env, write_stubs
 
 AGENT = Path(__file__).resolve().parents[1] / "agent"
 THREAD = "PRRT_kwDOabc-1"
 
 
 def env(gh: FakeGH) -> dict[str, str]:
-    return {
-        **os.environ,
-        "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_AUTHOR_NAME": "Agent",
-        "GIT_AUTHOR_EMAIL": "agent@example.com",
-        "GIT_COMMITTER_NAME": "Agent",
-        "GIT_COMMITTER_EMAIL": "agent@example.com",
-    }
+    return stub_env(
+        gh.bin_dir,
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_AUTHOR_NAME="Agent",
+        GIT_AUTHOR_EMAIL="agent@example.com",
+        GIT_COMMITTER_NAME="Agent",
+        GIT_COMMITTER_EMAIL="agent@example.com",
+    )
 
 
 class Repo:
@@ -230,15 +229,14 @@ class TestGitSyncPR:
 
     def test_should_refuse_when_the_remote_moves_after_fetch(self, repo: Repo) -> None:
         repo.owner_push("main", "m.txt", "m\n")
-        hook = repo.work / ".git" / "hooks" / "post-merge"
-        hook.write_text(
+        hook = (
             "#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n"
             f"cd {repo.owner} && git fetch -q origin"
             " && git switch -q -C feature origin/feature"
             " && echo r > r.txt && git add r.txt && git commit -qm r"
             " && git push -q origin feature\n"
         )
-        hook.chmod(0o755)
+        write_stubs(repo.work / ".git" / "hooks", {"post-merge": hook})
         result = repo.sync("7")
         assert result.returncode == 1
         assert "Someone else pushed" in result.stderr

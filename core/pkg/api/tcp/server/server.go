@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.tcp.server")
+	v := validate.New()
 	v.NotNil("server", c.Server)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -77,6 +77,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		// RenameIfTaken gives a server whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	}
 	// CreateResponse carries the created servers with their keys.
 	CreateResponse struct {
@@ -130,9 +133,11 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Server.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.cfg.Server.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Servers {
-		req.Servers[i] = withoutStatus(req.Servers[i])
+		req.Servers[i].Status = nil
 		if err := w.Create(ctx, &req.Servers[i]); err != nil {
 			return CreateResponse{}, err
 		}
@@ -181,15 +186,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// withoutStatus drops a status the client sent, because the Core owns each status.
-func withoutStatus(sv server.Server) server.Server {
-	sv.Status = nil
-	return sv
-}
-
-// DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one server.
 type DispatchRequest = actions.DispatchRequest[server.Key, server.Action]
 
 // Dispatch applies the action sequence to the server atomically. Subscribers to the

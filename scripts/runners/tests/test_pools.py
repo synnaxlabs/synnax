@@ -12,8 +12,8 @@ import synnax as sy
 from common import BUSY, IDLE, OFFLINE
 from conftest import Client
 from pools import (
-    POOL_INDEX,
-    WAIT_INDEX,
+    POOL_TIME,
+    WAIT_TIME,
     PoolReport,
     count_channels,
     pool_counts,
@@ -38,7 +38,7 @@ class TestPools:
     def test_should_map_the_cpp_pool_apart_from_the_build_pool(self) -> None:
         assert pool_of(CPP | {"Linux"}) == "ubuntu-cpp-bot"
 
-    def test_should_map_a_build_bot_that_takes_cpp_jobs_to_the_build_pool(
+    def test_should_map_a_build_bot_with_the_cpp_label_to_the_build_pool(
         self,
     ) -> None:
         assert pool_of(BUILD | CPP) == "ubuntu-build-bot"
@@ -132,11 +132,9 @@ WAIT = "runner_total_queue_wait"
 
 def report(client: Client) -> PoolReport:
     publisher = Publisher(
-        client=client,
-        name="pools",
-        channels=[POOL_INDEX, *count_channels(), WAIT_INDEX, *wait_channels()],
-        report=lambda *_: None,
+        client=client, name="pools", channels=[], report=lambda *_: None
     )
+    publisher.retarget_timed({POOL_TIME: count_channels(), WAIT_TIME: wait_channels()})
     return PoolReport(publisher=publisher)
 
 

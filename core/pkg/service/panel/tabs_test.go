@@ -24,9 +24,8 @@ var _ = Describe("Tabs", func() {
 	retrieve := func(ctx context.Context, db *gorp.DB, key panel.Key) panel.Panel {
 		GinkgoHelper()
 		var res panel.Panel
-		Expect(gorp.NewRetrieve[panel.Key, panel.Panel]().
-			Where(gorp.MatchKeys[panel.Key, panel.Panel](key)).
-			Entry(&res).
+		Expect(gorp.BindValue(gorp.NewRetrieve[panel.Key, *panel.Panel]().
+			Where(gorp.MatchKeys[panel.Key, *panel.Panel](key)), &res).
 			Exec(ctx, db)).To(Succeed())
 		return res
 	}
@@ -53,7 +52,7 @@ var _ = Describe("Tabs", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return plotSvc.NewWriter(tx).Delete(ctx, deleted)
 		})).To(Succeed())
-		leaf := MustBeOk(asLeaf(retrieve(ctx, db, p.Key).Root))
+		leaf := MustBeOK(asLeaf(retrieve(ctx, db, p.Key).Root))
 		Expect(leaf.Tabs).To(HaveLen(2))
 		Expect(leaf.Tabs[0].Key()).To(Equal(deleted))
 	})

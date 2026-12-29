@@ -12,6 +12,7 @@ package log_test
 import (
 	"context"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -55,10 +56,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
 		DB:    db,
 		Group: groupSvc,
@@ -80,11 +78,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:   db,
 		ImEx: imexSvc,
 	}))
-	proj.Name = "test-project"
+})
+
+// Each spec gets a project of its own, because a name is unique in its project.
+var _ = BeforeEach(func(ctx SpecContext) {
+	proj = project.Project{Name: uuid.New().String()}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
-})
+}, OncePerOrdered)
 
 // fixedColor returns a fixed color reference to the hex color.
 func fixedColor(hex string) *color.Ref {

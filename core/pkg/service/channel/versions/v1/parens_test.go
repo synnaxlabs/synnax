@@ -76,9 +76,8 @@ var _ = Describe("TouchParens", func() {
 		MustSucceed(parser.ParseBody(body))
 	})
 
-	It("Should lex with the config that it is given", func() {
-		cfg := parser.Config{AllowDashedNames: true}
-		Expect(v1.TouchParens("return half (tank-pt)", cfg)).
+	It("Should keep a name with a dash whole", func() {
+		Expect(v1.TouchParens("return half (tank-pt)")).
 			To(Equal("return half(tank-pt)"))
 	})
 
@@ -107,7 +106,7 @@ var _ = Describe("TouchParens", func() {
 	)
 })
 
-var _ = Describe("NewParenMigration", func() {
+var _ = Describe("ParenMigration", func() {
 	It("Should make the parens of each stored calculation touch", func(
 		ctx SpecContext,
 	) {
@@ -120,17 +119,19 @@ var _ = Describe("NewParenMigration", func() {
 			Expression:  "return math.abs (x)",
 		}
 		plain := v1.Channel{Name: "plain", Leaseholder: 1, LocalKey: 6}
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, calculation, plain)).
+		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, &calculation, &plain)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "Channel",
-			Migrations: []gorp.Migration{v1.NewParenMigration(parser.Config{})},
+			Migrations: []gorp.Migration{v1.ParenMigration},
 		})).To(Succeed())
 		var out []v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Where(gorp.MatchKeys[v1.Key, v1.Channel](calculation.Key(), plain.Key())).
-			Entries(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValues(
+			gorp.NewRetrieve[v1.Key, *v1.Channel]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Channel](calculation.Key(), plain.Key())),
+			&out,
+		).Exec(ctx, db)).To(Succeed())
 		Expect(out).To(HaveLen(2))
 		Expect(out[0].Expression).To(Equal("return math.abs(x)"))
 		Expect(out[1].Expression).To(BeEmpty())

@@ -16,8 +16,8 @@ import (
 
 // Resources returns the resource.Provider of tasks. Searches and lists leave out
 // internal tasks.
-func (s *Service) Resources() *resource.TableProvider[Key, Task] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Task]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Task] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Task]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

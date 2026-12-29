@@ -11,7 +11,6 @@ package channel_test
 
 import (
 	"fmt"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,8 +18,8 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -32,13 +31,7 @@ import (
 var _ = Describe("Calculation records breaker", func() {
 	var u user.User
 	BeforeEach(func(ctx SpecContext) {
-		u = MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			rbacSvc,
-			userSvc,
-			user.User{Name: "breaker-" + uuid.New().String()},
-		))
+		u = CreateUser(ctx, db, layer)
 		grantOn(
 			ctx,
 			u.ResourceID(),
@@ -66,6 +59,18 @@ var _ = Describe("Calculation records breaker", func() {
 			return layer.Calculation.NewWriter(tx).Create(ctx, &c)
 		})).To(Succeed())
 		return c
+	}
+	// createCalculated creates a channel that a calculation of input writes.
+	createCalculated := func(ctx SpecContext, input channel.Channel) channel.Channel {
+		GinkgoHelper()
+		return MustSucceed(calctestutil.Creator{
+			DB:          db,
+			Channel:     channelSvc,
+			Calculation: layer.Calculation,
+		}.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			Expression: fmt.Sprintf("return %s * 2", input.Name),
+		}))
 	}
 	rename := func(ctx SpecContext, key channel.Key) error {
 		_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
@@ -111,16 +116,9 @@ var _ = Describe("Calculation records breaker", func() {
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			ch := MustSucceed(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
-				Channels: []apichannel.Channel{{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Virtual:    true,
-					Expression: fmt.Sprintf("return %s * 2", input.Name),
-				}},
-			})).Channels[0]
+			ch := createCalculated(ctx, input)
 			edited := fmt.Sprintf("return %s * 5", input.Name)
-			rec := recordsOf(ctx, ch.Key)[0]
+			rec := recordsOf(ctx, ch.Key())[0]
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := layer.Calculation.NewWriter(tx).Apply(
 					ctx,
@@ -133,8 +131,8 @@ var _ = Describe("Calculation records breaker", func() {
 				)
 				return err
 			})).To(Succeed())
-			Expect(rename(ctx, ch.Key)).To(Succeed())
-			Expect(recordsOf(ctx, ch.Key)[0].Expression).To(Equal(edited))
+			Expect(rename(ctx, ch.Key())).To(Succeed())
+			Expect(recordsOf(ctx, ch.Key())[0].Expression).To(Equal(edited))
 		},
 	)
 
@@ -142,20 +140,13 @@ var _ = Describe("Calculation records breaker", func() {
 		ctx SpecContext,
 	) {
 		input := createChannel(ctx, telem.Float32T)
-		ch := MustSucceed(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
-			Channels: []apichannel.Channel{{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
-			}},
-		})).Channels[0]
-		rec := recordsOf(ctx, ch.Key)[0]
+		ch := createCalculated(ctx, input)
+		rec := recordsOf(ctx, ch.Key())[0]
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Calculation.NewWriter(tx).Delete(ctx, rec.Key)
 		})).To(Succeed())
-		Expect(rename(ctx, ch.Key)).To(Succeed())
-		Expect(recordsOf(ctx, ch.Key)).To(BeEmpty())
+		Expect(rename(ctx, ch.Key())).To(Succeed())
+		Expect(recordsOf(ctx, ch.Key())).To(BeEmpty())
 	})
 
 	It(
@@ -164,25 +155,10 @@ var _ = Describe("Calculation records breaker", func() {
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			req := apichannel.CreateRequest{
-				Channels: []apichannel.Channel{{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Virtual:    true,
-					Expression: fmt.Sprintf("return %s * 2", input.Name),
-				}},
-				RetrieveIfNameExists: true,
-			}
-			first := MustSucceed(createChannels(AuthedCtx(ctx, u), req)).Channels[0]
+			first := createCalculated(ctx, input)
 			// The grants that v63_grant_calculations gives a v0.62 policy of create and
 			// retrieve on channels.
-			v := MustSucceed(rbactestutil.CreateUser(
-				ctx,
-				db,
-				rbacSvc,
-				userSvc,
-				user.User{Name: "creator-" + uuid.New().String()},
-			))
+			v := CreateUser(ctx, db, layer)
 			grantOn(
 				ctx,
 				v.ResourceID(),
@@ -191,8 +167,20 @@ var _ = Describe("Calculation records breaker", func() {
 				resource.ID{Type: resource.TypeCalculation},
 				resource.ID{Type: resource.TypeFramer},
 			)
-			found := MustSucceed(createChannels(AuthedCtx(ctx, v), req)).Channels[0]
-			Expect(found.Key).To(Equal(first.Key))
+			found := MustSucceed(createChannels(
+				AuthedCtx(ctx, v),
+				apichannel.CreateRequest{
+					Channels: []apichannel.Channel{{
+						Name:     first.Name,
+						DataType: first.DataType,
+						Virtual:  true,
+					}},
+					RetrieveIfNameExists: true,
+				},
+			)).Channels[0]
+			Expect(found.Key).To(Equal(first.Key()))
+			Expect(found.Calculated).To(BeTrue())
+			Expect(found.Calculation).To(Equal(new(recordsOf(ctx, first.Key())[0].Key)))
 		},
 	)
 })

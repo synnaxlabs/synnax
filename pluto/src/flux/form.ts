@@ -21,7 +21,6 @@ import {
   deep,
   type destructor,
   state,
-  strings,
   TimeSpan,
 } from "@synnaxlabs/x";
 import {
@@ -36,6 +35,7 @@ import {
 } from "react";
 import type { z } from "zod";
 
+import { refusalText } from "@/flux/errors";
 import {
   errorResult,
   loadingResult,
@@ -91,6 +91,11 @@ export interface CreateFormParams<
    * "create". Defaults to whether the form holds no stored record.
    */
   isNew?: (values: z.infer<Schema>) => boolean;
+  /**
+   * Builds the text that a field shows for a value that the Core refused. Return null
+   * for the default, a sentence that names the field.
+   */
+  refusalText?: (path: string, message: string) => string | null;
   mountListeners?: (
     params: FormMountListenersParams<Query, Schema>,
   ) => destructor.Destructor | destructor.Destructor[];
@@ -240,7 +245,7 @@ interface PersistParams<
     Pick<UseFormParams<Query, Schema>, "beforeValidate" | "beforeSave" | "afterSave">,
     Pick<
       CreateFormParams<Query, Schema>,
-      "name" | "schema" | "update" | "statusName" | "isNew"
+      "name" | "schema" | "update" | "statusName" | "isNew" | "refusalText"
     > {
   params: FormBeforeSaveParams<Query, Schema>;
   stored: RefObject<z.infer<Schema> | undefined>;
@@ -251,6 +256,28 @@ interface PersistParams<
   /** Returns false once the form shows another record than the one the save writes. */
   current: () => boolean;
 }
+
+/**
+ * Takes the place of the record in its request off the front of an error path. A create
+ * of one record sends a list of one, so its error path starts with "0" or with the name
+ * of the list, as "labels.0.name" does. A batch adds "requests.0" ahead of that.
+ * @param written - the values that the refused save sent. A list that they hold is a
+ * value of the record, so its name stays.
+ */
+const ownPath = <Schema extends z.ZodType<query.Data>>(
+  path: string[],
+  schema: Schema,
+  written: z.infer<Schema>,
+): string[] => {
+  if (path.length > 1 && path[0] === "0") return path.slice(1);
+  let own = path;
+  while (own.length > 2 && own[1] === "0") {
+    const [list] = caseconv.snakeToCamelPath(own.slice(0, 1), { schema }).path;
+    if (deep.resolve(written, list) != null) break;
+    own = own.slice(2);
+  }
+  return own;
+};
 
 /**
  * Puts a Core refusal of one value on the field that shows it, as a sentence about the
@@ -264,14 +291,17 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   schema: Schema,
   form: Form.UseReturn<Schema>,
   written: z.infer<Schema>,
+  textOf: CreateFormParams<query.Params, Schema>["refusalText"],
 ): boolean => {
   if (!PathError.matchExact(error)) return false;
-  const { path: camel } = caseconv.snakeToCamelPath(error.path, { schema });
+  const own = ownPath(error.path, schema, written);
+  const { path: camel } = caseconv.snakeToCamelPath(own, { schema });
   const path = deep.resolvePath(camel.join(deep.SEPARATOR), written);
   if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return false;
   const target = deep.target(path);
-  const field = strings.toSentence(deep.element(path, -1));
-  const message = `${field} ${error.error.message}`;
+  const refusal = error.error.message;
+  const message =
+    textOf?.(path, refusal) ?? refusalText(deep.element(path, -1), refusal);
   form.setStatus(target, { key: path, variant: "error", message });
   if (form.focus(target, { optional: true, exact: true })) return true;
   form.clearStatus(target);
@@ -296,6 +326,7 @@ const persist = async <
   update,
   statusName,
   isNew,
+  refusalText: textOf,
   beforeValidate,
   beforeSave,
   afterSave,
@@ -317,7 +348,8 @@ const persist = async <
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
-    if (signal?.aborted === true) {
+    // The form can re-point at another record during validation or `beforeSave`.
+    if (signal?.aborted === true || !current()) {
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
@@ -342,7 +374,7 @@ const persist = async <
       explicit &&
       written !== undefined &&
       current() &&
-      markRefusedField(error, schema, params, written)
+      markRefusedField(error, schema, params, written, textOf)
     ) {
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
@@ -410,6 +442,7 @@ export const createForm = <
   update,
   statusName,
   isNew,
+  refusalText: textOf,
   initialValues: baseInitialValues,
   normalizeQuery,
 }: CreateFormParams<Query, Schema>): UseForm<Query, Schema> => {
@@ -527,21 +560,21 @@ export const createForm = <
       resetKeeping(pendingPaths)(next);
     };
 
-    // Form state is built once, so a query pointing at a different record has
-    // to replace it.
-    const readQuery = useRef(memoQuery);
+    // Form state is built once, so a client or query pointing at a different record
+    // has to replace it. Each replacement holds a new object.
+    const shown = useRef({ client, query: memoQuery });
     const valuesRef = useSyncedRef(values);
     const retrievedRef = useSyncedRef(retrieved);
     useLayoutEffect(() => {
-      if (readQuery.current === memoQuery) return;
-      readQuery.current = memoQuery;
+      if (shown.current.client === client && shown.current.query === memoQuery) return;
+      shown.current = { client, query: memoQuery };
       abandonedRef.current = false;
       abortRef.current = new AbortController();
       unsaved.current = new Set();
       sending.current = new Set();
       stored.current = retrievedRef.current;
       form.reset(valuesRef.current);
-    }, [memoQuery, form]);
+    }, [client, memoQuery, form]);
 
     const runSave = async (
       opts: query.FetchOptions,
@@ -552,7 +585,9 @@ export const createForm = <
         setResult(nullClientResult<undefined>(`update ${name}`));
         return false;
       }
-      const issuedFor = readQuery.current;
+      const issuedFor = shown.current;
+      const current = () => shown.current === issuedFor;
+      const reset = resetKeeping(() => unsaved.current);
       const sent = unsaved.current;
       sending.current = sent;
       unsaved.current = new Set();
@@ -563,13 +598,19 @@ export const createForm = <
           client,
           query: memoQuery,
           ...form,
-          set: noNotifySet,
-          reset: resetKeeping(() => unsaved.current),
+          // Once the form re-points, it holds another record.
+          set: (target, value, options) => {
+            if (current()) noNotifySet(target, value, options);
+          },
+          reset: (next) => {
+            if (current()) reset(next);
+          },
         },
         stored,
         update,
         statusName,
         isNew,
+        refusalText: textOf,
         beforeValidate,
         beforeSave,
         afterSave,
@@ -577,11 +618,11 @@ export const createForm = <
         addStatus,
         signal,
         explicit,
-        current: () => readQuery.current === issuedFor,
+        current,
       });
       const saved = persisted != null;
       // The form re-pointed at another record while this save ran.
-      if (readQuery.current !== issuedFor) return saved;
+      if (!current()) return saved;
       if (!saved) sent.forEach((path) => unsaved.current.add(path));
       else if (stored.current === persisted.read) stored.current = persisted.written;
       // A listener reset landed during the save. It can be older than the write, so
@@ -611,12 +652,12 @@ export const createForm = <
         if (explicit) queued.request.explicit = true;
         return await queued.promise;
       }
-      const issuedFor = memoQuery;
       const request = { explicit };
       const promise = (pendingSave.current ?? Promise.resolve()).then(async () => {
         if (queuedSave.current?.promise === promise) queuedSave.current = null;
         // A queued save reads the live form, which now holds another record.
-        return readQuery.current === issuedFor
+        const { current } = shown;
+        return current.client === client && current.query === memoQuery
           ? await runSave(opts, request.explicit)
           : false;
       });

@@ -10,7 +10,9 @@
 import type { FileTransport, UploadBody } from "@synnaxlabs/freighter";
 import * as z from "zod";
 
+import { sizeChecked } from "@/errors";
 import { group } from "@/group";
+import type { query } from "@/query";
 import { resource } from "@/resource";
 
 /**
@@ -40,9 +42,10 @@ const importParamsZ = z
     fileName: z.string().min(1).optional(),
     parent: resource.idZ.transform((id) => resource.idToString(id)).optional(),
     group: group.keyZ.optional(),
+    renameIfTaken: z.boolean().optional(),
   })
   .refine(({ filename, fileName }) => filename != null || fileName != null, {
-    message: "required",
+    error: "required",
     path: ["filename"],
   })
   .transform(({ filename, fileName, ...rest }) => ({
@@ -69,7 +72,8 @@ export type FilenameOptions =
 
 /** Options for a single import call. */
 export type ImportOptions = Options &
-  FilenameOptions & {
+  FilenameOptions &
+  query.NameOptions & {
     /**
      * The resource to create the imported resource under, such as the project of a
      * project item. The Core creates the resource with its parent in a single
@@ -124,16 +128,22 @@ export class Client {
    * source file's name (used to name the resource when the file carries no name), and
    * the parent resource to create the resource under, and the group to put it in.
    * @returns the new resource's resource ID as stamped by the Core.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
+   * because of its size.
    */
   async import(
     source: UploadBody,
     { encoding, ...params }: ImportOptions,
   ): Promise<resource.ID> {
-    return await this.cfg.file.upload(
-      "/imex/import",
-      source,
-      { encoding, params, paramsSchema: importParamsZ },
-      resource.idZ,
+    return await sizeChecked(
+      async () =>
+        await this.cfg.file.upload(
+          "/imex/import",
+          source,
+          { encoding, params, paramsSchema: importParamsZ },
+          resource.idZ,
+        ),
+      "file",
     );
   }
 

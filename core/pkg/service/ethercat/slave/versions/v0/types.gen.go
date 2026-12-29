@@ -21,6 +21,7 @@ import (
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	master "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -83,7 +84,7 @@ type OpModeChoice struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OpModeChoice) Validate() error {
-	v := validate.New("OpModeChoice")
+	v := validate.New()
 	if o.Sync0Cycle != nil {
 		v.GreaterThanEq("sync0_cycle", *o.Sync0Cycle, 1)
 		v.LessThanEq("sync0_cycle", *o.Sync0Cycle, 4294967295)
@@ -114,7 +115,7 @@ type PDOEntry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PDOEntry) Validate() error {
-	v := validate.New("PDOEntry")
+	v := validate.New()
 	v.GreaterThanEq("bit_length", p.BitLength, 1)
 	return v.Error()
 }
@@ -129,7 +130,7 @@ type InputEntry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputEntry) Validate() error {
-	v := validate.New("InputEntry")
+	v := validate.New()
 	v.GreaterThanEq("pdo_index", i.PDOIndex, 6656)
 	v.LessThanEq("pdo_index", i.PDOIndex, 7167)
 	v.Exec(i.PDOEntry.Validate)
@@ -146,7 +147,7 @@ type OutputEntry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OutputEntry) Validate() error {
-	v := validate.New("OutputEntry")
+	v := validate.New()
 	v.GreaterThanEq("pdo_index", o.PDOIndex, 5632)
 	v.LessThanEq("pdo_index", o.PDOIndex, 6143)
 	v.Exec(o.PDOEntry.Validate)
@@ -164,7 +165,7 @@ type PDOs struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PDOs) Validate() error {
-	v := validate.New("PDOs")
+	v := validate.New()
 	for i := range p.Inputs {
 		v.Exec(func() error { return validate.PathedError(p.Inputs[i].Validate(), "inputs", strconv.Itoa(i)) })
 	}
@@ -238,7 +239,7 @@ func (r *ReadBinding) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadBinding) Validate() error {
-	v := validate.New("ReadBinding")
+	v := validate.New()
 	v.Ternaryf("samples", !r.Samples.IsValid(), "invalid samples: %v", r.Samples)
 	v.NonZero("channel", r.Channel)
 	return v.Error()
@@ -594,7 +595,7 @@ func (u StartupParameter) DataType() StartupParameterType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u StartupParameter) Validate() error {
-	v := validate.New("StartupParameter")
+	v := validate.New()
 	v.Ternary("data_type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -679,7 +680,7 @@ type WriteBinding struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteBinding) Validate() error {
-	v := validate.New("WriteBinding")
+	v := validate.New()
 	v.NonZero("command", w.Command)
 	return v.Error()
 }
@@ -804,7 +805,7 @@ type CatalogMode struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CatalogMode) Validate() error {
-	v := validate.New("CatalogMode")
+	v := validate.New()
 	if c.Bus != nil {
 		v.GreaterThanEq("bus", *c.Bus, 1)
 		v.LessThanEq("bus", *c.Bus, 2)
@@ -831,7 +832,7 @@ type Settings struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Settings) Validate() error {
-	v := validate.New("Settings")
+	v := validate.New()
 	if s.Mode != nil {
 		v.Exec(func() error { return validate.PathedError(s.Mode.Validate(), "mode") })
 	}
@@ -876,23 +877,21 @@ type Slave struct {
 	OpMode *OpModeChoice `json:"op_mode,omitzero" msgpack:"op_mode,omitempty"`
 	// StartupParameters are the CoE objects the Driver writes to the slave in PRE-OP.
 	StartupParameters []StartupParameter `json:"startup_parameters" msgpack:"startup_parameters"`
-	// ReadIndex is the index channel of the channels that the slave reads into.
-	ReadIndex *channel.Key `json:"read_index,omitzero" msgpack:"read_index,omitempty"`
-	// WriteStateIndex is the index channel of the state channels of the slave's
-	// outputs.
-	WriteStateIndex *channel.Key `json:"write_state_index,omitzero" msgpack:"write_state_index,omitempty"`
 	// ReadBindings are the channels of the input entries.
 	ReadBindings []ReadBinding `json:"read_bindings" msgpack:"read_bindings"`
 	// WriteBindings are the channels of the output entries.
 	WriteBindings []WriteBinding `json:"write_bindings" msgpack:"write_bindings"`
 	// Status is the current operational status of the slave.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Project is the project that holds the slave. Absent when the slave is global. A
+	// slave of a master in a project is always in that project.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Slave) Validate() error {
-	v := validate.New("Slave")
+	v := validate.New()
 	v.NotEmptyString("name", s.Name)
 	v.LessThanEq("serial", s.Serial, 9007199254740991)
 	v.Ternary("identifier", !validatePattern0.MatchString(string(s.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")

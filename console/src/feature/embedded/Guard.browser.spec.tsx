@@ -10,7 +10,7 @@
 import { auth, TimeSpan, TimeStamp } from "@synnaxlabs/client";
 import { testClientParams } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { scheduler, sleep } from "@synnaxlabs/x";
+import { scheduler, sleep, type timer } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -32,15 +32,45 @@ const { port } = testClientParams();
 
 const { client, live } = await createDesktopUser();
 
-const renderGuard = async (): ReturnType<typeof createDesktopWrapper> => {
+const renderGuard = async (
+  props: Omit<Embedded.GuardProps, "children"> = {},
+): ReturnType<typeof createDesktopWrapper> => {
   const result = await createDesktopWrapper();
   render(
-    <Embedded.Guard>
+    <Embedded.Guard {...props}>
       <span>workspace</span>
     </Embedded.Guard>,
     { wrapper: result.wrapper },
   );
   return result;
+};
+
+interface ManualTimer {
+  span: TimeSpan;
+  /** Expires the timer, unless it was cancelled. */
+  expire: () => void;
+}
+
+/** Starts timers that expire only when a spec expires them. */
+const createManualTimer = (): { start: timer.Start; timers: ManualTimer[] } => {
+  const timers: ManualTimer[] = [];
+  const start: timer.Start = (span) => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let cancelled = false;
+    timers.push({
+      span: new TimeSpan(span),
+      expire: () => {
+        if (!cancelled) resolve();
+      },
+    });
+    return {
+      expired: promise,
+      cancel: () => {
+        cancelled = true;
+      },
+    };
+  };
+  return { start, timers };
 };
 
 describe("Embedded.Guard", () => {
@@ -281,19 +311,15 @@ describe("Embedded.Guard API key for scripts", () => {
       checked = true;
     });
     mockSupervisor(() => live, handlers);
-    await renderGuard();
+    let slept = TimeSpan.ZERO;
+    await renderGuard({ clock: () => TimeStamp.now().add(slept) });
     await waitFor(() => expect(checked).toBe(true));
     // A computer that slept past the renewal: the timer has not fired.
-    const real = TimeStamp.now.bind(TimeStamp);
-    const now = vi
-      .spyOn(TimeStamp, "now")
-      .mockImplementation(() => real().add(TimeSpan.minutes(55)));
-    onTestFinished(() => now.mockRestore());
+    slept = TimeSpan.minutes(55);
     fireEvent.focus(window);
     await waitFor(() => {
       if (file.apiKey === first) throw new Error("key not renewed on wake");
     });
-    now.mockRestore();
   });
 
   it("should delete the expired keys for scripts", async () => {
@@ -311,13 +337,6 @@ describe("Embedded.Guard API key for scripts", () => {
 
   it("should report a failed key save once and retry with backoff", async () => {
     await deleteKeysCreatedByTest(client);
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout"],
-      shouldAdvanceTime: true,
-    });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
     const retrieve = vi.spyOn(auth.apiKey.Client.prototype, "retrieve");
     onTestFinished(() => retrieve.mockRestore());
     retrieve
@@ -325,11 +344,12 @@ describe("Embedded.Guard API key for scripts", () => {
       .mockRejectedValueOnce(new Error("Core restarted"));
     const { file, handlers } = createDiscoveryFile();
     mockSupervisor(() => live, handlers);
+    const { start, timers } = createManualTimer();
     let statuses: Status.NotificationSpec[] = [];
     const { wrapper } = await createDesktopWrapper();
     render(
       <>
-        <Embedded.Guard>
+        <Embedded.Guard timer={start}>
           <span>workspace</span>
         </Embedded.Guard>
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
@@ -340,19 +360,13 @@ describe("Embedded.Guard API key for scripts", () => {
       statuses.filter((s) => s.message === "Failed to save API key for scripts").length;
     await waitFor(() => expect(failures()).toBe(1));
     expect(retrieve).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds);
-    });
+    expect(timers.map((t) => t.span.seconds)).toEqual([10]);
+    act(() => timers[0].expire());
     await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(2));
-    expect(failures()).toBe(1);
     // The second retry waits twice as long as the first.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds);
-    });
-    expect(retrieve).toHaveBeenCalledTimes(2);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds);
-    });
+    await waitFor(() => expect(timers.map((t) => t.span.seconds)).toEqual([10, 20]));
+    expect(failures()).toBe(1);
+    act(() => timers[1].expire());
     await waitFor(() => expect(file.apiKey).not.toBeNull());
     expect(failures()).toBe(1);
   });

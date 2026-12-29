@@ -15,15 +15,68 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
+	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/protobuf/types/known/structpb"
 )
+
+// TareToPB converts Tare to Tare.
+func TareToPB(r task.Tare) (*Tare, error) {
+	pb := &Tare{
+		Channel: uint32(r.Channel),
+		Offset:  r.Offset,
+		Input:   r.Input,
+		Time:    int64(r.Time),
+	}
+	return pb, nil
+}
+
+// TareFromPB converts Tare to Tare.
+func TareFromPB(pb *Tare) (task.Tare, error) {
+	var r task.Tare
+	if pb == nil {
+		return r, nil
+	}
+	r.Channel = channel.Key(pb.Channel)
+	r.Offset = pb.Offset
+	r.Input = pb.Input
+	r.Time = telem.TimeStamp(pb.Time)
+	return r, nil
+}
+
+// TaresToPB converts a slice of Tare to Tare.
+func TaresToPB(rs []task.Tare) ([]*Tare, error) {
+	result := make([]*Tare, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = TareToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// TaresFromPB converts a slice of Tare to Tare.
+func TaresFromPB(pbs []*Tare) ([]task.Tare, error) {
+	result := make([]task.Tare, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = TareFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
 
 // UuidSetToPB converts filter.Set[uuid.UUID] to UuidSet.
 func UuidSetToPB(r filter.Set[uuid.UUID]) (*UuidSet, error) {
@@ -204,6 +257,9 @@ func WhereToPB(r task.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.OnRack != nil {
+		pb.OnRack = r.OnRack
+	}
 	if r.Internal != nil {
 		var err error
 		pb.Internal, err = filterpb.BoolToPB(*r.Internal)
@@ -216,6 +272,13 @@ func WhereToPB(r task.Where) (*Where, error) {
 	}
 	if r.ICDs != nil {
 		pb.Icds = &UuidList{Values: lo.Map(r.ICDs, func(u uuid.UUID, _ int) string { return uuid.UUID(u).String() })}
+	}
+	if r.Devices != nil {
+		vals, err := resourcepb.IDSToPB(r.Devices)
+		if err != nil {
+			return nil, err
+		}
+		pb.Devices = &ResourceIdList{Values: vals}
 	}
 	return pb, nil
 }
@@ -275,6 +338,9 @@ func WhereFromPB(pb *Where) (task.Where, error) {
 		}
 		r.Rack = &val
 	}
+	if pb.OnRack != nil {
+		r.OnRack = pb.OnRack
+	}
 	if pb.Internal != nil {
 		val, err := filterpb.BoolFromPB(pb.Internal)
 		if err != nil {
@@ -315,6 +381,13 @@ func WhereFromPB(pb *Where) (task.Where, error) {
 			return task.Where{}, err
 		}
 		r.ICDs = xpb.ListValues(vals)
+	}
+	if pb.Devices != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Devices.Values)
+		if err != nil {
+			return task.Where{}, err
+		}
+		r.Devices = xpb.ListValues(vals)
 	}
 	return r, nil
 }
@@ -421,7 +494,10 @@ func StatusDetailsToPB(
 		Running:    r.Running,
 		Cmd:        r.Cmd,
 		ConfigHash: r.ConfigHash,
-		Rack:       uint32(r.Rack),
+	}
+	if r.Rack != nil {
+		v := uint32(*r.Rack)
+		pb.Rack = &v
 	}
 	if r.Data != nil {
 		var err error
@@ -445,7 +521,10 @@ func StatusDetailsFromPB(
 	r.Running = pb.Running
 	r.Cmd = pb.Cmd
 	r.ConfigHash = pb.ConfigHash
-	r.Rack = rack.Key(pb.Rack)
+	if pb.Rack != nil {
+		v := rack.Key(*pb.Rack)
+		r.Rack = &v
+	}
 	if pb.Data != nil {
 		r.Data = pb.Data.AsMap()
 	}
@@ -491,14 +570,22 @@ func TaskToPB(
 	if err != nil {
 		return nil, err
 	}
+	taresVal, err := TaresToPB(r.Tares)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Task{
-		Rack:       uint32(r.Rack),
 		Name:       r.Name,
 		Type:       r.Type,
 		ConfigHash: r.ConfigHash,
 		Internal:   r.Internal,
 		Key:        r.Key.String(),
 		Config:     configVal,
+		Tares:      taresVal,
+	}
+	if r.Rack != nil {
+		v := uint32(*r.Rack)
+		pb.Rack = &v
 	}
 	if r.Status != nil {
 		var err error
@@ -525,11 +612,18 @@ func TaskFromPB(
 		return task.Task{}, err
 	}
 	r.Config = pb.Config.AsMap()
-	r.Rack = rack.Key(pb.Rack)
+	r.Tares, err = TaresFromPB(pb.Tares)
+	if err != nil {
+		return task.Task{}, err
+	}
 	r.Name = pb.Name
 	r.Type = pb.Type
 	r.ConfigHash = pb.ConfigHash
 	r.Internal = pb.Internal
+	if pb.Rack != nil {
+		v := rack.Key(*pb.Rack)
+		r.Rack = &v
+	}
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.FromAny[task.StatusDetails])
 		if err != nil {

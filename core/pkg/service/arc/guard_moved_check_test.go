@@ -16,12 +16,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/crdt"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -29,38 +27,14 @@ var _ = Describe(
 	"Check: an edit from the path of a listed channel to its bare name",
 	func() {
 		var editor uint32 = 900
-		retrieve := func(ctx SpecContext, key arc.Key) arc.Base {
-			GinkgoHelper()
-			var a arc.Arc
-			Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-				To(Succeed())
-			return a.Base()
-		}
 		reads := func(ctx SpecContext, key arc.Key) func() []channel.Key {
-			return func() []channel.Key { return retrieve(ctx, key).Reads }
+			return func() []channel.Key { return retrieveArc(ctx, key).Base().Reads }
 		}
 		// overwrite replaces the text of the Arc with key by raw.
 		overwrite := func(ctx SpecContext, key arc.Key, raw string) {
 			GinkgoHelper()
-			doc := textOf(retrieve(ctx, key)).Doc
 			editor++
-			client := crdt.New(editor)
-			client.Load(doc.Inserts, doc.Deletes)
-			deletes := client.Delete(0, client.Len())
-			inserts := client.Insert(0, raw)
-			acts := make([]arc.Action, 0, len(deletes)+len(inserts))
-			for _, op := range deletes {
-				acts = append(
-					acts,
-					arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID}),
-				)
-			}
-			for _, op := range inserts {
-				acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
-					ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-				}))
-			}
-			Expect(dispatch(ctx, key, "guard_moved", acts)).To(Succeed())
+			replaceText(ctx, retrieveArc(ctx, key).Base(), editor, "guard_moved", raw)
 		}
 
 		// refused stores an Arc that reads the path of a channel in a folder, waits for
@@ -83,15 +57,7 @@ var _ = Describe(
 					Text: text.Text{Raw: "func f() f32 { return " + path + " }"},
 				}},
 			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			key := a.Base().Key
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, key)
-				})).To(Succeed())
-			})
+			key := createScoped(ctx, &a)
 			Eventually(reads(ctx, key)).Should(Equal([]channel.Key{nested.Key()}))
 			bare := "func f() f32 { return " + name + " }"
 			overwrite(ctx, key, bare)

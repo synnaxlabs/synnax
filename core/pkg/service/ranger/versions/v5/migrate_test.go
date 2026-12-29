@@ -29,16 +29,16 @@ var _ = Describe("Migration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, v4.Range]{DB: db}))
-		Expect(gorp.NewCreate[v4.Key, v4.Range]().Entry(&old).Exec(ctx, db)).
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, *v4.Range]{DB: db}))
+		Expect(gorp.NewCreate[v4.Key, *v4.Range]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Range]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Range]{
 			DB: db, Migrations: []gorp.Migration{v5.Migration},
 		}))
 		var got v5.Range
-		Expect(gorp.NewRetrieve[v5.Key, v5.Range]().
-			Where(gorp.MatchKeys[v5.Key, v5.Range](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.Range]().
+			Where(gorp.MatchKeys[v5.Key, *v5.Range](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		return got
 	}
 
@@ -58,6 +58,7 @@ var _ = Describe("Migration", func() {
 			Expect(got.TimeRange).To(Equal(old.TimeRange))
 			Expect(got.Labels).To(Equal(old.Labels))
 			Expect(got.Parent).To(Equal(old.Parent))
+			Expect(got.Configuration).To(BeNil())
 			Expect(got.Color).To(Equal(&servicecolor.Ref{
 				Variant: servicecolor.FixedRef{
 					Value: color.Color{R: 1, G: 2, B: 3, A: 128},

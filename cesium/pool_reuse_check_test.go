@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,7 +30,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 	var (
 		db    *cesium.DB
 		idx   cesium.ChannelKey
-		data  []cesium.Channel
+		data  []testutil.Channel
 		empty cesium.ChannelKey
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
@@ -43,26 +45,26 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 		return strconv.Itoa((k+1)*1_000_000 + n)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx = GenerateChannelKey()
-		data = make([]cesium.Channel, 0, 4)
+		data = make([]testutil.Channel, 0, 4)
 		for _, dt := range []telem.DataType{
 			telem.Int64T, telem.StringT, telem.Int64T, telem.StringT,
 		} {
-			data = append(data, cesium.Channel{
+			data = append(data, testutil.Channel{
 				Key: GenerateChannelKey(), Index: idx, DataType: dt,
 			})
 		}
 		emptyIdx := GenerateChannelKey()
 		empty = GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, append(
-			[]cesium.Channel{
+		types := testutil.Types(append(
+			[]testutil.Channel{
 				{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 				{Key: emptyIdx, IsIndex: true, DataType: telem.TimestampT},
 				{Key: empty, Index: emptyIdx, DataType: telem.Int64T},
 			},
 			data...,
-		)...)).To(Succeed())
+		)...)
 		keys := make([]cesium.ChannelKey, 0, 1+len(data))
 		keys = append(keys, idx)
 		for _, ch := range data {
@@ -74,6 +76,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 				Channels: keys,
 				Clock:    idx,
 				Start:    telem.TimeStamp(from) * telem.SecondTS,
+				Types:    types,
 			}))
 			stamps := make([]telem.TimeStamp, 0, 50)
 			for n := from; n < from+50; n++ {
@@ -97,12 +100,16 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 	})
 	// read reads key in bounds with an iterator of steps of seven samples, and returns
 	// each value as text.
-	read := func(key cesium.ChannelKey, bounds telem.TimeRange) []string {
+	read := func(
+		ctx context.Context,
+		key cesium.ChannelKey,
+		bounds telem.TimeRange,
+	) []string {
 		GinkgoHelper()
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:        bounds,
@@ -110,7 +117,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 			AutoChunkSize: 7,
 		}))
 		var got []string
-		for ok := iter.SeekFirst(); ok; ok = iter.Next(cesium.AutoSpan) {
+		for ok := iter.SeekFirst(ctx); ok; ok = iter.Next(ctx, cesium.AutoSpan) {
 			for _, s := range iter.Value().Get(key).Series {
 				if s.DataType == telem.StringT {
 					for j := range int(s.Len()) {
@@ -142,18 +149,19 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 	spans := [][2]int{{0, 1000}, {45, 60}, {98, 103}, {150, 151}, {120, 300}}
 
 	It("Should read only the samples of each key in its bounds, and none of a key "+
-		"with no samples, when each read follows a read of another key", func() {
-		for _, sp := range spans {
-			for k := range data {
-				Expect(read(data[k].Key, bounds(sp[0], sp[1]))).
-					To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
-				Expect(read(empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+		"with no samples, when each read follows a read of another key",
+		func(ctx SpecContext) {
+			for _, sp := range spans {
+				for k := range data {
+					Expect(read(ctx, data[k].Key, bounds(sp[0], sp[1]))).
+						To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
+					Expect(read(ctx, empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+				}
 			}
-		}
-	})
+		})
 
 	It("Should read only the samples of each key in its bounds while reads of "+
-		"other keys run at once", func() {
+		"other keys run at once", func(ctx SpecContext) {
 		var readers sync.WaitGroup
 		for r := range 8 {
 			readers.Go(func() {
@@ -162,10 +170,10 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 					sp := spans[(r+i)%len(spans)]
 					k := (r + 3*i) % (len(data) + 1)
 					if k == len(data) {
-						Expect(read(empty, bounds(sp[0], sp[1]))).To(BeEmpty())
+						Expect(read(ctx, empty, bounds(sp[0], sp[1]))).To(BeEmpty())
 						continue
 					}
-					Expect(read(data[k].Key, bounds(sp[0], sp[1]))).
+					Expect(read(ctx, data[k].Key, bounds(sp[0], sp[1]))).
 						To(Equal(want(k, sp[0], sp[1])), "key %d in %v", k, sp)
 				}
 			})

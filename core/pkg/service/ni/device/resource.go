@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of NI devices.
-func (s *Service) Resources() *resource.TableProvider[Key, Device] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Device]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Device] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Device]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

@@ -11,6 +11,7 @@ package invite_test
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"strings"
 	"sync"
@@ -118,12 +119,11 @@ var _ = Describe("Service", func() {
 				u := createUser(ctx)
 				i, token := create(ctx, u)
 				Expect(i.User).To(Equal(u))
-				Expect(i.Hash).To(HaveLen(32))
 				raw := MustSucceed(base64.RawURLEncoding.DecodeString(
 					strings.TrimPrefix(token, "syi_"),
 				))
 				Expect(raw).To(HaveLen(16 + 32))
-				Expect(raw[16:]).ToNot(Equal(i.Hash))
+				Expect(i.Hash).To(Equal(auth.HashSecret(raw[16:])))
 			},
 		)
 		It("Should expire a day after creation", func(ctx SpecContext) {
@@ -194,6 +194,15 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Check", func() {
+		It("Should accept a live token and keep its invite", func(ctx SpecContext) {
+			u := createUser(ctx)
+			_, token := create(ctx, u)
+			Expect(svc.Check(ctx, token)).To(Succeed())
+			Expect(exists(ctx, u)).To(BeTrue())
+		})
+	})
+
 	Describe("Redeem", func() {
 		It("Should run f with the invite and delete it", func(ctx SpecContext) {
 			u := createUser(ctx)
@@ -206,6 +215,21 @@ var _ = Describe("Service", func() {
 			Expect(seen.Key).To(Equal(i.Key))
 			Expect(exists(ctx, u)).To(BeFalse())
 		})
+		It(
+			"Should refuse an invite with an untagged SHA-256 hash",
+			func(ctx SpecContext) {
+				u := createUser(ctx)
+				i, token := create(ctx, u)
+				_, secret := MustSucceed2(auth.ParseToken("syi_", token))
+				sum := sha256.Sum256(secret)
+				i.Hash = sum[:]
+				Expect(gorp.WrapWriter[invite.Key, *invite.Invite](db).Set(ctx, &i)).
+					To(Succeed())
+				Expect(svc.Redeem(ctx, token, noop)).
+					To(MatchError(auth.ErrInvalidCredentials))
+				Expect(exists(ctx, u)).To(BeTrue())
+			},
+		)
 		It("Should work once", func(ctx SpecContext) {
 			_, token := create(ctx, createUser(ctx))
 			Expect(svc.Redeem(ctx, token, noop)).To(Succeed())
@@ -260,7 +284,10 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should give the same error for each token it refuses",
 			func(ctx SpecContext, token func(SpecContext) string) {
-				err := svc.Redeem(ctx, token(ctx), noop)
+				refused := token(ctx)
+				Expect(svc.Check(ctx, refused)).
+					To(BeIdenticalTo(auth.ErrInvalidCredentials))
+				err := svc.Redeem(ctx, refused, noop)
 				Expect(err).To(BeIdenticalTo(auth.ErrInvalidCredentials))
 			},
 			Entry("expired", func(ctx SpecContext) string {

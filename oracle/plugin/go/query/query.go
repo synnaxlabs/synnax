@@ -45,9 +45,6 @@ type Plugin struct{ Options Options }
 // Options configures the go/query plugin.
 type Options struct {
 	FilenamePattern string
-	// PointerEntries makes each table hold pointer entries, such as
-	// gorp.Table[Key, *Label]. The generated Entry and Entries still take values.
-	PointerEntries bool
 }
 
 // DefaultOptions returns the default plugin options.
@@ -67,30 +64,29 @@ func (p *Plugin) Domains() []string { return []string{"go"} }
 // Requires returns plugin dependencies.
 func (p *Plugin) Requires() []string { return []string{"go/types"} }
 
+// outputEntry holds the @retrieve types of one output path.
+type outputEntry struct {
+	path    string
+	structs []resolution.Type
+	// roots are the @retrieve references types, which several can share.
+	roots []resolution.Type
+}
+
 // Generate produces retrieve.gen.go files for structs and unions with a @retrieve
 // annotation.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	resp := &plugin.Response{Files: make([]plugin.File, 0)}
+	table := req.Resolutions
 
-	// Group @retrieve structs by output path.
-	type entry struct {
-		path    string
-		structs []resolution.Type
-		// roots are the @retrieve references types, which several can share.
-		roots []resolution.Type
-	}
-	entries := make(map[string]*entry)
+	entries := make(map[string]*outputEntry)
 	searched := make(set.Set[fieldDecl])
 	referenced := make(set.Set[fieldDecl])
-	rt := newResourceTypes(req.Resolutions)
-	if err := checkNamespacedRetrieves(req.Resolutions); err != nil {
+	rt := newResourceTypes(table)
+	if err := checkNamespacedRetrieves(table); err != nil {
 		return nil, err
 	}
 
-	for _, typ := range slices.Concat(
-		req.Resolutions.StructTypes(),
-		req.Resolutions.UnionTypes(),
-	) {
+	for _, typ := range slices.Concat(table.StructTypes(), table.UnionTypes()) {
 		if plugindomain.HasDomainFromType(typ, "search") {
 			return nil, errors.Newf(
 				"%s: @search goes on the fields to search, not on the type",
@@ -106,36 +102,101 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		}
 		e, ok := entries[outputPath]
 		if !ok {
-			e = &entry{path: outputPath}
+			e = &outputEntry{path: outputPath}
 			entries[outputPath] = e
 		}
-		if plugindomain.HasExprFromType(typ, "retrieve", "references") {
-			w := newRefWalker(req.Resolutions)
-			if _, err := w.walk(typ); err != nil {
-				return nil, err
-			}
-			referenced.Add(w.declared.Slice()...)
+		root := plugindomain.HasExprFromType(typ, "retrieve", "references")
+		if err := addReadFields(typ, root, table, searched, referenced); err != nil {
+			return nil, err
+		}
+		if root {
 			e.roots = append(e.roots, typ)
-			continue
+		} else {
+			e.structs = append(e.structs, typ)
 		}
-		addDeclared(typ, req.Resolutions, "search", searched)
-		sw := newSearchWalker(req.Resolutions)
-		if _, err := sw.walk(typ); err != nil {
-			return nil, err
-		}
-		searched.Add(sw.declared.Slice()...)
-		addDeclared(typ, req.Resolutions, "ref", referenced)
-		w := newRefWalker(req.Resolutions)
-		if _, err := w.walk(typ); err != nil {
-			return nil, err
-		}
-		referenced.Add(w.declared.Slice()...)
-		e.structs = append(e.structs, typ)
 	}
 
-	for _, typ := range req.Resolutions.StructTypes() {
+	if err := checkFieldReaders(table, searched, referenced); err != nil {
+		return nil, err
+	}
+
+	for _, e := range entries {
+		file, err := p.generateOutput(e, req, rt)
+		if err != nil {
+			return nil, err
+		}
+		resp.Files = append(resp.Files, file)
+	}
+
+	return resp, nil
+}
+
+// generateOutput returns the retrieve file of the output e.
+func (p *Plugin) generateOutput(
+	e *outputEntry,
+	req *plugin.Request,
+	rt resourceTypes,
+) (plugin.File, error) {
+	// Every entry emits the same Retrieve, Filter, and MatchKeys names.
+	if len(e.structs) > 1 {
+		return plugin.File{}, errors.Newf(
+			"%s: only one @retrieve type is allowed per output, found %d",
+			e.path,
+			len(e.structs),
+		)
+	}
+	content, err := generateRetrieveFile(
+		e.path,
+		e.structs,
+		e.roots,
+		req.Resolutions,
+		rt,
+		req.RepoRoot,
+	)
+	if err != nil {
+		return plugin.File{}, errors.Wrapf(err, "failed to generate %s", e.path)
+	}
+	return plugin.File{
+		Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FilenamePattern),
+		Content: content,
+	}, nil
+}
+
+// addReadFields adds the fields that the @retrieve type typ searches to searched, and
+// the @ref fields that it stores to referenced. A root, a type with @retrieve
+// references, adds only its @ref fields.
+func addReadFields(
+	typ resolution.Type,
+	root bool,
+	table *resolution.Table,
+	searched, referenced set.Set[fieldDecl],
+) error {
+	if !root {
+		addDeclared(typ, table, "search", searched)
+		sw := newSearchWalker(table)
+		if _, err := sw.walk(typ); err != nil {
+			return err
+		}
+		searched.Add(sw.declared.Slice()...)
+		addDeclared(typ, table, "ref", referenced)
+	}
+	w := newRefWalker(table)
+	if _, err := w.walk(typ); err != nil {
+		return err
+	}
+	referenced.Add(w.declared.Slice()...)
+	return nil
+}
+
+// checkFieldReaders returns an error for a @search field that no @retrieve type reads,
+// in searched, and for a @ref field that no @retrieve type stores, in referenced.
+func checkFieldReaders(
+	table *resolution.Table,
+	searched, referenced set.Set[fieldDecl],
+) error {
+	for _, typ := range table.StructTypes() {
 		form := resolution.MustForm[resolution.StructForm](typ)
-		inherited := resolution.InheritedFields(form.Extends, req.Resolutions)
+		inherited := resolution.InheritedFields(form.Extends, table)
 		for _, f := range form.Fields {
 			// An inherited @search is checked on the parent that declares it.
 			if parent, ok := inherited[f.Name]; ok &&
@@ -144,7 +205,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			}
 			if plugindomain.HasDomainFromField(f, "search") &&
 				!searched.Contains(fieldDecl{typ: typ.QualifiedName, field: f.Name}) {
-				return nil, errors.Newf(
+				return errors.Newf(
 					"%s: @search field %s needs a @retrieve type to read it",
 					typ.QualifiedName,
 					f.Name,
@@ -153,7 +214,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			if _, ok := inherited[f.Name]; !ok &&
 				plugindomain.HasDomainFromField(f, "ref") &&
 				!referenced.Contains(fieldDecl{typ: typ.QualifiedName, field: f.Name}) {
-				return nil, errors.Newf(
+				return errors.Newf(
 					"%s: @ref field %s needs a @retrieve type to store it",
 					typ.QualifiedName,
 					f.Name,
@@ -161,35 +222,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			}
 		}
 	}
-
-	for _, e := range entries {
-		// Every entry emits the same Retrieve, Filter, and MatchKeys names.
-		if len(e.structs) > 1 {
-			return nil, errors.Newf(
-				"%s: only one @retrieve type is allowed per output, found %d",
-				e.path,
-				len(e.structs),
-			)
-		}
-		content, err := generateRetrieveFile(
-			e.path,
-			e.structs,
-			e.roots,
-			req.Resolutions,
-			rt,
-			req.RepoRoot,
-			p.Options.PointerEntries,
-		)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to generate %s", e.path)
-		}
-		resp.Files = append(resp.Files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FilenamePattern),
-			Content: content,
-		})
-	}
-
-	return resp, nil
+	return nil
 }
 
 // filterInfo holds extracted data about a field with a matcher.
@@ -216,6 +249,12 @@ type filterInfo struct {
 	Ref *refInfo
 	// Value reads the field's value from an entry e, after Guard holds.
 	Value string
+	// Elems reads the elements of a slice or fixed-size array field as a slice, after
+	// Guard holds. It is set only when IsSlice.
+	Elems string
+	// IsArrayValue is true when the field is a required fixed-size array. Elems then
+	// slices a local copy, since a union's Base() returns an unaddressable value.
+	IsArrayValue bool
 	// Guard is the condition, joined by &&, that e holds the field. It is empty when
 	// every entry holds it.
 	Guard string
@@ -238,6 +277,10 @@ type indexInfo struct {
 	// Textual is true for a sorted index on a string, which holds compare.TextKey of
 	// the value.
 	Textual bool
+	// Rank holds the Go constants of an enum's members in the order of a sorted index.
+	Rank []string
+	// Then is the text field that orders entries with the same member, set with Rank.
+	Then *indexInfo
 	// Space is the space of a unique index, in which no two entries hold one value.
 	Space string
 	// Optional is true when a unique index holds an optional field, whose entries
@@ -248,6 +291,14 @@ type indexInfo struct {
 // IsSorted reports whether the index is a sorted index. Used by the template
 // to decide whether to emit an OrderBy helper.
 func (i indexInfo) IsSorted() bool { return i.Kind == "sorted" }
+
+// Order describes the order of a sorted index.
+func (i indexInfo) Order() string {
+	if i.Then != nil {
+		return i.FieldName + ", then by " + i.Then.Order()
+	}
+	return i.FieldName + lo.Ternary(i.Textual, " in lower case", "")
+}
 
 // IsUnique reports whether the index refuses a value that another entry holds.
 func (i indexInfo) IsUnique() bool { return i.Kind == "unique" }
@@ -288,7 +339,6 @@ type retrieveInfo struct {
 	Params, Args string
 	// GoName is the Go type of a record in the table.
 	GoName string
-	// entryForm is the form of a record in the table.
 	entryForm
 	// Noun names one record in docs: the type's @retrieve noun, or its lowercase
 	// name.
@@ -314,56 +364,25 @@ type retrieveInfo struct {
 	// Sibling is the sibling index of a record whose group field is @group namespaced,
 	// or nil.
 	Sibling *siblingInfo
+	// Place is the sibling index of a record whose name is @index sibling, or nil.
+	Place *siblingPlace
 }
 
-// entryForm renders the entry type that a table of records of a Go type holds: the
-// type, or a pointer to it.
+// entryForm renders the entry type that a table of records of a Go type holds: a
+// pointer to the type.
 type entryForm struct {
 	// name is the Go type of a record.
 	name string
-	// pointer is true when the table holds pointers.
-	pointer bool
 }
 
 // Entry returns the entry type of the table.
 func (f entryForm) Entry() string { return f.EntryOf(f.name) }
 
-// Param declares the parameter of a function that Gorp passes a pointer to an entry.
-func (f entryForm) Param() string {
-	if f.pointer {
-		return "pe **" + f.name
-	}
-	return "e *" + f.name
-}
-
-// Deref starts the body of a function whose parameter Param declares, so that e points
-// to the record in it. It follows the brace that opens the body on its own line.
-func (f entryForm) Deref() string {
-	if f.pointer {
-		return "\ne := *pe"
-	}
-	return ""
-}
-
-// DerefInline is Deref for a body on the line of its brace. It breaks the body into
-// lines.
-func (f entryForm) DerefInline() string {
-	if f.pointer {
-		return "\ne := *pe\n"
-	}
-	return ""
-}
-
-// Pointer reports whether the table holds pointers.
-func (f entryForm) Pointer() bool { return f.pointer }
+// Param declares the parameter of a function that Gorp passes an entry.
+func (f entryForm) Param() string { return "e *" + f.name }
 
 // EntryOf returns the entry type of a table of records of the Go type name.
-func (f entryForm) EntryOf(name string) string {
-	if f.pointer {
-		return "*" + name
-	}
-	return name
-}
+func (f entryForm) EntryOf(name string) string { return "*" + name }
 
 // siblingInfo is the sibling index that keeps the names of a namespaced record unique
 // among the records and the groups in its group.
@@ -377,6 +396,11 @@ type siblingInfo struct {
 	// is a pointer.
 	Field    string
 	Optional bool
+	// Project is the Go field that holds the record's project, which places the record
+	// when it is in no group. It is empty when the record has none, or is always in a
+	// group. ProjectOptional is true when it is a pointer.
+	Project         string
+	ProjectOptional bool
 	// Name is the Go field that holds the record's name. NameOptional is true when it
 	// is a pointer, and NameDistinct is true when its type is a distinct string type.
 	Name         string
@@ -391,11 +415,24 @@ func (r retrieveInfo) HasSearch() bool { return len(r.Search) > 0 }
 // Used by the template to gate the indexes struct.
 func (r retrieveInfo) HasIndexes() bool {
 	return len(r.Indexes) > 0 || len(r.Refs) > 0 || len(r.NestedRefs) > 0 ||
-		r.HasSearch() || r.Sibling != nil
+		r.HasSearch() || r.Sibling != nil || r.Place != nil
 }
 
 // HasRefs reports whether the type holds any reference.
 func (r retrieveInfo) HasRefs() bool { return len(r.Refs) > 0 || len(r.NestedRefs) > 0 }
+
+// allRefs returns each reference of the type, on a top-level field or below one.
+func (r retrieveInfo) allRefs() []refInfo {
+	return slices.Concat(r.Refs, refInfos(r.NestedRefs))
+}
+
+// Inputs returns the inputs that the references read.
+func (r retrieveInfo) Inputs() []refInput { return refInputs(r.allRefs()) }
+
+// needsErrors reports whether the generated code makes a validation error.
+func (r retrieveInfo) needsErrors() bool {
+	return lo.SomeBy(r.allRefs(), refInfo.checks)
+}
 
 // idRef returns the first @ref field that holds resource IDs. A union's base fields
 // declare their references through NestedRefs, so their filters carry the field.
@@ -478,10 +515,9 @@ func generateRetrieveFile(
 	table *resolution.Table,
 	rt resourceTypes,
 	repoRoot string,
-	pointer bool,
 ) ([]byte, error) {
 	content, conflicts, err := renderRetrieveFile(
-		outputPath, structs, roots, table, rt, repoRoot, pointer, nil,
+		outputPath, structs, roots, table, rt, repoRoot, nil,
 	)
 	if err != nil || len(conflicts) == 0 {
 		return content, err
@@ -496,7 +532,7 @@ func generateRetrieveFile(
 		gomod.ResolveImportPath(outputPath, repoRoot, gomod.DefaultModulePrefix),
 	)
 	content, conflicts, err = renderRetrieveFile(
-		outputPath, structs, roots, table, rt, repoRoot, pointer, overrides,
+		outputPath, structs, roots, table, rt, repoRoot, overrides,
 	)
 	if err == nil && len(conflicts) > 0 {
 		return nil, errors.Newf(
@@ -507,8 +543,7 @@ func generateRetrieveFile(
 }
 
 // renderRetrieveFile renders the retrieve file of outputPath, binding each import path
-// in aliasOverrides to its alias. Its tables hold pointer entries when pointer is true.
-// It returns the import paths that requested one alias.
+// in aliasOverrides to its alias. It returns the import paths that requested one alias.
 func renderRetrieveFile(
 	outputPath string,
 	structs []resolution.Type,
@@ -516,7 +551,6 @@ func renderRetrieveFile(
 	table *resolution.Table,
 	rt resourceTypes,
 	repoRoot string,
-	pointer bool,
 	aliasOverrides map[string]string,
 ) ([]byte, map[string][]string, error) {
 	pkg := naming.DerivePackageName(outputPath)
@@ -540,7 +574,7 @@ func renderRetrieveFile(
 		PrimitiveMapper: goprimitives.Mapper(),
 	}
 	infos, refRoots, err := extractInfos(
-		structs, roots, table, rt, r, ctx, imps, aliasOverrides, pointer,
+		structs, roots, table, rt, r, ctx, imps, aliasOverrides,
 	)
 	if err != nil || (len(infos) == 0 && len(refRoots) == 0) {
 		return nil, nil, err
@@ -569,7 +603,6 @@ func extractInfos(
 	ctx *resolver.Context,
 	imps *imports.Manager,
 	aliasOverrides map[string]string,
-	pointer bool,
 ) ([]retrieveInfo, []referencesInfo, error) {
 	groups, err := groupdomain.Extract(table)
 	if err != nil {
@@ -577,7 +610,7 @@ func extractInfos(
 	}
 	var infos []retrieveInfo
 	for _, typ := range structs {
-		info, err := extractRetrieveInfo(typ, table, rt, r, ctx, pointer)
+		info, err := extractRetrieveInfo(typ, table, rt, r, ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -591,12 +624,23 @@ func extractInfos(
 				imps,
 				aliasOverrides,
 			)
+			if info.Place, err = placeOf(
+				typ,
+				info.TableName,
+				groups,
+				ctx,
+				table,
+				imps,
+				aliasOverrides,
+			); err != nil {
+				return nil, nil, err
+			}
 			infos = append(infos, *info)
 		}
 	}
 	var refRoots []referencesInfo
 	for _, typ := range roots {
-		info, err := extractReferencesInfo(typ, table, rt, r, ctx, pointer)
+		info, err := extractReferencesInfo(typ, table, rt, r, ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -613,6 +657,14 @@ func addImports(
 	refRoots []referencesInfo,
 	repoRoot string,
 ) {
+	// addX adds the package name of x/go.
+	addX := func(name string) {
+		imps.AddInternal(name, gomod.ResolveImportPath(
+			"x/go/"+name,
+			repoRoot,
+			gomod.DefaultModulePrefix,
+		))
+	}
 	// Every reference has a Retarget, which takes a context.
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return !i.IndexesOnly || i.HasRefs()
@@ -627,14 +679,7 @@ func addImports(
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return lo.SomeBy(i.Indexes, func(idx indexInfo) bool { return idx.Textual })
 	}) {
-		imps.AddInternal(
-			"compare",
-			gomod.ResolveImportPath(
-				"x/go/compare",
-				repoRoot,
-				gomod.DefaultModulePrefix,
-			),
-		)
+		addX("compare")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsSlices) ||
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
@@ -652,11 +697,13 @@ func addImports(
 		lo.SomeBy(refRoots, referencesInfo.needsFmt) {
 		imps.AddExternal("fmt")
 	}
+	if lo.SomeBy(infos, retrieveInfo.needsErrors) ||
+		lo.SomeBy(refRoots, referencesInfo.needsErrors) {
+		addX("errors")
+		addX("validate")
+	}
 	if lo.SomeBy(infos, retrieveInfo.needsSet) {
-		imps.AddInternal(
-			"set",
-			gomod.ResolveImportPath("x/go/set", repoRoot, gomod.DefaultModulePrefix),
-		)
+		addX("set")
 	}
 }
 
@@ -701,7 +748,40 @@ func newSiblingInfo(
 		return nil
 	}
 	m := groups.Members[i]
-	qualify := func(path string) string {
+	qualify := qualifier(outputPath, repoRoot, imps, aliasOverrides)
+	enumPath := enum.FindOutputPath(groups.Enum, table, "go")
+	fields := resolution.UnifiedFields(typ, table)
+	name := fields[slices.IndexFunc(fields, func(f resolution.Field) bool {
+		return f.Name == "name"
+	})]
+	info := &siblingInfo{
+		Group: qualify(output.GetPath(groups.Record, "go")),
+		Scope: qualify(enumPath) + naming.GetGoName(groups.Enum) +
+			naming.ToPascalCase(m.Scope.Name),
+		Field:        naming.GetFieldName(m.Field),
+		Optional:     m.Field.Optional,
+		Name:         naming.GetFieldName(name),
+		NameOptional: name.Optional,
+		NameDistinct: isDistinct(name.Type, table),
+	}
+	if i := slices.IndexFunc(fields, func(f resolution.Field) bool {
+		return f.Name == "project" && f.Type.Name == projectKeyType
+	}); i >= 0 && m.Field.Optional {
+		info.Project = naming.GetFieldName(fields[i])
+		info.ProjectOptional = fields[i].Optional
+	}
+	return info
+}
+
+// qualifier returns a function that returns the prefix of the names of the package at
+// path, such as "group.", and adds its import to imps. The prefix is empty for the
+// package at outputPath.
+func qualifier(
+	outputPath, repoRoot string,
+	imps *imports.Manager,
+	aliasOverrides map[string]string,
+) func(path string) string {
+	return func(path string) string {
 		if path == outputPath {
 			return ""
 		}
@@ -712,21 +792,6 @@ func newSiblingInfo(
 		}
 		imps.AddInternal(alias, importPath)
 		return alias + "."
-	}
-	enumPath := enum.FindOutputPath(groups.Enum, table, "go")
-	fields := resolution.UnifiedFields(typ, table)
-	name := fields[slices.IndexFunc(fields, func(f resolution.Field) bool {
-		return f.Name == "name"
-	})]
-	return &siblingInfo{
-		Group: qualify(output.GetPath(groups.Record, "go")),
-		Scope: qualify(enumPath) + naming.GetGoName(groups.Enum) +
-			naming.ToPascalCase(m.Scope.Name),
-		Field:        naming.GetFieldName(m.Field),
-		Optional:     m.Field.Optional,
-		Name:         naming.GetFieldName(name),
-		NameOptional: name.Optional,
-		NameDistinct: isDistinct(name.Type, table),
 	}
 }
 
@@ -753,7 +818,6 @@ func extractRetrieveInfo(
 	rt resourceTypes,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
-	pointer bool,
 ) (*retrieveInfo, error) {
 	allFields, ok := resolution.RecordFields(typ, table)
 	if !ok {
@@ -776,7 +840,7 @@ func extractRetrieveInfo(
 	if err != nil {
 		return nil, err
 	}
-	entry := entryForm{name: name + anyArgs, pointer: pointer}
+	entry := entryForm{name: name + anyArgs}
 	if err := c.collect(allFields, keyType, entry); err != nil {
 		return nil, err
 	}
@@ -910,6 +974,7 @@ type fieldCollector struct {
 	indexesOnly bool
 	ownTable    string
 	byField     map[string]matcher.Matcher
+	sorts       []resolution.Sort
 	nested      []nestedRef
 	filters     []filterInfo
 	indexes     []indexInfo
@@ -925,10 +990,17 @@ func (c *fieldCollector) collect(
 	keyType string,
 	entry entryForm,
 ) error {
+	var err error
+	if c.sorts, err = resolution.Sorts(fields, c.table); err != nil {
+		return errors.Wrapf(err, "%s", c.typ.QualifiedName)
+	}
 	for _, field := range fields {
 		if err := c.add(field); err != nil {
 			return err
 		}
+	}
+	if err := checkOneOwner(c.typ, c.refs); err != nil {
+		return err
 	}
 	nested, err := retrieveNestedRefs(
 		c.typ, c.ownTable, keyType, entry, c.rt, c.table, c.r, c.ctx,
@@ -978,6 +1050,17 @@ func (c *fieldCollector) add(field resolution.Field) error {
 	hasRef := refdomain.Declares(field)
 	if !hasFilter && !hasIndex && !hasSearch && !hasRef {
 		return nil
+	}
+	// Gorp indexes a written entry in memory, but rebuilds its indexes from stored
+	// entries.
+	if (hasIndex || hasSearch || hasRef) &&
+		plugindomain.GetStringFromField(field, "go", "marshal") == "omit" {
+		return errors.Newf(
+			"%s: the codec omits field %s, so no index can read it from a stored "+
+				"entry",
+			c.typ.QualifiedName,
+			field.Name,
+		)
 	}
 	access, ok := matcher.Access(c.typ, field, c.table)
 	if !ok {
@@ -1033,6 +1116,7 @@ func (c *fieldCollector) addFilterOrIndex(
 		}
 	}
 	if filter != nil {
+		elems, isArrayValue := filterElems(filter, field)
 		c.filters = append(c.filters, filterInfo{
 			FieldName:      field.Name,
 			GoName:         goFieldName,
@@ -1046,11 +1130,29 @@ func (c *fieldCollector) addFilterOrIndex(
 			IndexFieldName: indexField,
 			IndexTextual:   indexTextual,
 			Value:          filter.Value(),
+			Elems:          elems,
+			IsArrayValue:   isArrayValue,
 			Guard:          filter.Guard(),
 			HasFunc:        lo.Ternary(filter.Optional, filter.HasFunc(), ""),
 		})
 	}
 	return nil
+}
+
+// filterElems returns the slice of elements that an element filter on field reads, and
+// true when the filter takes a fixed-size array by value.
+func filterElems(filter *matcher.Matcher, field resolution.Field) (string, bool) {
+	if filter.Kind != matcher.Element {
+		return "", false
+	}
+	elems := filter.Value()
+	if field.Type.ArraySize == nil {
+		return elems, false
+	}
+	if !filter.Pointer {
+		return "elems[:]", true
+	}
+	return "(" + elems + ")[:]", false
 }
 
 func (c *fieldCollector) addSearch(field resolution.Field, access string) error {
@@ -1154,8 +1256,13 @@ func (c *fieldCollector) addIndexes(
 	fieldIndexes := []indexInfo{base}
 	sorted := plugindomain.HasExprFromField(field, "index", "sorted")
 	unique := plugindomain.HasExprFromField(field, "index", "unique")
+	sibling := plugindomain.HasExprFromField(field, "index", "sibling")
+	if sibling && !sorted && !unique &&
+		!plugindomain.HasExprFromField(field, "index", "lookup") {
+		return "", false, nil
+	}
 	if unique {
-		if err := c.checkUnique(field, sorted); err != nil {
+		if err := c.checkUnique(field, sorted || sibling); err != nil {
 			return "", false, err
 		}
 		fieldIndexes[0].Kind = "unique"
@@ -1169,14 +1276,13 @@ func (c *fieldCollector) addIndexes(
 		)
 	}
 	if sorted {
-		if fieldIndexes, err = c.sortedIndexes(field, base); err != nil {
-			return "", false, err
-		}
+		fieldIndexes = c.sortedIndexes(field, base)
 	}
 	for _, idx := range fieldIndexes {
 		// Unexported, because the indexes struct itself is unexported.
 		idx.StructField = naming.LowerFirst(idx.GoName)
-		if idx.Access == access {
+		// A ranked index holds text after the member, so it cannot match on the field.
+		if idx.Access == access && idx.Then == nil {
 			indexField, textual = idx.StructField, idx.Textual
 		}
 		c.indexes = append(c.indexes, idx)
@@ -1184,8 +1290,9 @@ func (c *fieldCollector) addIndexes(
 	return indexField, textual, nil
 }
 
-// checkUnique returns an error when a unique index cannot hold field.
-func (c *fieldCollector) checkUnique(field resolution.Field, sorted bool) error {
+// checkUnique returns an error when a unique index cannot hold field. other is true
+// when the field takes a sorted or a sibling index.
+func (c *fieldCollector) checkUnique(field resolution.Field, other bool) error {
 	fail := func(reason string) error {
 		return errors.Newf(
 			"%s: a unique index cannot hold the field %s, %s",
@@ -1194,7 +1301,7 @@ func (c *fieldCollector) checkUnique(field resolution.Field, sorted bool) error 
 			reason,
 		)
 	}
-	if sorted || plugindomain.HasExprFromField(field, "index", "lookup") {
+	if other || plugindomain.HasExprFromField(field, "index", "lookup") {
 		return fail("which takes another index")
 	}
 	if !isScalar(field.Type, c.table) {
@@ -1225,11 +1332,10 @@ func isScalar(ref resolution.TypeRef, table *resolution.Table) bool {
 func (c *fieldCollector) sortedIndexes(
 	field resolution.Field,
 	base indexInfo,
-) ([]indexInfo, error) {
-	sorts, err := resolution.Sorts([]resolution.Field{field}, c.table)
-	if err != nil {
-		return nil, errors.Wrapf(err, "%s", c.typ.QualifiedName)
-	}
+) []indexInfo {
+	sorts := lo.Filter(c.sorts, func(sort resolution.Sort, _ int) bool {
+		return sort.Path[0].Name == field.Name
+	})
 	return lo.Map(sorts, func(sort resolution.Sort, _ int) indexInfo {
 		idx := base
 		idx.Kind, idx.Textual = "sorted", sort.Textual
@@ -1244,8 +1350,25 @@ func (c *fieldCollector) sortedIndexes(
 		if idx.Textual {
 			idx.GoType = "string"
 		}
+		if sort.Then != nil {
+			idx.GoType = "string"
+			idx.ValueGoType = c.r.ResolveTypeRef(sort.Type, c.ctx)
+			idx.Rank = lo.Map(sort.Rank, func(v resolution.EnumValue, _ int) string {
+				return idx.ValueGoType + naming.GetEnumValueName(v)
+			})
+			then := sort.Then.Leaf()
+			// The index of the field itself reports a field that a variant drops.
+			access, _ := matcher.Access(c.typ, then, c.table)
+			idx.Then = &indexInfo{
+				FieldName:   then.Name,
+				Access:      access,
+				StructField: naming.LowerFirst(naming.GetFieldName(then)),
+				ValueGoType: c.r.ResolveTypeRef(then.Type, c.ctx),
+				Textual:     true,
+			}
+		}
 		return idx
-	}), nil
+	})
 }
 
 // retrieveNestedRefs renders the references that the field loop does not declare: those
@@ -1369,33 +1492,14 @@ type templateData struct {
 
 var templateFuncs = template.FuncMap{
 	"formatDoc": doc.FormatGo,
-	"toPascal":  naming.ToPascalCase,
 	"pluralize": pluralize.String,
+	"refParams": refParams,
 }
 
 var retrieveTemplate = template.Must(
 	template.New("go-retrieve").
 		Funcs(templateFuncs).
-		Parse(`// Code generated by oracle. DO NOT EDIT.
-
-package {{.Package}}
-{{- if .HasImports}}
-
-import (
-{{- range .StdImports}}
-	"{{.}}"
-{{- end}}
-{{- if and .StdImports .NonStdImports}}
-{{end}}
-{{- range .NonStdImports}}
-{{- if .NeedsAlias}}
-	{{.Alias}} "{{.Path}}"
-{{- else}}
-	"{{.Path}}"
-{{- end}}
-{{- end}}
-)
-{{- end}}
+		Parse(imports.Header + `
 {{range $ret := .Retrieves}}
 {{- if $ret.TableName}}
 // tableName names the {{$ret.Name}} table for references. Pass it as
@@ -1434,12 +1538,20 @@ type indexes struct {
 {{- with $ret.Sibling}}
 	sibling *gorp.UniqueIndex[{{$ret.KeyType}}, {{$ret.Entry}}, {{.Group}}Sibling]
 {{- end}}
+{{- with $ret.Place}}
+	sibling *gorp.UniqueIndex[{{$ret.KeyType}}, {{$ret.Entry}}, {{.Group}}Sibling]
+{{- end}}
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
 // index. Call once per Service in OpenService and store the result on the
 // Service struct.
-func newIndexes() indexes {
+{{- range $in := $ret.Inputs}}
+//
+// {{$in.Name}} stands in for the {{$in.Field}} field, which {{$ret.GoName}} does not
+// have.
+{{- end}}
+func newIndexes({{refParams $ret.Inputs}}) indexes {
 	return indexes{
 {{- range $idx := $ret.Indexes}}
 		{{$idx.StructField}}: gorp.New{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.Entry}}, {{$idx.GoType}}](
@@ -1448,7 +1560,6 @@ func newIndexes() indexes {
 			"{{$idx.Space}}",
 {{- if $idx.Optional}}
 			func({{$ret.Param}}) ({{$idx.GoType}}, bool) {
-{{- $ret.Deref}}
 				if e.{{$idx.Access}} == nil {
 					var none {{$idx.GoType}}
 					return none, false
@@ -1456,12 +1567,16 @@ func newIndexes() indexes {
 				return *e.{{$idx.Access}}, true
 			},
 {{- else}}
-			func({{$ret.Param}}) ({{$idx.GoType}}, bool) { {{$ret.DerefInline}}return e.{{$idx.Access}}, true },
+			func({{$ret.Param}}) ({{$idx.GoType}}, bool) { return e.{{$idx.Access}}, true },
 {{- end}}
+{{- else if $idx.Then}}
+			func({{$ret.Param}}) string {
+				return {{$idx.StructField}}Key(e.{{$idx.Access}}, e.{{$idx.Then.Access}})
+			},
 {{- else if $idx.Textual}}
-			func({{$ret.Param}}) string { {{$ret.DerefInline}}return compare.TextKey(string(e.{{$idx.Access}})) },
+			func({{$ret.Param}}) string { return compare.TextKey(string(e.{{$idx.Access}})) },
 {{- else}}
-			func({{$ret.Param}}) {{$idx.GoType}} { {{$ret.DerefInline}}return e.{{$idx.Access}} },
+			func({{$ret.Param}}) {{$idx.GoType}} { return e.{{$idx.Access}} },
 {{- end}}
 		),
 {{- end}}
@@ -1474,6 +1589,9 @@ func newIndexes() indexes {
 {{- if $ref.Direction}}
 			Tag:      {{printf "%d" $ref.Direction}}, // direction {{$ref.Direction}}
 {{- end}}
+{{- if $ref.Owner}}
+			Owner:    true,
+{{- end}}
 {{- if $ref.Unique}}
 			Unique:   true,
 {{- end}}
@@ -1481,7 +1599,6 @@ func newIndexes() indexes {
 			Acyclic:  true,
 {{- end}}
 			Targets: func({{$ret.Param}}) []{{$ref.TargetType}} {
-{{- $ret.Deref}}
 {{- if and $ref.IsSlice (not $ref.IsID)}}
 				return e.{{$ref.GoName}}
 {{- else if $ref.IsSlice}}
@@ -1506,7 +1623,6 @@ func newIndexes() indexes {
 			},
 {{- if $ref.IsSlice}}
 			Locate: func({{$ret.Param}}, t {{$ref.TargetType}}) []string {
-{{- $ret.Deref}}
 				for i, v := range e.{{$ref.GoName}} {
 					if {{$ref.TargetOf "v"}} == t {
 						return []string{"{{$ref.FieldName}}", strconv.Itoa(i)}
@@ -1518,20 +1634,18 @@ func newIndexes() indexes {
 {{- if $ref.Detaches}}
 {{- if $ref.IsSlice}}
 			Detach: func({{$ret.Param}}, t {{$ref.TargetType}}) {
-{{- $ret.Deref}}
 				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
 					return {{$ref.TargetOf "v"}} == t
 				})
 			},
 {{- else if $ref.Zero}}
-			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { {{$ret.DerefInline}}e.{{$ref.GoName}} = {{$ref.Zero}} },
+			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = {{$ref.Zero}} },
 {{- else}}
-			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { {{$ret.DerefInline}}e.{{$ref.GoName}} = nil },
+			Detach: func({{$ret.Param}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = nil },
 {{- end}}
 {{- end}}
 {{- if and $ref.IsSlice $ref.Drops}}
 			Drop: func({{$ret.Param}}, t {{$ref.TargetType}}) {
-{{- $ret.Deref}}
 				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
 					return {{$ref.TargetOf "v"}} == t
 				})
@@ -1543,10 +1657,19 @@ func newIndexes() indexes {
 				{{$ret.Param}},
 				to map[{{$ref.TargetType}}]{{$ref.TargetType}},
 			) error {
-{{- $ret.Deref}}
 				{{$ref.RetargetBody -}}
 				return nil
 			},
+{{- if $ref.CheckBody}}
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				{{$ret.Param}},
+				t {{$ref.TargetType}},
+			) error {
+				{{$ref.CheckBody -}}
+			},
+{{- end}}
 		}),
 {{- end}}
 {{- range $ref := $ret.NestedRefs}}
@@ -1556,11 +1679,9 @@ func newIndexes() indexes {
 		search: gorp.NewWeightedSearchIndex[{{$ret.KeyType}}, {{$ret.Entry}}](
 			"search",
 			func({{$ret.Param}}) []string {
-{{- $ret.Deref}}
 				{{$ret.SearchText}}
 			},
 			func({{$ret.Param}}) []string {
-{{- $ret.Deref}}
 				{{$ret.SecondaryText}}
 			},
 		),
@@ -1568,7 +1689,6 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[{{$ret.KeyType}}, {{$ret.Entry}}](
 			"search",
 			func({{$ret.Param}}) []string {
-{{- $ret.Deref}}
 				{{$ret.SearchText}}
 			},
 		),
@@ -1577,7 +1697,6 @@ func newIndexes() indexes {
 		sibling: {{.Group}}NewMemberIndex[{{$ret.KeyType}}, {{$ret.Entry}}](
 			{{.Scope}},
 			func({{$ret.Param}}) {{.Group}}Sibling {
-{{- $ret.Deref}}
 				var s {{.Group}}Sibling
 {{- if .Optional}}
 				if e.{{.Field}} != nil {
@@ -1585,6 +1704,11 @@ func newIndexes() indexes {
 				}
 {{- else}}
 				s.Parent = e.{{.Field}}
+{{- end}}
+{{- if .Project}}
+				if e.{{.Field}} == nil{{if .ProjectOptional}} && e.{{.Project}} != nil{{end}} {
+					s.Project = {{if .ProjectOptional}}*{{end}}e.{{.Project}}
+				}
 {{- end}}
 {{- if .NameOptional}}
 				if e.{{.Name}} != nil {
@@ -1597,8 +1721,57 @@ func newIndexes() indexes {
 			},
 		),
 {{- end}}
+{{- with $ret.Place}}
+		sibling: {{.Group}}NewNameIndex({{if .Space}}{{printf "%q" .Space}}{{else}}tableName{{end}}, siblingOf),
+{{- end}}
 	}
 }
+{{- with $ret.Place}}
+
+// siblingOf returns the place of e among the {{$ret.GoName}} records
+{{- if .Exempt}}, and false when e can
+// share its name{{end}}.
+func siblingOf({{$ret.Param}}) ({{.Group}}Sibling, bool) {
+{{- if .Exempt}}
+	if {{.Exempt}} {
+		return {{.Group}}Sibling{}, false
+	}
+{{- end}}
+	s := {{.Group}}Sibling{Name: e.{{.Name}}}
+{{- if .Parent}}
+	if e.{{.Parent}} != nil {
+		s.Parent = *e.{{.Parent}}
+	}
+{{- end}}
+{{- if .Project}}
+	if {{if .Parent}}e.{{.Parent}} == nil && {{end}}e.{{.Project}} != nil {
+		s.Project = *e.{{.Project}}
+	}
+{{- end}}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[{{$ret.KeyType}}, {{$ret.Entry}}],
+) {{.Group}}NamedTable[{{$ret.KeyType}}, {{$ret.Entry}}] {
+	return {{.Group}}NamedTable[{{$ret.KeyType}}, {{$ret.Entry}}]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+{{- if .IsUnion}}
+		SetName: func({{$ret.Param}}, name string) {
+			base := e.Base()
+			base.Name = name
+			e.SetBase(base)
+		},
+{{- else}}
+		SetName: func({{$ret.Param}}, name string) { e.{{.Name}} = name },
+{{- end}}
+	}
+}
+{{- end}}
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
@@ -1610,7 +1783,7 @@ func (i indexes) all() []gorp.Index[{{$ret.KeyType}}, {{$ret.Entry}}] {
 {{- if $ret.HasSearch}}
 		i.search,
 {{- end}}
-{{- if $ret.Sibling}}
+{{- if or $ret.Sibling $ret.Place}}
 		i.sibling,
 {{- end}}
 	}
@@ -1658,23 +1831,45 @@ func (r Retrieve{{$ret.Args}}) OrderBy(o Order{{$ret.Args}}) Retrieve{{$ret.Args
 	return r
 }
 {{- range $idx := $ret.Indexes}}
+{{- with $idx.Then}}
+
+{{formatDoc (print $idx.StructField "Key") (print "returns the key that orders by " $idx.Order ". A value that is not a member comes last.")}}
+func {{$idx.StructField}}Key(value {{$idx.ValueGoType}}, {{.StructField}} {{.ValueGoType}}) string {
+	rank := "{{printf "\\x%02x" (len $idx.Rank)}}"
+	switch value {
+{{- range $i, $member := $idx.Rank}}
+	case {{$member}}:
+		rank = "{{printf "\\x%02x" $i}}"
+{{- end}}
+	}
+	return rank + compare.TextKey(string({{.StructField}}))
+}
+{{- end}}
 {{- if $idx.IsSorted}}
 
-{{formatDoc (print "OrderBy" $idx.GoName) (print "returns an Order by " $idx.FieldName (or (and $idx.Textual " in lower case") "") ", then in storage order.")}}
+{{formatDoc (print "OrderBy" $idx.GoName) (print "returns an Order by " $idx.Order ", then in storage order.")}}
 func OrderBy{{$idx.GoName}}(dir gorp.Direction) Order{{$ret.AnyArgs}} {
 	return func(r Retrieve{{$ret.AnyArgs}}) gorp.OrderQuery[{{$ret.KeyType}}, {{$ret.Entry}}] {
 		return r.indexes.{{$idx.StructField}}.Ordered(dir)
 	}
 }
 
-{{formatDoc (print "OrderBy" $idx.GoName "After") (print "returns an Order like OrderBy" $idx.GoName " that starts strictly past the position of value and key.")}}
+{{formatDoc (print "OrderBy" $idx.GoName "After") (print "returns an Order like OrderBy" $idx.GoName " that starts strictly past the position of " (or (and $idx.Then (print "value, " $idx.Then.StructField ", and key")) "value and key") ".")}}
 func OrderBy{{$idx.GoName}}After(
 	dir gorp.Direction,
 	value {{$idx.ValueGoType}},
+{{- with $idx.Then}}
+	{{.StructField}} {{.ValueGoType}},
+{{- end}}
 	key {{$ret.KeyType}},
 ) Order{{$ret.AnyArgs}} {
 	return func(r Retrieve{{$ret.AnyArgs}}) gorp.OrderQuery[{{$ret.KeyType}}, {{$ret.Entry}}] {
-{{- if $idx.Textual}}
+{{- if $idx.Then}}
+		return r.indexes.{{$idx.StructField}}.Ordered(dir).After(
+			{{$idx.StructField}}Key(value, {{$idx.Then.StructField}}),
+			key,
+		)
+{{- else if $idx.Textual}}
 		return r.indexes.{{$idx.StructField}}.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -1704,15 +1899,7 @@ type Filter = gorp.BoundFilter[Retrieve, {{$ret.KeyType}}, {{$ret.Entry}}]
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *{{$ret.GoName}}) (bool, error)) Filter {
-{{- if $ret.Pointer}}
-	return gorp.MatchBound[Retrieve, {{$ret.KeyType}}, {{$ret.Entry}}](
-		func(ctx gorp.Context, r Retrieve, e **{{$ret.GoName}}) (bool, error) {
-			return f(ctx, r, *e)
-		},
-	)
-{{- else}}
 	return gorp.MatchBound[Retrieve, {{$ret.KeyType}}, {{$ret.Entry}}](f)
-{{- end}}
 }
 
 // And returns a filter that matches when all provided filters match.
@@ -1803,7 +1990,6 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
@@ -1815,8 +2001,10 @@ func {{.Func}}(v {{.GoType}}) Filter {
 func {{.Func}}(v {{.ElemGoType}}) Filter {
 	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.Entry}}] {
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
-			return slices.Contains({{.Value}}, v), nil
+{{- if .IsArrayValue}}
+			elems := {{.Value}}
+{{- end}}
+			return {{.Guard}}slices.Contains({{.Elems}}, v), nil
 		})
 	}
 }
@@ -1829,7 +2017,6 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(compare.TextKey(string(v))),
 			gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 				return {{.Guard}}{{.Value}} == v, nil
 			}),
 		)
@@ -1837,7 +2024,6 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
@@ -1858,7 +2044,6 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(keys...),
 			gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 				return {{.Guard}}want.Contains({{.Value}}), nil
 			}),
 		)
@@ -1867,7 +2052,6 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 {{- else}}
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 			return {{.Guard}}want.Contains({{.Value}}), nil
 		})
 {{- end}}
@@ -1880,7 +2064,6 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 func {{.HasFunc}}(has bool) Filter {
 	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.Entry}}] {
 		return gorp.Match(func(_ gorp.Context, {{$ret.Param}}) (bool, error) {
-{{- $ret.Deref}}
 			return (e.{{.Access}} != nil) == has, nil
 		})
 	}
@@ -1900,22 +2083,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple {{$ret.Noun | pluralize}} match, the first one is
 // used.
 func (r Retrieve) Entry(e *{{$ret.GoName}}) Retrieve {
-{{- if $ret.Pointer}}
 	r.gorp = gorp.BindValue(r.gorp, e)
-{{- else}}
-	r.gorp = r.gorp.Entry(e)
-{{- end}}
 	return r
 }
 
 // Entries binds the provided slice of {{$ret.Noun | pluralize}} as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]{{$ret.GoName}}) Retrieve {
-{{- if $ret.Pointer}}
 	r.gorp = gorp.BindValues(r.gorp, es)
-{{- else}}
-	r.gorp = r.gorp.Entries(es)
-{{- end}}
 	return r
 }
 
@@ -1957,7 +2132,12 @@ func (r Retrieve) Exists(ctx context.Context, snap gorp.Snapshot) (bool, error) 
 {{end}}
 {{- range $root := .References}}
 // {{$root.FuncName}} returns the references of {{$root.GoName}}.
-func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
+{{- range $in := $root.Inputs}}
+//
+// {{$in.Name}} stands in for the {{$in.Field}} field, which {{$root.GoName}} does not
+// have.
+{{- end}}
+func {{$root.FuncName}}({{refParams $root.Inputs}}) []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 	return []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}]{
 {{- range $ref := $root.Refs}}
 		{{template "nestedReference" $ref}},
@@ -1973,6 +2153,9 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 {{- if .Direction}}
 			Tag:      {{printf "%d" .Direction}}, // direction {{.Direction}}
 {{- end}}
+{{- if .Owner}}
+			Owner:    true,
+{{- end}}
 {{- if .Unique}}
 			Unique:   true,
 {{- end}}
@@ -1980,24 +2163,20 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 			Acyclic:  true,
 {{- end}}
 			Targets: func({{.Param}}) []{{.TargetType}} {
-{{- .Deref}}
 				{{.TargetsBody}}
 			},
 {{- if .LocateBody}}
 			Locate: func({{.Param}}, t {{.TargetType}}) []string {
-{{- .Deref}}
 				{{.LocateBody -}}
 			},
 {{- end}}
 {{- if .DetachBody}}
 			Detach: func({{.Param}}, t {{.TargetType}}) {
-{{- .Deref}}
 				{{.DetachBody -}}
 			},
 {{- end}}
 {{- if .DropBody}}
 			Drop: func({{.Param}}, t {{.TargetType}}) {
-{{- .Deref}}
 				{{.DropBody -}}
 			},
 {{- end}}
@@ -2007,7 +2186,6 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 				{{.Param}},
 				to map[{{.TargetType}}]{{.TargetType}},
 			) error {
-{{- .Deref}}
 				{{.RetargetBody -}}
 				return nil
 			},
@@ -2018,8 +2196,17 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 				{{.Param}},
 				t {{.TargetType}},
 			) error {
-{{- .Deref}}
 				{{.InlineBody -}}
+			},
+{{- end}}
+{{- if .CheckBody}}
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				{{.Param}},
+				t {{.TargetType}},
+			) error {
+				{{.CheckBody -}}
 			},
 {{- end}}
 		}){{end}}`),

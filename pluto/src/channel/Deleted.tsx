@@ -31,12 +31,8 @@ export const DELETED_TEXT = telem.DELETED_STATUS.message;
  * @returns true once the Core holds no channel with key, as after its delete. The zero
  * key is never deleted. A channel that the user cannot read is not deleted.
  */
-export const useDeleted = (key: channel.Key): boolean => {
-  const res = useResult(primitive.isZero(key) ? null : { key });
-  if (res.variant !== "error") return false;
-  const { error } = res.status.details;
-  return NotFoundError.matches(error.cause) || Flux.DeletedError.matches(error);
-};
+export const useDeleted = (key: channel.Key): boolean =>
+  Flux.isDeleted(useResult(primitive.isZero(key) ? null : { key }));
 
 // Calls onChange with whether the Core holds no channel with key: once it knows, then
 // on each change. A failure other than a missing channel calls nothing.
@@ -74,10 +70,10 @@ const watchDeleted = (
 const NONE: ReadonlySet<channel.Key> = new Set();
 
 /**
- * @returns true once the Core holds no channel with one of keys, as useDeleted reads
- * each. keys can change in number.
+ * @returns the keys of the channels that the Core no longer holds, as useDeleted reads
+ * each of keys. keys can change in number.
  */
-export const useAnyDeleted = (keys: channel.Key[]): boolean => {
+export const useDeletedKeys = (keys: channel.Key[]): ReadonlySet<channel.Key> => {
   const client = Synnax.use();
   const watched = useMemoDeepEqual(
     [...new Set(keys.filter(primitive.isNonZero))].sort((a, b) => a - b),
@@ -98,17 +94,21 @@ export const useAnyDeleted = (keys: channel.Key[]): boolean => {
     );
     return () => stops.forEach((stop) => stop());
   }, [client, watched]);
-  return watched.some((key) => deleted.has(key));
+  return deleted;
 };
 
-export interface DeletedProps {
-  /** color tints the text, as a stale value's color does. */
-  color?: Text.TextProps["color"];
-}
+/**
+ * @returns true once the Core holds no channel with one of keys, as useDeleted reads
+ * each. keys can change in number.
+ */
+export const useAnyDeleted = (keys: channel.Key[]): boolean => {
+  const deleted = useDeletedKeys(keys);
+  return keys.some((key) => deleted.has(key));
+};
 
 /** Says that the Core deleted the channel, in a view of its value. */
-export const Deleted = ({ color = 9 }: DeletedProps): ReactElement => (
-  <Text.Text level="small" color={color} overflow="fade">
+export const Deleted = (): ReactElement => (
+  <Text.Text level="small" color={9} overflow="fade">
     {DELETED_TEXT}
   </Text.Text>
 );

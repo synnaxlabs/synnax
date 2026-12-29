@@ -1,0 +1,207 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package kafka
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/synnaxlabs/x/telem"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
+)
+
+// partition is one partition of a topic.
+type partition struct {
+	topic string
+	id    int32
+}
+
+// gap is the records of a partition from the offset from up to end, which a read task
+// streamed and the Core did not save. Some of them can be saved.
+type gap struct{ from, end int64 }
+
+// gapPrefix starts the commit metadata that names a gap. Every release must read what
+// a stable release wrote, so a new form needs a new prefix.
+const gapPrefix = "synnax1:"
+
+// String returns the commit metadata that names g.
+func (g gap) String() string { return fmt.Sprintf("%s%d-%d", gapPrefix, g.from, g.end) }
+
+// parseGap returns the gap that the commit metadata s names, or an empty gap when it
+// names none.
+func parseGap(s string) gap {
+	s, ok := strings.CutPrefix(s, gapPrefix)
+	from, end, cut := strings.Cut(s, "-")
+	if !ok || !cut {
+		return gap{}
+	}
+	var (
+		g               gap
+		fromErr, endErr error
+	)
+	g.from, fromErr = strconv.ParseInt(from, 10, 64)
+	g.end, endErr = strconv.ParseInt(end, 10, 64)
+	if fromErr != nil || endErr != nil || g.from < 0 {
+		return gap{}
+	}
+	return g
+}
+
+// gaps holds the gaps of the partitions of a read task. The commit of a partition names
+// its gap, so that a gap outlives the task. A gap closes only once Kafka deleted its
+// records or the task saved them. It stays when the group moves its partition, since
+// the last commit can miss the newest records. It is safe for concurrent use.
+type gaps struct {
+	// ready receives when a gap may have time that a fill can write.
+	ready chan struct{}
+	// mu guards open, and last and held of each live group.
+	mu   sync.Mutex
+	open map[partition]gap
+}
+
+func newGaps() *gaps {
+	return &gaps{ready: make(chan struct{}, 1), open: make(map[partition]gap)}
+}
+
+func (g *gaps) signal() {
+	select {
+	case g.ready <- struct{}{}:
+	default:
+	}
+}
+
+// saved notes that the live writer stored the rows of groups.
+func (g *gaps) saved(groups []*readGroup) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, grp := range groups {
+		if grp.Virtual || grp.held != 0 || len(grp.rows) == 0 {
+			continue
+		}
+		grp.held = grp.rows[0].ts
+		if len(g.open) > 0 {
+			g.signal()
+		}
+	}
+}
+
+// unsaved adds the rows of groups to the gaps, since the live writer stored none of
+// them.
+func (g *gaps) unsaved(groups []*readGroup) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, grp := range groups {
+		if grp.Virtual {
+			continue
+		}
+		if grp.held != telem.TimeStampMax {
+			grp.held = 0
+		}
+		for _, r := range grp.rows {
+			g.widen(
+				partition{topic: r.topic, id: r.partition},
+				gap{from: r.offset, end: r.offset + 1},
+			)
+		}
+	}
+}
+
+// widen makes the gap of p cover o too. The caller holds mu.
+func (g *gaps) widen(p partition, o gap) {
+	if cur, ok := g.open[p]; ok {
+		o = gap{from: min(cur.from, o.from), end: max(cur.end, o.end)}
+	}
+	g.open[p] = o
+}
+
+// reserve returns the time from which on the live writer holds all time of grp, a live
+// group. When it holds none, the task from then on skips each record of grp that is not
+// after last, so that the caller can store samples up to last.
+func (g *gaps) reserve(grp *readGroup, last telem.TimeStamp) telem.TimeStamp {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if grp.held == telem.TimeStampMax {
+		grp.last = max(grp.last, last)
+	}
+	return grp.held
+}
+
+// list returns a copy of the gaps.
+func (g *gaps) list() map[partition]gap {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return maps.Clone(g.open)
+}
+
+// advance moves the start of the gap of p up to from. It returns true when that closes
+// the gap.
+func (g *gaps) advance(p partition, from int64) (closed bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	o, ok := g.open[p]
+	if !ok || from <= o.from {
+		return false
+	}
+	if from >= o.end {
+		delete(g.open, p)
+		return true
+	}
+	o.from = from
+	g.open[p] = o
+	return false
+}
+
+// commitContext returns ctx with a hook that makes each offset commit under it name the
+// gaps.
+func (g *gaps) commitContext(ctx context.Context) context.Context {
+	return kgo.PreCommitFnContext(ctx, g.annotate)
+}
+
+// annotate names the gap of each partition of req in its metadata. It leaves out the
+// records from the committed offset on, which the task reads again.
+func (g *gaps) annotate(req *kmsg.OffsetCommitRequest) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, topic := range req.Topics {
+		for i := range topic.Partitions {
+			p := &topic.Partitions[i]
+			o := g.open[partition{topic: topic.Topic, id: p.Partition}]
+			if o.end = min(o.end, p.Offset); o.from < o.end {
+				p.Metadata = new(o.String())
+			}
+		}
+	}
+	return nil
+}
+
+// restore adds the gap that the last commit of each partition of res names.
+func (g *gaps) restore(res *kmsg.OffsetFetchResponse) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, group := range res.Groups {
+		for _, topic := range group.Topics {
+			for _, p := range topic.Partitions {
+				if p.Metadata == nil {
+					continue
+				}
+				// annotate ends a gap at the offset of its commit.
+				if o := parseGap(*p.Metadata); o.from < o.end {
+					g.widen(partition{topic: topic.Topic, id: p.Partition}, o)
+					g.signal()
+				}
+			}
+		}
+	}
+}

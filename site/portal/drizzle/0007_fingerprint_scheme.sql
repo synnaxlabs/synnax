@@ -1,0 +1,1 @@
+ALTER TABLE "activation" ADD COLUMN "fingerprint_scheme" integer DEFAULT 1 NOT NULL;

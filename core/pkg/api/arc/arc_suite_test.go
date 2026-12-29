@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 func TestAPIArc(t *testing.T) {
@@ -53,10 +54,13 @@ func TestAPIArc(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	node       testutil.Node
-	svc        *service.Layer
-	binder     *bind.Service
-	db         *gorp.DB
+	node   testutil.Node
+	svc    *service.Layer
+	binder *bind.Service
+	db     *gorp.DB
+	// stopClock ends the stops of deletes. It never moves, so a delete waits for each
+	// stop until the task reports it.
+	stopClock  *timetestutil.Clock
 	rbacSvc    *rbac.Service
 	userSvc    *user.Service
 	arcSvc     *arc.Service
@@ -64,7 +68,9 @@ var (
 	creator    calctestutil.Creator
 	taskSvc    *task.Service
 	statusSvc  *status.Service
-	apiSvc     *apiarc.Service
+	// apiConfig is the config of apiSvc, for a spec that opens a service of its own.
+	apiConfig apiarc.ServiceConfig
+	apiSvc    *apiarc.Service
 	// The routes, bound as the API layer binds them.
 	create     freighter.UnaryHandler[apiarc.CreateRequest, apiarc.CreateResponse]
 	del        freighter.UnaryHandler[apiarc.DeleteRequest, struct{}]
@@ -106,6 +112,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node = testutil.NewNode(ctx)
 	db = node.DB
 	svc = MustOpenContext(layer.Open(ctx, node))
+	stopClock = &timetestutil.Clock{}
 	StartRun(svc.Arc.Run)
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
@@ -123,9 +130,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		RBAC:        rbacSvc,
 		Channel:     channelSvc,
-		Status:      svc.Status,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
+		TaskPoints:  svc.TaskPoints,
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))
@@ -136,7 +143,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
 	}))
-	apiSvc = MustSucceed(apiarc.NewService(apiarc.ServiceConfig{
+	apiConfig = apiarc.ServiceConfig{
 		DB:          db,
 		Arc:         arcSvc,
 		Status:      statusSvc,
@@ -148,8 +155,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			apiChannelSvc.PrepareDispatch,
 			apiChannelSvc.DispatchPrepared,
 		),
-		Stopper: svc.TaskStopper,
-	}))
+		Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
+			DB:     db,
+			Task:   svc.Task,
+			Status: svc.Status,
+			Framer: svc.Framer,
+			Clock:  stopClock,
+		})),
+	}
+	apiSvc = MustSucceed(apiarc.NewService(apiConfig))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.WritePrepared(binder, apiSvc.PrepareDelete, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)

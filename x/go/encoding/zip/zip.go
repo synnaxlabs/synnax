@@ -153,8 +153,8 @@ func junk(name string) bool {
 }
 
 // stripSharedRoot trims directory prefixes shared by every name in place: while all
-// names sit under one top-level directory, that directory is dropped. Desktop
-// archivers produce this shape by zipping a folder rather than its contents.
+// names sit under one top-level directory, that directory is dropped. Desktop archivers
+// produce this shape by zipping a folder rather than its contents.
 func stripSharedRoot(names []string) {
 	for len(names) > 0 {
 		i := strings.IndexByte(names[0], '/')
@@ -185,7 +185,7 @@ func (c codec) DecodeStream(r io.Reader, value any) error {
 // a relative forward-slash path of non-empty segments — the fs.ValidPath rules, minus
 // the "." root, which addresses a directory — or when it holds a backslash. It names
 // the offender itself rather than going through encoding.SugarEncodingError, which
-// reports the whole file map and drops the reason.
+// names only the type.
 func validateEntryName(name string) error {
 	if name == "" {
 		return errors.Wrap(validate.ErrValidation, "filename is empty")

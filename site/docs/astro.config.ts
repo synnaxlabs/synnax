@@ -11,15 +11,16 @@ import { satteri } from "@astrojs/markdown-satteri";
 import mdx from "@astrojs/mdx";
 import react from "@astrojs/react";
 import vercel from "@astrojs/vercel";
-import { grammar as arcGrammar } from "@synnaxlabs/arc";
+import { grammar } from "@synnaxlabs/arc";
 import { CDN } from "@synnaxlabs/site-common/cdn";
 import { jitless, policy } from "@synnaxlabs/site-common/csp";
 import { integration } from "@synnaxlabs/site-common/integration";
 import { symbols, theme } from "@synnaxlabs/site-common/shiki";
 import { defineConfig, envField } from "astro/config";
 
-import { ORIGIN as ALGOLIA } from "./src/components/search/algolia";
+import { ORIGIN } from "./src/components/search/algolia";
 import { HASHES } from "./src/inline";
+import { clients } from "./src/util/clients";
 import { tokenSource } from "./src/util/githubApp";
 import { IMAGES } from "./src/util/images";
 import { inlineCode } from "./src/util/inlineCode";
@@ -72,7 +73,7 @@ export default defineConfig({
   security: {
     csp: policy({
       sources: {
-        "connect-src": ["'self'", ALGOLIA, "https://formspree.io"],
+        "connect-src": ["'self'", ORIGIN, "https://formspree.io"],
         "img-src": ["'self'", "data:", CDN],
         "media-src": ["'self'", CDN],
       },
@@ -88,10 +89,10 @@ export default defineConfig({
     define: { __DOCS_VERSION__: JSON.stringify(version) },
   },
   markdown: {
-    processor: satteri({ hastPlugins: [outline, inlineCode, quantities] }),
+    processor: satteri({ hastPlugins: [outline, clients, inlineCode, quantities] }),
     shikiConfig: {
       theme,
-      langs: [arcGrammar],
+      langs: [grammar],
       transformers: [symbols],
     },
   },

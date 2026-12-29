@@ -30,7 +30,7 @@ var _ = Describe("Actions", func() {
 			Name:       "Boiler PLC",
 			Connection: newConnection("opc.tcp://boiler:4840"),
 			Reads: []server.Read{
-				{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+				{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
 			},
 		}
 	})
@@ -110,6 +110,9 @@ var _ = Describe("Actions", func() {
 		pinned := server.Trust{
 			Variant: server.PinnedTrust{Certificate: cert},
 		}
+		unconfirmed := server.Trust{
+			Variant: server.PinnedTrust{Certificate: cert, Unconfirmed: true},
+		}
 		firstUse := server.Trust{Variant: server.FirstUseTrust{}}
 		DescribeTable("Should refuse a path action that changes the trust",
 			func(trust server.Trust, a server.Action) {
@@ -126,6 +129,10 @@ var _ = Describe("Actions", func() {
 			Entry("a set of the pinned certificate", pinned, set(
 				[]string{"connection", "security", "server_trust", "certificate"},
 				uuid.New(),
+			)),
+			Entry("a set of the unconfirmed flag", unconfirmed, set(
+				[]string{"connection", "security", "server_trust", "unconfirmed"},
+				false,
 			)),
 			Entry("a set of the security that holds the trust", pinned, set(
 				[]string{"connection", "security"},
@@ -147,11 +154,22 @@ var _ = Describe("Actions", func() {
 					"server_trust": map[string]any{
 						"type":        "pinned",
 						"certificate": cert,
+						"unconfirmed": false,
 					},
 				},
 			)))
 			Expect(res.Connection.Security.Variant).
 				To(BeAssignableToTypeOf(server.SignAndEncryptSecurity{}))
+		})
+
+		It("Should keep an unconfirmed pin when a set changes the endpoint", func() {
+			base.Connection.Security = signed(unconfirmed)
+			res := MustSucceed(server.Reduce(base, set(
+				[]string{"connection", "endpoint"},
+				"opc.tcp://other:4840",
+			)))
+			Expect(res.Connection.Endpoint).To(Equal("opc.tcp://other:4840"))
+			Expect(res.Connection.Security).To(Equal(signed(unconfirmed)))
 		})
 
 		It("Should secure a connection without security at first use", func() {
@@ -176,6 +194,7 @@ var _ = Describe("Actions", func() {
 					"server_trust": map[string]any{
 						"type":        "pinned",
 						"certificate": uuid.New(),
+						"unconfirmed": false,
 					},
 				},
 			))).Error().To(
@@ -198,6 +217,26 @@ var _ = Describe("Actions", func() {
 			Entry("disable validation of a pin", pinned, disable, disabled),
 			Entry("reset a pin", pinned, reset, firstUse),
 			Entry("reset disabled validation", disabled, reset, firstUse),
+		)
+
+		DescribeTable("Should record who trusted a pinned certificate",
+			func(from server.Trust, unconfirmedPin bool, to server.Trust) {
+				base.Connection.Security = signed(from)
+				res := MustSucceed(server.Reduce(base, server.NewPinAction(
+					server.PinPayload{
+						Endpoint:    base.Connection.Endpoint,
+						Policy:      server.SecurityPolicyBasic256Sha256,
+						Certificate: cert,
+						Unconfirmed: unconfirmedPin,
+					},
+				)))
+				Expect(res.Connection.Security).To(Equal(signed(to)))
+			},
+			Entry("the Driver pins at first use", firstUse, true, unconfirmed),
+			Entry("a person pins at first use", firstUse, false, pinned),
+			Entry("a person confirms an unconfirmed pin", unconfirmed, false, pinned),
+			Entry("the Driver repeats its pin", unconfirmed, true, unconfirmed),
+			Entry("the Driver repeats a confirmed pin", pinned, true, pinned),
 		)
 
 		DescribeTable("Should refuse a trust action on a connection without security",
@@ -229,7 +268,7 @@ var _ = Describe("Actions", func() {
 			server.NewInsertAction(server.InsertPayload{
 				Path: []string{"reads"},
 				Value: map[string]any{
-					"key": "3", "node": "i=85", "field": "", "index": 1, "channel": 3,
+					"key": "3", "node": "i=85", "field": "", "channel": 3,
 				},
 			}),
 			server.NewRemoveAction(
@@ -237,7 +276,7 @@ var _ = Describe("Actions", func() {
 			),
 		))
 		Expect(res.Reads).To(Equal([]server.Read{
-			{Key: "3", Node: "i=85", Index: 1, Channel: 3},
+			{Key: "3", Node: "i=85", Channel: 3},
 		}))
 	})
 
@@ -246,7 +285,7 @@ var _ = Describe("Actions", func() {
 			server.InsertPayload{
 				Path: []string{"reads"},
 				Value: map[string]any{
-					"key": "2", "node": "i=85", "field": "", "index": 1, "channel": 2,
+					"key": "2", "node": "i=85", "field": "", "channel": 2,
 				},
 			},
 		)))
@@ -271,7 +310,7 @@ var _ = Describe("Actions", func() {
 	Describe("A path into an unresolved binding", func() {
 		BeforeEach(func() {
 			base.Unresolved = []server.Unresolved{{Variant: server.ReadUnresolved{
-				Read: server.Read{Key: "6", Node: "ns=2;s=A", Index: 1, Channel: 6},
+				Read: server.Read{Key: "6", Node: "ns=2;s=A", Channel: 6},
 			}}}
 		})
 		setNode := func(kind string) server.Action {
@@ -288,7 +327,7 @@ var _ = Describe("Actions", func() {
 			res := MustSucceed(server.Reduce(base, setNode("read")))
 			Expect(res.Unresolved).To(Equal([]server.Unresolved{{
 				Variant: server.ReadUnresolved{Read: server.Read{
-					Key: "6", Node: "ns=2;s=B", Index: 1, Channel: 6,
+					Key: "6", Node: "ns=2;s=B", Channel: 6,
 				}},
 			}}))
 		})
@@ -303,7 +342,7 @@ var _ = Describe("Actions", func() {
 			base.Reads = nil
 			base.Unresolved = []server.Unresolved{
 				{Variant: server.ReadUnresolved{
-					Read: server.Read{Key: "6", Node: "ns=2;s=A", Index: 1, Channel: 6},
+					Read: server.Read{Key: "6", Node: "ns=2;s=A", Channel: 6},
 				}},
 				{Variant: server.WriteUnresolved{
 					Write: server.Write{Key: "7", Node: "ns=2;s=B", Channel: 7},
@@ -322,7 +361,7 @@ var _ = Describe("Actions", func() {
 		It("Should move a read into the reads with the resolved node", func() {
 			res := MustSucceed(server.Reduce(base, resolve("6", "ns=2;s=A")))
 			Expect(res.Reads).To(Equal([]server.Read{
-				{Key: "6", Node: "nsu=urn:plc;s=X", Index: 1, Channel: 6},
+				{Key: "6", Node: "nsu=urn:plc;s=X", Channel: 6},
 			}))
 			Expect(res.Unresolved).To(Equal(base.Unresolved[1:]))
 		})

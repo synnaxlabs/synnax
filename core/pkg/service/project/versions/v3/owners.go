@@ -36,7 +36,7 @@ type OwnersConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// NameOf returns the name of e.
 	NameOf func(e E) string
 	// SetOwner sets the project or the range of e. Exactly one of them is non-nil.
-	SetOwner func(e *E, project, rng *uuid.UUID)
+	SetOwner func(e E, project, rng *uuid.UUID)
 }
 
 // NewOwnersMigration returns a migration that sets the owner of each visualization of
@@ -61,7 +61,7 @@ func NewOwnersMigration[K gorp.Key, E gorp.Entry[K]](
 		Set: func(
 			ctx context.Context,
 			tx gorp.Tx,
-			e *E,
+			e E,
 			rel ontology.Relationship,
 		) (bool, error) {
 			return setOwner(ctx, tx, cfg, e, rel)
@@ -82,10 +82,10 @@ func setOwner[K gorp.Key, E gorp.Entry[K]](
 	ctx context.Context,
 	tx gorp.Tx,
 	cfg OwnersConfig[K, E],
-	e *E,
+	e E,
 	rel ontology.Relationship,
 ) (bool, error) {
-	if rel.From.Type == resource.TypeRange && cfg.Owned(*e) {
+	if rel.From.Type == resource.TypeRange && cfg.Owned(e) {
 		return false, nil
 	}
 	owner, err := uuid.Parse(rel.From.Key)
@@ -95,9 +95,9 @@ func setOwner[K gorp.Key, E gorp.Entry[K]](
 	isProject := rel.From.Type == resource.TypeProject
 	var found bool
 	if isProject {
-		found, err = stored[Key, Project](ctx, tx, owner)
+		found, err = stored[Key, *Project](ctx, tx, owner)
 	} else {
-		found, err = stored[ranger.Key, ranger.Range](ctx, tx, owner)
+		found, err = stored[ranger.Key, *ranger.Range](ctx, tx, owner)
 	}
 	if !found || err != nil {
 		return false, err
@@ -162,10 +162,10 @@ func deleteOrphans[K gorp.Key, E gorp.Entry[K]](
 	if err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[K, E](tx).Delete(ctx, orphans...); err != nil {
+	if err := gorp.WrapWriter[K, E](tx).Delete(ctx, orphans...); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[string, ontology.Resource](tx).
+	if err := gorp.WrapWriter[string, *ontology.Resource](tx).
 		Delete(ctx, resources...); err != nil {
 		return err
 	}

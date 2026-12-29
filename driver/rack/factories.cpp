@@ -20,6 +20,7 @@
 #include "driver/file/file.h"
 #include "driver/http/http.h"
 #include "driver/labjack/names.h"
+#include "driver/logix/logix.h"
 #include "driver/modbus/names.h"
 #include "driver/rack/factories.h"
 #include "driver/rack/rack.h"
@@ -82,7 +83,8 @@ void configure_state(const Config &config, FactoryList &factories) {
                                    "ranges fail to start.",
                 },
                 std::vector<std::shared_ptr<status::Alert>>{},
-                std::vector{config.spool_alert}
+                std::vector{config.spool_alert},
+                config.hold
             )
         );
         return;
@@ -94,9 +96,11 @@ void configure_state(const Config &config, FactoryList &factories) {
                 std::vector{
                     config.outbox_alert,
                     config.outbox_write_alert,
-                    config.keys_alert
+                    config.keys_alert,
+                    config.api_key_alert
                 },
-                std::vector{config.spool_alert}
+                std::vector{config.spool_alert, config.outbox_lost_alert},
+                config.hold
             )
         );
         return;
@@ -104,11 +108,16 @@ void configure_state(const Config &config, FactoryList &factories) {
     const auto message = mismatch_message(*config.incompatible_core_version);
     LOG(ERROR) << message << ". " << MISMATCH_DESCRIPTION;
     factories.push_back(
-        std::make_unique<status::Factory>(status::Health{
-            .variant = synnax::status::VARIANT_ERROR,
-            .message = message,
-            .description = MISMATCH_DESCRIPTION,
-        })
+        std::make_unique<status::Factory>(
+            status::Health{
+                .variant = synnax::status::VARIANT_ERROR,
+                .message = message,
+                .description = MISMATCH_DESCRIPTION,
+            },
+            std::vector<std::shared_ptr<status::Alert>>{},
+            std::vector{config.outbox_lost_alert},
+            config.hold
+        )
     );
 }
 
@@ -223,6 +232,12 @@ void configure_http(
     });
 }
 
+void configure_logix(const Config &config, FactoryList &factories) {
+    configure_integration(config, factories, logix::INTEGRATION_NAME, []() {
+        return std::make_unique<logix::Factory>();
+    });
+}
+
 void configure_serial(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, serial::INTEGRATION_NAME, []() {
         return serial::create_factory();
@@ -269,6 +284,7 @@ std::unique_ptr<task::Factory> Config::new_factory(
     configure_http(*this, factories, reader);
     configure_file(*this, factories);
     configure_modbus(*this, factories);
+    configure_logix(*this, factories);
     configure_serial(*this, factories);
     configure_tcp(*this, factories);
     configure_udp(*this, factories);

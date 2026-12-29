@@ -10,10 +10,12 @@
 package bus_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -26,7 +28,7 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
-		svc = MustOpen(bus.OpenService(ctx, bus.ServiceConfig{
+		svc = MustOpen(bus.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -43,45 +45,36 @@ var _ = Describe("Signals", Ordered, func() {
 		}
 	}
 
-	It("Should publish bus sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_can_bus_set")
-		deletes := env.OpenStreamer(ctx, "sy_can_bus_delete")
-		d := newBus()
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, d.Key)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(d.Key))
-	})
+	svctestutil.ItPublishesEntries(
+		"bus",
+		func() svctestutil.Entries[bus.Bus, bus.Action, bus.Writer] {
+			return svctestutil.Entries[bus.Bus, bus.Action, bus.Writer]{
+				Signals:   env,
+				Channel:   "sy_can_bus",
+				NewWriter: svc.NewWriter,
+				New:       newBus,
+				SetName: func(name string) bus.Action {
+					return bus.NewSetAction(
+						bus.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 
-	It("Should publish create and dispatched actions with their dispatch key", func(
+	It("Should publish a create when a channel that a bus holds is deleted", func(
 		ctx SpecContext,
 	) {
-		d := newBus()
-		acts := env.OpenStreamer(ctx, "sy_can_bus_action_set")
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, d.Key)
-			})).To(Succeed())
-		})
-		svctestutil.ExpectDispatchedActions(acts, d.Key, func(name string) error {
-			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
-					ctx,
-					d.Key,
-					bus.NewSetAction(bus.SetPayload{
-						Path:  []string{"name"},
-						Value: name,
-					}),
-				)
-			})
-		})
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_can_bus_action_set",
+			func(ch channel.Key) *bus.Bus {
+				b := newBus()
+				b.Key = uuid.New()
+				b.Writes = map[string]bus.WriteChannel{"m#s": {Channel: ch}}
+				return &b
+			},
+		)
 	})
 })

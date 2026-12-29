@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, type Synnax, task } from "@synnaxlabs/client";
-import { errors } from "@synnaxlabs/x";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
+import { caseconv, errors } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
 import * as z from "zod";
 
-import { createRunningRack } from "@/platform/device/testutil";
 import type { Listing } from "@/platform/file-browser/list";
 import { answerCommand } from "@/platform/task/testutil";
 
@@ -100,7 +100,7 @@ export const serveListings = async (
     for (;;) {
       const frame = await streamer.read();
       for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
-        const cmd = task.commandZ.parse(sample);
+        const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
         if (cmd.task !== browser.key || cmd.type !== "list") continue;
         paths.push(listArgsZ.parse(cmd.args).path);
         if (held != null) held.push(cmd);

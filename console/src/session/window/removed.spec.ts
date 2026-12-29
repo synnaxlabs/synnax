@@ -21,7 +21,6 @@ const DOC_KEY = "doc-1";
 
 /** The window-keyed slices, every one of which must drop a removed window's entry. */
 const SLICES = [
-  Session.Arc.SLICE_NAME,
   Session.LinePlot.SLICE_NAME,
   Session.Log.SLICE_NAME,
   Session.Nav.SLICE_NAME,
@@ -38,9 +37,6 @@ const createStore = async (): Promise<TestStore> => {
   [MAIN_WINDOW, AUX_KEY].forEach((windowKey) => {
     store.dispatch(Session.Nav.showBottom({ windowKey }));
     store.dispatch(Session.Panel.select({ key: PANEL_KEY, windowKey }));
-    store.dispatch(
-      Session.Arc.setEditable({ key: DOC_KEY, editable: false, windowKey }),
-    );
     store.dispatch(
       Session.LinePlot.setActiveToolbarTab({ key: DOC_KEY, tab: "data", windowKey }),
     );

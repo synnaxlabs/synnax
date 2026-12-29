@@ -22,7 +22,7 @@ import (
 // Retrieve is used to retrieve Session records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[SessionKey, Session]
+	gorp    gorp.Retrieve[SessionKey, *Session]
 	indexes indexes
 }
 
@@ -31,8 +31,8 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	credential *gorp.LookupIndex[SessionKey, Session, uuid.UUID]
-	subject    *gorp.TargetReference[SessionKey, Session]
+	credential *gorp.LookupIndex[SessionKey, *Session, uuid.UUID]
+	subject    *gorp.TargetReference[SessionKey, *Session]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -40,11 +40,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		credential: gorp.NewLookupIndex[SessionKey, Session, uuid.UUID](
+		credential: gorp.NewLookupIndex[SessionKey, *Session, uuid.UUID](
 			"credential",
 			func(e *Session) uuid.UUID { return e.Credential },
 		),
-		subject: gorp.NewTargetReference(gorp.TargetReferenceConfig[SessionKey, Session]{
+		subject: gorp.NewTargetReference(gorp.TargetReferenceConfig[SessionKey, *Session]{
 			Name:     "subject",
 			Tables:   []string{"user", "rack"},
 			OnDelete: gorp.Cascade,
@@ -69,16 +69,16 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[SessionKey, Session] {
-	return []gorp.Index[SessionKey, Session]{
+func (i indexes) all() []gorp.Index[SessionKey, *Session] {
+	return []gorp.Index[SessionKey, *Session]{
 		i.credential,
 	}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[SessionKey, Session] {
-	return []gorp.Reference[SessionKey, Session]{
+func (i indexes) references() []gorp.Reference[SessionKey, *Session] {
+	return []gorp.Reference[SessionKey, *Session]{
 		i.subject,
 	}
 }
@@ -97,27 +97,27 @@ func resourceTarget(id resource.ID) gorp.Target {
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, SessionKey, Session]
+type Filter = gorp.BoundFilter[Retrieve, SessionKey, *Session]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Session) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, SessionKey, Session](f)
+	return gorp.MatchBound[Retrieve, SessionKey, *Session](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, SessionKey, Session](fs...)
+	return gorp.AndBound[Retrieve, SessionKey, *Session](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, SessionKey, Session](fs...)
+	return gorp.OrBound[Retrieve, SessionKey, *Session](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, SessionKey, Session](f)
+	return gorp.NotBound[Retrieve, SessionKey, *Session](f)
 }
 
 // MatchKeys returns a filter that restricts results to
@@ -126,8 +126,8 @@ func Not(f Filter) Filter {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...SessionKey) Filter {
-	return func(Retrieve) gorp.Filter[SessionKey, Session] {
-		return gorp.MatchKeys[SessionKey, Session](keys...)
+	return func(Retrieve) gorp.Filter[SessionKey, *Session] {
+		return gorp.MatchKeys[SessionKey, *Session](keys...)
 	}
 }
 
@@ -135,7 +135,7 @@ func MatchKeys(keys ...SessionKey) Filter {
 // whose Subject matches any of the provided
 // values.
 func MatchSubjects(vals ...resource.ID) Filter {
-	return func(r Retrieve) gorp.Filter[SessionKey, Session] {
+	return func(r Retrieve) gorp.Filter[SessionKey, *Session] {
 		targets := make([]gorp.Target, len(vals))
 		for i, v := range vals {
 			targets[i] = resourceTarget(v)
@@ -148,7 +148,7 @@ func MatchSubjects(vals ...resource.ID) Filter {
 // sessions whose Credential matches any of the
 // provided values.
 func MatchCredentials(vals ...uuid.UUID) Filter {
-	return func(r Retrieve) gorp.Filter[SessionKey, Session] {
+	return func(r Retrieve) gorp.Filter[SessionKey, *Session] {
 		return r.indexes.credential.Filter(vals...)
 	}
 }
@@ -166,14 +166,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple sessions match, the first one is
 // used.
 func (r Retrieve) Entry(e *Session) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of sessions as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Session) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

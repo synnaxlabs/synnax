@@ -246,11 +246,6 @@ func isStructParam(
 	return param.Type.Kind == types.KindStruct
 }
 
-// IsParameterized reports whether s is a sequence or a top-level stage with parameters.
-func (s *Symbol) IsParameterized() bool {
-	return s.isBody() && len(s.Type.Inputs) > 0
-}
-
 // IsSequenceInput reports whether s is a parameter of a sequence or a top-level stage.
 func (s *Symbol) IsSequenceInput() bool {
 	return s.Kind == KindInput && s.Parent != nil && s.Parent.isBody()
@@ -355,10 +350,6 @@ type Symbol struct {
 	// emit a deprecation warning naming Deprecated.QualifiedName(), and the
 	// compiler routes the emitted call to Deprecated rather than s.
 	Deprecated *Symbol
-	// Namesakes holds the path of each other channel in a folder with the name of this
-	// channel, which a bare name does not read. Analysis warns at a bare name that
-	// reads this channel when it cannot read one of these paths there.
-	Namesakes []string
 	// Doc is the user-facing documentation body for this symbol. The LSP
 	// hover renderer appends it after the auto-generated title and
 	// signature. Contains only the description and examples — the title,
@@ -412,8 +403,6 @@ type Symbol struct {
 	resolvedChannels map[string]uint32
 	// moduleResolver supplies the modules the ambient prelude does not hold.
 	moduleResolver ModuleResolver
-	// parserConfig is how the programs of the root are lexed. Set on the root only.
-	parserConfig parser.Config
 	// localChannelLimit bounds the IDs of the root counter, which key the
 	// program-local channels. Set on the root only.
 	localChannelLimit int
@@ -428,12 +417,6 @@ type RootOption func(*Symbol)
 // WithModules resolves import paths missing from the ambient prelude through r.
 func WithModules(r ModuleResolver) RootOption {
 	return func(root *Symbol) { root.moduleResolver = r }
-}
-
-// WithParserConfig sets how the programs of the root are lexed, so that a hint names a
-// channel only by a path that Arc can read. The default is the zero parser.Config.
-func WithParserConfig(cfg parser.Config) RootOption {
-	return func(root *Symbol) { root.parserConfig = cfg }
 }
 
 // WithChannelNamesHidden sets whether the diagnostics of the root omit each channel,
@@ -579,7 +562,7 @@ func (s *Symbol) AutoName(prefix string) *Symbol {
 // ID from the nearest ancestor counter.
 func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	if sym.Name != "" && !sym.Internal {
-		existing, err := s.Resolve(ctx, sym.Name, WithoutUsageTracking)
+		existing, err := s.Resolve(ctx, sym.Name, WithoutUsageTracking, AsDeclared)
 		if err != nil && !isUndefined(err) {
 			return nil, err
 		}
@@ -587,8 +570,7 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 			return nil, existing.NameConflict()
 		}
 	}
-	child := &Symbol{}
-	*child = sym
+	child := &sym
 	child.Parent = s
 	if sym.Kind == KindFunction || sym.Kind == KindSequence ||
 		(sym.Kind == KindStage && !s.isBody()) {
@@ -809,9 +791,8 @@ type resolveOpts struct {
 	// excludeGlobals stops Resolve from asking the global resolver, so a channel
 	// never hides a function of the same name.
 	excludeGlobals bool
-	// channels, when not nil, finds the channel at a path in place of the resolver that
-	// NewRoot gave the root.
-	channels Resolver
+	// declared makes Resolve return a second name for a parameter as its variable.
+	declared bool
 }
 
 // IncludeInternal causes Resolve to walk past the user-visibility filters:
@@ -833,6 +814,9 @@ func WithoutUsageTracking(o *resolveOpts) { o.suppressUsage = true }
 // withoutGlobals causes Resolve to skip the global resolver, so it finds only the
 // symbols of the tree. A scope that SetLexicalResolver links stays in the walk.
 func withoutGlobals(o *resolveOpts) { o.excludeGlobals = true }
+
+// AsDeclared causes Resolve to return a second name for a parameter as its variable.
+func AsDeclared(o *resolveOpts) { o.declared = true }
 
 // Resolve looks up a single name using lexical scoping rules: children →
 // global resolver → parent. A KindModule or KindModuleAlias searches only its own
@@ -922,27 +906,45 @@ func (s *Symbol) resolve(
 	return s.resolveLexical(ctx, name, opts, origin)
 }
 
-// ResolveName resolves the name that a value site in Arc source holds. A name that a
-// call follows resolves as ResolveCallee does. A dotted name that no call follows is
-// the channel at that path, or a member of an imported module or of the body that a
-// variable names, and fails when it is both. A dotted name with a keyword segment is a
-// member only. Any other name resolves as ResolveMember does.
+// ResolveName resolves the name that a value site in Arc source holds. A quoted name is
+// the channel at its path, whatever else has that name. A name that a call follows
+// resolves as ResolveCallee does. A dotted name that no call follows is the channel at
+// that path, or a member of an imported module or of the body that a variable names,
+// and fails when it is both. A dotted name with a keyword segment is a member only. Any
+// other name resolves as Resolve does.
 func (s *Symbol) ResolveName(
 	ctx context.Context,
 	n parser.Name,
 	options ...ResolveOption,
 ) (*Symbol, error) {
-	if n.Callee {
-		return s.ResolveCallee(ctx, n.Head, n.Tail, options...)
-	}
-	if n.Tail == "" {
-		return s.ResolveMember(ctx, n.Head, n.Tail, options...)
-	}
 	var opts resolveOpts
 	for _, o := range options {
 		o(&opts)
 	}
+	switch {
+	case n.Quoted:
+		return s.resolveQuoted(ctx, n.Head, opts)
+	case n.Callee:
+		return s.ResolveCallee(ctx, n.Head, n.Tail, options...)
+	case n.Bare():
+		return s.Resolve(ctx, n.Head, options...)
+	}
 	return s.resolvePath(ctx, n, opts)
+}
+
+// resolveQuoted resolves the channel at path.
+func (s *Symbol) resolveQuoted(
+	ctx context.Context,
+	path string,
+	opts resolveOpts,
+) (*Symbol, error) {
+	channel, err := s.findChannel(ctx, channelLookup{path: path}, opts)
+	if err != nil || channel != nil {
+		return channel, err
+	}
+	return nil, codes.ChannelUndefined.Mark(
+		&UndefinedSymbolError{ctx: ctx, Name: path, scope: s, channel: true},
+	)
 }
 
 // resolvePath resolves the bare dotted name n.
@@ -959,7 +961,7 @@ func (s *Symbol) resolvePath(
 		keyword = n.KeywordSegment()
 	)
 	variable, tail, memberErr := s.copyVariable(ctx, n, opts)
-	param := s.BodyInput(n.Head)
+	param := s.BodyInput(n)
 	holder, field, fieldErr := s.structField(ctx, n)
 	switch {
 	case param != nil:
@@ -982,18 +984,9 @@ func (s *Symbol) resolvePath(
 	}
 	switch {
 	case member != nil && channel != nil:
-		clash := &pathClashError{Path: path, Module: n.Head}
-		if variable != nil {
-			clash = &pathClashError{
-				Path:     path,
-				Variable: strings.TrimSuffix(path, "."+tail),
-			}
-		}
-		if holder != "" {
+		clash := newPathClashError(n, param, variable, tail)
+		if holder != "" && param == nil {
 			clash = &pathClashError{Path: path, Variable: holder}
-		}
-		if param != nil {
-			clash = &pathClashError{Path: path, Parameter: n.Head}
 		}
 		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
@@ -1058,64 +1051,24 @@ func (s *Symbol) structField(
 	return holder, field, err
 }
 
-// ReadsPath reports whether the dotted name path, read at s, reads a channel: the
-// parser config of the root lexes each segment of path as one identifier, and the
-// channel at path is the one symbol that path names at s. It is false when a member of
-// a module that s imports also holds path, or when no channel is at path.
-func (s *Symbol) ReadsPath(ctx context.Context, path string) (bool, error) {
-	return s.readsPath(ctx, path)
-}
-
-// ReadsPathIn is ReadsPath where channels, in place of the resolver that NewRoot gave
-// the root, finds the channel at path. It reports whether a root that resolves the same
-// text with channels reads path.
-func (s *Symbol) ReadsPathIn(
-	ctx context.Context,
-	path string,
-	channels Resolver,
-) (bool, error) {
-	return s.readsPath(ctx, path, func(o *resolveOpts) { o.channels = channels })
-}
-
-func (s *Symbol) readsPath(
-	ctx context.Context,
-	path string,
-	options ...ResolveOption,
-) (bool, error) {
-	if _, unreadable := parser.UnreadableHint(path, s.Root().parserConfig); unreadable {
-		return false, nil
+// newPathClashError returns the error of n, a name of both a channel and a member of
+// param, of variable at tail, or of a module when both are nil.
+func newPathClashError(
+	n parser.Name,
+	param,
+	variable *Symbol,
+	tail string,
+) *pathClashError {
+	clash := &pathClashError{Path: n.String()}
+	switch {
+	case param != nil:
+		clash.Parameter = n.Head
+	case variable != nil:
+		clash.Variable = strings.TrimSuffix(clash.Path, "."+tail)
+	default:
+		clash.Module = n.Head
 	}
-	head, tail, _ := strings.Cut(path, ".")
-	sym, err := s.ResolveName(
-		ctx,
-		parser.Name{Head: head, Tail: tail},
-		append(options, WithoutUsageTracking)...,
-	)
-	if _, clash := errors.AsType[*pathClashError](err); clash || isUndefined(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return sym.Kind == KindChannel, nil
-}
-
-// PathHint returns the hint for the channel at the dotted name path when ReadsPath
-// rejects path at s. When the parser config of the root cannot lex a segment, it is the
-// hint of parser.UnreadableHint. Otherwise an imported module holds a member at path,
-// and the hint offers a rename of the first folder of path.
-func (s *Symbol) PathHint(path string) string {
-	if hint, unreadable := parser.UnreadableHint(
-		path,
-		s.Root().parserConfig,
-	); unreadable {
-		return hint
-	}
-	folder, _, _ := strings.Cut(path, ".")
-	return fmt.Sprintf(
-		"an imported module holds a member at the path. rename the folder %q",
-		folder,
-	)
+	return clash
 }
 
 // findModule returns the import alias that name refers to from s. Only an import makes
@@ -1148,9 +1101,18 @@ func (s *Symbol) bodyCopy(name string) *Symbol {
 	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
 }
 
-// BodyInput returns the parameter named name that takes a stage or a sequence, or nil.
-func (s *Symbol) BodyInput(name string) *Symbol {
-	return s.findDeclared(name, (*Symbol).IsBodyInput)
+// BodyInput returns the stage or sequence parameter that the head of n names, or nil.
+func (s *Symbol) BodyInput(n parser.Name) *Symbol {
+	if n.Quoted {
+		return nil
+	}
+	named := s.findDeclared(n.Head, func(c *Symbol) bool {
+		return c.CopyOrigin().IsBodyInput()
+	})
+	if named == nil {
+		return nil
+	}
+	return named.CopyOrigin()
 }
 
 // CopyVariable returns the variable of a copy of a body that starts n, and the rest.
@@ -1171,6 +1133,9 @@ func (s *Symbol) copyVariable(
 	n parser.Name,
 	opts resolveOpts,
 ) (*Symbol, string, error) {
+	if n.Quoted {
+		return nil, "", nil
+	}
 	if variable := s.bodyCopy(n.Head); variable != nil {
 		return variable.CopyOrigin(), n.Tail, nil
 	}
@@ -1201,20 +1166,9 @@ func (s *Symbol) BodyMembers() []*Symbol {
 	)
 }
 
-// isBodyMember reports whether s is a named stage or sequence, a variable that names a
-// copy of one, or a parameter with its place in its stage or sequence.
-func (s *Symbol) isBodyMember() bool {
-	if s.isNamedBody() || s.NamesBodyCopy() {
-		return true
-	}
-	holder, ok := s.Parent.AST.(interface{ Body() parser.IBodyContext })
-	return ok && s.IsBodyInput() && slices.ContainsFunc(
-		parser.BodyItems(holder.Body()),
-		func(item parser.IBodyItemContext) bool {
-			return parser.PlacedName(item) == parser.Name{Head: s.Name}
-		},
-	)
-}
+// isBodyMember reports whether s is a named stage or sequence or a variable that names
+// a copy of one.
+func (s *Symbol) isBodyMember() bool { return s.isNamedBody() || s.NamesBodyCopy() }
 
 // bodyMember returns the member called name of the body that s is or names, or nil.
 func (s *Symbol) bodyMember(name string) *Symbol {
@@ -1255,7 +1209,38 @@ func (s *Symbol) StageHolder(path string) (*Symbol, string) {
 // ResolveChannelKey finds the channel with key that s or an ancestor holds, or that a
 // global resolver gives.
 func (s *Symbol) ResolveChannelKey(ctx context.Context, key uint32) (*Symbol, error) {
-	return s.resolveChannel(ctx, channelLookup{key: key, byKey: true}, resolveOpts{}, s)
+	sym, err := s.findChannel(ctx, channelLookup{key: key, byKey: true}, resolveOpts{})
+	if sym != nil || err != nil {
+		return sym, err
+	}
+	return nil, codes.ChannelUndefined.Mark(&UndefinedSymbolError{
+		ctx:     ctx,
+		Name:    strconv.FormatUint(uint64(key), 10),
+		scope:   s,
+		channel: true,
+	})
+}
+
+// ChannelKey returns the key of the channel that s is, or that s is an alias of. It
+// reports false when s is neither.
+func (s *Symbol) ChannelKey(ctx context.Context) (uint32, bool, error) {
+	if s.Kind == KindChannel {
+		return uint32(s.ID), true, nil
+	}
+	if s.SourceID == nil {
+		return 0, false, nil
+	}
+	// The source can also be a variable that holds a calculation.
+	key := uint32(*s.SourceID)
+	channel, err := s.findChannel(
+		ctx,
+		channelLookup{key: key, byKey: true},
+		resolveOpts{},
+	)
+	if channel == nil || err != nil {
+		return 0, false, err
+	}
+	return key, true, nil
 }
 
 // resolveMember finds the member of module s that the caller may see.
@@ -1288,23 +1273,42 @@ func (s *Symbol) member(name string, opts resolveOpts) (*Symbol, bool) {
 	return child, opts.includeInternal || !s.UserDefined || child.Exported
 }
 
+// ChannelText returns the text that names the channel at path at s: path as it is, or
+// in single quotes when Arc does not read it there as the channel. The path must not be
+// empty.
+func (s *Symbol) ChannelText(path string) string {
+	return parser.ChannelText(path, s.Captures)
+}
+
 // Captures reports whether a symbol that is not a channel takes text at s, so that Arc
 // does not read text there as a channel. A bare name is taken by a symbol that s or a
 // scope above it declares, by an ambient symbol, or by an import alias. A dotted name
-// is taken only by an import alias for its head whose module holds the rest as a
-// member. Captures consults no channel resolver.
+// is taken by a member of an imported module, by a member of the body that a variable
+// names, or by a parameter that takes a stage or a sequence. Captures consults no
+// channel resolver.
 func (s *Symbol) Captures(text string) bool {
 	head, tail, dotted := strings.Cut(text, ".")
 	if !dotted {
 		sym := s.lexical(text)
 		return sym != nil && sym.Kind != KindChannel
 	}
+	if s.BodyInput(parser.Name{Head: head, Tail: tail}) != nil {
+		return true
+	}
+	if variable := s.bodyCopy(head); variable != nil {
+		return variable.CopyOrigin().Target.BodyMember(tail) != nil
+	}
 	alias := s.findModule(head)
-	if alias == nil || alias.Target == nil || strings.Contains(tail, ".") {
+	if alias == nil || alias.Target == nil {
 		return false
 	}
-	member, exported := alias.Target.member(tail, resolveOpts{})
-	return member != nil && exported
+	name, path, nested := strings.Cut(tail, ".")
+	member, exported := alias.Target.member(name, resolveOpts{})
+	if member == nil || !exported {
+		return false
+	}
+	return !nested ||
+		(member.NamesBodyCopy() && member.CopyOrigin().Target.BodyMember(path) != nil)
 }
 
 // lexical returns the symbol that name resolves to at s through declared and ambient
@@ -1345,31 +1349,9 @@ func (l channelLookup) resolve(ctx context.Context, r Resolver) (*Symbol, error)
 	return r.Resolve(ctx, l.path)
 }
 
-// name returns the path or the key as text, for the error when nothing matches.
-func (l channelLookup) name() string {
-	if l.byKey {
-		return strconv.FormatUint(uint64(l.key), 10)
-	}
-	return l.path
-}
-
-// resolveChannel finds the channel that l matches in s or its ancestors: a channel
-// child, or one that a global resolver gives.
-func (s *Symbol) resolveChannel(
-	ctx context.Context,
-	l channelLookup,
-	opts resolveOpts,
-	origin *Symbol,
-) (*Symbol, error) {
-	sym, err := s.findChannel(ctx, l, opts)
-	if sym != nil || err != nil {
-		return sym, err
-	}
-	return nil, undefinedChannel(ctx, l.name(), origin)
-}
-
-// findChannel is resolveChannel that returns no symbol and no error when no channel
-// matches.
+// findChannel returns the channel that l matches in s or its ancestors: a channel
+// child, or one that a global resolver gives. It returns no symbol and no error when
+// none matches.
 func (s *Symbol) findChannel(
 	ctx context.Context,
 	l channelLookup,
@@ -1390,9 +1372,6 @@ func (s *Symbol) findChannel(
 				return sym, err
 			}
 		default:
-			if opts.channels != nil {
-				r = opts.channels
-			}
 			sym, err := l.resolve(ctx, r)
 			if err != nil && !isUndefined(err) {
 				return nil, err
@@ -1409,25 +1388,22 @@ func (s *Symbol) findChannel(
 	return nil, nil
 }
 
-func undefinedChannel(ctx context.Context, name string, scope *Symbol) error {
-	return codes.ChannelUndefined.Mark(
-		&UndefinedSymbolError{ctx: ctx, Name: name, scope: scope, channel: true},
-	)
-}
-
 func (s *Symbol) resolveLexical(
 	ctx context.Context,
 	name string,
 	opts resolveOpts,
 	origin *Symbol,
 ) (*Symbol, error) {
-	if child := s.FindChild(name); child != nil {
-		if opts.includeInternal || (!child.Internal && child.Kind != KindModule) {
-			if child.Kind == KindModuleAlias && !opts.suppressUsage {
-				child.Used = true
-			}
-			return child, nil
+	if child := s.FindChild(name); child != nil &&
+		(opts.includeInternal || (!child.Internal && child.Kind != KindModule)) {
+		if child.Kind == KindModuleAlias && !opts.suppressUsage {
+			child.Used = true
 		}
+		// A second name for a parameter is the parameter.
+		if !opts.declared && child.Origin != nil && child.Origin.IsBodyInput() {
+			return child.Origin, nil
+		}
+		return child, nil
 	}
 	if sym, err := s.resolveGlobal(ctx, name, opts, origin); sym != nil || err != nil {
 		return sym, err
@@ -1488,8 +1464,8 @@ func (s *Symbol) recordChannel(name string, sym *Symbol, opts resolveOpts) {
 
 // ResolvedChannels returns the key of each channel that a lookup got from the global
 // resolver of the root of s, by the name or path that the lookup read. A lookup with
-// WithoutUsageTracking, such as that of ReadsPath, leaves no record, and neither does
-// a lookup by key. The result is nil when no lookup got a channel.
+// WithoutUsageTracking leaves no record, and neither does a lookup by key. The result
+// is nil when no lookup got a channel.
 func (s *Symbol) ResolvedChannels() map[string]uint32 {
 	return maps.Clone(s.Root().resolvedChannels)
 }
@@ -1613,10 +1589,8 @@ func ResolveInputChannel(
 	}
 	if !replaced {
 		dir := types.ChanDirectionRead
-		if param, ok := fnSym.Type.Inputs.Get(
-			paramName,
-		); ok &&
-			param.Type.ChanDirection.IsSet() {
+		param, ok := fnSym.Type.Inputs.Get(paramName)
+		if ok && param.Type.ChanDirection.IsSet() {
 			dir = param.Type.ChanDirection
 		}
 		if dir.IsRead() {

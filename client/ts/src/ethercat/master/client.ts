@@ -34,7 +34,6 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/ethercat/master/where.gen";
-import { group } from "@/group";
 import { statused } from "@/statused";
 import type { util } from "@/util";
 
@@ -44,11 +43,7 @@ export const DELETE_CHANNEL_NAME = "sy_ethercat_master_delete";
 
 type Stored = Omit<Master, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -62,7 +57,7 @@ export interface ClientConfig extends statused.Config {}
  *
  * delete also deletes the slaves on the buses of the masters.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -70,14 +65,6 @@ export class Client extends statused.Client<
   New,
   "masters"
 > {
-  /**
-   * Builds requests that move masters between groups. The group must sit under
-   * the rack of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "ethercat_master",
@@ -92,12 +79,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...master }: Master): Stored => master,
-      request: {
-        list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
-      },
+      request: statused.grouped({ cursor, compareCursors, matches, serverComputed }),
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });

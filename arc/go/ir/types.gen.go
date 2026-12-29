@@ -248,7 +248,7 @@ func (u Target) Type() TargetType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Target) Validate() error {
-	v := validate.New("Target")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -268,7 +268,7 @@ type Transition struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Transition) Validate() error {
-	v := validate.New("Transition")
+	v := validate.New()
 	v.Ternaryf("kind", !t.Kind.IsValid(), "invalid kind: %v", t.Kind)
 	v.Exec(func() error { return validate.PathedError(t.Target.Validate(), "target") })
 	return v.Error()
@@ -288,7 +288,7 @@ type Activation struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a Activation) Validate() error {
-	v := validate.New("Activation")
+	v := validate.New()
 	v.Ternaryf("kind", !a.Kind.IsValid(), "invalid kind: %v", a.Kind)
 	return v.Error()
 }
@@ -307,7 +307,7 @@ type Member struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m Member) Validate() error {
-	v := validate.New("Member")
+	v := validate.New()
 	if m.Scope != nil {
 		v.Exec(func() error { return validate.PathedError(m.Scope.Validate(), "scope") })
 	}
@@ -349,7 +349,7 @@ type Scope struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Scope) Validate() error {
-	v := validate.New("Scope")
+	v := validate.New()
 	v.Ternaryf("mode", !s.Mode.IsValid(), "invalid mode: %v", s.Mode)
 	v.Ternaryf("liveness", !s.Liveness.IsValid(), "invalid liveness: %v", s.Liveness)
 	for i := range s.Activations {
@@ -388,7 +388,7 @@ type Node struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n Node) Validate() error {
-	v := validate.New("Node")
+	v := validate.New()
 	for i := range n.Inputs {
 		v.Exec(func() error { return validate.PathedError(n.Inputs[i].Validate(), "inputs", strconv.Itoa(i)) })
 	}
@@ -409,6 +409,13 @@ type Authorities struct {
 	Channels map[uint32]uint8 `json:"channels" msgpack:"channels"`
 }
 
+// TimeGroup is a set of two or more channels that a program always writes together, so
+// they share one time series.
+type TimeGroup struct {
+	// Channels are the keys of the channels of the group, in ascending order.
+	Channels []uint32 `json:"channels" msgpack:"channels"`
+}
+
 // IR is the intermediate representation of an Arc program as a dataflow graph with
 // stratified execution, bridging semantic analysis and WebAssembly compilation.
 type IR struct {
@@ -423,7 +430,11 @@ type IR struct {
 	// Root is the top-level execution context. The root is always a parallel,
 	// always-live Scope whose strata mix module-scope reactive flow with top-level
 	// gated scopes.
-	Root       Scope                                  `json:"root" msgpack:"root"`
+	Root Scope `json:"root" msgpack:"root"`
+	// TimeGroups contains the groups of channels that the program always writes
+	// together, in ascending order of their first channel. A channel in no group has a
+	// group of its own.
+	TimeGroups []TimeGroup                            `json:"time_groups,omitzero" msgpack:"time_groups,omitempty"`
 	Symbols    *symbol.Symbol                         `json:"-"`
 	TypeMap    map[antlr.ParserRuleContext]types.Type `json:"-"`
 	FmtStrings parser.FmtStrings                      `json:"-"`
@@ -432,7 +443,7 @@ type IR struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (ir IR) Validate() error {
-	v := validate.New("IR")
+	v := validate.New()
 	for i := range ir.Functions {
 		v.Exec(func() error { return validate.PathedError(ir.Functions[i].Validate(), "functions", strconv.Itoa(i)) })
 	}

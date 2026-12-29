@@ -78,6 +78,7 @@ authorityEntry
     : INTEGER_LITERAL
     | IDENTIFIER INTEGER_LITERAL
     | qualifiedIdentifier INTEGER_LITERAL
+    | CHANNEL_PATH INTEGER_LITERAL
     ;
 
 // =============================================================================
@@ -101,6 +102,7 @@ trigger
 
 outputType
     : type                                          // Unnamed single output: f64
+    | structType                                    // A struct, which the analyzer rejects
     | IDENTIFIER type                               // Named single output without parens: result f64
     | multiOutputBlock                              // Multiple or single named outputs with parens
     ;
@@ -157,8 +159,9 @@ structDeclaration
       LBRACE (structField (COMMA structField)* COMMA?)? RBRACE
     ;
 
+// The analyzer rejects a field that is a struct.
 structField
-    : IDENTIFIER type
+    : IDENTIFIER (type | structType)
     ;
 
 // tank{pt = a_pt, limit = 300}
@@ -243,7 +246,7 @@ routingKey
 // stay two items. The guard is a left-edge predicate so prediction sees it.
 flowNode
     : {!p.CalleeTouchesParen()}? identifier // Channel, stage, or sequence name
-    | function
+    | function memberPath?  // A call, or a new copy that starts at a member
     | expression
     | stageDeclaration      // Anonymous stage body as a routing target
     | sequenceDeclaration   // Anonymous sequence body as a routing target
@@ -253,11 +256,17 @@ flowNode
 identifier
     : IDENTIFIER
     | qualifiedIdentifier
+    | CHANNEL_PATH
     ;
 
 function
     : {p.CalleeTouchesParen()}? qualifiedIdentifier inputValues
     | {p.CalleeTouchesParen()}? IDENTIFIER inputValues
+    ;
+
+// The .three of tour().three
+memberPath
+    : (DOT IDENTIFIER)+
     ;
 
 // AUTHORITY is a lexer keyword but also a valid module name
@@ -317,8 +326,14 @@ variableDeclaration
     ;
 
 localVariable
-    : IDENTIFIER DECLARE expression
+    : IDENTIFIER DECLARE (expression | variableBody)
     | IDENTIFIER type DECLARE expression
+    ;
+
+// The sequence { items... } of main := sequence { items... }
+variableBody
+    : sequenceDeclaration
+    | stageDeclaration
     ;
 
 statefulVariable
@@ -333,6 +348,10 @@ assignment
     | IDENTIFIER indexOrSlice compoundOp expression
     | qualifiedIdentifier ASSIGN expression
     | qualifiedIdentifier compoundOp expression
+    | CHANNEL_PATH ASSIGN expression
+    | CHANNEL_PATH indexOrSlice ASSIGN expression
+    | CHANNEL_PATH compoundOp expression
+    | CHANNEL_PATH indexOrSlice compoundOp expression
     ;
 
 compoundOp
@@ -482,6 +501,7 @@ primaryExpression
     | structValue
     | qualifiedIdentifier
     | IDENTIFIER
+    | CHANNEL_PATH
     | LPAREN expression RPAREN
     | typeCast
     ;

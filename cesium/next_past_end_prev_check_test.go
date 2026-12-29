@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,7 +40,18 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 					GinkgoHelper()
 					db := mustOpenDBOnFS(ctx, openFS(), opts...)
 					index, data := GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, index, data, telem.Float64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      index,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{
+							Key:      data,
+							Index:    index,
+							DataType: telem.Float64T,
+						},
+					)
 					for _, start := range []telem.TimeStamp{10, 20} {
 						values := []float64{1, 2, 3}
 						if start == 20 {
@@ -53,6 +65,7 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							Channels: []cesium.ChannelKey{index, data},
 							Clock:    index,
 							Start:    start * telem.SecondTS,
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{index, data},
@@ -62,7 +75,7 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							},
 						), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					return db, data
 				}
@@ -95,14 +108,14 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							cfg.Reduction = limit
 						}
 						it := MustOpen(db.OpenIterator(cfg))
-						Expect(it.SeekFirst()).To(BeTrue())
-						Expect(it.Next(10 * telem.Second)).To(BeTrue())
+						Expect(it.SeekFirst(ctx)).To(BeTrue())
+						Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 						By("Reading to the end of the last domain")
-						Expect(it.Next(10 * telem.Second)).To(BeTrue())
+						Expect(it.Next(ctx, 10*telem.Second)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 						By("Stepping back to the domain before it")
-						Expect(it.Prev(10 * telem.Second)).To(BeTrue())
+						Expect(it.Prev(ctx, 10*telem.Second)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 						Expect(it.Error()).To(Succeed())
 					},
@@ -117,19 +130,6 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 						false,
 					),
 					Entry(
-						"on the pointer log, when the bounds end past the last domain",
-						40*telem.SecondTS,
-						false,
-						cesium.WithPointerLog(),
-					),
-					Entry(
-						"on the pointer log, when the bounds end at the end of the last "+
-							"domain",
-						22*telem.SecondTS+1,
-						false,
-						cesium.WithPointerLog(),
-					),
-					Entry(
 						"under a limit, when the bounds end past the last domain",
 						40*telem.SecondTS,
 						true,
@@ -139,20 +139,6 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							"domain",
 						22*telem.SecondTS+1,
 						true,
-					),
-					Entry(
-						"on the pointer log under a limit, when the bounds end past the "+
-							"last domain",
-						40*telem.SecondTS,
-						true,
-						cesium.WithPointerLog(),
-					),
-					Entry(
-						"on the pointer log under a limit, when the bounds end at the "+
-							"end of the last domain",
-						22*telem.SecondTS+1,
-						true,
-						cesium.WithPointerLog(),
 					),
 				)
 
@@ -173,28 +159,22 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							cfg.Reduction = limit
 						}
 						it := MustOpen(db.OpenIterator(cfg))
-						Expect(it.SeekFirst()).To(BeTrue())
-						Expect(it.Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(it.SeekFirst(ctx)).To(BeTrue())
+						Expect(it.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
-						Expect(it.Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(it.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 						By("Stepping past the last domain")
-						Expect(it.Next(cesium.AutoSpan)).To(BeFalse())
+						Expect(it.Next(ctx, cesium.AutoSpan)).To(BeFalse())
 						By("Stepping back through both domains")
-						Expect(it.Prev(cesium.AutoSpan)).To(BeTrue())
+						Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
-						Expect(it.Prev(cesium.AutoSpan)).To(BeTrue())
+						Expect(it.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 						Expect(it.Error()).To(Succeed())
 					},
 					Entry("with no reduction", false),
-					Entry("on the pointer log", false, cesium.WithPointerLog()),
 					Entry("under a limit", true),
-					Entry(
-						"on the pointer log under a limit",
-						true,
-						cesium.WithPointerLog(),
-					),
 				)
 			})
 		}

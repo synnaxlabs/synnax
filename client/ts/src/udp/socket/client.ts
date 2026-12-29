@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group } from "@/group";
 import { statused } from "@/statused";
 import { createOf, reduceAll } from "@/udp/socket/actions";
 import {
@@ -44,11 +43,7 @@ export const DELETE_CHANNEL_NAME = "sy_udp_socket_delete";
 
 type Stored = Omit<Socket, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -61,7 +56,7 @@ export interface ClientConfig extends statused.Config {}
  * It throws a ValidationError if a socket is invalid, its rack does not exist, or
  * another socket holds its key.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -69,14 +64,6 @@ export class Client extends statused.Client<
   New,
   "sockets"
 > {
-  /**
-   * Builds requests that move sockets between groups. The group must sit under
-   * the rack of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "udp_socket",
@@ -91,12 +78,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...socket }: Socket): Stored => socket,
-      request: {
-        list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
-      },
+      request: statused.grouped({ cursor, compareCursors, matches, serverComputed }),
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });

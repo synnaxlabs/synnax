@@ -12,7 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_, project as project_, user as user_
+from synnax import project as project_, user as user_
 from synnax.panel import actions_gen
 from synnax.panel.types_gen import (
     Cursor,
@@ -31,6 +31,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     panels: list[Panel]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -38,7 +39,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, and deleting panels on a Synnax
+    """Client for creating, retrieving, editing, and deleting panels on a Synnax
     Core. A panel is a tree of visualization tabs owned by a project.
     """
 
@@ -48,13 +49,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> Panel: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> Panel: ...
 
     @overload
-    def create(self, panels: Panel) -> Panel: ...
+    def create(
+        self,
+        panels: Panel,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Panel: ...
 
     @overload
-    def create(self, panels: list[Panel]) -> list[Panel]: ...
+    def create(
+        self,
+        panels: list[Panel],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Panel]: ...
 
     def create(
         self,
@@ -62,6 +79,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Panel | list[Panel]:
         """Create one or more panels.
 
@@ -70,6 +88,9 @@ class Client:
         :param name: The name of the panel to create when ``panels`` is omitted.
         :param project: The key of the project that holds the panel when ``panels`` is
             omitted.
+        :param rename_if_taken: Whether a panel whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created panel, or a list of created panels when ``panels`` is a
             list.
         :raises ValidationError: If a panel does not belong to a project.
@@ -77,7 +98,7 @@ class Client:
         is_single = not isinstance(panels, list)
         if panels is None:
             panels = [Panel(name=name, project=project)]
-        req = _CreateRequest(panels=normalize(panels))
+        req = _CreateRequest(panels=normalize(panels), rename_if_taken=rename_if_taken)
         res = self._client.send("/panel/create", req, _CreateResponse)
         return res.panels[0] if is_single else res.panels
 
@@ -96,8 +117,23 @@ class Client:
         :param key: The key of the panel to rename.
         :param name: The new name for the panel.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a panel, in order, in one transaction.
+
+        :param key: The key of the panel.
+        :param actions: The actions to apply, such as ``panel.insert_tabs`` and
+            ``panel.split_tab``.
+        :raises NotFoundError: If no panel has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/panel/dispatch", req, Empty)
 
     @overload
@@ -106,8 +142,6 @@ class Client:
         *,
         key: Key,
         projects: project_.Key | list[project_.Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
         and_: list[WhereInput] = ...,
@@ -124,8 +158,6 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
         and_: list[WhereInput] = ...,
@@ -143,8 +175,6 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
         and_: list[WhereInput] = ...,
@@ -183,9 +213,6 @@ class Client:
         :param where: A filter tree that the panels must also match.
         :param keys: Keeps panels with one of these keys.
         :param projects: Keeps the panels owned by any of these projects.
-        :param groups: Keeps panels in any of these groups.
-        :param grouped: Keeps only panels in a group when True, and only panels in no
-            group when False.
         :param owners: Keeps the drafts of any of these users.
         :param owned: Keeps only drafts when True, and only shared panels when False.
         :param search_term: A fuzzy search term matched against panel names.

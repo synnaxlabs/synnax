@@ -88,7 +88,7 @@ class Project(ConsoleCase):
         self._cleanup_projects.append("ProjectA")
         self.console.project.create("ProjectB")
         self._cleanup_projects.append("ProjectB")
-        self.test_switch_projects_in_resources()
+        self.test_switch_projects()
         self.test_rename_project()
         self.test_delete_project()
 
@@ -105,9 +105,9 @@ class Project(ConsoleCase):
         self.test_export_project()
         self.test_import_project()
 
-    def test_switch_projects_in_resources(self) -> None:
-        """Test switching between projects by double-clicking in resources toolbar."""
-        self.log("Testing switch projects in resources view")
+    def test_switch_projects(self) -> None:
+        """Test switching between projects in the project switcher."""
+        self.log("Testing switch projects in the project switcher")
 
         self.console.project.select("ProjectA")
         self.console.project.wait_for_active("ProjectA")
@@ -122,7 +122,7 @@ class Project(ConsoleCase):
         self.console.project.rename(old_name="ProjectA", new_name="RenamedProject")
 
         assert self.console.project.exists("RenamedProject"), (
-            "Project should be renamed in Resources Toolbar"
+            "Project should be renamed in the project switcher"
         )
 
         # The rename must also sync into the selector dialog's project list.
@@ -209,9 +209,7 @@ class Project(ConsoleCase):
             tmp_path = os.path.join(tmp_dir, f"{filename}.json")
             with open(tmp_path, "w", encoding="utf-8") as f:
                 f.write(resolve_channel_placeholders(self.client, json.dumps(data)))
-            with self.console.layout.page.expect_file_chooser() as fc_info:
-                self.console.layout.command_palette("Import components")
-            fc_info.value.set_files(tmp_path)
+            self.console.layout.import_files(tmp_path)
             # The tab initially carries the file-derived layout name and converges to
             # the log's real name once retrieved, so wait for either before asserting on
             # the tree.

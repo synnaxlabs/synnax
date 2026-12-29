@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { kafka, rack, Synnax, task } from "@synnaxlabs/client";
+import { type kafka, rack, type Synnax, type task } from "@synnaxlabs/client";
+import { startRackHeartbeat } from "@synnaxlabs/client/testutil";
 import type { json, payload } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
 
 import { Cluster } from "@/feature/kafka/cluster";
-import { startRackHeartbeat } from "@/platform/device/testutil";
 
 export interface CreateKafkaClusterOptions {
   reads?: kafka.cluster.Read[];
@@ -89,7 +89,7 @@ export const createInferredField = (
 export const createRack = async (client: Synnax): Promise<rack.Rack> =>
   await client.racks.create({
     name: uniqueName("kafka_rack"),
-    integrations: ["kafka"],
+    integrations: [rack.integrationZ.enum.kafka],
   });
 
 /** Creates a typed Kafka cluster on the live Core. */

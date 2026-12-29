@@ -22,10 +22,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// checkBindings returns an error wrapping validate.ErrValidation at the first binding
-// of a symbol node of s that its symbol refuses. A nil only checks every node, and
-// otherwise it checks the nodes whose keys only holds. It does not check the bindings
-// of a missing symbol.
+// checkBindings checks the nodes and edges in only, or all of them when only is nil.
+// A missing symbol keeps its bindings.
 func (w Writer) checkBindings(
 	ctx context.Context,
 	s Schematic,
@@ -73,11 +71,55 @@ func (w Writer) checkBindings(
 		case symbol.MissingRef:
 			continue
 		}
-		if err = checkStateBindings(i, cfg.States, states); err != nil {
+		if err := checkStateBindings("nodes", i, cfg.States, states); err != nil {
 			return err
 		}
-		if err = checkCommandBindings(i, cfg.Commands, commands); err != nil {
+		if err := checkCommandBindings(i, cfg.Commands, commands); err != nil {
 			return err
+		}
+	}
+	return w.checkLineBindings(s.Edges, only)
+}
+
+func (w Writer) checkLineBindings(edges []Edge, only set.Set[string]) error {
+	for i, e := range edges {
+		if only != nil && !only.Contains(e.Key) {
+			continue
+		}
+		kind, bindings := lineBindings(e.Config)
+		line, ok := w.lines[kind]
+		if !ok {
+			return invalid(
+				[]string{"edges", strconv.Itoa(i), "config", "variant"},
+				"%q names no line kind",
+				kind,
+			)
+		}
+		if err := checkStateBindings("edges", i, bindings, line.States); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkOutlines returns an error wrapping validate.ErrValidation at the first wall of
+// a group box of s whose outline names a built-in that draws no outline. A nil only
+// checks every node, and otherwise it checks the nodes whose keys only holds. The
+// wall.outline.key reference refuses the write of a custom outline that does not
+// exist, and a missing outline needs no check.
+func (w Writer) checkOutlines(s Schematic, only set.Set[string]) error {
+	for i, n := range s.Nodes {
+		cfg, ok := n.Config.Variant.(GroupBoxNodeConfig)
+		if !ok || cfg.Wall == nil || (only != nil && !only.Contains(n.Key)) {
+			continue
+		}
+		ref, ok := cfg.Wall.Outline.Variant.(symbol.BuiltinRef)
+		if ok && !w.outlines.Contains(ref.Name) {
+			return invalid(
+				at(i, "wall", "outline", "name"),
+				"%q names no built-in outline",
+				ref.Name,
+			)
 		}
 	}
 	return nil
@@ -92,9 +134,26 @@ func dropOrphans(
 	states []symbol.State,
 	commands []symbol.Command,
 ) (SymbolNodeConfig, bool) {
+	var dropped bool
+	cfg.States, dropped = dropOrphanStates(cfg.States, states)
+	n := len(cfg.Commands)
+	cfg.Commands = lo.Filter(cfg.Commands, func(b CommandBinding, _ int) bool {
+		cmd, ok := lo.Find(
+			commands,
+			func(c symbol.Command) bool { return c.Key == b.Key },
+		)
+		return ok && cmd.State == nil
+	})
+	return cfg, dropped || len(cfg.Commands) != n
+}
+
+func dropOrphanStates(
+	bindings []StateBinding,
+	states []symbol.State,
+) ([]StateBinding, bool) {
 	dropped := false
-	cfg.States = lo.FilterMap(
-		cfg.States,
+	kept := lo.FilterMap(
+		bindings,
 		func(b StateBinding, _ int) (StateBinding, bool) {
 			st, ok := lo.Find(states, func(st symbol.State) bool {
 				return st.Base().Key == b.Key
@@ -114,15 +173,7 @@ func dropOrphans(
 			return b, true
 		},
 	)
-	n := len(cfg.Commands)
-	cfg.Commands = lo.Filter(cfg.Commands, func(b CommandBinding, _ int) bool {
-		cmd, ok := lo.Find(
-			commands,
-			func(c symbol.Command) bool { return c.Key == b.Key },
-		)
-		return ok && cmd.State == nil
-	})
-	return cfg, dropped || len(cfg.Commands) != n
+	return kept, dropped
 }
 
 // removeOrphans drops, in tx, the bindings that sym orphans from each node that draws
@@ -133,9 +184,8 @@ func (s *Service) removeOrphans(
 	sym symbol.Symbol,
 ) error {
 	var using []Schematic
-	if err := s.table.NewRetrieve().
-		Where(s.indexes.nodesConfigSpecKey.Filter(sym.Key)).
-		Entries(&using).
+	if err := gorp.BindValues(s.table.NewRetrieve().
+		Where(s.indexes.nodesConfigSpecKey.Filter(sym.Key)), &using).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -187,8 +237,8 @@ func (w Writer) customSymbols(
 	return lo.KeyBy(symbols, func(s symbol.Symbol) symbol.Key { return s.Key }), nil
 }
 
-// rebound returns the keys of the nodes whose symbol or bindings acts can change.
-// Reduce must accept acts first, so that each path into a node goes into a field of it.
+// rebound returns the keys of the elements whose symbol, outline, or bindings acts
+// can change. Reduce must accept acts first.
 func rebound(acts []Action) (set.Set[string], error) {
 	keys := set.Set[string]{}
 	for _, a := range acts {
@@ -197,9 +247,11 @@ func rebound(acts []Action) (set.Set[string], error) {
 		case ActionTypeSetNode:
 			keys.Add(a.SetNode.Node.Key)
 			continue
+		case ActionTypeAddEdge:
+			keys.Add(a.AddEdge.Edge.Key)
+			continue
 		case ActionTypeSetNodePosition,
 			ActionTypeRemoveNode,
-			ActionTypeAddEdge,
 			ActionTypeRemoveEdge:
 			continue
 		case ActionTypeSet:
@@ -213,15 +265,14 @@ func rebound(acts []Action) (set.Set[string], error) {
 		default:
 			return nil, errors.Newf("unknown action type %q", a.Type)
 		}
-		if path[0] == "nodes" && rebinds(path) {
+		if (path[0] == "nodes" || path[0] == "edges") && rebinds(path) {
 			keys.Add(path[1])
 		}
 	}
 	return keys, nil
 }
 
-// rebinds reports whether a patch at path, into a field of the node path[1], can change
-// the symbol or bindings of the node.
+// rebinds reports whether a patch can change a symbol, line kind, outline or binding.
 func rebinds(path []string) bool {
 	if path[2] != "config" {
 		return false
@@ -230,19 +281,20 @@ func rebinds(path []string) bool {
 		return true
 	}
 	switch path[3] {
-	case "spec", "states", "commands":
+	case "variant", "spec", "states", "commands", "wall":
 		return true
 	}
 	return false
 }
 
 func checkStateBindings(
-	node int,
+	list string,
+	index int,
 	bindings []StateBinding,
 	states []symbol.State,
 ) error {
 	for j, b := range bindings {
-		p := at(node, "states", strconv.Itoa(j))
+		p := []string{list, strconv.Itoa(index), "config", "states", strconv.Itoa(j)}
 		if slices.ContainsFunc(bindings[:j], func(o StateBinding) bool {
 			return o.Key == b.Key
 		}) {
@@ -256,7 +308,31 @@ func checkStateBindings(
 			return st.Base().Key == b.Key
 		})
 		if !ok {
-			return invalid(append(p, "key"), "%q names no state of the symbol", b.Key)
+			owner := "symbol"
+			if list == "edges" {
+				owner = "line"
+			}
+			return invalid(
+				append(p, "key"),
+				"%q names no state of the %s",
+				b.Key,
+				owner,
+			)
+		}
+		if list == "edges" {
+			if _, ok := lineCommand(b); ok {
+				return invalid(
+					append(p, "source", "command"),
+					"a line takes no commands",
+				)
+			}
+			if overridesLineEnumeration(b) {
+				return invalid(
+					p,
+					"a line reads %s from the built-in enumeration",
+					b.Key,
+				)
+			}
 		}
 		if err := checkOverrides(b, st); err != nil {
 			return validate.PathedError(err, p...)

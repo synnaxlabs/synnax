@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/thread/rt/rt.h"
 
 #include "driver/common/common.h"
@@ -22,7 +23,7 @@
 namespace driver::ethercat {
 
 /// @brief integration name for EtherCAT.
-const std::string INTEGRATION_NAME = "ethercat";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ETHERCAT;
 
 /// @brief task type for read tasks.
 const std::string READ_TASK_TYPE = "ethercat_read";

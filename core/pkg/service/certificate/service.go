@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -83,6 +84,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to telem.Now.
 	Now func() telem.TimeStamp
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// ExpiryCheckInterval is how often the Service updates the expiry status of every
 	// certificate.
@@ -126,7 +130,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("certificate.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("status", c.Status)
@@ -140,7 +144,7 @@ func (c ServiceConfig) Validate() error {
 // Service stores certificates, reads their details, and reports their expiry as
 // statuses.
 type Service struct {
-	table   *gorp.Table[Key, Certificate]
+	table   *gorp.Table[Key, *Certificate]
 	state   *actions.State[Key, Action]
 	indexes indexes
 	closer  xio.MultiCloser
@@ -160,7 +164,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.state = actions.NewState[Key, Action](s.cfg.DB)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Certificate]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Certificate]{
 		DB:              s.cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -171,7 +175,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.cfg.Signals != nil {
-		if err = s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Certificate]{
+		if err = s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Certificate]{
 			Changes:  s.table.Changes,
 			Resource: ResourceID,
 		}); !ok(err, nil) {
@@ -231,7 +235,7 @@ func (s *Service) Close() error {
 }
 
 // Changes returns the changes that the commit c made to certificates.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Certificate] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Certificate] {
 	return s.table.Changes(c)
 }
 
@@ -243,11 +247,21 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
-		secrets:    s.cfg.Secret.NewWriter(tx),
+		named:      s.indexes.named(s.table),
+		secrets:    s.cfg.Secret.NewWriter(tx).WithRenameIfTaken(true),
 		statuses:   s.cfg.Status.NewWriter(tx),
 		now:        s.cfg.Now,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored certificate whose name another
+// one holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of certificates.
@@ -255,7 +269,7 @@ func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idem
 
 // Observe returns an observable that notifies on each committed change to the stored
 // certificates.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Certificate]] {
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Certificate]] {
 	return s.table.Observe()
 }
 

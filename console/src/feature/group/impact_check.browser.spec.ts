@@ -16,14 +16,18 @@ import {
   resource,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
+import type { Tree } from "@synnaxlabs/lyra/tree";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
-import { findLastButton, pressEscape } from "@/platform/modals/testutil";
+import {
+  findLastEnabledButton,
+  findModalWithText,
+  pressEscape,
+} from "@/platform/modals/testutil";
 import { createResource, renderTreeContextMenu } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -45,7 +49,7 @@ const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key))
 
 /** Opens the menu of folder, open and empty under parent, and presses Delete. */
 const pressDelete = async (folder: group.Group, parent: group.Group): Promise<void> => {
-  const nodes: PTree.Node<string>[] = [
+  const nodes: Tree.Node<string>[] = [
     { key: nodeKey(parent), children: [{ key: nodeKey(folder), children: [] }] },
   ];
   assertDefined(ChannelFolder.ContextMenu);
@@ -110,7 +114,7 @@ const createDeleted = async (folder: group.Group): Promise<channel.Channel> => {
     rows: [
       {
         key: "r",
-        cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+        cells: [{ key: "a", config: { variant: "readout", channel: deleted.key } }],
       },
     ],
   });
@@ -118,17 +122,6 @@ const createDeleted = async (folder: group.Group): Promise<channel.Channel> => {
   const { token } = await client.impact.plan(change);
   await client.impact.apply(change, { token });
   return deleted;
-};
-
-/** Waits until the dialog's button named verb takes a click, then returns it. */
-const findEnabled = async (verb: string): Promise<HTMLButtonElement> => {
-  let button: HTMLButtonElement | null = null;
-  await waitFor(() => {
-    button = findLastButton(verb);
-    expect(button.getAttribute("aria-disabled")).toBeNull();
-  });
-  assertDefined(button);
-  return button;
 };
 
 /** Expects that the Core still holds folder. The cache of client can be behind. */
@@ -250,7 +243,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     const folder = await createFolder(parent);
     await createDeleted(folder);
     await pressDelete(folder, parent);
-    const remove = await findEnabled("Delete");
+    const remove = await findLastEnabledButton("Delete");
     const applySpy = vi.spyOn(client.impact, "apply");
     onTestFinished(() => applySpy.mockRestore());
     await waitFor(async () => {
@@ -293,8 +286,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     });
     expect(document.querySelector("dialog")).not.toBeNull();
     release();
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("Failed to delete group");
+    await findModalWithText("Failed to delete group");
     await pressEscape();
     await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await expectFolderKept(folder);
@@ -319,7 +311,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     expect(list.textContent).toContain(
       [parent.name, folder.name, created.deleted.name].join("."),
     );
-    await findEnabled("Delete");
+    await findLastEnabledButton("Delete");
     await pressEscape();
     await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await expectFolderKept(folder);

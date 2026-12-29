@@ -53,16 +53,20 @@ var _ = Describe("Factory", func() {
 	var f driver.Factory
 
 	BeforeEach(func() {
-		f = MustOpen(sift.OpenFactory(factoryConfig()))
+		f = openFactory(factoryConfig())
 	})
 
 	Describe("OpenFactory", func() {
 		DescribeTable(
 			"Should require each service",
-			func(field string, unset func(*sift.FactoryConfig)) {
+			func(
+				ctx SpecContext,
+				field string,
+				unset func(*sift.FactoryConfig),
+			) {
 				cfg := factoryConfig()
 				unset(&cfg)
-				Expect(sift.OpenFactory(cfg)).Error().To(And(
+				Expect(sift.OpenFactory(ctx, cfg)).Error().To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(field+": must be non-nil"),
 				))
@@ -91,17 +95,21 @@ var _ = Describe("Factory", func() {
 			Entry("task", "task", func(c *sift.FactoryConfig) { c.Task = nil }),
 		)
 
-		It("Should reject a checkpoint interval that is not positive", func() {
+		It("Should reject a checkpoint interval that is not positive", func(
+			ctx SpecContext,
+		) {
 			cfg := factoryConfig()
 			cfg.CheckpointInterval = -telem.Second
-			Expect(sift.OpenFactory(cfg)).Error().
+			Expect(sift.OpenFactory(ctx, cfg)).Error().
 				To(MatchError("checkpoint_interval: must be positive"))
 		})
 
-		It("Should reject a retry that the default cap makes invalid", func() {
+		It("Should reject a retry that the default cap makes invalid", func(
+			ctx SpecContext,
+		) {
 			cfg := factoryConfig()
 			cfg.Retry = breaker.Config{BaseInterval: 45 * time.Second}
-			Expect(sift.OpenFactory(cfg)).Error().To(And(
+			Expect(sift.OpenFactory(ctx, cfg)).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
 					"retry.max_interval: must be zero or at least base_interval",
@@ -139,7 +147,7 @@ var _ = Describe("Factory", func() {
 		It("Should not handle another task type", func(ctx SpecContext) {
 			t := task.Task{
 				Key:  uuid.New(),
-				Rack: rackSvc.EmbeddedKey,
+				Rack: new(rackSvc.EmbeddedKey),
 				Type: "kafka_read",
 			}
 			Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
@@ -149,7 +157,7 @@ var _ = Describe("Factory", func() {
 		It("Should reject a scan rate that is not positive", func(ctx SpecContext) {
 			t := task.Task{
 				Key:    uuid.New(),
-				Rack:   rackSvc.EmbeddedKey,
+				Rack:   new(rackSvc.EmbeddedKey),
 				Type:   sift.ScanTaskType,
 				Config: msgpack.EncodedJSON{"rate": -1},
 			}
@@ -158,17 +166,19 @@ var _ = Describe("Factory", func() {
 		})
 
 		It(
-			"Should reject a scan rate whose period rounds to zero",
+			"Should reject a scan rate above 1 GHz",
 			func(ctx SpecContext) {
 				t := task.Task{
 					Key:    uuid.New(),
-					Rack:   rackSvc.EmbeddedKey,
+					Rack:   new(rackSvc.EmbeddedKey),
 					Type:   sift.ScanTaskType,
 					Config: msgpack.EncodedJSON{"rate": 2e9},
 				}
 				Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("the rate 2e+09 is too high")),
+					MatchError(
+						ContainSubstring("rate: must be less than or equal to 1e+09"),
+					),
 				))
 			},
 		)
@@ -177,7 +187,7 @@ var _ = Describe("Factory", func() {
 			func(ctx SpecContext) {
 				cfg := factoryConfig()
 				cfg.DB = gorp.Wrap(failingKV{DB: db.DB})
-				f := MustOpen(sift.OpenFactory(cfg))
+				f := openFactory(cfg)
 				for range 2 {
 					t := newTask(
 						ctx,
@@ -200,21 +210,23 @@ var _ = Describe("Factory", func() {
 				MatchError(ContainSubstring("the rack already has a Sift scan task")),
 			))
 			By("Reconfiguring the scan task that runs")
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 			dt = MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
 			StartRun(dt.Run)
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 			By("Running the other scan task once the first stops")
 			dt = MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
 			StartRun(dt.Run)
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 		})
 
 		DescribeTable("Should start a scan task only at boot",
 			func(ctx SpecContext, cmdKey string, running bool) {
 				t := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, cmdKey))
-				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) },
+				)
 				StartRun(dt.Run)
 				stat, err := taskStatus(ctx, t)
 				Expect(errors.Skip(err, query.ErrNotFound)).To(Succeed())
@@ -233,14 +245,14 @@ var _ = Describe("Factory", func() {
 				StartRun(old.Run)
 				built := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
 				StartRun(built.Run)
-				Expect(old.Stop()).To(Succeed())
+				Expect(old.Stop(ctx)).To(Succeed())
 				Expect(f.ConfigureTask(ctx, second, driver.NoCommand)).Error().
 					To(MatchError(ContainSubstring("the rack already has a Sift scan task")))
-				Expect(built.Stop()).To(Succeed())
+				Expect(built.Stop(ctx)).To(Succeed())
 				By("Releasing the rack when the last instance stops")
 				dt := MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
 				StartRun(dt.Run)
-				Expect(dt.Stop()).To(Succeed())
+				Expect(dt.Stop(ctx)).To(Succeed())
 			})
 	})
 
@@ -258,7 +270,7 @@ var _ = Describe("Factory", func() {
 			}))
 			t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 			StartRun(dt.Run)
 		})
 

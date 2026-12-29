@@ -16,17 +16,17 @@ from tests.arc.arc import ArcCase
 LIBRARY_SOURCE = """
 export func seven() {t bool} i64 { return 7 }
 
-export sequence seq {
+export sequence seq() {
     stage a {
         1 -> um_seq_state
     }
 }
 
-export stage stg {
+export stage stg() {
     1 -> um_stage_state
 }
 
-export sequence plain {
+export sequence plain() {
     stage first {
         1 -> um_copy_plain
     }
@@ -44,7 +44,7 @@ export sequence scaled(out chan i64, value i64) {
     }
 }
 
-export plain_copy := plain
+export plain_copy := plain()
 export scaled_copy := scaled(um_copy_scaled, 5)
 
 export stage to_first(run sequence) {
@@ -86,7 +86,7 @@ import $inner
 
 export func value() {t bool} i64 { return $inner_name.value() + 1 }
 
-export stage relay {
+export stage relay() {
     $inner_name.doubled + 1 -> um_var_out
 }
 """)
@@ -110,11 +110,11 @@ import ($library $reactive $chain $watcher)
 authority 200
 
 um_start_cmd -> $library.seven() -> um_fn_out
-um_start_cmd => $library.seq
-um_start_cmd => $library.stg
+um_start_cmd => $library.seq()
+um_start_cmd => $library.stg()
 $reactive.describe() -> um_text_out
 um_start_cmd -> $chain_name.value() -> um_chain_out
-um_start_cmd => $chain_name.relay
+um_start_cmd => $chain_name.relay()
 um_start_cmd => $library.plain_copy
 um_start_cmd => $library.scaled_copy
 um_copy_skip_cmd => $library.plain_copy.second
@@ -125,7 +125,7 @@ um_start_cmd => $watcher.watch_copy
 um_param_copy := $library.scaled(um_param_scaled, 3)
 um_start_cmd => $library.skip(um_param_copy)
 
-sequence um_param_main {
+sequence um_param_main() {
     stage first {
         1 -> um_param_at
         $library.follow(second)
@@ -135,7 +135,7 @@ sequence um_param_main {
     }
 }
 
-um_start_cmd => um_param_main
+um_start_cmd => um_param_main()
 """)
 
 

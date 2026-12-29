@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -59,8 +60,7 @@ var (
 	rbacSvc      *rbac.Service
 	schematicSvc *schematic.Service
 	apiSvc       *apischematic.Service
-	// create, del, dispatch, retrieve, dispatchSymbol, and importFile run their routes
-	// as the API layer binds them.
+	// The handlers below run their routes as the API layer binds them.
 	create freighter.UnaryHandler[
 		apischematic.CreateRequest,
 		apischematic.CreateResponse,
@@ -71,6 +71,7 @@ var (
 		apischematic.RetrieveRequest,
 		apischematic.RetrieveResponse,
 	]
+	createSymbol   freighter.UnaryHandler[apisymbol.CreateRequest, apisymbol.CreateResponse]
 	dispatchSymbol freighter.UnaryHandler[apisymbol.DispatchRequest, apisymbol.DispatchResponse]
 	importFile     freighter.UnaryHandler[apiimex.ImportRequest, apiimex.ImportResponse]
 	proj           project.Project
@@ -83,11 +84,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	}))
@@ -119,7 +118,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "suite-root", Password: "p"},
+			auth.Credentials{Username: "suite-root", Password: "synnax-password"},
 			rbacSvc.Builtin.OwnerKey,
 		),
 	)
@@ -148,12 +147,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	symbolSvc := MustSucceed(apisymbol.NewService(apisymbol.ServiceConfig{
 		Symbol: schematicSvc.Symbol,
 	}))
+	createSymbol = bind.Write(binder, symbolSvc.Create)
 	dispatchSymbol = bind.Write(binder, symbolSvc.Dispatch)
 	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 		ImEx:    imexSvc,
 		Channel: channelSvc,
 	}))
-	importFile = bind.WriteRetrievable(binder, imexAPI.Import)
+	importFile = bind.WriteRights(binder, imexAPI.Import)
 	author = MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
 		Name: "test",
 	}))

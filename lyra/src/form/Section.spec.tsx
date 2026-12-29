@@ -55,6 +55,22 @@ describe("Form.Sections", () => {
       return event;
     };
 
+    // Renders a strip that holds a vertically scrollable section, both overflowing.
+    const renderScrollableSection = () => {
+      const c = render(
+        <Form.Sections x data-testid="sections">
+          <div data-testid="section" style={{ overflowY: "auto" }}>
+            <input aria-label="Name" />
+          </div>
+        </Form.Sections>,
+      );
+      const strip = c.getByTestId("sections");
+      const section = c.getByTestId("section");
+      stubScroll(strip, { scrollWidth: 500, clientWidth: 200 });
+      stubScroll(section, { scrollHeight: 300, clientHeight: 100 });
+      return { c, strip, section };
+    };
+
     it("should scroll an overflowing side-by-side strip horizontally", () => {
       const c = render(<Form.Sections x data-testid="sections" />);
       const strip = c.getByTestId("sections");
@@ -85,34 +101,14 @@ describe("Form.Sections", () => {
     });
 
     it("should let a vertically scrollable section scroll first", () => {
-      const c = render(
-        <Form.Sections x data-testid="sections">
-          <div data-testid="section" style={{ overflowY: "auto" }}>
-            <input aria-label="Name" />
-          </div>
-        </Form.Sections>,
-      );
-      const strip = c.getByTestId("sections");
-      const section = c.getByTestId("section");
-      stubScroll(strip, { scrollWidth: 500, clientWidth: 200 });
-      stubScroll(section, { scrollHeight: 300, clientHeight: 100 });
+      const { c, strip } = renderScrollableSection();
       const event = wheel(c.getByLabelText("Name"), 100);
       expect(strip.scrollLeft).toEqual(0);
       expect(event.defaultPrevented).toBe(false);
     });
 
     it("should scroll the strip once the section reaches its edge", () => {
-      const c = render(
-        <Form.Sections x data-testid="sections">
-          <div data-testid="section" style={{ overflowY: "auto" }}>
-            <input aria-label="Name" />
-          </div>
-        </Form.Sections>,
-      );
-      const strip = c.getByTestId("sections");
-      const section = c.getByTestId("section");
-      stubScroll(strip, { scrollWidth: 500, clientWidth: 200 });
-      stubScroll(section, { scrollHeight: 300, clientHeight: 100 });
+      const { c, strip, section } = renderScrollableSection();
       Object.defineProperty(section, "scrollTop", { value: 200, configurable: true });
       wheel(c.getByLabelText("Name"), 100);
       expect(strip.scrollLeft).toEqual(100);

@@ -13,6 +13,7 @@ package status
 
 import (
 	servicestatus "github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -22,19 +23,40 @@ type Cursor struct {
 	Key servicestatus.Key `json:"key" msgpack:"key"`
 	// Name is the name of the status at the position, when the order sorts by it.
 	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Variant is the variant of the status at the position, when the order sorts by it.
+	Variant *servicestatus.Variant `json:"variant,omitzero" msgpack:"variant,omitempty"`
+	// Time is the time of the status at the position, when the order sorts by it.
+	Time *telem.TimeStamp `json:"time,omitzero" msgpack:"time,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Cursor) Validate() error {
+	v := validate.New()
+	if c.Variant != nil {
+		v.Ternaryf("variant", !c.Variant.IsValid(), "invalid variant: %v", *c.Variant)
+	}
+	return v.Error()
 }
 
 // OrderField is a field that statuses can be sorted by.
 type OrderField string
 
-// OrderFieldName sorts the statuses by name.
-const OrderFieldName OrderField = "name"
+const (
+	// OrderFieldName sorts the statuses by name.
+	OrderFieldName OrderField = "name"
+	// OrderFieldVariant sorts the statuses by variant (error, warning, loading, info,
+	// success, disabled), then by name.
+	OrderFieldVariant OrderField = "variant"
+	// OrderFieldTime sorts the statuses by time.
+	OrderFieldTime OrderField = "time"
+)
 
 // IsValid reports whether o is one of the defined OrderField
 // values.
 func (o OrderField) IsValid() bool {
 	switch o {
-	case OrderFieldName:
+	case OrderFieldName, OrderFieldVariant, OrderFieldTime:
 		return true
 	default:
 		return false
@@ -52,7 +74,7 @@ type Order struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Order) Validate() error {
-	v := validate.New("Order")
+	v := validate.New()
 	v.Ternaryf("field", !o.Field.IsValid(), "invalid field: %v", o.Field)
 	return v.Error()
 }
@@ -74,12 +96,15 @@ type RetrieveRequest struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
-	v := validate.New("RetrieveRequest")
+	v := validate.New()
 	if r.Where != nil {
 		v.Exec(func() error { return validate.PathedError(r.Where.Validate(), "where") })
 	}
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
+	}
+	if r.After != nil {
+		v.Exec(func() error { return validate.PathedError(r.After.Validate(), "after") })
 	}
 	return v.Error()
 }

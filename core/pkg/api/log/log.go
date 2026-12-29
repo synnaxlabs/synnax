@@ -42,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.log")
+	v := validate.New()
 	v.NotNil("log", c.Log)
 	return v.Error()
 }
@@ -67,6 +67,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a log whose name is taken the first free number, such as
+		// "Overview (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	CreateResponse struct {
 		Logs []log.Log `json:"logs"`
@@ -115,15 +118,14 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.Logs); err != nil {
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Logs: req.Logs}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single log. DispatchKey
-// identifies the originating client's batch so cluster broadcasts can be deduplicated
-// against the local optimistic update.
+// DispatchRequest carries an action sequence to apply to a single log.
 type DispatchRequest = actions.DispatchRequest[log.Key, log.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set

@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/plugin/pb/instance"
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/set"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
@@ -176,22 +177,105 @@ func OptionalWrapperName(
 	return "ListWrapper"
 }
 
-// NestedWrapperName derives the wrapper message name for a nested array's
-// inner list.
+// NestedWrapperName derives the wrapper message name for a nested array's inner list
+// in namespace. An inner list with no name of its own takes its element's name, so
+// float64[][] is Float64ArrayWrapper. Element and list names follow
+// OptionalWrapperName: rack.Key[][] is RackKeyArrayWrapper from another namespace, and
+// filter.Set<uuid>[][] is UuidSetArrayWrapper.
 func NestedWrapperName(
 	typeRef resolution.TypeRef,
+	namespace string,
 	table *resolution.Table,
 ) string {
 	elemType, ok := ElementType(typeRef, table)
 	if !ok {
 		return "ArrayWrapper"
 	}
-	resolved, ok := elemType.Resolve(table)
-	if ok {
-		return resolved.Name + "Wrapper"
+	resolved, ok := namedList(elemType, table)
+	if !ok {
+		if resolution.IsPrimitive(elemType.Name) {
+			return cases.Title(language.English).String(elemType.Name) + "Array"
+		}
+		return "ArrayWrapper"
 	}
-	if resolution.IsPrimitive(elemType.Name) {
-		return cases.Title(language.English).String(elemType.Name) + "Array"
+	if _, ok := resolved.Form.(resolution.BuiltinGenericForm); !ok {
+		return qualifiedName(resolved, namespace) + "Wrapper"
+	}
+	innerElem, ok := ElementType(elemType, table)
+	if !ok {
+		return "ArrayWrapper"
+	}
+	if name, ok := elementName(innerElem, namespace, table); ok {
+		return name + "ArrayWrapper"
 	}
 	return "ArrayWrapper"
+}
+
+// namedList follows ref through aliases of other named types, so an alias names the
+// same list as its target. An alias of an anonymous array names the list itself.
+func namedList(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+) (resolution.Type, bool) {
+	resolved, ok := ref.Resolve(table)
+	if !ok {
+		return resolution.Type{}, false
+	}
+	visited := set.New(resolved.QualifiedName)
+	for {
+		form, isAlias := resolved.Form.(resolution.AliasForm)
+		if !isAlias {
+			return resolved, true
+		}
+		target, found := form.Target.Resolve(table)
+		if !found || visited.Contains(target.QualifiedName) {
+			return resolved, true
+		}
+		if _, generic := target.Form.(resolution.BuiltinGenericForm); generic {
+			return resolved, true
+		}
+		visited.Add(target.QualifiedName)
+		resolved = target
+	}
+}
+
+// elementName names an array element for a wrapper message in namespace. An anonymous
+// array takes its own element's name with an Array suffix, so float64[] is
+// Float64Array.
+func elementName(
+	ref resolution.TypeRef,
+	namespace string,
+	table *resolution.Table,
+) (string, bool) {
+	if inst, ok := instance.Of(ref, namespace, table); ok {
+		return inst.Name, true
+	}
+	resolved, target, ok := resolution.Dealias(ref, table)
+	if !ok {
+		if resolution.IsPrimitive(ref.Name) {
+			return cases.Title(language.English).String(ref.Name), true
+		}
+		return "", false
+	}
+	ref = target
+	if form, ok := resolved.Form.(resolution.BuiltinGenericForm); ok &&
+		form.Name == "Array" {
+		inner, ok := ElementType(ref, table)
+		if !ok {
+			return "", false
+		}
+		name, ok := elementName(inner, namespace, table)
+		return name + "Array", ok
+	}
+	return qualifiedName(resolved, namespace), true
+}
+
+// qualifiedName returns the type's name in Pascal case, with its namespace first when
+// it comes from another namespace.
+func qualifiedName(t resolution.Type, namespace string) string {
+	name := lo.PascalCase(t.Name)
+	if t.Namespace == "" || t.Namespace == namespace {
+		return name
+	}
+	return lo.PascalCase(t.Namespace) + name
 }

@@ -99,6 +99,9 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 3 seconds.
 	FetchTimeout telem.TimeSpan
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -136,7 +139,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("kafka.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("clusters", c.Clusters)
 	v.NotNil("secret", c.Secret)
@@ -243,7 +246,7 @@ func (f *factory) ConfigureTask(
 	// A successful configure writes no status: the start that follows it answers the
 	// command, and a "configured" status would answer it first with running false.
 	if autoStart && cmdKey == driver.NoCommand {
-		if err = configured.Start(ctx, cmdKey); err != nil {
+		if err := configured.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}
 	}

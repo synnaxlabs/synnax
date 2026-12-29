@@ -18,6 +18,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -184,7 +185,12 @@ var entries = []entry{
 	},
 }
 
-// syntaxErrors collects each syntax error as its position and message.
+// longExpected matches a set of more than 3 expected tokens at the end of an ANTLR
+// message, which the parser leaves out.
+var longExpected = regexp.MustCompile(` expecting \{.*(, .*){3,}\}$`)
+
+// syntaxErrors collects each syntax error as its position and message, with no long set
+// of expected tokens.
 type syntaxErrors struct {
 	*antlr.DefaultErrorListener
 	errs []string
@@ -197,6 +203,7 @@ func (s *syntaxErrors) SyntaxError(
 	msg string,
 	_ antlr.RecognitionException,
 ) {
+	msg = longExpected.ReplaceAllString(msg, "")
 	s.errs = append(s.errs, fmt.Sprintf("%d:%d syntax error: %s", line-1, column, msg))
 }
 
@@ -238,7 +245,7 @@ func endsOperand(back [2]int) bool {
 	case parser.ArcLexerRPAREN, parser.ArcLexerRBRACKET,
 		parser.ArcLexerINTEGER_LITERAL, parser.ArcLexerFLOAT_LITERAL,
 		parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI,
-		parser.ArcLexerTRUE, parser.ArcLexerFALSE:
+		parser.ArcLexerCHANNEL_PATH, parser.ArcLexerTRUE, parser.ArcLexerFALSE:
 		return true
 	}
 	return false
@@ -272,6 +279,17 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 		p.AddErrorListener(errs)
 		p.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		tree = rule(p)
+	}
+	if next := stream.LT(1); len(errs.errs) == 0 &&
+		next.GetTokenType() != antlr.TokenEOF {
+		errs.SyntaxError(
+			nil,
+			next,
+			next.GetLine(),
+			next.GetColumn(),
+			"extraneous input '"+next.GetText()+"' expecting <EOF>",
+			nil,
+		)
 	}
 	return tree, errs.errs
 }

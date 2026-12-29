@@ -8,13 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import type { Context, UnaryClient } from "@synnaxlabs/freighter";
-import { errors, id, url, uuid } from "@synnaxlabs/x";
+import { errors, id, TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, test, vi } from "vitest";
 
 import { auth } from "@/auth";
 import {
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   ExpiredTokenError,
   InvalidCredentialsError,
   InvalidTokenError,
@@ -24,6 +25,7 @@ import {
 } from "@/index";
 import {
   createEmptyRole,
+  createTestAuthClient,
   createTestClient,
   createTestUser,
   holdResponses,
@@ -58,6 +60,24 @@ const createRetryClient = () => {
   return { client, mw: client.middleware(), onFailure };
 };
 
+// Creates a client of the test user and the credentials of a second user, so a spec
+// can race their logins. username() reads the user the client last saw.
+const createLoginRace = async () => {
+  const admin = createTestClient();
+  const { key: role } = await createEmptyRole(admin);
+  const user = await createTestUser(admin, { role });
+  const second = { username: user.username, password: user.password };
+  let name: string | undefined;
+  const transport = createTransport();
+  const client = new auth.Client(
+    transport.unary,
+    { credentials: TEST_CREDENTIALS },
+    { onUser: (u) => (name = u?.name) },
+  );
+  transport.use(client.middleware());
+  return { admin, second, client, username: () => name };
+};
+
 describe("auth", () => {
   test("valid credentials", async () => {
     const transport = createTransport();
@@ -76,6 +96,38 @@ describe("auth", () => {
     await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(
       InvalidCredentialsError,
     );
+  });
+
+  test("busy Core", async () => {
+    const session = {
+      key: uuid.create(),
+      subject: { type: "user", key: uuid.create() },
+      credential: uuid.create(),
+      lastActive: 0,
+    };
+    const proofs: unknown[] = [];
+    const unary: UnaryClient = {
+      use: () => {},
+      send: async (_, req, __, resSchema) => {
+        proofs.push((req as { proof: unknown }).proof);
+        if (proofs.length === 1) throw new BusyError("too many password checks");
+        return resSchema.parse({ token: "sys_token", session });
+      },
+    };
+    const onFailure = vi.fn();
+    const client = new auth.Client(
+      unary,
+      { credentials: TEST_CREDENTIALS },
+      { onFailure },
+    );
+    const mw = client.middleware();
+    await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(BusyError);
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(await mw(DUMMY_CTX, async () => DUMMY_CTX)).toEqual(DUMMY_CTX);
+    expect(proofs).toEqual([
+      { method: "password", ...TEST_CREDENTIALS },
+      { method: "password", ...TEST_CREDENTIALS },
+    ]);
   });
 
   describe("token retry", () => {
@@ -146,7 +198,7 @@ describe("auth", () => {
     it("should use TLS when insecure is left out", async () => {
       const { host, port } = testClientParams();
       const tls = auth.createTokenlessClient({ host, port });
-      await expect(auth.retrieveMethods(tls)).rejects.toThrow();
+      await expect(auth.retrieveMethods(tls)).rejects.toThrow("does not use TLS");
     });
 
     it.each([
@@ -222,6 +274,40 @@ describe("auth", () => {
           },
         ),
       ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  describe("redeemInviteWithPassword", () => {
+    it("should refuse a short password before it sends the invite", async () => {
+      await expect(
+        auth.redeemInviteWithPassword(
+          auth.createTokenlessClient({
+            host: testClientParams().host,
+            port: Number(testClientParams().port),
+            insecure: true,
+          }),
+          {
+            token: "syi_token",
+            credentials: { username: id.create(), password: "short" },
+          },
+        ),
+      ).rejects.toThrow("Password must be at least 15 characters long");
+    });
+
+    it("should give one error for a token that redeems nothing", async () => {
+      await expect(
+        auth.redeemInviteWithPassword(
+          auth.createTokenlessClient({
+            host: testClientParams().host,
+            port: Number(testClientParams().port),
+            insecure: true,
+          }),
+          {
+            token: "syi_token",
+            credentials: { username: id.create(), password: "invited-password" },
+          },
+        ),
+      ).rejects.toThrow(InvalidCredentialsError);
     });
   });
 
@@ -328,7 +414,7 @@ describe("auth", () => {
       const { key: role } = await createEmptyRole(admin);
       const { username, password } = await createTestUser(admin, {
         role,
-        password: "seldon",
+        password: "synnax-password",
       });
       const credentials = { username, password };
       const ending = makeClient(credentials);
@@ -482,35 +568,17 @@ describe("auth", () => {
     });
 
     it("should let the newest login win when two interleave", async () => {
-      const admin = createTestClient();
-      const { key: role } = await createEmptyRole(admin);
-      const { username: secondUsername, password } = await createTestUser(admin, {
-        role,
-      });
-      const second = { username: secondUsername, password };
-      let username: string | undefined;
-      const client = makeClient(TEST_CREDENTIALS, {
-        onUser: (u) => (username = u?.name),
-      });
+      const { admin, second, client, username } = await createLoginRace();
       const first = client.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
       client.setCredentials(second);
       await logIn(client);
       await first;
-      expect(username).toEqual(second.username);
+      expect(username()).toEqual(second.username);
       await admin.close();
     });
 
     it("should keep a newer login when an older renew answers late", async () => {
-      const admin = createTestClient();
-      const { key: role } = await createEmptyRole(admin);
-      const { username: secondUsername, password } = await createTestUser(admin, {
-        role,
-      });
-      const second = { username: secondUsername, password };
-      let username: string | undefined;
-      const client = makeClient(TEST_CREDENTIALS, {
-        onUser: (u) => (username = u?.name),
-      });
+      const { admin, second, client, username } = await createLoginRace();
       await logIn(client);
       const first = client.session?.key;
       const renewing = client.renew();
@@ -520,21 +588,12 @@ describe("auth", () => {
       await renewing;
       expect(newer).not.toEqual(first);
       expect(client.session?.key).toEqual(newer);
-      expect(username).toEqual(second.username);
+      expect(username()).toEqual(second.username);
       await admin.close();
     });
 
     it("should keep a newer login when an older request is rejected late", async () => {
-      const admin = createTestClient();
-      const { key: role } = await createEmptyRole(admin);
-      const { username: secondUsername, password } = await createTestUser(admin, {
-        role,
-      });
-      const second = { username: secondUsername, password };
-      let username: string | undefined;
-      const client = makeClient(TEST_CREDENTIALS, {
-        onUser: (u) => (username = u?.name),
-      });
+      const { admin, second, client, username } = await createLoginRace();
       await logIn(client);
       let reject: (() => void) | undefined;
       let calls = 0;
@@ -551,7 +610,7 @@ describe("auth", () => {
       reject?.();
       await late;
       expect(client.session?.key).toEqual(newer);
-      expect(username).toEqual(second.username);
+      expect(username()).toEqual(second.username);
       await admin.close();
     });
 
@@ -706,7 +765,7 @@ describe("auth", () => {
       };
       const client = new auth.Client(unary, { oidc: CODE });
       await client.middleware()(DUMMY_CTX, async (ctx) => ctx);
-      await client.passwords.set({ password: "new" });
+      await client.passwords.set({ password: "the-new-password" });
       await client.release();
       expect(sent.at(-1)).toEqual({
         target: "/auth/session/delete",
@@ -934,29 +993,134 @@ describe("auth", () => {
 
   describe("setCredentials", () => {
     it("should log in again for a request waiting on a login it made stale", async () => {
-      const admin = createTestClient();
-      const { key: role } = await createEmptyRole(admin);
-      const { username: secondUsername, password } = await createTestUser(admin, {
-        role,
-      });
-      const second = { username: secondUsername, password };
-      const transport = createTransport();
-      let username: string | undefined;
-      const client = new auth.Client(
-        transport.unary,
-        { credentials: TEST_CREDENTIALS },
-        { onUser: (u) => (username = u?.name) },
-      );
-      transport.use(client.middleware());
+      const { admin, second, client, username } = await createLoginRace();
       const next = vi.fn(async (ctx: Context) => ctx);
       const sent = client.middleware()({ ...DUMMY_CTX, params: {} }, next);
       client.setCredentials(second);
       await sent;
-      expect(username).toEqual(second.username);
+      expect(username()).toEqual(second.username);
       expect(next.mock.calls[0][0].params.Authorization).toEqual(
         `Bearer ${client.token}`,
       );
       await admin.close();
+    });
+  });
+
+  describe("rotateAPIKey", () => {
+    it("should give the key a new secret and keep the session", async () => {
+      const owner = createTestClient().auth;
+      const { token, key } = await owner.apiKeys.create({ name: "rotated" });
+      const keyed = createTestAuthClient({ apiKey: token });
+      await keyed.sessions.retrieve();
+      const session = keyed.session?.key;
+      const rotated = await keyed.rotateAPIKey();
+      expect(rotated.key.key).toEqual(key.key);
+      expect(rotated.token).not.toEqual(token);
+      expect(rotated.key.name).toEqual("rotated");
+      expect(rotated.key.subject).toEqual(key.subject);
+      await keyed.sessions.retrieve();
+      expect(keyed.session?.key).toEqual(session);
+      await createTestAuthClient({ apiKey: token }).sessions.retrieve();
+      await createTestAuthClient({ apiKey: rotated.token }).sessions.retrieve();
+      const old = createTestAuthClient({ apiKey: token });
+      await expect(old.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
+      const again = await keyed.rotateAPIKey();
+      expect(again.token).not.toEqual(rotated.token);
+      await owner.apiKeys.delete(rotated.key.key);
+    });
+
+    it("should keep the token that the second rotation was sent with", async () => {
+      const owner = createTestClient().auth;
+      const { token } = await owner.apiKeys.create({ name: "rotated twice" });
+      const keyed = createTestAuthClient({ apiKey: token });
+      const second = await keyed.rotateAPIKey();
+      const third = await keyed.rotateAPIKey();
+      const first = createTestAuthClient({ apiKey: token });
+      await expect(first.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
+      await createTestAuthClient({ apiKey: second.token }).sessions.retrieve();
+      await createTestAuthClient({ apiKey: third.token }).sessions.retrieve();
+      await owner.apiKeys.delete(third.key.key);
+    });
+
+    it("should keep the lifetime of the old key", async () => {
+      const owner = createTestClient().auth;
+      const lifetime = TimeSpan.days(30);
+      const { token } = await owner.apiKeys.create({
+        name: "lifetime",
+        expiry: { type: "lifetime", value: lifetime },
+      });
+      const keyed = createTestAuthClient({ apiKey: token });
+      const { key } = await keyed.rotateAPIKey();
+      expect(key.expires.equals(key.created.add(lifetime))).toBe(true);
+      await owner.apiKeys.delete(key.key);
+    });
+
+    it("should log in with the new token after a rotation", async () => {
+      const owner = createTestClient().auth;
+      const { token, key } = await owner.apiKeys.create({ name: "relogin" });
+      const keyed = createTestAuthClient({ apiKey: token });
+      await keyed.sessions.retrieve();
+      const rotated = await keyed.rotateAPIKey();
+      await keyed.sessions.delete(keyed.session?.key ?? "");
+      await keyed.sessions.retrieve();
+      expect(keyed.session?.credential).toEqual(key.key);
+      const old = createTestAuthClient({ apiKey: token });
+      await expect(old.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
+      await createTestAuthClient({ apiKey: rotated.token }).sessions.retrieve();
+      await owner.apiKeys.delete(key.key);
+    });
+
+    it("should refuse a session that logged in with a password", async () => {
+      const owner = createTestClient().auth;
+      await expect(owner.rotateAPIKey()).rejects.toThrow(ValidationError);
+    });
+
+    it("should stay logged out when a rotation answers after the logout", async () => {
+      let answer = (): void => {};
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const sent: string[] = [];
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async (target, _, __, resSchema) => {
+          sent.push(target);
+          const subject = { type: "user", key: uuid.create() };
+          if (target !== "/auth/api-key/rotate")
+            return resSchema.parse({
+              token: "sys_token",
+              session: {
+                key: uuid.create(),
+                subject,
+                credential: uuid.create(),
+                lastActive: 0,
+              },
+            });
+          await answered;
+          return resSchema.parse({
+            token: "syk_new",
+            key: { key: uuid.create(), subject, name: "r", created: 0, expires: 1 },
+          });
+        },
+      };
+      const keyed = new auth.Client(unary, { apiKey: "syk_old" });
+      const rotated = keyed.rotateAPIKey();
+      await keyed.logOut();
+      answer();
+      await rotated;
+      const ctx = { ...DUMMY_CTX, params: {} };
+      await expect(keyed.middleware()(ctx, async () => ctx)).rejects.toThrow(
+        MissingCredentialsError,
+      );
+      expect(sent).toEqual(["/auth/api-key/rotate"]);
+    });
+
+    it("should refuse a key that the client loads", async () => {
+      const owner = createTestClient().auth;
+      const { token, key } = await owner.apiKeys.create({ name: "loaded" });
+      const keyed = createTestAuthClient({ loadAPIKey: async () => token });
+      await expect(keyed.rotateAPIKey()).rejects.toThrow(ValidationError);
+      await keyed.sessions.retrieve();
+      expect(keyed.session?.credential).toEqual(key.key);
+      await owner.apiKeys.delete(key.key);
     });
   });
 });

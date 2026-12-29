@@ -27,8 +27,8 @@ var _ = Describe("MigrateProject", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Project]{DB: db}))
-		Expect(gorp.NewCreate[v1.Key, v1.Project]().
+		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Project]{DB: db}))
+		Expect(gorp.NewCreate[v1.Key, *v1.Project]().
 			Entry(&seed).Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -36,9 +36,9 @@ var _ = Describe("MigrateProject", func() {
 			Migrations: []gorp.Migration{v2.Migration},
 		})).To(Succeed())
 		var got v2.Project
-		Expect(gorp.NewRetrieve[v2.Key, v2.Project]().
-			Where(gorp.MatchKeys[v2.Key, v2.Project](seed.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Project]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Project](seed.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		return got
 	}
 

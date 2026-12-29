@@ -14,6 +14,13 @@ import { Custom } from "@/schematic/node/common/custom";
 const svg = "<svg/>";
 
 describe("Custom.createBuiltin", () => {
+  it("should leave selection padding out of a custom copy", () => {
+    const padding = { top: 2, bottom: 2, left: 0, right: 0 };
+    const spec = Custom.createBuiltin({ svg, handles: [], padding });
+    expect(Custom.paddingOf(spec)).toEqual(padding);
+    expect({ ...spec }).toEqual(Custom.createBuiltin({ svg, handles: [] }));
+  });
+
   it("should give a symbol with no family no states or clicks", () => {
     expect(Custom.createBuiltin({ svg, handles: [] })).toMatchObject({
       parts: [],
@@ -46,5 +53,52 @@ describe("Custom.createBuiltin", () => {
       interactions: [],
     });
     expect(spec).toMatchObject({ looks: [], interactions: [] });
+  });
+});
+
+describe("Custom.showsReadoutByDefault", () => {
+  it.each(["valve", "normallyOpenValve"] as const)(
+    "should show the readout of a %s state",
+    (family) => {
+      expect(Custom.showsReadoutByDefault(Custom.createFamilyState(family))).toBe(true);
+    },
+  );
+
+  it.each(["pump", "switch", "contact", "light"] as const)(
+    "should hide the readout of a %s state",
+    (family) => {
+      expect(Custom.showsReadoutByDefault(Custom.createFamilyState(family))).toBe(
+        false,
+      );
+    },
+  );
+
+  it("should show the readout of a rate", () => {
+    expect(
+      Custom.showsReadoutByDefault({
+        type: "number",
+        key: "rate",
+        name: "Rate",
+        bounds: { lower: 0, upper: 100 },
+      }),
+    ).toBe(true);
+  });
+
+  it("should hide the readout of a custom enumeration", () => {
+    expect(
+      Custom.showsReadoutByDefault({
+        ...Custom.createFamilyState("valve"),
+        enumeration: "6c1d9a2e-55c4-4a8e-9b0e-0f3f1ac1d0a1",
+      }),
+    ).toBe(false);
+  });
+
+  it("should hide the readout of a state with no enumeration", () => {
+    expect(
+      Custom.showsReadoutByDefault({
+        ...Custom.createFamilyState("valve"),
+        enumeration: undefined,
+      }),
+    ).toBe(false);
   });
 });

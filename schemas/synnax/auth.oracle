@@ -34,7 +34,10 @@ Session struct {
     }
     hash               bytes           {
         @cpp omit
-        @doc value "is the SHA-256 hash of the secret in the session's token."
+        @doc value """
+            is the hash of the secret in the session's token: a tag byte and the SHA-384
+            hash, or the untagged SHA-256 hash that an earlier release stored.
+        """
         @go wire   omit
         @py omit
         @ts omit
@@ -81,6 +84,7 @@ Credentials struct {
     }
     password string {
         @doc value         "is the plaintext password. It is never stored."
+        @sensitive
         @validate required
     }
 
@@ -91,6 +95,7 @@ Credentials struct {
 APIKeyCredentials struct {
     key string {
         @doc value         "is the full API key, as it was shown at creation."
+        @sensitive
         @validate required
     }
 
@@ -105,10 +110,12 @@ OIDCCredentials struct {
     }
     code         string {
         @doc value         "is the authorization code the provider returned."
+        @sensitive
         @validate required
     }
     verifier     string {
         @doc value         "is the PKCE code verifier that matches the login request."
+        @sensitive
         @validate required
     }
     redirect_uri string {

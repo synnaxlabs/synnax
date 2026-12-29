@@ -21,12 +21,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 )
 
 // readConfigReferences returns the references of ReadConfig.
-func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
-	return []gorp.Reference[uuid.UUID, ReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, cluster.Key]{
+func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
+	return []gorp.Reference[uuid.UUID, *ReadConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, cluster.Key]{
 			Name:     "device",
 			Table:    "kafka_cluster",
 			OnDelete: gorp.Restrict,
@@ -57,7 +58,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, icd.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, icd.Key]{
 			Name:     "topics.records.icd",
 			Table:    "icd",
 			OnDelete: gorp.Restrict,
@@ -120,7 +121,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
 			Name:     "topics.records.messages.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -205,13 +206,194 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, scale.Key]{
+			Name:     "topics.records.messages.bindings.scale",
+			Table:    "scale",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *ReadConfig) []scale.Key {
+				var targets []scale.Key
+				for _, v1 := range e.Topics {
+					for _, v2 := range v1.Records {
+						for _, v3 := range v2.Messages {
+							for _, v4 := range v3.Bindings {
+								if v4.Scale != nil {
+									if targets == nil {
+										targets = make([]scale.Key, 0, len(e.Topics))
+									}
+									targets = append(targets, *v4.Scale)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t scale.Key) []string {
+				for i13, v14 := range e.Topics {
+					for i15, v16 := range v14.Records {
+						for i17, v18 := range v16.Messages {
+							for i19, v20 := range v18.Bindings {
+								if v20.Scale != nil && *v20.Scale == t {
+									return []string{"topics", strconv.Itoa(i13), "records", strconv.Itoa(i15), "messages", strconv.Itoa(i17), "bindings", strconv.Itoa(i19), "scale"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t scale.Key) {
+				for i5 := range e.Topics {
+					for i6 := range e.Topics[i5].Records {
+						for i7 := range e.Topics[i5].Records[i6].Messages {
+							for i8 := range e.Topics[i5].Records[i6].Messages[i7].Bindings {
+								if e.Topics[i5].Records[i6].Messages[i7].Bindings[i8].Scale != nil && *e.Topics[i5].Records[i6].Messages[i7].Bindings[i8].Scale == t {
+									e.Topics[i5].Records[i6].Messages[i7].Bindings[i8].Scale = nil
+								}
+							}
+						}
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t scale.Key) {
+				for i21 := range e.Topics {
+					for i22 := range e.Topics[i21].Records {
+						for i23 := range e.Topics[i21].Records[i22].Messages {
+							e.Topics[i21].Records[i22].Messages[i23].Bindings = slices.DeleteFunc(e.Topics[i21].Records[i22].Messages[i23].Bindings, func(v24 icd.ReadBinding) bool {
+								if v24.Scale != nil && *v24.Scale == t {
+									return true
+								}
+								return false
+							})
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[scale.Key]scale.Key,
+			) error {
+				for i9 := range e.Topics {
+					for i10 := range e.Topics[i9].Records {
+						for i11 := range e.Topics[i9].Records[i10].Messages {
+							for i12 := range e.Topics[i9].Records[i10].Messages[i11].Bindings {
+								if e.Topics[i9].Records[i10].Messages[i11].Bindings[i12].Scale != nil {
+									if t, ok := to[*e.Topics[i9].Records[i10].Messages[i11].Bindings[i12].Scale]; ok {
+										*e.Topics[i9].Records[i10].Messages[i11].Bindings[i12].Scale = t
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "topics.records.messages.bindings.raw.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Topics {
+					for _, v2 := range v1.Records {
+						for _, v3 := range v2.Messages {
+							for _, v4 := range v3.Bindings {
+								if v4.Raw != nil {
+									if v4.Raw.Channel != 0 {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Topics))
+										}
+										targets = append(targets, v4.Raw.Channel)
+									}
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i13, v14 := range e.Topics {
+					for i15, v16 := range v14.Records {
+						for i17, v18 := range v16.Messages {
+							for i19, v20 := range v18.Bindings {
+								if v20.Raw != nil {
+									if v20.Raw.Channel == t {
+										return []string{"topics", strconv.Itoa(i13), "records", strconv.Itoa(i15), "messages", strconv.Itoa(i17), "bindings", strconv.Itoa(i19), "raw", "channel"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				for i5 := range e.Topics {
+					for i6 := range e.Topics[i5].Records {
+						for i7 := range e.Topics[i5].Records[i6].Messages {
+							for i8 := range e.Topics[i5].Records[i6].Messages[i7].Bindings {
+								if e.Topics[i5].Records[i6].Messages[i7].Bindings[i8].Raw != nil {
+									if e.Topics[i5].Records[i6].Messages[i7].Bindings[i8].Raw.Channel == t {
+										e.Topics[i5].Records[i6].Messages[i7].Bindings[i8].Raw.Channel = 0
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i21 := range e.Topics {
+					for i22 := range e.Topics[i21].Records {
+						for i23 := range e.Topics[i21].Records[i22].Messages {
+							e.Topics[i21].Records[i22].Messages[i23].Bindings = slices.DeleteFunc(e.Topics[i21].Records[i22].Messages[i23].Bindings, func(v24 icd.ReadBinding) bool {
+								if v24.Raw != nil {
+									if v24.Raw.Channel == t {
+										return true
+									}
+								}
+								return false
+							})
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i9 := range e.Topics {
+					for i10 := range e.Topics[i9].Records {
+						for i11 := range e.Topics[i9].Records[i10].Messages {
+							for i12 := range e.Topics[i9].Records[i10].Messages[i11].Bindings {
+								if e.Topics[i9].Records[i10].Messages[i11].Bindings[i12].Raw != nil {
+									if t, ok := to[e.Topics[i9].Records[i10].Messages[i11].Bindings[i12].Raw.Channel]; ok {
+										e.Topics[i9].Records[i10].Messages[i11].Bindings[i12].Raw.Channel = t
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }
 
 // writeConfigReferences returns the references of WriteConfig.
-func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
-	return []gorp.Reference[uuid.UUID, WriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, cluster.Key]{
+func writeConfigReferences() []gorp.Reference[uuid.UUID, *WriteConfig] {
+	return []gorp.Reference[uuid.UUID, *WriteConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, cluster.Key]{
 			Name:     "device",
 			Table:    "kafka_cluster",
 			OnDelete: gorp.Restrict,
@@ -242,7 +424,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, icd.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, icd.Key]{
 			Name:     "targets.icd",
 			Table:    "icd",
 			OnDelete: gorp.Restrict,
@@ -295,7 +477,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, channel.Key]{
 			Name:     "targets.message.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,

@@ -24,6 +24,7 @@ import (
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -53,11 +54,15 @@ var _ = Describe("Placement", func() {
 			Status:     stat,
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
 		}))
+		scales := MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		lj = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Scale:  scales,
 		}))
-		niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{DB: db, Status: stat}))
+		niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+			DB: db, Status: stat, Scale: scales,
+		}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 			DB:     db,
 			Rack:   racks,
@@ -81,7 +86,7 @@ var _ = Describe("Placement", func() {
 		GinkgoHelper()
 		d := nidevice.Device{
 			Rack:         r,
-			Name:         "PXI-6255",
+			Name:         uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 		}
@@ -94,7 +99,7 @@ var _ = Describe("Placement", func() {
 		GinkgoHelper()
 		d := labjackdevice.Device{
 			Rack:       r,
-			Name:       "T7",
+			Name:       uuid.New().String(),
 			Serial:     serial,
 			Connection: labjackdevice.ConnectionUSB,
 			Model:      labjackdevice.ModelT7,
@@ -112,7 +117,7 @@ var _ = Describe("Placement", func() {
 		}
 		t := task.Task{
 			Type:   "labjack_write",
-			Rack:   r,
+			Rack:   new(r),
 			Name:   "LabJack Write",
 			Config: cfg,
 		}
@@ -138,7 +143,7 @@ var _ = Describe("Placement", func() {
 	) (task.Task, error) {
 		t := task.Task{
 			Type: "ni_analog_read",
-			Rack: r,
+			Rack: new(r),
 			Name: "NI Analog Read",
 			Config: msgpack.EncodedJSON{
 				"sample_rate": 10,
@@ -180,8 +185,8 @@ var _ = Describe("Placement", func() {
 		devRack := createRack(ctx, "Device Rack")
 		dev := createLabJack(ctx, 470010001, devRack)
 		t := MustSucceed(createTask(ctx, createRack(ctx, "Other Rack"), dev))
-		Expect(t.Rack).To(Equal(devRack))
-		Expect(retrieve(ctx, t.Key).Rack).To(Equal(devRack))
+		Expect(t.Rack).To(HaveValue(Equal(devRack)))
+		Expect(retrieve(ctx, t.Key).Rack).To(HaveValue(Equal(devRack)))
 	})
 
 	It("Should move a task to the rack of the device that an edit names",
@@ -191,10 +196,10 @@ var _ = Describe("Placement", func() {
 			b := createLabJack(ctx, 470010002, second)
 			t := MustSucceed(createTask(ctx, first, a))
 			added := MustSucceed(apply(ctx, t.Key, []string{"config", "device"}, b))
-			Expect(retrieve(ctx, t.Key).Rack).To(Equal(second))
+			Expect(retrieve(ctx, t.Key).Rack).To(HaveValue(Equal(second)))
 			Expect(added).To(ContainElement(task.NewSetAction(task.SetPayload{
 				Path:  []string{"rack"},
-				Value: second,
+				Value: new(second),
 			})))
 		},
 	)
@@ -208,9 +213,9 @@ var _ = Describe("Placement", func() {
 			added := MustSucceed(apply(ctx, t.Key, []string{"config", "device"}, b))
 			Expect(added).ToNot(ContainElement(task.NewSetAction(task.SetPayload{
 				Path:  []string{"rack"},
-				Value: r,
+				Value: new(r),
 			})))
-			Expect(retrieve(ctx, t.Key).Rack).To(Equal(r))
+			Expect(retrieve(ctx, t.Key).Rack).To(HaveValue(Equal(r)))
 		},
 	)
 
@@ -242,13 +247,13 @@ var _ = Describe("Placement", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("must be on one rack")),
 			))
-			Expect(retrieve(ctx, t.Key).Rack).To(Equal(first))
+			Expect(retrieve(ctx, t.Key).Rack).To(HaveValue(Equal(first)))
 		},
 	)
 
 	It("Should keep a task that names no device on its rack", func(ctx SpecContext) {
 		r := createRack(ctx, "Own Rack")
 		t := MustSucceed(createTask(ctx, r, ""))
-		Expect(t.Rack).To(Equal(r))
+		Expect(t.Rack).To(HaveValue(Equal(r)))
 	})
 })

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render } from "@testing-library/react";
-import type { ReactElement } from "react";
+import type { ReactElement, SyntheticEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Button } from "@/button";
@@ -33,34 +33,18 @@ describe("Button", () => {
   });
 
   describe("chassis keyboard activation", () => {
-    it("should activate a focusable div chassis on Enter", () => {
+    it.each([
+      ["a focusable div chassis on Enter", 0, "Enter"],
+      ["a focusable div chassis on Space", 0, " "],
+      ["a div chassis with roving tabIndex -1", -1, "Enter"],
+    ])("should activate %s", (_, tabIndex, key) => {
       const onClick = vi.fn();
       const c = render(
-        <Button.Button el="div" tabIndex={0} onClick={onClick}>
+        <Button.Button el="div" tabIndex={tabIndex} onClick={onClick}>
           Hello
         </Button.Button>,
       );
-      fireEvent.keyDown(c.getByText("Hello"), { key: "Enter" });
-      expect(onClick).toHaveBeenCalledTimes(1);
-    });
-    it("should activate a focusable div chassis on Space", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button el="div" tabIndex={0} onClick={onClick}>
-          Hello
-        </Button.Button>,
-      );
-      fireEvent.keyDown(c.getByText("Hello"), { key: " " });
-      expect(onClick).toHaveBeenCalledTimes(1);
-    });
-    it("should activate a div chassis with roving tabIndex -1", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button el="div" tabIndex={-1} onClick={onClick}>
-          Hello
-        </Button.Button>,
-      );
-      fireEvent.keyDown(c.getByText("Hello"), { key: "Enter" });
+      fireEvent.keyDown(c.getByText("Hello"), { key });
       expect(onClick).toHaveBeenCalledTimes(1);
     });
     it("should not activate a non-focusable div chassis", () => {
@@ -247,6 +231,74 @@ describe("Button", () => {
       fireEvent.click(c.getByText("Hello"));
       expect(onClick).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ["disabled", { disabled: true }],
+      ["loading", { status: "loading" }],
+    ] as const)("should not follow the link of a %s button", (_, props) => {
+      const c = render(
+        <Button.Button href="#next" {...props}>
+          Hello
+        </Button.Button>,
+      );
+      expect(fireEvent.click(c.getByText("Hello"))).toBe(false);
+    });
+
+    it.each([
+      ["disabled", { disabled: true }],
+      ["loading", { status: "loading" }],
+    ] as const)("should render a %s link button as a link with no href", (_, props) => {
+      const c = render(
+        <Button.Button href="#next" {...props}>
+          Hello
+        </Button.Button>,
+      );
+      const el = c.getByText("Hello");
+      expect(el.tagName).toBe("A");
+      expect(el.hasAttribute("href")).toBe(false);
+    });
+
+    it("should not submit its form while disabled", () => {
+      const onSubmit = vi.fn((e: SyntheticEvent) => e.preventDefault());
+      const c = render(
+        <form onSubmit={onSubmit}>
+          <Button.Button type="submit" disabled>
+            Save
+          </Button.Button>
+        </form>,
+      );
+      fireEvent.click(c.getByText("Save"));
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("should let a nested control of a disabled button act", () => {
+      const c = render(
+        <Button.Button el="div" disabled>
+          <a href="#next">Next</a>
+        </Button.Button>,
+      );
+      expect(fireEvent.click(c.getByText("Next"))).toBe(true);
+    });
+
+    it("should follow the link of a click-preventing button", () => {
+      const c = render(
+        <Button.Button href="#next" preventClick>
+          Hello
+        </Button.Button>,
+      );
+      expect(fireEvent.click(c.getByText("Hello"))).toBe(true);
+    });
+
+    it("should submit its form when enabled", () => {
+      const onSubmit = vi.fn((e: SyntheticEvent) => e.preventDefault());
+      const c = render(
+        <form onSubmit={onSubmit}>
+          <Button.Button type="submit">Save</Button.Button>
+        </form>,
+      );
+      fireEvent.click(c.getByText("Save"));
+      expect(onSubmit).toHaveBeenCalledOnce();
+    });
   });
 
   describe("onClickDelay", () => {
@@ -314,6 +366,20 @@ describe("Button", () => {
         </Button.Button>,
       );
       vi.advanceTimersByTime(2000);
+      expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it("should not call onClick after a hold when preventClick is true", () => {
+      const onClick = vi.fn();
+      const c = render(
+        <Button.Button onClickDelay={1000} onClick={onClick} preventClick>
+          Hello
+        </Button.Button>,
+      );
+      fireEvent.mouseDown(c.getByText("Hello"));
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
       expect(onClick).not.toHaveBeenCalled();
     });
 

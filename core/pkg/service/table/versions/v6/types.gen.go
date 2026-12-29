@@ -90,7 +90,7 @@ func (t *TextCellConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TextCellConfig) Validate() error {
-	v := validate.New("TextCellConfig")
+	v := validate.New()
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
 	v.Ternaryf("align", !t.Align.IsValid(), "invalid align: %v", t.Align)
 	v.GreaterThanEq("weight", t.Weight, 1)
@@ -142,7 +142,7 @@ func (va *ValueCellConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValueCellConfig) Validate() error {
-	v := validate.New("ValueCellConfig")
+	v := validate.New()
 	v.Ternaryf("notation", !va.Notation.IsValid(), "invalid notation: %v", va.Notation)
 	v.Ternaryf("level", !va.Level.IsValid(), "invalid level: %v", va.Level)
 	v.GreaterThanEq("rolling_average", va.RollingAverage, 1)
@@ -229,7 +229,7 @@ func (u *CellConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u CellConfig) Validate() error {
-	v := validate.New("CellConfig")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case TextCellConfig:
@@ -251,7 +251,7 @@ type Cell struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Cell) Validate() error {
-	v := validate.New("Cell")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(c.Config.Validate(), "config") })
 	return v.Error()
 }
@@ -293,7 +293,7 @@ func (r *Row) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Row) Validate() error {
-	v := validate.New("Row")
+	v := validate.New()
 	v.NotEmptyString("key", r.Key)
 	v.GreaterThanEq("size", r.Size, 1)
 	for i := range r.Cells {
@@ -326,7 +326,7 @@ type Table struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Table) Validate() error {
-	v := validate.New("Table")
+	v := validate.New()
 	for i := range t.Rows {
 		v.Exec(func() error { return validate.PathedError(t.Rows[i].Validate(), "rows", strconv.Itoa(i)) })
 	}

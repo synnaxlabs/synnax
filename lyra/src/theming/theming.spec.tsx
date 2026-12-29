@@ -10,7 +10,7 @@
 import { color } from "@synnaxlabs/x";
 import { act, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Theming } from "@/theming";
 
@@ -22,7 +22,15 @@ const renderTheming = (theme?: Theming.ProviderProps["theme"]) =>
   });
 
 describe("Theming", () => {
-  it("should provide the dark theme by default", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("should provide the dark theme where matchMedia is missing", () => {
     const { result } = renderTheming();
     expect(result.current.theme.name).toBe("Synnax Dark");
   });
@@ -110,7 +118,6 @@ describe("Theming", () => {
     afterEach(() => {
       matches = false;
       listener = null;
-      vi.unstubAllGlobals();
     });
 
     it("follows OS changes when no theme prop is supplied", () => {
@@ -158,7 +165,6 @@ describe("Theming", () => {
     afterEach(() => {
       matches = false;
       listeners.clear();
-      vi.unstubAllGlobals();
     });
 
     it("should remove its OS listener on unmount", () => {

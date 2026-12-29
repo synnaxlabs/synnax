@@ -11,15 +11,14 @@ package channel_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/channel/pb"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	grpcchannel "github.com/synnaxlabs/synnax/pkg/transport/grpc/channel"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -27,6 +26,36 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
+
+var _ = Describe("Create", func() {
+	It("Should reject a virtual channel from a v0.62 client", func(ctx SpecContext) {
+		var received []channel.CreateRequest
+		transport.ChannelCreate.BindHandler(func(
+			_ context.Context,
+			req channel.CreateRequest,
+		) (channel.CreateResponse, error) {
+			received = append(received, req)
+			return channel.CreateResponse{}, nil
+		})
+		// v0.62 sent virtual on field 7 and left out an exclusive concurrency.
+		ch := protowire.AppendTag(nil, 2, protowire.BytesType)
+		ch = protowire.AppendString(ch, "pressure")
+		ch = protowire.AppendTag(ch, 4, protowire.BytesType)
+		ch = protowire.AppendString(ch, "float32")
+		ch = protowire.AppendTag(ch, 7, protowire.VarintType)
+		ch = protowire.AppendVarint(ch, 1)
+		b := protowire.AppendTag(nil, 1, protowire.BytesType)
+		b = protowire.AppendBytes(b, ch)
+		var decoded grpcchannel.CreateRequest
+		Expect(proto.Unmarshal(b, &decoded)).To(Succeed())
+		client := grpcchannel.NewChannelCreateServiceClient(conn)
+		Expect(client.Exec(ctx, &decoded)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("unrecognized Concurrency value: CONCURRENCY_UNSPECIFIED"),
+			ContainSubstring(`"path":["channels"`),
+		)))
+		Expect(received).To(BeEmpty())
+	})
+})
 
 var _ = Describe("Retrieve", func() {
 	var (
@@ -61,12 +90,10 @@ var _ = Describe("Retrieve", func() {
 					},
 				},
 				Leaseholder: &filter.Set[node.Key]{Eq: new(node.Key(1))},
-				IsIndex:     &filter.Bool{Eq: new(false)},
 				Virtual:     new(false),
 			},
-			SearchTerm:    "pressure",
-			Limit:         new(uint32(10)),
-			IncludeStatus: true,
+			SearchTerm: "pressure",
+			Limit:      new(uint32(10)),
 		}
 		MustSucceed(client.Exec(ctx, &grpcchannel.RetrieveRequest{
 			Request: MustSucceed(pb.RetrieveRequestToPB(req)),
@@ -110,20 +137,16 @@ var _ = Describe("Retrieve", func() {
 		)))
 	})
 
-	It("Should encode a channel with a status", func(ctx SpecContext) {
+	It("Should encode a calculated channel with its calculation", func(
+		ctx SpecContext,
+	) {
 		ch := channel.Channel{
-			Key:      1048577,
-			Name:     "pressure",
-			DataType: telem.Float32T,
-			Status: &channel.Status{
-				Key:     "channel:1048577",
-				Name:    "pressure",
-				Variant: status.VariantSuccess,
-				Message: "Calculation running",
-				Time:    telem.TimeStamp(1),
-				// The protobuf encoding has no nil list, so it decodes an empty one.
-				Labels: []label.Key{},
-			},
+			Key:         1048577,
+			Name:        "pressure",
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Calculated:  true,
+			Calculation: new(uuid.MustParse("6f1c2c4e-1a9b-4b8e-8d3f-2a7c5e9b0d14")),
 		}
 		response = channel.RetrieveResponse{Channels: []channel.Channel{ch}}
 		res := MustSucceed(pb.RetrieveResponseFromPB(
@@ -131,7 +154,6 @@ var _ = Describe("Retrieve", func() {
 				Request: &pb.RetrieveRequest{},
 			})),
 		))
-		Expect(res.Channels).To(HaveLen(1))
-		Expect(res.Channels[0].Status).To(Equal(ch.Status))
+		Expect(res.Channels).To(Equal([]channel.Channel{ch}))
 	})
 })

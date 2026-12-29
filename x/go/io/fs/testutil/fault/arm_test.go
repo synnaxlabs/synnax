@@ -79,6 +79,55 @@ var _ = Describe("Fill", func() {
 		Expect(n).To(BeZero())
 		Expect(f.Close()).To(Succeed())
 	})
+
+	It("Should take each growth of a file from the room", func() {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		f := MustSucceed(disk.Open("a", os.O_CREATE|os.O_RDWR))
+		disk.Fill(5)
+		Expect(f.Write([]byte("ab"))).To(Equal(2))
+		Expect(f.Truncate(4)).To(Succeed())
+		n, err := f.WriteAt([]byte("xyz"), 4)
+		Expect(err).To(MatchError(syscall.ENOSPC))
+		Expect(n).To(Equal(1))
+		Expect(f.Close()).To(Succeed())
+	})
+
+	It("Should keep the Capacity of the Config under a larger room", func() {
+		disk := MustSucceed(fault.New(fault.Config{Capacity: 4}))
+		f := MustSucceed(disk.Open("a", os.O_CREATE|os.O_RDWR))
+		disk.Fill(1 << 20)
+		n, err := f.Write([]byte("abcde"))
+		Expect(err).To(MatchError(syscall.ENOSPC))
+		Expect(n).To(Equal(4))
+		Expect(f.Close()).To(Succeed())
+	})
+
+	DescribeTable("Should give no room back for space that the disk frees after it",
+		func(free func(disk *fault.FS, a xfs.File)) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			a := MustSucceed(disk.Open("a", os.O_CREATE|os.O_RDWR))
+			MustSucceed(a.Write(make([]byte, 1<<20)))
+			b := MustSucceed(disk.Open("b", os.O_CREATE|os.O_RDWR))
+			disk.Fill(3)
+			free(disk, a)
+			n, err := b.Write([]byte("abcde"))
+			Expect(err).To(MatchError(syscall.ENOSPC))
+			Expect(n).To(Equal(3))
+			Expect(b.Close()).To(Succeed())
+		},
+		Entry("a remove of a closed file", func(disk *fault.FS, a xfs.File) {
+			Expect(a.Close()).To(Succeed())
+			Expect(disk.Remove("a")).To(Succeed())
+		}),
+		Entry("the last close of a removed file", func(disk *fault.FS, a xfs.File) {
+			Expect(disk.Remove("a")).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+		}),
+		Entry("a truncate to a shorter length", func(disk *fault.FS, a xfs.File) {
+			Expect(a.Truncate(0)).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+		}),
+	)
 })
 
 var _ = Describe("Free", func() {
@@ -91,6 +140,17 @@ var _ = Describe("Free", func() {
 		Expect(n).To(Equal(3))
 		disk.Free()
 		Expect(f.Write(make([]byte, 1<<20))).To(Equal(1 << 20))
+		Expect(f.Close()).To(Succeed())
+	})
+
+	It("Should keep the Capacity of the Config", func() {
+		disk := MustSucceed(fault.New(fault.Config{Capacity: 4}))
+		f := MustSucceed(disk.Open("a", os.O_CREATE|os.O_RDWR))
+		disk.Fill(1 << 20)
+		disk.Free()
+		n, err := f.Write([]byte("abcde"))
+		Expect(err).To(MatchError(syscall.ENOSPC))
+		Expect(n).To(Equal(4))
 		Expect(f.Close()).To(Succeed())
 	})
 })

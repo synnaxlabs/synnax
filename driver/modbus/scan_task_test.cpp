@@ -28,13 +28,43 @@
 #include "driver/outbox/testutil/testutil.h"
 
 namespace driver::modbus {
+namespace srv = ::synnax::modbus::server;
+
 namespace {
+/// @returns the arguments of a connection test for conn.
+x::json::json
+test_args(const device::ConnectionConfig &conn, const srv::RequestPolicy &policy = {}) {
+    return {
+        {"server_connection", srv::to_json(testutil::to_server(conn))},
+        {"request_policy", policy.to_json()},
+    };
+}
+
 /// @returns a context of a scan task with no client and an empty outbox.
 std::shared_ptr<task::MockContext> scan_context() {
     return std::make_shared<task::MockContext>(
         nullptr,
         ::driver::outbox::testutil::open({})
     );
+}
+
+/// @returns the one status of a connection test named key with args.
+synnax::task::Status
+test_connection(const std::string &key, const x::json::json &args) {
+    auto ctx = scan_context();
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
+    synnax::task::Command cmd{
+        .task = t.key,
+        .type = TEST_CONNECTION_CMD_TYPE,
+        .key = key,
+        .args = args,
+    };
+    EXPECT_TRUE(scanner.exec(cmd, t, ctx));
+    EXPECT_EQ(ctx->statuses.size(), 1);
+    if (ctx->statuses.empty()) return {};
+    return ctx->statuses[0];
 }
 }
 
@@ -61,12 +91,11 @@ TEST(ScanTask, testConnection) {
     );
 
     auto conn_cfg = device::ConnectionConfig{"127.0.0.1", slave.port()};
-    auto cmd_args = x::json::json{{"connection", conn_cfg.to_json()}};
     auto cmd = synnax::task::Command{
         .task = t.key,
         .type = TEST_CONNECTION_CMD_TYPE,
         .key = "electric_boogaloo",
-        .args = cmd_args
+        .args = test_args(conn_cfg)
     };
 
     cancel.start();
@@ -80,57 +109,39 @@ TEST(ScanTask, testConnection) {
     EXPECT_EQ(first.message, "Connected to device");
 }
 
-namespace srv = ::synnax::modbus::server;
-
 /// @brief it should test the stored connection of a typed server.
 TEST(ScanTask, testServerConnection) {
     testutil::Slave slave(testutil::SlaveConfig{.port = 0});
     ASSERT_NIL(slave.start());
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     srv::RequestPolicy policy;
     policy.delay = x::telem::MILLISECOND * 300;
-    synnax::task::Command cmd{
-        .task = t.key,
-        .type = TEST_CONNECTION_CMD_TYPE,
-        .key = "typed",
-        .args = {
-            {"server_connection",
-             srv::to_json(
-                 testutil::to_server(
-                     device::ConnectionConfig{"127.0.0.1", slave.port()}
-                 )
-             )},
-            {"request_policy", policy.to_json()},
-        },
-    };
-
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[0].message, "Connected to device");
+    const auto status = test_connection(
+        "typed",
+        test_args({"127.0.0.1", slave.port()}, policy)
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Connected to device");
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 1);
 }
 
 /// @brief it should reject a typed server connection that it cannot parse.
 TEST(ScanTask, testInvalidServerConnection) {
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    synnax::task::Command cmd{
-        .task = t.key,
-        .type = TEST_CONNECTION_CMD_TYPE,
-        .key = "typed",
-        .args = {{"server_connection", {{"transport", "udp"}}}},
-    };
+    const auto status = test_connection(
+        "typed",
+        {{"server_connection", {{"transport", "udp"}}}}
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse test command");
+}
 
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to parse test command");
+/// @brief it should reject a connection test that holds no server connection.
+TEST(ScanTask, testMissingServerConnection) {
+    const auto status = test_connection(
+        "missing",
+        {{"connection", {{"host", "127.0.0.1"}, {"port", 502}}}}
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse test command");
 }
 
 /// @brief it should name its log prefix.
@@ -226,9 +237,7 @@ TEST(ScanTask, testCheckReportsUnreachableServer) {
 
 /// @brief it should keep the connection to a server open between scans.
 TEST(ScanTask, testScanKeepsConnectionOpen) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
     const auto server = local_server(slave.port());
@@ -241,9 +250,7 @@ TEST(ScanTask, testScanKeepsConnectionOpen) {
 
 /// @brief it should close the connection of a server that left the rack.
 TEST(ScanTask, testCheckReleasesRemovedServer) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
     const auto server = local_server(slave.port());
@@ -257,9 +264,7 @@ TEST(ScanTask, testCheckReleasesRemovedServer) {
 /// @brief it should skip the probe of a server that answered a task since the last
 /// scan.
 TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     auto devs = std::make_shared<device::Manager>();
     const auto scanner = local_scanner(devs);
@@ -282,7 +287,6 @@ TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
 /// the connection.
 TEST(ScanTask, testScanReportsSilentUnit) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -298,9 +302,7 @@ TEST(ScanTask, testScanReportsSilentUnit) {
 
 /// @brief it should report the request counters of a server in its status.
 TEST(ScanTask, testScanReportsRequestStats) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
     const auto server = local_server(slave.port());
@@ -410,7 +412,7 @@ TEST(ScanTask, testConnectionDuringSlowScan) {
         .task = t.key,
         .type = TEST_CONNECTION_CMD_TYPE,
         .key = "test",
-        .args = {{"connection", local_connection(live.port()).to_json()}},
+        .args = test_args(local_connection(live.port())),
     };
 
     const auto start = std::chrono::steady_clock::now();
@@ -423,9 +425,7 @@ TEST(ScanTask, testConnectionDuringSlowScan) {
 /// @brief it should wait the request delay of the tested device after a task's request
 /// on the shared connection.
 TEST(ScanTask, testConnectionWaitsRequestDelay) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     auto ctx = scan_context();
     synnax::task::Task t;
@@ -435,19 +435,19 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
     auto task_dev = ASSERT_NIL_P(
         devs->acquire(device::ConnectionConfig{"127.0.0.1", slave.port()})
     );
+    srv::RequestPolicy policy;
+    policy.delay = x::telem::MILLISECOND * 300;
     synnax::task::Command cmd{
         .task = t.key,
         .type = TEST_CONNECTION_CMD_TYPE,
         .key = "test",
-        .args = {
-            {"connection", local_connection(slave.port()).to_json()},
-            {"requests", {{"delay_ms", 300}}},
-        },
+        .args = test_args(local_connection(slave.port()), policy),
     };
 
     uint8_t bit = 0;
-    ASSERT_NIL(task_dev->read_bits(device::Coil, 0, 1, &bit));
+    // The delay counts from the end of the previous request, so the clock starts first.
     const auto start = std::chrono::steady_clock::now();
+    ASSERT_NIL(task_dev->read_bits(device::Coil, 0, 1, &bit));
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
     EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(250));
     ASSERT_EQ(ctx->statuses.size(), 1);
@@ -457,25 +457,15 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
 /// @brief it should fail a connection test when the unit does not answer.
 TEST(ScanTask, testConnectionFailsForSilentUnit) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    synnax::task::Command cmd{
-        .task = t.key,
-        .type = TEST_CONNECTION_CMD_TYPE,
-        .key = "test",
-        .args = {{"connection", local_connection(slave.port(), 5, 50).to_json()}},
-    };
-
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to connect to device");
-    EXPECT_EQ(ctx->statuses[0].description, modbus_strerror(ETIMEDOUT));
+    const auto status = test_connection(
+        "test",
+        test_args(local_connection(slave.port(), 5, 50))
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to device");
+    EXPECT_EQ(status.description, modbus_strerror(ETIMEDOUT));
 }
 }

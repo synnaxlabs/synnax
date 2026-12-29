@@ -30,14 +30,14 @@ var _ = Describe("Write and records with many links", func() {
 		ctx SpecContext,
 	) {
 		const n = 5_000
-		views := openTagged[tagged](ctx, string(resource.TypeFramer))
+		views := openTagged[*tagged](ctx, string(resource.TypeFramer))
 		createLabels := func() []string {
 			GinkgoHelper()
 			labels := make([]label.Label, n)
 			for i := range labels {
 				labels[i] = label.Label{
 					Key:   uuid.New(),
-					Name:  "read",
+					Name:  uuid.New().String(),
 					Color: labelColor,
 				}
 			}
@@ -53,15 +53,17 @@ var _ = Describe("Write and records with many links", func() {
 		held, added := createLabels(), createLabels()
 		// Each write adds n links to a record that holds n.
 		doubled := func(key string) apply {
+			GinkgoHelper()
 			holder := tagged{Key: key, Reads: held}
 			Expect(views.NewCreate().Entry(&holder).Exec(ctx, db)).To(Succeed())
-			return change[tagged](key, func(t *tagged) {
+			return change[*tagged](key, func(t *tagged) {
 				t.Reads = append(t.Reads, added...)
 			})
 		}
 		u := newUser(ctx)
 		grant(ctx, u, access.ActionRetrieve, resource.ID{Type: resource.TypeLabel})
 		timed := func(f func() error) time.Duration {
+			GinkgoHelper()
 			start := time.Now()
 			Expect(f()).To(Succeed())
 			return time.Since(start)

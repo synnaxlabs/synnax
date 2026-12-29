@@ -60,6 +60,15 @@ describe("useList", () => {
     order: { field: "name", descending: false },
   });
 
+  /** Renders the list of the labeled ranges in name order. */
+  const renderRanges = (
+    params: Partial<Flux.UseListParams<ranger.RetrieveRequest, ranger.Range>> = {},
+  ) =>
+    renderHook(
+      () => Flux.useList(ranges, { name: "ranges", query: byName(), ...params }),
+      { wrapper },
+    );
+
   /** Holds the animation frames until the test advances them. */
   const holdFrames = (): void => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame"] });
@@ -434,15 +443,7 @@ describe("useList", () => {
   it("should hide the records the filter rejects", async () => {
     await create("a");
     const b = await create("b");
-    const { result } = renderHook(
-      () =>
-        Flux.useList(ranges, {
-          name: "ranges",
-          query: byName(),
-          filter: (r) => r.name !== "a",
-        }),
-      { wrapper },
-    );
+    const { result } = renderRanges({ filter: (r) => r.name !== "a" });
     act(() => result.current.more());
     await waitFor(() => expect(result.current.data).toEqual([b.key]));
   });
@@ -452,16 +453,10 @@ describe("useList", () => {
     await create("h1");
     await create("h2");
     const z = await create("z");
-    const { result } = renderHook(
-      () =>
-        Flux.useList(ranges, {
-          name: "ranges",
-          query: byName(),
-          filter: (r) => !r.name.startsWith("h"),
-          pageSize: 1,
-        }),
-      { wrapper },
-    );
+    const { result } = renderRanges({
+      filter: (r) => !r.name.startsWith("h"),
+      pageSize: 1,
+    });
     act(() => result.current.more());
     await waitFor(() => expect(result.current.data).toEqual([a.key]));
     act(() => result.current.more());
@@ -472,16 +467,10 @@ describe("useList", () => {
     await create("h1");
     await create("h2");
     const z = await create("z");
-    const { result } = renderHook(
-      () =>
-        Flux.useList(ranges, {
-          name: "ranges",
-          query: byName(),
-          filter: (r) => !r.name.startsWith("h"),
-          pageSize: 1,
-        }),
-      { wrapper },
-    );
+    const { result } = renderRanges({
+      filter: (r) => !r.name.startsWith("h"),
+      pageSize: 1,
+    });
     act(() => result.current.more());
     await waitFor(() => expect(result.current.data).toEqual([z.key]));
   });
@@ -525,16 +514,10 @@ describe("useList", () => {
   it("should stop at the end of a list that the filter hides whole", async () => {
     await create("h1");
     await create("h2");
-    const { result } = renderHook(
-      () =>
-        Flux.useList(ranges, {
-          name: "ranges",
-          query: byName(),
-          filter: (r) => !r.name.startsWith("h"),
-          pageSize: 1,
-        }),
-      { wrapper },
-    );
+    const { result } = renderRanges({
+      filter: (r) => !r.name.startsWith("h"),
+      pageSize: 1,
+    });
     act(() => result.current.more());
     await waitFor(() => {
       expect(result.current.variant).toEqual("success");
@@ -831,6 +814,62 @@ describe("useList", () => {
     expect(result.current.variant).toEqual("loading");
     expect(result.current.data).toEqual([]);
     await waitFor(() => expect(result.current.variant).toEqual("error"));
+  });
+
+  it.each([
+    ["success", "an unread list", { answered: false, settledTerm: undefined }, ""],
+    ["loading", "a first search", { answered: false, settledTerm: undefined }, "a"],
+    ["loading", "a new term", { answered: true, settledTerm: "a" }, "b"],
+    ["loading", "a term that is cleared", { answered: true, settledTerm: "a" }, ""],
+    ["success", "an answered term", { answered: true, settledTerm: "a" }, "a"],
+    ["error", "a failed term", { answered: false, settledTerm: "a" }, "a"],
+    [
+      "loading",
+      "a new term after a failure",
+      { answered: false, settledTerm: "a" },
+      "b",
+    ],
+  ])("should give %s for %s", (variant, _, list, term) => {
+    expect(Flux.searchVariant(list, term)).toBe(variant);
+  });
+
+  it("should name the search term that last ended, in an answer or a failure", async () => {
+    const [failing, name] = [randomWord(), randomWord()];
+    const match = await create(name);
+    const local = createTestClient();
+    const { result } = renderHook(
+      () => Flux.useList(ranges, { name: "ranges", query: byName() }),
+      { wrapper: createSynnaxWrapper({ client: local }) },
+    );
+    expect(result.current.settledTerm).toBeUndefined();
+    rejectRequests(
+      local,
+      (target, req) =>
+        target === "/range/retrieve" &&
+        ranger.retrieveRequestZ.parse(req).searchTerm === failing,
+      new Error("boom"),
+    );
+    act(() => result.current.search(failing));
+    await waitFor(() => expect(result.current.settledTerm).toEqual(failing));
+    expect(result.current.answered).toBe(false);
+    // The old failure stays the last read through the debounce of the next search.
+    act(() => result.current.search(name));
+    expect(result.current.variant).toEqual("error");
+    expect(result.current.settledTerm).toEqual(failing);
+    await waitFor(() => expect(result.current.settledTerm).toEqual(name));
+    expect(result.current.answered).toBe(true);
+    expect(result.current.data).toEqual([match.key]);
+  });
+
+  it("should end each search at once with no Core", async () => {
+    const { result } = renderHook(
+      () =>
+        Flux.useList(ranges, { name: "ranges", query: byName(), searchDebounce: 0 }),
+      { wrapper: createSynnaxWrapper({ client: null }) },
+    );
+    act(() => result.current.search("a"));
+    await waitFor(() => expect(result.current.settledTerm).toEqual("a"));
+    expect(result.current.answered).toBe(false);
   });
 
   it("should read the first page again on more after it fails", async () => {

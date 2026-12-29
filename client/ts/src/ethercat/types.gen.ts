@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { etherCATSlave } from "@/ethercat/slave";
+import { scale } from "@/scale";
 import { task } from "@/task";
 const baseReadChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
@@ -22,10 +23,10 @@ const baseReadChannelZSchema = z.object({
   name: z.string().default(""),
   /** disabled is true when the channel is excluded from acquisition. */
   disabled: z.boolean().default(false),
-  /** channel is the Synnax channel that raw samples are written to. */
+  /** channel is the Synnax channel that samples are written to. */
   channel: channel.keyZ.default(0),
   /** device is the key of the slave the channel reads from, if any. */
-  device: etherCATSlave.keyZ.optional(),
+  device: zod.nullToUndefined(etherCATSlave.keyZ),
 });
 type BaseReadChannelZSchema = typeof baseReadChannelZSchema;
 export interface BaseReadChannelZ extends BaseReadChannelZSchema {}
@@ -48,7 +49,7 @@ const baseWriteChannelZSchema = z.object({
   /** stateChannelName is the human-readable name of the state channel. */
   stateChannelName: z.string().default(""),
   /** device is the key of the slave the channel writes to, if any. */
-  device: etherCATSlave.keyZ.optional(),
+  device: zod.nullToUndefined(etherCATSlave.keyZ),
 });
 type BaseWriteChannelZSchema = typeof baseWriteChannelZSchema;
 export interface BaseWriteChannelZ extends BaseWriteChannelZSchema {}
@@ -89,17 +90,19 @@ const entryReadChannelZSchema = baseReadChannelZ.extend({
   /** subIndex is the CoE object dictionary sub-index of the PDO entry. */
   subIndex: zod.uint8,
   /** dataType is the data type of the PDO entry. Absent until an entry is picked. */
-  dataType: z.string().min(1, "Data type is required").optional(),
+  dataType: zod.nullToUndefined(z.string().min(1, "Data type is required")),
   /**
    * calibrated is true when the Driver turns the raw counts of the entry into physical
    * values, with the gain and offset that the slave stores for the entry.
    */
   calibrated: z.boolean().default(false),
   /**
-   * scale is the scale applied to raw samples after acquisition. A scaled channel
-   * writes to a float Synnax channel.
+   * scale is the key of the scale that turns the reading into the value of the channel,
+   * if any.
    */
-  scale: task.scaleZ.prefault({ type: "none" }),
+  scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type EntryReadChannelZSchema = typeof entryReadChannelZSchema;
 export interface EntryReadChannelZ extends EntryReadChannelZSchema {}
@@ -156,7 +159,7 @@ const entryWriteChannelZSchema = baseWriteChannelZ.extend({
   /** subIndex is the CoE object dictionary sub-index of the PDO entry. */
   subIndex: zod.uint8,
   /** dataType is the data type of the PDO entry. Absent until an entry is picked. */
-  dataType: z.string().min(1, "Data type is required").optional(),
+  dataType: zod.nullToUndefined(z.string().min(1, "Data type is required")),
   /**
    * stopValue is the value the entry takes when the task stops. The bus sends it before
    * the slaves leave OP.
@@ -214,7 +217,7 @@ export const WRITE_CHANNEL_SCHEMAS: {
 };
 const slaveStartupParametersZSchema = z.object({
   /** device is the key of the slave the parameters are written to, if any. */
-  device: etherCATSlave.keyZ.optional(),
+  device: zod.nullToUndefined(etherCATSlave.keyZ),
   /** parameters are the parameters written to the slave, in order. */
   parameters: startupParameterZ.array().default(() => []),
 });
@@ -231,8 +234,8 @@ export interface SlaveStartupParameters extends z.infer<
 > {}
 
 const writeConfigZSchema = task.persistConfigZ.extend({
-  stateRate: z.number().gt(0).default(25),
-  executionRate: z.number().gt(0).default(1000),
+  stateRate: z.number().gt(0).max(1000000000).default(25),
+  executionRate: z.number().gt(0).max(1000000000).default(1000),
   channels: writeChannelZ.array().default(() => []),
 });
 type WriteConfigZSchema = typeof writeConfigZSchema;
@@ -240,10 +243,23 @@ export interface WriteConfigZ extends WriteConfigZSchema {}
 export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
-const readConfigZSchema = task.readConfigZ.extend({
-  channels: readChannelZ.array().default(() => []),
-  startupParameters: slaveStartupParametersZ.array().default(() => []),
-});
+const readConfigZSchema = task.readConfigZ
+  .extend({
+    channels: readChannelZ.array().default(() => []),
+    startupParameters: slaveStartupParametersZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      error:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;

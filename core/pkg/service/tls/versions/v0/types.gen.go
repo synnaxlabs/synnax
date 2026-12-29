@@ -164,7 +164,7 @@ func (u ServerTrust) Type() ServerTrustType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ServerTrust) Validate() error {
-	v := validate.New("ServerTrust")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -186,7 +186,7 @@ func (t *TLS) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TLS) Validate() error {
-	v := validate.New("TLS")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(t.ServerTrust.Validate(), "server_trust") })
 	return v.Error()
 }
@@ -227,7 +227,7 @@ func (t *TLSTransport) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TLSTransport) Validate() error {
-	v := validate.New("TLSTransport")
+	v := validate.New()
 	v.Exec(t.TLS.Validate)
 	return v.Error()
 }
@@ -320,7 +320,7 @@ func (u Transport) Type() TransportType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Transport) Validate() error {
-	v := validate.New("Transport")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case TLSTransport:

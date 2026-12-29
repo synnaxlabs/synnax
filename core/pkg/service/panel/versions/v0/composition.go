@@ -154,10 +154,10 @@ func migrateProjectLayouts(
 		return err
 	}
 	for _, s := range staged {
-		if err = createPanels(ctx, tx, s.projectID, s.slice, create); err != nil {
+		if err := createPanels(ctx, tx, s.projectID, s.slice, create); err != nil {
 			return err
 		}
-		if err = tx.Delete(ctx, s.key); err != nil {
+		if err := tx.Delete(ctx, s.key); err != nil {
 			return err
 		}
 	}
@@ -181,7 +181,7 @@ func scanStagedLayouts(
 		var slice legacySlice
 		if jerr := json.Unmarshal(iter.Value(), &slice); jerr != nil {
 			ins.L.Warn(
-				"skipping project with unparseable staged layout",
+				"skipping project with unparsable staged layout",
 				zap.String("key", string(key)),
 				zap.Error(jerr),
 			)
@@ -337,8 +337,8 @@ func convertTab(
 		return convertTaskTab(tx, taskKeyCandidates(slice, t.TabKey))
 	}
 	id := resource.ID{Type: resourceType, Key: t.TabKey}
-	exists, err := gorp.NewRetrieve[string, ontology.Resource]().
-		Where(gorp.MatchKeys[string, ontology.Resource](id.String())).
+	exists, err := gorp.NewRetrieve[string, *ontology.Resource]().
+		Where(gorp.MatchKeys[string, *ontology.Resource](id.String())).
 		Exists(ctx, tx)
 	if err != nil || !exists {
 		return nil, err
@@ -434,17 +434,16 @@ func stripInvalidResourceTabs(
 	_ alamos.Instrumentation,
 ) error {
 	var panels []Panel
-	if err := gorp.NewRetrieve[Key, Panel]().
-		Entries(&panels).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Panel](), &panels).
 		Exec(ctx, tx); err != nil && !errors.Is(err, query.ErrNotFound) {
 		return err
 	}
-	w := gorp.WrapWriter[Key, Panel](tx)
+	w := gorp.WrapWriter[Key, *Panel](tx)
 	for _, p := range panels {
 		if !stripNodeInvalidTabs(&p.Root) {
 			continue
 		}
-		if err := w.Set(ctx, p); err != nil {
+		if err := w.Set(ctx, &p); err != nil {
 			return err
 		}
 	}

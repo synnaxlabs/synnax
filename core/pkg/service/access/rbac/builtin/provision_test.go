@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -36,7 +35,7 @@ var _ = Describe("Provision", func() {
 		roleSvc   *role.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		store = hookkv.Wrap(memkv.New())
+		store = hookkv.New()
 		db = DeferClose(gorp.Wrap(store))
 		StartRun(db.Run)
 		roleSvc = MustOpen(role.OpenService(ctx, role.ServiceConfig{
@@ -146,10 +145,91 @@ var _ = Describe("Provision", func() {
 			resource.TypeEnumeration,
 			[]access.Action{access.ActionRetrieve},
 		),
+		Entry("Owner scales", "Owner", resource.TypeScale, access.AllActions),
+		Entry(
+			"Engineer scales",
+			"Engineer Edit Access",
+			resource.TypeScale,
+			access.AllActions,
+		),
+		Entry(
+			"Operator scales",
+			"Operator View Access",
+			resource.TypeScale,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer scales",
+			"Viewer",
+			resource.TypeScale,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry("Owner commits", "Owner", resource.TypeCommit, access.AllActions),
+		Entry(
+			"Engineer commits",
+			"Engineer Edit Access",
+			resource.TypeCommit,
+			access.AllActions,
+		),
+		Entry(
+			"Viewer commits",
+			"Viewer",
+			resource.TypeCommit,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry("Owner Git remotes", "Owner", resource.TypeGitRemote, access.AllActions),
+		Entry(
+			"Engineer Git remotes",
+			"Engineer Edit Access",
+			resource.TypeGitRemote,
+			access.AllActions,
+		),
+		Entry(
+			"Viewer Git remotes",
+			"Viewer",
+			resource.TypeGitRemote,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Owner retention rules",
+			"Owner",
+			resource.TypeRetentionRule,
+			access.AllActions,
+		),
+		Entry(
+			"Engineer retention rules",
+			"Engineer Edit Access",
+			resource.TypeRetentionRule,
+			access.AllActions,
+		),
+		Entry(
+			"Operator retention rules",
+			"Operator View Access",
+			resource.TypeRetentionRule,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer retention rules",
+			"Viewer",
+			resource.TypeRetentionRule,
+			[]access.Action{access.ActionRetrieve},
+		),
 		Entry(
 			"Driver ICDs",
 			"Driver ICD View Access",
 			resource.TypeICD,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Driver enumerations",
+			"Driver Enumeration View Access",
+			resource.TypeEnumeration,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Driver scales",
+			"Driver Scale View Access",
+			resource.TypeScale,
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
@@ -206,7 +286,9 @@ var _ = Describe("Provision", func() {
 			Exec(ctx, db)).To(Succeed())
 		driver := retrieveRole(ctx, result.DriverKey)
 		driver.Description = "edited"
-		Expect(gorp.WrapWriter[role.Key, role.Role](db).Set(ctx, driver)).To(Succeed())
+		Expect(
+			gorp.WrapWriter[role.Key, *role.Role](db).Set(ctx, &driver),
+		).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return policySvc.NewWriter(tx, true).Apply(
 				ctx,

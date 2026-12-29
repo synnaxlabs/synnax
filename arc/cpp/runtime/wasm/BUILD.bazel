@@ -25,6 +25,7 @@ cc_library(
         "//arc/cpp/runtime/node",
         "//arc/cpp/runtime/state",
         "//arc/cpp/stl",
+        "//arc/cpp/stl/channels:state",
         "//vendor/wasmtime",
         "//x/cpp/errors",
         "//x/cpp/telem",
@@ -35,7 +36,10 @@ cc_library(
 cc_test(
     name = "module_test",
     srcs = ["module_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":wasm",
         "//arc/cpp/runtime/errors",
@@ -48,7 +52,6 @@ cc_test(
         "//client/cpp:synnax",
         "//client/cpp/testutil",
         "//x/cpp/errors",
-        "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
@@ -58,7 +61,10 @@ cc_test(
 cc_test(
     name = "node_test",
     srcs = ["node_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":wasm",
         "//arc/cpp/ir",
@@ -73,6 +79,7 @@ cc_test(
         "//arc/cpp/stl/series",
         "//arc/cpp/stl/stateful",
         "//arc/cpp/stl/strings",
+        "//arc/cpp/stl/testutil",
         "//arc/cpp/stl/time",
         "//client/cpp:synnax",
         "//client/cpp/testutil",

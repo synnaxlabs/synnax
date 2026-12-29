@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore chanstr
+
 package structs_test
 
 import (
@@ -80,6 +82,16 @@ var _ = Describe("CollectDeclarations", func() {
 			"two structs with one name",
 			"struct tank { pt chan f32 }\nstruct tank { limit f32 }",
 			"tank",
+		),
+		Entry(
+			"a field that is a struct",
+			"struct tank { pt chan f32 }\nstruct site { main tank }",
+			"field 'main' of struct 'site' cannot have the type 'tank'",
+		),
+		Entry(
+			"a field that is a struct of a module",
+			`struct site { main lib.tank }`,
+			"field 'main' of struct 'site' cannot have the type 'lib.tank'",
 		),
 	)
 })
@@ -318,10 +330,43 @@ var _ = Describe("Arguments", func() {
 				"field 'limit' of struct 'tank' cannot be a channel",
 			),
 			Entry(
-				"a calculation for a value field",
-				"fill(tank{log = a_log, pt = a_pt, limit = 2 * 3}, 2)",
-				"the value of field 'limit' of struct 'tank' must be a constant",
+				"a value of a struct that does not exist",
+				"fill(pump{pt = a_pt}, 2)",
+				"pump",
 			),
 		)
+
+		It("Should report a value of another struct", func(ctx SpecContext) {
+			aCtx, fnType, args := analyzed(
+				ctx,
+				"struct pump {\n    pt chan f32,\n}\nr := fill(pump{pt = a_pt}, 2)",
+			)
+			structs.Expand(aCtx, "func", "fill", fnType, args, "")
+			Expect(aCtx.Diagnostics.String()).To(ContainSubstring(
+				"argument for parameter 't' of func 'fill' must be a 'tank' struct",
+			))
+		})
+
+		It("Should keep an argument with a name that no parameter has", func(
+			ctx SpecContext,
+		) {
+			aCtx, fnType, args := analyzed(ctx, `r := fill(size = 2)`)
+			_, kept := structs.Expand(aCtx, "func", "fill", fnType, args, "")
+			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(kept).To(HaveLen(1))
+			Expect(kept[0].Name).To(Equal("size"))
+		})
+
+		It("Should take a calculation as the value of a value field", func(
+			ctx SpecContext,
+		) {
+			aCtx, fnType, args := analyzed(
+				ctx, `r := fill(tank{log = a_log, pt = a_pt, limit = 2 * 3}, 2)`,
+			)
+			_, fields := structs.Expand(aCtx, "func", "fill", fnType, args, "")
+			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(fields[2].Name).To(Equal("t.limit"))
+			Expect(fields[2].Expr.GetText()).To(Equal("2*3"))
+		})
 	})
 })

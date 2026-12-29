@@ -14,6 +14,7 @@ cc_library(
     name = "names",
     hdrs = ["names.h"],
     visibility = ["//visibility:public"],
+    deps = ["//client/cpp/rack"],
 )
 
 cc_library(
@@ -60,6 +61,8 @@ cc_library(
         "//client/cpp/ni/device",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:input",
+        "//driver/common:output",
         "//driver/errors",
         "//driver/ni/channel",
         "//driver/ni/daqmx",
@@ -89,15 +92,22 @@ cc_test(
         "read_task_test.cpp",
         "write_task_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
+        "//client/cpp/scale",
+        "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
+        "//driver/common:testutil",
         "//driver/errors",
         "//driver/ni",
         "//driver/ni/daqmx:mock",
         "//driver/ni/testutil",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
+        "//x/cpp/curve",
         "//x/cpp/defer",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
@@ -131,7 +141,10 @@ cc_test(
 cc_test(
     name = "scan_task_test",
     srcs = ["scan_task_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":store",
         "//client/cpp/ni/chassis",
@@ -160,7 +173,10 @@ cc_test(
 cc_test(
     name = "store_test",
     srcs = ["store_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":store",
         "//client/cpp/testutil",
@@ -175,7 +191,10 @@ cc_test(
 cc_test(
     name = "resources_test",
     srcs = ["resources_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":store",
         "//client/cpp/ni/chassis",

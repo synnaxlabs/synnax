@@ -31,7 +31,7 @@ const renderField = (control: Control.StateConfig) => {
     const methods = Base.use({ values: { control }, schema });
     return (
       <Base.Form<typeof schema> {...methods}>
-        <Form.ControlChipField />
+        <Form.ControlIconField />
         <Stored />
       </Base.Form>
     );
@@ -42,7 +42,7 @@ const renderField = (control: Control.StateConfig) => {
 const stored = (c: ReturnType<typeof render>): Control.StateConfig =>
   Control.stateConfigZ.parse(JSON.parse(c.getByTestId("stored").textContent ?? ""));
 
-describe("ControlChipField", () => {
+describe("ControlIconField", () => {
   it("should read as on for the default control state", () => {
     const c = renderField(Control.stateConfigZ.parse({}));
     expect(c.getByRole("checkbox")).toHaveProperty("checked", true);

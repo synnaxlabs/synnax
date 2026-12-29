@@ -65,7 +65,9 @@ const deleteChange = "delete"
 // ServiceConfig is the configuration for opening an impact service.
 type ServiceConfig struct {
 	// Deleters plans and deletes each type of record that a delete may remove: the
-	// records that the caller deletes, and the records that the caller picks to delete.
+	// records that the caller deletes, the records that the caller picks to delete, and
+	// the records of these types that a cascade deletes. A cascade deletes a record of
+	// any other type with no Deleter.
 	//
 	// [REQUIRED]
 	Deleters map[resource.Type]Deleter
@@ -101,7 +103,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("impact")
+	v := validate.New()
 	v.NotNil("deleters", c.Deleters)
 	v.NotNil("record_of", c.RecordOf)
 	v.NotNil("names", c.Names)
@@ -137,6 +139,10 @@ type PlanOptions struct {
 	// Picks maps the record of an entry to the pick for it. An entry with no pick takes
 	// its default.
 	Picks map[resource.ID]Effect
+	// Allowed reports whether the caller can retrieve a record. Plan.Kept counts only
+	// the records that it accepts, and its error fails the plan. Nil accepts each
+	// record.
+	Allowed func(resource.ID) (bool, error)
 }
 
 // Plan returns every record that the delete of records touches with the picks of opts,
@@ -155,7 +161,7 @@ func (s *Service) Plan(
 	if err != nil {
 		return Plan{}, err
 	}
-	r, err := s.resolve(ctx, snap, records, chosen, true)
+	r, err := s.resolve(ctx, snap, records, chosen, true, opts.Allowed)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -190,6 +196,8 @@ type ApplyOptions struct {
 	Token string
 	// Picks are the picks of PlanOptions.Picks.
 	Picks map[resource.ID]Effect
+	// Allowed is PlanOptions.Allowed.
+	Allowed func(resource.ID) (bool, error)
 }
 
 // listed reports whether Apply with o returns or checks the entries of its plan. Only
@@ -297,7 +305,7 @@ func (s *Service) Apply(
 	if err != nil {
 		return Plan{}, err
 	}
-	r, err := s.resolve(ctx, tx, records, chosen, opts.listed())
+	r, err := s.resolve(ctx, tx, records, chosen, opts.listed(), opts.Allowed)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -323,7 +331,7 @@ func (s *Service) Apply(
 				return Plan{}, err
 			}
 		}
-		if err = b.deleter.Delete(ctx, tx, b.removed, effects); err != nil {
+		if err := b.deleter.Delete(ctx, tx, b.removed, effects); err != nil {
 			return Plan{}, err
 		}
 	}
@@ -348,7 +356,7 @@ func (s *Service) Stopping(
 	if err != nil {
 		return nil, err
 	}
-	r, err := s.resolve(ctx, snap, records, chosen, opts.listed())
+	r, err := s.resolve(ctx, snap, records, chosen, opts.listed(), opts.Allowed)
 	if err != nil || r.cancel != nil {
 		return nil, err
 	}
@@ -397,16 +405,19 @@ type resolution struct {
 }
 
 // resolve plans the delete of records in snap with chosen, then plans again with each
-// record that picks add to it. The plan holds the entries of the last plan and, for the
-// records that picks added, the entries that earlier plans gave them with no notes,
-// sorted by record. listed reports whether the caller returns, checks, or picks from
-// the entries, as planDelete takes it.
+// record that picks add to it and each record that it cascades to whose type has a
+// Deleter, so that a cascade stops and deletes such a record as a delete of it does.
+// The plan holds the entries of the last plan and, for the records added, the entries
+// that earlier plans gave them with no notes, sorted by record. listed reports whether
+// the caller returns, checks, or picks from the entries, as planDelete takes it, and so
+// does allowed.
 func (s *Service) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
 	chosen Picks,
 	listed bool,
+	allowed func(resource.ID) (bool, error),
 ) (resolution, error) {
 	var (
 		r       resolution
@@ -415,7 +426,7 @@ func (s *Service) resolve(
 		deleted = set.New(records...)
 	)
 	for {
-		p, err := s.planDelete(ctx, snap, all, listed)
+		p, err := s.planDelete(ctx, snap, all, listed, allowed)
 		if err != nil {
 			return resolution{}, err
 		}
@@ -428,7 +439,7 @@ func (s *Service) resolve(
 			r.cancel = cancel
 		}
 		var more []resource.ID
-		for _, rec := range picked {
+		for _, rec := range slices.Concat(picked, s.cascaded(p)) {
 			if !deleted.Contains(rec) {
 				deleted.Add(rec)
 				more = append(more, rec)
@@ -446,6 +457,21 @@ func (s *Service) resolve(
 		r.plan.Entries = withEarlier(r.last.Entries, earlier)
 	}
 	return r, nil
+}
+
+// cascaded returns the records that p deletes by a cascade and whose type has a
+// Deleter.
+func (s *Service) cascaded(p planned) []resource.ID {
+	var records []resource.ID
+	for _, e := range p.Entries {
+		if e.Effect != EffectCascade {
+			continue
+		}
+		if _, ok := s.cfg.Deleters[e.Record.Type]; ok {
+			records = append(records, e.Record)
+		}
+	}
+	return records
 }
 
 // withEarlier returns entries and each entry of earlier for a record that entries do

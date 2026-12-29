@@ -31,7 +31,7 @@ const AlertTaskType = "pagerduty_alert"
 // validateConfig checks the deploy-time constraints on a task config: a routing key
 // and at least one enabled alert.
 func validateConfig(c TaskConfig) error {
-	v := validate.New("pagerduty.task_config")
+	v := validate.New()
 	v.Ternary("routing_key", c.RoutingKey == nil, "the task has no routing key")
 	var hasEnabled bool
 	for _, a := range c.Alerts {
@@ -100,9 +100,9 @@ func resolveRoutingKey(
 		return "", err
 	}
 	value := string(values[key])
-	v := validate.New("pagerduty.task_config")
+	v := validate.New()
 	v.Ternary("routing_key", len(value) != 32, "must be exactly 32 characters")
-	if err = v.Error(); err != nil {
+	if err := v.Error(); err != nil {
 		return "", err
 	}
 	return value, nil
@@ -129,13 +129,13 @@ func (t *alertTask) open(ctx context.Context) (func(context.Context) error, erro
 	)
 	disconnect := t.factoryCfg.Status.Observe().OnChange(func(
 		_ context.Context,
-		r gorp.TxReader[status.Key, status.Status[any]],
+		r gorp.TxReader[status.Key, *status.Status[any]],
 	) {
 		var changed []status.Status[any]
 		for ch := range r {
 			if _, ok := t.alertsByStatus[ch.Key]; ok &&
 				ch.Kind != gorp.ChangeDelete {
-				changed = append(changed, ch.Value)
+				changed = append(changed, *ch.Value)
 			}
 		}
 		if len(changed) == 0 {

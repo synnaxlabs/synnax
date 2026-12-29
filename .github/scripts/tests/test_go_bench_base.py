@@ -232,30 +232,17 @@ class TestMain:
                 10, FORKED, {"base": FORKED}, event="pull_request", repository=FORK
             ),
             nightly(10, FORKED, {"base": FORKED}, repository=FORK),
-        ],
-        ids=["fork pull request", "fork run that claims a schedule"],
-    )
-    def test_should_ignore_the_state_of_a_fork(
-        self,
-        other: tuple[dict[str, Any], dict[str, Any], dict[str, object]],
-        tmp_path: Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        jobs = {"Bench": "success", "Confirm": "success"}
-        api = FakeApi({"base": B0}, jobs, {}, others=[other])
-        cap, state = self.run(api, tmp_path, capsys)
-        assert api.benched == ["9"]
-        assert cap.out == f"{H1}\n"
-        assert state == {"base": H1, "failures": 0}
-
-    @pytest.mark.parametrize(
-        "other",
-        [
             nightly(10, FORKED, {"base": FORKED}, event="workflow_dispatch"),
             nightly(10, FORKED, {"base": FORKED}, event="push"),
             nightly(10, FORKED, {"base": FORKED}, path=".github/workflows/x.yaml"),
         ],
-        ids=["dispatch", "push", "other workflow"],
+        ids=[
+            "fork pull request",
+            "fork run that claims a schedule",
+            "dispatch",
+            "push",
+            "other workflow",
+        ],
     )
     def test_should_ignore_the_state_of_a_run_that_is_not_a_scheduled_nightly(
         self,

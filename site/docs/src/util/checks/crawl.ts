@@ -57,24 +57,30 @@ const routeSource = (route: string): string | null => {
 const URL_CHAR = /[\w\-.~/#?&=%]/;
 
 /**
- * Finds the line of the page's source file that holds needle. Returns null when the
- * source does not hold it, such as a link emitted by a layout component.
+ * Finds the line of the page's source file that holds needle, skipping the first skip
+ * matches. Returns null when the source does not hold it, such as a link emitted by a
+ * layout component.
  */
-export const locateSource = (route: string, needle: string): Source | null => {
+export const locateSource = (
+  route: string,
+  needle: string,
+  skip = 0,
+): Source | null => {
   const file = routeSource(route);
   if (file == null) return null;
   const text = fs.readFileSync(file, "utf8");
   for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
     if (URL_CHAR.test(text[at - 1] ?? "")) continue;
     if (URL_CHAR.test(text[at + needle.length] ?? "")) continue;
+    if (skip-- > 0) continue;
     return { file, line: text.slice(0, at).split("\n").length };
   }
   return null;
 };
 
 /** Points a failure at its source: "route:line" when known, else the bare route. */
-export const locate = (route: string, needle: string): string => {
-  const source = locateSource(route, needle);
+export const locate = (route: string, needle: string, skip = 0): string => {
+  const source = locateSource(route, needle, skip);
   return source == null ? route : `${route}:${source.line}`;
 };
 

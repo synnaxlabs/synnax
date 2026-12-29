@@ -80,7 +80,7 @@ var _ = Describe("Log end check", func() {
 					generation,
 				))))
 			}
-			Expect(l.Close()).To(Succeed())
+			cancel()
 			Eventually(ran).Should(Receive(BeNil()))
 			Expect(MustSucceed(fs.Stat(logName)).Size()).To(Equal(int64(logSize)))
 			frames := walk(fileBytes(fs))

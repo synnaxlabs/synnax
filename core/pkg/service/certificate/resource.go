@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of certificates.
-func (s *Service) Resources() *resource.TableProvider[Key, Certificate] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Certificate]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Certificate] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Certificate]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -73,12 +73,4 @@ func ResourceID(key Key) resource.ID {
 // ResourceIDs returns the resource IDs of the certificates with the given keys.
 func ResourceIDs(keys []Key) []resource.ID {
 	return lo.Map(keys, func(k Key, _ int) resource.ID { return ResourceID(k) })
-}
-
-// ResourceIDsFromCertificates returns the resource IDs of the given certificates.
-func ResourceIDsFromCertificates(certs []Certificate) []resource.ID {
-	return lo.Map(
-		certs,
-		func(c Certificate, _ int) resource.ID { return c.ResourceID() },
-	)
 }

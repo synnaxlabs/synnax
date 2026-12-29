@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/program"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -77,6 +78,8 @@ type Base struct {
 	// that succeeded found them. A graph holds only the channels its functions write,
 	// since each node config holds its own.
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
+	// Project is the project that holds the Arc. Absent when the Arc is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -87,7 +90,7 @@ func (b *Base) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Base) Validate() error {
-	v := validate.New("Base")
+	v := validate.New()
 	v.NotEmptyString("name", b.Name)
 	v.Exec(func() error { return validate.PathedError(b.Source.Validate(), "source") })
 	return v.Error()
@@ -129,25 +132,9 @@ type Change struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Change) Validate() error {
-	v := validate.New("Change")
+	v := validate.New()
 	v.Ternaryf("type", !c.Type.IsValid(), "invalid type: %v", c.Type)
 	v.Ternaryf("kind", !c.Kind.IsValid(), "invalid kind: %v", c.Kind)
-	return v.Error()
-}
-
-// Calculation is a calculated channel that an automation reads, compiled to a module.
-type Calculation struct {
-	// Channel is the key of the calculated channel.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Program is the compiled module that computes the channel.
-	Program program.Program `json:"program" msgpack:"program"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c Calculation) Validate() error {
-	v := validate.New("Calculation")
-	v.Exec(func() error { return validate.PathedError(c.Program.Validate(), "program") })
 	return v.Error()
 }
 
@@ -163,9 +150,6 @@ type AutomationArc struct {
 	Program *program.Program `json:"program,omitzero" msgpack:"program,omitempty"`
 	// Changes is what changed in the automation since its task was deployed.
 	Changes []Change `json:"changes" msgpack:"changes"`
-	// Calculations are the calculated channels that the program reads, nested ones
-	// included. Dependencies come before the channels that read them.
-	Calculations []Calculation `json:"calculations" msgpack:"calculations"`
 }
 
 func (AutomationArc) isArcVariant() {}
@@ -178,18 +162,13 @@ func (a *AutomationArc) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AutomationArc) Validate() error {
-	v := validate.New("AutomationArc")
+	v := validate.New()
 	v.Exec(a.Base.Validate)
 	if a.Program != nil {
 		v.Exec(func() error { return validate.PathedError(a.Program.Validate(), "program") })
 	}
 	for i := range a.Changes {
 		v.Exec(func() error { return validate.PathedError(a.Changes[i].Validate(), "changes", strconv.Itoa(i)) })
-	}
-	for i := range a.Calculations {
-		v.Exec(func() error {
-			return validate.PathedError(a.Calculations[i].Validate(), "calculations", strconv.Itoa(i))
-		})
 	}
 	return v.Error()
 }
@@ -211,7 +190,7 @@ func (m *ModuleArc) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m ModuleArc) Validate() error {
-	v := validate.New("ModuleArc")
+	v := validate.New()
 	v.Exec(m.Base.Validate)
 	return v.Error()
 }
@@ -306,7 +285,7 @@ func (u Arc) Type() Type {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Arc) Validate() error {
-	v := validate.New("Arc")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case AutomationArc:

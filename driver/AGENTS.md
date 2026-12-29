@@ -5,7 +5,8 @@ Status text: @../docs/agents/status.md
 # Driver system
 
 C++ real-time hardware integration connecting industrial hardware (LabJack, NI, OPC UA,
-Modbus TCP/IP, EtherCAT, HTTP, WebSocket, serial, TCP, UDP, CAN) to Synnax.
+Modbus TCP/IP, Allen-Bradley, EtherCAT, HTTP, WebSocket, serial, TCP, UDP, CAN) to
+Synnax.
 
 ## Architecture (4 layers)
 
@@ -30,8 +31,8 @@ Modbus TCP/IP, EtherCAT, HTTP, WebSocket, serial, TCP, UDP, CAN) to Synnax.
    `Factory → {Read|Write|Scan}Task → Source/Sink → Device API`.
 
 Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software timed),
-`read_task.h` (`common::Source`), `write_task.h` (`common::Sink`), `scan_task.h`,
-`status.h`, `factory.h`.
+`read_task.h` (`common::Source`), `input.h` (a channel and its scale), `scaler.h`,
+`tare.h`, `write_task.h` (`common::Sink`), `scan_task.h`, `status.h`, `factory.h`.
 
 ## Integrations
 
@@ -50,7 +51,13 @@ Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software time
   swap config. Readers: `RegisterReader` (holding/input registers), `BitReader`
   (coils/discrete inputs). Channel types: `holding_register`, `input_register`, `coil`,
   `discrete_input`. **Excluded on NI Linux Real-Time.**
-- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR mbedtls. `connection::Pool`
+- **Allen-Bradley** (`/driver/logix/`): vendored libplctag, for ControlLogix and
+  CompactLogix tags. `connection::Client` opens tag handles, `tags::Reader` and
+  `tags::Writer` move values, `browse` reads the controller's lists of tags, and
+  `testutil::Controller` simulates a controller for the specs. Never set `read_cache_ms`
+  or `auto_sync`: the scheduler of libplctag costs about three times the CPU of our own
+  reads.
+- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR OpenSSL. `connection::Pool`
   shared clients; ReadTask modes for array vs scalar reads; NodeId-based writes;
   security policy support. Windows/Linux/macOS.
 - **EtherCAT** (`/driver/ethercat/`): SOEM and IgH masters. Read `ethercat/DEWESOFT.md`
@@ -64,12 +71,11 @@ for unrecognized types) and `configure_initial_tasks`; registered in
 
 ## Device hierarchy
 
-A device's optional `parent` field holds the key of the device that holds it; with no
-parent the device sits directly on its rack
-(`core/pkg/service/legacy/device/writer.go`). No scanner writes legacy devices: each
-saves its own typed resources. Typed resources replace `parent` with their own
-reference, such as `ni.Device.chassis`. The Console's rack tree item lists the typed
-resources of its rack (`console/src/feature/rack/tree.tsx`).
+Each scanner saves its own typed resources. A typed resource names the resource that
+holds it, such as `ni.Device.chassis`; with none, it sits directly on its rack. At
+startup the Core moves legacy devices to their typed tables, then deletes each legacy
+device that no migration moved (`core/pkg/service/legacy/device`). The Console's rack
+tree item lists the typed resources of its rack (`console/src/feature/rack/tree.tsx`).
 
 ## Tests
 

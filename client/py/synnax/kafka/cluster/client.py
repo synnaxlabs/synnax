@@ -12,6 +12,8 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
 from synnax.kafka.cluster import actions_gen
 from synnax.kafka.cluster.types_gen import (
     Cluster,
@@ -22,7 +24,7 @@ from synnax.kafka.cluster.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_kafka_cluster_set"
@@ -31,20 +33,11 @@ DELETE_CHANNEL = "sy_kafka_cluster_delete"
 
 class _CreateRequest(BaseModel):
     clusters: list[Cluster]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
     clusters: list[Cluster] = Field(default_factory=list)
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -56,22 +49,31 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, clusters: Cluster) -> Cluster: ...
+    def create(self, clusters: Cluster, *, rename_if_taken: bool = ...) -> Cluster: ...
 
     @overload
-    def create(self, clusters: list[Cluster]) -> list[Cluster]: ...
+    def create(
+        self, clusters: list[Cluster], *, rename_if_taken: bool = ...
+    ) -> list[Cluster]: ...
 
-    def create(self, clusters: Cluster | list[Cluster]) -> Cluster | list[Cluster]:
+    def create(
+        self, clusters: Cluster | list[Cluster], *, rename_if_taken: bool = False
+    ) -> Cluster | list[Cluster]:
         """Creates Kafka clusters. Use ``dispatch`` to edit a cluster that exists.
 
         :param clusters: The cluster to create, or a list of clusters.
+        :param rename_if_taken: Whether a cluster whose name is taken gets the first
+            free number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created cluster, or the list of created clusters.
         :raises ValidationError: If a cluster is invalid, its key exists, or it names a
             rack, secret, or certificate that does not exist.
         """
         res = self._client.send(
             "/kafka/cluster/create",
-            _CreateRequest(clusters=normalize(clusters)),
+            _CreateRequest(
+                clusters=normalize(clusters), rename_if_taken=rename_if_taken
+            ),
             _CreateResponse,
         )
         return res.clusters[0] if isinstance(clusters, Cluster) else res.clusters
@@ -171,7 +173,9 @@ class Client:
         :raises NotFoundError: If no cluster has the given key.
         :raises ValidationError: If an action fails or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/kafka/cluster/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -179,5 +183,14 @@ class Client:
 
         :param keys: The key of the cluster to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/kafka/cluster/delete", req, Empty)
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves Kafka clusters into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the Kafka clusters into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/kafka/cluster/dispatch", keys, group)

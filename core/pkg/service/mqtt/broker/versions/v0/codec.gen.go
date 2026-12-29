@@ -14,6 +14,7 @@ package v0
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -130,6 +131,12 @@ func (bv Broker) EncodeOrc(w *orc.Writer) error {
 	if bv.Group != nil {
 		w.Bool(true)
 		w.Write((*bv.Group)[:])
+	} else {
+		w.Bool(false)
+	}
+	if bv.Project != nil {
+		w.Bool(true)
+		w.Write((*bv.Project)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -251,6 +258,19 @@ func (bv *Broker) DecodeOrc(r *orc.Reader) error {
 			bv.Group = &hv
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bv.Project = &hv
+		}
+	}
 	return nil
 }
 
@@ -293,7 +313,6 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Topic)
 		w.Write(v.Message[:])
 		w.String(v.Pointer)
-		w.Uint32(uint32(v.Index))
 		w.Uint32(uint32(v.Channel))
 	case SparkplugRead:
 		w.String("sparkplug")
@@ -301,7 +320,6 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 		w.String(v.EdgeNode)
 		w.String(v.Device)
 		w.String(v.Tag)
-		w.Uint32(uint32(v.Index))
 		w.Uint32(uint32(v.Channel))
 	default:
 		return errors.Newf("Read: nil or unknown variant %T", rv.Variant)
@@ -332,13 +350,6 @@ func (rv *Read) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			v.Index = channel.Key(rawV)
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
 			v.Channel = channel.Key(rawV)
 		}
 		rv.Variant = v
@@ -355,13 +366,6 @@ func (rv *Read) DecodeOrc(r *orc.Reader) error {
 		}
 		if v.Tag, err = r.String(); err != nil {
 			return err
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Index = channel.Key(rawV)
 		}
 		{
 			rawV, err := r.Uint32()
@@ -463,6 +467,10 @@ func (wv Write) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Topic)
 		w.Write(v.Field[:])
 		w.Uint32(uint32(v.Channel))
+	case MessageWrite:
+		w.String("message")
+		w.String(v.Topic)
+		w.Uint32(uint32(v.Channel))
 	case SparkplugWrite:
 		w.String("sparkplug")
 		w.String(v.Group)
@@ -489,6 +497,19 @@ func (wv *Write) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if _, err := r.Read(v.Field[:]); err != nil {
+			return err
+		}
+		{
+			rawV, err := r.Uint32()
+			if err != nil {
+				return err
+			}
+			v.Channel = channel.Key(rawV)
+		}
+		wv.Variant = v
+	case "message":
+		var v MessageWrite
+		if v.Topic, err = r.String(); err != nil {
 			return err
 		}
 		{

@@ -44,26 +44,6 @@ type Provider interface {
 	) ([]Resource, error)
 }
 
-// SearchIndex searches idx as Provider.Search does. id returns the ID of the entry with
-// a key.
-func SearchIndex[K gorp.Key, E gorp.Entry[K]](
-	ctx context.Context,
-	snap gorp.Snapshot,
-	idx *gorp.SearchIndex[K, E],
-	id func(K) ID,
-	q search.Query[ID],
-) (search.Result[ID], error) {
-	res, err := idx.Search(ctx, snap, search.Query[K]{
-		Term:   q.Term,
-		Except: func(key K) bool { return q.Except != nil && q.Except(id(key)) },
-		Limit:  q.Limit,
-	})
-	if err != nil {
-		return search.Result[ID]{}, err
-	}
-	return search.MapKeys(res, id), nil
-}
-
 // TableProviderConfig is the configuration for a TableProvider.
 type TableProviderConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// Table stores the records.
@@ -75,11 +55,11 @@ type TableProviderConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// Key parses the key of the record that a resource ID names.
 	Key func(ID) (K, error)
 	// Name returns the name of a record.
-	Name func(*E) string
+	Name func(E) string
 	// Hidden returns whether Search and List leave a record out. Search checks only the
 	// records of the keys it returns, so Hidden holds only for an index with no
 	// secondary text. Nil hides nothing.
-	Hidden func(*E) bool
+	Hidden func(E) bool
 	// HiddenKey returns whether Search and List leave out the record with a key. Search
 	// leaves the key out before it ranks, so the key never shapes a result. Nil hides
 	// nothing.
@@ -120,7 +100,7 @@ func (p *TableProvider[K, E]) Search(
 		}
 		// The index can still hold a key whose record a commit just deleted.
 		var entries []E
-		if err = p.cfg.Table.NewRetrieve().
+		if err := p.cfg.Table.NewRetrieve().
 			Where(gorp.MatchKeys[K, E](res.Keys...)).
 			SkipMissingKeys().
 			Entries(&entries).
@@ -129,7 +109,7 @@ func (p *TableProvider[K, E]) Search(
 		}
 		n := len(hidden)
 		for _, e := range entries {
-			if p.cfg.Hidden(&e) {
+			if p.cfg.Hidden(e) {
 				hidden.Add(e.GorpKey())
 			}
 		}
@@ -185,8 +165,8 @@ func (p *TableProvider[K, E]) List(
 ) ([]Resource, error) {
 	q := p.cfg.Table.NewRetrieve().Limit(limit)
 	if except != nil || p.cfg.Hidden != nil || p.cfg.HiddenKey != nil {
-		q = q.Where(gorp.Match(func(_ gorp.Context, e *E) (bool, error) {
-			key := (*e).GorpKey()
+		q = q.Where(gorp.Match(func(_ gorp.Context, e E) (bool, error) {
+			key := e.GorpKey()
 			hidden := p.hiddenKey(key) || (p.cfg.Hidden != nil && p.cfg.Hidden(e))
 			return !hidden && (except == nil || !except(p.cfg.ID(key))), nil
 		}))
@@ -204,6 +184,6 @@ func (p *TableProvider[K, E]) hiddenKey(key K) bool {
 
 func (p *TableProvider[K, E]) resources(entries []E) []Resource {
 	return lo.Map(entries, func(e E, _ int) Resource {
-		return Resource{ID: p.cfg.ID(e.GorpKey()), Name: p.cfg.Name(&e)}
+		return Resource{ID: p.cfg.ID(e.GorpKey()), Name: p.cfg.Name(e)}
 	})
 }

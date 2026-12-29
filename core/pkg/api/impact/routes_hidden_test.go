@@ -15,12 +15,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -33,10 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,6 +40,7 @@ var _ = Describe(
 	Ordered,
 	func() {
 		var (
+			r     = &records{}
 			layer *service.Layer
 			db    *gorp.DB
 			proj  project.Project
@@ -53,46 +49,20 @@ var _ = Describe(
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			node := testutil.NewNode(ctx)
-			db = node.DB
-			layer = MustOpenContext(svclayer.Open(ctx, node))
+			layer, db = openLayer(ctx)
 			svc, binder := openRoutes(db, layer)
 			plan = svc.PlanHandler(binder)
 			apply = svc.ApplyHandler(binder)
-			proj = project.Project{Name: "refusals"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Project.NewWriter(tx).Create(ctx, &proj)
-			})).To(Succeed())
+			proj = createProject(ctx, db, layer, "refusals")
+			*r = records{db: db, layer: layer, proj: proj.Key}
 		})
 
-		createChannel := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
-			GinkgoHelper()
-			ch := channel.Channel{
-				Name:     name,
-				DataType: telem.Float32T,
-				Virtual:  true,
-				Group:    g,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			return ch
-		}
+		createChannel, createFolder := r.createChannel, r.createFolder
+		deleteShown := r.deleteShown
 		createTask := func(ctx SpecContext, ch channel.Key) task.Task {
 			GinkgoHelper()
 			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-			tsk := task.Task{
-				Name: "modbus_read",
-				Type: "modbus_read",
-				Config: msgpack.EncodedJSON{
-					"device": dev.Key,
-					"channels": []any{map[string]any{
-						"type":    "coil",
-						"key":     "coil-1",
-						"channel": ch,
-					}},
-				},
-			}
+			tsk := modbustestutil.NewReadTask(dev.Key, ch)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := layer.Modbus.Servers.NewWriter(tx).
 					Create(ctx, &dev); err != nil {
@@ -102,82 +72,14 @@ var _ = Describe(
 			})).To(Succeed())
 			return tsk
 		}
-		createFolder := func(ctx SpecContext, parent *group.Group) group.Group {
-			GinkgoHelper()
-			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-			if parent != nil {
-				g.Parent = new(parent.ResourceID())
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Group.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			return g
-		}
-		// deleteShown creates a channel named name in folder g, shows it in a
-		// schematic, and deletes it, so a tombstone keeps its path. It returns the
-		// channel and the schematic.
-		deleteShown := func(
-			ctx SpecContext,
-			name string,
-			g group.Group,
-		) (channel.Channel, schematic.Key) {
-			GinkgoHelper()
-			ch := createChannel(ctx, name, &g.Key)
-			var value schematic.ValueNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
-			s := schematic.Schematic{
-				Name:    "pid",
-				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := layer.Schematic.NewWriter(tx).Create(ctx, &s); err != nil {
-					return err
-				}
-				return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
-			})).To(Succeed())
-			return ch, s.Key
-		}
-		createUser := func(
-			ctx SpecContext,
-			actions []access.Action,
-			objects ...resource.ID,
-		) user.User {
-			GinkgoHelper()
-			u := CreateUser(ctx, db, layer)
-			Grant(ctx, db, layer, u, actions, objects...)
-			return u
-		}
+		createUser := r.createUserWith
 		all := []access.Action{
 			access.ActionRetrieve,
 			access.ActionUpdate,
 			access.ActionDelete,
 		}
-		// refused matches the denial of a record that the subject cannot retrieve,
-		// which holds none of hidden.
-		refused := func(hidden ...string) types.GomegaMatcher {
-			matchers := make([]types.GomegaMatcher, 0, 2+len(hidden))
-			matchers = append(
-				matchers,
-				MatchError(access.ErrDenied),
-				MatchError(ContainSubstring("a record that it cannot retrieve")),
-			)
-			for _, h := range hidden {
-				matchers = append(matchers, Not(MatchError(ContainSubstring(h))))
-			}
-			return SatisfyAll(matchers...)
-		}
 
 		Describe("A holder that the subject cannot retrieve", func() {
-			deleteOf := func(ch channel.Channel) apiimpact.Change {
-				return apiimpact.Change{Variant: apiimpact.DeleteChange{
-					Records: []resource.ID{channel.ResourceID(ch.Key())},
-				}}
-			}
 			// expectKept checks that ch and the task tsk still exist.
 			expectKept := func(ctx SpecContext, ch channel.Channel, tsk task.Task) {
 				GinkgoHelper()
@@ -333,12 +235,6 @@ var _ = Describe(
 				)
 				return top, g, live, dead, u
 			}
-			moveTo := func(g group.Group, live channel.Channel) apiimpact.Change {
-				return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
-					Channels: []channel.Key{live.Key()},
-					Group:    &g.Key,
-				}}
-			}
 			// expectKept checks that live is still at the top level and that the
 			// tombstone of dead still holds its path.
 			expectKept := func(ctx SpecContext, live, dead channel.Channel) {
@@ -393,11 +289,10 @@ var _ = Describe(
 				top, g, live, dead, u := setUp(ctx, name, name)
 				// An apply with no token returns no entries to check. A token names no
 				// subject, so the service's plan gives one.
-				planned := MustSucceed(layer.Tree.PlanMove(
+				planned := MustSucceed(layer.Tree.Plan(
 					ctx,
 					db,
-					[]channel.Key{live.Key()},
-					&g.Key,
+					layer.Tree.Move([]channel.Key{live.Key()}, &g.Key),
 					nil,
 					impact.PlanOptions{},
 				))
@@ -414,11 +309,10 @@ var _ = Describe(
 				name := UniqueChannelName()
 				top, g, live, dead, u := setUp(ctx, name, UniqueChannelName())
 				// The plan route refuses a move into g, whose path passes top.
-				planned := MustSucceed(layer.Tree.PlanMove(
+				planned := MustSucceed(layer.Tree.Plan(
 					ctx,
 					db,
-					[]channel.Key{live.Key()},
-					&g.Key,
+					layer.Tree.Move([]channel.Key{live.Key()}, &g.Key),
 					nil,
 					impact.PlanOptions{},
 				))
@@ -459,11 +353,10 @@ var _ = Describe(
 					AuthedCtx(ctx, u),
 					apiimpact.PlanRequest{Change: change},
 				)).Error().To(refused(top.Key.String(), top.Name))
-				planned := MustSucceed(layer.Tree.PlanRename(
+				planned := MustSucceed(layer.Tree.Plan(
 					ctx,
 					db,
-					live.Key(),
-					name,
+					layer.Tree.Rename(live.Key(), name),
 					nil,
 					impact.PlanOptions{},
 				))
@@ -537,29 +430,34 @@ var _ = Describe(
 				switch v := c.Variant.(type) {
 				case apiimpact.RenameChannelChange:
 					p = MustSucceed(
-						layer.Tree.PlanRename(ctx, db, v.Channel, v.Name, nil, opts),
+						layer.Tree.Plan(
+							ctx, db, layer.Tree.Rename(v.Channel, v.Name), nil, opts,
+						),
 					)
 				case apiimpact.MoveChannelsChange:
 					p = MustSucceed(
-						layer.Tree.PlanMove(ctx, db, v.Channels, v.Group, nil, opts),
+						layer.Tree.Plan(
+							ctx, db, layer.Tree.Move(v.Channels, v.Group), nil, opts,
+						),
 					)
 				case apiimpact.RenameGroupChange:
 					p = MustSucceed(
-						layer.Tree.PlanRenameGroup(ctx, db, v.Group, v.Name, nil, opts),
+						layer.Tree.Plan(
+							ctx, db, layer.Tree.RenameGroup(v.Group, v.Name), nil, opts,
+						),
 					)
 				case apiimpact.MoveGroupsChange:
 					p = MustSucceed(
-						layer.Tree.PlanMoveGroups(
+						layer.Tree.Plan(
 							ctx,
 							db,
-							v.Groups,
-							v.Parent,
+							layer.Tree.MoveGroups(v.Groups, v.Parent),
 							nil,
 							opts,
 						),
 					)
 				case apiimpact.UngroupGroupsChange:
-					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil))
+					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil, nil))
 				case apiimpact.DeleteGroupsChange:
 					p = MustSucceed(layer.Tree.PlanDelete(ctx, db, v.Groups))
 				default:

@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -61,47 +62,22 @@ var _ = Describe("Signals", Ordered, func() {
 		return s
 	}
 
-	It("Should publish server sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_websocket_server_set")
-		deletes := env.OpenStreamer(ctx, "sy_websocket_server_delete")
-		d := newServer()
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, d.Key)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(d.Key))
-	})
-
-	It("Should publish create and dispatched actions with their dispatch key", func(
-		ctx SpecContext,
-	) {
-		d := newServer()
-		acts := env.OpenStreamer(ctx, "sy_websocket_server_action_set")
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, d.Key)
-			})).To(Succeed())
-		})
-		svctestutil.ExpectDispatchedActions(acts, d.Key, func(name string) error {
-			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
-					ctx,
-					d.Key,
-					server.NewSetAction(server.SetPayload{
-						Path:  []string{"name"},
-						Value: name,
-					}),
-				)
-			})
-		})
-	})
+	svctestutil.ItPublishesEntries(
+		"server",
+		func() svctestutil.Entries[server.Server, server.Action, server.Writer] {
+			return svctestutil.Entries[server.Server, server.Action, server.Writer]{
+				Signals:   env,
+				Channel:   "sy_websocket_server",
+				NewWriter: svc.NewWriter,
+				New:       newServer,
+				SetName: func(name string) server.Action {
+					return server.NewSetAction(
+						server.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 
 	It("Should publish a group clear with no dispatch key on a rack move", func(
 		ctx SpecContext,
@@ -115,7 +91,7 @@ var _ = Describe("Signals", Ordered, func() {
 		}
 		other := rack.Rack{Name: "Other"}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[group.Key, group.Group]().
+			if err := gorp.NewCreate[group.Key, *group.Group]().
 				Entry(&g).
 				Exec(ctx, tx); err != nil {
 				return err
@@ -171,5 +147,21 @@ var _ = Describe("Signals", Ordered, func() {
 			)),
 		)))
 		Expect(frames).To(ContainElement(HaveField("DispatchKey", "dk-2")))
+	})
+
+	It("Should publish a create when a channel that a server holds is deleted", func(
+		ctx SpecContext,
+	) {
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_websocket_server_action_set",
+			func(ch channel.Key) *server.Server {
+				s := newServer()
+				s.Key = uuid.New()
+				s.Writes = map[string]server.WriteChannel{"m#s": {Channel: ch}}
+				return &s
+			},
+		)
 	})
 })

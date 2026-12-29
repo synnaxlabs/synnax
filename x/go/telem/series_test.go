@@ -947,14 +947,6 @@ var _ = Describe("Series", func() {
 				Expect(ms.Series[0].DataType).To(Equal(telem.TimestampT))
 				Expect(ms.Series[1].DataType).To(Equal(telem.StringT))
 			})
-			It("Should panic on a read of the whole list across data types", func() {
-				ms := telem.NewMultiSeriesV(
-					telem.NewSeriesSecondsTSV(1),
-					telem.NewSeriesV("a"),
-				)
-				Expect(func() { ms.Data() }).
-					To(PanicWith("multi series holds both timestamp and string"))
-			})
 		})
 
 		Describe("AlignmentBounds", func() {
@@ -977,28 +969,6 @@ var _ = Describe("Series", func() {
 					Upper: 0,
 				}))
 			})
-		})
-
-		Describe("TimeRange", func() {
-			It("Should return the time range of the multi-series", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s1.TimeRange = telem.TimeRange{Start: 0, End: 3}
-				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				s2.TimeRange = telem.TimeRange{Start: 3, End: 6}
-				ms := telem.NewMultiSeriesV(s1, s2)
-				Expect(ms.TimeRange()).To(Equal(telem.TimeRange{
-					Start: s1.TimeRange.Start,
-					End:   s2.TimeRange.End,
-				}))
-			})
-
-			It(
-				"Should return a zero time range when the multi-series is empty",
-				func() {
-					ms := telem.MultiSeries{}
-					Expect(ms.TimeRange()).To(Equal(telem.TimeRangeZero))
-				},
-			)
 		})
 
 		Describe("Append", func() {
@@ -1040,26 +1010,49 @@ var _ = Describe("Series", func() {
 				Expect(ms.Len()).To(Equal(int64(0)))
 			})
 		})
+	})
 
-		Describe("Data", func() {
-			It(
-				"Should return the aggregate data of the multi-series as a single byte array",
-				func() {
-					s1 := telem.NewSeriesV[uint8](1, 2, 3)
-					s2 := telem.NewSeriesV[uint8](4, 5, 6)
-					ms := telem.NewMultiSeriesV(s1, s2)
-					Expect(ms.Data()).To(Equal([]byte{1, 2, 3, 4, 5, 6}))
-				},
-			)
+	Describe("SplitAt", func() {
+		DescribeTable("Should split at each position",
+			func(s telem.Series, samples ...string) {
+				s.Alignment = telem.NewAlignment(2, 5)
+				s.TimeRange = telem.NewRangeSeconds(1, 9)
+				text := func(part telem.Series) []string {
+					values := make([]string, 0, len(samples))
+					for sample := range part.Samples() {
+						values = append(values, string(sample))
+					}
+					return values
+				}
+				for n := range len(samples) + 1 {
+					head, tail := s.SplitAt(int64(n))
+					Expect(text(head)).To(Equal(samples[:n]))
+					Expect(text(tail)).To(Equal(samples[n:]))
+					Expect(head.Alignment).To(Equal(s.Alignment))
+					Expect(tail.Alignment).
+						To(Equal(telem.NewAlignment(2, 5+uint32(n)*s.Multiple())))
+					Expect(head.DataType).To(Equal(s.DataType))
+					Expect(tail.TimeRange).To(Equal(s.TimeRange))
+				}
+			},
+			Entry("of fixed samples",
+				telem.NewSeriesV[uint8]('a', 'b', 'c'), "a", "b", "c"),
+			Entry("of variable samples",
+				telem.NewSeriesV("one", "", "three"), "one", "", "three"),
+			Entry("of samples more than one step apart", func() telem.Series {
+				s := telem.NewSeriesV[uint8]('a', 'b', 'c')
+				s.AlignmentMultiple = 3
+				return s
+			}(), "a", "b", "c"),
+		)
 
-			It(
-				"Should return an empty byte array if there are no series in the frame",
-				func() {
-					ts := telem.NewMultiSeriesV()
-					Expect(ts.Data()).To(BeEmpty())
-				},
-			)
-		})
+		DescribeTable("Should panic past the end",
+			func(s telem.Series) {
+				Expect(func() { s.SplitAt(3) }).To(Panic())
+			},
+			Entry("of fixed samples", telem.NewSeriesV[int64](1, 2)),
+			Entry("of variable samples", telem.NewSeriesV("one", "two")),
+		)
 	})
 
 	Describe("Samples", func() {

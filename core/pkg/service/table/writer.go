@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -28,7 +29,8 @@ import (
 // method.
 type Writer struct {
 	tx         gorp.Tx
-	tbl        *gorp.Table[Key, Table]
+	tbl        *gorp.Table[Key, *Table]
+	named      group.NamedTable[Key, *Table]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -39,10 +41,17 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a table whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given table, assigning a new key when t.Key is zero. The table
 // must belong to a project. A table in a group belongs to the project that holds the
 // group. Create returns an error wrapping validate.ErrValidation when a table with
-// t.Key exists.
+// t.Key exists, or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, t *Table) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -66,7 +75,7 @@ func (w Writer) Create(ctx context.Context, t *Table) error {
 	if err := validateRowLengths(*t); err != nil {
 		return err
 	}
-	if err := w.tbl.NewCreate().Exclusive().Entry(t).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, t); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -83,12 +92,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.tbl.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, Table](keys...),
+			gorp.MatchKeys[Key, *Table](keys...),
 			gorp.Match(func(_ gorp.Context, e *Table) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e Table) Table {
+		Change(func(_ gorp.Context, e *Table) *Table {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -120,7 +129,7 @@ func (w Writer) CreateMany(ctx context.Context, tables *[]Table) error {
 // Delete deletes the tables with the given keys.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.tbl.NewDelete().
-		Where(gorp.MatchKeys[Key, Table](keys...)).Exec(ctx, w.tx)
+		Where(gorp.MatchKeys[Key, *Table](keys...)).Exec(ctx, w.tx)
 }
 
 func validateUniqueKeys(t Table) error {
@@ -177,11 +186,11 @@ func duplicateKey[T any](items []T, keyOf func(T) string) (string, bool) {
 // nothing, if the actions leave the table invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.tbl.NewUpdate().Where(gorp.MatchKeys[Key, Table](key)).
-		ChangeErr(func(_ gorp.Context, prev Table) (Table, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.tbl.NewUpdate().Where(gorp.MatchKeys[Key, *Table](key)).
+		ChangeErr(func(_ gorp.Context, prev *Table) (*Table, error) {
+			next, err := reduceBatch(*prev, acts...)
 			if err != nil {
-				return Table{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -193,21 +202,18 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return Table{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = next.Validate(); err != nil {
-				return Table{}, err
+			if err := next.Validate(); err != nil {
+				return nil, err
 			}
-			if err = validateUniqueKeys(next); err != nil {
-				return Table{}, err
+			if err := validateUniqueKeys(next); err != nil {
+				return nil, err
 			}
-			if err = validateRowLengths(next); err != nil {
-				return Table{}, err
-			}
-			return next, project.CheckMember(next.Project)
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

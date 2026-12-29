@@ -35,7 +35,7 @@ import {
 import { type ReactElement, type RefObject, useRef, useState } from "react";
 
 import { Controls } from "@/feature/lineplot/Controls";
-import { CSV } from "@/feature/lineplot/csv";
+import { Download } from "@/feature/lineplot/download";
 import { Hold } from "@/feature/lineplot/hold";
 import { T0 } from "@/feature/lineplot/t0";
 import { Visibility } from "@/feature/lineplot/visibility";
@@ -52,7 +52,7 @@ const CLEAR_OVERSCAN: xy.XY = { x: 5, y: 5 };
 const VIEWPORT_DEBOUNCE = TimeSpan.milliseconds(100);
 
 interface RangeAnnotationContextMenuProps {
-  lines: CSV.DownloadLine[];
+  lines: Download.Line[];
   range: Base.Range.MenuProps;
 }
 
@@ -60,7 +60,7 @@ const RangeAnnotationContextMenu = ({
   lines,
   range,
 }: RangeAnnotationContextMenuProps): ReactElement => {
-  const downloadAsCSV = CSV.useDownload();
+  const download = Download.use();
   return (
     <Range.ContextMenu
       keys={[range.key]}
@@ -70,8 +70,8 @@ const RangeAnnotationContextMenu = ({
           {range.zoomed ? "Zoom out" : "Zoom to range"}
         </Menu.Item>
       }
-      onDownloadCSV={(ranges) =>
-        downloadAsCSV({
+      onDownload={(ranges) =>
+        download({
           timeRanges: ranges.map((r) => r.timeRange),
           lines,
           name: range.name,
@@ -196,9 +196,9 @@ const CompareMenuItems = ({
       const t0 = await setT0Modal({
         name: range.label ?? "",
         timeRange,
-        value: Number(zero.valueOf()),
+        value: zero,
       });
-      if (t0 != null) applyT0(new TimeStamp(t0));
+      if (t0 != null && !t0.equals(zero)) applyT0(t0);
     }, "Failed to set T0");
   const handleZoom = () =>
     handleError(async () => {
@@ -286,7 +286,7 @@ const CompareMenuItems = ({
 };
 
 interface ContextMenuContentProps {
-  csvLines: CSV.DownloadLine[];
+  lines: Download.Line[];
   linePlotRef: RefObject<Base.FrameRef | null>;
   editable: boolean;
   breaks: pLineplot.BreakCounts;
@@ -296,7 +296,7 @@ interface ContextMenuContentProps {
 }
 
 const ContextMenuContent = ({
-  csvLines,
+  lines,
   linePlotRef,
   editable,
   breaks,
@@ -311,7 +311,7 @@ const ContextMenuContent = ({
   const openCreateRange = Range.useCreateModal();
   const hasRangeCreatePermission = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const handleError = Status.useErrorHandler();
-  const downloadAsCSV = CSV.useDownload();
+  const download = Download.use();
   const getTimeRange = async (): Promise<TimeRange> => {
     const bounds = await linePlotRef.current?.getXBounds(box.xBounds(selection));
     if (bounds == null) throw new Error("No bounds available");
@@ -322,13 +322,13 @@ const ContextMenuContent = ({
   const handleCreateRange = () =>
     handleError(async () => {
       const tr = await getTimeRange();
-      await openCreateRange({ timeRange: tr.numeric });
+      await openCreateRange({ timeRange: tr.string });
     }, "Failed to create range from selection");
-  const handleDownloadCSV = () =>
+  const handleDownload = () =>
     handleError(async () => {
       const tr = await getTimeRange();
-      downloadAsCSV({ timeRanges: [tr], lines: csvLines, name });
-    }, "Failed to download region as CSV");
+      download({ timeRanges: [tr], lines, name });
+    }, "Failed to download region");
   return (
     <ContextMenu.Menu>
       {editable && (
@@ -387,8 +387,8 @@ const ContextMenuContent = ({
             </Menu.Item>
           )}
           <Menu.Divider />
-          <Menu.Item itemKey="download" onClick={handleDownloadCSV}>
-            <Icon.CSV /> Download region as CSV
+          <Menu.Item itemKey="download" onClick={handleDownload}>
+            <Icon.DownloadData /> Download region
           </Menu.Item>
           <Sift.Range.UploadRegionMenuItem name={name} getTimeRange={getTimeRange} />
           <Menu.Divider />
@@ -411,6 +411,7 @@ const Internal = (): ReactElement => {
   const relative = Base.isRelative(x1);
 
   const derived = Base.useLines();
+  const xChannel = Base.useXAxisChannel({ axisKey: "x1" });
   const scope: Visibility.Scope = {
     ranges: ranges.filter((r) => r.zero != null).map((r) => r.key),
     lines: derived.map((d) => d.key),
@@ -458,9 +459,10 @@ const Internal = (): ReactElement => {
   const handleHoveredChange = (h: Base.Hovered | null) => {
     hoveredRef.current = h;
   };
-  const csvLines: CSV.DownloadLine[] = derived.map((d) => ({
-    channels: { x: d.xChannel, y: d.yChannel },
-  }));
+  const downloadLines = Download.useLines(
+    xChannel ?? 0,
+    derived.map((d) => d.yChannel),
+  );
 
   const { enableTooltip, clickMode, hold } = Session.LinePlot.useSelectControlState();
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden();
@@ -475,22 +477,33 @@ const Internal = (): ReactElement => {
   );
 
   Zoom.useResetOnRangeChange({ key });
+  const linePlotRef = useRef<Base.FrameRef | null>(null);
+
+  const handleError = Status.useErrorHandler();
+
+  // The session outlives the space of a viewport, so it stores a box across the home
+  // view.
+  const toHome = async (b: box.Box): Promise<box.Box> =>
+    (await linePlotRef.current?.getHomeViewport(b)) ?? b;
 
   const handleViewportChange = useDebouncedCallback(
     ({ box: b, stage, mode }: Viewport.UseEvent) => {
       if (stage !== "end") return;
       if (mode === "select") dispatch(Session.LinePlot.setSelection({ key, box: b }));
       else
-        dispatch(
-          Session.LinePlot.storeViewport({
-            key,
-            pan: box.bottomLeft(b),
-            zoom: box.dims(b),
-          }),
-        );
+        handleError(async () => {
+          const home = await toHome(b);
+          dispatch(
+            Session.LinePlot.storeViewport({
+              key,
+              pan: box.bottomLeft(home),
+              zoom: box.dims(home),
+            }),
+          );
+        }, "Failed to store the view of the plot");
     },
     VIEWPORT_DEBOUNCE,
-    [dispatch, key],
+    [dispatch, key, handleError],
   );
 
   const handleOpenBreaksChange = ({
@@ -500,15 +513,18 @@ const Internal = (): ReactElement => {
   }: Base.OpenBreaksChange) => {
     // A view stored after the change would hold the times of the layout before it.
     handleViewportChange.flush();
-    dispatch(
-      Session.LinePlot.storeBreaks({
-        key,
-        open,
-        pan: box.bottomLeft(viewport),
-        zoom: box.dims(viewport),
-        selection,
-      }),
-    );
+    handleError(async () => {
+      const home = await toHome(viewport);
+      dispatch(
+        Session.LinePlot.storeBreaks({
+          key,
+          open,
+          pan: box.bottomLeft(home),
+          zoom: box.dims(home),
+          selection,
+        }),
+      );
+    }, "Failed to store the breaks of the plot");
   };
 
   const handleSelectRule = (ruleKey: string) =>
@@ -529,7 +545,6 @@ const Internal = (): ReactElement => {
     setMenuHovered(hoveredRef.current);
     menuProps.open(e);
   };
-  const linePlotRef = useRef<Base.FrameRef | null>(null);
   const [hasAnnotations, setHasAnnotations] = useState(false);
   const [zoomed, setZoomed] = useState<string | null>(null);
 
@@ -537,14 +552,14 @@ const Internal = (): ReactElement => {
     visible: vis.annotations.visible,
     onHasAnnotationsChange: setHasAnnotations,
     menu: (p: Base.Range.MenuProps) => (
-      <RangeAnnotationContextMenu lines={csvLines} range={p} />
+      <RangeAnnotationContextMenu lines={downloadLines} range={p} />
     ),
   };
 
   const [breaks, setBreaks] = useState<pLineplot.BreakCounts>({ open: 0, closed: 0 });
   const menuRenderProp = ({ keys }: Menu.ContextMenuMenuProps) => (
     <ContextMenuContent
-      csvLines={csvLines}
+      lines={downloadLines}
       linePlotRef={linePlotRef}
       editable={hasUpdatePermission}
       breaks={breaks}

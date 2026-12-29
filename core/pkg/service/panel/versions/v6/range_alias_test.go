@@ -32,16 +32,15 @@ var _ = Describe("RangeAliasTabsMigration", func() {
 	migrate := func(ctx SpecContext, p v6.Panel) v6.Panel {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
-		Expect(gorp.WrapWriter[v6.Key, v6.Panel](db).Set(ctx, p)).To(Succeed())
+		Expect(gorp.WrapWriter[v6.Key, *v6.Panel](db).Set(ctx, &p)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "Panel",
 			Migrations: []gorp.Migration{v6.RangeAliasTabsMigration},
 		})).To(Succeed())
 		var out v6.Panel
-		Expect(gorp.NewRetrieve[v6.Key, v6.Panel]().
-			Where(gorp.MatchKeys[v6.Key, v6.Panel](p.Key)).
-			Entry(&out).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v6.Key, *v6.Panel]().
+			Where(gorp.MatchKeys[v6.Key, *v6.Panel](p.Key)), &out).
 			Exec(ctx, db)).To(Succeed())
 		return out
 	}

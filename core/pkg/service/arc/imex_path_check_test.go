@@ -22,7 +22,7 @@ import (
 
 var _ = Describe("Check: a bare name that an older Arc file import keeps", func() {
 	It("Should read the top-level channel of the bare name, when the channel of the "+
-		"name in a folder that Arc cannot read has a higher key",
+		"name in a folder whose path needs quotes has a higher key",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
 			stand := MustSucceed(groupSvc.CreateOrRetrieve(

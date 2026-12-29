@@ -73,12 +73,12 @@ var _ = Describe("Signals", Ordered, func() {
 			Auth:    auth.Auth{Variant: auth.NoneAuth{}},
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[server.Key, server.Server]().Entry(&s).Exec(ctx, tx)
+			return gorp.NewCreate[server.Key, *server.Server]().Entry(&s).Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(s.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[server.Key, server.Server]().
-				Where(gorp.MatchKeys[server.Key, server.Server](s.Key)).
+			return gorp.NewDelete[server.Key, *server.Server]().
+				Where(gorp.MatchKeys[server.Key, *server.Server](s.Key)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
@@ -142,5 +142,25 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(normalized.Actions).To(HaveLen(2))
 		Expect(normalized.Actions[1].Set.Path).
 			To(Equal([]string{"writes", "valve", "request"}))
+	})
+
+	It("Should publish a create when a channel that a server holds is deleted", func(
+		ctx SpecContext,
+	) {
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_http_server_action_set",
+			func(ch channel.Key) *server.Server {
+				var s server.Server
+				s.SetDefaults()
+				s.Key = uuid.New()
+				s.Rack = env.Rack.EmbeddedKey
+				s.Name = "Weather API"
+				s.Address.Host = "weather.example.com"
+				s.Reads = []server.Read{{Channel: ch}}
+				return &s
+			},
+		)
 	})
 })

@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Input } from "@/input";
+import { preloadMath, settleMath } from "@/testutil";
 
 // The drag button ignores movement inside its threshold, then scales what is left, so a
 // drag to x carries a value of (x - THRESHOLD) at a unit scale.
@@ -49,14 +49,9 @@ const release = (el: HTMLElement, x: number): void => {
   fireEvent.pointerUp(el, pointer(x));
 };
 
-// Loads mathjs and lets every evaluation that started settle.
-const settle = async (): Promise<void> =>
-  await act(async () => {
-    await import("mathjs");
-    await scheduler.nextTask();
-  });
-
 describe("Input.Numeric", () => {
+  preloadMath();
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   });
@@ -359,7 +354,7 @@ describe("Input.Numeric", () => {
     it("should commit an expression on Enter", async () => {
       const onChange = vi.fn();
       enterExpression(render(<Input.Numeric value={5} onChange={onChange} />));
-      await settle();
+      await settleMath();
       expect(onChange).toHaveBeenCalledWith(120);
     });
 
@@ -369,7 +364,7 @@ describe("Input.Numeric", () => {
         render(<Input.Numeric value={5} onChange={onChange} />),
       );
       fireEvent.keyDown(input, { key: "Escape" });
-      await settle();
+      await settleMath();
       expect(onChange).not.toHaveBeenCalled();
     });
 
@@ -422,7 +417,7 @@ describe("Input.Numeric", () => {
       fireEvent.change(input, { target: { value: "2 * 3" } });
       fireEvent.blur(input);
       act(c);
-      await settle();
+      await settleMath();
       return rows.at(-1);
     };
 
@@ -461,7 +456,7 @@ describe("Input.Numeric", () => {
       fireEvent.change(input, { target: { value: "50 + 50" } });
       fireEvent.blur(input);
       c.rerender(<Input.Numeric value={1} onChange={second} />);
-      await settle();
+      await settleMath();
       expect(first).toHaveBeenCalledExactlyOnceWith(100);
       expect(second).not.toHaveBeenCalled();
     });
@@ -496,14 +491,14 @@ describe("Input.Numeric", () => {
       "should commit $typed in $unit as $expected",
       async ({ typed, unit, expected }) => {
         const { onChange } = commit(typed, unit);
-        await settle();
+        await settleMath();
         expect(onChange).toHaveBeenCalledWith(expected);
       },
     );
 
     it("should leave the shared mathjs instance without Ω", async () => {
       commit("2 kΩ", "Ω");
-      await settle();
+      await settleMath();
       const { evaluate } = await import("mathjs");
       expect(() => evaluate("2 kΩ")).toThrow();
     });
@@ -514,7 +509,7 @@ describe("Input.Numeric", () => {
 
     it("should trim float error from an expression without a unit", async () => {
       const { onChange } = commit("3 * 0.1");
-      await settle();
+      await settleMath();
       expect(onChange).toHaveBeenCalledWith(0.3);
     });
 
@@ -523,20 +518,32 @@ describe("Input.Numeric", () => {
       { typed: "123456789012345+1", expected: 123456789012346 },
     ])("should commit the integer $typed exactly", async ({ typed, expected }) => {
       const { onChange } = commit(typed);
-      await settle();
+      await settleMath();
       expect(onChange).toHaveBeenCalledWith(expected);
     });
 
     it("should revert a value in a unit that does not convert", async () => {
       const { onChange, input } = commit("5 ms", "Hz");
-      await settle();
+      await settleMath();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input.value).toEqual("5");
+    });
+
+    it.each([
+      { typed: "1 / 0" },
+      { typed: "-1 / 0" },
+      { typed: "Infinity" },
+      { typed: "1 / 0 kHz", unit: "Hz" },
+    ])("should revert $typed, which is not finite", async ({ typed, unit }) => {
+      const { onChange, input } = commit(typed, unit);
+      await settleMath();
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
     });
 
     it("should revert a value with a unit when the input has no unit", async () => {
       const { onChange, input } = commit("1 kHz");
-      await settle();
+      await settleMath();
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
     });
@@ -607,7 +614,7 @@ describe("Input.Numeric", () => {
 
     it("should round an evaluated expression", async () => {
       const onChange = commit("7 / 2", true);
-      await settle();
+      await settleMath();
       expect(onChange).toHaveBeenCalledWith(4);
     });
 

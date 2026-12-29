@@ -7,119 +7,108 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
-import { record } from "@synnaxlabs/x";
-
-import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
+import { Part } from "@/schematic/node/common/part";
 import {
-  type Behavior,
+  defineMounted,
+  defineProbe,
+  differential,
   drawFixed,
-  drawOnLine,
-  type FixedKindName,
-  type LineKindName,
-  type Port,
 } from "@/schematic/node/sensors/drawing";
 
-const INLINE: readonly Port[] = [
-  ["1", "left"],
-  ["2", "right"],
-];
-
-/** ON_LINE maps the name of each sensor that stands on a pipe to the kind it draws,
- * its handles, and what it shows. Each draws for the width of its pipe. */
-const ON_LINE = {
-  pressure_transmitter: ["pressure", INLINE, "reading"],
-  differential_pressure_transmitter: ["differential", INLINE, "reading"],
-  temperature_transmitter: ["temperature", INLINE, "reading"],
-  humidity_transmitter: ["humidity", INLINE, "reading"],
-  process_switch: ["process", INLINE, "contact"],
-  level_transmitter: ["level", [["1", "bottom"]], "reading"],
-} as const satisfies Record<
-  string,
-  readonly [kind: LineKindName, ports: readonly Port[], behavior: Behavior]
->;
-
-/** FIXED maps the name of each other sensor to the kind it draws and what it shows. */
-const FIXED = {
-  instrument_bubble: ["fieldBubble", "reading"],
-  instrument_bubble_panel: ["panelBubble", "reading"],
-  instrument_bubble_dcs: ["dcsBubble", "reading"],
-  instrument_bubble_computer: ["computerBubble", "reading"],
-  instrument_bubble_sis: ["sisBubble", "reading"],
-  gas_analyzer: ["analyzer", "reading"],
-  position_switch: ["proximity", "contact"],
-  gas_detector: ["gas", "reading"],
-  flame_detector: ["flame", "reading"],
-  load_cell: ["load", "reading"],
-  strain_gauge: ["strain", "reading"],
-  accelerometer: ["accel", "reading"],
-  displacement_sensor: ["lvdt", "reading"],
-  speed_sensor: ["speed", "reading"],
-  torque_sensor: ["torque", "reading"],
-  current_sensor: ["current", "reading"],
-  voltage_sensor: ["voltage", "reading"],
-} as const satisfies Record<string, readonly [kind: FixedKindName, behavior: Behavior]>;
-
-/** PARTS maps the name of each sensor that stands on a pipe to the function that draws
- * it for a pipe of a given outer width. */
-export const PARTS: Record<
-  keyof typeof ON_LINE,
-  (tube: number) => schematic.symbol.Spec
-> = record.map(
-  ON_LINE,
-  ([kind, ports, behavior]) =>
-    (tube: number) =>
-      drawOnLine(kind, ports, behavior, tube),
-);
-
-/** BUILTINS maps the name of each built-in sensor to its spec, a sensor on a line
- * drawn for a pipe of the default width. */
-export const BUILTINS: Record<
-  keyof typeof ON_LINE | keyof typeof FIXED,
-  schematic.symbol.Spec
-> = {
-  ...record.map(ON_LINE, ([kind, ports, behavior]) =>
-    drawOnLine(kind, ports, behavior),
-  ),
-  ...record.map(FIXED, ([kind, behavior]) => drawFixed(kind, behavior)),
-};
-
-/** LABELED_INSIDE holds the name of each sensor whose node's label sits on its face. */
-export const LABELED_INSIDE: ReadonlySet<string> = new Set([
-  "instrument_bubble",
-  "instrument_bubble_panel",
-  "instrument_bubble_dcs",
-  "instrument_bubble_computer",
-  "instrument_bubble_sis",
-]);
-
-/** NAMES maps the name of each built-in sensor to its names. A bubble's label is a tag
- * as ISA 5.1 writes one for its host. */
-export const NAMES = {
-  instrument_bubble: { name: "Field bubble", label: "PT 101" },
-  instrument_bubble_panel: { name: "Panel bubble", label: "PI 101" },
-  instrument_bubble_dcs: { name: "DCS bubble", label: "PIC 101" },
-  instrument_bubble_computer: { name: "Computer bubble", label: "PY 101" },
-  instrument_bubble_sis: { name: "Safety bubble", label: "PZT 102" },
-  pressure_transmitter: { name: "Pressure", label: "Pressure transmitter" },
+/** DEFINITIONS holds each sensor by its name. A bubble's label is a tag as ISA 5.1
+ * writes one for its host, and it sits on the bubble's face. */
+export const DEFINITIONS: Record<string, Custom.Definition> = {
+  instrument_bubble: {
+    name: "Field bubble",
+    label: "PT 101",
+    spec: drawFixed("fieldBubble", "reading"),
+    labelInside: true,
+  },
+  instrument_bubble_panel: {
+    name: "Panel bubble",
+    label: "PI 101",
+    spec: drawFixed("panelBubble", "reading"),
+    labelInside: true,
+  },
+  instrument_bubble_dcs: {
+    name: "DCS bubble",
+    label: "PIC 101",
+    spec: drawFixed("dcsBubble", "reading"),
+    labelInside: true,
+  },
+  instrument_bubble_computer: {
+    name: "Computer bubble",
+    label: "PY 101",
+    spec: drawFixed("computerBubble", "reading"),
+    labelInside: true,
+  },
+  instrument_bubble_sis: {
+    name: "Safety bubble",
+    label: "PZT 102",
+    spec: drawFixed("sisBubble", "reading"),
+    labelInside: true,
+  },
+  pressure_transmitter: {
+    name: "Pressure",
+    label: "Pressure transmitter",
+    ...defineMounted("pressure", Part.INLINE, "reading"),
+  },
   differential_pressure_transmitter: {
     name: "Differential pressure",
     label: "Differential pressure transmitter",
+    ...differential(Part.INLINE),
+    ownEnds: true,
   },
-  temperature_transmitter: { name: "Temperature", label: "Temperature transmitter" },
-  level_transmitter: { name: "Level", label: "Level transmitter" },
-  humidity_transmitter: { name: "Humidity", label: "Humidity transmitter" },
-  gas_analyzer: { name: "Gas analyzer", label: "Gas analyzer" },
-  process_switch: { name: "Process switch", label: "Process switch" },
-  position_switch: { name: "Position switch", label: "Position switch" },
-  gas_detector: { name: "Gas detector", label: "Gas detector" },
-  flame_detector: { name: "Flame detector", label: "Flame detector" },
-  load_cell: { name: "Load cell", label: "Load cell" },
-  strain_gauge: { name: "Strain gauge", label: "Strain gauge" },
-  accelerometer: { name: "Accelerometer", label: "Accelerometer" },
-  displacement_sensor: { name: "Displacement", label: "Displacement sensor" },
-  speed_sensor: { name: "Speed", label: "Speed sensor" },
-  torque_sensor: { name: "Torque", label: "Torque sensor" },
-  current_sensor: { name: "Current", label: "Current sensor" },
-  voltage_sensor: { name: "Voltage", label: "Voltage sensor" },
-} as const satisfies Record<keyof typeof BUILTINS, Names>;
+  temperature_transmitter: {
+    name: "Temperature",
+    label: "Temperature transmitter",
+    ...defineProbe("temperature"),
+  },
+  level_transmitter: {
+    name: "Level",
+    label: "Level transmitter",
+    ...defineMounted("level", [["1", "bottom"]], "reading"),
+  },
+  humidity_transmitter: {
+    name: "Humidity",
+    label: "Humidity transmitter",
+    ...defineProbe("humidity"),
+  },
+  gas_analyzer: { name: "Gas analyzer", spec: drawFixed("analyzer", "reading") },
+  process_switch: {
+    name: "Process switch",
+    ...defineMounted("process", Part.INLINE, "report"),
+  },
+  position_switch: { name: "Position switch", spec: drawFixed("proximity", "report") },
+  gas_detector: { name: "Gas detector", spec: drawFixed("gas", "reading") },
+  flame_detector: { name: "Flame detector", spec: drawFixed("flame", "reading") },
+  load_cell: { name: "Load cell", spec: drawFixed("load", "reading") },
+  strain_gauge: { name: "Strain gauge", spec: drawFixed("strain", "reading") },
+  accelerometer: { name: "Accelerometer", spec: drawFixed("accel", "reading") },
+  displacement_sensor: {
+    name: "Displacement",
+    label: "Displacement sensor",
+    spec: drawFixed("lvdt", "reading"),
+  },
+  speed_sensor: {
+    name: "Speed",
+    label: "Speed sensor",
+    spec: drawFixed("speed", "reading"),
+  },
+  torque_sensor: {
+    name: "Torque",
+    label: "Torque sensor",
+    spec: drawFixed("torque", "reading"),
+  },
+  current_sensor: {
+    name: "Current",
+    label: "Current sensor",
+    spec: drawFixed("current", "reading"),
+  },
+  voltage_sensor: {
+    name: "Voltage",
+    label: "Voltage sensor",
+    spec: drawFixed("voltage", "reading"),
+  },
+};

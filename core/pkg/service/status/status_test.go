@@ -12,11 +12,13 @@ package status_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -40,7 +42,7 @@ var _ = Describe("Status", Ordered, func() {
 		svc      *status.Service
 		w        status.Writer
 		labelSvc *label.Service
-		racks    *gorp.Table[rack.Key, rack.Rack]
+		racks    *gorp.Table[rack.Key, *rack.Rack]
 		tx       gorp.Tx
 	)
 	BeforeAll(func(ctx SpecContext) {
@@ -51,7 +53,7 @@ var _ = Describe("Status", Ordered, func() {
 		labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,
 		}))
-		racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+		racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 			DB:   db,
 			Name: string(resource.TypeRack),
 		}))
@@ -108,7 +110,7 @@ var _ = Describe("Status", Ordered, func() {
 					Time:    telem.Now(),
 					Details: details{Count: 9007199254740993},
 				}
-				Expect(gorp.NewCreate[status.Key, status.Status[details]]().
+				Expect(gorp.NewCreate[status.Key, *status.Status[details]]().
 					Entry(&s).
 					Exec(ctx, gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))).
 					To(Succeed())
@@ -266,7 +268,7 @@ var _ = Describe("Status", Ordered, func() {
 						s.Owner = &owner
 						Expect(w.Set(ctx, &s)).To(Succeed())
 						Expect(racks.NewDelete().
-							Where(gorp.MatchKeys[rack.Key, rack.Rack](3)).
+							Where(gorp.MatchKeys[rack.Key, *rack.Rack](3)).
 							Exec(ctx, tx)).To(Succeed())
 						Expect(svc.NewRetrieve[any]().
 							Where(status.MatchKeys[any](s.Key)).
@@ -612,6 +614,198 @@ var _ = Describe("Status", Ordered, func() {
 			})
 		})
 
+		Describe("OrderByTime", func() {
+			const (
+				early = "retrieve-c"
+				tieA  = "retrieve-a"
+				tieB  = "retrieve-b"
+			)
+			set := func(ctx SpecContext, key status.Key, time telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(w.Set(ctx, &status.Status[any]{
+					Key: key, Variant: status.VariantInfo, Time: time,
+				})).To(Succeed())
+			}
+			// keys returns the keys of the three statuses in the order of o.
+			keys := func(ctx SpecContext, o status.Order[any]) []status.Key {
+				GinkgoHelper()
+				var res []status.Status[any]
+				Expect(svc.NewRetrieve[any]().
+					Where(status.MatchKeys[any](early, tieA, tieB)).
+					OrderBy(o).
+					Entries(&res).
+					Exec(ctx, tx)).To(Succeed())
+				return lo.Map(res, func(s status.Status[any], _ int) status.Key {
+					return s.Key
+				})
+			}
+			BeforeEach(func(ctx SpecContext) {
+				set(ctx, tieB, 20)
+				set(ctx, tieA, 20)
+				set(ctx, early, 10)
+				Expect(tx.Commit(ctx)).To(Succeed())
+				openTx()
+			})
+
+			It("Should order by time, then by key", func(ctx SpecContext) {
+				Expect(keys(ctx, status.OrderByTime(gorp.DirectionAsc))).
+					To(Equal([]status.Key{early, tieA, tieB}))
+				Expect(keys(ctx, status.OrderByTime(gorp.DirectionDesc))).
+					To(Equal([]status.Key{tieB, tieA, early}))
+			})
+
+			It("Should resume strictly past a position", func(ctx SpecContext) {
+				Expect(keys(ctx, status.OrderByTimeAfter(gorp.DirectionAsc, 20, tieA))).
+					To(Equal([]status.Key{tieB}))
+				Expect(
+					keys(ctx, status.OrderByTimeAfter(gorp.DirectionDesc, 20, tieA)),
+				).
+					To(Equal([]status.Key{early}))
+			})
+
+			It("Should move a status that takes a new time", func(ctx SpecContext) {
+				set(ctx, early, 30)
+				Expect(tx.Commit(ctx)).To(Succeed())
+				openTx()
+				Expect(keys(ctx, status.OrderByTime(gorp.DirectionDesc))).
+					To(Equal([]status.Key{early, tieB, tieA}))
+			})
+		})
+
+		Describe("OrderByVariant", func() {
+			// The keys run against the order, so that no spec passes by storage order.
+			const (
+				errorKey    = "variant-9"
+				warningKey  = "variant-8"
+				loadingKey  = "variant-7"
+				infoKey     = "variant-6"
+				successA    = "variant-5"
+				successLow  = "variant-3"
+				successHigh = "variant-4"
+				disabledKey = "variant-1"
+			)
+			ordered := []status.Key{
+				errorKey, warningKey, loadingKey, infoKey,
+				successA, successLow, successHigh, disabledKey,
+			}
+			set := func(
+				ctx SpecContext,
+				key status.Key,
+				variant status.Variant,
+				name string,
+				time telem.TimeStamp,
+			) {
+				GinkgoHelper()
+				Expect(w.Set(ctx, &status.Status[any]{
+					Key: key, Name: name, Variant: variant, Time: time,
+				})).To(Succeed())
+			}
+			commit := func(ctx SpecContext) {
+				GinkgoHelper()
+				Expect(tx.Commit(ctx)).To(Succeed())
+				openTx()
+			}
+			retrieve := func(
+				ctx SpecContext, o status.Order[any], limit int,
+			) []status.Status[any] {
+				GinkgoHelper()
+				var res []status.Status[any]
+				Expect(svc.NewRetrieve[any]().
+					Where(status.MatchKeys[any](ordered...)).
+					OrderBy(o).
+					Limit(limit).
+					Entries(&res).
+					Exec(ctx, tx)).To(Succeed())
+				return res
+			}
+			keys := func(ctx SpecContext, o status.Order[any]) []status.Key {
+				GinkgoHelper()
+				return lo.Map(
+					retrieve(ctx, o, 0),
+					func(s status.Status[any], _ int) status.Key { return s.Key },
+				)
+			}
+			BeforeEach(func(ctx SpecContext) {
+				set(ctx, disabledKey, status.VariantDisabled, "a", 8)
+				// These two names tie, because the order ignores case.
+				set(ctx, successLow, status.VariantSuccess, "Pump", 7)
+				set(ctx, successHigh, status.VariantSuccess, "pump", 6)
+				set(ctx, successA, status.VariantSuccess, "motor", 5)
+				set(ctx, infoKey, status.VariantInfo, "z", 4)
+				set(ctx, loadingKey, status.VariantLoading, "z", 3)
+				set(ctx, warningKey, status.VariantWarning, "z", 2)
+				set(ctx, errorKey, status.VariantError, "z", 1)
+				commit(ctx)
+			})
+			// The other specs count the statuses in the database.
+			AfterEach(func(ctx SpecContext) {
+				Expect(w.Delete(ctx, ordered...)).To(Succeed())
+				commit(ctx)
+			})
+
+			It("Should order by severity, then by name, then by key", func(
+				ctx SpecContext,
+			) {
+				Expect(keys(ctx, status.OrderByVariant(gorp.DirectionAsc))).
+					To(Equal(ordered))
+				want := slices.Clone(ordered)
+				slices.Reverse(want)
+				Expect(keys(ctx, status.OrderByVariant(gorp.DirectionDesc))).
+					To(Equal(want))
+			})
+
+			DescribeTable("Should page through every status once",
+				func(ctx SpecContext, dir gorp.Direction) {
+					want := slices.Clone(ordered)
+					if dir == gorp.DirectionDesc {
+						slices.Reverse(want)
+					}
+					got := make([]status.Key, 0, len(want))
+					order := status.OrderByVariant(dir)
+					for range want {
+						page := retrieve(ctx, order, 1)
+						Expect(page).To(HaveLen(1))
+						last := page[0]
+						got = append(got, last.Key)
+						order = status.OrderByVariantAfter(
+							dir, last.Variant, last.Name, last.Key,
+						)
+					}
+					Expect(got).To(Equal(want))
+					Expect(retrieve(ctx, order, 1)).To(BeEmpty())
+				},
+				Entry("most severe first", gorp.DirectionAsc),
+				Entry("least severe first", gorp.DirectionDesc),
+			)
+
+			It("Should resume past a status whose variant changed", func(
+				ctx SpecContext,
+			) {
+				after := status.OrderByVariantAfter(
+					gorp.DirectionAsc, status.VariantLoading, "z", loadingKey,
+				)
+				set(ctx, loadingKey, status.VariantError, "z", 3)
+				commit(ctx)
+				Expect(keys(ctx, after)).To(Equal(ordered[3:]))
+			})
+
+			It("Should move a status that takes a new variant", func(ctx SpecContext) {
+				set(ctx, disabledKey, status.VariantError, "a", 8)
+				commit(ctx)
+				Expect(keys(ctx, status.OrderByVariant(gorp.DirectionAsc))).
+					To(Equal(append([]status.Key{disabledKey}, ordered[:7]...)))
+			})
+
+			It("Should keep the place of a status that takes a new time", func(
+				ctx SpecContext,
+			) {
+				set(ctx, successA, status.VariantSuccess, "motor", 100)
+				commit(ctx)
+				Expect(keys(ctx, status.OrderByVariant(gorp.DirectionAsc))).
+					To(Equal(ordered))
+			})
+		})
+
 		Describe("Limit", func() {
 			It("Should limit results", func(ctx SpecContext) {
 				var statuses []status.Status[any]
@@ -666,8 +860,8 @@ var _ = Describe("Status", Ordered, func() {
 				func(ctx SpecContext) {
 					// The delete skips the table, so the search index still holds the
 					// status.
-					Expect(gorp.NewDelete[status.Key, status.Status[any]]().
-						Where(gorp.MatchKeys[status.Key, status.Status[any]](
+					Expect(gorp.NewDelete[status.Key, *status.Status[any]]().
+						Where(gorp.MatchKeys[status.Key, *status.Status[any]](
 							"retrieve-b",
 						)).
 						Exec(ctx, tx)).To(Succeed())
@@ -1174,7 +1368,7 @@ var _ = Describe("Status", Ordered, func() {
 			Expect(w.Set(ctx, s)).To(Succeed())
 			called := false
 			svc.Observe().
-				OnChange(func(context.Context, gorp.TxReader[status.Key, status.Status[any]]) {
+				OnChange(func(context.Context, gorp.TxReader[status.Key, *status.Status[any]]) {
 					called = true
 				})
 			Expect(tx.Commit(ctx)).To(Succeed())

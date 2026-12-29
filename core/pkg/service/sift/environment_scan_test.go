@@ -46,7 +46,7 @@ var _ = Describe("Environment scan", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cfg := factoryConfig()
-		f = MustOpen(sift.OpenFactory(cfg))
+		f = openFactory(cfg)
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		r := rack.Rack{
 			Name:         "Sift",
@@ -58,18 +58,18 @@ var _ = Describe("Environment scan", func() {
 		rackKey = r.Key
 		scanTask = task.Task{
 			Key:    uuid.New(),
-			Rack:   rackKey,
-			Name:   "Sift Scanner",
+			Rack:   new(rackKey),
+			Name:   uuid.New().String(),
 			Type:   sift.ScanTaskType,
 			Config: toJSON(map[string]any{"rate": 20}),
 		}
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
 	})
 	start := func(ctx SpecContext) driver.Task {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
 		return dt
 	}
@@ -89,7 +89,7 @@ var _ = Describe("Environment scan", func() {
 		var e environment.Environment
 		e.SetDefaults()
 		e.Rack = rackKey
-		e.Name = "Production"
+		e.Name = "Production " + uuid.New().String()
 		e.Address = addr
 		e.Transport = environment.Transport{Variant: environment.PlaintextTransport{}}
 		e.APIKey = new(createAPIKey(ctx, key))
@@ -139,7 +139,7 @@ var _ = Describe("Environment scan", func() {
 		start(ctx)
 		stat := eventualStatus(ctx, e, status.VariantSuccess)
 		Expect(stat.Message).To(Equal("Connected to Sift"))
-		Expect(stat.Name).To(Equal("Production"))
+		Expect(stat.Name).To(Equal(e.Name))
 		Expect(stat.Details).To(Equal(environment.StatusDetails{
 			Rack:        rackKey,
 			Environment: e.Key,
@@ -173,7 +173,7 @@ var _ = Describe("Environment scan", func() {
 	It("Should connect over TLS with a stored authority", func(ctx SpecContext) {
 		pemText, keyText := certtestutil.NewPair()
 		ca := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "Sift CA"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem:  pemText,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -250,7 +250,7 @@ var _ = Describe("Environment scan", func() {
 
 	It("Should check an environment again when it changes", func(ctx SpecContext) {
 		scanTask.Config = toJSON(map[string]any{"rate": 0.001})
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
 		e := create(ctx, closedAddress(), fakeKey)
 		start(ctx)

@@ -7,9 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { destructor } from "@/destructor";
+
+/** Mutes console.error until the test finishes, and returns its spy. */
+const muteConsoleError = () => {
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => spy.mockRestore());
+  return spy;
+};
 
 describe("destructor", () => {
   describe("unwind", () => {
@@ -30,17 +37,13 @@ describe("destructor", () => {
     });
 
     it("should run the remaining destructors when one throws", () => {
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const first = vi.fn();
-        destructor.unwind(first, () => {
-          throw new Error("undo failure");
-        });
-        expect(first).toHaveBeenCalledTimes(1);
-        expect(consoleError).toHaveBeenCalled();
-      } finally {
-        consoleError.mockRestore();
-      }
+      const consoleError = muteConsoleError();
+      const first = vi.fn();
+      destructor.unwind(first, () => {
+        throw new Error("undo failure");
+      });
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalled();
     });
 
     it("should do nothing when given no destructors", () => {
@@ -109,42 +112,34 @@ describe("destructor", () => {
       });
 
       it("should run remaining destructors when one fails", async () => {
-        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-        try {
-          const chain = new destructor.Chain();
-          const undo = vi.fn();
-          chain.add(undo);
-          chain.add(() => {
-            throw new Error("undo failure");
-          });
-          await expect(
-            chain.guard(async () => {
-              throw new Error("network failure");
-            }),
-          ).rejects.toThrow("network failure");
-          expect(undo).toHaveBeenCalledTimes(1);
-          expect(consoleError).toHaveBeenCalled();
-        } finally {
-          consoleError.mockRestore();
-        }
+        const consoleError = muteConsoleError();
+        const chain = new destructor.Chain();
+        const undo = vi.fn();
+        chain.add(undo);
+        chain.add(() => {
+          throw new Error("undo failure");
+        });
+        await expect(
+          chain.guard(async () => {
+            throw new Error("network failure");
+          }),
+        ).rejects.toThrow("network failure");
+        expect(undo).toHaveBeenCalledTimes(1);
+        expect(consoleError).toHaveBeenCalled();
       });
 
       it("should log instead of throwing when a destructor fails", async () => {
-        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-        try {
-          const chain = new destructor.Chain();
-          chain.add(() => {
-            throw new Error("undo failure");
-          });
-          await expect(
-            chain.guard(async () => {
-              throw new Error("network failure");
-            }),
-          ).rejects.toThrow("network failure");
-          expect(consoleError).toHaveBeenCalled();
-        } finally {
-          consoleError.mockRestore();
-        }
+        const consoleError = muteConsoleError();
+        const chain = new destructor.Chain();
+        chain.add(() => {
+          throw new Error("undo failure");
+        });
+        await expect(
+          chain.guard(async () => {
+            throw new Error("network failure");
+          }),
+        ).rejects.toThrow("network failure");
+        expect(consoleError).toHaveBeenCalled();
       });
     });
   });

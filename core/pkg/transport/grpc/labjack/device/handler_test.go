@@ -80,8 +80,12 @@ var _ = Describe("Handler", func() {
 		pbDev := MustSucceed(devicepb.DeviceToPB(t7))
 		res := MustSucceed(grpcdevice.NewLabJackDeviceCreateServiceClient(conn).Exec(
 			ctx,
-			&grpcdevice.CreateRequest{Devices: []*devicepb.Device{pbDev}},
+			&grpcdevice.CreateRequest{
+				Devices:       []*devicepb.Device{pbDev},
+				RenameIfTaken: true,
+			},
 		))
+		Expect(received.RenameIfTaken).To(BeTrue())
 		Expect(received.Devices).To(Equal([]svcdevice.Device{t7}))
 		Expect(res.Devices[0].Key).To(Equal(t7.Key.String()))
 	})
@@ -182,5 +186,33 @@ var _ = Describe("Handler", func() {
 			ContainSubstring("invalid uuid"),
 			ContainSubstring(`"path":["key"]`),
 		)))
+	})
+
+	It("Should reject a delete with an invalid device key", func(ctx SpecContext) {
+		transport.LabJackDeviceDelete.BindHandler(func(
+			context.Context,
+			device.DeleteRequest,
+		) (struct{}, error) {
+			return struct{}{}, nil
+		})
+		Expect(grpcdevice.NewLabJackDeviceDeleteServiceClient(conn).Exec(
+			ctx,
+			&grpcdevice.DeleteRequest{Keys: []string{"not-a-uuid"}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["keys"]`)))
+	})
+
+	It("Should reject a created device with an invalid key", func(ctx SpecContext) {
+		transport.LabJackDeviceCreate.BindHandler(func(
+			context.Context,
+			device.CreateRequest,
+		) (device.CreateResponse, error) {
+			return device.CreateResponse{}, nil
+		})
+		Expect(grpcdevice.NewLabJackDeviceCreateServiceClient(conn).Exec(
+			ctx,
+			&grpcdevice.CreateRequest{
+				Devices: []*devicepb.Device{{Key: "not-a-uuid"}},
+			},
+		)).Error().To(MatchError(ContainSubstring(`"path":["devices"`)))
 	})
 })

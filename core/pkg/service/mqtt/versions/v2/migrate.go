@@ -101,9 +101,9 @@ func NewReadMigration(
 		"v62_mqtt_read_icd",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var olds []v1.ReadConfig
-			if err := gorp.NewRetrieve[uuid.UUID, v1.ReadConfig]().
-				Entries(&olds).
-				Exec(ctx, tx); err != nil || len(olds) == 0 {
+			if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v1.ReadConfig](), &olds).
+				Exec(ctx, tx); err != nil ||
+				len(olds) == 0 {
 				return err
 			}
 			tasks, err := retrieveTasks(ctx, tx, olds)
@@ -133,7 +133,9 @@ func NewReadMigration(
 					return errors.Wrapf(err, "config %s", old.Key)
 				}
 			}
-			return gorp.WrapWriter[uuid.UUID, ReadConfig](tx).Set(ctx, news...)
+			return gorp.WrapWriter[uuid.UUID, *ReadConfig](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(news)...)
 		},
 	)
 }
@@ -156,7 +158,7 @@ func migrateStored(
 	if err != nil {
 		return ReadConfig{}, err
 	}
-	if err = create(ctx, ic, paths, note); err != nil {
+	if err := create(ctx, ic, paths, note); err != nil {
 		return ReadConfig{}, err
 	}
 	return cfg, nil
@@ -169,11 +171,10 @@ func retrieveTasks(
 	cfgs []v1.ReadConfig,
 ) (map[uuid.UUID]task.Task, error) {
 	var tasks []task.Task
-	if err := gorp.NewRetrieve[task.Key, task.Task]().
-		Where(gorp.MatchKeys[task.Key, task.Task](
+	if err := gorp.BindValues(gorp.NewRetrieve[task.Key, *task.Task]().
+		Where(gorp.MatchKeys[task.Key, *task.Task](
 			lo.Map(cfgs, func(c v1.ReadConfig, _ int) task.Key { return c.Key })...,
-		)).
-		Entries(&tasks).
+		)), &tasks).
 		Exec(ctx, tx); err != nil {
 		return nil, errors.Wrap(err, "tasks of MQTT read configs")
 	}

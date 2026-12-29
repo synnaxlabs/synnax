@@ -48,9 +48,23 @@ import (
 // 1.4 s after a drop. With the default of 1 s, only one attempt comes in the first 2 s.
 const testReconnectInterval = 200 * time.Millisecond
 
+// runFactory opens a factory with cfg and runs it until the spec ends.
+func runFactory(cfg mqtt.FactoryConfig) *mqtt.Factory {
+	GinkgoHelper()
+	f := MustOpen(mqtt.OpenFactory(cfg))
+	StartRun(f.Run)
+	return f
+}
+
 func newFactory(queueSize int) driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(factoryConfig(queueSize))
+}
+
+// factoryConfig returns the config of a factory whose read tasks queue queueSize
+// messages.
+func factoryConfig(queueSize int) mqtt.FactoryConfig {
+	return mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -59,7 +73,7 @@ func newFactory(queueSize int) driver.Factory {
 		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize:         queueSize,
 		ReconnectInterval: testReconnectInterval,
-	}))
+	}
 }
 
 // shortSkipHold is the warning hold of a factory from newShortHoldFactory. A spec waits
@@ -70,7 +84,7 @@ const shortSkipHold = time.Second
 // last skip a message or drop a command.
 func newShortHoldFactory() driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -79,7 +93,7 @@ func newShortHoldFactory() driver.Factory {
 		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize: 64,
 		SkipHold:  shortSkipHold,
-	}))
+	})
 }
 
 // publishWatchers returns the count of goroutines that watch a publish of a session.
@@ -124,7 +138,7 @@ func newPublishStall(blocks bool) *publishStall {
 
 func (s *publishStall) factory() driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -137,7 +151,7 @@ func (s *publishStall) factory() driver.Factory {
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &stallingClient{Client: paho.NewClient(opts), stall: s}
 		},
-	}))
+	})
 }
 
 type stallingClient struct {
@@ -170,7 +184,7 @@ type subscribeStall struct {
 
 func (s *subscribeStall) factory() driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -182,7 +196,7 @@ func (s *subscribeStall) factory() driver.Factory {
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &subscribeStallingClient{Client: paho.NewClient(opts), stall: s}
 		},
-	}))
+	})
 }
 
 type subscribeStallingClient struct {
@@ -224,7 +238,7 @@ func createBroker(
 	edits ...func(*mqttbroker.Broker),
 ) mqttbroker.Broker {
 	GinkgoHelper()
-	b := mqttbroker.Broker{Rack: rackKey, Name: "Test Broker"}
+	b := mqttbroker.Broker{Rack: rackKey, Name: "Test Broker " + uuid.New().String()}
 	b.SetDefaults()
 	b.Address.Host = "127.0.0.1"
 	if port != 0 {
@@ -259,34 +273,83 @@ func movePort(ctx context.Context, b mqttbroker.Broker, port int) {
 	editBroker(ctx, b, "address", map[string]any{"host": "127.0.0.1", "port": port})
 }
 
-// createIndexed creates an index channel and one data channel of each data type.
-func createIndexed(
+// createChannels creates one stored channel of each data type.
+func createChannels(
 	ctx context.Context,
 	dataTypes ...telem.DataType,
-) (channel.Channel, []channel.Channel) {
+) []channel.Channel {
 	GinkgoHelper()
-	idx := channel.Channel{
-		Name:        UniqueChannelName(),
-		DataType:    telem.TimestampT,
-		IsIndex:     true,
-		Leaseholder: host,
+	channels := make([]channel.Channel, len(dataTypes))
+	for i, dt := range dataTypes {
+		channels[i] = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: dt,
+		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &idx)
+		return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
 	})).To(Succeed())
-	data := make([]channel.Channel, len(dataTypes))
+	return channels
+}
+
+// createFree creates one free channel of each data type, as a calculation writes them.
+func createFree(ctx context.Context, dataTypes ...telem.DataType) []channel.Channel {
+	GinkgoHelper()
+	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
-		data[i] = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    dt,
-			Leaseholder: host,
-			LocalIndex:  idx.LocalKey,
+		channels[i] = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: dt,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &data[i])
-		})).To(Succeed())
 	}
-	return idx, data
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+	})).To(Succeed())
+	return channels
+}
+
+// openCalculation opens a writer of the free channels keys, as a calculation does, and
+// returns a function that writes one frame: the samples of each channel, whose first
+// ones are at the given times. The writer closes at the end of the spec.
+func openCalculation(
+	ctx context.Context,
+	keys channel.Keys,
+) func(g Gomega, times telem.Series, samples ...telem.Series) {
+	GinkgoHelper()
+	// A calculation takes the clock of the stored channel that it reads.
+	input := createChannels(ctx, telem.Float64T)[0]
+	source := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           channel.Keys{input.Key()},
+		Start:          telem.SecondTS,
+		ControlSubject: testSubject,
+	}))
+	clock := source.Clocks()[input.Key()]
+	Expect(source.Close()).To(Succeed())
+	w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           keys,
+		Start:          telem.SecondTS,
+		ControlSubject: testSubject,
+		Aligned:        new(true),
+	}))
+	at := telem.NewAlignment(1, 0)
+	return func(g Gomega, times telem.Series, samples ...telem.Series) {
+		GinkgoHelper()
+		var (
+			fr   frame.Frame
+			size = times.Len()
+		)
+		times.Clock, times.Alignment = uint32(clock), at
+		fr = fr.Append(clock, times)
+		for i, s := range samples {
+			s.Clock, s.Alignment = uint32(clock), at
+			fr = fr.Append(keys[i], s)
+			size = max(size, s.Len())
+		}
+		at = at.AddSamples(uint32(size))
+		g.Expect(w.Write(fr)).To(BeTrue())
+	}
 }
 
 func createVirtual(ctx context.Context, dt telem.DataType) channel.Channel {
@@ -296,6 +359,14 @@ func createVirtual(ctx context.Context, dt telem.DataType) channel.Channel {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
 	return ch
+}
+
+// changeDataType changes the data type of ch to dt.
+func changeDataType(ctx context.Context, ch channel.Channel, dt telem.DataType) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), dt)
+	})).To(Succeed())
 }
 
 // newTask stores and returns a task of taskType on rackKey. It skips task.Writer,
@@ -312,10 +383,10 @@ func newTask(
 		Key:    uuid.New(),
 		Name:   "mqtt-task",
 		Type:   taskType,
-		Rack:   rackKey,
+		Rack:   new(rackKey),
 		Config: cfg,
 	}
-	Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 		To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -330,7 +401,7 @@ func newTask(
 func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 	GinkgoHelper()
 	configured := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+	DeferCleanup(func(ctx SpecContext) { Expect(configured.Stop(ctx)).To(Succeed()) })
 	StartRun(configured.Run)
 	return configured
 }
@@ -340,7 +411,7 @@ func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 func configure(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 	GinkgoHelper()
 	configured := MustSucceed(f.ConfigureTask(ctx, t, "configure"))
-	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+	DeferCleanup(func(ctx SpecContext) { Expect(configured.Stop(ctx)).To(Succeed()) })
 	StartRun(configured.Run)
 	return configured
 }
@@ -484,6 +555,28 @@ func brokerStatus(ctx context.Context, b mqttbroker.Broker) mqttbroker.Status {
 		query.ErrNotFound,
 	)).To(Succeed())
 	return stat
+}
+
+// storedTimes returns the time of every sample stored in ch.
+func storedTimes(ctx context.Context, ch channel.Channel) []telem.TimeStamp {
+	GinkgoHelper()
+	iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   []channel.Key{ch.Key()},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(iter.Close()).To(Succeed()) }()
+	var times []telem.TimeStamp
+	next := func() bool { return iter.Next(iterator.AutoSpan) }
+	for ok := iter.SeekFirst() && next(); ok; ok = next() {
+		fr := iter.Value()
+		for i, key := range fr.RawKeys() {
+			if key == ch.Key() && !fr.ShouldExcludeRaw(i) {
+				s := MustBeOK(fr.Time(i))
+				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+	}
+	return times
 }
 
 // stored returns every sample stored in ch.

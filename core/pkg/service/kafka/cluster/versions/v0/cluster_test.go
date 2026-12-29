@@ -43,7 +43,6 @@ var _ = Describe("Cluster", func() {
 		return v0.Read{
 			Topic:   "plant.temp",
 			Message: uuid.New(),
-			Index:   1,
 			Channel: 2,
 		}
 	}
@@ -194,11 +193,6 @@ var _ = Describe("Cluster", func() {
 			r.Pointer = "temp"
 			c.Reads = []v0.Read{r}
 		}, "pointer"),
-		Entry("a read with no index", func(c *v0.Cluster) {
-			r := read()
-			r.Index = 0
-			c.Reads = []v0.Read{r}
-		}, "index"),
 		Entry("a read with no channel", func(c *v0.Cluster) {
 			r := read()
 			r.Channel = 0
@@ -384,7 +378,6 @@ var _ = Describe("msgpack", func() {
 				RecordKey: new("pump"),
 				Message:   uuid.New(),
 				Pointer:   "/temp",
-				Index:     1,
 				Channel:   2,
 			}},
 		}

@@ -20,12 +20,15 @@ import { type RefObject, useEffect } from "react";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
+import { Gesture } from "@/schematic/gesture";
 import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
 import { useSingleDispatch } from "@/schematic/queries";
 import { tee } from "@/schematic/tee";
 import { useHits } from "@/schematic/useHits";
-import { Diagram as Base } from "@/vis/diagram";
+import { useMeasured } from "@/schematic/useMeasured";
+import { wall } from "@/schematic/wall";
+import { Diagram } from "@/vis/diagram";
 
 /** PULL is how far, in screen pixels, the cursor snaps onto a target or a direction. */
 const PULL = 8;
@@ -44,8 +47,9 @@ const TOUCH = 8;
 const DRAWING = CSS.BM("lines", "drawing");
 
 /** CONNECTING marks the diagram while a person drags a line out of a handle. A class,
- * unlike a :has() rule, restyles only the elements that depend on it. */
-const CONNECTING = CSS.BM("lines", "connecting");
+ * unlike a :has() rule, restyles only the elements that depend on it. Each free handle
+ * shows then, so the whole diagram follows a zoom. */
+const CONNECTING = [CSS.BM("lines", "connecting"), Diagram.LIVE_ZOOM_CLASS];
 
 const EDITABLE = CSS.editable(true) || "";
 
@@ -181,10 +185,11 @@ interface Preview {
 
 /**
  * usePen lets a person draw the exact path of a pipe into lines. Dragging from a free
- * handle to a handle connects them through the router. Letting go anywhere else places
- * a bend there, and each click after places more, at 0°, 45°, and 90° only. A click on
- * a handle finishes the pipe, and a click on another pipe joins it in a tee. A click on
- * a handle in use joins the pipe that holds it, through a tee one major grid step out.
+ * handle to a handle connects them through the router. Dropping on a straight pipe or
+ * an open elbow forms a tee. Letting go on empty canvas places a bend, and each click
+ * after places more, at 0°, 45°, and 90° only. Click a handle to finish the pipe or a
+ * pipe to form a tee. Clicking a handle in use joins the pipe that holds it through a
+ * tee one major grid step out.
  * A line that ends on the wall of a tank forms a nozzle there, snapped to the middle of
  * the side and to the grid, unless a handle of the tank sits where it would form.
  * An ⌥-drag out of a pipe draws a branch. Dragging the end grip of a selected pipe, or
@@ -196,12 +201,13 @@ export const usePen = (
   lines: Edge.Lines.Store,
   edges: RefObject<schematic.Edge[]>,
   configs: RefObject<Map<string, ElementConfig>>,
-  snapRef: RefObject<Base.snap.State | undefined>,
+  snapRef: RefObject<Diagram.snap.State>,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
   const dispatch = useSingleDispatch();
   const hits = useHits();
+  const { portsOf } = useMeasured();
 
   useEffect(() => {
     const width = Edge.Lines.tubeWidth(Edge.REGISTRY.pipe.defaultConfig().strokeWidth);
@@ -211,10 +217,6 @@ export const usePen = (
     // An ⌥-press on a pipe body branches from it. A press on a pipe end moves that end.
     let press: { client: xy.XY; pipe: string; end: End | null } | null = null;
     const nodes = () => store.nodesStore.getState().nodeLookup;
-    const portsOf = (node: string): Base.Port[] => {
-      const internals = nodes().get(node)?.internals;
-      return internals == null ? [] : Base.portsOf(internals);
-    };
     const dom = () => store.optionsStore.getState().domNode;
     const scale = (px: number): number => px / flow.getZoom();
     const pipeOf = (key: string): schematic.Edge | undefined =>
@@ -240,30 +242,44 @@ export const usePen = (
       return tee.vanishes(edges.current, left, pipe.key, joins) ? left : undefined;
     };
 
+    // React Flow starts a drag at the handle's center. Measure the room for the
+    // elbow and draw its approach from the same edge as the finished pipe.
+    const elbowSource = ({ source, param }: Session): Edge.Lines.End => {
+      const node = nodes().get(source.node);
+      if (node == null || param == null) return source;
+      const handle = Diagram.resolveEndpoint(node.internals, param);
+      return handle == null ? source : { node: source.node, handle };
+    };
+
     const preview = (s: Session): Preview => {
+      const source = s.tap?.elbow == null ? s.source : elbowSource(s);
       const placed = s.placed[s.placed.length - 1];
       const draft = (
         bends: xy.XY[],
         invalid: boolean,
         tap: tee.Tap | null,
       ): Edge.Lines.Draft => ({
-        source: s.source,
+        source,
         bends,
         target: s.target,
         invalid,
         replaces: s.edit?.pipe.key,
-        branches: s.origin?.pipe.key,
+        branches: s.origin?.pipe.key ?? tap?.pipe.key,
+        join:
+          tap == null
+            ? undefined
+            : { key: tap.pipe.key, part: tap.part, after: tee.after(tap), at: tap.at },
         tees: [s.origin, tap].flatMap((t) => (t == null ? [] : [t.at])),
         heals: healsOf(s, tap),
       });
       if (s.target != null)
         return { draft: draft(placed, false, null), guides: [], tap: null };
       const pull = scale(PULL);
-      const from = placed.at(-1) ?? s.source.handle.position;
+      const from = placed.at(-1) ?? source.handle.position;
       const leaving = placed.length === 0;
-      const before = placed.at(-2) ?? s.source.handle.position;
+      const before = placed.at(-2) ?? source.handle.position;
       const heading = leaving
-        ? Edge.Route.OUTWARD[s.source.handle.orientation]
+        ? Edge.Route.OUTWARD[source.handle.orientation]
         : Edge.Pen.heading(before, from);
       const tailTo = (to: xy.XY): xy.XY[] =>
         Edge.Pen.tail({ from, heading, leaving, to, posture: s.posture, pull, stub });
@@ -285,7 +301,7 @@ export const usePen = (
             gap,
           });
         const own = Edge.Pen.targetsOf({
-          points: [s.source.handle.position, ...placed],
+          points: [source.handle.position, ...placed],
           parts: [],
           width,
           gap,
@@ -303,9 +319,9 @@ export const usePen = (
       let invalid = false;
       for (const node of nodes().values()) {
         const routing = routingOf(node.id);
-        if (node.id === s.source.node || (routing !== "around" && routing !== "under"))
+        if (routing == null || !Edge.Lines.solid(routing) || node.id === s.source.node)
           continue;
-        const b = Base.internalNodeBox(node);
+        const b = Diagram.internalNodeBox(node);
         for (let i = 1; i < parts.length; i++)
           if (Edge.Pen.through(parts[i - 1], parts[i], b)) invalid = true;
       }
@@ -338,7 +354,7 @@ export const usePen = (
       let reach = scale(REACH);
       const moving = s.edit?.pipe.key;
       for (const node of nodes().values()) {
-        const ports = Base.portsOf(node.internals);
+        const ports = Diagram.portsOf(node.internals);
         for (const { param, ...handle } of ports) {
           const d = xy.distance(handle.position, s.cursor);
           if (d >= reach) continue;
@@ -365,6 +381,10 @@ export const usePen = (
         pipes: joinable(s),
         cursor: s.cursor,
         reach: scale(TOUCH),
+        source:
+          s.placed.at(-1)?.length === 0 && !s.origin && !s.edit
+            ? elbowSource(s).handle
+            : undefined,
         margin: stub,
       });
 
@@ -400,7 +420,7 @@ export const usePen = (
         const internals =
           tankOf(free.node) == null ? undefined : nodes().get(free.node)?.internals;
         const handle =
-          internals == null ? null : Base.resolveEndpoint(internals, free.param);
+          internals == null ? null : Diagram.resolveEndpoint(internals, free.param);
         const target: Target = handle == null ? free : { ...free, handle, wall: true };
         return { target, tap: null, node: free.node, d: from(target.handle.position) };
       }
@@ -413,7 +433,9 @@ export const usePen = (
           d: from(taken.handle.position),
         };
       const tap = tapNear(s);
-      return tap == null ? null : { target: null, tap, d: from(tap.at) };
+      return tap == null
+        ? null
+        : { target: null, tap, d: tap.distance ?? from(tap.at) };
     };
 
     // moving returns the handle that the end a person pulls leaves, if they pull one.
@@ -432,74 +454,27 @@ export const usePen = (
     // a nozzle that forms there, else a handle of the tank where the nozzle would form,
     // or the pipe that holds that handle in a tee. It returns null away from a wall.
     const wallNear = (s: Session): Aimed | null => {
-      const halfOf = (e: schematic.Edge): number =>
-        Edge.resolveSpec(e.config.variant).renderedWidth(e.config.strokeWidth) / 2;
       // The line takes the width of the pipe it redraws or branches from.
       const kin = s.edit?.pipe ?? s.origin?.pipe;
-      const half = kin == null ? width / 2 : halfOf(kin);
-      const grid = snapRef.current?.disabled === false ? Base.snap.GRID : undefined;
-      let nearest = Infinity;
-      let found: { node: string; spot: Node.Tank.Spot; at: xy.XY } | null = null;
-      for (const node of nodes().values()) {
-        const config = tankOf(node.id);
-        if (config == null || node.id === s.source.node) continue;
-        // The node's border holds the tank, so its handles sit inside the border.
-        const { width: inner } = config.dimensions;
-        const border = Math.max(0, ((node.measured.width ?? inner) - inner) / 2);
-        const origin = xy.translate(node.internals.positionAbsolute, border);
-        const spot = Node.Tank.spot({
-          outline: config,
-          cursor: xy.sub(s.cursor, origin),
-          origin,
-          grid,
-          pull: scale(PULL),
-          reach: scale(REACH),
-          half,
-        });
-        if (spot == null) continue;
-        const at = xy.translate(origin, spot.point);
-        const d = xy.distance(at, s.cursor);
-        if (d >= nearest) continue;
-        nearest = d;
-        found = { node: node.id, spot, at };
-      }
-      if (found == null) return null;
-      const { node, spot, at } = found;
-      const d = nearest;
-      const internals = nodes().get(node)?.internals;
-      const stored = tankOf(node)?.nozzles ?? {};
+      const half = kin == null ? width / 2 : wall.halfOf(kin);
       const leaving = moving(s);
-      // A handle that goes away once the line forms its nozzle, a default point with
-      // no pipe or a nozzle the pulled end leaves, holds the line only where it sits.
-      // Any other keeps the new nozzle clear of its fillets.
-      let best: { at: Base.Port; free: boolean; d: number } | null = null;
-      const ports = internals == null ? [] : Base.portsOf(internals);
-      for (const p of ports) {
-        const h = { node, param: p.param };
-        const free = port.free(
-          edges.current,
-          s.source.node,
-          h,
-          ports,
-          s.edit?.pipe.key,
-        );
-        const left = leaving?.node === node && leaving.param === p.param;
-        const goes =
-          free &&
-          (Object.keys(stored).length === 0 ||
-            (left && stored[p.param]?.blind !== true));
-        // A new nozzle keeps clear of the fillets of the pipe that holds the handle.
-        const holder = edges.current.find(
-          (e) =>
-            (e.source.node === node && e.source.param === p.param) ||
-            (e.target.node === node && e.target.param === p.param),
-        );
-        const held = holder == null ? half : halfOf(holder);
-        const radius = goes ? scale(PULL) : Node.Tank.clearance(half, held);
-        const d = xy.distance(p.position, at);
-        if (d <= radius && (best == null || d < best.d)) best = { at: p, free, d };
-      }
-      if (best == null) {
+      const near = wall.nearest({
+        nodes: nodes().values(),
+        configs: configs.current,
+        edges: edges.current,
+        source: s.source.node,
+        cursor: s.cursor,
+        zoom: flow.getZoom(),
+        snap: snapRef.current,
+        half,
+        pulled:
+          s.edit == null || leaving == null
+            ? undefined
+            : { pipe: s.edit.pipe.key, handle: leaving },
+      });
+      if (near == null) return null;
+      const { tank: node, spot, at, d } = near;
+      if (near.handle == null) {
         const handle = { position: at, orientation: spot.nozzle.edge };
         return {
           target: { node, handle, param: "", wall: true, nozzle: spot.nozzle },
@@ -508,9 +483,9 @@ export const usePen = (
           d,
         };
       }
-      const { param, ...handle } = best.at;
+      const { param, ...handle } = near.handle.port;
       const target: Target = { node, handle, param, wall: true };
-      if (best.free) return { target, tap: null, node, d };
+      if (near.handle.free) return { target, tap: null, node, d };
       return { target: null, tap: joinAt(s, target), node, d };
     };
 
@@ -522,9 +497,6 @@ export const usePen = (
       const facing = tee.side(s.origin, s.cursor);
       if (facing != null) s.source.handle.orientation = facing;
     };
-
-    const inside = (e: Event): boolean =>
-      e.target instanceof globalThis.Node && dom()?.contains(e.target) === true;
 
     const stop = (e: Event): void => {
       e.preventDefault();
@@ -579,12 +551,7 @@ export const usePen = (
           return ends.filter((h) => h.node === tank).map((h) => h.param);
         }),
       );
-      const nozzles = Node.Tank.add(config.nozzles, held, key, nozzle);
-      return schematic.setChanged({
-        key: tank,
-        base: config,
-        next: { ...config, nozzles },
-      });
+      return Node.Tank.add({ tank, config, held, key, nozzle });
     };
 
     const finish = (s: Session): void => {
@@ -594,10 +561,14 @@ export const usePen = (
         end();
         return;
       }
-      const { tap } = preview(s);
+      const { tap, draft } = preview(s);
       const actions: schematic.Action[] = [];
       let target: schematic.Handle;
-      const line = lines.line(Edge.Lines.DRAFT);
+      // A release can arrive before layout draws the final approach.
+      const points =
+        tap != null && draft != null
+          ? [draft.source.handle.position, ...draft.bends]
+          : lines.line(Edge.Lines.DRAFT)?.points;
       if (s.target?.nozzle != null) {
         const key = id.create();
         actions.push(...form(s, s.target.node, key, s.target.nozzle));
@@ -605,9 +576,9 @@ export const usePen = (
       } else if (s.target != null)
         target = { node: s.target.node, param: s.target.param };
       else if (tap != null) {
-        const before = line?.points.at(-2);
+        const before = points?.at(-2);
         const from = before == null ? null : tee.side(tap, before);
-        if (from == null) return;
+        if (from == null) return end();
         const t = tee.tee(tap, from);
         actions.push(...t.actions);
         target = t.end;
@@ -622,8 +593,7 @@ export const usePen = (
         s.target != null &&
         s.origin == null &&
         s.placed[s.placed.length - 1].length === 0;
-      const bends =
-        routed || line == null ? [] : Edge.Pen.clean(line.points).slice(1, -1);
+      const bends = routed || points == null ? [] : Edge.Pen.clean(points).slice(1, -1);
       if (s.edit != null && edited != null) {
         const { reversed } = s.edit;
         const ends = reversed
@@ -665,7 +635,7 @@ export const usePen = (
 
     const onPointerMove = (e: PointerEvent): void => {
       const s = session;
-      if (s == null || !inside(e)) return;
+      if (s == null || !Gesture.inside(dom(), e)) return;
       s.cursor = toFlow(e);
       aim(s);
       settle(s);
@@ -675,7 +645,7 @@ export const usePen = (
     const onPointerDown = (e: PointerEvent): void => {
       const s = session;
       if (s == null) return;
-      if (!inside(e)) return end();
+      if (!Gesture.inside(dom(), e)) return end();
       if (e.button !== 0) return;
       stop(e);
       if (s.target != null || preview(s).tap != null) finish(s);
@@ -684,7 +654,7 @@ export const usePen = (
 
     const onPointerUp = (e: PointerEvent): void => {
       const s = session;
-      if (s == null || (!s.holding && !inside(e))) return;
+      if (s == null || (!s.holding && !Gesture.inside(dom(), e))) return;
       stop(e);
       if (!s.holding) return;
       s.holding = false;
@@ -695,11 +665,11 @@ export const usePen = (
     };
 
     const onBlocked = (e: Event): void => {
-      if (session != null && inside(e)) stop(e);
+      if (session != null && Gesture.inside(dom(), e)) stop(e);
     };
 
     const onContextMenu = (e: MouseEvent): void => {
-      if (session == null || !inside(e)) return;
+      if (session == null || !Gesture.inside(dom(), e)) return;
       stop(e);
       end();
     };
@@ -714,11 +684,16 @@ export const usePen = (
         show(s);
         return;
       }
-      if (session == null) return;
       if (e.key === "Escape") {
         stop(e);
-        end();
-      } else if (e.key === "Backspace" || e.key === "Delete") {
+        if (drag != null) {
+          drag = null;
+          store.optionsStore.getState().cancelConnection();
+        }
+        return end();
+      }
+      if (session == null) return;
+      if (e.key === "Backspace" || e.key === "Delete") {
         stop(e);
         if (session.placed.length <= 1) return end();
         session.placed.pop();
@@ -753,7 +728,13 @@ export const usePen = (
     // on a port that holds one pipe, moves the end of that pipe once it moves.
     const onPress = (e: PointerEvent): void => {
       press = null;
-      if (session != null || drag != null || e.button !== 0 || !inside(e)) return;
+      if (
+        session != null ||
+        drag != null ||
+        e.button !== 0 ||
+        !Gesture.inside(dom(), e)
+      )
+        return;
       if (dom()?.classList.contains(EDITABLE) !== true) return;
       if (!(e.target instanceof Element)) return;
       const client = { x: e.clientX, y: e.clientY };
@@ -773,7 +754,14 @@ export const usePen = (
         if (node == null || param == null) return;
         const held = port.endsAt(edges.current, { node, param }, portsOf(node));
         if (held.length !== 1) return;
-        stop(e);
+        // Holding back the mouse events keeps React Flow from drawing a new pipe, and
+        // the focus from the symbol, so it takes the focus here. With ⌥ held, React
+        // Flow would also start a box selection from the press.
+        if (e.altKey) stop(e);
+        else e.preventDefault();
+        handle
+          .closest<HTMLElement>(".react-flow__node")
+          ?.focus({ preventScroll: true });
         const [{ pipe, end }] = held;
         press = { client, pipe: pipe.key, end };
         return;
@@ -782,7 +770,7 @@ export const usePen = (
       // The box around a selection covers its pipes, so a press in it finds the pipe by
       // position. Holding back the mouse events keeps the box from dragging the
       // selection, and a press that stays still still clicks the pipe.
-      if (e.target.closest(Base.BOX_SELECTOR) != null) {
+      if (e.target.closest(Diagram.BOX_SELECTOR) != null) {
         const pipe = hits.itemAt(client);
         if (pipe == null || pipeOf(pipe) == null) return;
         e.preventDefault();
@@ -870,7 +858,7 @@ export const usePen = (
       const fixed = end === "source" ? pipe.target : pipe.source;
       const node = nodes().get(fixed.node);
       const handle =
-        node == null ? null : Base.resolveEndpoint(node.internals, fixed.param);
+        node == null ? null : Diagram.resolveEndpoint(node.internals, fixed.param);
       if (handle == null) return;
       stop(e);
       const c = {
@@ -934,7 +922,9 @@ export const usePen = (
     // className when it changes, and drop the other.
     const unsubscribe = store.connectionStore.subscribe(({ connection }, prev) => {
       if (connection === prev.connection) return;
-      dom()?.classList.toggle(CONNECTING, connection.inProgress);
+      const classes = dom()?.classList;
+      if (connection.inProgress) classes?.add(...CONNECTING);
+      else classes?.remove(...CONNECTING);
       onConnection(connectionOf(connection));
     });
     window.addEventListener("keydown", onKeyDown, true);
@@ -942,12 +932,12 @@ export const usePen = (
     window.addEventListener("pointermove", onPressMove, true);
     return () => {
       unsubscribe();
-      dom()?.classList.remove(CONNECTING);
+      dom()?.classList.remove(...CONNECTING);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("pointerdown", onPress, true);
       window.removeEventListener("pointermove", onPressMove, true);
       detach();
       clear();
     };
-  }, [lines, edges, configs, flow, store, dispatch, hits, snapRef]);
+  }, [lines, edges, configs, flow, store, dispatch, hits, portsOf, snapRef]);
 };

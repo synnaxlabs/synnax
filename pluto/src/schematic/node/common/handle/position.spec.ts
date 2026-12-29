@@ -8,55 +8,55 @@
 // included in the file licenses/APL.txt.
 
 import type { location } from "@synnaxlabs/x";
-import { Position as RFPosition } from "@xyflow/react";
+import { Position } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 
 import { Handle } from "@/schematic/node/common/handle";
 
 const ORIENTATIONS: location.Outer[] = ["left", "right", "top", "bottom"];
 const POSITIONS: location.Outer[] = ["left", "right", "top", "bottom"];
-const RF_POSITIONS: RFPosition[] = [
-  RFPosition.Left,
-  RFPosition.Right,
-  RFPosition.Top,
-  RFPosition.Bottom,
+const RF_POSITIONS: Position[] = [
+  Position.Left,
+  Position.Right,
+  Position.Top,
+  Position.Bottom,
 ];
 
 describe("Handle.smart", () => {
   describe("identity orientation", () => {
     it("should pass through every position when orientation is left", () => {
-      expect(Handle.smart("left", "left")).toBe(RFPosition.Left);
-      expect(Handle.smart("right", "left")).toBe(RFPosition.Right);
-      expect(Handle.smart("top", "left")).toBe(RFPosition.Top);
-      expect(Handle.smart("bottom", "left")).toBe(RFPosition.Bottom);
+      expect(Handle.smart("left", "left")).toBe(Position.Left);
+      expect(Handle.smart("right", "left")).toBe(Position.Right);
+      expect(Handle.smart("top", "left")).toBe(Position.Top);
+      expect(Handle.smart("bottom", "left")).toBe(Position.Bottom);
     });
   });
 
   describe("180-degree rotations", () => {
     it("should flip horizontal positions when orientation is right", () => {
-      expect(Handle.smart("left", "right")).toBe(RFPosition.Right);
-      expect(Handle.smart("right", "right")).toBe(RFPosition.Left);
+      expect(Handle.smart("left", "right")).toBe(Position.Right);
+      expect(Handle.smart("right", "right")).toBe(Position.Left);
     });
 
     it("should flip vertical positions when orientation is right", () => {
-      expect(Handle.smart("top", "right")).toBe(RFPosition.Bottom);
-      expect(Handle.smart("bottom", "right")).toBe(RFPosition.Top);
+      expect(Handle.smart("top", "right")).toBe(Position.Bottom);
+      expect(Handle.smart("bottom", "right")).toBe(Position.Top);
     });
   });
 
   describe("90-degree rotations", () => {
     it("should rotate clockwise when orientation is top", () => {
-      expect(Handle.smart("left", "top")).toBe(RFPosition.Bottom);
-      expect(Handle.smart("right", "top")).toBe(RFPosition.Top);
-      expect(Handle.smart("top", "top")).toBe(RFPosition.Left);
-      expect(Handle.smart("bottom", "top")).toBe(RFPosition.Right);
+      expect(Handle.smart("left", "top")).toBe(Position.Bottom);
+      expect(Handle.smart("right", "top")).toBe(Position.Top);
+      expect(Handle.smart("top", "top")).toBe(Position.Left);
+      expect(Handle.smart("bottom", "top")).toBe(Position.Right);
     });
 
     it("should rotate counter-clockwise when orientation is bottom", () => {
-      expect(Handle.smart("left", "bottom")).toBe(RFPosition.Top);
-      expect(Handle.smart("right", "bottom")).toBe(RFPosition.Bottom);
-      expect(Handle.smart("top", "bottom")).toBe(RFPosition.Right);
-      expect(Handle.smart("bottom", "bottom")).toBe(RFPosition.Left);
+      expect(Handle.smart("left", "bottom")).toBe(Position.Top);
+      expect(Handle.smart("right", "bottom")).toBe(Position.Bottom);
+      expect(Handle.smart("top", "bottom")).toBe(Position.Right);
+      expect(Handle.smart("bottom", "bottom")).toBe(Position.Left);
     });
   });
 
@@ -87,10 +87,10 @@ describe("Handle.smart", () => {
 
 describe("Handle.swap", () => {
   it("should flip every cardinal direction by default", () => {
-    expect(Handle.swap(RFPosition.Left)).toBe(RFPosition.Right);
-    expect(Handle.swap(RFPosition.Right)).toBe(RFPosition.Left);
-    expect(Handle.swap(RFPosition.Top)).toBe(RFPosition.Bottom);
-    expect(Handle.swap(RFPosition.Bottom)).toBe(RFPosition.Top);
+    expect(Handle.swap(Position.Left)).toBe(Position.Right);
+    expect(Handle.swap(Position.Right)).toBe(Position.Left);
+    expect(Handle.swap(Position.Top)).toBe(Position.Bottom);
+    expect(Handle.swap(Position.Bottom)).toBe(Position.Top);
   });
 
   it("should be involutive (swap twice yields the original)", () => {
@@ -102,7 +102,7 @@ describe("Handle.swap", () => {
   });
 
   it("should flip when bypass is explicitly false", () => {
-    expect(Handle.swap(RFPosition.Left, false)).toBe(RFPosition.Right);
+    expect(Handle.swap(Position.Left, false)).toBe(Position.Right);
   });
 });
 

@@ -26,16 +26,15 @@ var _ = Describe("v0 -> v1 User migration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.WrapWriter[v0.Key, v0.User](db).Set(ctx, old)).To(Succeed())
+		Expect(gorp.WrapWriter[v0.Key, *v0.User](db).Set(ctx, &old)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "User",
 			Migrations: []gorp.Migration{v1.Migration},
 		})).To(Succeed())
 		var u v1.User
-		Expect(gorp.NewRetrieve[v1.Key, v1.User]().
-			Where(gorp.MatchKeys[v1.Key, v1.User](old.Key)).
-			Entry(&u).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.User]().
+			Where(gorp.MatchKeys[v1.Key, *v1.User](old.Key)), &u).
 			Exec(ctx, db)).To(Succeed())
 		return u
 	}

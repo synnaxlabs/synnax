@@ -10,6 +10,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"io"
 	nethttp "net/http"
@@ -19,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	ws "github.com/fasthttp/websocket"
+	ws "github.com/gorilla/websocket"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -90,11 +91,10 @@ func newStreamServerOptions(opts []StreamServerOption) streamServerOptions {
 
 type streamServer[RQ, RS freighter.Payload] struct {
 	alamos.Instrumentation
-	serverCtx context.Context
+	router *Router
 	streamServerOptions
 	errs    *errors.Codec
 	handler func(context.Context, freighter.ServerStream[RQ, RS]) error
-	wg      *sync.WaitGroup
 	path    string
 	freighter.MiddlewareCollector
 	writeDeadline    time.Duration
@@ -139,8 +139,8 @@ var upgrader = ws.Upgrader{
 	CheckOrigin:  func(*nethttp.Request) bool { return true },
 }
 
-// ServeHTTP implements http.Handler. It upgrades the request to a WebSocket and
-// returns when the stream ends.
+// ServeHTTP implements http.Handler. It upgrades the request to a WebSocket, hands the
+// stream to Run, and returns when the stream ends.
 func (s *streamServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
 	if !ws.IsWebSocketUpgrade(r) {
 		w.WriteHeader(nethttp.StatusUpgradeRequired)
@@ -161,7 +161,61 @@ func (s *streamServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Re
 		s.L.Debug("failed to upgrade stream", zap.Error(err))
 		return
 	}
-	s.handleSocket(iCtx, newCodec, conn)
+	if err = s.router.serveStream(r.Context().Done(), func(ctx context.Context) {
+		fCtx := iCtx
+		fCtx.Context = ctx
+		s.handleSocket(fCtx, newCodec, conn)
+	}); err != nil {
+		s.refuse(r.Context(), newCodec, conn, err)
+	}
+}
+
+// refuse closes the WebSocket of a stream that Run did not take, and sends err to the
+// peer.
+func (s *streamServer[RQ, RS]) refuse(
+	ctx context.Context,
+	newCodec func(context.Context) encoding.Codec,
+	c *ws.Conn,
+	err error,
+) {
+	stream := s.newStream(newCodec(ctx), c, nil, func() error { return nil }, nil)
+	s.closeStream(stream, err)
+}
+
+func (s *streamServer[RQ, RS]) newStream(
+	codec encoding.Codec,
+	c *ws.Conn,
+	forced <-chan struct{},
+	cause func() error,
+	done <-chan struct{},
+) *serverStream[RQ, RS] {
+	c.SetReadLimit(s.messageSizeLimit)
+	return &serverStream[RQ, RS]{streamCore: newStreamCore[RQ, RS](
+		streamCoreConfig{
+			writeDeadline: s.writeDeadline,
+			conn:          c,
+			codec:         codec,
+			errs:          s.errs,
+			forced:        forced,
+			cause:         cause,
+		},
+		done,
+	)}
+}
+
+// closeStream closes stream with err, and logs an error that an abrupt close by the
+// peer does not explain.
+func (s *streamServer[RQ, RS]) closeStream(stream *serverStream[RQ, RS], err error) {
+	// These errors occur when the client abruptly closes the connection (e.g. reloading
+	// web pages, closing the app). They're not anomalous.
+	if err := errors.Skip(
+		stream.close(err),
+		ws.ErrCloseSent,
+		syscall.EPIPE,
+		syscall.ECONNRESET,
+	); err != nil {
+		s.L.Error("error closing connection", zap.Error(err))
+	}
 }
 
 func (s *streamServer[RQ, RS]) handleSocket(
@@ -175,31 +229,12 @@ func (s *streamServer[RQ, RS]) handleSocket(
 		handlerCtx context.Context
 	)
 	defer close(exited)
-	streamCtx, cancel := context.WithCancel(ctx.Context)
-	defer cancel()
-	defer context.AfterFunc(s.serverCtx, cancel)()
-	ctx.Context = streamCtx
-	codec := newCodec(streamCtx)
-	c.SetReadLimit(s.messageSizeLimit)
-	stream := &serverStream[RQ, RS]{streamCore: newStreamCore[RQ, RS](
-		streamCoreConfig{
-			writeDeadline: s.writeDeadline,
-			conn:          c,
-			codec:         codec,
-			errs:          s.errs,
-			forced:        forced,
-			cause: func() error {
-				if handlerCtx == nil {
-					return nil
-				}
-				return context.Cause(handlerCtx)
-			},
-		},
-		ctx.Done(),
-	)}
-	// Register the stream with the server so it gets gracefully shut down.
-	s.wg.Add(1)
-	defer s.wg.Done()
+	stream := s.newStream(newCodec(ctx), c, forced, func() error {
+		if handlerCtx == nil {
+			return nil
+		}
+		return context.Cause(handlerCtx)
+	}, ctx.Done())
 	_, handlerErr := s.Exec(
 		ctx,
 		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
@@ -215,7 +250,7 @@ func (s *streamServer[RQ, RS]) handleSocket(
 			// sends them, so the client can start its deadline. Only a client that
 			// asks for keep-alives can join parts.
 			if interval > 0 {
-				stream.parts = partWriter{size: s.partSize, send: stream.sendPart}
+				stream.partSize = s.partSize
 				if err = stream.sendKeepAlive(); err != nil {
 					return oCtx, err
 				}
@@ -227,16 +262,7 @@ func (s *streamServer[RQ, RS]) handleSocket(
 			return oCtx, s.handler(ctx, stream)
 		}),
 	)
-	// These errors occur when the client abruptly closes the connection (e.g. reloading
-	// web pages, closing the app). They're not anomalous.
-	if err := errors.Skip(
-		stream.close(handlerErr),
-		ws.ErrCloseSent,
-		syscall.EPIPE,
-		syscall.ECONNRESET,
-	); err != nil {
-		s.L.Error("error closing connection", zap.Error(err))
-	}
+	s.closeStream(stream, handlerErr)
 }
 
 // watchForcedEnd ignores a plain cancellation.
@@ -277,7 +303,7 @@ func parseKeepAlive(params freighter.Params) (time.Duration, error) {
 	}
 	str, isString := raw.(string)
 	ns, err := strconv.ParseInt(str, 10, 64)
-	v := validate.New("stream")
+	v := validate.New()
 	if v.Ternary(
 		keepAliveParam,
 		!isString || err != nil,
@@ -296,37 +322,12 @@ func parseKeepAlive(params freighter.Params) (time.Duration, error) {
 // says that the next binary frame is a part, and that more parts follow it.
 var partMarker = []byte(`{"type":"part"}`)
 
-// partWriter buffers what it is written into parts of at most size bytes, and passes
-// each full part to send when more bytes follow it.
-type partWriter struct {
-	send func(part []byte) error
-	buf  []byte
-	size int
-}
-
-func (w *partWriter) Write(p []byte) (int, error) {
-	n := len(p)
-	for len(p) > 0 {
-		if len(w.buf) == w.size {
-			if err := w.send(w.buf); err != nil {
-				return n - len(p), err
-			}
-			w.buf = w.buf[:0]
-		}
-		k := min(len(p), w.size-len(w.buf))
-		w.buf = append(w.buf, p[:k]...)
-		p = p[k:]
-	}
-	return n, nil
-}
-
 type serverStream[RQ, RS freighter.Payload] struct {
 	// start is when the first keep-alive went out.
 	start time.Time
 	streamCore[RQ, RS]
-	// parts holds the part of a message that has not gone out yet. It is guarded by
-	// sendMu.
-	parts partWriter
+	// partSize is the largest frame of a message, or zero to send each message whole.
+	partSize int
 	// sendMu keeps a message whole: the handler sends one message at a time.
 	sendMu sync.Mutex
 	// mu serializes writes from the handler and the keep-alive ticker. A keep-alive can
@@ -334,23 +335,31 @@ type serverStream[RQ, RS freighter.Payload] struct {
 	mu sync.Mutex
 }
 
+// send encodes msg whole before it writes a frame. A codec can write part of a message
+// before it fails, and the peer would read that part as a message, or join it to the
+// next one.
 func (s *serverStream[RQ, RS]) send(msg WSMessage[RS]) error {
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()
-	if s.parts.size == 0 {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.streamCore.send(msg)
+	buf, ok := bufferPool.Get().(*bytes.Buffer)
+	if !ok {
+		panic("buffer pool holds a value that is not a *bytes.Buffer")
 	}
-	s.parts.buf = s.parts.buf[:0]
-	if err := s.codec.EncodeStream(&s.parts, msg); err != nil {
+	defer func() {
+		buf.Reset()
+		bufferPool.Put(buf)
+	}()
+	if err := s.codec.EncodeStream(buf, msg); err != nil {
 		return err
 	}
-	return s.writeFrame(s.parts.buf, false)
-}
-
-func (s *serverStream[RQ, RS]) sendPart(part []byte) error {
-	return s.writeFrame(part, true)
+	data := buf.Bytes()
+	for s.partSize > 0 && len(data) > s.partSize {
+		if err := s.writeFrame(data[:s.partSize], true); err != nil {
+			return err
+		}
+		data = data[s.partSize:]
+	}
+	return s.writeFrame(data, false)
 }
 
 func (s *serverStream[RQ, RS]) writeFrame(data []byte, marked bool) error {
@@ -467,7 +476,7 @@ func (s *serverStream[RQ, RS]) close(err error) (closeErr error) {
 	s.readMu.Lock()
 	defer s.readMu.Unlock()
 	for {
-		if _, err = s.receiveRaw(); err != nil {
+		if _, _, err = s.conn.NextReader(); err != nil {
 			if !ws.IsCloseError(err, ws.CloseNormalClosure, ws.CloseGoingAway) &&
 				!errors.Is(err, os.ErrDeadlineExceeded) {
 				s.L.Error(

@@ -11,9 +11,11 @@
 
 #include <string>
 
+#include "client/cpp/rack/types.gen.h"
+
 namespace driver::modbus {
 /// @brief the make the Console and clients write on Modbus server devices.
 const std::string MAKE = "Modbus";
 /// @brief integration name for Modbus.
-const std::string INTEGRATION_NAME = "modbus";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_MODBUS;
 }

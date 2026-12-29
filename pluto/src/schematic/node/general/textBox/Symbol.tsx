@@ -36,3 +36,13 @@ export const Symbol = ({
     />
   );
 };
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  label: _label,
+  textColor,
+  ...rest
+}: schematic.TextBoxNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return <TextBox {...rest} textColor={resolve(textColor)} value="Text box" />;
+};

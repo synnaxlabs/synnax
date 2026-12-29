@@ -233,9 +233,8 @@ var _ = Describe("Untyped built-in holders at start", func() {
 				return s.Message == "Renamed folder", nil
 			}
 			var statuses []status.Status[any]
-			Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-				Where(gorp.Match(isFolder)).
-				Entries(&statuses).
+			Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+				Where(gorp.Match(isFolder)), &statuses).
 				Exec(ctx, n.DB)).To(Succeed())
 			return len(statuses)
 		}

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -37,13 +38,14 @@ var _ = Describe("Group commit", func() {
 			Expect(log.Prepare(fs, 1, size)).To(Succeed())
 			Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{})).To(Succeed())
 			var (
-				l     *log.Log
-				cp    *checkpoint.Owner
-				ready = make(chan uint64, 8)
+				l       *log.Log
+				cp      *checkpoint.Owner
+				ready   = make(chan uint64, 8)
+				logDone = make(chan struct{})
 			)
 			st := MustSucceed(state.Open(state.Config{
 				Versions: set.New[uint16](1),
-				Version:  1,
+				Version:  testutil.Version(1),
 				Append:   func(e *log.Entry) { l.Append(e) },
 				Executor: goExec,
 				OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
@@ -52,7 +54,8 @@ var _ = Describe("Group commit", func() {
 					Pointers: 4096,
 					Span:     7 * telem.Day,
 				},
-				Now: func() telem.TimeStamp { return 0 },
+				Now:   func() telem.TimeStamp { return 0 },
+				After: logDone,
 			}, &state.Snapshot{}))
 			cp = MustSucceed(checkpoint.New(checkpoint.Config{
 				FS:      fs,
@@ -64,6 +67,7 @@ var _ = Describe("Group commit", func() {
 				},
 				OnFailed: noFailure,
 				Executor: goExec,
+				After:    logDone,
 			}))
 			l = MustSucceed(log.Start(log.Config{
 				FS:       fs,
@@ -81,21 +85,7 @@ var _ = Describe("Group commit", func() {
 				Sequence:      1,
 				DeleteReserve: reserve,
 			}))
-			ctx, cancel := context.WithCancel(context.Background())
-			DeferCleanup(cancel)
-			var owners sync.WaitGroup
-			for _, run := range []func(context.Context) error{st.Run, l.Run, cp.Run} {
-				owners.Go(func() {
-					defer GinkgoRecover()
-					Expect(run(ctx)).To(Succeed())
-				})
-			}
-			DeferCleanup(func() {
-				Expect(l.Close()).To(Succeed())
-				cp.Close()
-				Expect(st.Close()).To(Succeed())
-				owners.Wait()
-			})
+			runGroup(st, l, cp, logDone)
 			Eventually(ready).WithTimeout(fileTimeout).Should(Receive(Equal(uint64(2))))
 			budget := MustSucceed(segment.NewBudget(2, 2, goExec))
 			const commits = 40
@@ -131,7 +121,7 @@ var _ = Describe("Group commit", func() {
 								{Segment: id, Length: length, TailCRC: tail},
 							},
 						}
-						Expect(w.Commit(c)).To(Succeed())
+						Expect(w.Commit(nil, c)).Error().To(Succeed())
 						var e log.Entry
 						if i == 0 {
 							e.Add(&log.Create{

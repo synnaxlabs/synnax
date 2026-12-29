@@ -58,8 +58,8 @@ func renameEmbeddedRack(
 	v1Name := fmt.Sprintf("sy_node_%s_rack", hostKey)
 	v2Name := fmt.Sprintf("Node %s Embedded Driver", hostKey)
 
-	reader := gorp.WrapReader[Key, Rack](tx)
-	writer := gorp.WrapWriter[Key, Rack](tx)
+	reader := gorp.WrapReader[Key, *Rack](tx)
+	writer := gorp.WrapWriter[Key, *Rack](tx)
 
 	iter, err := reader.OpenIterator(gorp.IterOptions{})
 	if err != nil {
@@ -71,13 +71,13 @@ func renameEmbeddedRack(
 
 	for iter.First(); iter.Valid(); iter.Next() {
 		r := iter.Value()
-		if err = iter.Error(); err != nil {
+		if err := iter.Error(); err != nil {
 			return err
 		}
 		if r.Name == v1Name {
 			r.Name = v2Name
 			r.Embedded = true
-			if err = writer.Set(ctx, *r); err != nil {
+			if err := writer.Set(ctx, r); err != nil {
 				return err
 			}
 			ins.L.Info("renamed embedded rack from v1 to v2",
@@ -91,7 +91,7 @@ func renameEmbeddedRack(
 }
 
 func backfillStatuses(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) error {
-	reader := gorp.WrapReader[Key, Rack](tx)
+	reader := gorp.WrapReader[Key, *Rack](tx)
 	iter, err := reader.OpenIterator(gorp.IterOptions{})
 	if err != nil {
 		return err
@@ -103,7 +103,7 @@ func backfillStatuses(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) erro
 	var racks []Rack
 	for iter.First(); iter.Valid(); iter.Next() {
 		r := iter.Value()
-		if err = iter.Error(); err != nil {
+		if err := iter.Error(); err != nil {
 			return err
 		}
 		racks = append(racks, *r)

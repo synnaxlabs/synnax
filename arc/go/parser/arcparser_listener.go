@@ -127,6 +127,9 @@ type ArcParserListener interface {
 	// EnterFunction is called when entering the function production.
 	EnterFunction(c *FunctionContext)
 
+	// EnterMemberPath is called when entering the memberPath production.
+	EnterMemberPath(c *MemberPathContext)
+
 	// EnterQualifiedIdentifier is called when entering the qualifiedIdentifier production.
 	EnterQualifiedIdentifier(c *QualifiedIdentifierContext)
 
@@ -156,6 +159,9 @@ type ArcParserListener interface {
 
 	// EnterLocalVariable is called when entering the localVariable production.
 	EnterLocalVariable(c *LocalVariableContext)
+
+	// EnterVariableBody is called when entering the variableBody production.
+	EnterVariableBody(c *VariableBodyContext)
 
 	// EnterStatefulVariable is called when entering the statefulVariable production.
 	EnterStatefulVariable(c *StatefulVariableContext)
@@ -382,6 +388,9 @@ type ArcParserListener interface {
 	// ExitFunction is called when exiting the function production.
 	ExitFunction(c *FunctionContext)
 
+	// ExitMemberPath is called when exiting the memberPath production.
+	ExitMemberPath(c *MemberPathContext)
+
 	// ExitQualifiedIdentifier is called when exiting the qualifiedIdentifier production.
 	ExitQualifiedIdentifier(c *QualifiedIdentifierContext)
 
@@ -411,6 +420,9 @@ type ArcParserListener interface {
 
 	// ExitLocalVariable is called when exiting the localVariable production.
 	ExitLocalVariable(c *LocalVariableContext)
+
+	// ExitVariableBody is called when exiting the variableBody production.
+	ExitVariableBody(c *VariableBodyContext)
 
 	// ExitStatefulVariable is called when exiting the statefulVariable production.
 	ExitStatefulVariable(c *StatefulVariableContext)

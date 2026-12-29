@@ -26,4 +26,9 @@ Grant struct extends v0.Grant {
             rack, and answers on the key of the command that carries the grant.
         """
     }
+
+    @doc value """
+        lets a subject run one command once with secrets and certificates, such as for a
+        rack to test a connection before the device that uses them is saved.
+    """
 }

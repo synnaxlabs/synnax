@@ -78,16 +78,16 @@ func requestPolicy() server.RequestPolicy {
 	}
 }
 
-// read binds a float32 holding register at address to channel under index.
-func read(address uint16, index, ch channel.Key) server.Read {
+// read binds a float32 holding register at address to channel.
+func read(address uint16, ch channel.Key) server.Read {
 	return server.Read{
+		Key: ch.String(),
 		Location: server.Location{Variant: server.HoldingRegisterLocation{
 			Address: address,
 			Value: server.Value{
 				Variant: server.WholeValue{DataType: telem.NumericDataTypeFloat32},
 			},
 		}},
-		Index:   index,
 		Channel: ch,
 	}
 }
@@ -95,6 +95,7 @@ func read(address uint16, index, ch channel.Key) server.Read {
 // write binds the coil at address to channel.
 func write(address uint16, ch channel.Key) server.Write {
 	return server.Write{
+		Key: ch.String(),
 		Location: server.WriteLocation{
 			Variant: server.CoilWriteLocation{Address: address},
 		},
@@ -109,6 +110,7 @@ func holdingWrite(
 	ch channel.Key,
 ) server.Write {
 	return server.Write{
+		Key: ch.String(),
 		Location: server.WriteLocation{Variant: server.HoldingRegisterWriteLocation{
 			Address: address,
 			Value:   server.WriteValue{Variant: value},

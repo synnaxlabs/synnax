@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, modbus } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { channel, DataType, modbus } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -18,19 +21,13 @@ import { createModbusServer } from "@/feature/modbus/testutil";
 const client = createTestClient();
 
 const createChannels = async (count: number, dataType = DataType.UINT16) => {
-  const index = await client.channels.create({
-    name: uniqueName("modbus_time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
   const channels = await client.channels.create(
     Array.from({ length: count }, () => ({
       name: uniqueName("modbus"),
       dataType,
-      index: index.key,
     })),
   );
-  return { index: index.key, channels: channels.map(({ key }) => key) };
+  return { channels: channels.map(({ key }) => key) };
 };
 
 const holdingRead = (address: number) =>
@@ -112,7 +109,7 @@ describe("Modbus task bindings", () => {
   });
 
   describe("bind", () => {
-    it("should keep the read of another index at the same value", async () => {
+    it("should keep the read of another channel at the same value", async () => {
       const server = await createModbusServer(client);
       const fast = await createChannels(1);
       const slow = await createChannels(1);
@@ -121,7 +118,6 @@ describe("Modbus task bindings", () => {
         reads: [
           {
             location: Modbus.Task.readLocation(ch),
-            index: fast.index,
             channel: fast.channels[0],
           },
         ],
@@ -133,7 +129,6 @@ describe("Modbus task bindings", () => {
           reads: [
             {
               location: Modbus.Task.readLocation(ch),
-              index: slow.index,
               channel: slow.channels[0],
             },
           ],
@@ -144,8 +139,142 @@ describe("Modbus task bindings", () => {
         fast.channels[0],
         slow.channels[0],
       ]);
-      expect(Modbus.Task.readChannel(stored, ch, fast.index)).toBe(fast.channels[0]);
-      expect(Modbus.Task.readChannel(stored, ch, slow.index)).toBe(slow.channels[0]);
+      expect(Modbus.Task.readChannels(stored, ch)).toEqual([
+        fast.channels[0],
+        slow.channels[0],
+      ]);
+    });
+
+    it("should keep a read of the same index whose channel the caller cannot retrieve", async () => {
+      const server = await createModbusServer(client);
+      const {
+        channels: [hidden, own],
+      } = await createChannels(2);
+      const location = Modbus.Task.readLocation(holdingRead(3));
+      await Modbus.Task.bind(client, server, {
+        reads: [{ location, channel: hidden }],
+      });
+      const restricted = await createTestClientWithPolicy(client, [
+        { name: "own", objects: [channel.resourceID(own)], actions: ["retrieve"] },
+        {
+          name: "server",
+          objects: [modbus.server.resourceID(server.key)],
+          actions: ["retrieve", "update"],
+        },
+      ]);
+      try {
+        await Modbus.Task.bind(
+          restricted,
+          await client.modbus.servers.retrieve({ key: server.key }),
+          { reads: [{ location, channel: own }] },
+        );
+      } finally {
+        await restricted.close();
+      }
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.reads.map((r) => r.channel)).toEqual([hidden, own]);
+    });
+
+    it("should keep the read of another virtual channel at the same value", async () => {
+      const server = await createModbusServer(client);
+      const [first, second] = await client.channels.create([
+        { name: uniqueName("modbus"), dataType: DataType.UINT16, virtual: true },
+        { name: uniqueName("modbus"), dataType: DataType.UINT16, virtual: true },
+      ]);
+      const location = Modbus.Task.readLocation(holdingRead(3));
+      await Modbus.Task.bind(client, server, {
+        reads: [{ location, channel: first.key }],
+      });
+      await Modbus.Task.bind(
+        client,
+        await client.modbus.servers.retrieve({ key: server.key }),
+        { reads: [{ location, channel: second.key }] },
+      );
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.reads.map((r) => r.channel)).toEqual([first.key, second.key]);
+    });
+
+    it("should keep the bindings of two deploys that hold stale copies", async () => {
+      const server = await createModbusServer(client);
+      const { channels } = await createChannels(4);
+      const bindings = (address: number, read: number, write: number) => ({
+        reads: [
+          {
+            location: Modbus.Task.readLocation(holdingRead(address)),
+            channel: read,
+          },
+        ],
+        writes: [
+          {
+            location: Modbus.Task.writeLocation(holdingWrite(address)),
+            channel: write,
+          },
+        ],
+      });
+      await Modbus.Task.bind(client, server, bindings(1, channels[0], channels[1]));
+      await Modbus.Task.bind(client, server, bindings(2, channels[2], channels[3]));
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.reads.map(({ channel }) => channel)).toEqual([
+        channels[0],
+        channels[2],
+      ]);
+      expect(stored.writes.map(({ channel }) => channel)).toEqual([
+        channels[1],
+        channels[3],
+      ]);
+    });
+
+    it("should refuse a stale deploy that binds a value another deploy bound", async () => {
+      const server = await createModbusServer(client);
+      const { channels } = await createChannels(2);
+      const location = Modbus.Task.writeLocation(holdingWrite(3));
+      await Modbus.Task.bind(client, server, {
+        writes: [{ location, channel: channels[0] }],
+      });
+      await expect(
+        Modbus.Task.bind(client, server, {
+          writes: [{ location, channel: channels[1] }],
+        }),
+      ).rejects.toThrow("sets an address that another write sets");
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.writes.map(({ channel }) => channel)).toEqual([channels[0]]);
+    });
+
+    it("should refuse a stale deploy that binds a channel another deploy bound", async () => {
+      const server = await createModbusServer(client);
+      const { channels } = await createChannels(1);
+      const write = (address: number) => ({
+        location: Modbus.Task.writeLocation(holdingWrite(address)),
+        channel: channels[0],
+      });
+      await Modbus.Task.bind(client, server, { writes: [write(1)] });
+      await expect(
+        Modbus.Task.bind(client, server, { writes: [write(2)] }),
+      ).rejects.toThrow("must be unique");
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.writes.map(({ location }) => location.address)).toEqual([1]);
+    });
+
+    it("should keep a write that moved when a stale deploy takes its old address", async () => {
+      const { key } = await createModbusServer(client);
+      const { channels } = await createChannels(2);
+      const write = (channel: number, address: number) => ({
+        writes: [
+          { location: Modbus.Task.writeLocation(holdingWrite(address)), channel },
+        ],
+      });
+      const retrieve = async () => await client.modbus.servers.retrieve({ key });
+      await Modbus.Task.bind(client, await retrieve(), write(channels[0], 1));
+      const stale = await retrieve();
+      await Modbus.Task.bind(client, stale, write(channels[0], 2));
+      await Modbus.Task.bind(client, stale, write(channels[1], 1));
+      const { writes } = await retrieve();
+      expect(
+        writes.map(({ channel, location }) => [channel, location.address]),
+      ).toEqual([
+        [channels[0], 2],
+        [channels[1], 1],
+      ]);
     });
 
     it("should replace each write that sets an address of the new write", async () => {

@@ -229,9 +229,9 @@ var _ = Describe("Agreement", func() {
 				return b
 			}, "remote sent data type code 0, which this codec does not know"),
 			Entry("an unknown type code", func(b []byte) []byte {
-				b[6] = 17
+				b[6] = 200
 				return b
-			}, "remote sent data type code 17, which this codec does not know"),
+			}, "remote sent data type code 200, which this codec does not know"),
 			Entry("a variable type under a shared length", func(b []byte) []byte {
 				b[6] = byte(telem.DataTypeCodeString)
 				return b

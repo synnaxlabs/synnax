@@ -243,6 +243,8 @@ func (d *Decoder) Append(dst []byte, raw jsontext.Value) ([]byte, error) {
 		telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T:
 		return d.appendNumeric(dst, raw)
+	case telem.VideoT:
+		fallthrough
 	default:
 		panic(fmt.Sprintf("json: no decoder for data type %q", d.field.DataType))
 	}
@@ -503,10 +505,16 @@ type Encoder struct {
 }
 
 // NewEncoder returns an Encoder for f. It returns an error wrapping
-// validate.ErrValidation when f.Type cannot hold a sample of f.DataType, an enum value
-// does not convert to f.DataType, or a timestamp f has no valid TimeFormat.
+// validate.ErrValidation when no JSON value holds a sample of f.DataType, f.Type cannot
+// hold one, an enum value does not convert to f.DataType, or a timestamp f has no valid
+// TimeFormat.
 func NewEncoder(f Field) (*Encoder, error) {
 	dt := f.DataType
+	if dt == telem.VideoT {
+		return nil, errors.Wrapf(
+			validate.ErrValidation, "cannot convert %s to a JSON value", dt,
+		)
+	}
 	if dt != telem.TimestampT && !numeric(dt) && f.Type != String {
 		return nil, errors.Wrapf(
 			validate.ErrValidation, "data type %s only serializes as a string", dt,
@@ -613,6 +621,8 @@ func matches(dt telem.DataType, a, b []byte) bool {
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T, telem.TimestampT,
 		telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT:
 		return bytes.Equal(a, b)
+	case telem.VideoT:
+		fallthrough
 	default:
 		panic(fmt.Sprintf("json: invalid data type %q", dt))
 	}

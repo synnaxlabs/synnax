@@ -195,7 +195,7 @@ var _ = Describe("C++ aliases", func() {
 				valve Valve
 			}
 		`,
-			`#include "core/pkg/service/base/pb/base.pb.h"`,
+			"namespace service::base::pb {\nclass Valve;\n}",
 			"using proto_type = ::service::base::pb::Valve;",
 		),
 	)

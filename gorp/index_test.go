@@ -12,6 +12,7 @@ package gorp_test
 import (
 	"bytes"
 	"context"
+	"iter"
 	"math"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"go.uber.org/zap/zapcore"
@@ -90,15 +92,10 @@ func openIndexedTable[K gorp.Key, E gorp.Entry[K]](
 	}))
 }
 
-// failOnceDB wraps a kv.DB and forces the first OpenIterator call routed
-// directly to the DB to fail, allowing subsequent calls through to the
-// underlying DB. Calls routed through OpenTx().OpenIterator(...) are not
-// intercepted because tx OpenIterator dispatches off the underlying tx
-// rather than the wrapper. This is exactly the failure shape needed:
-// migrations open iterators via tx (so they succeed), populate opens
-// iterators via DB-as-Tx (so this trips them), and the post-failure
-// sequential-scan fallback in Retrieve also goes via DB-as-Tx and lands
-// on the second-call branch (success).
+// failOnceDB wraps a kv.DB and fails the first OpenIterator call routed directly to the
+// DB. Calls through OpenTx().OpenIterator(...) are not intercepted, because a tx
+// dispatches off the underlying tx. Migrations open iterators via tx and succeed, and
+// populate opens them via DB-as-Tx, so only populate fails.
 type failOnceDB struct {
 	kv.DB
 	calls atomic.Int32
@@ -132,31 +129,27 @@ func (b *blockingDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) 
 	return b.DB.OpenIterator(opts)
 }
 
-// failingCommitDB is a kv.DB whose transactions call during, when set, before they
-// commit. Once fail is set, each commit fails with it instead.
-type failingCommitDB struct {
-	kv.DB
+// commitHook calls during, when set, before each commit. Once fail is set, each commit
+// fails with it instead.
+type commitHook struct {
 	fail   error
 	during func()
 }
 
-type failingCommitTx struct {
-	kv.Tx
-	db *failingCommitDB
-}
-
-func (f *failingCommitDB) OpenTx() kv.Tx {
-	return failingCommitTx{Tx: f.DB.OpenTx(), db: f}
-}
-
-func (t failingCommitTx) Commit(ctx context.Context, opts ...any) error {
-	if t.db.during != nil {
-		t.db.during()
-	}
-	if t.db.fail == nil {
-		return t.Tx.Commit(ctx, opts...)
-	}
-	return t.db.fail
+func (h *commitHook) open() kv.DB {
+	return memkv.NewHooked(pebblekv.Config{OnCommit: func(
+		_ context.Context,
+		_ iter.Seq[[]byte],
+		commit func() error,
+	) error {
+		if h.during != nil {
+			h.during()
+		}
+		if h.fail == nil {
+			return commit()
+		}
+		return h.fail
+	}})
 }
 
 func wrapMsgpack(kvDB kv.DB) *gorp.DB {
@@ -183,14 +176,14 @@ var _ = Describe("Index", func() {
 			db = DeferClose(wrapMsgpack(memkv.New()))
 			StartRun(db.Run)
 			nameIdx = gorp.NewLookupIndex(
-				"name", func(e **indexedEntry) string { return (*e).Name },
+				"name", func(e *indexedEntry) string { return e.Name },
 			)
 			scoreIdx = gorp.NewSortedIndex(
-				"score", func(e **indexedEntry) int64 { return (*e).Score },
+				"score", func(e *indexedEntry) int64 { return e.Score },
 			)
 			table = DeferClose(openIndexedTable(ctx, db, nameIdx, scoreIdx))
 			Expect(table.NewCreate().
-				Entry(new(&indexedEntry{ID: 1, Name: "alpha", Score: 10})).
+				Entry(&indexedEntry{ID: 1, Name: "alpha", Score: 10}).
 				Exec(ctx, db)).To(Succeed())
 			byName, byScore = nil, nil
 			disconnect := table.Observe().OnChange(func(
@@ -214,7 +207,7 @@ var _ = Describe("Index", func() {
 			tx := db.OpenTx()
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
 			Expect(table.NewCreate().
-				Entry(new(&indexedEntry{ID: 1, Name: "zeta", Score: 99})).
+				Entry(&indexedEntry{ID: 1, Name: "zeta", Score: 99}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(tx.Commit(ctx)).To(Succeed())
 			Expect(byName).To(ConsistOf(int32(1)))
@@ -223,7 +216,7 @@ var _ = Describe("Index", func() {
 
 		It("Should find an entry written through the DB", func(ctx SpecContext) {
 			Expect(table.NewCreate().
-				Entry(new(&indexedEntry{ID: 2, Name: "zeta", Score: 99})).
+				Entry(&indexedEntry{ID: 2, Name: "zeta", Score: 99}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(byName).To(ConsistOf(int32(2)))
 			Expect(byScore).To(ConsistOf(int32(2)))
@@ -233,10 +226,10 @@ var _ = Describe("Index", func() {
 			"Should find a key once when its value does not change",
 			func(ctx SpecContext) {
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 2, Name: "zeta", Score: 99})).
+					Entry(&indexedEntry{ID: 2, Name: "zeta", Score: 99}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 2, Name: "zeta", Score: 99})).
+					Entry(&indexedEntry{ID: 2, Name: "zeta", Score: 99}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(byName).To(Equal([]int32{2}))
 				Expect(byScore).To(Equal([]int32{2}))
@@ -245,21 +238,21 @@ var _ = Describe("Index", func() {
 	})
 
 	It("Should not find an entry through a commit that fails", func(ctx SpecContext) {
-		failing := &failingCommitDB{DB: memkv.New()}
-		db := wrapMsgpack(failing)
+		failing := &commitHook{}
+		db := wrapMsgpack(failing.open())
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 		StartRun(db.Run)
 		nameIdx := gorp.NewLookupIndex(
-			"name", func(e **indexedEntry) string { return (*e).Name },
+			"name", func(e *indexedEntry) string { return e.Name },
 		)
 		table := openIndexedTable(ctx, db, nameIdx)
 		DeferCleanup(func() { Expect(table.Close()).To(Succeed()) })
 		Expect(table.NewCreate().
-			Entry(new(&indexedEntry{ID: 1, Name: "alpha"})).Exec(ctx, db)).To(Succeed())
+			Entry(&indexedEntry{ID: 1, Name: "alpha"}).Exec(ctx, db)).To(Succeed())
 		tx := db.OpenTx()
 		DeferCleanup(func() { Expect(tx.Close()).To(Succeed()) })
 		Expect(table.NewCreate().
-			Entry(new(&indexedEntry{ID: 1, Name: "zeta"})).Exec(ctx, tx)).To(Succeed())
+			Entry(&indexedEntry{ID: 1, Name: "zeta"}).Exec(ctx, tx)).To(Succeed())
 		var (
 			during   []*indexedEntry
 			inFlight []int32
@@ -282,26 +275,26 @@ var _ = Describe("Index", func() {
 		db := DeferClose(wrapMsgpack(memkv.New()))
 		StartRun(db.Run)
 		ratioIdx := gorp.NewSortedIndex(
-			"ratio", func(**indexedEntry) float64 { return math.NaN() },
+			"ratio", func(*indexedEntry) float64 { return math.NaN() },
 		)
 		table := DeferClose(openIndexedTable(ctx, db, ratioIdx))
 		Expect(table.NewCreate().
-			Entry(new(&indexedEntry{ID: 1, Name: "alpha"})).
+			Entry(&indexedEntry{ID: 1, Name: "alpha"}).
 			Exec(ctx, db)).To(Succeed())
 	})
 
 	It(
 		"Should find an entry only by its stored value during a commit that updates it",
 		func(ctx SpecContext) {
-			store := &failingCommitDB{DB: memkv.New()}
-			db := DeferClose(wrapMsgpack(store))
+			store := &commitHook{}
+			db := DeferClose(wrapMsgpack(store.open()))
 			StartRun(db.Run)
 			nameIdx := gorp.NewLookupIndex(
-				"name", func(e **indexedEntry) string { return (*e).Name },
+				"name", func(e *indexedEntry) string { return e.Name },
 			)
 			table := DeferClose(openIndexedTable(ctx, db, nameIdx))
 			Expect(table.NewCreate().
-				Entry(new(&indexedEntry{ID: 1, Name: "alpha"})).
+				Entry(&indexedEntry{ID: 1, Name: "alpha"}).
 				Exec(ctx, db)).To(Succeed())
 			retrieve := func(f gorp.Filter[int32, *indexedEntry]) []int32 {
 				GinkgoHelper()
@@ -316,7 +309,7 @@ var _ = Describe("Index", func() {
 				byNew = retrieve(nameIdx.Filter("zeta"))
 			}
 			Expect(table.NewCreate().
-				Entry(new(&indexedEntry{ID: 1, Name: "zeta"})).
+				Entry(&indexedEntry{ID: 1, Name: "zeta"}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(byOld).To(ConsistOf(int32(1)))
 			Expect(byNew).To(BeEmpty())
@@ -340,7 +333,7 @@ var _ = Describe("Index", func() {
 						Entries(&seed).Exec(ctx, idxDB)).To(Succeed())
 
 					nameIdx := gorp.NewLookupIndex(
-						"name", func(e **indexedEntry) string { return (*e).Name },
+						"name", func(e *indexedEntry) string { return e.Name },
 					)
 					table := openIndexedTable(ctx, idxDB, nameIdx)
 					defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -360,11 +353,11 @@ var _ = Describe("Index", func() {
 					)
 					corrupt[int32, *indexedEntry](ctx, idxDB, 2)
 					nameIdx := gorp.NewLookupIndex(
-						"name", func(e **indexedEntry) string { return (*e).Name },
+						"name", func(e *indexedEntry) string { return e.Name },
 					)
 					DeferClose(openIndexedTable(ctx, idxDB, nameIdx))
 					Expect(nameIdx.Get(ctx, nil, "alpha")).Error().
-						To(MatchError(gorp.ErrIndexInvalid))
+						To(matchIndexInvalid())
 				})
 
 			It("Should populate a bool-typed Lookup", func(ctx SpecContext) {
@@ -378,7 +371,7 @@ var _ = Describe("Index", func() {
 					Entries(&seed).Exec(ctx, idxDB)).To(Succeed())
 
 				flagIdx := gorp.NewLookupIndex(
-					"flag", func(e **indexedEntry) bool { return (*e).Flag },
+					"flag", func(e *indexedEntry) bool { return e.Flag },
 				)
 				table := openIndexedTable(ctx, idxDB, flagIdx)
 				defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -392,7 +385,7 @@ var _ = Describe("Index", func() {
 			var nameIdx *gorp.LookupIndex[int32, *indexedEntry, string]
 			BeforeEach(func(ctx SpecContext) {
 				nameIdx = gorp.NewLookupIndex(
-					"name", func(e **indexedEntry) string { return (*e).Name },
+					"name", func(e *indexedEntry) string { return e.Name },
 				)
 				DeferClose(openIndexedTable(ctx, idxDB, nameIdx))
 			})
@@ -404,11 +397,11 @@ var _ = Describe("Index", func() {
 						ctx,
 						idxDB,
 						gorp.NewLookupIndex(
-							"other", func(e **indexedEntry) string { return (*e).Name },
+							"other", func(e *indexedEntry) string { return e.Name },
 						),
 					))
 					Expect(other.NewCreate().
-						Entry(new(&indexedEntry{ID: 20, Name: "delta"})).
+						Entry(&indexedEntry{ID: 20, Name: "delta"}).
 						Exec(ctx, idxDB)).To(Succeed())
 					Expect(nameIdx.Get(ctx, nil, "delta")).To(Equal([]int32{20}))
 				},
@@ -416,7 +409,7 @@ var _ = Describe("Index", func() {
 
 			It("Should index newly created entries", func(ctx SpecContext) {
 				Expect(gorp.NewCreate[int32, *indexedEntry]().
-					Entry(new(&indexedEntry{ID: 10, Name: "gamma"})).
+					Entry(&indexedEntry{ID: 10, Name: "gamma"}).
 					Exec(ctx, idxDB)).To(Succeed())
 				Expect(nameIdx.Get(ctx, nil, "gamma")).To(ConsistOf(int32(10)))
 			})
@@ -425,12 +418,12 @@ var _ = Describe("Index", func() {
 				"Should reindex an entry when its indexed field changes",
 				func(ctx SpecContext) {
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(new(&indexedEntry{ID: 11, Name: "delta"})).
+						Entry(&indexedEntry{ID: 11, Name: "delta"}).
 						Exec(ctx, idxDB)).To(Succeed())
 					Expect(nameIdx.Get(ctx, nil, "delta")).To(ConsistOf(int32(11)))
 
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(new(&indexedEntry{ID: 11, Name: "epsilon"})).
+						Entry(&indexedEntry{ID: 11, Name: "epsilon"}).
 						Exec(ctx, idxDB)).To(Succeed())
 					Expect(nameIdx.Get(ctx, nil, "delta")).To(BeEmpty())
 					Expect(nameIdx.Get(ctx, nil, "epsilon")).To(ConsistOf(int32(11)))
@@ -439,7 +432,7 @@ var _ = Describe("Index", func() {
 
 			It("Should drop deleted entries from the index", func(ctx SpecContext) {
 				Expect(gorp.NewCreate[int32, *indexedEntry]().
-					Entry(new(&indexedEntry{ID: 12, Name: "zeta"})).
+					Entry(&indexedEntry{ID: 12, Name: "zeta"}).
 					Exec(ctx, idxDB)).To(Succeed())
 				Expect(nameIdx.Get(ctx, nil, "zeta")).To(ConsistOf(int32(12)))
 
@@ -453,12 +446,12 @@ var _ = Describe("Index", func() {
 				"Should leave the index unchanged when a set does not modify the indexed field",
 				func(ctx SpecContext) {
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(new(&indexedEntry{ID: 13, Name: "eta", Score: 5})).
+						Entry(&indexedEntry{ID: 13, Name: "eta", Score: 5}).
 						Exec(ctx, idxDB)).To(Succeed())
 					Expect(nameIdx.Get(ctx, nil, "eta")).To(ConsistOf(int32(13)))
 
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(new(&indexedEntry{ID: 13, Name: "eta", Score: 10})).
+						Entry(&indexedEntry{ID: 13, Name: "eta", Score: 10}).
 						Exec(ctx, idxDB)).To(Succeed())
 					Expect(nameIdx.Get(ctx, nil, "eta")).To(ConsistOf(int32(13)))
 				},
@@ -472,7 +465,7 @@ var _ = Describe("Index", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				nameIdx = gorp.NewLookupIndex(
-					"name", func(e **indexedEntry) string { return (*e).Name },
+					"name", func(e *indexedEntry) string { return e.Name },
 				)
 				table = DeferClose(openIndexedTable(ctx, idxDB, nameIdx))
 				seed := []*indexedEntry{
@@ -554,10 +547,10 @@ var _ = Describe("Index", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				nameIdx = gorp.NewLookupIndex(
-					"name", func(e **indexedEntry) string { return (*e).Name },
+					"name", func(e *indexedEntry) string { return e.Name },
 				)
 				categoryIdx = gorp.NewLookupIndex(
-					"category", func(e **indexedEntry) string { return (*e).Category },
+					"category", func(e *indexedEntry) string { return e.Category },
 				)
 				table = DeferClose(openIndexedTable(ctx, idxDB, nameIdx, categoryIdx))
 				seed := []*indexedEntry{
@@ -629,7 +622,7 @@ var _ = Describe("Index", func() {
 				"Should permit concurrent Filter calls while writes commit",
 				func(ctx SpecContext) {
 					nameIdx := gorp.NewLookupIndex(
-						"name", func(e **indexedEntry) string { return (*e).Name },
+						"name", func(e *indexedEntry) string { return e.Name },
 					)
 					table := openIndexedTable(ctx, idxDB, nameIdx)
 					defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -639,7 +632,7 @@ var _ = Describe("Index", func() {
 						defer GinkgoRecover()
 						for i := range int32(100) {
 							Expect(table.NewCreate().
-								Entry(new(&indexedEntry{ID: i, Name: "shared"})).
+								Entry(&indexedEntry{ID: i, Name: "shared"}).
 								Exec(ctx, idxDB)).To(Succeed())
 						}
 					})
@@ -665,11 +658,11 @@ var _ = Describe("Index", func() {
 					// The fix materializes children per Exec, so the race
 					// detector should stay quiet here.
 					nameIdx := gorp.NewLookupIndex(
-						"name", func(e **indexedEntry) string { return (*e).Name },
+						"name", func(e *indexedEntry) string { return e.Name },
 					)
 					categoryIdx := gorp.NewLookupIndex(
 						"category",
-						func(e **indexedEntry) string { return (*e).Category },
+						func(e *indexedEntry) string { return e.Category },
 					)
 					table := openIndexedTable(ctx, idxDB, nameIdx, categoryIdx)
 					defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -709,7 +702,7 @@ var _ = Describe("Index", func() {
 					// on those writes. The fix uses a local materialized
 					// copy per resolve call.
 					nameIdx := gorp.NewLookupIndex(
-						"name", func(e **indexedEntry) string { return (*e).Name },
+						"name", func(e *indexedEntry) string { return e.Name },
 					)
 					table := openIndexedTable(ctx, idxDB, nameIdx)
 					defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -750,7 +743,7 @@ var _ = Describe("Index", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				nameIdx = gorp.NewLookupIndex(
-					"name", func(e **indexedEntry) string { return (*e).Name },
+					"name", func(e *indexedEntry) string { return e.Name },
 				)
 				table = DeferClose(openIndexedTable(ctx, idxDB, nameIdx))
 				seed := []*indexedEntry{
@@ -766,7 +759,7 @@ var _ = Describe("Index", func() {
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
 
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 10, Name: "alpha"})).
+					Entry(&indexedEntry{ID: 10, Name: "alpha"}).
 					Exec(ctx, tx)).To(Succeed())
 
 				var res []*indexedEntry
@@ -783,7 +776,7 @@ var _ = Describe("Index", func() {
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 
 					Expect(table.NewCreate().
-						Entry(new(&indexedEntry{ID: 1, Name: "zeta"})).
+						Entry(&indexedEntry{ID: 1, Name: "zeta"}).
 						Exec(ctx, tx)).To(Succeed())
 
 					var oldMatches []*indexedEntry
@@ -823,7 +816,7 @@ var _ = Describe("Index", func() {
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 
 					Expect(table.NewCreate().
-						Entry(new(&indexedEntry{ID: 20, Name: "gamma"})).
+						Entry(&indexedEntry{ID: 20, Name: "gamma"}).
 						Exec(ctx, tx)).To(Succeed())
 
 					var res []*indexedEntry
@@ -839,7 +832,7 @@ var _ = Describe("Index", func() {
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
 
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 30, Name: "alpha"})).
+					Entry(&indexedEntry{ID: 30, Name: "alpha"}).
 					Exec(ctx, tx)).To(Succeed())
 
 				// Another Retrieve against the bare DB (a different
@@ -856,7 +849,7 @@ var _ = Describe("Index", func() {
 				func(ctx SpecContext) {
 					tx := idxDB.OpenTx()
 					Expect(table.NewCreate().
-						Entry(new(&indexedEntry{ID: 40, Name: "alpha"})).
+						Entry(&indexedEntry{ID: 40, Name: "alpha"}).
 						Exec(ctx, tx)).To(Succeed())
 					// Close without commit: cleanups fire via *tx.Close,
 					// dropping the delta. The global index should not
@@ -881,7 +874,7 @@ var _ = Describe("Index", func() {
 				func(ctx SpecContext) {
 					tx := idxDB.OpenTx()
 					Expect(table.NewCreate().
-						Entry(new(&indexedEntry{ID: 50, Name: "alpha"})).
+						Entry(&indexedEntry{ID: 50, Name: "alpha"}).
 						Exec(ctx, tx)).To(Succeed())
 					Expect(tx.Commit(ctx)).To(Succeed())
 					Expect(tx.Close()).To(Succeed())
@@ -897,7 +890,7 @@ var _ = Describe("Index", func() {
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
 
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 60, Name: "alpha"})).
+					Entry(&indexedEntry{ID: 60, Name: "alpha"}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(table.NewDelete().
 					Where(gorp.MatchKeys[int32, *indexedEntry](60)).
@@ -926,7 +919,7 @@ var _ = Describe("Index", func() {
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
 						Entries(&seed).Exec(ctx, idxDB)).To(Succeed())
 					scoreIdx := gorp.NewSortedIndex(
-						"score", func(e **indexedEntry) int64 { return (*e).Score },
+						"score", func(e *indexedEntry) int64 { return e.Score },
 					)
 					table := openIndexedTable(ctx, idxDB, scoreIdx)
 					defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -947,7 +940,7 @@ var _ = Describe("Index", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				scoreIdx = gorp.NewSortedIndex(
-					"score", func(e **indexedEntry) int64 { return (*e).Score },
+					"score", func(e *indexedEntry) int64 { return e.Score },
 				)
 				table = DeferClose(openIndexedTable(ctx, idxDB, scoreIdx))
 				seed := make([]*indexedEntry, 20)
@@ -1040,8 +1033,8 @@ var _ = Describe("Index", func() {
 			It("Should count the limit in matching entries", func(ctx SpecContext) {
 				var res []*indexedEntry
 				aboveFifty := gorp.Match(
-					func(_ gorp.Context, e **indexedEntry) (bool, error) {
-						return (*e).Score > 50, nil
+					func(_ gorp.Context, e *indexedEntry) (bool, error) {
+						return e.Score > 50, nil
 					},
 				)
 				Expect(table.NewRetrieve().
@@ -1066,8 +1059,8 @@ var _ = Describe("Index", func() {
 						Entries(&many).Exec(ctx, idxDB)).To(Succeed())
 					var res []*indexedEntry
 					odd := gorp.Match(
-						func(_ gorp.Context, e **indexedEntry) (bool, error) {
-							return (*e).ID >= 100 && (*e).ID%2 == 1, nil
+						func(_ gorp.Context, e *indexedEntry) (bool, error) {
+							return e.ID >= 100 && e.ID%2 == 1, nil
 						},
 					)
 					Expect(table.NewRetrieve().
@@ -1104,7 +1097,7 @@ var _ = Describe("Index", func() {
 						Where(gorp.And(
 							gorp.MatchKeys[int32, *indexedEntry](keys...),
 							gorp.Match(
-								func(gorp.Context, **indexedEntry) (bool, error) {
+								func(gorp.Context, *indexedEntry) (bool, error) {
 									matched++
 									return true, nil
 								},
@@ -1133,7 +1126,7 @@ var _ = Describe("Index", func() {
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 					moved := &indexedEntry{ID: 1, Score: 500}
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(&moved).Exec(ctx, tx)).To(Succeed())
+						Entry(moved).Exec(ctx, tx)).To(Succeed())
 					var res []*indexedEntry
 					Expect(table.NewRetrieve().
 						OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
@@ -1150,7 +1143,7 @@ var _ = Describe("Index", func() {
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 					moved := &indexedEntry{ID: 1, Score: 25}
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(&moved).Exec(ctx, tx)).To(Succeed())
+						Entry(moved).Exec(ctx, tx)).To(Succeed())
 					var res []*indexedEntry
 					Expect(table.NewRetrieve().
 						OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
@@ -1167,7 +1160,7 @@ var _ = Describe("Index", func() {
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 					moved := &indexedEntry{ID: 2, Score: 5}
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(&moved).Exec(ctx, tx)).To(Succeed())
+						Entry(moved).Exec(ctx, tx)).To(Succeed())
 					var res []*indexedEntry
 					Expect(table.NewRetrieve().
 						OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
@@ -1183,7 +1176,7 @@ var _ = Describe("Index", func() {
 					tx := idxDB.OpenTx()
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(new(&moved)).Exec(ctx, tx)).To(Succeed())
+						Entry(&moved).Exec(ctx, tx)).To(Succeed())
 					res := []indexedEntry{{ID: 99}}
 					Expect(gorp.BindValues(
 						table.NewRetrieve().
@@ -1233,7 +1226,7 @@ var _ = Describe("Index", func() {
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 					moved := &indexedEntry{ID: 1, Score: 500}
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(&moved).Exec(ctx, tx)).To(Succeed())
+						Entry(moved).Exec(ctx, tx)).To(Succeed())
 					var res []*indexedEntry
 					Expect(table.NewRetrieve().
 						OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
@@ -1251,7 +1244,7 @@ var _ = Describe("Index", func() {
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 					moved := &indexedEntry{ID: 1, Score: 500}
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(&moved).Exec(ctx, tx)).To(Succeed())
+						Entry(moved).Exec(ctx, tx)).To(Succeed())
 					var res []*indexedEntry
 					Expect(table.NewRetrieve().
 						Where(gorp.MatchKeys[int32, *indexedEntry](2, 1, 0)).
@@ -1269,7 +1262,7 @@ var _ = Describe("Index", func() {
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 					moved := &indexedEntry{ID: 15, Score: 5}
 					Expect(gorp.NewCreate[int32, *indexedEntry]().
-						Entry(&moved).Exec(ctx, tx)).To(Succeed())
+						Entry(moved).Exec(ctx, tx)).To(Succeed())
 					var res []*indexedEntry
 					Expect(table.NewRetrieve().
 						Where(gorp.MatchKeys[int32, *indexedEntry](2, 15, 9)).
@@ -1288,7 +1281,7 @@ var _ = Describe("Index", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			scoreIdx = gorp.NewSortedIndex(
-				"score", func(e **indexedEntry) int64 { return (*e).Score },
+				"score", func(e *indexedEntry) int64 { return e.Score },
 			)
 			table = DeferClose(openIndexedTable(ctx, idxDB, scoreIdx))
 			entries := make([]*indexedEntry, 10)
@@ -1409,7 +1402,7 @@ var _ = Describe("Index", func() {
 	Describe("Not with index-backed filters", func() {
 		It("Should negate an index-backed filter", func(ctx SpecContext) {
 			nameIdx := gorp.NewLookupIndex(
-				"name", func(e **indexedEntry) string { return (*e).Name },
+				"name", func(e *indexedEntry) string { return e.Name },
 			)
 			table := openIndexedTable(ctx, idxDB, nameIdx)
 			defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -1433,7 +1426,7 @@ var _ = Describe("Index", func() {
 			"Should negate And(indexed, eval) without dropping the index constraint",
 			func(ctx SpecContext) {
 				nameIdx := gorp.NewLookupIndex(
-					"name", func(e **indexedEntry) string { return (*e).Name },
+					"name", func(e *indexedEntry) string { return e.Name },
 				)
 				table := openIndexedTable(ctx, idxDB, nameIdx)
 				defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -1447,8 +1440,8 @@ var _ = Describe("Index", func() {
 					Entries(&seed).Exec(ctx, idxDB)).To(Succeed())
 
 				aboveFifty := gorp.Match(
-					func(_ gorp.Context, e **indexedEntry) (bool, error) {
-						return (*e).Score > 50, nil
+					func(_ gorp.Context, e *indexedEntry) (bool, error) {
+						return e.Score > 50, nil
 					},
 				)
 				// Not(And(name="a", score>50)) should exclude entries that
@@ -1468,10 +1461,10 @@ var _ = Describe("Index", func() {
 			"Should apply an index-backed Where filter with OrderBy",
 			func(ctx SpecContext) {
 				nameIdx := gorp.NewLookupIndex(
-					"name", func(e **indexedEntry) string { return (*e).Name },
+					"name", func(e *indexedEntry) string { return e.Name },
 				)
 				scoreIdx := gorp.NewSortedIndex(
-					"score", func(e **indexedEntry) int64 { return (*e).Score },
+					"score", func(e *indexedEntry) int64 { return e.Score },
 				)
 				table := openIndexedTable(ctx, idxDB, nameIdx, scoreIdx)
 				defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -1507,7 +1500,7 @@ var _ = Describe("Index", func() {
 			commitDB = DeferClose(wrapMsgpack(memkv.New()))
 			StartRun(commitDB.Run)
 			nameIdx = gorp.NewLookupIndex(
-				"name", func(e **indexedEntry) string { return (*e).Name },
+				"name", func(e *indexedEntry) string { return e.Name },
 			)
 			table = DeferClose(openIndexedTable(ctx, commitDB, nameIdx))
 		})
@@ -1517,7 +1510,7 @@ var _ = Describe("Index", func() {
 			func(ctx SpecContext) {
 				tx := commitDB.OpenTx()
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 1, Name: "alpha"})).
+					Entry(&indexedEntry{ID: 1, Name: "alpha"}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(tx.Commit(ctx)).To(Succeed())
 				Expect(tx.Close()).To(Succeed())
@@ -1531,7 +1524,7 @@ var _ = Describe("Index", func() {
 			func(ctx SpecContext) {
 				tx := commitDB.OpenTx()
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 2, Name: "beta"})).
+					Entry(&indexedEntry{ID: 2, Name: "beta"}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(tx.Close()).To(Succeed())
 
@@ -1541,7 +1534,7 @@ var _ = Describe("Index", func() {
 
 		It("Should update the index inline for DB-as-tx writes", func(ctx SpecContext) {
 			Expect(table.NewCreate().
-				Entry(new(&indexedEntry{ID: 3, Name: "gamma"})).
+				Entry(&indexedEntry{ID: 3, Name: "gamma"}).
 				Exec(ctx, commitDB)).To(Succeed())
 
 			Expect(nameIdx.Get(ctx, nil, "gamma")).To(ConsistOf(int32(3)))
@@ -1551,7 +1544,7 @@ var _ = Describe("Index", func() {
 			"Should remove deleted entries from the index on commit",
 			func(ctx SpecContext) {
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 4, Name: "delta"})).
+					Entry(&indexedEntry{ID: 4, Name: "delta"}).
 					Exec(ctx, commitDB)).To(Succeed())
 				Expect(nameIdx.Get(ctx, nil, "delta")).To(ConsistOf(int32(4)))
 
@@ -1572,7 +1565,7 @@ var _ = Describe("Index", func() {
 			"Should preserve committed entries when a delete is rolled back",
 			func(ctx SpecContext) {
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 5, Name: "epsilon"})).
+					Entry(&indexedEntry{ID: 5, Name: "epsilon"}).
 					Exec(ctx, commitDB)).To(Succeed())
 
 				tx := commitDB.OpenTx()
@@ -1591,7 +1584,7 @@ var _ = Describe("Index", func() {
 			"Should remove deleted entries inline for DB-as-tx deletes",
 			func(ctx SpecContext) {
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 6, Name: "zeta"})).
+					Entry(&indexedEntry{ID: 6, Name: "zeta"}).
 					Exec(ctx, commitDB)).To(Succeed())
 				Expect(nameIdx.Get(ctx, nil, "zeta")).To(ConsistOf(int32(6)))
 
@@ -1616,7 +1609,7 @@ var _ = Describe("Index", func() {
 
 		It("Should drop the deletes of a raw writer on commit", func(ctx SpecContext) {
 			Expect(table.NewCreate().
-				Entry(new(&indexedEntry{ID: 8, Name: "theta"})).
+				Entry(&indexedEntry{ID: 8, Name: "theta"}).
 				Exec(ctx, commitDB)).To(Succeed())
 			tx := commitDB.OpenTx()
 			Expect(gorp.WrapWriter[int32, *indexedEntry](tx).Delete(ctx, 8)).
@@ -1630,7 +1623,7 @@ var _ = Describe("Index", func() {
 			"Should drop the deletes of a query that no table binds",
 			func(ctx SpecContext) {
 				Expect(table.NewCreate().
-					Entry(new(&indexedEntry{ID: 9, Name: "iota"})).
+					Entry(&indexedEntry{ID: 9, Name: "iota"}).
 					Exec(ctx, commitDB)).To(Succeed())
 				Expect(gorp.NewDelete[int32, *indexedEntry]().
 					Where(gorp.MatchKeys[int32, *indexedEntry](9)).
@@ -1669,7 +1662,7 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 				Entries(&seed).Exec(ctx, idxDB)).To(Succeed())
 
 			toIdx := gorp.NewLookupIndex(
-				"to", func(e **relationEntry) string { return (*e).To },
+				"to", func(e *relationEntry) string { return e.To },
 			)
 			table := openIndexedTable(ctx, idxDB, toIdx)
 			defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -1686,14 +1679,14 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 		var toIdx *gorp.LookupIndex[string, *relationEntry, string]
 		BeforeEach(func(ctx SpecContext) {
 			toIdx = gorp.NewLookupIndex(
-				"to", func(e **relationEntry) string { return (*e).To },
+				"to", func(e *relationEntry) string { return e.To },
 			)
 			DeferClose(openIndexedTable(ctx, idxDB, toIdx))
 		})
 
 		It("Should index newly created entries", func(ctx SpecContext) {
 			Expect(gorp.NewCreate[string, *relationEntry]().
-				Entry(new(&relationEntry{From: "a", To: "x"})).
+				Entry(&relationEntry{From: "a", To: "x"}).
 				Exec(ctx, idxDB)).To(Succeed())
 			keys := MustSucceed(toIdx.Get(ctx, nil, "x"))
 			Expect(keys).To(HaveLen(1))
@@ -1703,7 +1696,7 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 		It("Should remove entries from the index on delete", func(ctx SpecContext) {
 			e := &relationEntry{From: "a", To: "x"}
 			Expect(
-				gorp.NewCreate[string, *relationEntry]().Entry(&e).Exec(ctx, idxDB),
+				gorp.NewCreate[string, *relationEntry]().Entry(e).Exec(ctx, idxDB),
 			).To(Succeed())
 			Expect(toIdx.Get(ctx, nil, "x")).To(HaveLen(1))
 
@@ -1728,7 +1721,7 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 					Entries(&seed).Exec(ctx, idxDB)).To(Succeed())
 
 				toIdx := gorp.NewLookupIndex(
-					"to", func(e **relationEntry) string { return (*e).To },
+					"to", func(e *relationEntry) string { return e.To },
 				)
 				table := openIndexedTable(ctx, idxDB, toIdx)
 				defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -1750,7 +1743,7 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 					Entries(&seed).Exec(ctx, idxDB)).To(Succeed())
 
 				toIdx := gorp.NewLookupIndex(
-					"to", func(e **relationEntry) string { return (*e).To },
+					"to", func(e *relationEntry) string { return e.To },
 				)
 				table := openIndexedTable(ctx, idxDB, toIdx)
 				defer func() { Expect(table.Close()).To(Succeed()) }()
@@ -1774,7 +1767,7 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			toIdx = gorp.NewLookupIndex(
-				"to", func(e **relationEntry) string { return (*e).To },
+				"to", func(e *relationEntry) string { return e.To },
 			)
 			table = DeferClose(openIndexedTable(ctx, idxDB, toIdx))
 			seed := []*relationEntry{
@@ -1790,7 +1783,7 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
 
 			Expect(table.NewCreate().
-				Entry(new(&relationEntry{From: "c", To: "x"})).
+				Entry(&relationEntry{From: "c", To: "x"}).
 				Exec(ctx, tx)).To(Succeed())
 
 			var res []*relationEntry
@@ -1820,7 +1813,7 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 			func(ctx SpecContext) {
 				tx := idxDB.OpenTx()
 				Expect(table.NewCreate().
-					Entry(new(&relationEntry{From: "z", To: "x"})).
+					Entry(&relationEntry{From: "z", To: "x"}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(tx.Close()).To(Succeed())
 
@@ -1833,7 +1826,7 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 		It("Should persist the staged insert on commit", func(ctx SpecContext) {
 			tx := idxDB.OpenTx()
 			Expect(table.NewCreate().
-				Entry(new(&relationEntry{From: "q", To: "x"})).
+				Entry(&relationEntry{From: "q", To: "x"}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(tx.Commit(ctx)).To(Succeed())
 			Expect(tx.Close()).To(Succeed())
@@ -1851,7 +1844,7 @@ var _ = Describe("Composite-string-keyed Lookup", func() {
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
 
 				rel := &relationEntry{From: "A", To: "B"}
-				Expect(table.NewCreate().Entry(&rel).Exec(ctx, tx)).To(Succeed())
+				Expect(table.NewCreate().Entry(rel).Exec(ctx, tx)).To(Succeed())
 
 				var descendants []*relationEntry
 				Expect(table.NewRetrieve().
@@ -1885,10 +1878,10 @@ var _ = Describe("Populate failure", func() {
 		Expect(gorp.NewCreate[int32, *indexedEntry]().
 			Entries(&seed).Exec(ctx, db)).To(Succeed())
 		nameIdx = gorp.NewLookupIndex(
-			"name", func(e **indexedEntry) string { return (*e).Name },
+			"name", func(e *indexedEntry) string { return e.Name },
 		)
 		scoreIdx = gorp.NewSortedIndex(
-			"score", func(e **indexedEntry) int64 { return (*e).Score },
+			"score", func(e *indexedEntry) int64 { return e.Score },
 		)
 		var ins alamos.Instrumentation
 		ins, logs = ObservedInstrumentation(zapcore.ErrorLevel)
@@ -1900,7 +1893,7 @@ var _ = Describe("Populate failure", func() {
 			})),
 		)
 		Expect(nameIdx.Get(ctx, nil, "alpha")).Error().
-			To(MatchError(gorp.ErrIndexInvalid))
+			To(matchIndexInvalid())
 	})
 
 	It("Should log the populate error", func() {
@@ -1911,92 +1904,40 @@ var _ = Describe("Populate failure", func() {
 		).To(ContainSubstring("populate boom"))
 	})
 
-	It("Should fall back to a sequential scan from Retrieve via Filter",
-		func(ctx SpecContext) {
+	DescribeTable(
+		"Should fail a retrieve that filters on the index",
+		func(ctx SpecContext, filter func() gorp.Filter[int32, *indexedEntry]) {
 			var got []*indexedEntry
 			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(nameIdx.Filter("alpha")).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(1), int32(3)))
-		})
-
-	It(
-		"Should preserve a MatchKeys sibling when the indexed child fails to populate",
-		func(ctx SpecContext) {
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(gorp.And(
+				Where(filter()).
+				Entries(&got).Exec(ctx, db)).To(matchIndexInvalid())
+		},
+		Entry("by Filter", func() gorp.Filter[int32, *indexedEntry] {
+			return nameIdx.Filter("alpha")
+		}),
+		Entry(
+			"by And with a MatchKeys sibling",
+			func() gorp.Filter[int32, *indexedEntry] {
+				return gorp.And(
 					nameIdx.Filter("alpha"),
 					gorp.MatchKeys[int32, *indexedEntry](1),
-				)).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(1)))
-		},
-	)
-
-	It("Should fall back to a sequential scan for Or when populate fails",
-		func(ctx SpecContext) {
-			// The "gamma" branch matches nothing, so a fallback that matched every
-			// entry would include the "beta" entry.
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(gorp.Or(
-					nameIdx.Filter("alpha"),
-					nameIdx.Filter("gamma"),
-				)).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(1), int32(3)))
-		})
-
-	It(
-		"Should fall back to a sequential scan for a sorted range",
-		func(ctx SpecContext) {
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(scoreIdx.FilterRange(&gorp.Bound[int64]{Value: 15}, nil)).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(2), int32(3)))
-		},
-	)
-
-	It(
-		"Should narrow an And of ranges by the range whose index populated",
-		func(ctx SpecContext) {
-			healthy := gorp.NewSortedIndex(
-				"score", func(e **indexedEntry) int64 { return (*e).Score },
+				)
+			},
+		),
+		Entry("by Or", func() gorp.Filter[int32, *indexedEntry] {
+			return gorp.Or(nameIdx.Filter("alpha"), nameIdx.Filter("gamma"))
+		}),
+		Entry("by Not", func() gorp.Filter[int32, *indexedEntry] {
+			return gorp.Not(nameIdx.Filter("alpha"))
+		}),
+		Entry("by a sorted range", func() gorp.Filter[int32, *indexedEntry] {
+			return scoreIdx.FilterRange(&gorp.Bound[int64]{Value: 15}, nil)
+		}),
+		Entry("by an And of sorted ranges", func() gorp.Filter[int32, *indexedEntry] {
+			return gorp.And(
+				scoreIdx.FilterRange(&gorp.Bound[int64]{Value: 15}, nil),
+				scoreIdx.FilterRange(nil, &gorp.Bound[int64]{Value: 25}),
 			)
-			DeferClose(
-				MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, *indexedEntry]{
-					DB:      db,
-					Name:    "healthy",
-					Indexes: []gorp.Index[int32, *indexedEntry]{healthy},
-				})),
-			)
-			Expect(healthy.Get(ctx, nil, 20)).To(ConsistOf(int32(2)))
-			read := 0
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(gorp.And(
-					gorp.Match(func(gorp.Context, **indexedEntry) (bool, error) {
-						read++
-						return true, nil
-					}),
-					scoreIdx.FilterRange(&gorp.Bound[int64]{Value: 15}, nil),
-					healthy.FilterRange(nil, &gorp.Bound[int64]{Value: 25}),
-				)).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(2)))
-			Expect(read).To(Equal(2))
-		},
+		}),
 	)
-
-	It("Should fall back to a sequential scan for Not when populate fails",
-		func(ctx SpecContext) {
-			// A fallback that matched every entry would make Not match none.
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(gorp.Not(nameIdx.Filter("alpha"))).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(2)))
-		})
 })

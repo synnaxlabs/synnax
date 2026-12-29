@@ -60,8 +60,8 @@ monorepo. The following is a summary of each:
 - [Drift](drift) - Redux state synchronization and declarative window management for
   building multi-window Tauri applications.
 - [Driver](driver) - An application that connects to NI, LabJack, EtherCAT, and HTTP
-  devices, OPC UA and Modbus servers, serial ports, TCP servers, UDP sockets, and CAN
-  buses, and runs control sequences on real-time operating systems.
+  devices, OPC UA, Modbus, and WebSocket servers, serial ports, TCP servers, UDP
+  sockets, and CAN buses, and runs control sequences on real-time operating systems.
 - [Freighter](freighter) - A protocol-agnostic network transport for cross-language
   unary and streaming communication with implementations in several languages (C++, Go,
   Python, and TypeScript) and protocols (gRPC, HTTP, and WebSocket).

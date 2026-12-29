@@ -54,10 +54,10 @@ var _ = Describe("UniqueIndex failed open", func() {
 				}),
 			)
 			Expect(folders.NewCreate().
-				Entry(new(&uniqueFolder{Key: "a", Name: "a"})).
+				Entry(&uniqueFolder{Key: "a", Name: "a"}).
 				Exec(ctx, db)).To(Succeed())
-			sibling := func(i **refBreakerItem) (uniqueSibling, bool) {
-				return uniqueSibling{Parent: (*i).Folder, Name: (*i).Name}, true
+			sibling := func(i *refBreakerItem) (uniqueSibling, bool) {
+				return uniqueSibling{Parent: i.Folder, Name: i.Name}, true
 			}
 			opened := make(chan error, 1)
 			go func() {
@@ -77,14 +77,14 @@ var _ = Describe("UniqueIndex failed open", func() {
 								Table:    "folder",
 								OnDelete: gorp.Detach,
 								Kind:     gorp.Place,
-								Targets: func(i **refBreakerItem) []string {
-									if (*i).Folder == "" {
+								Targets: func(i *refBreakerItem) []string {
+									if i.Folder == "" {
 										return nil
 									}
-									return []string{(*i).Folder}
+									return []string{i.Folder}
 								},
-								Detach: func(i **refBreakerItem, _ string) {
-									(*i).Folder = ""
+								Detach: func(i *refBreakerItem, _ string) {
+									i.Folder = ""
 								},
 							},
 						),
@@ -111,7 +111,7 @@ var _ = Describe("UniqueIndex failed open", func() {
 			written := make(chan error, 1)
 			go func() {
 				written <- folders.NewCreate().
-					Entry(new(&uniqueFolder{Key: "b", Name: "b"})).
+					Entry(&uniqueFolder{Key: "b", Name: "b"}).
 					Exec(ctx, db)
 			}()
 			// The failed open has returned, so neither the delete nor a later write

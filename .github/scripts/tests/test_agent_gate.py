@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "agent_gate.sh"
 
@@ -27,11 +26,7 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
         self.pull()
         self.comments()
         self.events()
@@ -42,12 +37,13 @@ class Harness:
         labels: tuple[str, ...] = (),
         state: str = "open",
         repo: str = "synnaxlabs/synnax",
+        ref: str = "agent/claude/fix",
     ) -> None:
         pull = {
             "state": state,
             "user": {"login": author},
             "labels": [{"name": name} for name in labels],
-            "head": {"sha": "head", "repo": {"full_name": repo}},
+            "head": {"sha": "head", "ref": ref, "repo": {"full_name": repo}},
         }
         self.gh.serve("api */pulls/7", pull)
 
@@ -103,6 +99,14 @@ class TestAgentGate:
     def test_should_skip_a_person_pull_request(self, gh: Harness) -> None:
         gh.pull(author="someone")
         assert gh.run().startswith("skip")
+
+    def test_should_wait_for_a_person_on_the_branch_of_an_issue_agent(
+        self, gh: Harness
+    ) -> None:
+        gh.pull(ref="agent/issue-5-7-ab")
+        assert gh.run() == "skip a person must read it and add agent/autofix first"
+        gh.pull(ref="agent/issue-5-7-ab", labels=("agent/autofix",))
+        assert gh.run() == "run 1"
 
     def test_should_skip_a_fork(self, gh: Harness) -> None:
         gh.pull(repo="someone/synnax")

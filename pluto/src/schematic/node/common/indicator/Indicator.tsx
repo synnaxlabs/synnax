@@ -16,10 +16,10 @@ import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { Grid } from "@/schematic/node/common/grid";
+import { Problem } from "@/vis/problem";
 import { Staleness } from "@/vis/staleness";
 
-/** Unknown shows that a state of a symbol has no data, or names no entry. */
+/** Unknown shows that a state has no data, or names no entry. */
 const Unknown = (): ReactElement => (
   <Badge.Badge
     status="warning"
@@ -33,21 +33,76 @@ const Unknown = (): ReactElement => (
   </Badge.Badge>
 );
 
-export interface SlotProps {
+export interface BadgesProps {
   stale: boolean;
   unknown?: boolean;
 }
 
-/** Slot shows the indicators of a symbol side by side below it, or nothing. */
-export const Slot = Grid.createItem(({ stale, unknown = false }: SlotProps) => {
-  if (!stale && !unknown) return null;
-  return (
-    <Grid.Item itemKey="indicator" location="bottom">
-      <Flex.Box x align="center" gap="tiny">
-        {stale && <Staleness.Badge />}
-        {unknown && <Unknown />}
-      </Flex.Box>
-    </Grid.Item>
-  );
+/** Badges shows the stale and unknown badges side by side. */
+export const Badges = ({ stale, unknown = false }: BadgesProps): ReactElement => (
+  <Flex.Box x align="center" gap="tiny">
+    {stale && <Staleness.Badge />}
+    {unknown && <Unknown />}
+  </Flex.Box>
+);
+
+/** @returns the badges that show the problems. */
+export const badgesOf = ({
+  stale,
+  missing,
+  unmatched,
+  unreadable,
+}: Problem.Lost): BadgesProps => ({
+  stale: stale.length > 0,
+  unknown: missing.length > 0 || unmatched.length > 0 || unreadable.length > 0,
 });
-Slot.displayName = "Indicator.Slot";
+
+export interface NamedProps extends Problem.Lost {
+  /** What the badges sit beside. Defaults to the name. */
+  beside?: "name" | "body";
+}
+
+/**
+ * Named shows the badges of a symbol beside its name, on the side away from the symbol.
+ * Render it in the item that holds the name. A name inside the drawing has no room
+ * beside it, so render it beside the body there. It takes no room, so a badge that
+ * comes or goes moves nothing.
+ */
+export const Named = ({ beside = "name", ...problems }: NamedProps): ReactElement => (
+  <div
+    className={CSS.cls(
+      CSS.B("node-indicator"),
+      CSS.BM("node-indicator", `beside-${beside}`),
+    )}
+  >
+    <Badges {...badgesOf(problems)} />
+  </div>
+);
+
+/**
+ * Unnamed shows the badges of a symbol that shows no name at the right of its body. It
+ * leaves out a problem that a named symbol shows for the same channel.
+ */
+export const Unnamed = ({
+  stale,
+  missing,
+  unmatched,
+  unreadable,
+}: Problem.Lost): ReactElement | null => {
+  const showsStale = !Problem.useIsRepeated("stale", stale);
+  const showsMissing = !Problem.useIsRepeated("missing", missing);
+  const showsUnmatched = !Problem.useIsRepeated("unmatched", unmatched);
+  const showsUnreadable = !Problem.useIsRepeated("unreadable", unreadable);
+  const showsUnknown = showsMissing || showsUnmatched || showsUnreadable;
+  if (!showsStale && !showsUnknown) return null;
+  return (
+    <div
+      className={CSS.cls(
+        CSS.B("node-indicator"),
+        CSS.BM("node-indicator", "beside-body"),
+      )}
+    >
+      <Badges stale={showsStale} unknown={showsUnknown} />
+    </div>
+  );
+};

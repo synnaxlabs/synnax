@@ -68,10 +68,10 @@ checked against GH_WEBHOOK_SECRET; steps are polled from five running runs per
 cycle, and the queue is rebuilt from the API every 5 minutes. Runner names and labels
 persist in registry.json so a removed runner keeps reporting.
 
-Scaler (scaler.py): starts stopped runners when jobs queue in their pool, or in a pool
-whose label they carry once that pool's instances are all up, deletes the GitHub
-registration of runners idle past --idle-cooldown (1 min) and drains them, and once a
-drained runner is offline, deletes its registration again and stops its instance.
+Scaler (scaler.py): starts stopped runners when jobs wait 15 s in their pool, deletes
+the GitHub registration of runners idle past --idle-cooldown (1 min) and drains them,
+and once a drained runner is offline, deletes its registration again and stops its
+instance.
 An offline runner counts as idle when it is drained or its instance is up longer than
 --boot-grace (4 min). --scale sets the start state (enabled); runner_scaler_cmd switches
 it at runtime, runner_scaler_enabled beats the state, runner_scaler_history stores its
@@ -82,8 +82,8 @@ a stop from the scaler, such as by a spot interruption, reruns the failed jobs o
 run once it completes, on its first attempt only and never for a merge group run. Logs
 to runner_scaler_history.
 
-Seats (seats.py): starts a stopped agent or review seat when a job that asks for its
-labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
+Seats (seats.py): starts a stopped agent, review, or issue seat when a job that asks for
+its labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
 runner_scaler_history.
 
@@ -142,7 +142,7 @@ from gate import (
     DRAIN_TIMEOUT,
     GATE_CMD,
     GATE_ENABLED,
-    GATE_ENABLED_INDEX,
+    GATE_ENABLED_TIME,
     GATE_LOG,
     Gate,
 )
@@ -152,9 +152,9 @@ from jobs import Jobs
 from log import Log
 from logins import SEAT_ROLE, Logins
 from pools import (
-    POOL_INDEX,
+    POOL_TIME,
     POOLS,
-    WAIT_INDEX,
+    WAIT_TIME,
     PoolReport,
     count_channels,
     pool_counts,
@@ -162,14 +162,15 @@ from pools import (
     pool_waits,
     wait_channels,
 )
-from publisher import Publisher, on_change
+from publisher import Publisher, Stamped, on_change
 from registry import RunnerRegistry
 from reruns import STATE_FILE as RERUNS_FILE, Reruns
 from scaler import (
     SCALER_CMD,
     SCALER_ENABLED,
-    SCALER_ENABLED_INDEX,
+    SCALER_ENABLED_TIME,
     SCALER_LOG,
+    START_GRACE,
     Scaler,
 )
 from seats import FULL_AFTER, Seats
@@ -177,8 +178,8 @@ from subscription import Subscription
 from uptime import Uptime
 from webhook import Webhook
 
-GH_INDEX = "gh_time"
-EC2_INDEX = "ec2_time"
+GH_TIME = "gh_time"
+EC2_TIME = "ec2_time"
 HEARTBEAT = "runner_controller_heartbeat"
 LOG = "runner_controller_log"
 WEBHOOK_PORT = 9091
@@ -259,12 +260,7 @@ class Controller:
         self.webhook = webhook
         self.reruns = reruns
         self.pool = ThreadPoolExecutor(8)
-        self.gh_index = channels.index(GH_INDEX)
-        self.ec2_index = channels.index(EC2_INDEX)
-        self.pools_index = channels.index(POOL_INDEX)
-        self.waits_index = channels.index(WAIT_INDEX)
         self.known: set[str] = set()
-        self.cost_index = channels.index(QUERY_TIME)
         # What the writer carries, so a fetch that adds a type retargets first.
         self.cost_channels: set[str] = set()
         self.uptime = Uptime(client=client, channels=channels, report=log.error)
@@ -327,15 +323,15 @@ class Controller:
             for r, v in instance_status(self.known, found=found).items()
         }
         self.uptime.update(states, found=found, now=now)
-        frame = on_change(GH_INDEX, last=self.last_gh, current=values, now=now) or {}
-        frame |= (
-            on_change(EC2_INDEX, last=self.last_ec2, current=ec2_values, now=now) or {}
-        )
+        samples = [
+            *on_change(GH_TIME, last=self.last_gh, current=values, now=now),
+            *on_change(EC2_TIME, last=self.last_ec2, current=ec2_values, now=now),
+        ]
         if cost:
             self.cost_pending = cost
         if self.cost_pending:
-            frame |= {QUERY_TIME: now, **self.cost_pending}
-        if frame and self.status.write(frame):
+            samples.append(Stamped(QUERY_TIME, at=now, values=self.cost_pending))
+        if samples and self.status.write_stamped(samples):
             self.last_gh, self.last_ec2, self.cost_pending = values, ec2_values, {}
         self.events.write(events)
         self.gate.step(self.known)
@@ -345,6 +341,11 @@ class Controller:
             status=status,
             labels=labels,
             queued=queued if self.gate.enabled else {},
+            due=(
+                self.jobs.counts(now=sy.TimeStamp.now(), waited=START_GRACE)
+                if self.gate.enabled
+                else {}
+            ),
             found=found,
             running=set(self.jobs.active),
             # An unread queue looks empty, which would stop runners jobs wait for.
@@ -393,32 +394,22 @@ class Controller:
         self.known = self.runners.snapshot()
         cost = self.cost.channels()
         self.cost_channels = set(cost)
-        self.channels.data(index=self.gh_index, channels=gh_channels(self.known))
-        self.channels.data(index=self.cost_index, channels=cost)
+        groups = {
+            GH_TIME: gh_channels(self.known),
+            EC2_TIME: ec2_channels(self.known),
+            QUERY_TIME: cost,
+            POOL_TIME: count_channels(),
+            WAIT_TIME: wait_channels(),
+        }
+        for time, channels in groups.items():
+            self.channels.timed(time, channels=channels)
         for name, expression in self.cost.calculated(found).items():
             self.channels.calculated(name, expression=expression)
         self.uptime.retarget(self.known)
-        self.channels.data(index=self.ec2_index, channels=ec2_channels(self.known))
-        self.channels.data(index=self.pools_index, channels=count_channels())
-        self.channels.data(index=self.waits_index, channels=wait_channels())
         for name in command_channels(self.known):
-            index = self.channels.index(f"{name}_time")
-            self.channels.data(index=index, channels={name: sy.DataType.BOOLEAN})
+            self.channels.timed(f"{name}_time", channels={name: sy.DataType.BOOLEAN})
         self.channels.agent(self.known)
-        self.status.retarget(
-            [
-                GH_INDEX,
-                *gh_channels(self.known),
-                EC2_INDEX,
-                *ec2_channels(self.known),
-                QUERY_TIME,
-                *cost,
-                POOL_INDEX,
-                *count_channels(),
-                WAIT_INDEX,
-                *wait_channels(),
-            ]
-        )
+        self.status.retarget_timed(groups)
         self.events.retarget(self.known)
 
     def reset(self) -> None:
@@ -531,10 +522,7 @@ def main() -> None:
         client=client, channels=channels, name=HEARTBEAT, value=health.healthy
     )
     channels.virtual(SCALER_CMD, data_type=sy.DataType.BOOLEAN)
-    channels.data(
-        index=channels.index(f"{GATE_CMD}_time"),
-        channels={GATE_CMD: sy.DataType.BOOLEAN},
-    )
+    channels.timed(f"{GATE_CMD}_time", channels={GATE_CMD: sy.DataType.BOOLEAN})
     gate = Gate(
         client=client,
         channels=channels,
@@ -561,7 +549,7 @@ def main() -> None:
                 channels=channels,
                 name=SCALER_ENABLED,
                 value=lambda: scaler.enabled,
-                index=SCALER_ENABLED_INDEX,
+                time=SCALER_ENABLED_TIME,
             ),
             "scaler",
         ),
@@ -572,7 +560,7 @@ def main() -> None:
                 channels=channels,
                 name=GATE_ENABLED,
                 value=lambda: gate.enabled,
-                index=GATE_ENABLED_INDEX,
+                time=GATE_ENABLED_TIME,
             ),
             "gate",
         ),

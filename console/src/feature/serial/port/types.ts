@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { rack } from "@synnaxlabs/client";
+
 /** The make of the tasks that run on a serial port. */
 export const MAKE = "serial";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
-export const INTEGRATION_KEY = "serial";
+export const INTEGRATION_KEY = rack.integrationZ.enum.serial;

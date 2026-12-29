@@ -9,10 +9,11 @@ easy to get wrong by hand.
 - `fix.sh` — adds copyright headers to files and formats them with Prettier, Ruff,
   `golangci-lint fmt`, and clang-format. With no arguments it fixes files changed
   against the merge base with `origin/main`; `--staged` fixes staged files and stages
-  the fixes; file arguments fix only those files. With no Prettier, it fails for a file
-  that CI checks with Prettier: run `pnpm install`. It skips any other formatter it
-  cannot find. It leaves Go files under `testdata` unformatted, as a module run of
-  `golangci-lint fmt` does, because analyzer fixtures need their long lines.
+  the fixes, in a merge only the files that differ from both sides; file arguments fix
+  only those files. With no Prettier, it fails for a file that CI checks with Prettier:
+  run `pnpm install`. It skips any other formatter it cannot find. It leaves Go files
+  under `testdata` unformatted, as a module run of `golangci-lint fmt` does, because
+  analyzer fixtures need their long lines.
 - Go has no repo script: format with `golangci-lint fmt` in the module (dry run:
   `--diff`), driven by the formatters in the root `.golangci.yaml`.
 - `clang_format.sh <path>` / `clang_format.sh --files <f1> <f2> ...` — formats
@@ -33,6 +34,9 @@ easy to get wrong by hand.
 - `python3 scripts/check_client_includes_cpp.py` reports C++ files in `driver` and
   `arc/cpp` that include `client/cpp/synnax.h` but do not use the `Synnax` client.
   Include the client modules the file uses instead. The C++ test job runs it.
+- `python3 scripts/check_test_briefs_cpp.py [paths...]` reports C++ tests with no
+  `/// @brief it should ...` comment above their `TEST` or `TEST_F`. No CI job runs it
+  until the existing tests have briefs.
 
 Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo script.
 
@@ -55,11 +59,8 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   (`testutil`, `test`, or `mock`).
 - `uv run --project scripts scripts/check_dead_code_go.py` — runs the pinned `deadcode`
   in each Go module for Linux, Windows, and macOS, and reports the functions that no
-  main package or test of any module reaches on any of them. It skips the `driver` and
-  `console` tags, so a helper that only their files call belongs in those files. It
-  fails on a finding that `.github/dead-code-go.json` does not list, and on a listed
-  function that is no longer dead. Remove a new finding; after you remove listed code,
-  `--write` updates the list. The `dead-code-go` CI job runs it.
+  main package or test of any module reaches on any of them. It fails on any finding;
+  remove the dead function. The `dead-code-go` CI job runs it.
 - `uv run --project scripts scripts/check_dead_code_py.py` — runs the pinned `vulture`
   with a minimum confidence of 80 over the uv workspace members. It fails on a finding
   that `.github/dead-code-py.json` does not list, and on a listed finding that is gone.
@@ -69,16 +70,20 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
 - `pack_ts.sh <package> <dir>` — builds and packs `@synnaxlabs/<package>` and its Synnax
   dependencies, then installs it in a new project in `<dir>`.
   `check_declarations_ts.sh <package> <dir>` then runs `tsc` on that project with
-  `skipLibCheck` off, with `bundler` and `nodenext` resolution, and with the oldest
-  supported TypeScript (pinned in the script) and the repo's TypeScript. It also checks
-  a Node.js consumer with no DOM lib, with the types of the oldest Node.js line in the
-  package's `engines`. With `--window`, it only fails if the pin is out of the two-year
-  window (Nightly runs it).
+  `skipLibCheck` off, with `bundler` and `nodenext` resolution, and with each supported
+  TypeScript minor (pinned in the script). It also checks a Node.js consumer with no DOM
+  lib, with the types of the oldest Node.js line in the package's `engines`. With
+  `--window`, it only fails if the pins are not the newest patch of each minor less than
+  two years old (Nightly runs it).
 - `check_wheels_py.sh <dir> <python>...` — builds the Python packages as the release
   does (`.github/scripts/build_py.sh`), then installs the wheels in a new virtual
   environment per Python. In each, it imports every module, checks that `Synnax()` with
   no Core raises `Unreachable`, runs `sy --help`, and runs strict mypy on a script that
   uses the installed `synnax`. It runs on Linux, macOS, and Windows.
+- `check_frozen_py.sh <dir> <python>` — run after `check_wheels_py.sh` with the same
+  `<dir>`. It builds a PyInstaller app that uses the wheels, with no flags. The app
+  checks the client version, the keyring backends, and that `Synnax()` with no Core
+  raises `Unreachable`. It runs on Linux, macOS, and Windows.
 
 ## Copyright headers
 
@@ -111,6 +116,11 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 
 ## Versioning and release
 
+- `python3 scripts/release_notes.py check|preview|join`: checks, prints, or publishes
+  the release notes in `site/docs/src/releases/next/`, one file per PR.
+  `preview --version X.Y.Z` prints the page, and `join --version X.Y.Z` writes
+  `X-Y-Z.mdx` and deletes the notes. The "Release notes" CI job runs `check`.
+  `site/docs/README.md` gives the note format.
 - `uv run reliability.py <run-url> --version <X.Y.Z>`: builds the docs reliability page
   data from a CI run and uploads it to DigitalOcean Spaces, under the release's train.
   Redeploy the docs to publish it. Needs `gh` auth, `DO_SPACES_KEY`, and
@@ -122,9 +132,9 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 ## Bazel
 
 - `run_bazel.sh <bazel arguments...>` — runs Bazel, and recovers once from an external
-  repo that a repo contents cache deletion left unloadable, or from a link against
-  archives a dependency bump made stale. Only the Windows CI steps use it, because those
-  runners hold one output base for weeks.
+  repo that a repo contents cache deletion left unloadable, or from an external link or
+  compile against outputs of another dependency version. Only the Windows CI steps use
+  it, because those runners hold one output base for weeks.
 
 ## Coding agents
 
@@ -180,15 +190,18 @@ and stops. The scaler deletes a runner's registration, then drains it with
 runner is offline, the scaler deletes the registration again, then stops its instance;
 the GitHub App needs administration write for the delete. Its own uv project and CI job.
 A pool in `pools.py` must use the label the workflows request (`windows-test-bot`, not
-`windows-latest`), or its jobs never start an instance.
+`windows-latest`), or its jobs never start an instance. A queued job starts an instance
+only after it waited 15 s (`START_GRACE` in `scaler.py`), because a runner that ends its
+job usually takes the next one in that time. A younger job still keeps idle runners up.
 
 The agent deploy also installs `start-runner.sh` and `start-runner.ps1`. On each start
-they set the labels of a runner GitHub lists, and register a runner it does not list.
-`STARTS` in `agent_deploy.py` gives each pool's runner name prefix and labels by the
-instance's `Name` tag; a new pool needs an entry. The build bots also carry the
-`ubuntu-cpp-bot` label, so they take C++ jobs. Once every C++ instance is up and none is
-on its way down, the scaler starts stopped build bots for the C++ jobs, and an idle
-build bot stays up while C++ jobs wait.
+they set the labels of a runner GitHub lists, and register a runner it does not list. On
+Ubuntu, the agent deploy also sets the labels of each runner GitHub lists, so a runner
+that is up or busy gets them before its next start. `STARTS` in `agent_deploy.py` gives
+each pool's runner name prefix and labels by the instance's `Name` tag; a new pool needs
+an entry. Each runner carries the label of one pool only, because the scaler starts
+instances for a pool's own jobs only. The build bots (16 GB) do not take C++ jobs: a
+Driver test that misses the remote cache outruns its timeout on them.
 
 `reruns.py` reruns the failed jobs of a run once it completes, when a scaled runner's
 instance went down during its job without a stop from the scaler, such as by a spot
@@ -197,22 +210,22 @@ The GitHub App needs actions write for the rerun. On a spot interruption notice 
 rebalance recommendation in the instance metadata, `agent.py` stops the GitHub runner
 after its job, so no new job starts on the instance.
 
-`seats.py` starts a stopped agent or review seat (`infra/agent-runner`) when a job that
-asks for its labels queues. It finds a seat by its instance tags, because the seat
-runners belong to the organization. A seat stops itself when it is idle. Each seat it
-starts gets a usable Claude login from `logins.py`, the shared pool of subscription
+`seats.py` starts a stopped agent, review, or issue seat (`infra/agent-runner`) when a
+job that asks for its labels queues. It finds a seat by its instance tags, because the
+seat runners belong to the organization. A seat stops itself when it is idle. Each seat
+it starts gets a usable Claude login from `logins.py`, the shared pool of subscription
 tokens in Secrets Manager.
 
 The Core on the box stores the scaler log in `runner_scaler_history`, one line per
 sample, timestamped by `runner_scaler_history_time`. Each line names its pool or runner.
 `<Pool>: N jobs queued, ...` logs each change in a pool's queue. It ends with
-`starting <runners>` when the scaler starts instances, `borrowing <runners>` when it
-starts the instances of another pool whose runners carry the label, `none needed` when
-runners cover the queue, `none ready to start` when a stopped instance waits out its
-last command, and `none to start` when no stopped instance is left.
-`<Pool>: 0 jobs queued` ends the queue. A closed gate hides the queue, so it logs no
-end. `<runner> online <span> after its start` is when a runner in a `starting` or
-`borrowing` line connects. Read it next to `runner_<pool>_queue_wait`.
+`starting <runners>` when the scaler starts instances, `none needed` when runners cover
+the queue, `waiting out the 15s start grace` when runners cover the jobs past the grace,
+`none ready to start` when a stopped instance waits out its last command, and
+`none to start` when no stopped instance is left. `<Pool>: 0 jobs queued` ends the
+queue. A closed gate hides the queue, so it logs no end.
+`<runner> online <span> after its start` is when a runner in a `starting` line connects.
+Read it next to `runner_<pool>_queue_wait`.
 
 Deploy with the `Deploy - Runners` workflow. Its checkboxes select the controller, a
 Core release or dev build, a backup of the Core, and the runner agents, and the steps
@@ -223,6 +236,10 @@ the box.
 `agent.py` runs on each runner. From the box, `agent_deploy.py` starts each stopped
 runner and installs `agent_boot.py` on all of them. The scaler stops the idle runners
 again. `agent_boot.py` downloads the agent at the deployed commit on each start.
+
+The agent deploy skips a stopped runner that AWS has no capacity to start, spot or
+on-demand, and puts a warning on the run. That runner updates its agent when it starts,
+but it keeps its old start scripts and services until a later agent deploy reaches it.
 
 A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
 instance the `RunnerAgent` tag, with the name its agent reports under as the value. It

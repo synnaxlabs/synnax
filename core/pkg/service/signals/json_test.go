@@ -125,6 +125,7 @@ var _ = Describe("JSON", func() {
 			// The open ack is the barrier: once it arrives, the relay has applied the
 			// streamer's demand, so any update after it reaches the outlet.
 			Eventually(responses.Outlet()).Should(Receive())
+			StartRun(sigs.Run)
 		})
 		AfterEach(func() {
 			requests.Close()
@@ -155,7 +156,7 @@ var _ = Describe("JSON", func() {
 			}
 			Expect(samples).To(ConsistOf(v))
 		})
-		It("Should drop a value that cannot be marshalled", func(ctx SpecContext) {
+		It("Should drop a value that cannot be marshaled", func(ctx SpecContext) {
 			obs.Notify(ctx, jsonPayload{Name: "cat", Value: math.Inf(1)})
 			Consistently(responses.Outlet()).ShouldNot(Receive())
 		})

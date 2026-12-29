@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package debounce coalesces rapid triggers of each key into one callback, with a cap
+// on the total delay and cancellation of the callback that a new fire supersedes.
 package debounce
 
 import (
 	"context"
+	"maps"
 	"runtime/pprof"
 	"sync"
 	"time"
@@ -61,7 +64,7 @@ func (c KeyedConfig[K]) Override(other KeyedConfig[K]) KeyedConfig[K] {
 
 // Validate returns an error if c contains invalid values.
 func (c KeyedConfig[K]) Validate() error {
-	v := validate.New("debounce.keyed")
+	v := validate.New()
 	v.GreaterThan("delay", c.Delay, 0)
 	v.GreaterThanEq("max_delay", c.MaxDelay, 0)
 	v.NotNil("clock", c.Clock)
@@ -99,6 +102,16 @@ type window struct {
 type running struct {
 	cancel context.CancelCauseFunc
 	done   chan struct{}
+}
+
+// finished reports whether the callback has returned.
+func (r running) finished() bool {
+	select {
+	case <-r.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // NewKeyed creates a Keyed from the merged set of configs. It starts nothing: the owner
@@ -197,13 +210,7 @@ func (k *Keyed[K]) run(ctx context.Context) {
 		if !next.IsZero() {
 			timer = k.cfg.Clock.RunAt(next, k.poke)
 		}
-		for key, r := range callbacks {
-			select {
-			case <-r.done:
-				delete(callbacks, key)
-			default:
-			}
-		}
+		maps.DeleteFunc(callbacks, func(_ K, r running) bool { return r.finished() })
 		for _, key := range due {
 			prev, ok := callbacks[key]
 			if ok {

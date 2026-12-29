@@ -1,0 +1,49 @@
+{
+  "name": "@synnaxlabs/manager",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "dev": "tauri dev",
+    "build": "tsc --noEmit && tauri build",
+    "dev-vite": "vite",
+    "install-browsers": "playwright install chromium webkit",
+    "build-vite": "vite build",
+    "lint": "eslint && stylelint \"src/**/*.css\"",
+    "fix": "eslint --fix && stylelint --fix \"src/**/*.css\"",
+    "test": "vitest",
+    "cov": "vitest --coverage --project jsdom --project chromium"
+  },
+  "dependencies": {
+    "@synnaxlabs/client": "catalog:",
+    "@synnaxlabs/lyra": "catalog:",
+    "@synnaxlabs/x": "catalog:",
+    "@tauri-apps/api": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@juggle/resize-observer": "catalog:",
+    "@synnaxlabs/eslint-config": "catalog:",
+    "@synnaxlabs/stylelint-config": "catalog:",
+    "@synnaxlabs/tsconfig": "catalog:",
+    "@synnaxlabs/vite-plugin": "catalog:",
+    "@tauri-apps/cli": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "eslint": "catalog:",
+    "jsdom": "catalog:",
+    "playwright": "catalog:",
+    "stylelint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "vitest-browser-react": "catalog:"
+  }
+}

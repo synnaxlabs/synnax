@@ -28,8 +28,8 @@ func NewStream[V Value](buffer ...int) *Stream[V] {
 // Stream represents a stream of values. Each stream has an addressable Outlet and an
 // addressable Inlet. These addresses are best represented as unique locations where
 // values are received from (Inlet) and sent to (Outlet). It is also generally OK to
-// share a Stream across multiple Segments, as long as those segments are
-// replicates of one another.
+// share a Stream across multiple Segments, as long as those segments are replicates of
+// one another.
 type Stream[V Value] struct {
 	values     chan V
 	c          *atomic.Int32
@@ -64,10 +64,6 @@ func (s *Stream[V]) OutletAddress() address.Address { return s.outletAddr }
 
 // SetOutletAddress implements Stream.
 func (s *Stream[V]) SetOutletAddress(addr address.Address) { s.outletAddr = addr }
-
-func InletsToClosables[V Value](inlets []Inlet[V]) []Closable {
-	return lo.Map(inlets, func(inlet Inlet[V], _ int) Closable { return inlet })
-}
 
 func InletMapToClosables[V Value](inlets map[address.Address]Inlet[V]) []Closable {
 	return lo.MapToSlice(inlets, func(_ address.Address, in Inlet[V]) Closable {

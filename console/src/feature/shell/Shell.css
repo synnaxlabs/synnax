@@ -10,6 +10,10 @@
  */
 
 .console-shell {
+    /* Fits the login form, so the card keeps one height from the Core list to the
+       projects. */
+    --console-shell-card-height: 548px;
+
     position: relative;
     overflow: hidden;
 }
@@ -58,12 +62,17 @@
 .console-shell__card {
     position: relative;
     width: 420px;
-    height: 480px;
+    height: var(--console-shell-card-height);
     overflow: hidden;
     border-radius: var(--pluto-border-radius-huge);
     transition:
         width 0.25s ease,
         height 0.25s ease;
+}
+
+/* A card that scrolls its own list shrinks with a short window, as the login does. */
+.console-shell__card:has(> .console-shell__list) {
+    height: min(var(--console-shell-card-height), 100vh - 24rem);
 }
 
 /* Clears the islands: their 2rem inset and 6rem height. */

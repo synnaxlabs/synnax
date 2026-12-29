@@ -27,27 +27,56 @@ import (
 
 type Config struct {
 	// Factories are the factories for creating tasks.
+	//
+	// [REQUIRED]
 	Factories []Factory
 	// HostKey is the key of the host node.
+	//
+	// [REQUIRED]
 	HostKey node.Key
 	// DB is the Gorp database for observing task changes.
+	//
+	// [REQUIRED]
 	DB *gorp.DB
 	// Rack is the rack service for creating/managing racks.
+	//
+	// [REQUIRED]
 	Rack *rack.Service
 	// RackKey is the key of the Core's rack, which runs the tasks of the Driver.
+	//
+	// [REQUIRED]
 	RackKey rack.Key
 	// Task is the task service for managing tasks.
+	//
+	// [REQUIRED]
 	Task *task.Service
 	// Framer is the framer service for streaming commands.
+	//
+	// [REQUIRED]
 	Framer *framer.Service
 	// Channel is the channel service for retrieving command channels.
+	//
+	// [REQUIRED]
 	Channel *channel.Service
 	// Status is the status service for task status updates.
+	//
+	// [REQUIRED]
 	Status *status.Service
 	// HeartbeatInterval is the interval at which the Driver reports its health.
+	//
+	// [OPTIONAL] - Defaults to 1 s.
 	HeartbeatInterval time.Duration
 	// TaskTimeout is the maximum duration for task operations (configure, exec).
+	//
+	// [OPTIONAL] - Defaults to 30 s.
 	TaskTimeout time.Duration
+	// StopTimeout is the longest that StopTasks waits for the tasks to stop.
+	//
+	// [OPTIONAL] - Defaults to 10 s.
+	StopTimeout time.Duration
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -56,6 +85,7 @@ var (
 	DefaultConfig                       = Config{
 		HeartbeatInterval: 1 * time.Second,
 		TaskTimeout:       30 * time.Second,
+		StopTimeout:       10 * time.Second,
 	}
 )
 
@@ -72,12 +102,13 @@ func (c Config) Override(other Config) Config {
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.HeartbeatInterval = override.Numeric(c.HeartbeatInterval, other.HeartbeatInterval)
 	c.TaskTimeout = override.Numeric(c.TaskTimeout, other.TaskTimeout)
+	c.StopTimeout = override.Numeric(c.StopTimeout, other.StopTimeout)
 	return c
 }
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("service.driver")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rack", c.Rack)
 	v.NonZero("rack_key", c.RackKey)
@@ -87,5 +118,6 @@ func (c Config) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotEmptySlice("factories", c.Factories)
 	v.NonZero("host_key", c.HostKey)
+	v.Positive("stop_timeout", c.StopTimeout)
 	return v.Error()
 }

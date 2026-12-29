@@ -63,7 +63,7 @@ func (BearerAuth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BearerAuth) Validate() error {
-	v := validate.New("BearerAuth")
+	v := validate.New()
 	v.NonZero("token", b.Token)
 	return v.Error()
 }
@@ -72,8 +72,8 @@ func (b BearerAuth) Validate() error {
 type BasicAuth struct {
 	// Username is the user name to authenticate with.
 	Username string `json:"username" msgpack:"username"`
-	// Password is the secret that holds the password.
-	Password secret.Key `json:"password" msgpack:"password"`
+	// Password is the secret that holds the password. Absent for no password.
+	Password *secret.Key `json:"password,omitzero" msgpack:"password,omitempty"`
 }
 
 func (BasicAuth) isAuthVariant() {}
@@ -81,12 +81,14 @@ func (BasicAuth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BasicAuth) Validate() error {
-	v := validate.New("BasicAuth")
+	v := validate.New()
 	v.NotEmptyString("username", b.Username)
 	if b.Username != "" {
 		v.Ternary("username", !validatePattern0.MatchString(string(b.Username)), "User name must not contain a colon or a control character")
 	}
-	v.NonZero("password", b.Password)
+	if b.Password != nil {
+		v.NonZero("password", *b.Password)
+	}
 	return v.Error()
 }
 
@@ -103,7 +105,7 @@ func (APIKeyHeaderAuth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a APIKeyHeaderAuth) Validate() error {
-	v := validate.New("APIKeyHeaderAuth")
+	v := validate.New()
 	v.NonZero("key", a.Key)
 	v.NotEmptyString("header", a.Header)
 	if a.Header != "" {
@@ -125,7 +127,7 @@ func (APIKeyQueryParamAuth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a APIKeyQueryParamAuth) Validate() error {
-	v := validate.New("APIKeyQueryParamAuth")
+	v := validate.New()
 	v.NonZero("key", a.Key)
 	v.NotEmptyString("parameter", a.Parameter)
 	return v.Error()
@@ -266,7 +268,7 @@ func (u Auth) Type() AuthType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Auth) Validate() error {
-	v := validate.New("Auth")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case BearerAuth:

@@ -19,7 +19,7 @@ import { createContext, type ReactElement, use, useEffect } from "react";
 
 import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
-import { nextChange, relative } from "@/platform/credential/apikey/expiry";
+import { Expiry } from "@/platform/credential/apikey/expiry";
 import { useCreateModal } from "@/platform/credential/apikey/useCreateModal";
 import { Modals } from "@/platform/modals";
 
@@ -34,7 +34,7 @@ const keyName = (k: auth.apiKey.APIKey): string =>
   k.name === "" ? "Unnamed key" : k.name;
 
 const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement => {
-  const now = useNow((now) => nextChange(expires, now));
+  const now = useNow((now) => Expiry.nextChange(expires, now));
   if (expires.equals(TimeStamp.MAX)) return <Text.Text>Never</Text.Text>;
   if (!expires.after(now)) return <Text.Text status="error">Expired</Text.Text>;
   return (
@@ -44,7 +44,7 @@ const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement
       overflow="fade"
       title={expires.toString("dateTime", "local")}
     >
-      {relative(expires, now)}
+      {Expiry.relative(expires, now)}
     </Text.Text>
   );
 };
@@ -101,7 +101,9 @@ const useKeyActions = (subject: resource.ID): KeyActions => {
   const { data: currentKey } = User.useResultKey({});
   // The Core checks permissions only for another subject's keys.
   const own = currentKey === subject.key;
-  const canCreate = Access.useUpdateGranted(subject) || own;
+  const createGranted = Access.useCreateGranted(subject);
+  const updateGranted = Access.useUpdateGranted(subject);
+  const canCreate = (createGranted && updateGranted) || own;
   const canDelete = Access.useDeleteGranted(subject) || own;
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();

@@ -30,8 +30,8 @@ from mypy_boto3_ec2.type_defs import (
 )
 from mypy_boto3_pricing.type_defs import FilterTypeDef
 
-from common import Channels, channel_name
-from conftest import Client
+from common import channel_name
+from conftest import Client, disabled_log
 from cost import (
     FETCHED,
     LIVE_INTERVAL,
@@ -44,7 +44,6 @@ from cost import (
     Products,
     Usage,
 )
-from log import Log
 
 RUNNER = "windows-build-bot-i-0aaa"
 OTHER = "windows-build-bot-i-0bbb"
@@ -190,11 +189,7 @@ def found(*, running: bool) -> dict[str, dict]:
 
 @pytest.fixture
 def cost(client: Client) -> Iterator[Cost]:
-    log = Log(
-        client=client,
-        channels=Channels(client=client, enabled=False),
-        channel="log",
-    )
+    log = disabled_log(client)
     c = Cost(log=log, aws=Account())
     now = sy.TimeStamp.now()
     # A fetch just ran, so step() only writes the live frame.
@@ -256,11 +251,7 @@ class TestPriceTable:
     """Tests for the prices a restart looks up before the next fetch."""
 
     def test_should_keep_the_prices_that_resolve(self, client: Client) -> None:
-        log = Log(
-            client=client,
-            channels=Channels(client=client, enabled=False),
-            channel="log",
-        )
+        log = disabled_log(client)
         c = Cost(log=log, aws=Account(pricing=ListPrices(), volumes={}))
         c.known = [RUNNER, OTHER]
         instances = {
@@ -273,11 +264,7 @@ class TestPriceTable:
     def test_should_price_a_spot_instance_at_its_latest_spot_price(
         self, client: Client
     ) -> None:
-        log = Log(
-            client=client,
-            channels=Channels(client=client, enabled=False),
-            channel="log",
-        )
+        log = disabled_log(client)
         c = Cost(log=log, aws=Account(pricing=ListPrices(), volumes={}))
         c.known = [RUNNER, OTHER]
         spot = {"region": "us-east-2", "windows": False, "spot": True, "zone": "a"}
@@ -293,11 +280,7 @@ class TestNat:
     """Tests for the NAT gateway spend."""
 
     def test_should_read_gross_and_net_spend_in_one_query(self, client: Client) -> None:
-        log = Log(
-            client=client,
-            channels=Channels(client=client, enabled=False),
-            channel="log",
-        )
+        log = disabled_log(client)
         today = dt.date(2026, 12, 3)
         account = Account()
         account.ce = bill = NatBill(today - dt.timedelta(days=1))

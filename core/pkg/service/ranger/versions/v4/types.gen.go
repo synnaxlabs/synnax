@@ -76,7 +76,7 @@ func (KeyRef) isRefVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (k KeyRef) Validate() error {
-	v := validate.New("KeyRef")
+	v := validate.New()
 	if k.Color != nil {
 		v.Exec(func() error { return validate.PathedError(k.Color.Validate(), "color") })
 	}
@@ -97,7 +97,7 @@ func (WindowRef) isRefVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WindowRef) Validate() error {
-	v := validate.New("WindowRef")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(w.Window.Validate(), "window") })
 	if w.Color != nil {
 		v.Exec(func() error { return validate.PathedError(w.Color.Validate(), "color") })
@@ -182,7 +182,7 @@ func (u *Ref) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Ref) Validate() error {
-	v := validate.New("Ref")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case KeyRef:

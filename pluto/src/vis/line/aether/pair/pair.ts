@@ -86,7 +86,7 @@ export const forEach = (
 };
 
 // Returns the first index at or after i outside every range of gaps.
-const finiteFrom = (gaps: readonly Readonly<bounds.Bounds>[], i: number): number => {
+const skipGaps = (gaps: readonly Readonly<bounds.Bounds>[], i: number): number => {
   const g = array.partitionPoint(gaps.length, (k) => gaps[k].upper > i);
   return g < gaps.length && gaps[g].lower <= i ? gaps[g].upper : i;
 };
@@ -111,11 +111,22 @@ const searchGaps = (
   value: number,
 ): number => {
   const i = array.partitionPoint(x.length, (j) => {
-    const f = finiteFrom(gaps, j);
+    const f = skipGaps(gaps, j);
     return f === x.length || !(Number(x.at(f, true)) < value);
   });
-  return finiteFrom(gaps, i);
+  return skipGaps(gaps, i);
 };
+
+/**
+ * @param gaps - x.nonFiniteRanges, as in {@link search}.
+ * @returns the index of the first finite sample of x at or after i, or the length of x
+ * if there is none.
+ */
+export const finiteFrom = (
+  x: Series,
+  i: number,
+  gaps: readonly Readonly<bounds.Bounds>[] = x.nonFiniteRanges,
+): number => Math.min(skipGaps(gaps, i), x.length);
 
 /**
  * @param gaps - x.nonFiniteRanges, as in {@link search}.

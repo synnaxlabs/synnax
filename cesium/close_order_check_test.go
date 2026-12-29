@@ -44,14 +44,20 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				runErr  error
 				mu      sync.Mutex
 				handled []error
+				types   map[cesium.ChannelKey]telem.DataType
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { base, db, ran, types = nil, nil, nil, nil })
+			})
 			open := func(ctx context.Context) {
 				GinkgoHelper()
 				db = MustSucceed(cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(syncFaultFS{FS: base, faults: &faults}),
-					cesium.WithPointerLog(),
+					cesium.WithFS(
+						syncFaultFS{FS: base, faults: &faults},
+					),
+					heldIdentity(base),
 					cesium.WithErrorHandler(func(err error) {
 						mu.Lock()
 						defer mu.Unlock()
@@ -60,6 +66,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				))
 				var runCtx context.Context
 				runCtx, cancel = context.WithCancel(context.Background())
+				DeferCleanup(cancel)
 				ran = make(chan error, 1)
 				go func() { ran <- db.Run(runCtx) }()
 				live, running, runErr = true, true, nil
@@ -77,10 +84,10 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				return runErr
 			}
 			// shut stops Run, closes the DB, and returns the errors of both.
-			shut := func() error {
+			shut := func(ctx context.Context) error {
 				GinkgoHelper()
 				live = false
-				return xerrors.Join(stop(), db.Close())
+				return xerrors.Join(stop(), db.Close(ctx))
 			}
 			reports := func() []error {
 				mu.Lock()
@@ -90,6 +97,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 			BeforeEach(func(ctx SpecContext) {
 				faults = syncFaults{}
 				handled = nil
+				types = map[cesium.ChannelKey]telem.DataType{}
 				base = makeFS()
 				open(ctx)
 				DeferCleanup(func() {
@@ -100,15 +108,15 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					if h := faults.segmentHold.Load(); h != nil {
 						h.armed.Store(false)
 					}
-					if err := shut(); err != nil {
+					if err := shut(ctx); err != nil {
 						GinkgoWriter.Printf("cleanup: %v\n", err)
 					}
 				})
 			})
-			create := func(ctx context.Context) (idx, data cesium.ChannelKey) {
+			create := func() (idx, data cesium.ChannelKey) {
 				GinkgoHelper()
 				idx, data = GenerateChannelKey(), GenerateChannelKey()
-				createWithIndex(ctx, db, idx, data, telem.Int64T)
+				types[idx], types[data] = telem.TimestampT, telem.Int64T
 				return idx, data
 			}
 			openWriter := func(
@@ -122,7 +130,33 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					Channels: keys,
 					Clock:    clock,
 					Start:    telem.TimeStamp(start) * telem.SecondTS,
+					Types:    types,
 				}))
+			}
+			// kept reports whether db holds key as a channel that no delete removes.
+			kept := func(key cesium.ChannelKey) bool {
+				GinkgoHelper()
+				return slices.ContainsFunc(
+					MustSucceed(db.Keys()),
+					func(k cesium.StoredKey) bool { return k.Key == key && !k.Deleted },
+				)
+			}
+			// reopened requires that a writer of idx and data opens once the delete of
+			// data finishes.
+			reopened := func(ctx context.Context, idx, data cesium.ChannelKey) {
+				GinkgoHelper()
+				Eventually(func() error {
+					w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{idx, data},
+						Clock:    idx,
+						Start:    30 * telem.SecondTS,
+						Types:    types,
+					})
+					if err != nil {
+						return err
+					}
+					return w.Close(ctx)
+				}).Should(Succeed())
 			}
 			// stampsAt returns the stamps of seconds and the values that equal them.
 			stampsAt := func(seconds ...int) ([]telem.TimeStamp, []int64) {
@@ -181,10 +215,10 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				GinkgoHelper()
 				w := openWriter(ctx, idx, 30, idx, data)
 				Expect(writeBoth(ctx, w, idx, data, 30, 31)).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				want := append(slices.Clone(got), 30, 31)
 				Expect(values(ctx, data)).To(Equal(want))
-				Expect(shut()).To(Succeed())
+				Expect(shut(ctx)).To(Succeed())
 				open(ctx)
 				Expect(values(ctx, data)).To(Equal(want))
 			}
@@ -199,9 +233,10 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				"Should end a wait for stamps at the stop, and keep no sample "+
 					"that the next open cannot stamp",
 				func(ctx SpecContext, stamped, committed []int) {
-					idx, data := create(ctx)
+					idx, data := create()
 					c := openWriter(ctx, idx, 10, idx)
 					stamp := func(seconds []int) {
+						GinkgoHelper()
 						stamps, _ := stampsAt(seconds...)
 						MustSucceed2(c.Write(ctx, telem.UnaryFrame(
 							idx,
@@ -227,10 +262,10 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						ShouldNot(Receive())
 					Expect(stop()).To(Succeed())
 					Eventually(synced).Should(Receive(MatchError(cesium.ErrDBClosed)))
-					Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
-					Expect(c.Close()).To(MatchError(cesium.ErrDBClosed))
+					Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
+					Expect(c.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 					live = false
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 					open(ctx)
 					got := values(ctx, data)
 					GinkgoWriter.Printf(
@@ -254,9 +289,9 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 
 			It("Should finish a held sync before the log closes, and refuse the "+
 				"syncs and closes that start during the stop", func(ctx SpecContext) {
-				idx1, data1 := create(ctx)
-				idx2, data2 := create(ctx)
-				idx3, data3 := create(ctx)
+				idx1, data1 := create()
+				idx2, data2 := create()
+				idx3, data3 := create()
 				w1 := openWriter(ctx, idx1, 10, idx1, data1)
 				w2 := openWriter(ctx, idx2, 10, idx2, data2)
 				w3 := openWriter(ctx, idx3, 10, idx3, data3)
@@ -283,7 +318,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					return err
 				}).Should(MatchError(cesium.ErrDBClosed))
 				Expect(w3.Sync(ctx)).To(MatchError(cesium.ErrDBClosed))
-				Expect(w3.Close()).To(MatchError(cesium.ErrDBClosed))
+				Expect(w3.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 				Consistently(
 					ran,
 				).WithTimeout(50 * time.Millisecond).
@@ -295,10 +330,10 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				Eventually(synced).Should(Receive(Succeed()))
 				Expect(stop()).To(Succeed())
 				faults.segmentHold.Store(nil)
-				Expect(w1.Close()).To(MatchError(cesium.ErrDBClosed))
-				Expect(w2.Close()).To(MatchError(cesium.ErrDBClosed))
+				Expect(w1.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
+				Expect(w2.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 				live = false
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				open(ctx)
 				got1, got2, got3 := values(ctx, data1), values(ctx, data2),
 					values(ctx, data3)
@@ -334,7 +369,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				)
 				ws := make([]*cesium.Writer, n)
 				for k := range n {
-					idxs[k], datas[k] = create(ctx)
+					idxs[k], datas[k] = create()
 					ws[k] = openWriter(ctx, idxs[k], 10, idxs[k], datas[k])
 					Expect(writeBoth(ctx, ws[k], idxs[k], datas[k], 10, 11, 12)).
 						To(Succeed())
@@ -349,7 +384,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					wg.Go(func() {
 						<-start
 						syncErrs[k] = ws[k].Sync(ctx)
-						closeErrs[k] = ws[k].Close()
+						closeErrs[k] = ws[k].Close(ctx)
 					})
 				}
 				close(start)
@@ -361,7 +396,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				}()
 				Eventually(done).Should(BeClosed())
 				live = false
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				open(ctx)
 				var synced, refused int
 				for k := range n {
@@ -403,7 +438,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				"Should keep the synced samples of a writer whose Seal a full log "+
 					"refuses at the stop",
 				func(ctx SpecContext, closeFirst, freeFirst bool) {
-					idx, data := create(ctx)
+					idx, data := create()
 					w := openWriter(ctx, idx, 10, idx, data)
 					Expect(writeBoth(ctx, w, idx, data, 10, 11, 12)).To(Succeed())
 					Expect(w.Sync(ctx)).To(Succeed())
@@ -416,14 +451,14 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					}
 					var wCloseErr error
 					if closeFirst {
-						wCloseErr = w.Close()
+						wCloseErr = w.Close(ctx)
 					}
 					runErr := stop()
 					if !closeFirst {
-						Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
+						Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 					}
 					live = false
-					closeErr := db.Close()
+					closeErr := db.Close(ctx)
 					faults.logFull.Store(false)
 					GinkgoWriter.Printf(
 						"probe full log: writer close %v; run %v; close %v; "+
@@ -449,37 +484,36 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 
 			It("Should either keep a channel whole or remove it, when its Delete "+
 				"races the stop", func(ctx SpecContext) {
-				idx, data := create(ctx)
+				idx, data := create()
 				w := openWriter(ctx, idx, 10, idx, data)
 				Expect(writeBoth(ctx, w, idx, data, 10, 11, 12)).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				deleted := make(chan error, 1)
 				go func() { deleted <- db.Delete([]cesium.ChannelKey{data}) }()
 				Expect(stop()).To(Succeed())
 				live = false
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				var delErr error
 				Eventually(deleted).Should(Receive(&delErr))
 				if delErr != nil {
 					Expect(delErr).To(MatchError(cesium.ErrDBClosed))
 				}
 				open(ctx)
-				_, findErr := db.RetrieveChannel(ctx, data)
+				found := kept(data)
 				GinkgoWriter.Printf(
-					"probe delete: delete %v; channel %v; reports %v\n",
+					"probe delete: delete %v; channel kept %v; reports %v\n",
 					delErr,
-					findErr,
+					found,
 					reports(),
 				)
 				if delErr == nil {
-					Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
+					Expect(found).To(BeFalse())
 				}
-				if findErr == nil {
+				if found {
 					Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
 					expectNext(ctx, idx, data, []int64{10, 11, 12})
 					return
 				}
-				Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
 				dir := strconv.Itoa(int(data))
 				Eventually(func() []string {
 					infos, err := base.List(dir)
@@ -494,13 +528,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					}
 					return segs
 				}).Should(BeEmpty())
-				Eventually(func() error {
-					return db.CreateChannel(ctx, cesium.Channel{
-						Key:      data,
-						Index:    idx,
-						DataType: telem.Int64T,
-					})
-				}).Should(Succeed())
+				reopened(ctx, idx, data)
 				Expect(values(ctx, data)).To(BeEmpty())
 				expectNext(ctx, idx, data, nil)
 			})
@@ -510,7 +538,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					"full log refused its Seal and its Delete comes just before the "+
 					"stop",
 				func(ctx SpecContext, fullAtDelete bool) {
-					idx, data := create(ctx)
+					idx, data := create()
 					w := openWriter(ctx, idx, 10, idx, data)
 					Expect(writeBoth(ctx, w, idx, data, 10, 11, 12)).To(Succeed())
 					Expect(w.Sync(ctx)).To(Succeed())
@@ -518,7 +546,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					commitErr := writeBoth(ctx, w, idx, data, 20, 21)
 					Expect(xerrors.Join(commitErr, w.Sync(ctx))).
 						To(MatchError(syscall.ENOSPC))
-					wCloseErr := w.Close()
+					wCloseErr := w.Close(ctx)
 					if !fullAtDelete {
 						faults.logFull.Store(false)
 					}
@@ -526,20 +554,20 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					go func() { deleted <- db.Delete([]cesium.ChannelKey{data}) }()
 					runErr := stop()
 					live = false
-					closeErr := db.Close()
+					closeErr := db.Close(ctx)
 					var delErr error
 					Eventually(deleted).Should(Receive(&delErr))
 					faults.logFull.Store(false)
 					open(ctx)
-					_, findErr := db.RetrieveChannel(ctx, data)
+					found := kept(data)
 					GinkgoWriter.Printf(
 						"probe refused seal: writer close %v; delete %v; run %v; "+
-							"close %v; channel %v; reports %v\n",
+							"close %v; channel kept %v; reports %v\n",
 						wCloseErr,
 						delErr,
 						runErr,
 						closeErr,
-						findErr,
+						found,
 						reports(),
 					)
 					for _, err := range []error{wCloseErr, runErr, closeErr} {
@@ -548,15 +576,14 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						}
 					}
 					if delErr == nil {
-						Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
+						Expect(found).To(BeFalse())
 					}
-					if findErr == nil {
+					if found {
 						Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
 						Expect(count(ctx, idx)).To(BeEquivalentTo(3))
 						expectNext(ctx, idx, data, []int64{10, 11, 12})
 						return
 					}
-					Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
 					Eventually(func() []string {
 						infos, err := base.List(strconv.Itoa(int(data)))
 						if err != nil {
@@ -570,13 +597,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						}
 						return segs
 					}).Should(BeEmpty())
-					Eventually(func() error {
-						return db.CreateChannel(ctx, cesium.Channel{
-							Key:      data,
-							Index:    idx,
-							DataType: telem.Int64T,
-						})
-					}).Should(Succeed())
+					reopened(ctx, idx, data)
 					Expect(values(ctx, data)).To(BeEmpty())
 					expectNext(ctx, idx, data, nil)
 				},

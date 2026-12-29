@@ -28,7 +28,7 @@ from pathlib import Path
 import synnax as sy
 from framework.target_filter import TargetFilter, split_csv
 from tests.driver.ni_task import retrieve_present_device
-from tests.hitl import ethercat, modbus_relay, ni_cdaq, ni_usb6000
+from tests.hitl import can, ethercat, modbus_relay, ni_cdaq, ni_usb6000
 from tests.hitl.crio_case import CRIO
 from tests.hitl.cx_case import CX
 from tests.hitl.labjack import T4_SERIAL, retrieve_labjack
@@ -144,6 +144,12 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
             find=lambda t: _ethercat_bus(client, t),
         ),
         Hardware(
+            name="the embedded rack",
+            kind="CAN bus",
+            cases=("hitl/can", "hitl/can_perf"),
+            find=lambda t: can.find_adapters(client, timeout=t),
+        ),
+        Hardware(
             name=f"{modbus_relay.HOST}:{modbus_relay.PORT}",
             kind="Modbus relay",
             cases=("hitl/modbus_relay",),
@@ -157,6 +163,7 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
                 "hitl/crio_ni",
                 "hitl/crio_arc",
                 "hitl/crio_service",
+                "hitl/crio_outage",
                 "hitl/crio_perf",
                 "hitl/fan_out",
             ),
@@ -174,7 +181,7 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
             cases=(
                 "hitl/server2_driver",
                 "hitl/server2_service",
-                "hitl/server2_network",
+                "hitl/server2_outage",
                 "hitl/server2_labjack",
                 "hitl/server2_arc",
                 "hitl/server2_labjack_perf",
@@ -262,7 +269,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--server", default="localhost")
     parser.add_argument("--port", type=int, default=9090)
     parser.add_argument("--username", default="synnax")
-    parser.add_argument("--password", default="seldon")
+    parser.add_argument("--password", default="synnax-test-password")
     parser.add_argument("--secure", action="store_true", help="Use secure connection")
     parser.add_argument("--ca-cert", help="CA certificate that signs the Core's cert")
     args = parser.parse_args(argv)

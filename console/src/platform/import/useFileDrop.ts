@@ -10,7 +10,6 @@
 import type { Store } from "@reduxjs/toolkit";
 import {
   DisconnectedError,
-  imex,
   project,
   type resource,
   type Synnax as Client,
@@ -21,12 +20,14 @@ import { type Mosaic, Synnax } from "@synnaxlabs/pluto";
 import { FS } from "@/platform/fs";
 import type { BundleImporter } from "@/platform/import/import";
 import { useImportBatch } from "@/platform/import/useImportBatch";
+import { type ImportFile, useImportFile } from "@/platform/import/useImportFile";
 import { isZipFile, zipFiles } from "@/platform/import/zip";
 import { Session } from "@/session";
 
 interface ImportContext {
   client: Client | null;
   importBundle: BundleImporter;
+  importFile: ImportFile;
   projectKey: project.Key;
   store: Store;
 }
@@ -36,7 +37,7 @@ interface ImportContext {
 // its files' relative paths; the Core owns the bundle format.
 const importEntry = async (
   entry: FileSystemEntry,
-  { client, importBundle, projectKey, store }: ImportContext,
+  { client, importBundle, importFile, projectKey, store }: ImportContext,
 ): Promise<void | resource.ID> => {
   if (FS.isDirectoryEntry(entry)) {
     const bundle = zipFiles(await FS.readDirectoryFiles(entry));
@@ -49,8 +50,8 @@ const importEntry = async (
   if (!file.name.toLowerCase().endsWith(".json"))
     throw new Error("The file is not JSON.");
   if (client == null) throw new DisconnectedError();
-  return await client.imex.import(file, {
-    ...imex.JSON_OPTIONS,
+  return await importFile({
+    data: file,
     filename: file.name,
     parent: project.resourceID(projectKey),
   });
@@ -66,15 +67,17 @@ export interface UseFileDropParams {
 export type FileDrop = (props: Mosaic.OnFileDropProps) => void;
 
 /**
- * Returns a file drop handler that imports every dropped JSON file and directory
- * concurrently, then opens the resources they created as one batch of tabs in the leaf
- * the drop landed on. A file that fails is reported on its own.
+ * Returns a file drop handler that imports every dropped JSON file and directory, one
+ * after another so that each change dialog waits for the one before it, then opens the
+ * resources they created as one batch of tabs in the leaf the drop landed on. A file
+ * that fails is reported on its own.
  */
 export const useFileDrop = ({ importBundle }: UseFileDropParams): FileDrop => {
   const client = Synnax.use();
   const store = Session.useStore();
   const handleError = Status.useErrorHandler();
   const importBatch = useImportBatch();
+  const importFile = useImportFile();
   return ({ nodeKey, location, event }: Mosaic.OnFileDropProps) => {
     const entries = FS.captureEntries(event.dataTransfer);
     // A dropped project selects itself once imported, so every file in the drop takes
@@ -86,8 +89,15 @@ export const useFileDrop = ({ importBundle }: UseFileDropParams): FileDrop => {
         await importBatch({
           items: entries,
           importItem: async (entry) =>
-            await importEntry(entry, { client, importBundle, projectKey, store }),
+            await importEntry(entry, {
+              client,
+              importBundle,
+              importFile,
+              projectKey,
+              store,
+            }),
           placement,
+          sequential: true,
         }),
       "Failed to import files",
     );

@@ -8,12 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import subprocess
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
-from failure_streak import PAGE, PAGES, Run, decide, enough, message, parse
+from failure_streak import PAGE, PAGES, Run, decide, enough, failed_line, message, parse
 
 URL = "https://github.com/o/r/actions/runs/9"
 # The start of a window, so the window of a run is its minutes over 360.
@@ -310,3 +311,22 @@ class TestRerun:
     def test_a_newer_run_in_progress_does_not_stop_the_rerun(self) -> None:
         api = FakeApi([*runs("P"), Run(START + 2 * TEN, "")], attempts="F")
         assert message(api, "o/r", attempt("success", 1, n=2)) == passes(1, "run")
+
+
+class TestFailedLine:
+    """Tests the line that a failure posts after its message."""
+
+    RUN = attempt("failure", 0, n=2)
+
+    def test_it_names_the_failed_jobs_of_the_attempt(self) -> None:
+        def api(path: str, *_: str) -> str:
+            assert path.startswith("repos/o/r/actions/runs/9/attempts/2/jobs")
+            return json.dumps({"name": "CI / Core", "conclusion": "failure"})
+
+        assert failed_line(api, "o/r", self.RUN) == "Failed job: CI / Core."
+
+    def test_it_is_empty_when_the_jobs_cannot_be_read(self) -> None:
+        def api(*args: str) -> str:
+            raise subprocess.CalledProcessError(1, args)
+
+        assert failed_line(api, "o/r", self.RUN) == ""

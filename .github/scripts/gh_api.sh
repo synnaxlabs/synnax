@@ -12,10 +12,16 @@
 # Runs `gh api` with the given arguments. It retries a transient failure: an empty, cut,
 # or plain text body, an HTTP 5xx, a GraphQL timeout or internal error, or a network
 # error, such as a reset HTTP/2 stream.
-# Every other failure, such as a 404 or 422, exits at once with gh's output and exit
+# Every other failure, such as a 404, exits at once with gh's output and exit
 # code. A transient failure that outlasts the retries exits with 75 (EX_TEMPFAIL), so a
 # caller can tell it from a real error. A failed write can still land, so only send
 # requests that are safe to repeat.
+# For a few seconds, GitHub can reject a dispatch with a 422 that says the workflow has
+# no workflow_dispatch trigger, though it has one. This retries that error too. When it
+# outlasts the retries, the exit code stays gh's, since the trigger can be missing.
+# gh gives no HTTP status for an error with an empty body. In GitHub Actions, this reads
+# the status from the response headers, so an empty 4xx is not transient, and adds it to
+# stderr, such as "gh: (HTTP 404)". A call with --paginate or graphql has no headers.
 # GH_API_RETRY_DELAY sets the seconds before the first retry; it doubles after that. The
 # default waits 30 seconds in all, which is longer than a short GitHub fault.
 # In GitHub Actions it also prints a line to stderr with the count of REST requests of
@@ -33,6 +39,8 @@ TRANSIENT+='|dial tcp|connection reset|i/o timeout|TLS handshake timeout|unexpec
 TRANSIENT+='|stream error: stream ID|error connecting to'
 TRANSIENT+='|Something went wrong while executing your query'
 TRANSIENT+="|couldn't respond to your request in time"
+
+NO_TRIGGER="Workflow does not have 'workflow_dispatch' trigger"
 
 delay=${GH_API_RETRY_DELAY:-2}
 out=$(mktemp)
@@ -53,12 +61,15 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
     done
 fi
 requests=0
+status=""
 limits=""
 
 # Moves the header block that --include prints before the body out of the output.
 strip_headers() {
     awk -v meta="$raw.meta" '
-        NR == 1 && /^HTTP\/[0-9.]+ [0-9][0-9][0-9]/ { in_head = 1; n++; next }
+        NR == 1 && /^HTTP\/[0-9.]+ [0-9][0-9][0-9]/ {
+            in_head = 1; n++; status = $2; next
+        }
         in_head {
             if ($0 == "\r" || $0 == "") { in_head = 0; next }
             line = tolower($0)
@@ -68,15 +79,23 @@ strip_headers() {
             next
         }
         { print }
-        END { printf "%d remaining=%s used=%s\n", n, left, used > meta }
+        END { printf "%d %d remaining=%s used=%s\n", n, status, left, used > meta }
     ' "$raw" > "$out"
     local n rest
-    read -r n rest < "$raw.meta"
+    read -r n status rest < "$raw.meta"
     rm -f "$raw.meta"
     requests=$((requests + n))
     if ((n > 0)); then
         limits=$rest
     fi
+}
+
+is_transient() {
+    case "$status" in
+        4??) return 1 ;;
+        5??) return 0 ;;
+        *) grep -qE "$TRANSIENT" "$err" ;;
+    esac
 }
 
 for ((attempt = 1; ; attempt++)); do
@@ -91,7 +110,7 @@ for ((attempt = 1; ; attempt++)); do
         fi
     fi
     if ((code == 0 || attempt == ATTEMPTS)) \
-        || ! grep -qE "$TRANSIENT" "$err"; then
+        || ! { is_transient || grep -qF "$NO_TRIGGER" "$err"; }; then
         break
     fi
     echo "gh api: transient failure, retry $attempt in ${delay}s" >&2
@@ -116,7 +135,10 @@ else
     cat "$out" >&2
 fi
 cat "$err" >&2
-if ((code != 0)) && grep -qE "$TRANSIENT" "$err"; then
+if ((code != 0)) && [[ $status == [45]?? ]] && ! grep -q "HTTP $status" "$err"; then
+    echo "gh: (HTTP $status)" >&2
+fi
+if ((code != 0)) && is_transient; then
     exit 75
 fi
 exit "$code"

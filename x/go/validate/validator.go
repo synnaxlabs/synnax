@@ -14,6 +14,7 @@ package validate
 
 import (
 	"fmt"
+	stdmath "math"
 	"reflect"
 	"strconv"
 	"unicode/utf8"
@@ -28,9 +29,8 @@ import (
 // Validator collects validation errors.
 type Validator struct{ errs []error }
 
-// New returns a Validator with no errors. It ignores its arguments, which exist only so
-// that calls with a scope name still build. Call it with no arguments.
-func New(...string) *Validator { return &Validator{} }
+// New returns a Validator with no errors.
+func New() *Validator { return &Validator{} }
 
 // Error returns the accumulated validation errors.
 func (v *Validator) Error() error { return errors.Join(v.errs...) }
@@ -75,22 +75,17 @@ func WithCause(cause error, format string, args ...any) error {
 // Ternary adds the error with the given message to the validator if the condition is
 // true.
 func (v *Validator) Ternary(path string, cond bool, msg string) bool {
-	v.Exec(func() error {
-		if !cond {
-			return nil
-		}
-		return PathedError(ruleError{errors.New(msg)}, path)
-	})
+	if cond {
+		v.errs = append(v.errs, PathedError(ruleError{errors.New(msg)}, path))
+	}
 	return len(v.errs) > 0
 }
 
 func (v *Validator) Ternaryf(field string, cond bool, format string, args ...any) bool {
-	v.Exec(func() error {
-		if !cond {
-			return nil
-		}
-		return PathedError(ruleError{errors.Newf(format, args...)}, field)
-	})
+	if cond {
+		err := PathedError(ruleError{errors.Newf(format, args...)}, field)
+		v.errs = append(v.errs, err)
+	}
 	return len(v.errs) > 0
 }
 
@@ -296,6 +291,31 @@ func (v *Validator) Increasing(
 		attached = true
 	}
 	return attached
+}
+
+// MaxSamplesPerRead returns true and attaches msg to v at field if one read holds more
+// than limit samples. A read holds floor(sampleRate / streamRate) samples of each of
+// the n items that counted reports, or of one item when none counts. A nil counted
+// counts every item. It attaches nothing while streamRate is not positive.
+func (v *Validator) MaxSamplesPerRead(
+	field string,
+	sampleRate, streamRate float64,
+	n int,
+	counted func(i int) bool,
+	limit int64,
+	msg string,
+) bool {
+	if streamRate <= 0 {
+		return false
+	}
+	items := 0
+	for i := range n {
+		if counted == nil || counted(i) {
+			items++
+		}
+	}
+	samples := stdmath.Floor(sampleRate/streamRate) * float64(max(items, 1))
+	return v.Ternary(field, !(samples <= float64(limit)), msg)
 }
 
 // MultipleOf returns true and attaches an error to v if the integer value is not a

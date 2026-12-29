@@ -52,7 +52,7 @@ var _ = Describe("Table", func() {
 		It("Should be idempotent when called multiple times", func(ctx SpecContext) {
 			e := &entry{ID: 1, Data: "data"}
 			Expect(
-				gorp.NewCreate[int32, *entry]().Entry(&e).Exec(ctx, db),
+				gorp.NewCreate[int32, *entry]().Entry(e).Exec(ctx, db),
 			).To(Succeed())
 
 			table := MustSucceed(
@@ -260,7 +260,7 @@ var _ = Describe("Table", func() {
 				"Should create and retrieve an entry using the custom codec",
 				func(ctx SpecContext) {
 					e := &entry{ID: 1, Data: "json-encoded"}
-					Expect(table.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
+					Expect(table.NewCreate().Entry(e).Exec(ctx, db)).To(Succeed())
 					var res *entry
 					Expect(
 						table.NewRetrieve().
@@ -293,7 +293,7 @@ var _ = Describe("Table", func() {
 		Describe("NewUpdate", func() {
 			It("Should update an entry using the custom codec", func(ctx SpecContext) {
 				e := &entry{ID: 50, Data: "before"}
-				Expect(table.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
+				Expect(table.NewCreate().Entry(e).Exec(ctx, db)).To(Succeed())
 				Expect(
 					table.NewUpdate().
 						Where(gorp.MatchKeys[int32, *entry](50)).
@@ -317,7 +317,7 @@ var _ = Describe("Table", func() {
 		Describe("NewDelete", func() {
 			It("Should delete an entry using the custom codec", func(ctx SpecContext) {
 				e := &entry{ID: 60, Data: "doomed"}
-				Expect(table.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
+				Expect(table.NewCreate().Entry(e).Exec(ctx, db)).To(Succeed())
 				Expect(
 					table.NewDelete().
 						Where(gorp.MatchKeys[int32, *entry](60)).
@@ -359,7 +359,7 @@ var _ = Describe("Table", func() {
 			It("Should observe changes using the custom codec", func(ctx SpecContext) {
 				tx := db.OpenTx()
 				e := &entry{ID: 80, Data: "observed"}
-				Expect(table.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
+				Expect(table.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
 				var changes []gorp.EntryChange[int32, *entry]
 				table.Observe().
 					OnChange(func(ctx context.Context, r gorp.TxReader[int32, *entry]) {

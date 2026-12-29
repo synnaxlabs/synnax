@@ -143,8 +143,8 @@ var _ = Describe("Migration", func() {
 		}
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.Log]{DB: db}))
-		Expect(gorp.NewCreate[uuid.UUID, v2.Log]().Entry(&stored).Exec(ctx, db)).
+		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v2.Log]{DB: db}))
+		Expect(gorp.NewCreate[uuid.UUID, *v2.Log]().Entry(&stored).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -152,9 +152,9 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v3.Migration},
 		})).To(Succeed())
 		var got v3.Log
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.Log]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.Log](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.Log]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.Log](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal(stored.Name))
 		Expect(got.TimestampPrecision).To(Equal(uint8(stored.TimestampPrecision)))
 		Expect(got.ChannelNamesHidden).To(BeTrue())

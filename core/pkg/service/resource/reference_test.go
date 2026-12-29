@@ -42,40 +42,44 @@ func optional(key string) []string {
 var _ = Describe("Reference", func() {
 	var (
 		db         *gorp.DB
-		targets    *gorp.Table[string, target]
-		dependents *gorp.Table[string, dependent]
+		targets    *gorp.Table[string, *target]
+		dependents *gorp.Table[string, *dependent]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		targets = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, target]{
+		targets = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *target]{
 			DB:   db,
 			Name: "target",
 		}))
-		dependents = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, dependent]{
+		dependents = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *dependent]{
 			DB:   db,
 			Name: "dependent",
-			References: []gorp.Reference[string, dependent]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, dependent, string]{
-					Name:     "uses",
-					Table:    "target",
-					OnDelete: gorp.Restrict,
-					Kind:     gorp.Use,
-					Targets:  func(d *dependent) []string { return optional(d.Uses) },
-				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, dependent, string]{
-					Name:     "parent",
-					Table:    "target",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets:  func(d *dependent) []string { return optional(d.Parent) },
-				}),
+			References: []gorp.Reference[string, *dependent]{
+				gorp.NewKeyReference(
+					gorp.KeyReferenceConfig[string, *dependent, string]{
+						Name:     "uses",
+						Table:    "target",
+						OnDelete: gorp.Restrict,
+						Kind:     gorp.Use,
+						Targets:  func(d *dependent) []string { return optional(d.Uses) },
+					},
+				),
+				gorp.NewKeyReference(
+					gorp.KeyReferenceConfig[string, *dependent, string]{
+						Name:     "parent",
+						Table:    "target",
+						OnDelete: gorp.Cascade,
+						Kind:     gorp.Place,
+						Targets:  func(d *dependent) []string { return optional(d.Parent) },
+					},
+				),
 			},
 		}))
 		Expect(targets.NewCreate().Entry(&target{Key: "t"}).Exec(ctx, db)).
 			To(Succeed())
 		Expect(dependents.NewCreate().
-			Entries(&[]dependent{{Key: "user", Uses: "t"}, {Key: "child", Parent: "t"}}).
+			Entries(&[]*dependent{{Key: "user", Uses: "t"}, {Key: "child", Parent: "t"}}).
 			Exec(ctx, db)).To(Succeed())
 	})
 

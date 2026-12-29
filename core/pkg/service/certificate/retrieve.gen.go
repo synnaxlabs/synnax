@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/compare"
@@ -28,7 +29,7 @@ const tableName = "certificate"
 // Retrieve is used to retrieve Certificate records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Certificate]
+	gorp    gorp.Retrieve[Key, *Certificate]
 	indexes indexes
 }
 
@@ -37,10 +38,11 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name       *gorp.SortedIndex[Key, Certificate, string]
-	privateKey *gorp.KeyReference[Key, Certificate, secret.Key]
-	rack       *gorp.KeyReference[Key, Certificate, rack.Key]
-	search     *gorp.SearchIndex[Key, Certificate]
+	name       *gorp.SortedIndex[Key, *Certificate, string]
+	privateKey *gorp.KeyReference[Key, *Certificate, secret.Key]
+	rack       *gorp.KeyReference[Key, *Certificate, rack.Key]
+	search     *gorp.SearchIndex[Key, *Certificate]
+	sibling    *gorp.UniqueIndex[Key, *Certificate, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -48,11 +50,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Certificate, string](
+		name: gorp.NewSortedIndex[Key, *Certificate, string](
 			"name",
 			func(e *Certificate) string { return compare.TextKey(string(e.Base().Name)) },
 		),
-		privateKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Certificate, secret.Key]{
+		privateKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Certificate, secret.Key]{
 			Name:     "private_key",
 			Table:    "secret",
 			OnDelete: gorp.Restrict,
@@ -94,7 +96,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Certificate, rack.Key]{
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Certificate, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Cascade,
@@ -123,28 +125,53 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Certificate](
+		search: gorp.NewSearchIndex[Key, *Certificate](
 			"search",
 			func(e *Certificate) []string {
 				return []string{e.Base().Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Certificate records.
+func siblingOf(e *Certificate) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Base().Name}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Certificate],
+) group.NamedTable[Key, *Certificate] {
+	return group.NamedTable[Key, *Certificate]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName: func(e *Certificate, name string) {
+			base := e.Base()
+			base.Name = name
+			e.SetBase(base)
+		},
 	}
 }
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Certificate] {
-	return []gorp.Index[Key, Certificate]{
+func (i indexes) all() []gorp.Index[Key, *Certificate] {
+	return []gorp.Index[Key, *Certificate]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Certificate] {
-	return []gorp.Reference[Key, Certificate]{
+func (i indexes) references() []gorp.Reference[Key, *Certificate] {
+	return []gorp.Reference[Key, *Certificate]{
 		i.privateKey,
 		i.rack,
 	}
@@ -153,13 +180,13 @@ func (i indexes) references() []gorp.Reference[Key, Certificate] {
 // MatchSearch matches the certificates whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Certificate] {
+	return func(r Retrieve) gorp.Filter[Key, *Certificate] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Certificate]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Certificate]
 
 // OrderBy walks the certificates in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -169,7 +196,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Certificate] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Certificate] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -181,7 +208,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Certificate] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Certificate] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -198,27 +225,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Certificate]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Certificate]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Certificate) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Certificate](f)
+	return gorp.MatchBound[Retrieve, Key, *Certificate](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Certificate](fs...)
+	return gorp.AndBound[Retrieve, Key, *Certificate](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Certificate](fs...)
+	return gorp.OrBound[Retrieve, Key, *Certificate](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Certificate](f)
+	return gorp.NotBound[Retrieve, Key, *Certificate](f)
 }
 
 // Search filters the certificates to those whose text matches
@@ -236,8 +263,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Certificate] {
-		return gorp.MatchKeys[Key, Certificate](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Certificate] {
+		return gorp.MatchKeys[Key, *Certificate](keys...)
 	}
 }
 
@@ -245,7 +272,7 @@ func MatchKeys(keys ...Key) Filter {
 // certificates whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Certificate] {
+	return func(r Retrieve) gorp.Filter[Key, *Certificate] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -264,7 +291,7 @@ func MatchNames(vals ...string) Filter {
 // certificates whose Source matches any of the
 // provided values.
 func MatchSources(vals ...secret.Source) Filter {
-	return func(Retrieve) gorp.Filter[Key, Certificate] {
+	return func(Retrieve) gorp.Filter[Key, *Certificate] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Certificate) (bool, error) {
 			return want.Contains(e.Source()), nil
@@ -285,14 +312,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple certificates match, the first one is
 // used.
 func (r Retrieve) Entry(e *Certificate) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of certificates as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Certificate) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

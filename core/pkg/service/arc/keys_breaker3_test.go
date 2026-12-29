@@ -17,14 +17,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	arclang "github.com/synnaxlabs/arc"
-	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -67,14 +64,12 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	bind := func(ctx SpecContext, key arc.Key, r rack.Key) task.Key {
+	bind := func(ctx SpecContext, key arc.Key, r rack.Key) {
 		GinkgoHelper()
-		var tsk *task.Task
-		Expect(write(ctx, func(w arc.Writer) (err error) {
-			tsk, err = w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(r)})
+		Expect(write(ctx, func(w arc.Writer) error {
+			_, err := w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(r)})
 			return err
 		})).To(Succeed())
-		return tsk.Key
 	}
 	deployed := func(ctx context.Context, key arc.Key) (rec [2][]channel.Key, ok bool) {
 		GinkgoHelper()
@@ -83,18 +78,8 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 	}
 	lists := func(ctx context.Context, key arc.Key) [2][]channel.Key {
 		GinkgoHelper()
-		rec, ok := deployed(ctx, key)
-		Expect(ok).To(BeTrue())
+		rec := MustBeOK(deployed(ctx, key))
 		return rec
-	}
-	uses := func(ctx context.Context, ch channel.Channel) []gorp.Target {
-		GinkgoHelper()
-		held := MustSucceed(channelSvc.Uses(ctx, db, []channel.Key{ch.Key()}))
-		targets := make([]gorp.Target, len(held[0]))
-		for i, u := range held[0] {
-			targets[i] = u.Holder
-		}
-		return targets
 	}
 	newRack := func(ctx SpecContext, name string) rack.Rack {
 		GinkgoHelper()
@@ -169,7 +154,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			"arc_key": key.String(),
 		}))
 		tsk := task.Task{
-			Rack: testRack.Key, Name: "kb3_no_record", Type: arc.TaskType,
+			Rack: new(testRack.Key), Name: "kb3_no_record", Type: arc.TaskType,
 			Config: cfg,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -197,40 +182,11 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 		before, _ := deployed(ctx, key)
 		Expect(before).To(Equal([2][]channel.Key{{first.Key()}, {out.Key()}}))
 		var compiles atomic.Int32
-		racing := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:               db,
-			Table:            arcTable,
-			Channel:          channelSvc,
-			Group:            groupSvc,
-			Task:             taskSvc,
-			MatchTasks:       arcTaskSvc.MatchArcs,
-			Status:           statusSvc,
-			ImEx:             imex.NewService(),
-			Calculation:      calculationSvc,
-			TaskSyncDebounce: 5 * telem.Millisecond,
-			Compile: func(
-				cctx context.Context,
-				a arc.AutomationArc,
-				root *symbol.Symbol,
-				opts ...arclang.Option,
-			) (arclang.Program, error) {
-				var (
-					prog arclang.Program
-					err  error
-				)
-				switch src := a.Source.Variant.(type) {
-				case arc.TextSource:
-					prog, err = arclang.CompileText(
-						cctx,
-						src.Text.Materialize(),
-						root,
-						opts...,
-					)
-				case arc.GraphSource:
-					prog, err = arclang.CompileGraph(cctx, src.Graph, root, opts...)
-				}
+		racing := openService(
+			ctx,
+			compileThen(func(cctx context.Context, a arc.AutomationArc) {
 				if cctx.Value(loopMarker{}) == nil || a.Key != key {
-					return prog, err
+					return
 				}
 				n := compiles.Add(1)
 				// Each compile ends with the read channel made again under its path.
@@ -257,10 +213,8 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 					}
 					return w.Create(cctx, &ch)
 				})).To(Succeed())
-				return prog, err
-			},
-		}))
-		StartRun(racing.Run)
+			}),
+		)
 		start := time.Now()
 		Expect(racing.DeployProgram(
 			context.WithValue(ctx, loopMarker{}, true),

@@ -43,7 +43,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.enumeration")
+	v := validate.New()
 	v.NotNil("enumeration", c.Enumeration)
 	return v.Error()
 }
@@ -66,6 +66,9 @@ type CreateRequest struct {
 	Enumerations []enumeration.Enumeration `json:"enumerations"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives an enumeration whose name is taken the first free number,
+	// such as "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse holds the created enumerations.
@@ -120,6 +123,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, req.Enumerations); err != nil {
 		return CreateResponse{}, err
 	}
@@ -196,8 +200,7 @@ func (s *Service) RetrieveBuiltins(
 	return RetrieveBuiltinsResponse{Enumerations: enumeration.Builtins()}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one enumeration. DispatchKey
-// is echoed on the broadcast so the sender recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one enumeration.
 type DispatchRequest = actions.DispatchRequest[enumeration.Key, enumeration.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

@@ -40,6 +40,17 @@ describe("Core.Settings", () => {
     expect(await screen.findByText(/^v\d+\.\d+/)).toBeTruthy();
   });
 
+  it("should show the address of an IPv6 Core with brackets", async () => {
+    const core = createCore("Local", { host: "::1" });
+    const { wrapper } = await createConnectedConsoleWrapper({
+      client: null,
+      connParams: CONNECTION_PARAMS,
+      preloadedState: createCoreState([core], core.key),
+    });
+    render(<Core.Settings />, { wrapper });
+    expect(await screen.findByText(`[::1]:${core.port}`)).toBeTruthy();
+  });
+
   it("should label the status of a Core that answers without a license", async () => {
     const core = createCore("Local");
     const { wrapper } = await createStatusConsoleWrapper({

@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"context"
+	"strings"
 
 	"go.lsp.dev/protocol"
 )
@@ -24,16 +25,18 @@ func (s *Server) Definition(
 		return nil, nil
 	}
 
-	if decl, field := doc.valueField(ctx, params.Position); decl != nil {
+	if decl, field := doc.valueField(ctx, doc.toRunes(params.Position)); decl != nil {
 		node := structFieldNode(decl, field)
 		// The declaration of a struct of a module is in the text of the module.
 		if node == nil || decl.Root() != doc.IR.Symbols {
 			return nil, nil
 		}
-		return protocol.LocationSlice(doc.toDocLocations([]protocol.Location{{
+		location := doc.toDocLocation(&protocol.Location{
 			URI:   params.TextDocument.URI,
 			Range: tokenRange(node.IDENTIFIER().GetSymbol()),
-		}})), nil
+		})
+		location.Range = utf16Range(strings.Split(doc.Content, "\n"), location.Range)
+		return protocol.LocationSlice{*location}, nil
 	}
 
 	sym := doc.symbolAt(ctx, params.Position)
@@ -44,6 +47,7 @@ func (s *Server) Definition(
 	if location == nil {
 		return nil, nil
 	}
-	locations := doc.toDocLocations([]protocol.Location{*location})
-	return protocol.LocationSlice(locations), nil
+	location = doc.toDocLocation(location)
+	location.Range = utf16Range(strings.Split(doc.Content, "\n"), location.Range)
+	return protocol.LocationSlice{*location}, nil
 }

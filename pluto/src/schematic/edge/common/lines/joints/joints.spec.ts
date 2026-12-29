@@ -11,6 +11,7 @@ import type { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { joints } from "@/schematic/edge/common/lines/joints";
+import { Tube } from "@/schematic/tube";
 
 const tube = (key: string, width: number, ...points: xy.XY[]): joints.Tube => ({
   key,
@@ -34,7 +35,7 @@ const TAPER = 6;
 
 /** corners reads the corners of a patch outline. */
 const corners = (d: string): xy.XY[] =>
-  [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(([, x, y]) => ({
+  [...d.matchAll(/(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)/g)].map(([, x, y]) => ({
     x: Number(x),
     y: Number(y),
   }));
@@ -69,24 +70,26 @@ describe("meet", () => {
         (_, i) => i !== 1 && i !== 4,
       );
       const from = (p: xy.XY): number => Math.hypot(p.x - center.x, p.y - center.y);
-      expect(from(outerStart)).toBeCloseTo(3 + joints.WALL / 2);
-      expect(from(outerEnd)).toBeCloseTo(3 + joints.WALL / 2);
-      expect(from(innerStart)).toBeCloseTo(3 - joints.WALL / 2);
-      expect(from(innerEnd)).toBeCloseTo(3 - joints.WALL / 2);
+      expect(from(outerStart)).toBeCloseTo(3 + Tube.WALL / 2);
+      expect(from(outerEnd)).toBeCloseTo(3 + Tube.WALL / 2);
+      expect(from(innerStart)).toBeCloseTo(3 - Tube.WALL / 2);
+      expect(from(innerEnd)).toBeCloseTo(3 - Tube.WALL / 2);
       // The arc leaves the inside of the main's wall and the inside of the branch's.
-      expect(outerStart).toEqual({ x: 107.25, y: 5 - joints.WALL });
-      expect(outerEnd).toEqual({ x: 100 + 5 - joints.WALL, y: 7.25 });
+      expect(outerStart).toEqual({ x: 107.25, y: 5 - Tube.WALL });
+      expect(outerEnd).toEqual({ x: 100 + 5 - Tube.WALL, y: 7.25 });
     });
 
-    it("should fill the square corner of the bore inside each fillet", () => {
+    it("should overlap both pipe bores inside each fillet to prevent seams", () => {
       const [fillet] = tee().get("c")!.shapes;
-      expect(corners(fillet.bore)[0]).toEqual({ x: 103.5, y: 3.5 });
+      const [corner] = corners(fillet.bore);
+      expect(corner.x).toBeLessThan(103.5);
+      expect(corner.y).toBeLessThan(3.5);
       expect(fillet.jacket).toBe(false);
     });
 
     it("should start the branch's tint at the edge of the main's bore", () => {
       const met = tee(14);
-      expect(met.get("c")!.ends[0].stop).toBe(7 - joints.WALL);
+      expect(met.get("c")!.ends[0].stop).toBe(7 - Tube.WALL);
       expect(met.get("a")?.ends[1].stop ?? 0).toBe(0);
     });
 
@@ -105,7 +108,7 @@ describe("meet", () => {
       const [taper] = met.get("b")!.shapes;
       const xs = corners(taper.wall).map((p) => p.x);
       // The taper holds the main wide past the branch's half width and fillet.
-      const from = 100 + 5 - joints.WALL / 2 + FILLET;
+      const from = 100 + 5 - Tube.WALL / 2 + FILLET;
       expect(xs).toContain(from);
       expect(Math.max(...xs)).toBe(from + TAPER);
       expect(met.get("c")!.shapes).toHaveLength(2);
@@ -117,7 +120,7 @@ describe("meet", () => {
         tube("b", 10, P, RIGHT),
         tube("c", 10, P, DOWN),
       ]);
-      const from = 5 - joints.WALL / 2 + FILLET;
+      const from = 5 - Tube.WALL / 2 + FILLET;
       expect(met.get("b")!.ends[0].reach).toBe(from + TAPER);
     });
 
@@ -173,8 +176,8 @@ describe("meet", () => {
         tube("c", 14, P, DOWN),
         tube("d", 14, UP, P),
       ]);
-      expect(met.get("a")!.ends[1].stop).toBe(7 - joints.WALL);
-      expect(met.get("b")!.ends[0].stop).toBe(7 - joints.WALL);
+      expect(met.get("a")!.ends[1].stop).toBe(7 - Tube.WALL);
+      expect(met.get("b")!.ends[0].stop).toBe(7 - Tube.WALL);
       expect(met.get("c")?.ends[0].stop ?? 0).toBe(0);
     });
 
@@ -185,8 +188,8 @@ describe("meet", () => {
         tube("c", 10, P, DOWN),
         tube("d", 10, UP, P),
       ]);
-      expect(met.get("c")!.ends[0].stop).toBe(5 - joints.WALL);
-      expect(met.get("d")!.ends[1].stop).toBe(5 - joints.WALL);
+      expect(met.get("c")!.ends[0].stop).toBe(5 - Tube.WALL);
+      expect(met.get("d")!.ends[1].stop).toBe(5 - Tube.WALL);
       expect(met.get("c")!.shapes).toHaveLength(2);
       expect(met.get("d")!.shapes).toHaveLength(2);
     });
@@ -265,7 +268,11 @@ describe("meet", () => {
       tube("a", 10, LEFT, P),
       tube("b", 10, { x: 100.1, y: 0 }, { x: 100.1, y: 100 }),
     ]);
-    expect(met.get("a")!.ends[1].bend).toBeDefined();
+    expect(met.get("a")!.ends[1].bend).toEqual({
+      toward: { x: 0, y: 1 },
+      radius: 10,
+      share: "half",
+    });
   });
 });
 
@@ -311,19 +318,26 @@ describe("bridge", () => {
   const over = tube("o", 10, { x: 0, y: 50 }, { x: 100, y: 50 });
 
   it("should cut a box across the line passed over, clear of each side", () => {
-    const d = joints.bridge(over, {
+    const patch = joints.bridge(over, {
       at: { x: 50, y: 50 },
       under: 10,
       direction: { x: 0, y: 1 },
     });
-    expect(d).toBe("M44,42L56,42L56,58L44,58Z");
+    expect(patch).toEqual([
+      { x: 44, y: 42 },
+      { x: 56, y: 42 },
+      { x: 56, y: 58 },
+      { x: 44, y: 58 },
+    ]);
   });
 
   it("should run the sides of the cut along a line passed over at a slant", () => {
     const direction = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
-    const [a, b, c, d] = corners(
-      joints.bridge(over, { at: { x: 50, y: 50 }, under: 10, direction }),
-    );
+    const [a, b, c, d] = joints.bridge(over, {
+      at: { x: 50, y: 50 },
+      under: 10,
+      direction,
+    });
     expect([a.y, b.y, c.y, d.y]).toEqual([42, 42, 58, 58]);
     expect(c.x - b.x).toBeCloseTo(c.y - b.y);
     expect(d.x - a.x).toBeCloseTo(d.y - a.y);
@@ -333,20 +347,60 @@ describe("bridge", () => {
   it("should wind every cut the same way", () => {
     const back = tube("o", 10, { x: 100, y: 50 }, { x: 0, y: 50 });
     const at = { x: 50, y: 50 };
-    const area = (d: string): number => {
-      const p = corners(d);
-      return p.reduce((s, q, i) => {
+    const area = (p: xy.XY[]): number =>
+      p.reduce((s, q, i) => {
         const r = p[(i + 1) % p.length];
         return s + q.x * r.y - r.x * q.y;
       }, 0);
-    };
     const up = { x: 0, y: -1 };
     const down = { x: 0, y: 1 };
     const signs = [
       joints.bridge(over, { at, under: 10, direction: down }),
       joints.bridge(over, { at, under: 10, direction: up }),
       joints.bridge(back, { at, under: 10, direction: down }),
-    ].map((d) => Math.sign(area(d)));
+    ].map((p) => Math.sign(area(p)));
     expect(new Set(signs).size).toBe(1);
+  });
+});
+
+describe("cover", () => {
+  const patch = (x: number, y: number, slant = 0): xy.XY[] => [
+    { x, y },
+    { x: x + 12, y },
+    { x: x + 12 + slant, y: y + 16 },
+    { x: x + slant, y: y + 16 },
+  ];
+  const inside = (d: string, at: xy.XY): number =>
+    d.split("Z").filter((part) => {
+      const p = corners(part);
+      return (
+        p.length > 0 &&
+        p.every((a, i) => {
+          const b = p[(i + 1) % p.length];
+          return (b.x - a.x) * (at.y - a.y) - (b.y - a.y) * (at.x - a.x) > 0;
+        })
+      );
+    }).length;
+
+  it("should draw patches that stay apart or only touch as they are", () => {
+    expect(joints.cover([patch(0, 0), patch(12, 0), patch(40, 0)])).toBe(
+      "M0,0L12,0L12,16L0,16ZM12,0L24,0L24,16L12,16ZM40,0L52,0L52,16L40,16Z",
+    );
+  });
+
+  it("should draw a patch once however many copies of it there are", () => {
+    const copies = Array.from({ length: 40 }, () => patch(0, 0));
+    expect(joints.cover(copies)).toBe("M0,0L12,0L12,16L0,16Z");
+  });
+
+  it("should cover each point of patches that overlap exactly once", () => {
+    const patches = [patch(0, 0), patch(5, 3, 9), patch(8, -6, -7), patch(3, 9)];
+    const d = joints.cover(patches);
+    for (let x = -10.37; x < 40; x += 1.13)
+      for (let y = -10.61; y < 40; y += 1.17) {
+        const at = { x, y };
+        const covered = patches.some((p) => inside(joints.cover([p]), at) > 0);
+        expect(inside(d, at)).toBe(covered ? 1 : 0);
+      }
   });
 });

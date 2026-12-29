@@ -53,7 +53,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.icd")
+	v := validate.New()
 	v.NotNil("icd", c.ICD)
 	v.NotNil("errors", c.Errors)
 	return v.Error()
@@ -83,6 +83,9 @@ type CreateRequest struct {
 	ICDs []ICD `json:"icds"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives an ICD whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 type CreateResponse struct {
@@ -130,15 +133,14 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.ICDs); err != nil {
 		return CreateResponse{}, err
 	}
 	return CreateResponse{ICDs: req.ICDs}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single ICD. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single ICD.
 type DispatchRequest = actions.DispatchRequest[icd.Key, icd.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
@@ -273,6 +275,9 @@ type ImportRequest struct {
 	Data   []byte           `json:"data"`
 	// DispatchKey is stamped onto the create broadcast so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives a new ICD whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the import.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 type ImportResponse struct {
@@ -287,7 +292,9 @@ func (s *Service) Import(
 	req ImportRequest,
 ) (ImportResponse, error) {
 	var (
-		w   = s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+		w = s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			WithRenameIfTaken(req.RenameIfTaken)
 		ic  ICD
 		err error
 	)

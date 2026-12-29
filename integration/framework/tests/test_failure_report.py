@@ -42,7 +42,7 @@ def _render(
         events.append({"type": "after", "callId": call_id, "endTime": i + 0.5})
         frames.append([call_id, [[0, 1, 0, caller]]])
     bundle = tmp_path / "tests" / "case"
-    bundle.mkdir(parents=True)
+    bundle.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(bundle / "trace.zip", "w") as z:
         trace = [json.dumps(e) for e in events]
         z.writestr("trace.trace", "\n".join([*trace, *lines]))
@@ -112,3 +112,13 @@ class TestFailureReport:
             network=("{", json.dumps({"snapshot": {"response": {"status": "x"}}})),
         )
         assert "selector=#run" in text
+
+    def test_should_report_the_trace_of_each_console(self, tmp_path: Path) -> None:
+        _render(tmp_path, [("#run", "Case.run")])
+        bundle = tmp_path / "tests" / "case"
+        (bundle / "trace.zip").rename(bundle / "trace_console_2.zip")
+        text = _render(tmp_path, [("#first", "Case.run")])
+        first = text.index("**`trace.zip`**")
+        second = text.index("**`trace_console_2.zip`**")
+        assert first < text.index("selector=#first") < second
+        assert second < text.index("selector=#run")

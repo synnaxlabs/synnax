@@ -15,19 +15,16 @@ import {
   control,
   Diagram,
   Properties,
+  Schematic,
   Viewport,
 } from "@synnaxlabs/pluto";
-import { color, control as xcontrol, narrow, sticky, xy } from "@synnaxlabs/x";
+import { color, control as xcontrol, narrow, sticky } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
 
-const viewportZ = z.object({
-  position: xy.xyZ.default({ x: 0, y: 0 }),
-  zoom: z.number().default(1),
-  mode: Viewport.modeZ.default("select"),
-});
-export interface Viewport extends z.infer<typeof viewportZ> {}
+// A schematic fits its contents each time it shows, so the session keeps no view of it.
+const viewportZ = z.object({ mode: Viewport.modeZ.default("select") });
 
 const legendStateZ = z.object({
   visible: z.boolean().default(true),
@@ -46,6 +43,8 @@ export type ToolbarTab = z.infer<typeof toolbarTabZ>;
 const toolbarStateZ = z.object({
   selectedTab: toolbarTabZ.default("symbols"),
   selectedSymbolGroup: z.string().default("general"),
+  /** The set of built-in symbols that the symbols tab offers. */
+  symbolSet: Schematic.Node.symbolSetZ.default("full"),
   /** The last tab selected in a symbol's properties form. */
   propertiesTab: Properties.tabKeyZ.optional(),
   /** Whether a click in the symbols tab changes the selected symbols. */
@@ -64,14 +63,18 @@ const layersStateZ = z.object({
 });
 export interface LayersState extends z.infer<typeof layersStateZ> {}
 
+/** What stays bright on a schematic that a person watches. */
+export const lensZ = z.enum(["all", "active", "controls"]);
+export type Lens = z.infer<typeof lensZ>;
+
 const stateZ = z.object({
   control: controlStateZ.prefault({}),
   selected: z.array(z.string()).default([]),
   legend: legendStateZ.prefault({}),
   toolbar: toolbarStateZ.prefault({}),
   editable: z.boolean().default(true),
-  fitViewOnResize: z.boolean().default(false),
   tooltipsDisabled: z.boolean().default(false),
+  lens: lensZ.default("all"),
   viewport: viewportZ.prefault({}),
   snap: Diagram.snap.stateZ.prefault({}),
   layers: layersStateZ.prefault({}),
@@ -129,6 +132,8 @@ export const sliceStateZ = z.preprocess(
     windows: z.record(z.string(), windowStateZ).default({}),
     /** The config of the element whose properties were copied last, for a paste. */
     copied: schematic.elementConfigZ.nullable().default(null),
+    /** The symbols placed last, in any schematic, newest first. */
+    recentSymbols: z.string().array().default([]),
   }),
 );
 
@@ -183,6 +188,10 @@ export interface SetSelectedSymbolGroupPayload extends KeyedPayload {
   group: string;
 }
 
+export interface SetSymbolSetPayload extends KeyedPayload {
+  set: Schematic.Node.SymbolSet;
+}
+
 export interface SetPropertiesTabPayload extends KeyedPayload {
   tab: Properties.TabKey;
 }
@@ -195,12 +204,12 @@ export interface SetEditablePayload extends KeyedPayload {
   editable: boolean;
 }
 
-export interface SetFitViewOnResizePayload extends KeyedPayload {
-  fitViewOnResize: boolean;
-}
-
 export interface SetTooltipsDisabledPayload extends KeyedPayload {
   tooltipsDisabled: boolean;
+}
+
+export interface SetLensPayload extends KeyedPayload {
+  lens: Lens;
 }
 
 export interface SetSnapPayload extends KeyedPayload {
@@ -209,10 +218,6 @@ export interface SetSnapPayload extends KeyedPayload {
 
 export interface SetLayersPayload extends KeyedPayload {
   layers: LayersState;
-}
-
-export interface SetViewportPayload extends KeyedPayload {
-  viewport: Diagram.Viewport;
 }
 
 export interface SetViewportModePayload extends KeyedPayload {
@@ -226,6 +231,13 @@ export interface RemovePayload {
 export interface CopyPropertiesPayload {
   config: schematic.ElementConfig;
 }
+
+export interface RecordSymbolUsePayload {
+  /** The key of the symbol in the symbols tab. */
+  symbol: string;
+}
+
+export const MAX_RECENT_SYMBOLS = 20;
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
 const initializeDocument = Window.createDocumentInitializer(stateZ);
@@ -297,6 +309,17 @@ export const { actions, reducer } = createSlice({
     >((state, { payload: { group } }) => {
       state.toolbar.selectedSymbolGroup = group;
     }),
+    // A pick of a set keeps the selected group when the set holds it, else selects its
+    // twin in the set.
+    setSymbolSet: withSelectedState<SetSymbolSetPayload, SliceState>(
+      (state, { payload: { set } }) => {
+        state.toolbar.symbolSet = set;
+        state.toolbar.selectedSymbolGroup = Schematic.Node.groupIn(
+          set,
+          state.toolbar.selectedSymbolGroup,
+        );
+      },
+    ),
     setPropertiesTab: withSelectedState<SetPropertiesTabPayload, SliceState>(
       (state, { payload: { tab } }) => {
         state.toolbar.propertiesTab = tab;
@@ -308,14 +331,14 @@ export const { actions, reducer } = createSlice({
         if (!editable) clearSelection(state);
       },
     ),
-    setFitViewOnResize: withSelectedState<SetFitViewOnResizePayload, SliceState>(
-      (state, { payload: { fitViewOnResize } }) => {
-        state.fitViewOnResize = fitViewOnResize;
-      },
-    ),
     setTooltipsDisabled: withSelectedState<SetTooltipsDisabledPayload, SliceState>(
       (state, { payload: { tooltipsDisabled } }) => {
         state.tooltipsDisabled = tooltipsDisabled;
+      },
+    ),
+    setLens: withSelectedState<SetLensPayload, SliceState>(
+      (state, { payload: { lens } }) => {
+        state.lens = lens;
       },
     ),
     setSnap: withSelectedState<SetSnapPayload, SliceState>(
@@ -328,11 +351,6 @@ export const { actions, reducer } = createSlice({
         state.layers = layers;
       },
     ),
-    setViewport: withSelectedState<SetViewportPayload, SliceState>(
-      (state, { payload: { viewport } }) => {
-        state.viewport = { ...state.viewport, ...viewport };
-      },
-    ),
     setViewportMode: withSelectedState<SetViewportModePayload, SliceState>(
       (state, { payload: { mode } }) => {
         state.viewport.mode = mode;
@@ -343,6 +361,15 @@ export const { actions, reducer } = createSlice({
     },
     copyProperties: (state, { payload }: PayloadAction<CopyPropertiesPayload>) => {
       state.copied = payload.config;
+    },
+    recordSymbolUse: (
+      state,
+      { payload: { symbol } }: PayloadAction<RecordSymbolUsePayload>,
+    ) => {
+      state.recentSymbols = [
+        symbol,
+        ...state.recentSymbols.filter((s) => s !== symbol),
+      ].slice(0, MAX_RECENT_SYMBOLS);
     },
   },
   extraReducers: Window.handleRemoved,
@@ -358,17 +385,18 @@ export const {
   setLegendVisible,
   selectToolbarTab,
   setSelectedSymbolGroup,
+  setSymbolSet,
   setPropertiesTab,
   setChanging,
   setEditable,
-  setFitViewOnResize,
   setTooltipsDisabled,
+  setLens,
   setSnap,
   setLayers,
-  setViewport,
   setViewportMode,
   remove,
   copyProperties,
+  recordSymbolUse,
 } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
@@ -399,14 +427,14 @@ export const MIDDLEWARE = [
     setLegendVisible,
     selectToolbarTab,
     setSelectedSymbolGroup,
+    setSymbolSet,
     setPropertiesTab,
     setChanging,
     setEditable,
-    setFitViewOnResize,
     setTooltipsDisabled,
+    setLens,
     setSnap,
     setLayers,
-    setViewport,
     setViewportMode,
   ]),
 ];

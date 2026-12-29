@@ -106,14 +106,18 @@ inline x::json::json Where::to_json() const {
 inline Calculation Calculation::parse(x::json::Parser parser) {
     return Calculation{
         .channel = parser.field<::synnax::channel::Key>("channel"),
+        .primary = parser.field<::synnax::channel::Key>("primary"),
         .program = parser.field<::arc::program::Program>("program"),
+        .cumulative = parser.field<bool>("cumulative", false),
     };
 }
 
 inline x::json::json Calculation::to_json() const {
     x::json::json j = x::json::json::object();
     j["channel"] = this->channel;
+    j["primary"] = this->primary;
     j["program"] = this->program.to_json();
+    j["cumulative"] = this->cumulative;
     return j;
 }
 
@@ -234,10 +238,6 @@ inline AutomationArc AutomationArc::parse(x::json::Parser parser) {
         "changes",
         std::vector<Change>{}
     );
-    result.calculations = parser.field<std::vector<Calculation>>(
-        "calculations",
-        std::vector<Calculation>{}
-    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -247,7 +247,6 @@ inline x::json::json AutomationArc::to_json() const {
     if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);
     if (this->program.has_value()) j["program"] = this->program->to_json();
     j["changes"] = x::json::to_array(this->changes);
-    j["calculations"] = x::json::to_array(this->calculations);
     j["type"] = this->type;
     return j;
 }

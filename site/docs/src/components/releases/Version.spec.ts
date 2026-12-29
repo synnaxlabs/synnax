@@ -12,20 +12,12 @@
 import type { ComponentProps } from "astro/types";
 import { describe, expect, it } from "vitest";
 
-import { Releases as Components } from "@/components/releases";
-import { createRelease, renderWithReleases } from "@/testutil/releases";
-import type { Release } from "@/util/releases";
-
-const RELEASES: Release[] = [
-  createRelease("core/v0.62.1"),
-  createRelease("core/v0.61.4"),
-  createRelease("driver/v0.62.0"),
-  createRelease("driver/v0.61.5"),
-];
+import { Releases } from "@/components/releases";
+import { RELEASES, renderWithReleases } from "@/testutil/releases";
 
 const render = async (
-  props: ComponentProps<typeof Components.Version>,
-): Promise<string> => await renderWithReleases(Components.Version, RELEASES, props);
+  props: ComponentProps<typeof Releases.Version>,
+): Promise<string> => await renderWithReleases(Releases.Version, RELEASES, props);
 
 describe("Version", () => {
   it("should show the documented Core release", async () => {

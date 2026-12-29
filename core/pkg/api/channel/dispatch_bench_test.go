@@ -65,9 +65,9 @@ func openBenchService(
 		DB:          db,
 		RBAC:        layer.RBAC,
 		Channel:     layer.Channel,
-		Status:      layer.Status,
 		Calculation: layer.Calculation,
 		Holders:     layer.TaskHolders,
+		TaskPoints:  layer.TaskPoints,
 		Impact:      layer.Impact,
 		Tree:        layer.Tree,
 	})

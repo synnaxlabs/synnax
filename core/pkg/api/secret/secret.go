@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -86,7 +87,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.secret")
+	v := validate.New()
 	v.NotNil("secret", c.Secret)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("holders", c.Holders)
@@ -157,7 +158,7 @@ type Input struct {
 func (in Input) secret() (Secret, error) {
 	base := secret.Base{Key: in.Key, Name: in.Name}
 	filename := cmp.Or(in.Filename, in.LegacyFilename)
-	v := validate.New("secret")
+	v := validate.New()
 	switch in.Source {
 	case secret.SourceStored:
 		v.Ternary("filename", filename != "", "must be empty for a stored secret")
@@ -181,6 +182,9 @@ func (in Input) secret() (Secret, error) {
 // CreateRequest holds the secrets to create.
 type CreateRequest struct {
 	Secrets []Input `json:"secrets"`
+	// RenameIfTaken gives a secret whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse holds the created secrets, without their values.
@@ -231,7 +235,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.NewWriter(tx)
+	w := s.internal.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	res := CreateResponse{Secrets: make([]Secret, len(req.Secrets))}
 	for i, in := range req.Secrets {
 		sec, err := in.secret()
@@ -362,10 +366,11 @@ type GrantCreateResponse struct {
 
 // CreateGrant creates a grant that lets the subject run the command once with the
 // secrets and certificates, within a minute. Only a user with create access on devices
-// and retrieve access on each secret and certificate may call it. It returns
-// query.ErrNotFound when the task of the command or a certificate does not exist, and a
-// validation error when the task is not on the subject rack or a certificate is not a
-// file of the subject rack.
+// and retrieve access on the task and on each secret and certificate may call it. A
+// command that framer.ActsOn covers needs update access on its record here too. It
+// returns query.ErrNotFound when the task of the command or a certificate does not
+// exist, and a validation error when the task is not on the subject rack, a certificate
+// is not a file of the subject rack, or the command does not name its record.
 func (s *Service) CreateGrant(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -384,10 +389,23 @@ func (s *Service) CreateGrant(
 		Exec(ctx, tx); err != nil {
 		return GrantCreateResponse{}, err
 	}
-	v := validate.New("grant")
+	record, acts, err := framer.ActsOn(t, req.Command)
+	if err != nil {
+		return GrantCreateResponse{}, err
+	}
+	if acts {
+		if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{record},
+		}); err != nil {
+			return GrantCreateResponse{}, err
+		}
+	}
+	v := validate.New()
 	if v.Ternaryf(
 		"command.task",
-		t.Rack.ResourceID() != req.Subject,
+		t.Rack == nil || t.Rack.ResourceID() != req.Subject,
 		"%s is not on %s",
 		t,
 		req.Subject,
@@ -443,13 +461,14 @@ func (s *Service) enforceGrant(
 	}); err != nil {
 		return err
 	}
+	objects := append(
+		secret.ResourceIDs(req.Secrets),
+		task.ResourceID(req.Command.Task),
+	)
 	return enforcer.Enforce(ctx, access.Request{
 		Subject: subject,
 		Action:  access.ActionRetrieve,
-		Objects: append(
-			secret.ResourceIDs(req.Secrets),
-			certificate.ResourceIDs(req.Certificates)...,
-		),
+		Objects: append(objects, certificate.ResourceIDs(req.Certificates)...),
 	})
 }
 
@@ -506,7 +525,7 @@ type ResolveRequest struct {
 }
 
 func (r ResolveRequest) validate() error {
-	v := validate.New("resolve")
+	v := validate.New()
 	if r.Grant != uuid.Nil() {
 		v.Ternary("task", r.Task == uuid.Nil(), "required with a grant")
 		v.Ternary("secrets", len(r.Secrets) > 0, "must be empty with a grant")

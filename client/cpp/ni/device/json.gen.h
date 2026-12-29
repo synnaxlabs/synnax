@@ -154,7 +154,6 @@ inline x::json::json Where::to_json() const {
 
 inline AnalogInputPorts AnalogInputPorts::parse(x::json::Parser parser) {
     return AnalogInputPorts{
-        .index = parser.field<std::optional<::synnax::channel::Key>>("index"),
         .temperature = parser.field<std::optional<::synnax::channel::Key>>(
             "temperature"
         ),
@@ -168,7 +167,6 @@ inline AnalogInputPorts AnalogInputPorts::parse(x::json::Parser parser) {
 
 inline x::json::json AnalogInputPorts::to_json() const {
     x::json::json j = x::json::json::object();
-    if (this->index.has_value()) j["index"] = *this->index;
     if (this->temperature.has_value()) j["temperature"] = *this->temperature;
     {
         auto obj = x::json::json::object();
@@ -181,9 +179,6 @@ inline x::json::json AnalogInputPorts::to_json() const {
 
 inline AnalogOutputChannels AnalogOutputChannels::parse(x::json::Parser parser) {
     return AnalogOutputChannels{
-        .state_index = parser.field<std::optional<::synnax::channel::Key>>(
-            "state_index"
-        ),
         .command = parser.field<std::optional<::synnax::channel::Key>>("command"),
         .state = parser.field<std::optional<::synnax::channel::Key>>("state"),
     };
@@ -191,7 +186,6 @@ inline AnalogOutputChannels AnalogOutputChannels::parse(x::json::Parser parser) 
 
 inline x::json::json AnalogOutputChannels::to_json() const {
     x::json::json j = x::json::json::object();
-    if (this->state_index.has_value()) j["state_index"] = *this->state_index;
     if (this->command.has_value()) j["command"] = *this->command;
     if (this->state.has_value()) j["state"] = *this->state;
     return j;
@@ -199,21 +193,18 @@ inline x::json::json AnalogOutputChannels::to_json() const {
 
 inline CounterInputChannels CounterInputChannels::parse(x::json::Parser parser) {
     return CounterInputChannels{
-        .index = parser.field<std::optional<::synnax::channel::Key>>("index"),
         .channel = parser.field<std::optional<::synnax::channel::Key>>("channel"),
     };
 }
 
 inline x::json::json CounterInputChannels::to_json() const {
     x::json::json j = x::json::json::object();
-    if (this->index.has_value()) j["index"] = *this->index;
     if (this->channel.has_value()) j["channel"] = *this->channel;
     return j;
 }
 
 inline DigitalInputChannels DigitalInputChannels::parse(x::json::Parser parser) {
     return DigitalInputChannels{
-        .index = parser.field<std::optional<::synnax::channel::Key>>("index"),
         .lines = parser.field<std::unordered_map<std::uint8_t, ::synnax::channel::Key>>(
             "lines",
             std::unordered_map<std::uint8_t, ::synnax::channel::Key>{}
@@ -223,7 +214,6 @@ inline DigitalInputChannels DigitalInputChannels::parse(x::json::Parser parser) 
 
 inline x::json::json DigitalInputChannels::to_json() const {
     x::json::json j = x::json::json::object();
-    if (this->index.has_value()) j["index"] = *this->index;
     {
         auto obj = x::json::json::object();
         for (const auto &[key, item]: this->lines)
@@ -235,9 +225,6 @@ inline x::json::json DigitalInputChannels::to_json() const {
 
 inline DigitalOutputChannels DigitalOutputChannels::parse(x::json::Parser parser) {
     return DigitalOutputChannels{
-        .state_index = parser.field<std::optional<::synnax::channel::Key>>(
-            "state_index"
-        ),
         .lines = parser.field<
             std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair>>(
             "lines",
@@ -248,7 +235,6 @@ inline DigitalOutputChannels DigitalOutputChannels::parse(x::json::Parser parser
 
 inline x::json::json DigitalOutputChannels::to_json() const {
     x::json::json j = x::json::json::object();
-    if (this->state_index.has_value()) j["state_index"] = *this->state_index;
     {
         auto obj = x::json::json::object();
         for (const auto &[key, item]: this->lines)

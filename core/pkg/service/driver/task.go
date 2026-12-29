@@ -11,6 +11,7 @@ package driver
 
 import (
 	"context"
+	"sync"
 
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -21,12 +22,28 @@ type Task interface {
 	// Exec handles commands (start, stop, etc.)
 	Exec(ctx context.Context, cmd task.Command) error
 	// Run does the long-lived work of the task until ctx ends, then returns nil. The
-	// Driver calls Run once, after it builds the task, and cancels ctx before it calls
-	// Stop.
+	// Driver calls Run once, after it builds the task. Run also waits for the work of a
+	// Stop that returned early.
 	Run(ctx context.Context) error
-	// Stop shuts down the task. It writes no status: a successor instance owns status
-	// reporting.
-	Stop() error
+	// Stop shuts down the task, and waits until the task ends or ctx ends. When ctx
+	// ends first, Stop returns its cause, and the task still ends. Stop writes no
+	// status: a successor instance owns status reporting. The Driver calls Stop once,
+	// before it ends the ctx of Run, whether or not Run already returned. It calls Stop
+	// before Run, each with an ended ctx, for a task that it discards.
+	Stop(ctx context.Context) error
+}
+
+// StopIn runs stop in g and returns its error, or the cause of ctx when ctx ends first.
+// The Run of the task must wait for g, so that a slow stop has an owner.
+func StopIn(ctx context.Context, g *sync.WaitGroup, stop func() error) error {
+	stopped := make(chan error, 1)
+	g.Go(func() { stopped <- stop() })
+	select {
+	case err := <-stopped:
+		return err
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
 }
 
 var (

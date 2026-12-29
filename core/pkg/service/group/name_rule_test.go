@@ -67,6 +67,16 @@ var _ = Describe("Name rule", func() {
 			Expect(rec.Snapshot()).To(BeEmpty())
 		})
 
+	It("Should return the error of the rule from CheckRename", func(ctx SpecContext) {
+		g := group.Group{Name: "Stand", Scope: resource.TypeChannel}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &g)
+		})).To(Succeed())
+		Expect(
+			svc.CheckRename(ctx, db, g.Key, "Stand!", nil),
+		).To(MatchError(errRefused))
+	})
+
 	It("Should return the error of the rule from CreateOrRetrieve and create nothing",
 		func(ctx SpecContext) {
 			Expect(svc.CreateOrRetrieve(ctx, "Stand!", resource.TypeChannel)).Error().

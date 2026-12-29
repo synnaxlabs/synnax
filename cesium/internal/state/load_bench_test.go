@@ -17,7 +17,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -90,7 +90,7 @@ func runBenchState(b *testing.B) *state.State {
 	l := &benchLog{b: b}
 	s, err := state.Open(state.Config{
 		Versions: set.New[uint16](1),
-		Version:  1,
+		Version:  testutil.Version(1),
 		Append:   l.append,
 		Executor: func(f func()) { go f() },
 		OnHead:   func(uint64, *state.Snapshot) {},
@@ -99,15 +99,7 @@ func runBenchState(b *testing.B) *state.State {
 		b.Fatal(err)
 	}
 	l.s = s
-	ctx, cancel := context.WithCancel(context.Background())
-	ran := make(chan error, 1)
-	go func() { ran <- s.Run(ctx) }()
-	b.Cleanup(func() {
-		if err := errors.Join(s.Close(), <-ran); err != nil {
-			b.Error(err)
-		}
-		cancel()
-	})
+	runBench(b, s)
 	return s
 }
 
@@ -144,7 +136,7 @@ func commitLoop(b *testing.B, s *state.State) (stop func() error) {
 				return
 			default:
 			}
-			if err := w.Commit(&log.Commit{
+			if _, err := w.Commit(nil, &log.Commit{
 				Samples:   1,
 				Alignment: uint64(telem.NewAlignment(number, i)),
 				First:     int64(i + 1),

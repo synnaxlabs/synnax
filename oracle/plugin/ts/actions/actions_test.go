@@ -138,6 +138,67 @@ var _ = Describe("TS Actions Plugin", func() {
 			})
 		})
 
+		Context("payload defaults", func() {
+			It("Should import the enum that a payload default names", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Mode enum {
+						a = 1
+						b = 2
+					}
+
+					Inner struct {
+						mode Mode
+					}
+
+					Counter struct {
+						key uuid
+
+						action Set {
+							mode  Mode  = b
+							inner Inner = { mode = a }
+						}
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				ExpectContent(resp, "actions.gen.ts").ToContain(
+					`import { Counter, Mode, innerZ, keyZ, modeZ } from "@/counter/types.gen";`,
+					"mode: modeZ.default(Mode.b)",
+					"inner: innerZ.prefault({ mode: Mode.a })",
+				)
+			})
+		})
+
+		Context("generic aliases", func() {
+			It("Should import the schema of the struct that the alias names", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Box struct<T> {
+						value T
+					}
+
+					Boxed<T> = Box<T>
+
+					Counter struct {
+						key uuid
+
+						action Set {
+							boxed Boxed<int32>
+						}
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				ExpectContent(resp, "actions.gen.ts").
+					ToContain(
+						`import { Counter, boxZ, keyZ } from "@/counter/types.gen";`,
+						"boxed: boxZ(z.int32())",
+					).
+					ToNotContain("boxedZ")
+			})
+		})
+
 		Context("unions with actions", func() {
 			It("Should emit actions whose handlers take the union", func() {
 				source := `

@@ -9,11 +9,11 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <memory>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -22,6 +22,8 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/claims.h"
+#include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
 #include "driver/ethercat/channel/channel.h"
@@ -30,32 +32,27 @@
 #include "driver/ethercat/slaves.h"
 #include "driver/ethercat/steps.h"
 #include "driver/ethercat/telem/telem.h"
-#include "driver/transform/transform.h"
 
 namespace driver::ethercat {
 /// @brief configuration for EtherCAT read tasks.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief the slaves that the channels name.
     Slaves slaves;
-    /// @brief index channel keys for timestamp generation.
-    /// Dynamically populated by querying the Core.
-    std::set<synnax::channel::Key> indexes;
     /// @brief configured input channels.
     std::vector<std::unique_ptr<channel::Input>> channels;
+    /// @brief the input of each of channels, by position.
+    std::vector<common::Input> inputs;
     /// @brief number of samples per channel per batch.
     size_t samples_per_chan = 0;
-    /// @brief scales the raw samples of scaled channels into engineering units.
-    transform::Scale scales;
     /// @brief the values the task writes to each slave when it starts.
     engine::Settings settings;
 
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         BaseReadTaskConfig(std::move(other)),
         slaves(std::move(other.slaves)),
-        indexes(std::move(other.indexes)),
         channels(std::move(other.channels)),
+        inputs(std::move(other.inputs)),
         samples_per_chan(other.samples_per_chan),
-        scales(std::move(other.scales)),
         settings(std::move(other.settings)) {}
 
     ReadTaskConfig(const ReadTaskConfig &) = delete;
@@ -66,8 +63,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         x::json::Parser &cfg
     ):
         BaseReadTaskConfig(cfg) {
-        if (this->sample_rate > x::telem::Rate(0) &&
-            this->stream_rate > x::telem::Rate(0)) {
+        if (!cfg.field_has_err("sample_rate") && !cfg.field_has_err("stream_rate")) {
             const auto ratio = telem::whole_ratio(this->sample_rate, this->stream_rate);
             if (!ratio) {
                 cfg.field_err(
@@ -80,7 +76,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         }
 
         channel::Claims claims;
-        std::set<synnax::channel::Key> read_keys;
+        common::ChannelClaims channel_claims;
         cfg.iter("channels", [&](x::json::Parser &ch) {
             // The channels share one error list, so an earlier channel's error shows
             // in ch.error().
@@ -93,17 +89,34 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 ch.field_err("channel", "channel must be specified");
                 return;
             }
-            if (!read_keys.insert(base.channel).second) {
-                ch.field_err("channel", "another channel in the task reads into it");
-                return;
-            }
             const auto *slave = this->slaves.resolve(*client, base.device, ch);
             if (slave == nullptr) return;
-            auto input = channel::make_input(parsed, *slave, ch);
-            if (input == nullptr) return;
-            transform::validate_scale(ch, "scale", input->scale);
-            claims.claim(input->entry, *slave, ch);
-            this->channels.push_back(std::move(input));
+            auto channel = channel::make_input(parsed, *slave, ch);
+            if (channel == nullptr) return;
+            if (!channel_claims.claim(
+                    client->channels,
+                    ch,
+                    "channel",
+                    base.channel,
+                    telem::format_index_sub_index(
+                        channel->entry.index,
+                        channel->entry.sub_index
+                    ) + " on module " +
+                        slave->name
+                ))
+                return;
+            claims.claim(channel->entry, *slave, ch);
+            auto &reading = channel->input.settings;
+            reading = common::reading_settings(ch.get_json());
+            if (const auto &cal = channel->calibration)
+                reading["calibration"] = {
+                    cal->index,
+                    cal->gain_sub_index,
+                    cal->offset_sub_index,
+                    cal->divisor,
+                    cal->raw_offset,
+                };
+            this->channels.push_back(std::move(channel));
         });
 
         if (cfg.has("startup_parameters"))
@@ -118,6 +131,12 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 s.iter("parameters", [&params](x::json::Parser &param) {
                     params.push_back(slave::StartupParameter::parse(param));
                 });
+                // A parameter can set the range of an entry.
+                for (const auto &ch: this->channels)
+                    if (ch->entry.slave_position == slave->position)
+                        ch->input.settings["startup_parameters"].push_back(
+                            s.get_json().value("parameters", x::json::json::array())
+                        );
             });
 
         if (cfg.error()) return;
@@ -126,6 +145,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
+        check_read_size(cfg, this->samples_per_chan, this->channels.size());
+        if (cfg.error()) return;
 
         channel::sort_by_position(this->channels);
 
@@ -140,27 +161,27 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return;
         }
 
-        static const std::vector FLOAT_TYPES = {
-            x::telem::FLOAT32_T,
-            x::telem::FLOAT64_T
-        };
+        this->inputs.reserve(this->channels.size());
         for (size_t i = 0; i < this->channels.size(); i++) {
-            auto &ch = *this->channels[i];
-            ch.ch = synnax_channels[i];
-            if (synnax_channels[i].index != 0)
-                this->indexes.insert(synnax_channels[i].index);
-            if (!ch.scaled() && !ch.calibration) continue;
-            if (!ch.ch.data_type.matches(FLOAT_TYPES)) {
-                cfg.field_err(
-                    "channels",
-                    "channel " + ch.ch.name + " is " + ch.ch.data_type.name() +
-                        ", but a " + (ch.scaled() ? "scaled" : "calibrated") +
-                        " channel must be float32 or float64. Pick a float channel."
-                );
-                continue;
-            }
-            if (ch.scaled()) this->scales.add(ch.ch.key, ch.ch.data_type, ch.scale);
+            const auto &ch = *this->channels[i];
+            auto &input = this->inputs.emplace_back(ch.input);
+            input.ch = std::move(synnax_channels[i]);
+            if (!ch.calibration || input.scale) continue;
+            const auto &dt = input.ch.data_type;
+            if (dt == x::telem::FLOAT32_T || dt == x::telem::FLOAT64_T) continue;
+            cfg.field_err(
+                "channels",
+                "channel " + input.ch.name + " is " + dt.name() +
+                    ", but a calibrated channel must be float32 or float64. Pick a "
+                    "float channel."
+            );
         }
+        if (const auto err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            ))
+            cfg.field_err("channels", err.data());
     }
 
     static std::pair<ReadTaskConfig, x::errors::Error> parse(
@@ -172,25 +193,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return {std::move(cfg), parser.error()};
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> data_channels() const {
-        std::vector<synnax::channel::Channel> result;
-        result.reserve(channels.size());
-        for (const auto &ch: channels)
-            result.push_back(ch->ch);
-        return result;
-    }
-
+    /// @brief configuration for opening a synnax writer for the task. One bus cycle
+    /// times every channel, so the stored channels share one time group.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(channels.size() + indexes.size());
-        for (const auto &ch: channels)
-            keys.push_back(ch->ch.key);
-        for (const auto &idx: indexes)
-            keys.push_back(idx);
-        return synnax::framer::WriterConfig{
-            .channels = keys,
-            .mode = common::data_saving_writer_mode(data_saving_disabled),
-        };
+        return common::one_group_writer_config(
+            common::channels_of(this->inputs),
+            common::data_saving_writer_mode(this->data_saving_disabled)
+        );
     }
 };
 
@@ -200,16 +209,28 @@ class ReadTaskSource final : public common::Source {
     std::shared_ptr<engine::Engine> engine;
     std::unique_ptr<StartSteps> steps;
     std::unique_ptr<engine::Engine::Reader> reader;
-    /// @brief the calibration of each calibrated channel, from the gain and offset that
-    /// its slave held at start().
-    transform::Scale calibrations;
+    /// @brief the calibration of a channel, from the gain and offset that its slave
+    /// held at start().
+    struct Line {
+        /// @brief the position of the channel.
+        size_t position;
+        double slope;
+        double offset;
+    };
+    /// @brief the line of each calibrated channel.
+    std::vector<Line> calibrations;
     /// @brief the bus cycle time of each sample in the latest read.
     x::telem::Series times;
+    /// @brief the number of time groups of the writer: 1, or 0 when every channel is
+    /// virtual.
+    const size_t groups;
 
     /// @brief reads the gain and offset of each calibrated channel from its slave on
     /// the running bus.
     x::errors::Error calibrate() {
-        for (const auto &ch: this->cfg.channels) {
+        this->calibrations.clear();
+        for (size_t pos = 0; pos < this->cfg.channels.size(); pos++) {
+            const auto &ch = this->cfg.channels[pos];
             if (!ch->calibration) continue;
             const auto &c = *ch->calibration;
             std::array<float, 2> values{};
@@ -224,17 +245,14 @@ class ReadTaskSource final : public common::Source {
                     return {
                         err,
                         errors::sentence(
-                            "Failed to read the calibration of channel " + ch->ch.name +
-                            ": " + err.data()
+                            "Failed to read the calibration of channel " +
+                            this->cfg.inputs[pos].ch.name + ": " + err.data()
                         ),
                     };
                 values[i] = std::bit_cast<float>(bits);
             }
             const auto [slope, offset] = c.line(values[0], values[1]);
-            this->calibrations.add(
-                ch->ch.key,
-                transform::UnaryLinearScale(slope, offset, ch->ch.data_type)
-            );
+            this->calibrations.push_back({pos, slope, offset});
         }
         return x::errors::NIL;
     }
@@ -249,7 +267,8 @@ public:
         cfg(std::move(cfg)),
         engine(std::move(eng)),
         steps(std::move(steps)),
-        times(x::telem::TIMESTAMP_T, this->cfg.samples_per_chan) {}
+        times(x::telem::TIMESTAMP_T, this->cfg.samples_per_chan),
+        groups(this->cfg.writer_config().time_groups.size()) {}
 
     x::errors::Error
     start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
@@ -284,7 +303,6 @@ public:
         );
         if (err) return err;
         this->reader = std::move(rdr);
-        this->calibrations = transform::Scale();
         if (auto calibration_err = this->calibrate()) {
             this->reader.reset();
             return calibration_err;
@@ -302,15 +320,20 @@ public:
         common::ReadResult res;
         common::initialize_frame(
             fr,
-            this->cfg.channels,
-            this->cfg.indexes,
+            this->cfg.inputs,
+            this->groups,
             this->cfg.samples_per_chan
         );
         for (auto &ser: *fr.series)
             ser.clear();
+        if (fr.times != nullptr)
+            for (auto &t: *fr.times)
+                t.series.clear();
         this->times.clear();
-        if (res.error = this->reader->read(breaker, fr, this->times); res.error)
+        if (res.error = this->reader->read(breaker, fr, this->times); res.error) {
+            fr.clear();
             return res;
+        }
         if (!breaker.running()) {
             fr.clear();
             return res;
@@ -326,10 +349,13 @@ public:
             fr.clear();
             return res;
         }
-        if (res.error = this->calibrations.transform(fr); res.error) return res;
-        if (res.error = this->cfg.scales.transform(fr); res.error) return res;
-        for (size_t i = this->cfg.channels.size(); i < fr.series->size(); ++i)
-            fr.series->at(i).write(this->times);
+        for (const auto &[position, slope, offset]: this->calibrations)
+            fr.series->at(position).map_inplace([slope, offset](const double v) {
+                return v * slope + offset;
+            });
+        if (fr.times != nullptr)
+            for (auto &t: *fr.times)
+                t.series.write(this->times);
         return res;
     }
 
@@ -337,8 +363,8 @@ public:
         return cfg.writer_config();
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
-        return cfg.data_channels();
+    [[nodiscard]] std::vector<common::Input> inputs() const override {
+        return this->cfg.inputs;
     }
 };
 }

@@ -28,7 +28,7 @@ from x.telem.series import (
     to_int,
 )
 from x.telem.size import CrudeSize, Size
-from x.telem.time_range import TimeRange
+from x.telem.time_range import CrudeTimeRange, TimeRange
 from x.telem.time_span import (
     CrudeTimeSpan,
     TimeSpan,
@@ -55,8 +55,10 @@ from x.telem.types_gen import (
     StrideReduction,
     TimestampFormat,
     TimeZone,
+    VideoCodec,
     Window,
 )
+from x.telem.video import VideoSample
 
 __all__ = [
     "JSON_SAMPLE_TYPES",
@@ -73,6 +75,7 @@ __all__ = [
     "CrudeSample",
     "CrudeSeries",
     "CrudeSize",
+    "CrudeTimeRange",
     "CrudeTimeSpan",
     "CrudeTimeStamp",
     "CrudeTimestamp",
@@ -101,6 +104,8 @@ __all__ = [
     "Timestamp",
     "TimestampFormat",
     "TypedCrudeSeries",
+    "VideoCodec",
+    "VideoSample",
     "Window",
     "code_of",
     "convert_time_units",

@@ -128,6 +128,28 @@ describe("arc.directory", () => {
     expect(res.name).toBe(name);
   });
 
+  it("should move a directory and its Arcs into a project and back", async () => {
+    const { key: project } = await client.projects.create({ name: uniqueName("p") });
+    const d = await createInRoot();
+    const a = await createArc();
+    await client.arcs.directories.move(
+      arc.directory.resourceID(d.key),
+      arc.resourceID(a.key),
+    );
+    await client.arcs.directories.dispatch(
+      d.key,
+      arc.directory.set({ path: ["project"], value: project }),
+    );
+    expect((await createTestClient().arcs.retrieve(a.key)).project).toBe(project);
+    await client.arcs.directories.dispatch(
+      d.key,
+      arc.directory.remove({ path: [], key: "project" }),
+    );
+    const [res] = await createTestClient().arcs.directories.retrieve([d.key]);
+    expect(res.project).toBeUndefined();
+    expect((await createTestClient().arcs.retrieve(a.key)).project).toBeUndefined();
+  });
+
   it("should retrieve a directory by name", async () => {
     const d = await createInRoot();
     const res = await client.arcs.directories.retrieve(d.name);
@@ -158,6 +180,32 @@ describe("arc.directory", () => {
     );
     const res = await client.arcs.retrieve({ key: a.key });
     expect(res.directory).toBe(d.key);
+  });
+
+  it("should follow an uncached Arc into and out of a watched directory", async () => {
+    const root = await client.arcs.directories.retrieveRoot();
+    const dest = await client.arcs.directories.create({
+      parent: root.key,
+      name: uniqueName("d"),
+    });
+    const a = await createArc();
+    const move = (to: arc.directory.Key) =>
+      client.arcs.directories.move(arc.directory.resourceID(to), arc.resourceID(a.key));
+    const reader = createTestClient();
+    await reader.connect();
+    await waitForStreamLive(reader.connection);
+    const list = reader.arcs.watch({ directories: [dest.key] });
+    const stop = list.onChange(() => {});
+    try {
+      expect((await list.retrieve()).records).toEqual([]);
+      const keys = () => list.getCached()?.records.map(({ key }) => key);
+      await move(dest.key);
+      await expect.poll(keys).toEqual([a.key]);
+      await move(root.key);
+      await expect.poll(keys).toEqual([]);
+    } finally {
+      stop();
+    }
   });
 
   it("should move an Arc and a directory in one call", async () => {

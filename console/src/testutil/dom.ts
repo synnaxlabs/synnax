@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Synnax } from "@synnaxlabs/client";
+import { spyOnSend } from "@synnaxlabs/client/testutil";
 import type { xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, onTestFinished } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, vi } from "vitest";
 
 /**
  * Adds the #root element index.html carries and the notification feed portals into,
@@ -36,6 +38,47 @@ export const awaitOptionCount = async (count: number): Promise<void> => {
     expect(screen.getAllByRole("option", { hidden: true })).toHaveLength(count),
   );
   expect(screen.getAllByRole("option")).toHaveLength(count);
+};
+
+/**
+ * Types term in the search input with the placeholder, and waits until the Core answers
+ * the search that client sends and the page lists count options. The list from before
+ * the search can also hold count options, and it then shows the records that other
+ * tests create.
+ */
+export const searchList = async (
+  client: Synnax,
+  placeholder: string,
+  term: string,
+  count = 1,
+): Promise<void> => {
+  // A spy that the test installed stays in place for the rest of the test.
+  const field = "transport";
+  const installed = vi.isMockFunction(client[field].unary.send);
+  const send = spyOnSend(client);
+  const from = send.mock.calls.length;
+  const searches = (): unknown[] =>
+    send.mock.calls.flatMap(([, req], i) =>
+      i >= from && (req as { searchTerm?: string } | undefined)?.searchTerm === term
+        ? [send.mock.results[i].value]
+        : [],
+    );
+  try {
+    fireEvent.change(await screen.findByPlaceholderText(placeholder), {
+      target: { value: term },
+    });
+    await waitFor(() => expect(searches()).not.toHaveLength(0));
+    await Promise.allSettled(searches());
+  } finally {
+    if (!installed) send.mockRestore();
+  }
+  // The list caches the answer after the send settles, and renders it at the next
+  // animation frame. Until then it shows the list from before the search.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  await awaitOptionCount(count);
 };
 
 /**
@@ -65,6 +108,46 @@ export const openSubmenu = async (name: string): Promise<HTMLElement> => {
   fireEvent.click(await screen.findByRole("menuitem", { name }));
   return await screen.findByRole("dialog", { name });
 };
+
+/** An item of an open menu: its label, and whether it leads with an icon. */
+export interface MenuItem {
+  label: string;
+  icon: boolean;
+}
+
+/**
+ * Reads the open context menu, or the open submenu named title, as its groups: the
+ * items between the dividers that show.
+ */
+export const readMenu = (title?: string): MenuItem[][] => {
+  const surface =
+    title == null
+      ? document.querySelector<HTMLElement>(".lyra-menu-context")
+      : screen.getByRole("dialog", { name: title, hidden: true });
+  assertDefined(surface, "no open menu");
+  const groups: MenuItem[][] = [[]];
+  for (const child of Array.from(surface.children)) {
+    if (child.classList.contains("lyra-menu__divider")) {
+      if (getComputedStyle(child).display !== "none") groups.push([]);
+      continue;
+    }
+    const item = child.matches('[role="menuitem"]')
+      ? child
+      : child.querySelector('[role="menuitem"]');
+    if (item == null) continue;
+    const label = item.cloneNode(true) as Element;
+    label.querySelector('[aria-label="shortcut"]')?.remove();
+    groups[groups.length - 1].push({
+      label: (label.textContent ?? "").trim(),
+      icon: item.querySelector(":scope > svg:first-child") != null,
+    });
+  }
+  return groups;
+};
+
+/** Reads the labels of the open context menu or submenu, by group. */
+export const readMenuLabels = (title?: string): string[][] =>
+  readMenu(title).map((group) => group.map(({ label }) => label));
 
 /**
  * Clicks the element with the given text inside an awaited act. Content that suspends

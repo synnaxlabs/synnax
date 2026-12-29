@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { mqtt } from "@/mqtt";
 import { task } from "@/task";
 
 const KEY = "5a7d3e1c-2f4b-4c6d-8e9f-0a1b2c3d4e5f";
@@ -54,11 +56,55 @@ describe("task.reduceAll", () => {
       ]);
     });
 
+    it("should clear a config field that a typed config reads as absent", () => {
+      const device = "6b8e4f2d-3a5c-4d7e-9fa0-1b2c3d4e5f60";
+      const prev = task.payloadZ().parse({
+        ...createTask(),
+        type: "mqtt_read",
+        config: mqtt.readConfigZ.parse({ device }),
+      });
+      const { next } = task.reduceAll(prev, [
+        task.set({ path: ["config", "device"], value: null }),
+      ]);
+      expect(mqtt.readConfigZ.parse(next.config).device).toBeUndefined();
+    });
+
     it("should set the name", () => {
       const { next } = task.reduceAll(createTask(), [
         task.set({ path: ["name"], value: "Renamed" }),
       ]);
       expect(next.name).toBe("Renamed");
+    });
+
+    it("should set the tares that the Core stored", () => {
+      const { next } = task.reduceAll(createTask(), [
+        task.set({
+          path: ["tares"],
+          value: [
+            { channel: 7, offset: 0.4, input: "in", time: "1766926800000000000" },
+          ],
+        }),
+      ]);
+      expect(next.tares).toEqual([
+        {
+          channel: 7,
+          offset: 0.4,
+          input: "in",
+          time: new TimeStamp(1766926800000000000n),
+        },
+      ]);
+    });
+
+    it("should move the task into a project and back", () => {
+      const project = "7c9f5a3e-4b6d-4e8f-a0b1-2c3d4e5f6a7b";
+      const moved = task.reduceAll(createTask(), [
+        task.set({ path: ["project"], value: project }),
+      ]);
+      expect(moved.next.project).toBe(project);
+      const back = task.reduceAll(moved.next, [
+        task.remove({ path: [], key: "project" }),
+      ]);
+      expect(back.next.project).toBeUndefined();
     });
 
     it("should set the config hash that the Core broadcasts", () => {
@@ -98,7 +144,7 @@ describe("task.reduceAll", () => {
           guards: [{ path: ["type"], value: "ni_digital_read" }],
         }),
       ]);
-      expect(res).toEqual({ next: prev, inverse: [], targets: [] });
+      expect(res).toEqual({ next: prev, inverse: [], targets: [], touches: [] });
       expect(res.next).toBe(prev);
     });
 

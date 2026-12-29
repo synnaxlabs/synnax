@@ -32,7 +32,7 @@ This is the sequence from the tutorial, with the channel names above:
 ```arc channels="start_cmd, abort_cmd, press_vlv_cmd, vent_vlv_cmd, tank_pt" bodies="press, idle, pressurize, hold, vent, abort"
 import time
 
-sequence press {
+sequence press() {
     stage idle {
         0 -> press_vlv_cmd
         0 -> vent_vlv_cmd
@@ -61,11 +61,11 @@ sequence press {
     }
 }
 
-true => press
+true => press()
 ```
 
-The sequence keeps every stage in one sequence, and `true => press` keeps it running, so
-each click on the start button starts a new run. The tutorial explains each line. For
+The sequence keeps every stage in one sequence, and `true => press()` keeps it running,
+so each click on the start button starts a new run. The tutorial explains each line. For
 how stages start and stop, see the
 [execution model](/reference/control/arc/execution-model).
 
@@ -168,7 +168,7 @@ Create the range when `pressurize` starts, and end it in `done`:
 ```arc bodies="press, pressurize, done"
 import ranges
 
-sequence press {
+sequence press() {
     range_key str $= ""
     // ...
     stage pressurize {
@@ -201,7 +201,7 @@ func too_fast() {rate f64} bool {
     return rate > 50
 }
 
-sequence press {
+sequence press() {
     range_key str $= ""
 
     stage idle {
@@ -242,7 +242,7 @@ sequence press {
     }
 }
 
-true => press
+true => press()
 ```
 
 A redeploy during a run starts the sequence again in `idle`, which closes both valves

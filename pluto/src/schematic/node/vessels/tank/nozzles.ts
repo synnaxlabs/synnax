@@ -14,6 +14,7 @@ import { Border } from "@/schematic/node/common/border";
 import {
   type Corners,
   corners,
+  isFlat,
   length,
   onWall,
   sag,
@@ -26,7 +27,7 @@ type Nozzles = Record<string, schematic.Nozzle>;
  * DEFAULTS are the points of a tank that places no nozzles, by handle key: the middle
  * of each side, and a quarter of the width in from each end of the top and bottom.
  */
-export const DEFAULTS: Readonly<Nozzles> = {
+const DEFAULTS: Readonly<Nozzles> = {
   "1": { edge: "top", at: 0.5, blind: false },
   "2": { edge: "top", at: 0.25, blind: false },
   "3": { edge: "top", at: 0.75, blind: false },
@@ -37,9 +38,6 @@ export const DEFAULTS: Readonly<Nozzles> = {
   "8": { edge: "right", at: 0.5, blind: false },
 };
 
-/** ON_HEADS holds the keys of the default points on the heads, which a box lacks. */
-export const ON_HEADS: ReadonlySet<string> = new Set(["2", "3", "5", "6"]);
-
 const isEmpty = (nozzles?: Nozzles): boolean =>
   nozzles == null || Object.keys(nozzles).length === 0;
 
@@ -47,38 +45,58 @@ const isEmpty = (nozzles?: Nozzles): boolean =>
 export const placed = (nozzles?: Nozzles): Readonly<Nozzles> =>
   isEmpty(nozzles) ? DEFAULTS : (nozzles as Nozzles);
 
+export interface AddParams {
+  /** tank is the key of the tank's node. */
+  tank: string;
+  config: schematic.TankNodeConfig;
+  /** held holds the keys of the tank's handles that hold a pipe. */
+  held: ReadonlySet<string>;
+  /** key is the key of the new nozzle. */
+  key: string;
+  nozzle: schematic.Nozzle;
+}
+
 /**
- * add returns the nozzles a tank stores once it gets nozzle under key. The first
- * nozzle of a tank also keeps each default point that holds a pipe, under its key, so
- * no pipe comes loose. held holds the keys of the tank's handles that hold a pipe.
+ * add returns the actions that store a new nozzle on a tank. The first nozzle of a tank
+ * also keeps each default point that holds a pipe, under its key, so no pipe comes
+ * loose.
  */
-export const add = (
-  nozzles: Nozzles | undefined,
-  held: ReadonlySet<string>,
-  key: string,
-  nozzle: schematic.Nozzle,
-): Nozzles => {
-  const kept = isEmpty(nozzles)
+export const add = ({
+  tank,
+  config,
+  held,
+  key,
+  nozzle,
+}: AddParams): schematic.Action[] => {
+  const kept = isEmpty(config.nozzles)
     ? Object.fromEntries(Object.entries(DEFAULTS).filter(([k]) => held.has(k)))
-    : nozzles;
-  return { ...kept, [key]: nozzle };
+    : config.nozzles;
+  return schematic.setChanged({
+    key: tank,
+    base: config,
+    next: { ...config, nozzles: { ...kept, [key]: nozzle } },
+  });
 };
 
-/** Outline is what sets the outline of a tank. */
 type Outline = Pick<
   schematic.TankNodeConfig,
-  "dimensions" | "shape" | "heads" | "borderRadius"
+  "dimensions" | "shape" | "heads" | "borderRadius" | "jacketCoverage"
 >;
 
 /** outlineOf returns the corners of a tank's outer edge. */
-const outlineOf = ({ dimensions, shape, heads, borderRadius }: Outline): Corners =>
+export const outlineOf = ({
+  dimensions,
+  shape,
+  heads,
+  borderRadius,
+  jacketCoverage,
+}: Outline): Corners =>
   corners(dimensions, {
+    jacketCoverage,
     shape,
     heads,
     borderRadius: border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS),
   });
-
-const isFlat = (side: location.Outer): boolean => side === "top" || side === "bottom";
 
 const clamp = (v: number, lo: number, hi: number): number =>
   Math.min(Math.max(v, lo), hi);
@@ -179,6 +197,7 @@ export const spot = ({
     null;
   let nearest = reach;
   for (const edge of EDGES) {
+    if (edge === "top" && outline.jacketCoverage != null) continue;
     const [lo, hi] = zone(dims, c, edge);
     const along = clamp(isFlat(edge) ? cursor.x : cursor.y, lo, hi);
     const d = xy.distance(onWall(dims, c, edge, along), cursor);
@@ -247,8 +266,7 @@ const touches = (a: schematic.Action): boolean => {
  * release appends to actions the removal of each nozzle that they leave with no pipe:
  * one whose pipe they take away, or one that they make no longer blind. A tank that
  * they add, as a paste or a duplicate does, keeps only the nozzles that a pipe holds
- * or that are blind. A nozzle stays while a pipe holds it or it is blind, and its
- * removal undoes in one step with the actions.
+ * or that are blind. The removal undoes in one step with the actions.
  */
 export const release = (
   current: schematic.Schematic,

@@ -52,9 +52,6 @@ export type Item<
   elementID?: string;
 } & (undefined extends Data ? { data?: Data } : { data: Data });
 
-/** Zod schema for {@link DraggingState}. */
-export const draggingStateZ = z.object({ source: itemZ, items: z.array(itemZ) });
-
 /** The item a drag originated from (`source`) and everything hauled with it. */
 export interface DraggingState {
   source: Item;
@@ -264,7 +261,10 @@ export const Provider = memo(
     const start: ContextValue["start"] = (source, items, onSuccessfulDrop) => {
       const key = id.create();
       ref.current = { key, source, items, onSuccessfulDrop };
-      setDragging({ key, source, items });
+      const next = { key, source, items };
+      // A drop target's handler for the event that started the drag must see it.
+      stateRef.current = next;
+      setDragging(next);
     };
 
     const finish = (key: string, result: OnSuccessfulDropProps | null) => {
@@ -294,12 +294,10 @@ export const Provider = memo(
       // A drag already finalized by a drop leaves nothing to end: dragend still fires
       // after it.
       if (ref.current.items.length === 0) return;
-      let claimed: DropProps | null = null;
-      interceptors.current.forEach((interceptor) => {
-        if (claimed != null) return;
-        claimed = interceptor(ref.current, cursor);
-      });
-      if (claimed != null) return drop(claimed);
+      for (const interceptor of interceptors.current) {
+        const claimed = interceptor(ref.current, cursor);
+        if (claimed != null) return drop(claimed);
+      }
       if (!dropped) cancel(ref.current.key);
     };
 
@@ -456,16 +454,16 @@ export const useDrag = ({ type, key }: UseDragProps): UseDragReturn => {
     setPreview(event, preview, anchor);
     dimSources(event.currentTarget);
     // A source that unmounts mid-drag fires `dragend` on a detached node, which never
-    // reaches here. Mouse events resume only once a drag is over, so the first one ends
-    // a drag its own source cannot.
-    document.addEventListener(
-      "mousemove",
-      (e) => {
-        if (startedRef.current.items.length === 0) return;
-        end(xy.construct({ x: e.screenX, y: e.screenY }));
-      },
-      { once: true },
-    );
+    // reaches here. Mouse events resume only once a drag is over, so the first one with
+    // no button held ends a drag its own source cannot. Firefox fires one move with the
+    // button held just after dragstart.
+    const handleMouseMove = (e: MouseEvent) => {
+      if (e.buttons !== 0) return;
+      document.removeEventListener("mousemove", handleMouseMove);
+      if (startedRef.current.items.length === 0) return;
+      end(xy.construct({ x: e.screenX, y: e.screenY }));
+    };
+    document.addEventListener("mousemove", handleMouseMove);
   };
   // Dragend reports a drop effect when a drop happened, maybe in another window.
   const onDragEnd = (e: DragEvent | MouseEvent) =>
@@ -610,11 +608,7 @@ export const useDropTarget = (props: UseDropProps): UseDropTargetReturn => {
 };
 
 /** Props for {@link useDragAndDrop}; `type`/`key` serve as both source and target. */
-export interface UseDragAndDropProps
-  extends
-    Omit<UseDragProps, "source">,
-    Omit<UseDropProps, "target">,
-    optional.Optional<Item, "key"> {}
+export interface UseDragAndDropProps extends UseDropProps {}
 
 /** Return value of {@link useDragAndDrop}. */
 export interface UseDragAndDropReturn extends UseDragReturn, UseDropTargetReturn {}
@@ -644,8 +638,3 @@ export const canDropOfType =
 /** Returns the subset of `entities` whose type is `type`. */
 export const filterByType = (type: string, entities: Item[]): Item[] =>
   entities.filter((entity) => entity.type === type);
-
-/** Props for a drop handled outside the normal tree; `onDrop` also gets the cursor. */
-export interface UseDropOutsideProps extends Omit<UseDropProps, "onDrop"> {
-  onDrop: (props: OnDropProps, cursor: xy.XY) => Item[];
-}

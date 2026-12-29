@@ -41,10 +41,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: NameRules(),
-		}))
+		groups := OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
@@ -64,7 +61,6 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 				calculation.ServiceConfig{
 					DB:      db,
 					Channel: channels,
-					Framer:  node.Framer,
 				},
 			)),
 		}
@@ -100,7 +96,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 			Channel:        out,
 			Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 		}))
-		c := MustOpen(calculator.Open(ctx, calculator.Config{Module: mod}))
+		c := MustOpenContext(calculator.Open(ctx, calculator.Config{Module: mod}))
 		fr := frame.NewUnary(inf.Key(), telem.NewSeriesV(1.5, 2.5))
 		written, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 		Expect(changed).To(BeTrue())
@@ -111,18 +107,22 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 	It("Should fail a module member that no channel holds the same way at save and at "+
 		"compile", func(ctx SpecContext) {
 		calc := channel.Channel{
+			RawKey:   channel.FreeKey + 9001,
 			Name:     UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
 		const expression = "return math.nan * 2.0"
-		_, saveErr := compiler.NewAnalyzer(resolver.New(channels, db), db).
+		_, saveErr := compiler.NewAnalyzer(resolver.ByReader(channels, db), db).
 			AnalyzeExpression(ctx, calc, expression, false)
 		Expect(saveErr).To(MatchError(ContainSubstring("math.nan does not exist")))
-		Expect(compiler.PreProcess(ctx, db, compiler.Config{
+		Expect(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channels,
 			Channel:        calc,
-			Calculation:    calculation.Calculation{Expression: expression},
+			Calculation: calculation.Calculation{
+				Output:     calc.Key(),
+				Expression: expression,
+			},
 		})).Error().To(MatchError(saveErr.Error()))
 	})
 })

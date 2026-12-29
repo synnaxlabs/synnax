@@ -44,7 +44,7 @@ var _ = Describe("Service", func() {
 				Source: arc.Source{Variant: arc.TextSource{}},
 			}},
 		}
-		Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entry(&a).Exec(ctx, db)).
+		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entry(&a).Exec(ctx, db)).
 			To(Succeed())
 		arcKey = a.Base().Key
 		svc = MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
@@ -86,7 +86,7 @@ var _ = Describe("Service", func() {
 						Source: arc.Source{Variant: arc.TextSource{}},
 					}},
 				}
-				Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entry(&other).Exec(ctx, db)).
+				Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entry(&other).Exec(ctx, db)).
 					To(Succeed())
 				create := func(a arc.Key) task.Key {
 					GinkgoHelper()

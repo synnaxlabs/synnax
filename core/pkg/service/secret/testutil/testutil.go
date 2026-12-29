@@ -12,8 +12,11 @@ package testutil
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -24,6 +27,13 @@ import (
 // CoreRack is the Core's rack of a service that OpenService opens, unless its configs
 // set another.
 const CoreRack rack.Key = 1
+
+// NewCipher returns an AES-256-GCM cipher with random nonces under a new random key,
+// the kind of cipher that secret.OpenCipher returns.
+func NewCipher() cipher.AEAD {
+	k := secret.NewEncryptionKey()
+	return lo.Must(cipher.NewGCMWithRandomNonce(lo.Must(aes.NewCipher(k[:]))))
+}
 
 // OpenService opens a secret service on db with a new encryption key, along with the
 // grant service it needs. cfgs override the defaults, such as the Core's rack and the

@@ -170,7 +170,7 @@ func (u Expiry) Type() ExpiryType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Expiry) Validate() error {
-	v := validate.New("Expiry")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }

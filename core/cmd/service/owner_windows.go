@@ -9,5 +9,6 @@
 
 package service
 
-// MatchOwner does nothing, because a new file takes the access rules of its directory.
-func MatchOwner(string) error { return nil }
+// AsOwner runs f. A new file takes the access rules of its directory, so the user that
+// writes it does not matter.
+func AsOwner(_ string, f func() error) error { return f() }

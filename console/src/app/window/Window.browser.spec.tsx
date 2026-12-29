@@ -34,10 +34,10 @@ import {
 
 // effectAllowed marks an OS file drag rather than an internal haul. A browser ignores a
 // write to it outside dragstart, so the spec defines it.
-const fireFileDragOver = (target: HTMLElement): void => {
+const fireFileDragEnter = (target: HTMLElement): void => {
   const dataTransfer = new DataTransfer();
   Object.defineProperty(dataTransfer, "effectAllowed", { value: "all" });
-  fireEvent(target, new DragEvent("dragover", { dataTransfer, bubbles: true }));
+  fireEvent(target, new DragEvent("dragenter", { dataTransfer, bubbles: true }));
 };
 
 describe("app/window/Window", () => {
@@ -68,7 +68,7 @@ describe("app/window/Window", () => {
         <Window.Window />
       </HaulProvider>,
     );
-    fireFileDragOver(getBySelector<HTMLElement>(container, ".console-main"));
+    fireFileDragEnter(getBySelector<HTMLElement>(container, ".console-main"));
     await waitFor(() =>
       expect(store.getState()[Session.Haul.SLICE_NAME].state.items).toEqual([
         Haul.FILE,

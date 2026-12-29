@@ -10,36 +10,16 @@
 package gorp_test
 
 import (
-	"io"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// countingKV counts the Gets of the transactions it opens.
-type countingKV struct {
-	kv.DB
-	gets int
-}
-
-func (d *countingKV) OpenTx() kv.Tx { return countingTx{Tx: d.DB.OpenTx(), db: d} }
-
-type countingTx struct {
-	kv.Tx
-	db *countingKV
-}
-
-func (t countingTx) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
-	t.db.gets++
-	return t.Tx.Get(key, opts...)
-}
 
 var _ = Describe("Delete", func() {
 	var tx gorp.Tx
@@ -50,7 +30,7 @@ var _ = Describe("Delete", func() {
 	Describe("WhereKeys", func() {
 		It("Should delete an entry by key in the db", func(ctx SpecContext) {
 			Expect(gorp.NewCreate[int32, *entry]().
-				Entry(new(&entry{ID: 1, Data: "Synnax"})).
+				Entry(&entry{ID: 1, Data: "Synnax"}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(
 				gorp.NewDelete[int32, *entry]().Where(gorp.MatchKeys[int32, *entry](1)).
@@ -76,12 +56,12 @@ var _ = Describe("Delete", func() {
 		It("Should delete nothing when the filter fails", func(ctx SpecContext) {
 			for i := range int32(10) {
 				Expect(gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: i})).
+					Entry(&entry{ID: i}).
 					Exec(ctx, tx)).To(Succeed())
 			}
 			Expect(gorp.NewDelete[int32, *entry]().
-				Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-					if (*e).ID == 5 {
+				Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+					if e.ID == 5 {
 						return false, query.ErrNotFound
 					}
 					return true, nil
@@ -92,11 +72,11 @@ var _ = Describe("Delete", func() {
 
 		It("Should delete an entry by predicate in the db", func(ctx SpecContext) {
 			Expect(gorp.NewCreate[int32, *entry]().
-				Entry(new(&entry{ID: 1, Data: "Synnax"})).
+				Entry(&entry{ID: 1, Data: "Synnax"}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(
-				gorp.NewDelete[int32, *entry]().Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-					return (*e).Data == "Synnax", nil
+				gorp.NewDelete[int32, *entry]().Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+					return e.Data == "Synnax", nil
 				})).
 					Exec(ctx, tx),
 			).To(Succeed())
@@ -110,8 +90,8 @@ var _ = Describe("Delete", func() {
 			"Should not return an error if the entry does not exist",
 			func(ctx SpecContext) {
 				Expect(
-					gorp.NewDelete[int32, *entry]().Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-						return (*e).Data == "Synnax", nil
+					gorp.NewDelete[int32, *entry]().Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+						return e.Data == "Synnax", nil
 					})).
 						Exec(ctx, tx),
 				).To(Succeed())
@@ -124,7 +104,7 @@ var _ = Describe("Delete", func() {
 			"Should prevent deletion if any of the guard functions fail",
 			func(ctx SpecContext) {
 				Expect(gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: 1, Data: "Synnax"})).
+					Entry(&entry{ID: 1, Data: "Synnax"}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(gorp.NewDelete[int32, *entry]().
 					Where(gorp.MatchKeys[int32, *entry](1)).
@@ -142,7 +122,7 @@ var _ = Describe("Delete", func() {
 			"Should pass the correct transaction to the gorp context of the guard clause",
 			func(ctx SpecContext) {
 				Expect(gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: 22, Data: "Synnax"})).
+					Entry(&entry{ID: 22, Data: "Synnax"}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(gorp.NewDelete[int32, *entry]().
 					Where(gorp.MatchKeys[int32, *entry](22)).
@@ -161,12 +141,15 @@ var _ = Describe("Delete", func() {
 
 	Describe("Reads", func() {
 		var (
-			store   *countingKV
+			gets    int
 			counted *gorp.DB
 			records *gorp.Table[int32, *entry]
 		)
 		BeforeEach(func(ctx SpecContext) {
-			store = &countingKV{DB: memkv.New()}
+			store := memkv.NewHooked(pebblekv.Config{OnGet: func([]byte) error {
+				gets++
+				return nil
+			}})
 			counted = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
 			records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB:   counted,
@@ -181,11 +164,11 @@ var _ = Describe("Delete", func() {
 			"Should read each entry that it deletes once",
 			func(ctx SpecContext, newDelete func() gorp.Delete[int32, *entry]) {
 				tx := DeferClose(counted.OpenTx())
-				store.gets = 0
+				gets = 0
 				Expect(newDelete().
 					Where(gorp.MatchKeys[int32, *entry](1, 2)).
 					Exec(ctx, tx)).To(Succeed())
-				Expect(store.gets).To(Equal(2))
+				Expect(gets).To(Equal(2))
 				Expect(records.NewRetrieve().Count(ctx, tx)).To(BeZero())
 			},
 			Entry("through a Table", func() gorp.Delete[int32, *entry] {

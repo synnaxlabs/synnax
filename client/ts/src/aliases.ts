@@ -14,6 +14,5 @@ import { framer } from "@/framer";
 // namespace member there would keep the whole module in every bundle.
 export const Channel = channel.Channel;
 export type Channel = channel.Channel;
-export const isCalculated = channel.isCalculated;
 export const Frame = framer.Frame;
 export type Frame = framer.Frame;

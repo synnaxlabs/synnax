@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { resource } from "@synnaxlabs/client";
+import type { impact } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 
-import { type Change, useDialog } from "@/platform/impact/Dialog";
+import { useDialog } from "@/platform/impact/Dialog";
 import type { Tree } from "@/platform/tree";
 
 /** The inputs of an in-place rename through the change dialog. */
@@ -20,7 +20,7 @@ export interface RenameParams {
   /** resource is the tree item to rename. */
   resource: Tree.Resource;
   /** changeOf returns the change that gives the resource name. */
-  changeOf: (name: string) => Change;
+  changeOf: (name: string) => impact.Change;
 }
 
 /**
@@ -31,9 +31,9 @@ export interface RenameParams {
 export const useRename = (): ((params: RenameParams) => void) => {
   const plan = useDialog();
   const handleError = Status.useErrorHandler();
-  return ({ resource: { id, name }, changeOf }) =>
+  return ({ resource: { key, name }, changeOf }) =>
     handleError(async () => {
-      const nameID = List.itemNameID(resource.idToString(id));
+      const nameID = List.itemNameID(key);
       const [next, renamed] = await Text.asyncEdit(nameID);
       if (!renamed) return;
       const applied = await plan({ change: changeOf(next), names: [name] });

@@ -40,6 +40,7 @@ describe("Input.Symbol staleness", () => {
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const Wrapper = createSynnaxWrapper({
       client: null,
+      controlled: true,
       additionalRegistry: { ...stringValue.REGISTRY, ...input.REGISTRY },
       telemFactories: [telemTest.createRemoteFactory(core)],
       renderContext: canvasTest.record(),
@@ -49,6 +50,8 @@ describe("Input.Symbol staleness", () => {
         <Input.spec.Node
           nodeKey={nodeKey}
           selected={false}
+          name=""
+          onNameChange={vi.fn()}
           onConfigChange={vi.fn()}
           config={schematic.inputNodeConfigZ.parse({ variant: "input", stateChannel })}
         />

@@ -131,6 +131,33 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("a call of a function", "f32(len(\"abc\"))"),
 	)
 
+	DescribeTable("Should give one error for a name that is taken",
+		func(ctx SpecContext, source string) {
+			diags := analyze(ctx, source).Diagnostics
+			Expect(diags.Errors()).To(HaveLen(1), diags.String())
+			Expect(diags.String()).To(ContainSubstring("name tank_a conflicts"))
+		},
+		Entry(
+			"a second struct variable",
+			"tank_a := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"tank_a := tank{log = a_log, pt = a_pt, limit = 300}",
+		),
+		Entry(
+			"a struct variable after a plain variable",
+			"tank_a f32 := 1\ntank_a := tank{log = a_log, pt = a_pt, limit = 300}",
+		),
+	)
+
+	It("Should give a return in a function with a struct return type no error", func(
+		ctx SpecContext,
+	) {
+		diags := analyze(ctx, "func f() tank {\n    return 1\n}").Diagnostics
+		Expect(diags.Errors()).To(HaveLen(1), diags.String())
+		Expect(diags.String()).To(ContainSubstring(
+			"a function cannot return the struct 'tank'",
+		))
+	})
+
 	DescribeTable("Should give one error for a struct variable below the top level",
 		func(ctx SpecContext, use string) {
 			diags := analyze(
@@ -233,6 +260,11 @@ tank_a.pt > tank_a.limit -> out`)
 			"tank_a := tank{log = a_log, pt = a_pt, limit = 300}\n"+
 				"stage s { tank_a.limit = 500 }",
 			"cannot reassign top-level variable 'tank_a.limit'",
+		),
+		Entry(
+			"a new value for a value field of a struct parameter",
+			`func f(t tank) { t.limit = 500 }`,
+			"cannot assign to 't.limit': a value field can only be read",
 		),
 		Entry(
 			"a name that is no field",

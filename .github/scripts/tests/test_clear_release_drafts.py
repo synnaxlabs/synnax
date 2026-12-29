@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "clear_release_drafts.sh"
 TAG = "core/v0.59.3"
@@ -31,11 +30,11 @@ class Harness:
         self.gh = FakeGH(path)
         if deletes_succeed:
             self.gh.serve(f"api {RELEASES}/*")
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            GH_API_RETRY_DELAY="0",
+        )
 
     def serve(self, *pages: list[dict[str, Any]]) -> None:
         self.gh.serve(f"api {RELEASES}", *pages)

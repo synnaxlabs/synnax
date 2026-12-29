@@ -1,0 +1,89 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "api",
+    srcs = ["api.cpp"],
+    hdrs = ["api.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//driver/errors",
+        "//x/cpp/errors",
+        "//x/cpp/lib",
+    ],
+)
+
+cc_test(
+    name = "api_test",
+    size = "small",
+    srcs = ["api_test.cpp"],
+    deps = [
+        ":api",
+        "//x/cpp/lib",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "canlib",
+    srcs = ["canlib.cpp"],
+    hdrs = ["canlib.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":api",
+        "//client/cpp/can/bus",
+        "//driver/can:adapter",
+        "//driver/can:frame",
+        "//driver/can:port",
+        "//driver/can:timing",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/lib",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "testutil",
+    testonly = True,
+    hdrs = ["testutil.h"],
+    visibility = ["//visibility:public"],
+    deps = [":api"],
+)
+
+cc_test(
+    name = "canlib_test",
+    size = "small",
+    srcs = ["canlib_test.cpp"],
+    deps = [
+        ":api",
+        ":canlib",
+        ":testutil",
+        "//client/cpp/can/bus",
+        "//driver/can:adapter",
+        "//driver/can:clock",
+        "//driver/can:contract",
+        "//driver/can:frame",
+        "//driver/can:joiner",
+        "//driver/can:port",
+        "//driver/can:session",
+        "//driver/can:testutil",
+        "//driver/errors",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)

@@ -14,25 +14,30 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/pb"
-	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"google.golang.org/protobuf/proto"
 )
 
 var _ = Describe("Translator", func() {
-	Describe("ChannelFromPB", func() {
-		It("Should decode the leaseholder", func() {
-			msg := MustSucceed(pb.ChannelToPB(channel.Channel{Leaseholder: 3}))
-			ch := MustSucceed(pb.ChannelFromPB(msg))
-			Expect(ch.Leaseholder).To(Equal(node.Key(3)))
-		})
-
-		It("Should refuse a leaseholder that overflows a node key", func() {
-			msg := MustSucceed(pb.ChannelToPB(channel.Channel{Leaseholder: 3}))
-			msg.Leaseholder = 65537
-			Expect(pb.ChannelFromPB(msg)).Error().To(MatchError(validate.ErrValidation))
-		})
-	})
+	DescribeTable("Should preserve the used filter on the wire",
+		func(used *filter.Bool) {
+			where := channel.Where{Calculated: new(false), Used: used}
+			msg := MustSucceed(pb.WhereToPB(where))
+			fields := msg.ProtoReflect().Descriptor().Fields()
+			Expect(int(fields.ByName("calculated").Number())).To(Equal(14))
+			Expect(int(fields.ByName("used").Number())).To(Equal(15))
+			var decoded pb.Where
+			Expect(
+				proto.Unmarshal(MustSucceed(proto.Marshal(msg)), &decoded),
+			).To(Succeed())
+			Expect(MustSucceed(pb.WhereFromPB(&decoded))).To(Equal(where))
+		},
+		Entry("absent", (*filter.Bool)(nil)),
+		Entry("false", &filter.Bool{Eq: new(false)}),
+		Entry("true", &filter.Bool{Eq: new(true)}),
+	)
 
 	Describe("NodeKeySetFromPB", func() {
 		It("Should refuse an equal key that overflows a node key", func() {

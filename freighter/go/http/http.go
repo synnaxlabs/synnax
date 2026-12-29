@@ -58,14 +58,14 @@ func subprotocolToken(header string) (string, bool) {
 	return "", false
 }
 
-// parseRequest builds the server context of a request that net/http serves.
+// parseRequest builds the server context of a request that net/http serves. The caller
+// sets its Context.
 func parseRequest(
 	r *http.Request,
 	target address.Address,
 	stream bool,
 ) freighter.Context {
 	ctx := freighter.Context{
-		Context:  r.Context(),
 		Protocol: lo.Ternary(stream, streamProtocol, unaryProtocol),
 		Target:   target,
 		Remote:   address.Address(r.RemoteAddr),
@@ -123,6 +123,10 @@ func requestSecurityInfo(r *http.Request) freighter.SecurityInfo {
 	}
 	return info
 }
+
+// UsesTLS returns true if the client sent r over TLS. A server behind a cmux listener
+// needs ConnContext for it.
+func UsesTLS(r *http.Request) bool { return requestSecurityInfo(r).TLS.Used }
 
 type tlsConnKey struct{}
 

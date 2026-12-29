@@ -10,6 +10,7 @@
 import { type channel, color, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { border, color as xcolor, uuid } from "@synnaxlabs/x";
 import {
   act,
@@ -24,14 +25,18 @@ import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
+import { Flow } from "@/schematic/flow";
 import { Border } from "@/schematic/node/common/border";
 import { Tank } from "@/schematic/node/vessels/tank";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { telem } from "@/telem/aether";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
 const state = z.object({ outline: z.unknown(), showSurface: z.unknown() }).loose();
 
 const updated = vi.fn();
 const surfaced = vi.fn();
+const colored = vi.fn();
+const sourced = vi.fn();
 
 interface RenderResult extends Omit<RTLRenderResult, "rerender"> {
   rerender: (channel: channel.Key) => void;
@@ -45,6 +50,9 @@ class StubScale extends aether.Leaf<typeof state> {
   override afterUpdate(): void {
     updated(this.state.outline);
     surfaced(this.state.showSurface);
+    const { color, surfaceColor, backgroundColor } = this.state;
+    colored({ color, surfaceColor, backgroundColor });
+    sourced(this.state.telem);
   }
 }
 
@@ -53,7 +61,7 @@ const renderTank = async (
   borderRadius?: schematic.TankNodeConfig["borderRadius"],
   outline: Pick<
     Partial<schematic.TankNodeConfig>,
-    "shape" | "heads" | "dimensions"
+    "shape" | "heads" | "dimensions" | "fillColor" | "levelColor" | "rollingAverage"
   > = {},
 ): Promise<RenderResult> => {
   const [workerSide, mainSide] = aether.createMockPair();
@@ -66,6 +74,8 @@ const renderTank = async (
             <Tank.spec.Node
               nodeKey="t1"
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               config={schematic.tankNodeConfigZ.parse({
                 variant: "tank",
@@ -90,6 +100,45 @@ describe("Tank.Symbol", () => {
   beforeEach(() => {
     updated.mockClear();
     surfaced.mockClear();
+    colored.mockClear();
+    sourced.mockClear();
+  });
+
+  it("should fill an Auto level and the empty part in the color of the wall", async () => {
+    await renderTank(7);
+    // The default theme is light, and an unset stroke is the theme's l11 gray.
+    const t = theme.themeZ.parse(theme.SYNNAX_LIGHT);
+    const wall = theme.legible(t.colors.gray.l11, t);
+    await waitFor(() =>
+      expect(colored).toHaveBeenLastCalledWith({
+        color: xcolor.over(wall, t.colors.gray.l0, Flow.TINT.level),
+        surfaceColor: xcolor.setOpacity(wall, 1),
+        backgroundColor: xcolor.over(wall, t.colors.gray.l0, Flow.TINT.rest),
+      }),
+    );
+  });
+
+  it("should paint a picked fill on the canvas under a live level, as picked", async () => {
+    const fill = xcolor.construct("#336699");
+    const level = xcolor.construct("#ff0000");
+    const { container } = await renderTank(7, undefined, {
+      fillColor: { type: "fixed", value: fill },
+      levelColor: { type: "fixed", value: level },
+    });
+    await waitFor(() =>
+      expect(colored).toHaveBeenLastCalledWith({
+        color: level,
+        surfaceColor: undefined,
+        backgroundColor: fill,
+      }),
+    );
+    expect(container.querySelector(".pluto-tank__body")).toBeNull();
+  });
+
+  it("should read its channel at the average that it stores", async () => {
+    await renderTank(7, undefined, { rollingAverage: 3 });
+    const source = telem.streamChannelValue({ channel: 7, rollingAverage: 3 });
+    await waitFor(() => expect(sourced).toHaveBeenLastCalledWith(source));
   });
 
   it("should draw no fill when the tank reads no channel", async () => {
@@ -127,37 +176,37 @@ describe("Tank.Symbol", () => {
 
   it("should clip the fill to the wall's corners, scaled down where they overlap", async () => {
     // On the default 125 by 200 px tank, 80% by 40% corners scale to 50% by 25%, and
-    // the clip follows the middle of the 2 px wall, from the box the level fills.
+    // the clip follows the middle of the 1.5 px wall, from the box the level fills.
     const { container } = await renderTank(7, border.constructRadius({ x: 80, y: 40 }));
     await waitFor(() => expect(updated).toHaveBeenCalled());
     expect(updated.mock.lastCall?.[0]).toBe(
-      "M61.5,0H61.5A61.5,49 0 0 1 123,49V149A61.5,49 0 0 1 61.5,198H61.5" +
-        "A61.5,49 0 0 1 0,149V49A61.5,49 0 0 1 61.5,0Z",
+      "M61.75,0H61.75A61.75,49.25 0 0 1 123.5,49.25V149.25A61.75,49.25 0 0 1 61.75,198.5H61.75" +
+        "A61.75,49.25 0 0 1 0,149.25V49.25A61.75,49.25 0 0 1 61.75,0Z",
     );
     // The wall's outer and inner edges sit half the stroke either side of the clip.
     const wall = container.querySelector(".pluto-tank__ring")?.getAttribute("d");
     expect(wall).toContain("A62.5,50 ");
-    expect(wall).toContain("A60.5,48 ");
+    expect(wall).toContain("A61,48.5 ");
   });
 
   it.each([
     [
       "a sphere's ellipse",
       { shape: "sphere" },
-      "M61.5,0H61.5A61.5,99 0 0 1 123,99V99A61.5,99 0 0 1 61.5,198H61.5" +
-        "A61.5,99 0 0 1 0,99V99A61.5,99 0 0 1 61.5,0Z",
+      "M61.75,0H61.75A61.75,99.25 0 0 1 123.5,99.25V99.25A61.75,99.25 0 0 1 61.75,198.5H61.75" +
+        "A61.75,99.25 0 0 1 0,99.25V99.25A61.75,99.25 0 0 1 61.75,0Z",
     ],
     [
       "the cone of a cone head",
       { heads: "cone" },
-      "M61.5,0H61.5A61.5,30.25 0 0 1 123,30.25V142.33L67.09,198H55.91" +
-        "L0,142.33V30.25A61.5,30.25 0 0 1 61.5,0Z",
+      "M61.75,0H61.75A61.75,30.5 0 0 1 123.5,30.5V142.69L67.44,198.5H56.06" +
+        "L0,142.69V30.5A61.75,30.5 0 0 1 61.75,0Z",
     ],
     [
       "the heads at the ends of a tank that lies down",
       { shape: "horizontal", heads: "round", dimensions: { width: 200, height: 125 } },
-      "M61.5,0H136.5A61.5,61.5 0 0 1 198,61.5V61.5A61.5,61.5 0 0 1 136.5,123H61.5" +
-        "A61.5,61.5 0 0 1 0,61.5V61.5A61.5,61.5 0 0 1 61.5,0Z",
+      "M61.75,0H136.75A61.75,61.75 0 0 1 198.5,61.75V61.75A61.75,61.75 0 0 1 136.75,123.5H61.75" +
+        "A61.75,61.75 0 0 1 0,61.75V61.75A61.75,61.75 0 0 1 61.75,0Z",
     ],
   ] as const)("should clip the fill to %s", async (_, outline, d) => {
     await renderTank(7, undefined, outline);
@@ -179,6 +228,8 @@ describe("Tank.Symbol named colors", () => {
             <Tank.spec.Node
               nodeKey="t1"
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               config={schematic.tankNodeConfigZ.parse({ variant: "tank", ...config })}
             />
@@ -233,5 +284,35 @@ describe("Tank.Symbol named colors", () => {
     // The stroke resolving shows that the color library has loaded.
     await waitFor(() => expect(stroke(tank)).toBe("18, 52, 86, 1"));
     expect(fill(tank)).toBeUndefined();
+  });
+});
+
+describe("Tank.Preview", () => {
+  const SynnaxWrapper = createSynnaxWrapper({ client: null });
+
+  /** tints returns the opacity of each medium tint that the preview draws. */
+  const tints = (
+    fillColor?: schematic.TankNodeConfig["fillColor"],
+  ): Array<string | null> => {
+    const { container } = render(
+      <SynnaxWrapper>
+        <Tank.spec.Preview
+          {...schematic.tankNodeConfigZ.parse({ variant: "tank", fillColor })}
+        />
+      </SynnaxWrapper>,
+    );
+    return Array.from(
+      container.querySelectorAll('path[fill="var(--pluto-symbol-display)"]'),
+      (p) => p.getAttribute("fill-opacity"),
+    );
+  };
+
+  it("should tint a tank with no fill color as the tank on the schematic", () => {
+    expect(tints()).toEqual([String(Flow.TINT.rest)]);
+  });
+
+  it("should draw a picked fill with no tint", () => {
+    const fill = xcolor.construct("#336699");
+    expect(tints({ type: "fixed", value: fill })).toEqual([]);
   });
 });

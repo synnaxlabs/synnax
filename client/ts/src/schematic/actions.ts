@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { caseconv, patch } from "@synnaxlabs/x";
+import { caseconv, deep, patch, record } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -39,15 +39,15 @@ const PARENT_FIELD = "parent";
 
 // The fields of a node or an edge that a path may name besides its config.
 const OWN_FIELDS: Record<ElementField, readonly string[]> = {
-  nodes: [PARENT_FIELD, "locked", "zIndex"],
-  edges: ["zIndex"],
+  nodes: [PARENT_FIELD, "locked", "name", "zIndex"],
+  edges: ["name", "zIndex"],
 };
 
 const hasNode = (state: Draft<Schematic>, key: string): boolean =>
-  state.nodes.some((n) => n.key === key);
+  record.indexOfKey(state.nodes, key) !== -1;
 
 const hasEdge = (state: Draft<Schematic>, key: string): boolean =>
-  state.edges.some((e) => e.key === key);
+  record.indexOfKey(state.edges, key) !== -1;
 
 // A path into a node or edge goes into its config, or names one of its own fields. An
 // action on a node or edge that does not exist does nothing.
@@ -55,17 +55,20 @@ const applyPath = (state: Draft<Schematic>, action: patch.Action): HandlerResult
   const path = patch.pathOf(action);
   if (!ELEMENT_FIELDS.includes(path[0]))
     return actions.applyPath(state, action, schematicZ);
-  const own = OWN_FIELDS[path[0] as ElementField];
+  const list = path[0] as ElementField;
+  const own = OWN_FIELDS[list];
   // The path holds the form the Core stores, and OWN_FIELDS the form of the cache.
   const [, , field] = caseconv.snakeToCamelPath(path.slice(0, 3), {
     schema: schematicZ,
   }).path;
-  if (field !== CONFIG_FIELD && !own.includes(field))
-    throw new Error(
-      `[Schematic] - a path into ${path[0]} must go into the config of one entry or ` +
-        `name one of ${own.join(", ")}`,
-    );
-  return actions.applyEntryPath(state, action, [path[0]], schematicZ);
+  if (field === CONFIG_FIELD || own.includes(field))
+    return actions.applyEntryPath(state, action, [list], schematicZ);
+  if (path.length > 2 && record.indexOfKey(state[list], path[1]) === -1)
+    return actions.NO_OP_RESULT;
+  throw new Error(
+    `[Schematic] - a path into ${list} must go into the config of one entry or ` +
+      `name one of ${own.join(", ")}`,
+  );
 };
 
 const isConfigEdit = (action: Action): boolean => {
@@ -85,8 +88,9 @@ const handlers: Handlers = {
   },
 
   setNodePosition: (state, payload) => {
-    const node = state.nodes.find((n) => n.key === payload.key);
-    if (node == null) return actions.NO_OP_RESULT;
+    const idx = record.indexOfKey(state.nodes, payload.key);
+    if (idx === -1) return actions.NO_OP_RESULT;
+    const node = state.nodes[idx];
     const oldPosition = { x: node.position.x, y: node.position.y };
     node.position = payload.position;
     return {
@@ -95,7 +99,7 @@ const handlers: Handlers = {
     };
   },
   setNode: (state, payload) => {
-    const idx = state.nodes.findIndex((n) => n.key === payload.node.key);
+    const idx = record.indexOfKey(state.nodes, payload.node.key);
     if (idx === -1) {
       state.nodes.push(payload.node);
       return {
@@ -108,7 +112,7 @@ const handlers: Handlers = {
     return { inverse: [setNode({ node: oldNode })], targets: [payload.node.key] };
   },
   removeNode: (state, payload) => {
-    const idx = state.nodes.findIndex((n) => n.key === payload.key);
+    const idx = record.indexOfKey(state.nodes, payload.key);
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldNode = actions.snapshotDraft(state.nodes[idx]);
     state.nodes.splice(idx, 1);
@@ -150,7 +154,7 @@ const handlers: Handlers = {
   },
 
   removeEdge: (state, payload) => {
-    const idx = state.edges.findIndex((e) => e.key === payload.key);
+    const idx = record.indexOfKey(state.edges, payload.key);
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldEdge = actions.snapshotDraft(state.edges[idx]);
     state.edges.splice(idx, 1);
@@ -196,6 +200,26 @@ export const encode = (state: Schematic, action: Action): Action => {
       return action;
   }
 };
+
+const partOf = (action: Action): string | undefined => {
+  if (action.type === "set_node_position") return action.setNodePosition.key;
+  if (!actions.isPathAction(action)) return undefined;
+  return patch.pathOf(action).slice(0, 2).join(".");
+};
+
+const replaces = (next: Action, action: Action): boolean => {
+  if (action.type === "set_node_position") return next.type === action.type;
+  if (action.type !== "set" || next.type !== "set") return false;
+  const { path, guards } = action.set;
+  return deep.equal(next.set.path, path) && deep.equal(next.set.guards, guards);
+};
+
+/**
+ * Drops each move of a node that a later one replaces, and each set of a field that the
+ * next edit of its node or edge sets again.
+ */
+export const compact = (list: Action[]): Action[] =>
+  actions.compact(list, partOf, replaces);
 
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.schematic : undefined;

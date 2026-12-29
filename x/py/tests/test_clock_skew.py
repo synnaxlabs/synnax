@@ -32,6 +32,7 @@ class TestClockSkewCalculator:
         # Remote midpoint is 3s, local midpoint is 5s, so skew is 2s
         _measure(calc, clock, 3)
         assert calc.skew == TimeSpan.SECOND * 2
+        assert calc.round_trip == TimeSpan.SECOND * 10
         assert calc.exceeds(TimeSpan.SECOND) is True
         assert calc.exceeds(TimeSpan.SECOND * 3) is False
 
@@ -53,4 +54,15 @@ class TestClockSkewCalculator:
     def test_no_measurements(self) -> None:
         calc = ClockSkewCalculator()
         assert calc.skew == TimeSpan(0)
+        assert calc.round_trip == TimeSpan(0)
         assert calc.exceeds(TimeSpan.SECOND) is False
+
+    def test_crude_timestamps(self) -> None:
+        """Should measure the skew from a clock and a midpoint given as integers"""
+        clock = [0]
+        calc = ClockSkewCalculator(now=lambda: clock[0])
+        calc.start()
+        clock[0] = int(TimeSpan.SECOND * 10)
+        calc.end(int(TimeSpan.SECOND * 3))
+        assert calc.skew == TimeSpan.SECOND * 2
+        assert calc.round_trip == TimeSpan.SECOND * 10

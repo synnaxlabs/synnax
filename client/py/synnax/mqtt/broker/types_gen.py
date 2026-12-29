@@ -20,6 +20,7 @@ from synnax import (
     channel as channel_,
     group as group_,
     icd,
+    project as project_,
     rack as rack_,
     secret,
     status as status_,
@@ -113,7 +114,6 @@ class PlainRead(BaseModel):
     topic: str = Field(min_length=1)
     message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
     pointer: payload.Pointer = ""
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
@@ -125,7 +125,6 @@ class SparkplugRead(BaseModel):
     edge_node: str = Field(min_length=1)
     device: str = ""
     tag: str = Field(min_length=1)
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
@@ -145,6 +144,14 @@ class PlainWrite(BaseModel):
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
+class MessageWrite(BaseModel):
+    """Binds the whole message published to a topic to a channel."""
+
+    type: Literal["message"] = "message"
+    topic: str = Field(min_length=1)
+    channel: channel_.Key = Field(gt=0, le=4294967295)
+
+
 class SparkplugWrite(BaseModel):
     """Binds a Sparkplug B tag to the channel whose commands write it."""
 
@@ -158,7 +165,7 @@ class SparkplugWrite(BaseModel):
 
 # Binds a channel to the value that its commands publish to a broker.
 Write = Annotated[
-    PlainWrite | SparkplugWrite,
+    PlainWrite | MessageWrite | SparkplugWrite,
     Field(discriminator="type"),
 ]
 
@@ -189,6 +196,7 @@ class Where(BaseModel):
         rack: Selects by rack.
         groups: Matches the brokers in any of the given groups.
         grouped: Matches the brokers in a group, or in no group when false.
+        projects: Matches the brokers in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -201,8 +209,9 @@ class Where(BaseModel):
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -221,6 +230,7 @@ WhereInput = TypedDict(
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -298,6 +308,7 @@ class Broker(BaseModel):
             channels.
         status: Is the current connection status of the broker.
         group: Is the group the broker sits in, if any.
+        project: Is the project that holds the broker. Absent when the broker is global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -318,6 +329,7 @@ class Broker(BaseModel):
     edge_commands: list[EdgeCommand] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

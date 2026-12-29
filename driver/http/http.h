@@ -12,13 +12,15 @@
 #include <memory>
 #include <utility>
 
+#include "client/cpp/rack/types.gen.h"
+
 #include "driver/http/processor/processor.h"
 #include "driver/secret/secret.h"
 #include "driver/task/task.h"
 
 namespace driver::http {
 /// @brief integration name for http.
-const std::string INTEGRATION_NAME = "http";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_HTTP;
 
 /// @brief implements the task::Factory to configure and operate HTTP tasks. Owns a
 /// shared Processor that all tasks use for HTTP I/O.

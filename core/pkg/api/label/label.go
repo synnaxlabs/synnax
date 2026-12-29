@@ -42,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.label")
+	v := validate.New()
 	v.NotNil("label", c.Label)
 	return v.Error()
 }
@@ -69,6 +69,9 @@ type CreateRequest struct {
 	Labels []Label `json:"labels"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives a label whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse is a response to a CreateRequest.
@@ -122,15 +125,14 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.Labels); err != nil {
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Labels: req.Labels}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single label. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single label.
 type DispatchRequest = actions.DispatchRequest[label.Key, label.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

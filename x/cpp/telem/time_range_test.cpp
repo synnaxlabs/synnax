@@ -79,4 +79,13 @@ TEST(TimeRangeTests, testParseMissing) {
     TimeRange::parse(parser);
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
 }
+
+/// @brief it should return true only when the end is the maximum timestamp.
+TEST(TimeRangeTests, testIsOpenEnded) {
+    ASSERT_TRUE(TimeRange(Timestamp::zero(), Timestamp::max()).is_open_ended());
+    ASSERT_TRUE(TimeRange(Timestamp::max(), Timestamp::max()).is_open_ended());
+    const auto closed = Timestamp(Timestamp::max().nanoseconds() - 1);
+    ASSERT_FALSE(TimeRange(Timestamp::zero(), closed).is_open_ended());
+    ASSERT_FALSE(TimeRange(0, 0).is_open_ended());
+}
 }

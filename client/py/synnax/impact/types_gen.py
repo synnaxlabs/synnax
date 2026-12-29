@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from synnax import channel as channel_, group as group_, resource
+from x import telem
 
 EFFECT_RESTRICT: Literal["restrict"] = "restrict"
 
@@ -51,8 +52,6 @@ Effect = Literal[
     "update_text",
 ]
 
-NOTE_UNREADABLE_PATH: Literal["unreadable_path"] = "unreadable_path"
-
 NOTE_BARE_REBIND: Literal["bare_rebind"] = "bare_rebind"
 
 NOTE_FORMAT_SPLIT: Literal["format_split"] = "format_split"
@@ -60,7 +59,7 @@ NOTE_FORMAT_SPLIT: Literal["format_split"] = "format_split"
 NOTE_UNPARSED: Literal["unparsed"] = "unparsed"
 
 
-Note = Literal["unreadable_path", "bare_rebind", "format_split", "unparsed"]
+Note = Literal["bare_rebind", "format_split", "unparsed"]
 
 
 class Entry(BaseModel):
@@ -72,8 +71,9 @@ class Entry(BaseModel):
         choices: Are the picks the caller may make, empty when it has none.
         default: Is the pick that applies when the caller makes none.
         path: Is the path of the channel that a tombstone entry or an import entry
-            names, with its segments joined by a dot. Absent on other entries, and on an
-            import entry whose path passes a group that the caller cannot retrieve.
+            names, with its segments joined by a dot. Absent on other entries, on an
+            import entry of a key of no live channel, and on one whose channel, or a
+            group above it, the caller cannot retrieve.
         notes: Are what the plan notes about the record, empty when none.
     """
 
@@ -83,6 +83,28 @@ class Entry(BaseModel):
     default: Effect | None = None
     path: str | None = None
     notes: list[Note] = Field(default_factory=list)
+
+
+class ImportPlanParams(BaseModel):
+    """Are the params of the plan of an import, whose body is the file, as the import
+    route takes it.
+
+    Attributes:
+        filename: Is the name of the file, which names the imported record when the file
+            holds no name.
+        parent: Is the record to create the imported record under.
+        group: Is the group to put the imported record in.
+        rename_if_taken: Gives the imported record the first free number, such as
+            "Overview (1)", when its name is taken. Without it, a taken name fails the
+            import.
+        picks: Maps the text form of the record of an entry to the pick for it.
+    """
+
+    filename: str
+    parent: resource.ID | None = None
+    group: group_.Key | None = None
+    rename_if_taken: bool = False
+    picks: dict[str, Effect] = Field(default_factory=dict)
 
 
 class DeleteChange(BaseModel):
@@ -119,11 +141,16 @@ class MoveChannelsChange(BaseModel):
 
 
 class RenameChannelChange(BaseModel):
-    """Renames a channel, and heals the tombstone at its new path."""
+    """Renames a channel, and heals the tombstone at its new path. In the same write, it
+    can set the description and the data type of the channel. When the Core refuses one
+    of the three, none changes.
+    """
 
     type: Literal["rename_channel"] = "rename_channel"
     channel: channel_.Key = Field(ge=0, le=4294967295)
     name: str
+    description: str | None = None
+    data_type: telem.DataType | None = None
 
 
 class RenameGroupChange(BaseModel):
@@ -142,17 +169,8 @@ class MoveGroupsChange(BaseModel):
     parent: group_.Key | None = None
 
 
-class ImportChange(BaseModel):
-    """Imports one file, and plans each raw channel key that it holds."""
-
-    type: Literal["import"] = "import"
-    file: str
-    filename: str
-    parent: resource.ID | None = None
-    group: group_.Key | None = None
-
-
-# Is a change that a plan covers.
+# Is a change that a plan covers. The import of a file has upload routes of its
+# own, which carry the file as the body (ImportPlanParams).
 Change = Annotated[
     DeleteChange
     | DeleteGroupsChange
@@ -160,8 +178,7 @@ Change = Annotated[
     | MoveChannelsChange
     | RenameChannelChange
     | RenameGroupChange
-    | MoveGroupsChange
-    | ImportChange,
+    | MoveGroupsChange,
     Field(discriminator="type"),
 ]
 
@@ -183,6 +200,17 @@ class Plan(BaseModel):
     kept: int = Field(ge=0, le=4294967295)
     token: str
     records: list[resource.ID] = Field(default_factory=list)
+
+
+class ImportApplyParams(ImportPlanParams):
+    """Are the params of the apply of an import, whose body is the file, as the import
+    route takes it.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""
 
 
 class PlanRequest(BaseModel):

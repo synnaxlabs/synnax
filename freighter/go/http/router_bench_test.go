@@ -28,11 +28,13 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
-// serveBench serves router on a loopback listener until the benchmark ends.
+// serveBench runs router and serves it on a loopback listener until the benchmark ends.
 func serveBench(b *testing.B, router *fhttp.Router) address.Address {
 	b.Helper()
+	stop := xtestutil.GoRun(b.Context(), router.Run)
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		b.Fatal(err)
@@ -47,7 +49,9 @@ func serveBench(b *testing.B, router *fhttp.Router) address.Address {
 		if err := srv.Shutdown(context.Background()); err != nil {
 			b.Error(err)
 		}
-		router.Stop()
+		if err := stop(); err != nil {
+			b.Error(err)
+		}
 	})
 	return address.Address(lis.Addr().String())
 }
@@ -55,7 +59,6 @@ func serveBench(b *testing.B, router *fhttp.Router) address.Address {
 func newBenchRouter(b *testing.B) *fhttp.Router {
 	b.Helper()
 	router, err := fhttp.NewRouter(
-		b.Context(),
 		fhttp.RouterConfig{Errors: errorCodec()},
 	)
 	if err != nil {
@@ -163,6 +166,36 @@ func BenchmarkStreamEcho(b *testing.B) {
 	if _, err := stream.Receive(); !errors.Is(err, io.EOF) {
 		b.Fatalf("stream ended with %v", err)
 	}
+	reportLatency(b, latencies)
+}
+
+// BenchmarkStreamOpen measures the open and close of a stream whose handler returns at
+// once.
+func BenchmarkStreamOpen(b *testing.B) {
+	router := newBenchRouter(b)
+	router.NewStreamServer[testutil.Request, testutil.Response]("/open").
+		BindHandler(func(
+			context.Context,
+			freighter.ServerStream[testutil.Request, testutil.Response],
+		) error {
+			return nil
+		})
+	addr := serveBench(b, router) + "/open"
+	client := &plainStreamClient{}
+	latencies := make([]time.Duration, 0, b.N)
+	b.ResetTimer()
+	for range b.N {
+		start := time.Now()
+		stream, err := client.Stream(b.Context(), addr)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := stream.Receive(); !errors.Is(err, io.EOF) {
+			b.Fatalf("stream ended with %v", err)
+		}
+		latencies = append(latencies, time.Since(start))
+	}
+	b.StopTimer()
 	reportLatency(b, latencies)
 }
 

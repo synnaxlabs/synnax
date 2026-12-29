@@ -18,7 +18,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import type { position } from "@synnaxlabs/lyra/position";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Color } from "@synnaxlabs/pluto";
+import { Color, Schematic } from "@synnaxlabs/pluto";
 import { color } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
@@ -50,9 +50,10 @@ const NAMES: Record<Kind, string> = {
   entry: "State color",
   contrast: "Contrast",
   node: "Node color",
+  theme: "Theme gray",
 };
 
-const KINDS: Kind[] = ["drawing", "color", "entry", "contrast", "node"];
+const KINDS: Kind[] = ["drawing", "color", "entry", "contrast", "node", "theme"];
 
 const NOTES: Record<Kind, string> = {
   drawing: "The shapes keep the colors of the drawing.",
@@ -60,6 +61,7 @@ const NOTES: Record<Kind, string> = {
   entry: "Each state draws the color of its enumeration entry.",
   contrast: "Black or white, whichever reads on the entry color.",
   node: "Each node on a schematic sets this color.",
+  theme: "A gray of the theme by its use, so the shapes follow the theme.",
 };
 
 const NO_ENUMERATION =
@@ -71,7 +73,15 @@ const ICONS: Record<Kind, ReactElement> = {
   entry: <Icon.Enumeration />,
   contrast: <Icon.Contrast />,
   node: <Icon.Node />,
+  theme: <Icon.Opacity />,
 };
+
+const { GRAY_ROLE_NAMES, grayOf } = Schematic.Node.Custom;
+
+const ROLES = Object.keys(GRAY_ROLE_NAMES) as schematic.symbol.GrayRole[];
+
+/** DEFAULT_ROLE is the role that a paint takes when its kind turns to a theme gray. */
+const DEFAULT_ROLE: schematic.symbol.GrayRole = "wall";
 
 // The dialog is wider than the field, so it lines up with the right edge of the field
 // and grows left, over the labels, to stay inside the editor.
@@ -90,8 +100,8 @@ const TRIGGER_ICONS: Partial<Record<Kind, ReactElement>> = {
 
 /**
  * Paint picks the paint of a fill or stroke: the color of the drawing, a color, the
- * color of the entry of a state, black or white on that color, or the color of the
- * node.
+ * color of the entry of a state, black or white on that color, the color of the node,
+ * or a gray of the theme.
  */
 export const Paint = ({
   value,
@@ -102,7 +112,8 @@ export const Paint = ({
   lock,
   "aria-label": ariaLabel,
 }: PaintProps): ReactElement => {
-  const { gray } = Theming.use().colors;
+  const t = Theming.use();
+  const { gray } = t.colors;
   const kind: Kind = value?.type ?? "drawing";
   const binding = Color.useBinding(
     value?.type === "color" ? value.value : undefined,
@@ -112,10 +123,12 @@ export const Paint = ({
   if (kind === "drawing") shown = drawingColor;
   else if (kind === "color") shown = binding.value;
   else if (kind === "entry") shown = entryColor;
+  else if (value?.type === "theme") shown = grayOf(value.role, t);
   const handleKindChange = (next: Kind) => {
     if (next === kind) return;
     if (next === "drawing") return onChange(undefined);
     if (next === "node") return onChange({ type: "node" });
+    if (next === "theme") return onChange({ type: "theme", role: DEFAULT_ROLE });
     if (next === "entry" || next === "contrast") {
       if (entryState != null) onChange({ type: next, state: entryState });
       return;
@@ -126,8 +139,9 @@ export const Paint = ({
       value: { type: "fixed", value: color.construct(start) },
     });
   };
-  const text =
-    kind === "color" && shown != null ? color.hex(shown).toUpperCase() : NAMES[kind];
+  let text = NAMES[kind];
+  if (kind === "color" && shown != null) text = color.hex(shown).toUpperCase();
+  else if (value?.type === "theme") text = `${GRAY_ROLE_NAMES[value.role]} gray`;
   return (
     <Dialog.Frame
       variant="floating"
@@ -175,14 +189,41 @@ export const Paint = ({
             })}
           </Menu.Menu>
         </Flex.Box>
-        {kind === "color" ? (
+        {kind === "color" && (
           <Base.Picker
             value={binding.value}
             onChange={binding.onChange}
             library={binding.library}
             className={CSS.BE("symbol-editor", "paint-picker")}
           />
-        ) : (
+        )}
+        {value?.type === "theme" && (
+          <Flex.Box y gap={0} className={CSS.BE("symbol-editor", "paint-roles")}>
+            <Menu.Menu
+              value={value.role}
+              onChange={(role: string) =>
+                onChange({ type: "theme", role: role as schematic.symbol.GrayRole })
+              }
+            >
+              {ROLES.map((role) => (
+                <Menu.Item key={role} itemKey={role}>
+                  <span
+                    className={CSS.BE("symbol-editor", "swatch")}
+                    style={
+                      {
+                        "--console-symbol-editor-swatch": color.cssString(
+                          grayOf(role, t),
+                        ),
+                      } as CSSProperties
+                    }
+                  />
+                  {GRAY_ROLE_NAMES[role]}
+                </Menu.Item>
+              ))}
+            </Menu.Menu>
+          </Flex.Box>
+        )}
+        {kind !== "color" && (
           <Text.Text
             level="small"
             color={9}

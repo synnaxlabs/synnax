@@ -27,7 +27,7 @@ const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   transport: tls.transportZ,
-  address: net.addressZ,
+  address: net.addressZ.extend({ port: zod.nullToUndefined(zod.uint16.min(1)) }),
   path: http.pathZ,
   query: http.queryParamZ.array(),
   auth: httpAuth.authZ,
@@ -36,6 +36,7 @@ const documentZ = z.object({
   reads: serverZ.shape.reads,
   writes: serverZ.shape.writes,
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>

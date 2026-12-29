@@ -11,22 +11,35 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
+    name = "subject",
+    srcs = ["subject.cpp"],
+    hdrs = ["subject.h"],
+    implementation_deps = ["//core/pkg/transport/grpc:auth_grpc"],
+    visibility = ["//visibility:public"],
+    deps = ["//client/cpp/resource"],
+)
+
+cc_library(
     name = "auth",
-    srcs = [],
+    srcs = ["auth.cpp"],
     hdrs = [
         "auth.h",
         "json.gen.h",
         "types.gen.h",
     ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:auth_grpc",
+        "//freighter/cpp/grpc",
+        "@grpc//:grpc++",
+    ],
     visibility = ["//visibility:public"],
     deps = [
+        ":subject",
+        "//client/cpp/auth/apikey",
         "//client/cpp/resource",
-        "//core/pkg/transport/grpc:api_grpc",
-        "//freighter/cpp/grpc",
         "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/uuid",
-        "@grpc//:grpc++",
     ],
 )
 
@@ -35,9 +48,13 @@ cc_test(
     srcs = ["auth_test.cpp"],
     deps = [
         "//client/cpp/auth",
+        "//core/pkg/transport/grpc:auth_grpc",
+        "//freighter/cpp:freighter",
+        "//freighter/cpp/grpc",
         "//freighter/cpp/testutil",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
+        "@grpc//:grpc++",
     ],
 )

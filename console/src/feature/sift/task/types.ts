@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, sift, type task } from "@synnaxlabs/client";
+import { channel, rack, sift, type task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Task } from "@/platform/task";
 
-export const PREFIX = "sift";
+export const PREFIX = rack.integrationZ.enum.sift;
 
 export const STREAM_TYPE = `${PREFIX}_stream`;
 

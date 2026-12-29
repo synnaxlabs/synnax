@@ -10,9 +10,11 @@
 package socket_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/net"
@@ -27,7 +29,7 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
-		svc = MustOpen(socket.OpenService(ctx, socket.ServiceConfig{
+		svc = MustOpen(socket.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -44,45 +46,36 @@ var _ = Describe("Signals", Ordered, func() {
 		}
 	}
 
-	It("Should publish socket sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_udp_socket_set")
-		deletes := env.OpenStreamer(ctx, "sy_udp_socket_delete")
-		d := newSocket()
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, d.Key)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(d.Key))
-	})
+	svctestutil.ItPublishesEntries(
+		"socket",
+		func() svctestutil.Entries[socket.Socket, socket.Action, socket.Writer] {
+			return svctestutil.Entries[socket.Socket, socket.Action, socket.Writer]{
+				Signals:   env,
+				Channel:   "sy_udp_socket",
+				NewWriter: svc.NewWriter,
+				New:       newSocket,
+				SetName: func(name string) socket.Action {
+					return socket.NewSetAction(
+						socket.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 
-	It("Should publish create and dispatched actions with their dispatch key", func(
+	It("Should publish a create when a channel that a socket holds is deleted", func(
 		ctx SpecContext,
 	) {
-		d := newSocket()
-		acts := env.OpenStreamer(ctx, "sy_udp_socket_action_set")
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, d.Key)
-			})).To(Succeed())
-		})
-		svctestutil.ExpectDispatchedActions(acts, d.Key, func(name string) error {
-			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
-					ctx,
-					d.Key,
-					socket.NewSetAction(socket.SetPayload{
-						Path:  []string{"name"},
-						Value: name,
-					}),
-				)
-			})
-		})
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_udp_socket_action_set",
+			func(ch channel.Key) *socket.Socket {
+				s := newSocket()
+				s.Key = uuid.New()
+				s.Writes = map[string]socket.WriteChannel{"m#s": {Channel: ch}}
+				return &s
+			},
+		)
 	})
 })

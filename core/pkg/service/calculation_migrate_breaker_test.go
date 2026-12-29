@@ -28,16 +28,16 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "windowed", Leaseholder: node.KeyFree, Virtual: true},
+		keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
+			{Name: "windowed", RawKey: distchannel.FreeKey, Virtual: true},
 		}))
 		// v0.62 checks no reset channel on a create or a dispatch, so a client can
 		// store a key that the Core never issued.
-		unissued := distchannel.NewKey(node.KeyFree, keys[0].LocalKey+100)
+		unissued := distchannel.NewKey(node.KeyFree, keys[0].Key().LocalKey()+100)
 		windowed := channelv1.Channel{
 			Name:        keys[0].Name,
 			Leaseholder: node.KeyFree,
-			LocalKey:    keys[0].LocalKey,
+			LocalKey:    keys[0].Key().LocalKey(),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 			Expression:  "return 3",
@@ -45,8 +45,8 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 				{Type: channelv1.OperationTypeMax, ResetChannel: unissued},
 			},
 		}
-		Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-			Set(ctx, windowed)).To(Succeed())
+		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+			Set(ctx, &windowed)).To(Succeed())
 
 		l := MustOpenContext(layer.Open(ctx, n))
 
@@ -64,22 +64,22 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 			ctx SpecContext,
 		) {
 			n := testutil.NewNode(ctx)
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "untyped", Leaseholder: node.KeyFree, Virtual: true},
+			keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
+				{Name: "untyped", RawKey: distchannel.FreeKey, Virtual: true},
 			}))
 			// The legacy decode of channel v0 leaves the type empty when a stored
 			// operation has none, and no chain step checks it.
 			untyped := channelv1.Channel{
 				Name:        keys[0].Name,
 				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
+				LocalKey:    keys[0].Key().LocalKey(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Expression:  "return 3",
 				Operations:  []channelv1.Operation{{Duration: telem.Second}},
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, untyped)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &untyped)).To(Succeed())
 
 			l := MustOpenContext(layer.Open(ctx, n))
 

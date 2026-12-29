@@ -9,7 +9,7 @@
 
 import { ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { type NumericTimeRange, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type CrudeTimeRange, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,17 +55,14 @@ describe("getStage", () => {
 });
 
 describe("moveToStage", () => {
-  let original: NumericTimeRange;
+  let original: TimeRange;
   let now: TimeStamp;
   beforeEach(() => {
     now = TimeStamp.now();
   });
   describe("when now is before start", () => {
     beforeEach(() => {
-      original = {
-        start: now.add(TimeSpan.HOUR).nanoseconds,
-        end: now.add(TimeSpan.HOUR.mult(2)).nanoseconds,
-      };
+      original = new TimeRange(now.add(TimeSpan.HOUR), now.add(TimeSpan.HOUR.mult(2)));
     });
     it("changes nothing when changing to 'to_do'", () => {
       expect(Ranger.moveToStage(original, "to_do")).toEqual(original);
@@ -73,24 +70,17 @@ describe("moveToStage", () => {
     it("only moves start time to now when changing to 'in_progress'", () => {
       const modified = Ranger.moveToStage(original, "in_progress");
       expect(modified.end).toEqual(original.end);
-      expect(new TimeStamp(modified.start).span(TimeStamp.now()).seconds).toBeLessThan(
-        1,
-      );
+      expect(modified.start.span(TimeStamp.now()).seconds).toBeLessThan(1);
     });
     it("moves both start and end time to now when changing to 'completed'", () => {
       const modified = Ranger.moveToStage(original, "completed");
-      expect(new TimeStamp(modified.start).span(TimeStamp.now()).seconds).toBeLessThan(
-        1,
-      );
-      expect(new TimeStamp(modified.end).span(TimeStamp.now()).seconds).toBeLessThan(1);
+      expect(modified.start.span(TimeStamp.now()).seconds).toBeLessThan(1);
+      expect(modified.end.span(TimeStamp.now()).seconds).toBeLessThan(1);
     });
   });
   describe("when now is between start and end", () => {
     beforeEach(() => {
-      original = {
-        start: now.sub(TimeSpan.HOUR).nanoseconds,
-        end: now.add(TimeSpan.HOUR).nanoseconds,
-      };
+      original = new TimeRange(now.sub(TimeSpan.HOUR), now.add(TimeSpan.HOUR));
     });
     it("moves start time to end time when changing stage to 'to_do'", () => {
       const modified = Ranger.moveToStage(original, "to_do");
@@ -103,48 +93,124 @@ describe("moveToStage", () => {
     it("moves end time to now when changing to 'completed'", () => {
       const modified = Ranger.moveToStage(original, "completed");
       expect(modified.start).toEqual(original.start);
-      expect(new TimeStamp(modified.end).span(TimeStamp.now()).seconds).toBeLessThan(1);
+      expect(modified.end.span(TimeStamp.now()).seconds).toBeLessThan(1);
     });
   });
   describe("when now is after end", () => {
     beforeEach(() => {
-      original = {
-        start: now.sub(TimeSpan.HOUR.mult(2)).nanoseconds,
-        end: now.sub(TimeSpan.HOUR).nanoseconds,
-      };
+      original = new TimeRange(now.sub(TimeSpan.HOUR.mult(2)), now.sub(TimeSpan.HOUR));
     });
     it("moves both start and end times to TimeStamp.MAX when changing to 'to_do'", () => {
       const modified = Ranger.moveToStage(original, "to_do");
-      expect(modified.start).toEqual(TimeStamp.MAX.nanoseconds);
-      expect(modified.end).toEqual(TimeStamp.MAX.nanoseconds);
+      expect(modified.start).toEqual(TimeStamp.MAX);
+      expect(modified.end).toEqual(TimeStamp.MAX);
     });
     it("moves end time to TimeStamp.MAX when changing to 'in_progress'", () => {
       const modified = Ranger.moveToStage(original, "in_progress");
       expect(modified.start).toEqual(original.start);
-      expect(modified.end).toEqual(TimeStamp.MAX.nanoseconds);
+      expect(modified.end).toEqual(TimeStamp.MAX);
     });
     it("changes nothing when changing to 'completed'", () => {
       expect(Ranger.moveToStage(original, "completed")).toEqual(original);
     });
   });
   describe("when now is at a bound", () => {
+    // A bound 1 ns from now keeps every nanosecond, so these read the exact instant.
     beforeEach(() => {
-      vi.useFakeTimers({ now: EXACT });
-      now = TimeStamp.now().sub(TimeSpan.MILLISECOND);
-    });
-    afterEach(() => {
-      vi.useRealTimers();
+      now = new TimeStamp(1_781_000_000_000_000_001n);
     });
     it("moves a start at now to the end when changing to 'to_do'", () => {
-      original = { start: now.nanoseconds, end: now.add(TimeSpan.HOUR).nanoseconds };
-      const modified = Ranger.moveToStage(original, "to_do");
-      expect(Ranger.getStage(modified)).toBe("to_do");
+      original = new TimeRange(now, now.add(TimeSpan.HOUR));
+      const modified = Ranger.moveToStage(original, "to_do", now);
+      expect(Ranger.getStage(modified, now)).toBe("to_do");
     });
     it("clears an end at now when changing to 'in_progress'", () => {
-      original = { start: now.sub(TimeSpan.HOUR).nanoseconds, end: now.nanoseconds };
-      const modified = Ranger.moveToStage(original, "in_progress");
-      expect(modified.end).toEqual(TimeStamp.MAX.nanoseconds);
+      original = new TimeRange(now.sub(TimeSpan.HOUR), now);
+      const modified = Ranger.moveToStage(original, "in_progress", now);
+      expect(modified.end).toEqual(TimeStamp.MAX);
     });
+    it("stamps the end at exactly now when changing to 'completed'", () => {
+      original = new TimeRange(now.sub(TimeSpan.HOUR), TimeStamp.MAX);
+      const modified = Ranger.moveToStage(original, "completed", now);
+      expect(modified.end).toEqual(now);
+      expect(Ranger.getStage(modified, now)).toBe("completed");
+    });
+    it("stamps the start at exactly now when changing to 'in_progress'", () => {
+      original = new TimeRange(now.add(TimeSpan.HOUR), TimeStamp.MAX);
+      const modified = Ranger.moveToStage(original, "in_progress", now);
+      expect(modified.start).toEqual(now);
+      expect(Ranger.getStage(modified, now)).toBe("in_progress");
+    });
+  });
+});
+
+describe("moveToStage with exact bounds", () => {
+  it("should keep every nanosecond of the start when a range stops", () => {
+    const start = TimeStamp.now().sub(TimeSpan.HOUR).add(TimeSpan.nanoseconds(1));
+    const stopped = Ranger.moveToStage(
+      new TimeRange(start, TimeStamp.MAX),
+      "completed",
+    );
+    expect(stopped.start.valueOf()).toBe(start.valueOf());
+  });
+});
+
+describe("crude inputs", () => {
+  const range = { start: 100n, end: 200n };
+
+  it("should read the stage of a range of bigints at a number", () => {
+    expect(Ranger.getStage(range, 150)).toBe("in_progress");
+  });
+
+  it("should move a range of bigints to a stage at a bigint", () => {
+    expect(Ranger.moveToStage(range, "completed", 150n)).toEqual(
+      new TimeRange(100n, 150n),
+    );
+  });
+
+  it("should start a range of bigints as of a number", () => {
+    expect(Ranger.moveToStage(range, "in_progress", 50)).toEqual(
+      new TimeRange(50n, 200n),
+    );
+  });
+
+  it("should read the stage of a range of bigints at a TimeStamp", () => {
+    expect(Ranger.getStage(range, new TimeStamp(200n))).toBe("completed");
+  });
+
+  it("should describe the changes between two ranges of numbers", () => {
+    const start = Number(TimeStamp.now().add(TimeSpan.HOUR).valueOf());
+    const changes = Ranger.describeChanges(
+      { start, end: start + 1000 },
+      { start, end: start + 2000 },
+      "start",
+    );
+    expect(changes).toEqual([
+      {
+        kind: "moved",
+        bound: "end",
+        before: new TimeStamp(start + 1000),
+        after: new TimeStamp(start + 2000),
+      },
+    ]);
+  });
+});
+
+describe("describeChanges", () => {
+  it("should report an end that moves by one nanosecond", () => {
+    const start = TimeStamp.now().add(TimeSpan.HOUR);
+    const end = start.add(TimeSpan.HOUR);
+    const range = new TimeRange(start, end);
+    const next = new TimeRange(start, end.add(TimeSpan.nanoseconds(1)));
+    expect(Ranger.describeChanges(range, next, "start")).toEqual([
+      { kind: "moved", bound: "end", before: end, after: next.end },
+    ]);
+  });
+
+  it("should report nothing for the bounds a commit leaves alone", () => {
+    const start = TimeStamp.now().add(TimeSpan.HOUR);
+    const range = new TimeRange(start, start.add(TimeSpan.HOUR));
+    expect(Ranger.describeChanges(range, range, "start")).toEqual([]);
   });
 });
 
@@ -159,7 +225,7 @@ describe("useClock", () => {
     const start = TimeStamp.now();
     const unset = TimeStamp.MAX.nanoseconds;
     const { result, rerender } = renderHook(
-      ({ range }: { range: NumericTimeRange }) => Ranger.useClock(range),
+      ({ range }: { range: CrudeTimeRange }) => Ranger.useClock(range),
       { initialProps: { range: { start: unset, end: unset } } },
     );
     vi.setSystemTime(start.add(TimeSpan.HOUR).date());

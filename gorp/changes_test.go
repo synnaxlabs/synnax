@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -59,7 +60,7 @@ func newReaderRefs() []gorp.Reference[string, *refReader] {
 	ref := func(
 		name string,
 		tag uint8,
-		targets func(**refReader) []string,
+		targets func(*refReader) []string,
 	) gorp.Reference[string, *refReader] {
 		return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *refReader, string]{
 			Name:     name,
@@ -71,8 +72,8 @@ func newReaderRefs() []gorp.Reference[string, *refReader] {
 		})
 	}
 	return []gorp.Reference[string, *refReader]{
-		ref("reads", readTag, func(r **refReader) []string { return (*r).Reads }),
-		ref("writes", writeTag, func(r **refReader) []string { return (*r).Writes }),
+		ref("reads", readTag, func(r *refReader) []string { return r.Reads }),
+		ref("writes", writeTag, func(r *refReader) []string { return r.Writes }),
 	}
 }
 
@@ -94,6 +95,68 @@ var (
 	created = []gorp.Link{rackLink(1), labelLink("l1"), labelLink("l2")}
 )
 
+// openDevices opens the rack, label, and device tables on db, in that order. The device
+// table holds every reference of refs.
+func openDevices(ctx SpecContext, db *gorp.DB, refs deviceRefs) (
+	*gorp.Table[uint32, *refRack],
+	*gorp.Table[string, *refLabel],
+	*gorp.Table[string, *refDevice],
+) {
+	GinkgoHelper()
+	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
+		DB:   db,
+		Name: "rack",
+	}))
+	labels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
+		DB:   db,
+		Name: "label",
+	}))
+	devices := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
+		DB:         db,
+		Name:       "device",
+		References: refs.all(),
+	}))
+	return racks, labels, devices
+}
+
+// openLinkedDevices opens the device, rack, and label tables on kvs. The device table
+// holds links. When loaded is false, the population of the indexes fails once, so they
+// stay unloaded.
+func openLinkedDevices(
+	ctx SpecContext,
+	kvs kv.DB,
+	loaded bool,
+	refs deviceRefs,
+	links []gorp.Reference[string, *refDevice],
+) (*gorp.DB, *gorp.Table[string, *refDevice]) {
+	GinkgoHelper()
+	store := kvs
+	if !loaded {
+		store = &failOnceDB{DB: kvs, err: errors.New("populate failed")}
+	}
+	linked := gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
+	StartRun(linked.Run)
+	devices := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
+		DB:         linked,
+		Name:       "device",
+		References: links,
+	}))
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
+		DB:   linked,
+		Name: "rack",
+	}))
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
+		DB:   linked,
+		Name: "label",
+	}))
+	if loaded {
+		Expect(refs.rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
+	} else {
+		Expect(refs.rack.Get(ctx, nil, 1)).Error().To(matchIndexInvalid())
+	}
+	return linked, devices
+}
+
 var _ = Describe("Changes", func() {
 	var (
 		db      *gorp.DB
@@ -106,7 +169,7 @@ var _ = Describe("Changes", func() {
 		create = func(data string) write {
 			return func(ctx SpecContext, tx gorp.Tx) error {
 				return records.NewCreate().
-					Entry(new(&entry{ID: 1, Data: data})).
+					Entry(&entry{ID: 1, Data: data}).
 					Exec(ctx, tx)
 			}
 		}
@@ -196,7 +259,7 @@ var _ = Describe("Changes", func() {
 		Expect(records.NewCreate().
 			Entries(&[]*entry{{ID: 2, Data: "a"}, {ID: 1, Data: "a"}}).
 			Exec(ctx, tx)).To(Succeed())
-		Expect(records.NewCreate().Entry(new(&entry{ID: 2, Data: "b"})).Exec(ctx, tx)).
+		Expect(records.NewCreate().Entry(&entry{ID: 2, Data: "b"}).Exec(ctx, tx)).
 			To(Succeed())
 		Expect(gorp.ChangesOf(tx)).To(HaveExactElements(
 			HaveField("Record", gorp.NewTarget("record", int32(2))),
@@ -224,7 +287,7 @@ var _ = Describe("Changes", func() {
 			)
 			tx := DeferClose(db.OpenTx())
 			Expect(
-				unnamed.NewCreate().Entry(new(&entry{ID: 1, Data: "a"})).Exec(ctx, tx),
+				unnamed.NewCreate().Entry(&entry{ID: 1, Data: "a"}).Exec(ctx, tx),
 			).
 				To(Succeed())
 			Expect(
@@ -252,7 +315,7 @@ var _ = Describe("Changes", func() {
 		) {
 			tx := DeferClose(db.OpenTx())
 			Expect(records.NewCreate().
-				Entry(new(&entry{ID: 1, Data: "a"})).
+				Entry(&entry{ID: 1, Data: "a"}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(gorp.ChangesIn(tx)).To(Equal(gorp.ChangesOf(tx)))
 			Expect(gorp.ChangesIn(tx)).To(HaveLen(1))
@@ -290,7 +353,10 @@ var _ = Describe("Changes", func() {
 		DescribeTable("Should keep a record that tx also writes outside f not derived",
 			func(ctx SpecContext, outsideFirst bool) {
 				tx := DeferClose(db.OpenTx())
-				outside := func() { Expect(create("a")(ctx, tx)).To(Succeed()) }
+				outside := func() {
+					GinkgoHelper()
+					Expect(create("a")(ctx, tx)).To(Succeed())
+				}
 				if outsideFirst {
 					outside()
 				}
@@ -329,6 +395,7 @@ var _ = Describe("Changes", func() {
 
 		It("Should panic for a DB", func() {
 			derive := func() {
+				GinkgoHelper()
 				Expect(gorp.Derive(db, func() error { return nil })).To(Succeed())
 			}
 			Expect(
@@ -351,19 +418,8 @@ var _ = Describe("Changes", func() {
 
 		BeforeEach(func(ctx SpecContext) {
 			device = &refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}
-			racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
-				DB:   db,
-				Name: "rack",
-			}))
-			labels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
-				DB:   db,
-				Name: "label",
-			}))
-			devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
-				DB:         db,
-				Name:       "device",
-				References: newDeviceRefs().all(),
-			}))
+			var racks *gorp.Table[uint32, *refRack]
+			racks, labels, devices = openDevices(ctx, db, newDeviceRefs())
 			Expect(racks.NewCreate().
 				Entries(&[]*refRack{{Key: 1}, {Key: 2}}).
 				Exec(ctx, db)).To(Succeed())
@@ -385,7 +441,7 @@ var _ = Describe("Changes", func() {
 				)))
 			},
 			Entry("through a table", func(ctx SpecContext, tx gorp.Tx) error {
-				return devices.NewCreate().Entry(&device).Exec(ctx, tx)
+				return devices.NewCreate().Entry(device).Exec(ctx, tx)
 			}),
 			Entry("through WrapWriter", func(ctx SpecContext, tx gorp.Tx) error {
 				return gorp.WrapWriter[string, *refDevice](tx).Set(ctx, device)
@@ -393,7 +449,7 @@ var _ = Describe("Changes", func() {
 			Entry(
 				"through a Create without a table",
 				func(ctx SpecContext, tx gorp.Tx) error {
-					return gorp.NewCreate[string, *refDevice]().Entry(&device).
+					return gorp.NewCreate[string, *refDevice]().Entry(device).
 						Exec(ctx, tx)
 				},
 			),
@@ -404,7 +460,7 @@ var _ = Describe("Changes", func() {
 			func(ctx SpecContext) {
 				twice := &refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l1"}}
 				tx := DeferClose(db.OpenTx())
-				Expect(devices.NewCreate().Entry(&twice).Exec(ctx, tx)).To(Succeed())
+				Expect(devices.NewCreate().Entry(twice).Exec(ctx, tx)).To(Succeed())
 				once := []gorp.Link{rackLink(1), labelLink("l1")}
 				Expect(gorp.ChangesOf(tx)).To(HaveExactElements(SatisfyAll(
 					HaveField("Added", once),
@@ -434,7 +490,7 @@ var _ = Describe("Changes", func() {
 			Expect(labels.NewCreate().Entries(&all).Exec(ctx, db)).To(Succeed())
 			// Enough links that the change list compares them through a set.
 			many := &refDevice{Key: "d", Rack: 1, Labels: names(0, 40)}
-			Expect(devices.NewCreate().Entry(&many).Exec(ctx, db)).To(Succeed())
+			Expect(devices.NewCreate().Entry(many).Exec(ctx, db)).To(Succeed())
 			tx := DeferClose(db.OpenTx())
 			Expect(devices.NewUpdate().
 				Where(gorp.MatchKeys[string, *refDevice]("d")).
@@ -457,7 +513,7 @@ var _ = Describe("Changes", func() {
 				change func(*refDevice) *refDevice,
 				added, removed, links []gorp.Link,
 			) {
-				Expect(devices.NewCreate().Entry(&device).Exec(ctx, db)).To(Succeed())
+				Expect(devices.NewCreate().Entry(device).Exec(ctx, db)).To(Succeed())
 				tx := DeferClose(db.OpenTx())
 				Expect(devices.NewUpdate().
 					Where(gorp.MatchKeys[string, *refDevice]("d")).
@@ -503,7 +559,7 @@ var _ = Describe("Changes", func() {
 
 		It("Should record the links of a second write that keeps the new targets",
 			func(ctx SpecContext) {
-				Expect(devices.NewCreate().Entry(&device).Exec(ctx, db)).To(Succeed())
+				Expect(devices.NewCreate().Entry(device).Exec(ctx, db)).To(Succeed())
 				tx := DeferClose(db.OpenTx())
 				for range 2 {
 					Expect(devices.NewUpdate().
@@ -529,7 +585,7 @@ var _ = Describe("Changes", func() {
 		DescribeTable(
 			"Should remove every link of a deleted record",
 			func(ctx SpecContext, writes []write) {
-				Expect(devices.NewCreate().Entry(&device).Exec(ctx, db)).To(Succeed())
+				Expect(devices.NewCreate().Entry(device).Exec(ctx, db)).To(Succeed())
 				tx := DeferClose(db.OpenTx())
 				for _, w := range writes {
 					Expect(w(ctx, tx)).To(Succeed())
@@ -552,7 +608,7 @@ var _ = Describe("Changes", func() {
 			Entry("an update then a delete", []write{
 				func(ctx SpecContext, tx gorp.Tx) error {
 					moved := &refDevice{Key: "d", Rack: 2}
-					return devices.NewCreate().Entry(&moved).Exec(ctx, tx)
+					return devices.NewCreate().Entry(moved).Exec(ctx, tx)
 				},
 				unlink,
 			}),
@@ -568,7 +624,7 @@ var _ = Describe("Changes", func() {
 			)
 			tx := DeferClose(db.OpenTx())
 			Expect(statuses.NewCreate().
-				Entry(new(&refStatus{Key: "s", Owner: &refOwner{Table: "rack", Key: "1"}})).
+				Entry(&refStatus{Key: "s", Owner: &refOwner{Table: "rack", Key: "1"}}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(gorp.ChangesOf(tx)).To(HaveExactElements(
 				HaveField("Added", []gorp.Link{rackLink(1)}),
@@ -586,11 +642,11 @@ var _ = Describe("Changes", func() {
 					}),
 				)
 				Expect(readers.NewCreate().
-					Entry(new(&refReader{Key: "r", Reads: []string{"l1"}})).
+					Entry(&refReader{Key: "r", Reads: []string{"l1"}}).
 					Exec(ctx, db)).To(Succeed())
 				tx := DeferClose(db.OpenTx())
 				Expect(readers.NewCreate().
-					Entry(new(&refReader{Key: "r", Writes: []string{"l1"}})).
+					Entry(&refReader{Key: "r", Writes: []string{"l1"}}).
 					Exec(ctx, tx)).To(Succeed())
 				read, write := labelLink("l1"), labelLink("l1")
 				read.Tag, write.Tag = readTag, writeTag
@@ -638,7 +694,7 @@ var _ = Describe("Changes", func() {
 				}).Exec(ctx, db)).To(Succeed())
 				tx := DeferClose(db.OpenTx())
 				Expect(devices.NewCreate().
-					Entry(new(&refDevice{Key: "b", Rack: 1, Parent: "a"})).
+					Entry(&refDevice{Key: "b", Rack: 1, Parent: "a"}).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(devices.NewDelete().
 					Where(gorp.MatchKeys[string, *refDevice]("a")).
@@ -653,7 +709,7 @@ var _ = Describe("Changes", func() {
 		)
 
 		It("Should mark a detach as derived", func(ctx SpecContext) {
-			Expect(devices.NewCreate().Entry(&device).Exec(ctx, db)).To(Succeed())
+			Expect(devices.NewCreate().Entry(device).Exec(ctx, db)).To(Succeed())
 			tx := DeferClose(db.OpenTx())
 			Expect(labels.NewDelete().
 				Where(gorp.MatchKeys[string, *refLabel]("l1")).
@@ -688,36 +744,10 @@ var _ = Describe("Changes", func() {
 				Entries(&[]*refLabel{{Key: "l1"}, {Key: "l2"}, {Key: "l3"}}).
 				Exec(ctx, pre)).To(Succeed())
 			Expect(gorp.NewCreate[string, *refDevice]().
-				Entry(new(&refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}})).
+				Entry(&refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}).
 				Exec(ctx, pre)).To(Succeed())
-			store := kvs
-			if !loaded {
-				store = &failOnceDB{DB: kvs, err: errors.New("populate failed")}
-			}
-			linked := gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
-			StartRun(linked.Run)
 			refs := newDeviceRefs()
-			devices := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
-					DB:         linked,
-					Name:       "device",
-					References: refs.all(),
-				}),
-			)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
-				DB:   linked,
-				Name: "rack",
-			}))
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
-				DB:   linked,
-				Name: "label",
-			}))
-			if loaded {
-				Expect(refs.rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
-			} else {
-				Expect(refs.rack.Get(ctx, nil, 1)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
-			}
+			linked, devices := openLinkedDevices(ctx, kvs, loaded, refs, refs.all())
 			tx := DeferClose(linked.OpenTx())
 			Expect(devices.NewUpdate().
 				Where(gorp.MatchKeys[string, *refDevice]("d")).
@@ -743,45 +773,22 @@ var _ = Describe("Changes", func() {
 			kvs := DeferClose(memkv.New())
 			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
 			Expect(gorp.NewCreate[uint32, *refRack]().
-				Entry(new(&refRack{Key: 1})).
+				Entry(&refRack{Key: 1}).
 				Exec(ctx, pre)).To(Succeed())
 			Expect(gorp.NewCreate[string, *refLabel]().
 				Entries(&[]*refLabel{{Key: "l1"}, {Key: "l2"}}).
 				Exec(ctx, pre)).To(Succeed())
 			Expect(gorp.NewCreate[string, *refDevice]().
-				Entry(new(&refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}})).
+				Entry(&refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}).
 				Exec(ctx, pre)).To(Succeed())
-			store := kvs
-			if !loaded {
-				store = &failOnceDB{DB: kvs, err: errors.New("populate failed")}
-			}
-			linked := gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
-			StartRun(linked.Run)
 			refs := newDeviceRefs()
-			devices := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
-					DB:   linked,
-					Name: "device",
-					References: []gorp.Reference[string, *refDevice]{
-						refs.rack,
-						refs.labels,
-					},
-				}),
+			linked, devices := openLinkedDevices(
+				ctx,
+				kvs,
+				loaded,
+				refs,
+				[]gorp.Reference[string, *refDevice]{refs.rack, refs.labels},
 			)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
-				DB:   linked,
-				Name: "rack",
-			}))
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
-				DB:   linked,
-				Name: "label",
-			}))
-			if loaded {
-				Expect(refs.rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
-			} else {
-				Expect(refs.rack.Get(ctx, nil, 1)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
-			}
 			tx := DeferClose(linked.OpenTx())
 			Expect(devices.NewDelete().
 				Where(gorp.MatchKeys[string, *refDevice]("d")).
@@ -804,10 +811,10 @@ var _ = Describe("Changes", func() {
 			kvs := DeferClose(memkv.New())
 			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
 			Expect(gorp.NewCreate[uint32, *refRack]().
-				Entry(new(&refRack{Key: 1})).
+				Entry(&refRack{Key: 1}).
 				Exec(ctx, pre)).To(Succeed())
 			Expect(gorp.NewCreate[string, *refDevice]().
-				Entry(new(&refDevice{Key: "d", Rack: 1})).
+				Entry(&refDevice{Key: "d", Rack: 1}).
 				Exec(ctx, pre)).To(Succeed())
 			linked := gorp.Wrap(
 				kvs,
@@ -829,7 +836,7 @@ var _ = Describe("Changes", func() {
 				Name: "label",
 			}))
 			Expect(refs.rack.Get(ctx, nil, 1)).Error().
-				To(MatchError(gorp.ErrIndexInvalid))
+				To(matchIndexInvalid())
 			tx := DeferClose(linked.OpenTx())
 			Expect(
 				gorp.WrapWriter[string, *refDevice](tx).Delete(ctx, "d"),

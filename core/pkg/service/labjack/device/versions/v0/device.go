@@ -34,7 +34,7 @@ func (d Device) ResourceID() resource.ID {
 // ValidatePorts returns a validation error when the ports of d are for another model
 // than d.
 func (d Device) ValidatePorts() error {
-	v := validate.New("device")
+	v := validate.New()
 	v.Ternaryf(
 		"ports",
 		d.Ports.Model() != d.Model,

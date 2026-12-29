@@ -16,7 +16,13 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel, group as group_, rack as rack_, status as status_
+from synnax import (
+    channel,
+    group as group_,
+    project as project_,
+    rack as rack_,
+    status as status_,
+)
 from synnax.resource import ID
 from x import filter
 from x.filter import shorthand
@@ -693,6 +699,7 @@ class Where(BaseModel):
         rack: Selects by rack.
         groups: Matches the devices in any of the given groups.
         grouped: Matches the devices in a group, or in no group when false.
+        projects: Matches the devices in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -707,8 +714,9 @@ class Where(BaseModel):
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -729,6 +737,7 @@ WhereInput = TypedDict(
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -782,13 +791,11 @@ class Device(BaseModel):
         connection: Is the connection the scanner last found the device on.
         identifier: Is the prefix of the device's channel names. The device is
             unconfigured while it is empty.
-        read_index: Is the index channel of the channels that the device reads into.
-        write_state_index: Is the index channel of the state channels of the device's
-            outputs.
         status: Is the current operational status of the device.
         model: Is the model of the device. It selects the ports the device has.
         ports: Holds the channel maps and the accessories of the device's model.
         group: Is the group the device sits in, if any.
+        project: Is the project that holds the device. Absent when the device is global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -797,12 +804,11 @@ class Device(BaseModel):
     serial: int = Field(gt=0, le=4294967295)
     connection: Connection
     identifier: str = ""
-    read_index: channel.Key | None = Field(default=None, ge=0, le=4294967295)
-    write_state_index: channel.Key | None = Field(default=None, ge=0, le=4294967295)
     status: Status | None = None
     model: Model
     ports: Ports
     group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

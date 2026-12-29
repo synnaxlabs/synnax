@@ -28,11 +28,14 @@ if [ "${GITHUB_RUN_ATTEMPT:?}" -ge "$MAX_ATTEMPTS" ]; then
     exit 0
 fi
 # When Agent - Requeue runs no job again, it runs the job that held the report again,
-# alone. No other job of the run then finished in this attempt.
-ran=$(gh api --paginate \
+# alone. No other job of the run then finished in this attempt. GitHub copies each job
+# that does not run again into the new attempt, with a new run_attempt and created_at
+# but the old started_at, so such a copy started before its creation. A skipped copy
+# gets a new started_at too. relay.failure.yaml holds the same check.
+ran=$("$(dirname "$0")/gh_api.sh" --paginate \
     "repos/${GITHUB_REPOSITORY:?}/actions/runs/${GITHUB_RUN_ID:?}/jobs?filter=latest" \
-    --jq ".jobs[] | select(.status == \"completed\"
-      and .run_attempt == $GITHUB_RUN_ATTEMPT) | .id")
+    --jq '.jobs[] | select(.status == "completed" and .conclusion != "skipped"
+      and .started_at >= .created_at) | .id')
 if [ -z "$ran" ]; then
     echo true
     exit 0

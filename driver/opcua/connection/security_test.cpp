@@ -255,13 +255,22 @@ TEST_F(SecurityTest, ValidationDisabled) {
 /// @brief it should accept a server certificate with a name that Go refuses when
 /// validation is disabled.
 TEST_F(SecurityTest, ValidationDisabledNameGoRefuses) {
-    // The DER of a PrintableString CN=PLC_01, which Go refuses for its underscore.
-    const auto id = ASSERT_NIL_P(
+    auto id = ASSERT_NIL_P(
         certificate::create(
             testutil::SERVER_APPLICATION_URI,
-            "#1306504C435F3031",
+            "PLC",
             "localhost",
             x::telem::DAY
+        )
+    );
+    // A PrintableString CN=PLC_01, which Go refuses for its underscore.
+    id.certificate = ASSERT_NIL_P(
+        x::x509::Certificate::parse(
+            x::x509::testutil::create_printable_named(
+                id.certificate.pem(),
+                id.private_key,
+                "PLC_01"
+            )
         )
     );
     ASSERT_EQ(id.certificate.subject(), "CN=PLC_01");
@@ -271,6 +280,36 @@ TEST_F(SecurityTest, ValidationDisabledNameGoRefuses) {
     const auto client = ASSERT_NIL_P(connect(cfg, security(), "test"));
     ASSERT_TRUE(activated(client.get()));
     ASSERT_EQ(server_certificate(client.get()), id.certificate);
+}
+
+/// @brief it should fail to open a secure channel with a server whose certificate name
+/// is not valid UTF-8.
+TEST_F(SecurityTest, ServerNameNotUtf8) {
+    auto id = ASSERT_NIL_P(
+        certificate::create(
+            testutil::SERVER_APPLICATION_URI,
+            "Server",
+            "localhost",
+            x::telem::DAY
+        )
+    );
+    id.certificate = ASSERT_NIL_P(
+        x::x509::Certificate::parse(
+            x::x509::testutil::create_invalid_utf8_named(
+                id.certificate.pem(),
+                id.private_key
+            )
+        )
+    );
+    ASSERT_EQ(id.certificate.subject(), "");
+    this->start_server(id);
+    auto cfg = config();
+    cfg.certificate_validation_disabled = true;
+    // open62541 parses the certificate with OpenSSL, which refuses the name, so the
+    // server offers no secure policy.
+    const auto [client, err] = connect(cfg, security(), "test");
+    ASSERT_MATCHES(err, errors::SESSION_REJECTED.sub("BadIdentityTokenRejected"));
+    ASSERT_FALSE(activated(client.get()));
 }
 
 /// @brief it should reject a trusted server certificate that is not valid at the
@@ -370,6 +409,67 @@ TEST_F(SecurityTest, DriverCertificate) {
     ASSERT_TRUE(activated(client.get()));
 }
 
+/// @brief it should refuse a connection with no pinned server certificate without an
+/// attempt, so that no caller other than the pin's health check trusts the first one.
+TEST_F(SecurityTest, PoolRefusesUnpinnedServer) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    ASSERT_OCCURRED_AS_P(
+        pool.acquire(config(), LOG_PREFIX),
+        errors::SERVER_CERTIFICATE_UNPINNED
+    );
+    ASSERT_EQ(pool.size(), 0);
+}
+
+/// @brief it should trust the first server certificate for the health check that
+/// pins it.
+TEST_F(SecurityTest, PoolTrustsFirstCertificateForPin) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(config(), LOG_PREFIX));
+    ASSERT_TRUE(activated(conn.get()));
+    ASSERT_EQ(server_certificate(conn.get()), server_id.certificate);
+}
+
+/// @brief it should not give the idle connection of the pin's health check to a
+/// caller while no certificate is pinned.
+TEST_F(SecurityTest, PoolKeepsPinConnectionFromUnpinnedCaller) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    const auto cfg = config();
+    { const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX)); }
+    ASSERT_OCCURRED_AS_P(
+        pool.acquire(cfg, LOG_PREFIX),
+        errors::SERVER_CERTIFICATE_UNPINNED
+    );
+    ASSERT_EQ(pool.available_count(this->server->endpoint()), 1);
+}
+
+/// @brief it should not let refused callers with no pin pause the health check that
+/// pins the certificate.
+TEST_F(SecurityTest, PoolUnpinnedRefusalsKeepBreakerClosed) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    const auto cfg = config();
+    for (int i = 0; i < 5; i++)
+        ASSERT_OCCURRED_AS_P(
+            pool.acquire(cfg, LOG_PREFIX),
+            errors::SERVER_CERTIFICATE_UNPINNED
+        );
+    const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
+    ASSERT_TRUE(activated(conn.get()));
+}
+
+/// @brief it should connect a caller with validation off and no pin.
+TEST_F(SecurityTest, PoolConnectsUnpinnedWithValidationDisabled) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    auto cfg = config();
+    cfg.certificate_validation_disabled = true;
+    const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+    ASSERT_TRUE(activated(conn.get()));
+}
+
 /// @brief it should serve a device with the connection that trusted the first
 /// certificate after the device pins that certificate.
 TEST_F(SecurityTest, PoolReusesConnectionAfterPin) {
@@ -378,7 +478,7 @@ TEST_F(SecurityTest, PoolReusesConnectionAfterPin) {
     auto cfg = config();
     UA_Client *first = nullptr;
     {
-        const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+        const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
         first = conn.get();
         ASSERT_EQ(server_certificate(first), server_id.certificate);
     }
@@ -396,7 +496,7 @@ TEST_F(SecurityTest, PoolSkipsUntrustedConnection) {
     const auto cfg = config();
     UA_Client *first = nullptr;
     {
-        const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+        const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
         first = conn.get();
     }
     auto pinned = cfg;
@@ -407,7 +507,7 @@ TEST_F(SecurityTest, PoolSkipsUntrustedConnection) {
     );
     ASSERT_EQ(pool.size(), 1);
     ASSERT_EQ(pool.available_count(this->server->endpoint()), 1);
-    const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+    const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
     ASSERT_EQ(conn.get(), first);
 }
 
@@ -417,10 +517,11 @@ TEST_F(SecurityTest, PoolSeparatesLogins) {
     this->start_server(server_id, {}, 0, {{"a|b", "c"}});
     Pool pool(this->store());
     auto first = config();
+    first.server_certificate = server_id.certificate;
     first.username = "a|b";
     first.password = "c";
     { const auto conn = ASSERT_NIL_P(pool.acquire(first, LOG_PREFIX)); }
-    auto second = config();
+    auto second = first;
     second.username = "a";
     second.password = "b|c";
     ASSERT_OCCURRED_AS_P(pool.acquire(second, LOG_PREFIX), errors::SESSION_REJECTED);
@@ -588,7 +689,7 @@ TEST_F(SecurityTest, PoolRefreshKeepsTrustedServer) {
     const auto store = this->store();
     Pool pool(store);
     const auto cfg = config();
-    auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+    auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
     auto *const first = conn.get();
     ASSERT_NIL_P(store->regenerate());
     this->start_server(other_id);

@@ -24,8 +24,8 @@ import (
 // Key is a unique identifier for a grant.
 type Key = v0.Key
 
-// Grant lets a subject read secrets once, such as for a rack to test a connection
-// before the device that uses them is saved.
+// Grant lets a subject run one command once with secrets and certificates, such as for
+// a rack to test a connection before the device that uses them is saved.
 type Grant struct {
 	// Key is the unique identifier for this grant.
 	Key Key `json:"key" msgpack:"key"`
@@ -45,7 +45,7 @@ type Grant struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g Grant) Validate() error {
-	v := validate.New("Grant")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(g.Subject.Validate(), "subject") })
 	return v.Error()
 }

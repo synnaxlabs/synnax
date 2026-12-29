@@ -16,7 +16,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -47,16 +49,15 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 					db := mustOpenDBOnFS(
 						ctx,
 						fs,
-						cesium.WithGCConfig(cesium.GCConfig{
-							MaxGoroutine: 10,
-							TryInterval:  10 * telem.Millisecond.Duration(),
-							Threshold:    math.SmallestNonzeroFloat32,
+						cesium.WithGCConfig(rewrite.GCConfig{
+							TryInterval: 10 * telem.Millisecond.Duration(),
+							Threshold:   math.SmallestNonzeroFloat32,
 						}),
 						cesium.WithFileSizeCap(16*telem.Byte),
 					)
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					createWithIndex(ctx, db, idx, a, telem.Int64T)
+					types := testutil.Types(withIndex(idx, a, telem.Int64T)...)
 					write := func(first, last int64) {
 						GinkgoHelper()
 						var (
@@ -67,30 +68,22 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							stamps = append(stamps, telem.TimeStamp(s)*telem.SecondTS)
 							values = append(values, s)
 						}
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Clock:    idx,
-							Start:    stamps[0],
-						}))
-						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+						fr := telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
 							telem.NewSeries(values),
-						}), nil))
-						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						})
+						Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).
+							To(Succeed())
 					}
 					// Two domains before the read, each in its own file.
 					write(1, 2)
+					first := segments(fs, idx)
+					Expect(first).To(HaveLen(1))
 					write(3, 5)
 					write(10, 19)
 					bounds := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 					read := func(iter *cesium.Iterator) []int64 {
-						series := iter.Value().Get(a)
-						out := make([]int64, 0, series.Len())
-						for _, s := range series.Series {
-							out = append(out, s.Unmarshal[int64]()...)
-						}
-						return out
+						return int64s(iter.Value(), a)
 					}
 					open := func() *cesium.Iterator {
 						GinkgoHelper()
@@ -105,7 +98,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 						// The bound makes a read that does not end fail instead of
 						// hang.
 						var out []int64
-						for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
+						for n := 0; n < 20 && iter.Next(ctx, cesium.AutoSpan); n++ {
 							out = append(out, read(iter)...)
 						}
 						Expect(iter.Error()).To(Succeed())
@@ -114,8 +107,8 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 					iters := make([]*cesium.Iterator, readers)
 					for r := range iters {
 						iters[r] = open()
-						Expect(iters[r].SeekFirst()).To(BeTrue())
-						Expect(iters[r].Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(iters[r].SeekFirst(ctx)).To(BeTrue())
+						Expect(iters[r].Next(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(read(iters[r])).To(Equal([]int64{10, 11, 12, 13}))
 					}
 					closed := make([]bool, readers)
@@ -130,20 +123,16 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							Expect(db.DeleteTimeRange(
 								ctx,
 								keys,
+								nil,
 								(telem.TimeStamp(s.first) * telem.SecondTS).Range(
 									telem.TimeStamp(s.last+1)*telem.SecondTS,
 								),
 							)).To(Succeed())
 						case s.gc:
-							first := channelKeyToPath(idx) + "/1.domain"
-							Eventually(func(g Gomega) int64 {
-								info, err := fs.Stat(first)
-								if err != nil {
-									g.Expect(fs.Exists(first)).To(BeFalse())
-									return 0
-								}
-								return info.Size()
-							}).WithTimeout(10 * time.Second).Should(BeZero())
+							Eventually(func() []string {
+								return segments(fs, idx)
+							}).WithTimeout(10 * time.Second).
+								ShouldNot(ContainElement(first[0]))
 						case s.race > 0:
 							raced, closed[s.race-1] = true, true
 							go func() {
@@ -153,8 +142,8 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							}()
 						case s.fresh:
 							iter := open()
-							Expect(iter.SeekFirst()).To(BeTrue())
-							Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+							Expect(iter.SeekFirst(ctx)).To(BeTrue())
+							Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 							got := append(read(iter), rest(iter)...)
 							Expect(iter.Close()).To(Succeed())
 							Expect(got).To(Equal(

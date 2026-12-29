@@ -34,16 +34,15 @@ var _ = Describe("RangeAliasMigration", func() {
 			Base:  v3.Base{Key: uuid.New(), Name: "Statuses"},
 			Where: where,
 		}}
-		Expect(gorp.WrapWriter[v3.Key, v3.View](db).Set(ctx, view)).To(Succeed())
+		Expect(gorp.WrapWriter[v3.Key, *v3.View](db).Set(ctx, &view)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "View",
 			Migrations: []gorp.Migration{v3.RangeAliasMigration},
 		})).To(Succeed())
 		var out v3.View
-		Expect(gorp.NewRetrieve[v3.Key, v3.View]().
-			Where(gorp.MatchKeys[v3.Key, v3.View](view.GorpKey())).
-			Entry(&out).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v3.Key, *v3.View]().
+			Where(gorp.MatchKeys[v3.Key, *v3.View](view.GorpKey())), &out).
 			Exec(ctx, db)).To(Succeed())
 		s, ok := out.Variant.(v3.StatusView)
 		Expect(ok).To(BeTrue())

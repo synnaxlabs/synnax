@@ -25,7 +25,7 @@ from console.case import ConsoleCase
 from console.log import Log
 from console.plot import Plot
 from console.schematic import Schematic
-from console.schematic.value import Value
+from console.schematic.readout import Readout
 from console.table import Table
 from x import random_name
 
@@ -34,32 +34,25 @@ class RenameSynchronization(ConsoleCase):
     """Test channel rename synchronization across UI elements."""
 
     suffix: str
-    index_name: str
     data_name: str
     new_name: str
 
     def setup(self) -> None:
         super().setup()
         self.suffix = random_name()
-        self.index_name = f"sync_idx_{self.suffix}"
         self.data_name = f"sync_data_{self.suffix}"
         self.new_name = f"renamed_sync_{self.suffix}"
 
     def teardown(self) -> None:
-        self.console.channels.delete([self.new_name, self.index_name])
+        self.console.channels.delete([self.new_name])
         super().teardown()
 
     def run(self) -> None:
         """Run channel rename synchronization tests."""
         console = self.console
 
-        self.log("Creating test channels")
-        console.channels.create(name=self.index_name, is_index=True)
-        console.channels.create(
-            name=self.data_name,
-            data_type=sy.DataType.FLOAT32,
-            index=self.index_name,
-        )
+        self.log("Creating test channel")
+        console.channels.create(name=self.data_name, data_type=sy.DataType.FLOAT32)
 
         self.log("Setting up Line Plot with channel")
         plot = console.pages.create(Plot, f"Sync Test Plot {self.suffix}")
@@ -76,7 +69,7 @@ class RenameSynchronization(ConsoleCase):
             Schematic, f"Sync Test Schematic {self.suffix}"
         )
         self._cleanup_pages.append(schematic.page_name)
-        value_symbol = Value(label=self.data_name, channel_name=self.data_name)
+        value_symbol = Readout(label=self.data_name, channel_name=self.data_name)
         schematic.create_symbol(value_symbol)
 
         self.log("Setting up Table with channel")

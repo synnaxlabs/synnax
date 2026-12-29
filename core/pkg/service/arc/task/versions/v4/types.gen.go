@@ -17,7 +17,7 @@ import (
 	"reflect"
 
 	arc "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -87,7 +87,7 @@ func (c *Config) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Config) Validate() error {
-	v := validate.New("Config")
+	v := validate.New()
 	v.Ternaryf("performance", !c.Performance.IsValid(), "invalid performance: %v", c.Performance)
 	return v.Error()
 }

@@ -24,20 +24,22 @@ func (f *FS) Arm(cfg Config) error {
 	return nil
 }
 
-// Fill sets the capacity of the disk of f to the bytes that it holds now plus room.
+// Fill leaves the files of the disk of f room bytes to grow by, until Free. A write
+// or a truncate that grows a file takes from the room. A remove or a shrink gives
+// none back, so the disk stays full while the caller frees files.
 func (f *FS) Fill(room int64) {
 	d := f.d
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.capacity, d.capped = d.used()+max(room, 0), true
+	d.room, d.filled = max(room, 0), true
 }
 
-// Free lifts the capacity that Fill set, so the disk of f has no limit again.
+// Free lifts the room that Fill set. The Capacity of the Config of f still holds.
 func (f *FS) Free() {
 	d := f.d
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.capped = false
+	d.filled = false
 }
 
 // Unsynced reports whether the disk of f holds a change that a crash can lose in part:

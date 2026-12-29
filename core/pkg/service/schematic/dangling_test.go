@@ -33,7 +33,7 @@ var _ = Describe("DanglingMigration", func() {
 			Project: &proj.Key,
 		}
 		for i, k := range []channel.Key{ch1, cleared} {
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = k
 			sch.Nodes = append(sch.Nodes, schematic.Node{
@@ -41,7 +41,7 @@ var _ = Describe("DanglingMigration", func() {
 				Config: schematic.NodeConfig{Variant: value},
 			})
 		}
-		Expect(gorp.WrapWriter[schematic.Key, schematic.Schematic](db).Set(ctx, sch)).
+		Expect(gorp.WrapWriter[schematic.Key, *schematic.Schematic](db).Set(ctx, &sch)).
 			To(Succeed())
 		issued := func(t gorp.Target) (bool, error) {
 			return t != gorp.NewTarget("channel", cleared), nil
@@ -58,7 +58,7 @@ var _ = Describe("DanglingMigration", func() {
 			Exec(ctx, db)).To(Succeed())
 		channels := make([]channel.Key, len(got.Nodes))
 		for i, n := range got.Nodes {
-			value, ok := n.Config.Variant.(schematic.ValueNodeConfig)
+			value, ok := n.Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			channels[i] = value.Channel
 		}

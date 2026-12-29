@@ -12,6 +12,9 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
+from synnax.ni.device import actions_gen
 from synnax.ni.device.actions_gen import Action
 from synnax.ni.device.types_gen import (
     Cursor,
@@ -31,6 +34,7 @@ DELETE_CHANNEL = "sy_ni_device_delete"
 
 class _CreateRequest(BaseModel):
     devices: list[Device]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -46,20 +50,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, devices: Device) -> Device: ...
+    def create(self, devices: Device, *, rename_if_taken: bool = ...) -> Device: ...
 
     @overload
-    def create(self, devices: list[Device]) -> list[Device]: ...
+    def create(
+        self, devices: list[Device], *, rename_if_taken: bool = ...
+    ) -> list[Device]: ...
 
-    def create(self, devices: Device | list[Device]) -> Device | list[Device]:
+    def create(
+        self, devices: Device | list[Device], *, rename_if_taken: bool = False
+    ) -> Device | list[Device]:
         """Creates NI devices.
 
         :param devices: The device to create, or a list of devices.
+        :param rename_if_taken: Whether a device whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created device, or the list of created devices.
         """
         res = self._client.send(
             "/ni/device/create",
-            _CreateRequest(devices=normalize(devices)),
+            _CreateRequest(devices=normalize(devices), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.devices[0] if isinstance(devices, Device) else res.devices
@@ -163,6 +174,17 @@ class Client:
         req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/ni/device/dispatch", req, Empty)
 
+    def rename(self, key: Key, name: str) -> None:
+        """Renames an NI device.
+
+        :param key: The key of the device.
+        :param name: The new name of the device.
+        :raises NotFoundError: If no device has the key.
+        :raises ValidationError: If the name is empty.
+        """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes NI devices.
 
@@ -170,3 +192,12 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ni/device/delete", req, Empty)
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves NI devices into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the NI devices into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/ni/device/dispatch", keys, group)

@@ -302,14 +302,14 @@ class Tree:
         self.page.locator(f"div[id^='{prefix}']").first.wait_for(
             state="visible", timeout=5000
         )
-        # The tree is windowed, so the node must be swept into the DOM before
-        # it can be expanded.
+        # The tree is windowed, so the node must be swept into the DOM before it can be
+        # expanded.
         item = self.wait_for_name(prefix, name)
         item.scroll_into_view_if_needed()
-        # An expanded node's caret carries lyra--location-bottom (caret down);
-        # collapsed is lyra--location-right. The drawer remounts the tree each
-        # time it is reopened, so an expand click issued before the freshly
-        # mounted tree settles is silently dropped; retry until the caret flips.
+        # An expanded node's caret carries lyra--location-bottom (caret down); collapsed
+        # is lyra--location-right. The drawer remounts the tree each time it is
+        # reopened, so an expand click issued before the freshly mounted tree settles is
+        # silently dropped; retry until the caret flips.
         caret = item.locator(".lyra--location-bottom")
         for _ in range(4):
             try:
@@ -404,8 +404,8 @@ class Tree:
             item.click(modifiers=["ControlOrMeta"])
         last_item = items[-1]
         self.ctx_menu.action(last_item, "Group selection")
-        # "Group selection" creates a group but doesn't enter name edit mode.
-        # The newly created group gets the "selected" class.
+        # "Group selection" creates a group but doesn't enter name edit mode. The newly
+        # created group gets the "selected" class.
         new_group = self.page.locator("div.lyra--selected[id^='group:']").first
         new_group.wait_for(state="visible", timeout=5000)
         key = self.key_of(new_group)
@@ -501,15 +501,6 @@ class Tree:
         except PlaywrightTimeoutError:
             return False
 
-    def has_expand_arrow(self, item: Locator) -> bool:
-        """Check if a tree item has an expand arrow (i.e. can have children).
-
-        :param item: The Locator for the tree item.
-        :returns: True if the item has an expansion indicator.
-        """
-        indicator = item.locator("svg.lyra-tree__expansion-indicator")
-        return indicator.count() > 0
-
     def list_nested_names(self, parent: Locator, *, prefix: str) -> list[str]:
         """List the names of the items nested under ``parent``.
 
@@ -523,25 +514,12 @@ class Tree:
         """
         parent.evaluate(_SCROLL_TO_TOP_JS)
         self.page.wait_for_timeout(_SCROLL_SETTLE_MS)
-        names: list[str]
-        complete: bool
-        names, complete = parent.evaluate(_NESTED_NAMES_JS, prefix)
+        nested = parent.evaluate(_NESTED_NAMES_JS, prefix)
+        names: list[str] = nested[0]
+        complete: bool = nested[1]
         if not complete:
             raise ValueError(
                 f"Items under {parent.get_attribute('id')} do not fit in the tree's "
                 "window"
             )
         return names
-
-    def set_editable_text(self, item: Locator, text: str) -> None:
-        """Set the editable text content of a tree item.
-
-        Assumes the item is already in edit mode (e.g., after clicking Rename).
-
-        :param item: The Locator for the tree item.
-        :param text: The new text to set.
-        """
-        text_element = item.locator("p.lyra-text--editable")
-        text_element.click()
-        text_element.fill(text)
-        self.layout.press_enter()

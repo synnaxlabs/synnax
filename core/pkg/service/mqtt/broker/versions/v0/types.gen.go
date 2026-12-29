@@ -22,6 +22,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -83,7 +84,7 @@ func (UsernameAuth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UsernameAuth) Validate() error {
-	v := validate.New("UsernameAuth")
+	v := validate.New()
 	v.NotEmptyString("username", u.Username)
 	if u.Username != "" {
 		v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must not be empty or hold NUL")
@@ -178,7 +179,7 @@ func (u Auth) Type() AuthType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Auth) Validate() error {
-	v := validate.New("Auth")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case UsernameAuth:
@@ -219,7 +220,7 @@ func (PrimarySparkplugMode) isSparkplugModeVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PrimarySparkplugMode) Validate() error {
-	v := validate.New("PrimarySparkplugMode")
+	v := validate.New()
 	v.NotEmptyString("host_id", p.HostID)
 	if p.HostID != "" {
 		v.Ternary("host_id", !validatePattern1.MatchString(string(p.HostID)), "Host ID must not be empty or hold /, +, #, or NUL")
@@ -314,7 +315,7 @@ func (u SparkplugMode) Type() SparkplugModeType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u SparkplugMode) Validate() error {
-	v := validate.New("SparkplugMode")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PrimarySparkplugMode:
@@ -358,7 +359,7 @@ func (s *Sparkplug) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Sparkplug) Validate() error {
-	v := validate.New("Sparkplug")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(s.Mode.Validate(), "mode") })
 	return v.Error()
 }
@@ -386,8 +387,6 @@ type PlainRead struct {
 	Message icd.MessageKey `json:"message" msgpack:"message"`
 	// Pointer is the JSON Pointer to the value in the message.
 	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -397,14 +396,13 @@ func (PlainRead) isReadVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainRead) Validate() error {
-	v := validate.New("PlainRead")
+	v := validate.New()
 	v.NotEmptyString("topic", p.Topic)
 	if p.Topic != "" {
 		v.Ternary("topic", !validatePattern2.MatchString(string(p.Topic)), "Topic must not be empty or hold +, #, or NUL")
 	}
 	v.NonZero("message", p.Message)
 	v.Ternary("pointer", !validatePattern3.MatchString(string(p.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
-	v.NonZero("index", p.Index)
 	v.NonZero("channel", p.Channel)
 	return v.Error()
 }
@@ -419,8 +417,6 @@ type SparkplugRead struct {
 	Device string `json:"device" msgpack:"device"`
 	// Tag is the name of the tag.
 	Tag string `json:"tag" msgpack:"tag"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the tag.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -430,7 +426,7 @@ func (SparkplugRead) isReadVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SparkplugRead) Validate() error {
-	v := validate.New("SparkplugRead")
+	v := validate.New()
 	v.NotEmptyString("group", s.Group)
 	if s.Group != "" {
 		v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
@@ -444,7 +440,6 @@ func (s SparkplugRead) Validate() error {
 	if s.Tag != "" {
 		v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
 	}
-	v.NonZero("index", s.Index)
 	v.NonZero("channel", s.Channel)
 	return v.Error()
 }
@@ -536,7 +531,7 @@ func (u Read) Type() ReadType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Read) Validate() error {
-	v := validate.New("Read")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainRead:
@@ -553,6 +548,8 @@ type WriteType string
 const (
 	// PlainWriteType binds a field of a message published to a topic to a channel.
 	PlainWriteType WriteType = "plain"
+	// MessageWriteType binds the whole message published to a topic to a channel.
+	MessageWriteType WriteType = "message"
 	// SparkplugWriteType binds a Sparkplug B tag to the channel whose commands write
 	// it.
 	SparkplugWriteType WriteType = "sparkplug"
@@ -578,13 +575,35 @@ func (PlainWrite) isWriteVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainWrite) Validate() error {
-	v := validate.New("PlainWrite")
+	v := validate.New()
 	v.NotEmptyString("topic", p.Topic)
 	if p.Topic != "" {
 		v.Ternary("topic", !validatePattern5.MatchString(string(p.Topic)), "Topic must not be empty, start with $, or hold +, #, or NUL")
 	}
 	v.NonZero("field", p.Field)
 	v.NonZero("channel", p.Channel)
+	return v.Error()
+}
+
+// MessageWrite binds the whole message published to a topic to a channel.
+type MessageWrite struct {
+	// Topic is the topic to publish to. It holds no wildcards and no leading $.
+	Topic string `json:"topic" msgpack:"topic"`
+	// Channel is the channel whose commands set the whole message.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+}
+
+func (MessageWrite) isWriteVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MessageWrite) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("topic", m.Topic)
+	if m.Topic != "" {
+		v.Ternary("topic", !validatePattern5.MatchString(string(m.Topic)), "Topic must not be empty, start with $, or hold +, #, or NUL")
+	}
+	v.NonZero("channel", m.Channel)
 	return v.Error()
 }
 
@@ -607,7 +626,7 @@ func (SparkplugWrite) isWriteVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SparkplugWrite) Validate() error {
-	v := validate.New("SparkplugWrite")
+	v := validate.New()
 	v.NotEmptyString("group", s.Group)
 	if s.Group != "" {
 		v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
@@ -640,6 +659,11 @@ func (u Write) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type WriteType `json:"type"`
 			PlainWrite
 		}{Type: PlainWriteType, PlainWrite: v})
+	case MessageWrite:
+		return json.MarshalEncode(enc, struct {
+			Type WriteType `json:"type"`
+			MessageWrite
+		}{Type: MessageWriteType, MessageWrite: v})
 	case SparkplugWrite:
 		return json.MarshalEncode(enc, struct {
 			Type WriteType `json:"type"`
@@ -679,6 +703,15 @@ func (u *Write) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.PlainWrite
+	case MessageWriteType:
+		var v struct {
+			Type WriteType `json:"type"`
+			MessageWrite
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MessageWrite
 	case SparkplugWriteType:
 		var v struct {
 			Type WriteType `json:"type"`
@@ -703,6 +736,8 @@ func (u Write) Type() WriteType {
 	switch u.Variant.(type) {
 	case PlainWrite:
 		return PlainWriteType
+	case MessageWrite:
+		return MessageWriteType
 	case SparkplugWrite:
 		return SparkplugWriteType
 	}
@@ -712,10 +747,12 @@ func (u Write) Type() WriteType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Write) Validate() error {
-	v := validate.New("Write")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainWrite:
+		v.Exec(variant.Validate)
+	case MessageWrite:
 		v.Exec(variant.Validate)
 	case SparkplugWrite:
 		v.Exec(variant.Validate)
@@ -739,7 +776,7 @@ type EdgeCommand struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EdgeCommand) Validate() error {
-	v := validate.New("EdgeCommand")
+	v := validate.New()
 	v.NotEmptyString("group", e.Group)
 	if e.Group != "" {
 		v.Ternary("group", !validatePattern1.MatchString(string(e.Group)), "Group must not be empty or hold /, +, #, or NUL")
@@ -801,6 +838,8 @@ type Broker struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the broker sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the broker. Absent when the broker is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -833,7 +872,7 @@ func (b *Broker) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Broker) Validate() error {
-	v := validate.New("Broker")
+	v := validate.New()
 	v.NotEmptyString("name", b.Name)
 	if b.ClientID != nil {
 		v.NotEmptyString("client_id", *b.ClientID)

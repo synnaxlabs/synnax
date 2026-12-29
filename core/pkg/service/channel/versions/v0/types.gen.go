@@ -20,9 +20,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Name is a human-readable name for a channel. Must start with a letter or underscore
-// and contain only letters, digits, and underscores. Names are not guaranteed to be
-// unique across channels.
+// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
+// and no invisible character. A name is unique in its group.
 type Name = string
 
 // OperationType is the type of aggregation operation to apply to channel data over
@@ -70,7 +69,7 @@ type Operation struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Operation) Validate() error {
-	v := validate.New("Operation")
+	v := validate.New()
 	v.Ternaryf("type", !o.Type.IsValid(), "invalid type: %v", o.Type)
 	return v.Error()
 }
@@ -112,7 +111,7 @@ type Channel struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	for i := range c.Operations {

@@ -125,7 +125,7 @@ Channel struct {
 		Expect(report.Status).To(Equal(check.StatusPass))
 	})
 
-	mergeLive := func(source string) []byte {
+	mergeLive := func() []byte {
 		GinkgoHelper()
 		chains := MustSucceed(versions.Discover(root))
 		resolver := versions.NewResolver(
@@ -133,13 +133,13 @@ Channel struct {
 		)
 		return []byte(MustSucceed(versions.MergeLive(
 			GinkgoT().Context(), resolver,
-			chains["schemas/synnax/channel"], source,
+			chains["schemas/synnax/channel"], liveV0,
 		)))
 	}
 
 	It("Should pass when the live file matches its merged projection", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
-		merged := mergeLive(liveV0)
+		merged := mergeLive()
 		write("schemas/synnax/channel.oracle", string(merged))
 		p := analyzeLive(string(merged))
 		p.MergedSources = map[string][]byte{
@@ -157,7 +157,7 @@ Channel struct {
 		write("schemas/synnax/channel.oracle", liveV0)
 		p := analyzeLive(liveV0)
 		p.MergedSources = map[string][]byte{
-			"schemas/synnax/channel.oracle": mergeLive(liveV0),
+			"schemas/synnax/channel.oracle": mergeLive(),
 		}
 		report := run(p)
 		Expect(report.Status).To(Equal(check.StatusFail))
@@ -171,7 +171,7 @@ Channel struct {
 		write("schemas/synnax/channel.oracle", liveV0)
 		p := analyzeLive(liveV0)
 		p.MergedSources = map[string][]byte{
-			"schemas/synnax/channel.oracle": mergeLive(liveV0),
+			"schemas/synnax/channel.oracle": mergeLive(),
 		}
 		report := check.NewVersionsGate().Run(
 			GinkgoT().Context(), p,
@@ -200,7 +200,7 @@ Channel struct {
 		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
 		p := analyzeLive(liveV0)
 		p.MergedSources = map[string][]byte{
-			"schemas/synnax/channel.oracle": mergeLive(liveV0),
+			"schemas/synnax/channel.oracle": mergeLive(),
 		}
 		report := run(p)
 		Expect(report.Status).To(Equal(check.StatusFail))
@@ -897,6 +897,135 @@ Proof union on method auth.Method {
 		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
 	})
 
+	It("Should fail a stored pin that only a union's base reaches", func() {
+		write(
+			"schemas/x/versions/telem/v0.oracle",
+			"Range struct {\n\tstart int64\n}\n",
+		)
+		write(
+			"schemas/x/versions/telem/v1.oracle",
+			"Range struct {\n\tstart int32\n}\n",
+		)
+		write("schemas/x/telem.oracle", "Range struct {\n\tstart int32\n}\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+	key uuid @key
+	event Event
+
+	@go marshal
+}
+
+Credentials struct { username string }
+
+Event union on kind extends telem.Range {
+	login Credentials
+}
+`)
+		p := analyzeLive(liveV0)
+		report := run(p)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		var currency bool
+		for _, f := range report.Findings {
+			if f.Message == "schemas/synnax/channel's current surface resolves "+
+				"telem at v0, but schemas/x/telem's current version is v1" {
+				currency = true
+			}
+		}
+		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
+	})
+
+	It("Should fail a stored pin that only an included union reaches", func() {
+		write("schemas/x/versions/telem/v0.oracle", `
+Range struct { start int64 }
+
+Ev union on kind {
+	span Range
+}
+`)
+		write("schemas/x/versions/telem/v1.oracle", `
+Range = v0.Range
+
+Ev union on kind {
+	span Range
+	other Range
+}
+`)
+		write("schemas/x/telem.oracle", `
+Range struct { start int64 }
+
+Ev union on kind {
+	span Range
+	other Range
+}
+`)
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+	key uuid @key
+	event Event
+
+	@go marshal
+}
+
+Credentials struct { username string }
+
+Event union on kind extends telem.Ev {
+	login Credentials
+}
+`)
+		p := analyzeLive(liveV0)
+		report := run(p)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		var currency bool
+		for _, f := range report.Findings {
+			if f.Message == "schemas/synnax/channel's current surface resolves "+
+				"telem at v0, but schemas/x/telem's current version is v1" {
+				currency = true
+			}
+		}
+		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
+	})
+
+	It("Should fail a stored pin that only a type parameter reaches", func() {
+		write(
+			"schemas/x/versions/telem/v0.oracle",
+			"Range struct {\n\tstart int64\n}\n",
+		)
+		write(
+			"schemas/x/versions/telem/v1.oracle",
+			"Range struct {\n\tstart int32\n}\n",
+		)
+		write("schemas/x/telem.oracle", "Range struct {\n\tstart int32\n}\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+	key uuid @key
+	wrap Wrapper
+
+	@go marshal
+}
+
+Wrapper struct<T extends telem.Range = telem.Range> {
+	value T
+}
+`)
+		p := analyzeLive(liveV0)
+		report := run(p)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		var currency bool
+		for _, f := range report.Findings {
+			if f.Message == "schemas/synnax/channel's current surface resolves "+
+				"telem at v0, but schemas/x/telem's current version is v1" {
+				currency = true
+			}
+		}
+		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
+	})
+
 	It("Should fail a redeclaration identical to its predecessor", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", `
 Channel struct {
@@ -932,6 +1061,79 @@ Channel struct {
 		}
 		Expect(minimality).To(BeTrue(), "expected a minimality finding")
 	})
+
+	It("Should pass a redeclaration that changes a type parameter default", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Channel struct<T extends numeric = int32> {
+	key uuid @key
+	value T
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+
+	@go marshal
+}
+`)
+		report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+}
+`))
+		Expect(report.Findings).To(BeEmpty())
+		Expect(report.Status).To(Equal(check.StatusPass))
+	})
+
+	It("Should count a struct as changed when its type parameter default changes",
+		func() {
+			write("schemas/synnax/versions/channel/v0.oracle", `
+Variant enum {
+	a = "a"
+}
+
+Channel struct<V extends Variant = Variant> {
+	key uuid @key
+	variant V
+
+	@go marshal
+}
+`)
+			write("schemas/synnax/versions/channel/v1.oracle", `
+Variant enum {
+	a = "a"
+	b = "b"
+}
+
+Channel struct<V extends Variant = Variant> {
+	key uuid @key
+	variant V
+
+	@go marshal
+}
+`)
+			report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Variant enum {
+	a = "a"
+	b = "b"
+}
+
+Channel struct<V extends Variant = Variant> {
+	key uuid @key
+	variant V
+}
+`))
+			Expect(report.Findings).To(BeEmpty())
+			Expect(report.Status).To(Equal(check.StatusPass))
+		})
 
 	It("Should count a subset as changed when its superset changes", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", `

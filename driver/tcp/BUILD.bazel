@@ -13,9 +13,8 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 cc_library(
     name = "tcp",
     srcs = ["client.cpp"] + select({
-        "@platforms//os:linux": ["keepalive_linux.cpp"],
-        "@platforms//os:macos": ["keepalive_macos.cpp"],
         "@platforms//os:windows": ["keepalive_windows.cpp"],
+        "//conditions:default": ["keepalive_posix.cpp"],
     }),
     hdrs = [
         "client.h",
@@ -56,6 +55,7 @@ cc_library(
     deps = [
         ":tcp",
         "//client/cpp:synnax",
+        "//client/cpp/rack",
         "//client/cpp/status",
         "//client/cpp/tcp",
         "//client/cpp/tcp/server",
@@ -84,6 +84,7 @@ cc_test(
         "//client/cpp/resource",
         "//client/cpp/status",
         "//client/cpp/tcp/server",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/bus:factory",
         "//driver/bus:holders",
         "//driver/bus:receiver",
@@ -110,7 +111,10 @@ cc_test(
 cc_test(
     name = "configure_test",
     srcs = ["configure_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":tasks",
         "//client/cpp/bus",

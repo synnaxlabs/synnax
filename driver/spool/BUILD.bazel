@@ -26,7 +26,10 @@ cc_proto_library(
 cc_library(
     name = "spool",
     srcs = ["spool.cpp"],
-    hdrs = ["spool.h"],
+    hdrs = [
+        "order.h",
+        "spool.h",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":spool_cc_proto",
@@ -36,6 +39,7 @@ cc_library(
         "//x/cpp/fs:file",
         "//x/cpp/telem",
         "//x/cpp/uuid",
+        "@abseil-cpp//absl/log",
     ],
 )
 
@@ -49,8 +53,18 @@ cc_test(
         "//driver/journal",
         "//x/cpp/fs",
         "//x/cpp/fs:file",
+        "//x/cpp/fs/testutil",
         "//x/cpp/testutil",
         "@abseil-cpp//absl/crc:crc32c",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "order_test",
+    srcs = ["order_test.cpp"],
+    deps = [
+        ":spool",
         "@googletest//:gtest_main",
     ],
 )
@@ -65,6 +79,7 @@ cc_library(
         "//client/cpp:synnax",
         "//client/cpp/auth",
         "//client/cpp/errors",
+        "//driver/common:last_stored",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
         "//x/cpp/control",
@@ -79,10 +94,14 @@ cc_library(
 cc_test(
     name = "drainer_test",
     srcs = ["drainer_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":drainer",
         "//client/cpp/testutil",
+        "//freighter/cpp:freighter",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",

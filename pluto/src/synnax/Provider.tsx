@@ -53,7 +53,46 @@ const [StatusContext, useStatusContext] = context.create<connection.Status>({
 
 export const use = (): Synnax | null => useClientContext();
 
+const [CurrentContext, useIsCurrent] = context.create<boolean>({
+  defaultValue: true,
+  displayName: "Synnax.CurrentContext",
+});
+
+/** Returns the page client only while it belongs to the selected Core. */
+export const useCurrent = (): Synnax | null => {
+  const client = useClientContext();
+  return useIsCurrent() ? client : null;
+};
+
 export const useConnectionStatus = (): connection.Status => useStatusContext();
+
+const [UnreachableContext, useUnreachableContext] = context.create<boolean>({
+  defaultValue: false,
+  displayName: "Synnax.UnreachableContext",
+});
+
+/**
+ * Returns whether the Core is out of reach. It turns true when the connection gives up
+ * on the Core, and stays true through each retry until the Core answers.
+ */
+export const useUnreachable = (): boolean => useUnreachableContext();
+
+interface StatusProviderProps extends PropsWithChildren {
+  status: connection.Status;
+}
+
+const StatusProvider = ({ status, children }: StatusProviderProps): ReactElement => {
+  const [held, setHeld] = useState(false);
+  // A retry passes through loading before it fails again, so loading decides nothing.
+  const unreachable =
+    status.variant === "loading" ? held : reasonOf(status) === "unreachable";
+  if (unreachable !== held) setHeld(unreachable);
+  return (
+    <StatusContext value={status}>
+      <UnreachableContext value={unreachable}>{children}</UnreachableContext>
+    </StatusContext>
+  );
+};
 
 export interface ConnParams extends SynnaxParams {
   /**
@@ -112,6 +151,10 @@ const addClockSkewStatus = (
 const reasonOf = (status: connection.Status): connection.Reason | undefined =>
   status.variant === "error" ? status.details.reason : undefined;
 
+// A client that the Core does not authenticate is logged out. The login surface shows
+// why, so it is not a failure to report.
+const loggedOut = (status: connection.Status): boolean => reasonOf(status) === "auth";
+
 interface TestProviderProps extends PropsWithChildren {
   client: Synnax | null;
   status?: connection.Status;
@@ -129,9 +172,9 @@ export const TestProvider = ({
   });
   return (
     <ClientContext value={client}>
-      <StatusContext value={status ?? connection.DEFAULT_STATUS}>
+      <StatusProvider status={status ?? connection.DEFAULT_STATUS}>
         <Aether.Composite path={path}>{children}</Aether.Composite>
-      </StatusContext>
+      </StatusProvider>
     </ClientContext>
   );
 };
@@ -193,7 +236,20 @@ export const Provider = ({
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
       reasonOf(prev) !== reasonOf(connStatus);
-    if (changed && (connStatus.variant !== "success" || failureShownRef.current)) {
+    if (changed && loggedOut(connStatus)) {
+      // the Core answered, so a failure on screen gives way to the login surface
+      if (failureShownRef.current)
+        addStatus({
+          key: connStatus.key,
+          name: connStatus.name,
+          variant: "success",
+          message: "Connected",
+        });
+      failureShownRef.current = false;
+    } else if (
+      changed &&
+      (connStatus.variant !== "success" || failureShownRef.current)
+    ) {
       addStatus(connStatus);
       failureShownRef.current = connStatus.variant !== "success";
     }
@@ -233,11 +289,13 @@ export const Provider = ({
 
   return (
     <ClientContext value={pageClient}>
-      <StatusContext value={state.status}>
-        <Errors.ResetProvider value={resetKey}>
-          <Aether.Composite path={path}>{children}</Aether.Composite>
-        </Errors.ResetProvider>
-      </StatusContext>
+      <CurrentContext value={current}>
+        <StatusProvider status={state.status}>
+          <Errors.ResetProvider value={resetKey}>
+            <Aether.Composite path={path}>{children}</Aether.Composite>
+          </Errors.ResetProvider>
+        </StatusProvider>
+      </CurrentContext>
     </ClientContext>
   );
 };

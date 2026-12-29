@@ -21,16 +21,6 @@ const open = (url: string): void => {
 };
 
 describe("invite links", () => {
-  it.each(["localhost", "app.localhost", "127.0.0.1", "127.4.3.2", "::1", "[::1]"])(
-    "should find that %s is a loopback address",
-    (host) => expect(Core.isLoopback(host)).toBe(true),
-  );
-
-  it.each(["core.example.com", "10.0.0.4", "localhost.example.com", "1270.0.0.1"])(
-    "should find that %s is not a loopback address",
-    (host) => expect(Core.isLoopback(host)).toBe(false),
-  );
-
   it("should put the code in the fragment of the Core's own page", () => {
     const link = Core.createInviteLink(ADDRESS, CODE);
     expect(link).toBe(`https://core.example.com:9090/#invite=${CODE}`);
@@ -38,6 +28,11 @@ describe("invite links", () => {
     expect(url.pathname + url.search).not.toContain(CODE);
     open(`/${url.hash}`);
     expect(Core.takeBrowserInvite()?.code).toBe(CODE);
+  });
+
+  it("should link over HTTP to a Core without TLS", () => {
+    const link = Core.createInviteLink({ ...ADDRESS, insecure: true }, CODE);
+    expect(link).toBe(`http://core.example.com:9090/#invite=${CODE}`);
   });
 
   it("should put an IPv6 host in brackets", () => {

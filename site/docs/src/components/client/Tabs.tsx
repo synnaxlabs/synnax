@@ -16,5 +16,5 @@ const TABS = INFO.map(({ key, ...c }) => ({ ...c, tabKey: key }));
 export type TabsProps = Base.FilterProps<choice.Client>;
 
 export const Tabs = (props: TabsProps) => (
-  <Base.Tabs queryParamKey="client" tabs={TABS} {...props} />
+  <Base.Tabs queryParamKey="client" notesMissing tabs={TABS} {...props} />
 );

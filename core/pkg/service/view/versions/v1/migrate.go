@@ -32,13 +32,12 @@ var Migration = migrate.New(
 	"v60_typed_views",
 	func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 		var olds []v0.View
-		if err := gorp.NewRetrieve[Key, v0.View]().
-			Entries(&olds).
+		if err := gorp.BindValues(gorp.NewRetrieve[Key, *v0.View](), &olds).
 			Exec(ctx, tx); err != nil {
 			return err
 		}
 		var (
-			writer  = gorp.WrapWriter[Key, View](tx)
+			writer  = gorp.WrapWriter[Key, *View](tx)
 			deleted []Key
 		)
 		for _, old := range olds {
@@ -53,7 +52,7 @@ var Migration = migrate.New(
 				deleted = append(deleted, old.Key)
 				continue
 			}
-			if err = writer.Set(ctx, v); err != nil {
+			if err := writer.Set(ctx, &v); err != nil {
 				return err
 			}
 		}

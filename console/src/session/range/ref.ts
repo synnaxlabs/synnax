@@ -92,7 +92,7 @@ const windowLabel = (w: Window): string =>
  */
 export const useResolveRanges = (
   refs: ranger.Ref[],
-  colors: color.Color[],
+  colors: color.Crude[],
 ): LinePlot.RangeSpec[] => {
   const keys = refs.filter((r) => r.variant === "key").map((r) => r.key);
   const { data } = Ranger.useResultMultiple(keys.length === 0 ? null : { keys });

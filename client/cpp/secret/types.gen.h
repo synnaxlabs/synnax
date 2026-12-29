@@ -28,8 +28,20 @@
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/secret/pb/secret.pb.h"
-#include "core/pkg/service/secret/pb/secret.pb.h"
+namespace api::secret::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::secret::pb {
+class Base;
+class Secret;
+class SecretFilePayload;
+class SecretStoredPayload;
+class Where;
+}
 
 namespace synnax::secret {
 

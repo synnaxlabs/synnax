@@ -70,7 +70,7 @@ var _ EventSender = (*HTTPSender)(nil)
 // NewHTTPSender returns an HTTPSender that posts events to url, such as EventsURL,
 // with client. It returns a validation error when url is empty or client is nil.
 func NewHTTPSender(url string, client *http.Client) (*HTTPSender, error) {
-	v := validate.New("pagerduty.http_sender")
+	v := validate.New()
 	v.NotEmptyString("url", url)
 	v.NotNil("client", client)
 	if err := v.Error(); err != nil {

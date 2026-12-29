@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,7 +30,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -141,11 +141,11 @@ var _ = Describe("Actions", func() {
 			Eventually(received.Outlet(), 5*time.Second).Should(Receive(&res))
 			sample := slices.Collect(SeriesAt(res.Frame, 0).Samples())[0]
 			record := sigs.Records()[ch.Key()]
-			check := MustBeOk(record.Check(sample))
+			check := MustBeOK(record.Check(sample))
 			Expect(
 				check(func(id resource.ID) bool { return id == marker }),
 			).To(BeTrue())
-			Expect(MustBeOk(record.Check(sample))(
+			Expect(MustBeOK(record.Check(sample))(
 				func(resource.ID) bool { return false },
 			)).To(BeFalse())
 			Expect(checks).To(Equal(1))
@@ -167,16 +167,13 @@ var _ = Describe("Actions", func() {
 			logs      *observer.ObservedLogs
 		)
 		BeforeEach(func(ctx SpecContext) {
-			var core zapcore.Core
-			core, logs = observer.New(zapcore.DPanicLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core),
-			}))
+			var ins alamos.Instrumentation
+			ins, logs = ObservedInstrumentation(zapcore.DPanicLevel)
 			sigs := MustSucceed(signals.New(signals.Config{
 				DB:              db,
 				Channel:         channelSvc,
 				Framer:          nodeFramer,
-				Instrumentation: alamos.New("signals", alamos.WithLogger(logger)),
+				Instrumentation: ins,
 			}))
 			state = actions.NewState[uuid.UUID, action](db)
 			name := nextName()
@@ -273,7 +270,7 @@ var _ = Describe("Actions", func() {
 					return nil
 				})).To(Succeed())
 				Expect(uuidTable.NewDelete().
-					Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
+					Where(gorp.MatchKeys[uuid.UUID, *testUUIDEntry](e.Key)).
 					Exec(ctx, db)).To(Succeed())
 				Expect(logs.All()).To(BeEmpty())
 			},
@@ -334,7 +331,7 @@ var _ = Describe("PublishEntries", func() {
 			HaveField("Actions", []action{{Type: "create"}}),
 		)))
 		Expect(uuidTable.NewDelete().
-			Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
+			Where(gorp.MatchKeys[uuid.UUID, *testUUIDEntry](e.Key)).
 			Exec(ctx, db)).To(Succeed())
 		Expect(receiveSamples(deletes)).To(Equal([][]byte{e.Key[:]}))
 	})
@@ -351,7 +348,7 @@ var _ = Describe("PublishEntries", func() {
 		Expect(sigs.PublishEntries(
 			ctx,
 			name,
-			(func(gorp.Commit) gorp.TxReader[uuid.UUID, testUUIDEntry])(nil),
+			(func(gorp.Commit) gorp.TxReader[uuid.UUID, *testUUIDEntry])(nil),
 			actions.NewState[uuid.UUID, action](db),
 			testResource[uuid.UUID],
 		)).To(MatchError(ContainSubstring("changes")))

@@ -98,6 +98,44 @@ var _ = Describe("Bare channel paths in the LSP", func() {
 		}))
 	})
 
+	It(
+		"Should color each segment of a channel path in a placeholder as a channel",
+		func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(
+				server,
+				ctx,
+				docURI,
+				"func f() {\n    y := f\"v={stand.sensors.pt_01}\"\n}\nstand.trig -> f()\n",
+			)
+			all := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+			Expect(filterByType(all, tokenTypeChannel)).To(Equal([]decodedToken{
+				{Line: 1, StartChar: 14, Length: 5, TokenType: tokenTypeChannel},
+				{Line: 1, StartChar: 20, Length: 7, TokenType: tokenTypeChannel},
+				{Line: 1, StartChar: 28, Length: 5, TokenType: tokenTypeChannel},
+				{Line: 3, StartChar: 0, Length: 5, TokenType: tokenTypeChannel},
+				{Line: 3, StartChar: 6, Length: 4, TokenType: tokenTypeChannel},
+			}))
+		},
+	)
+
+	It("Should not color a dotted name in a placeholder that names no channel", func(
+		ctx SpecContext,
+	) {
+		OpenArcDocument(
+			server,
+			ctx,
+			docURI,
+			"func f() {\n    y := f\"v={stand.nope}\"\n}\nstand.trig -> f()\n",
+		)
+		all := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+		Expect(filterByType(all, tokenTypeChannel)).To(Equal([]decodedToken{
+			{Line: 3, StartChar: 0, Length: 5, TokenType: tokenTypeChannel},
+			{Line: 3, StartChar: 6, Length: 4, TokenType: tokenTypeChannel},
+		}))
+	})
+
 	It("Should read a dotted name that a call follows as a module member", func(
 		ctx SpecContext,
 	) {
@@ -200,6 +238,9 @@ vent_cmd == 1 => lib.tank_a.vent
 		},
 		Entry("after a flow", local, uint32(10), uint32(24)),
 		Entry("of a variable that a module exports", imported, uint32(2), uint32(28)),
+		Entry("in a placeholder",
+			body+declaration+"func f() {\n    y := f\"{tank_a.vent}\"\n}\n",
+			uint32(10), uint32(19)),
 	)
 
 	DescribeTable("Should hover the stage",
@@ -261,7 +302,7 @@ vent_cmd == 1 => lib.tank_a.vent
 	DescribeTable(
 		"Should complete no member inside a stage",
 		func(ctx SpecContext, declared, typed string) {
-			content := `sequence outer {
+			content := `sequence outer() {
     stage hold {
         sequence inner {
             stage low {
@@ -270,7 +311,7 @@ vent_cmd == 1 => lib.tank_a.vent
         }
     }
 }
-stage monitor {
+stage monitor() {
     stage watch {
         1 -> vent_a_cmd
     }
@@ -282,11 +323,11 @@ stage monitor {
 				Expect(HasCompletion(items, label)).To(BeFalse(), label)
 			}
 		},
-		Entry("of the body of the variable", "m := monitor", "vent_cmd == 1 => m."),
-		Entry("of a stage of a sequence", "a := outer", "vent_cmd == 1 => a.hold."),
+		Entry("of the body of the variable", "m := monitor()", "vent_cmd == 1 => m."),
+		Entry("of a stage of a sequence", "a := outer()", "vent_cmd == 1 => a.hold."),
 		Entry(
 			"two bodies into a stage",
-			"a := outer",
+			"a := outer()",
 			"vent_cmd == 1 => a.hold.inner.",
 		),
 	)
@@ -298,7 +339,7 @@ stage monitor {
 		OpenArcDocument(server, ctx, docURI, "import lib\n"+typed+
 			") {\n    stage run {\n        1 -> press_a_cmd\n    }\n}\n")
 		items := Completion(server, ctx, docURI, 1, uint32(len(typed))).Items
-		item := MustBeOk(FindCompletion(items, "lib.pressurize"))
+		item := MustBeOK(FindCompletion(items, "lib.pressurize"))
 		Expect(ItemTextEdit(item).NewText).To(Equal("lib.pressurize"))
 	})
 
@@ -306,7 +347,7 @@ stage monitor {
 		typed := "vent_cmd == 1 => tank_a.v"
 		OpenArcDocument(server, ctx, docURI, body+declaration+typed)
 		items := Completion(server, ctx, docURI, 9, uint32(len(typed))).Items
-		item := MustBeOk(FindCompletion(items, "vent"))
+		item := MustBeOK(FindCompletion(items, "vent"))
 		Expect(ItemTextEdit(item).NewText).To(Equal("tank_a.vent"))
 	})
 
@@ -346,9 +387,9 @@ var _ = Describe("A stage or sequence as a parameter in the LSP", func() {
 }
 stage monitor(hf sequence) {
     skip_cmd => hf.s1
-    hf
+    relay(hf)
 }
-sequence hotfire {
+sequence hotfire() {
     stage s1 {
         watch(s2)
     }
@@ -356,8 +397,11 @@ sequence hotfire {
         1 -> vent_cmd
     }
 }
-x := hotfire
+x := hotfire()
 start_cmd => monitor(x)
+stage relay(r sequence) {
+    tank_pt > 60 => r
+}
 `
 	var (
 		server *lsp.Server
@@ -365,22 +409,12 @@ start_cmd => monitor(x)
 		client *MockClient
 	)
 	BeforeEach(func() {
-		channel := func(id int, name string, t types.Type) symbol.Symbol {
-			return symbol.Symbol{
-				Name: name, Kind: symbol.KindChannel, Type: types.Chan(t), ID: id,
-			}
-		}
-		channels := StaticResolver{
-			channel(1, "tank_pt", types.U8()),
-			channel(2, "vent_cmd", types.U8()),
-			channel(3, "skip_cmd", types.Bool()),
-			channel(4, "start_cmd", types.Bool()),
-		}
-		server, docURI, client = SetupTestServerWithClient(lsp.Config{
-			NewRoot: func() *symbol.Symbol {
-				return symbol.NewRoot(channels, stl.NewSymbols())
-			},
-		})
+		server, docURI, client = SetupChannelServer(
+			Channel(1, "tank_pt", types.U8()),
+			Channel(2, "vent_cmd", types.U8()),
+			Channel(3, "skip_cmd", types.Bool()),
+			Channel(4, "start_cmd", types.Bool()),
+		)
 	})
 	position := func(line, char uint32) protocol.TextDocumentPositionParams {
 		return protocol.TextDocumentPositionParams{
@@ -413,7 +447,7 @@ start_cmd => monitor(x)
 		Entry("after an arrow", uint32(1), uint32(21), "target", "stage"),
 		Entry("before a member", uint32(4), uint32(16), "hf", "sequence"),
 		Entry("on a member", uint32(4), uint32(19), "hf", "sequence"),
-		Entry("alone on a line", uint32(5), uint32(4), "hf", "sequence"),
+		Entry("as an argument", uint32(5), uint32(10), "hf", "sequence"),
 	)
 
 	DescribeTable("Should color a member of the parameter as a stage",
@@ -424,7 +458,7 @@ start_cmd => monitor(x)
 				Line:      line,
 				StartChar: char,
 				Length:    2,
-				TokenType: lsp.SemanticTokenTypeFunction,
+				TokenType: tokenTypeStage,
 			}))
 		},
 		Entry("after a flow", uint32(4), uint32(19)),
@@ -446,7 +480,7 @@ start_cmd => monitor(x)
 			Expect(starts).To(Equal([]protocol.Position{
 				{Line: 3, Character: 14},
 				{Line: 4, Character: 16},
-				{Line: 5, Character: 4},
+				{Line: 5, Character: 10},
 			}))
 		},
 		Entry("from the declaration", uint32(3), uint32(14)),
@@ -456,7 +490,7 @@ start_cmd => monitor(x)
 
 var _ = Describe("The type of a stage or sequence parameter in the LSP", func() {
 	const (
-		declarations = `sequence ox_vent {
+		declarations = `sequence ox_vent() {
     stage s1 {
         1 -> vent_cmd
     }
@@ -464,12 +498,12 @@ var _ = Describe("The type of a stage or sequence parameter in the LSP", func() 
         0 -> vent_cmd
     }
 }
-stage safe {
+stage safe() {
     0 -> vent_cmd
 }
-ox := ox_vent
+ox := ox_vent()
 ox2 := ox
-s := safe
+s := safe()
 `
 		content = declarations +
 			`sequence named(vent sequence ox_vent, done stage safe) {
@@ -638,7 +672,7 @@ sequence listed(vent sequence { stage s1, sequence s3 { stage close } }) {
 			"sequence main(vent sequence ox_vent) {\n    stage run {\n"+typed+
 			"\n    }\n}\n")
 		items := Completion(server, ctx, docURI, 16, uint32(len(typed))).Items
-		item := MustBeOk(FindCompletion(items, "s1"))
+		item := MustBeOK(FindCompletion(items, "s1"))
 		Expect(ItemTextEdit(item).NewText).To(Equal("vent.s1"))
 	})
 

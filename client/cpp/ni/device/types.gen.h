@@ -32,8 +32,30 @@
 #include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ni/device/pb/ni_device.pb.h"
-#include "core/pkg/service/ni/device/pb/ni_device.pb.h"
+namespace api::ni_device::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ni_device::pb {
+class AnalogInputPort;
+class AnalogInputPorts;
+class AnalogOutputChannels;
+class AnalogOutputPort;
+class Configuration;
+class CounterInputChannels;
+class CounterPort;
+class Device;
+class DigitalInputChannels;
+class DigitalOutputChannels;
+class DigitalPort;
+class Hardware;
+class Identity;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::ni::device {
 
@@ -67,38 +89,22 @@ constexpr const char *AI_CHANNEL_TYPE_AI_VOLTAGE = "ai_voltage";
 constexpr const char *AI_CHANNEL_TYPE_AI_ACCEL = "ai_accel";
 constexpr const char *AI_CHANNEL_TYPE_AI_BRIDGE = "ai_bridge";
 constexpr const char *AI_CHANNEL_TYPE_AI_CURRENT = "ai_current";
-constexpr const char *AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE = "ai_force_bridge_table";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN = "ai_force_bridge_two_point_lin";
 constexpr const char *AI_CHANNEL_TYPE_AI_FORCE_IEPE = "ai_force_iepe";
 constexpr const char *AI_CHANNEL_TYPE_AI_MICROPHONE = "ai_microphone";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE = "ai_pressure_bridge_table";
-constexpr const char *AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN =
-    "ai_pressure_bridge_two_point_lin";
 constexpr const char *AI_CHANNEL_TYPE_AI_RESISTANCE = "ai_resistance";
 constexpr const char *AI_CHANNEL_TYPE_AI_RTD = "ai_rtd";
 constexpr const char *AI_CHANNEL_TYPE_AI_STRAIN_GAUGE = "ai_strain_gauge";
 constexpr const char *AI_CHANNEL_TYPE_AI_TEMP_BUILTIN = "ai_temp_builtin";
 constexpr const char *AI_CHANNEL_TYPE_AI_THERMOCOUPLE = "ai_thermocouple";
-constexpr const char *AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE = "ai_torque_bridge_table";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN = "ai_torque_bridge_two_point_lin";
 constexpr const char *AI_CHANNEL_TYPE_AI_VELOCITY_IEPE = "ai_velocity_iepe";
 constexpr const char
     *AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE = "ai_accel_4_wire_dc_voltage";
 constexpr const char *AI_CHANNEL_TYPE_AI_ACCEL_CHARGE = "ai_accel_charge";
 constexpr const char *AI_CHANNEL_TYPE_AI_CHARGE = "ai_charge";
 constexpr const char *AI_CHANNEL_TYPE_AI_CURRENT_RMS = "ai_current_rms";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL = "ai_force_bridge_polynomial";
 constexpr const char *AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE = "ai_freq_voltage";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL = "ai_pressure_bridge_polynomial";
 constexpr const char *AI_CHANNEL_TYPE_AI_THERMISTOR_IEX = "ai_thermistor_iex";
 constexpr const char *AI_CHANNEL_TYPE_AI_THERMISTOR_VEX = "ai_thermistor_vex";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL = "ai_torque_bridge_polynomial";
 constexpr const char *AI_CHANNEL_TYPE_AI_VOLTAGE_RMS = "ai_voltage_rms";
 constexpr const char *AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT = "ai_voltage_with_excit";
 
@@ -124,8 +130,6 @@ using Key = x::uuid::UUID;
 
 /// @brief AnalogInputPorts holds the channels that a device reads analog input into.
 struct AnalogInputPorts {
-    /// @brief index is the index channel of the analog input channels.
-    std::optional<::synnax::channel::Key> index;
     /// @brief temperature is the channel that holds the built-in temperature of the
     /// device.
     std::optional<::synnax::channel::Key> temperature;
@@ -145,8 +149,6 @@ struct AnalogInputPorts {
 
 /// @brief AnalogOutputChannels holds the channels of one analog output port.
 struct AnalogOutputChannels {
-    /// @brief state_index is the index channel of the state channel.
-    std::optional<::synnax::channel::Key> state_index;
     /// @brief command is the channel that commands the port.
     std::optional<::synnax::channel::Key> command;
     /// @brief state is the channel that holds the state of the port.
@@ -165,8 +167,6 @@ struct AnalogOutputChannels {
 
 /// @brief CounterInputChannels holds the channels of one counter input.
 struct CounterInputChannels {
-    /// @brief index is the index channel of the counter.
-    std::optional<::synnax::channel::Key> index;
     /// @brief channel is the channel that holds the samples of the counter.
     std::optional<::synnax::channel::Key> channel;
 
@@ -183,8 +183,6 @@ struct CounterInputChannels {
 
 /// @brief DigitalInputChannels holds the channels of one digital input port.
 struct DigitalInputChannels {
-    /// @brief index is the index channel of the port.
-    std::optional<::synnax::channel::Key> index;
     /// @brief lines maps a line number to the channel that holds its samples.
     std::unordered_map<std::uint8_t, ::synnax::channel::Key> lines = {};
 
@@ -201,8 +199,6 @@ struct DigitalInputChannels {
 
 /// @brief DigitalOutputChannels holds the channels of one digital output port.
 struct DigitalOutputChannels {
-    /// @brief state_index is the index channel of the state channels.
-    std::optional<::synnax::channel::Key> state_index;
     /// @brief lines maps a line number to the channels that write to it.
     std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair> lines = {};
 

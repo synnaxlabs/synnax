@@ -8,7 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.impact.client import (
+    MAX_IMPORT_PICKS,
     Client,
+    ImportChange,
     Pick,
     delete_channels,
     delete_groups,
@@ -29,7 +31,8 @@ from synnax.impact.types_gen import (
     DeleteResponse,
     Effect,
     Entry,
-    ImportChange,
+    ImportApplyParams,
+    ImportPlanParams,
     ImportResponse,
     MoveChannelsChange,
     MoveChannelsResponse,
@@ -49,6 +52,7 @@ from synnax.impact.types_gen import (
 
 __all__ = [
     "EXCEPTION_PROVIDER",
+    "MAX_IMPORT_PICKS",
     "ApplyRequest",
     "Change",
     "Client",
@@ -58,7 +62,9 @@ __all__ = [
     "DeleteResponse",
     "Effect",
     "Entry",
+    "ImportApplyParams",
     "ImportChange",
+    "ImportPlanParams",
     "ImportResponse",
     "MoveChannelsChange",
     "MoveChannelsResponse",

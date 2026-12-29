@@ -16,13 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import (
-    color as color_,
-    group as group_,
-    project as project_,
-    resource as resource_,
-    user,
-)
+from synnax import color as color_, project as project_, resource as resource_, user
 from synnax.resource import ID
 from x import filter, spatial
 from x.filter import shorthand
@@ -80,8 +74,6 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
-        groups: Matches the panels in any of the given groups.
-        grouped: Matches the panels in a group, or in no group when false.
         projects: Matches the panels in any of the given projects.
         owners: Matches the drafts of any of the given users.
         owned: Matches the drafts, or the shared panels when false.
@@ -93,13 +85,11 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
-    groups: list[group_.Key] | None = None
-    grouped: bool | None = None
     projects: list[project_.Key] | None = None
     owners: list[user.Key] | None = None
     owned: bool | None = None
 
-    @field_validator("groups", "projects", "owners", mode="before")
+    @field_validator("projects", "owners", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -114,8 +104,6 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
-        "groups": group_.Key | list[group_.Key],
-        "grouped": bool,
         "projects": project_.Key | list[project_.Key],
         "owners": user.Key | list[user.Key],
         "owned": bool,
@@ -221,7 +209,6 @@ class Panel(BaseModel):
             Console draws its default panel icon.
         color: Is the color of the panel's icon, a named color or a fixed color. When
             null, the theme picks it.
-        group: Is the group the panel sits in, if any.
         project: Is the project that holds the panel.
         owner: Is the user whose draft the panel is. Nil for a shared panel.
     """
@@ -231,7 +218,6 @@ class Panel(BaseModel):
     root: Node = Field(default_factory=lambda: LeafNode(variant="leaf", tabs=[]))
     icon: str | None = None
     color: color_.Ref | None = None
-    group: group_.Key | None = None
     project: project_.Key | None = None
     owner: user.Key | None = None
 

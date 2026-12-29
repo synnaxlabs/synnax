@@ -45,6 +45,17 @@ describe("secret/validity", () => {
       });
     });
 
+    it("accepts the time as a Date", () => {
+      expect(Validity.describeCertificate(STORED, NOT_AFTER.date())).toEqual({
+        text: "Expired June 15, 2026",
+        status: "error",
+      });
+      expect(Validity.summarizeCertificate(STORED, NOT_AFTER.date())).toEqual({
+        text: "Expired",
+        status: "error",
+      });
+    });
+
     it("reads as valid before the 30-day expiry window", () => {
       expect(describeAt(NOT_AFTER.sub(TimeSpan.days(31)))).toEqual({
         text: "Expires June 15, 2026",

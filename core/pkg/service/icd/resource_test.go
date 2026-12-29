@@ -101,13 +101,13 @@ func (h *holder) DecodeOrc(r *orc.Reader) (err error) {
 
 // openHolders opens a table of holders whose reference refuses the delete of the ICD
 // that a holder holds.
-func openHolders(ctx context.Context, db *gorp.DB) *gorp.Table[string, holder] {
+func openHolders(ctx context.Context, db *gorp.DB) *gorp.Table[string, *holder] {
 	GinkgoHelper()
-	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, holder]{
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *holder]{
 		DB:   db,
 		Name: "holder",
-		References: []gorp.Reference[string, holder]{gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, holder, icd.Key]{
+		References: []gorp.Reference[string, *holder]{gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[string, *holder, icd.Key]{
 				Name:     "icd",
 				Table:    "icd",
 				OnDelete: gorp.Restrict,
@@ -132,7 +132,7 @@ var _ = Describe("Uses", func() {
 	It("Should return each record that uses the ICD", func(ctx SpecContext) {
 		other := icd.ICD{Name: "Other"}
 		Expect(svc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-		Expect(holders.NewCreate().Entries(&[]holder{
+		Expect(holders.NewCreate().Entries(&[]*holder{
 			{Key: "a", ICD: ic.Key},
 			{Key: "b", ICD: ic.Key},
 			{Key: "c", ICD: other.Key},

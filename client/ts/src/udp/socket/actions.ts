@@ -25,10 +25,11 @@ const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   local: net.bindAddressZ,
-  remote: net.endpointZ.optional(),
+  remote: zod.nullToUndefined(net.endpointZ),
   group: zod.nullToUndefined(z.string()),
   reads: socketZ.shape.reads,
   writes: socketZ.shape.writes,
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Socket>, action: patch.Action): HandlerResult =>

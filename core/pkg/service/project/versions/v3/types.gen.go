@@ -34,7 +34,7 @@ type Project struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Project) Validate() error {
-	v := validate.New("Project")
+	v := validate.New()
 	v.NotEmptyString("name", p.Name)
 	return v.Error()
 }

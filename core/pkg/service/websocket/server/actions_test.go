@@ -94,11 +94,11 @@ var _ = Describe("Actions", func() {
 		res := MustSucceed(server.Reduce(base, set(
 			[]string{"reads"},
 			map[string]any{
-				"a#m": map[string]any{"index": 3, "channels": map[string]any{"/y": 4}},
+				"a#m": map[string]any{"channels": map[string]any{"/y": 4}},
 			},
 		)))
 		Expect(res.Reads).To(Equal(map[string]server.ReadChannels{
-			"a#m": {Index: 3, Channels: map[string]channel.Key{"/y": 4}},
+			"a#m": {Channels: map[string]channel.Key{"/y": 4}},
 		}))
 		Expect(res.Address).To(Equal(base.Address))
 	})
@@ -117,20 +117,24 @@ var _ = Describe("Actions", func() {
 	})
 
 	It("Should set one read and keep the others", func() {
-		base.Reads = map[string]server.ReadChannels{"a#m": {Index: 3}}
+		base.Reads = map[string]server.ReadChannels{
+			"a#m": {Channels: map[string]channel.Key{"/x": 3}},
+		}
 		res := MustSucceed(server.Reduce(base, set(
 			[]string{"reads", "b#m"},
-			map[string]any{"index": 5, "channels": map[string]any{"/y": 6}},
+			map[string]any{"channels": map[string]any{"/y": 6}},
 		)))
 		Expect(res.Reads).To(Equal(map[string]server.ReadChannels{
-			"a#m": {Index: 3},
-			"b#m": {Index: 5, Channels: map[string]channel.Key{"/y": 6}},
+			"a#m": {Channels: map[string]channel.Key{"/x": 3}},
+			"b#m": {Channels: map[string]channel.Key{"/y": 6}},
 		}))
 	})
 
 	It("Should refuse a set into one read", func() {
-		base.Reads = map[string]server.ReadChannels{"a#m": {Index: 3}}
-		Expect(server.Reduce(base, set([]string{"reads", "a#m", "index"}, 4))).
+		base.Reads = map[string]server.ReadChannels{
+			"a#m": {Channels: map[string]channel.Key{"/x": 3}},
+		}
+		Expect(server.Reduce(base, set([]string{"reads", "a#m", "channels"}, 4))).
 			Error().To(MatchError(ContainSubstring("takes only a whole set")))
 	})
 

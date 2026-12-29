@@ -89,7 +89,7 @@ automation created, keep its key in a variable:
 ```arc channels="start_cmd, stop_cmd" bodies="test, run"
 import ranges
 
-sequence test {
+sequence test() {
     key := ranges.create("Hotfire", "", "#3bc454")
     stage run {
         stop_cmd == 1 => next
@@ -97,5 +97,5 @@ sequence test {
     ranges.end(key=key)
 }
 
-start_cmd == 1 => test
+start_cmd == 1 => test()
 ```

@@ -42,10 +42,17 @@ type Provider interface {
 // ProviderConfig is the configuration for creating a new Provider.
 type ProviderConfig struct {
 	// Insecure indicates whether the node should run in insecure mode.
+	//
+	// [OPTIONAL] - Defaults to true.
 	Insecure *bool
 	// KeyExchange sets the TLS key exchange groups that each listener accepts. The
 	// Provider logs one warning for each remote host that it refuses.
+	//
+	// [OPTIONAL] - Defaults to any.
 	KeyExchange KeyExchange
+	// LoaderConfig sets where the Provider reads the certificates and keys from.
+	//
+	// [OPTIONAL] - Defaults to cert.DefaultLoaderConfig.
 	cert.LoaderConfig
 }
 
@@ -61,7 +68,7 @@ func (pc ProviderConfig) Override(other ProviderConfig) ProviderConfig {
 
 // Validate implements [config.Config].
 func (pc ProviderConfig) Validate() error {
-	v := validate.New("security.provider")
+	v := validate.New()
 	v.NotNil("insecure", pc.Insecure)
 	v.Ternaryf(
 		"key_exchange",

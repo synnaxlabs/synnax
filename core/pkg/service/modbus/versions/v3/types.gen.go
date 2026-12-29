@@ -31,10 +31,10 @@ type RegisterValue struct {
 	// DataType is the data type the register contents are interpreted as.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// BytesSwapped is true when the byte order within each 16-bit word is swapped. When
-	// absent, the device's byte order applies.
+	// absent, the bytes_swapped of the server connection applies.
 	BytesSwapped *bool `json:"bytes_swapped,omitzero" msgpack:"bytes_swapped,omitempty"`
 	// WordsSwapped is true when the word order of multi-register values is swapped.
-	// When absent, the device's word order applies.
+	// When absent, the words_swapped of the server connection applies.
 	WordsSwapped *bool `json:"words_swapped,omitzero" msgpack:"words_swapped,omitempty"`
 }
 
@@ -52,7 +52,7 @@ type RegisterBit struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RegisterBit) Validate() error {
-	v := validate.New("RegisterBit")
+	v := validate.New()
 	v.LessThanEq("bit", r.Bit, 15)
 	return v.Error()
 }
@@ -62,14 +62,14 @@ type RegisterString struct {
 	// Length is the number of characters, two to each register.
 	Length uint16 `json:"length" msgpack:"length"`
 	// BytesSwapped is true when the two characters of each register are swapped. When
-	// absent, the device's byte order applies.
+	// absent, the bytes_swapped of the server connection applies.
 	BytesSwapped *bool `json:"bytes_swapped,omitzero" msgpack:"bytes_swapped,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RegisterString) Validate() error {
-	v := validate.New("RegisterString")
+	v := validate.New()
 	v.GreaterThanEq("length", r.Length, 1)
 	v.LessThanEq("length", r.Length, 250)
 	return v.Error()
@@ -160,7 +160,7 @@ func (HoldingRegisterStringReadChannel) isReadChannelVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HoldingRegisterStringReadChannel) Validate() error {
-	v := validate.New("HoldingRegisterStringReadChannel")
+	v := validate.New()
 	v.Exec(h.RegisterString.Validate)
 	return v.Error()
 }
@@ -176,7 +176,7 @@ func (InputRegisterStringReadChannel) isReadChannelVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputRegisterStringReadChannel) Validate() error {
-	v := validate.New("InputRegisterStringReadChannel")
+	v := validate.New()
 	v.Exec(i.RegisterString.Validate)
 	return v.Error()
 }
@@ -192,7 +192,7 @@ func (HoldingRegisterBitReadChannel) isReadChannelVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HoldingRegisterBitReadChannel) Validate() error {
-	v := validate.New("HoldingRegisterBitReadChannel")
+	v := validate.New()
 	v.Exec(h.RegisterBit.Validate)
 	return v.Error()
 }
@@ -208,7 +208,7 @@ func (InputRegisterBitReadChannel) isReadChannelVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputRegisterBitReadChannel) Validate() error {
-	v := validate.New("InputRegisterBitReadChannel")
+	v := validate.New()
 	v.Exec(i.RegisterBit.Validate)
 	return v.Error()
 }
@@ -399,7 +399,7 @@ func (u ReadChannel) Type() ReadChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadChannel) Validate() error {
-	v := validate.New("ReadChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case HoldingRegisterStringReadChannel:
@@ -521,7 +521,7 @@ func (HoldingRegisterBitWriteChannel) isWriteChannelVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HoldingRegisterBitWriteChannel) Validate() error {
-	v := validate.New("HoldingRegisterBitWriteChannel")
+	v := validate.New()
 	v.Exec(h.RegisterBit.Validate)
 	return v.Error()
 }
@@ -631,7 +631,7 @@ func (u WriteChannel) Type() WriteChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteChannel) Validate() error {
-	v := validate.New("WriteChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case HoldingRegisterBitWriteChannel:
@@ -706,7 +706,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.Exec(r.ReadConfig.Validate)
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -724,7 +724,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Channels {
 		v.Exec(func() error { return validate.PathedError(w.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

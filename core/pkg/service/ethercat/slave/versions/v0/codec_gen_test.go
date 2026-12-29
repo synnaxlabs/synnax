@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -923,24 +924,23 @@ var _ = Describe("Codec", func() {
 						Value:                102,
 					}},
 				},
-				ReadIndex:       new(channel.Key(103)),
-				WriteStateIndex: new(channel.Key(104)),
 				ReadBindings: []v0.ReadBinding{
 					{
-						Index:    106,
-						SubIndex: 107,
+						Index:    104,
+						SubIndex: 105,
 						Samples:  v0.Samples("raw"),
-						Channel:  channel.Key(109),
+						Channel:  channel.Key(107),
 					},
 				},
 				WriteBindings: []v0.WriteBinding{
 					{
-						Index:    111,
-						SubIndex: 112,
-						Command:  channel.Key(113),
-						State:    new(channel.Key(114)),
+						Index:    109,
+						SubIndex: 110,
+						Command:  channel.Key(111),
+						State:    new(channel.Key(112)),
 					},
 				},
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
 			}),
 			Entry("zero values", v0.Slave{
 				Key:               uuid.Nil(),
@@ -959,10 +959,9 @@ var _ = Describe("Codec", func() {
 				Disabled:          false,
 				OpMode:            nil,
 				StartupParameters: []v0.StartupParameter{},
-				ReadIndex:         nil,
-				WriteStateIndex:   nil,
 				ReadBindings:      []v0.ReadBinding{},
 				WriteBindings:     []v0.WriteBinding{},
+				Project:           nil,
 			}),
 			Entry("empty collections", v0.Slave{
 				Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -1007,10 +1006,9 @@ var _ = Describe("Codec", func() {
 					Sync1Cycle:     new(telem.TimeSpan(40)),
 				}),
 				StartupParameters: []v0.StartupParameter{},
-				ReadIndex:         new(channel.Key(42)),
-				WriteStateIndex:   new(channel.Key(43)),
 				ReadBindings:      []v0.ReadBinding{},
 				WriteBindings:     []v0.WriteBinding{},
+				Project:           new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782b"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -1855,24 +1853,23 @@ func BenchmarkEncodeDecodeSlave(b *testing.B) {
 				Value:                102,
 			}},
 		},
-		ReadIndex:       new(channel.Key(103)),
-		WriteStateIndex: new(channel.Key(104)),
 		ReadBindings: []v0.ReadBinding{
 			{
-				Index:    106,
-				SubIndex: 107,
+				Index:    104,
+				SubIndex: 105,
 				Samples:  v0.Samples("raw"),
-				Channel:  channel.Key(109),
+				Channel:  channel.Key(107),
 			},
 		},
 		WriteBindings: []v0.WriteBinding{
 			{
-				Index:    111,
-				SubIndex: 112,
-				Command:  channel.Key(113),
-				State:    new(channel.Key(114)),
+				Index:    109,
+				SubIndex: 110,
+				Command:  channel.Key(111),
+				State:    new(channel.Key(112)),
 			},
 		},
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -3284,24 +3281,23 @@ func FuzzDecodeSlave(f *testing.F) {
 					Value:                102,
 				}},
 			},
-			ReadIndex:       new(channel.Key(103)),
-			WriteStateIndex: new(channel.Key(104)),
 			ReadBindings: []v0.ReadBinding{
 				{
-					Index:    106,
-					SubIndex: 107,
+					Index:    104,
+					SubIndex: 105,
 					Samples:  v0.Samples("raw"),
-					Channel:  channel.Key(109),
+					Channel:  channel.Key(107),
 				},
 			},
 			WriteBindings: []v0.WriteBinding{
 				{
-					Index:    111,
-					SubIndex: 112,
-					Command:  channel.Key(113),
-					State:    new(channel.Key(114)),
+					Index:    109,
+					SubIndex: 110,
+					Command:  channel.Key(111),
+					State:    new(channel.Key(112)),
 				},
 			},
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3327,10 +3323,9 @@ func FuzzDecodeSlave(f *testing.F) {
 			Disabled:          false,
 			OpMode:            nil,
 			StartupParameters: []v0.StartupParameter{},
-			ReadIndex:         nil,
-			WriteStateIndex:   nil,
 			ReadBindings:      []v0.ReadBinding{},
 			WriteBindings:     []v0.WriteBinding{},
+			Project:           nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3382,10 +3377,9 @@ func FuzzDecodeSlave(f *testing.F) {
 				Sync1Cycle:     new(telem.TimeSpan(40)),
 			}),
 			StartupParameters: []v0.StartupParameter{},
-			ReadIndex:         new(channel.Key(42)),
-			WriteStateIndex:   new(channel.Key(43)),
 			ReadBindings:      []v0.ReadBinding{},
 			WriteBindings:     []v0.WriteBinding{},
+			Project:           new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
