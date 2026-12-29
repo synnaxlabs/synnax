@@ -884,7 +884,8 @@ func (p *pacer) prev(
 	return sent || sampled, nil
 }
 
-// widen has each clock read wide chunks, until narrow.
+// widen has each clock read wide chunks, until narrow. It does nothing when the chunks
+// of the read are that wide already.
 func (p *pacer) widen(ctx context.Context) error {
 	if p.fill == 0 || p.fill >= maxClockChunk {
 		return nil

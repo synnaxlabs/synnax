@@ -2007,7 +2007,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		)
 
 		DescribeTable(
-			"Should reduce both sums of a chain, read from the middle, as the "+
+			"Should reduce both calculations of a chain, read from the middle, as the "+
 				"outputs of a full read",
 			func(ctx SpecContext, prefix string, a, b []float64, from float64) {
 				calc := sum(ctx, prefix, [][]float64{a}, [][]float64{b})
@@ -2571,7 +2571,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(values(out[calc.Key()])).To(HaveEach(float32(14)))
 		})
 
-		It("Should give a running operation only the samples of each Next", func(
+		It("Should give a running operation no sample past the end of each Next", func(
 			ctx SpecContext,
 		) {
 			create(ctx, "stepped_fast", span(1, 10), seconds)
