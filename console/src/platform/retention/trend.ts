@@ -344,9 +344,11 @@ export const nameFill = (trend: Trend, room: Size): string => {
 };
 
 /** Says how much new data comes in a day, and how much of it rules delete. */
-export const nameGrowth = ({ growth, removed, removing }: Trend): string => {
+export const nameGrowth = ({ days, growth, removed, removing }: Trend): string => {
   if (Math.round(growth) === 0)
     return `No new data in the last ${pluralize("day", RECENT_DAYS, true)}.`;
+  // The growth is then all of the data, not what a day adds.
+  if (days < 1) return "The saved data covers less than a day.";
   const grows = `About ${SavedData.nameSize(growth)} of new data a day.`;
   if (Math.round(removed) === 0) return grows;
   const verb = removing ? "delete" : "will delete";

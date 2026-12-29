@@ -99,6 +99,19 @@ describe("useTrend", () => {
     expect(nameFill(trend, 10)).toBe("Not enough data yet for a forecast");
   });
 
+  it("should name no rate before the data covers a day", async () => {
+    const { key } = await client.channels.create({
+      name: uniqueName("hour"),
+      dataType: DataType.FLOAT64,
+    });
+    const start = TimeStamp.now().sub(TimeSpan.HOUR);
+    const time = Array.from({ length: 60 }, (_, i) => start.add(TimeSpan.minutes(i)));
+    await client.write(start, { time, [key]: time.map((_, i) => i) });
+    const trend = await loadTrend([key]);
+    expect(Retention.nameGrowth(trend)).toBe("The saved data covers less than a day.");
+    expect(nameFill(trend, 1)).toBe("Not enough data yet for a forecast");
+  });
+
   it("should say so when there is no new data", async () => {
     const { key } = await client.channels.create({
       name: uniqueName("old"),
