@@ -306,6 +306,15 @@ func (p *progress) take() *batch {
 	return b
 }
 
+// hold makes b owe only the values of the ranges with keys, which the other Core has
+// now. When a person deletes one there, the task then never makes it again.
+func (p *progress) hold(b *batch, keys ...ranger.Key) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	b.added.Remove(keys...)
+	b.changed.Add(keys...)
+}
+
 // settle ends the pass that sent b. What it did not send waits again.
 func (p *progress) settle(b *batch, refused map[ranger.Key]refusal, sent bool) {
 	p.mu.Lock()

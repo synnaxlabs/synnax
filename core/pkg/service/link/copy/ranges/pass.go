@@ -322,6 +322,11 @@ func (s *pass) plan() {
 			s.create(r)
 		}
 	}
+	s.progress.hold(s.batch, keysOf(s.updates)...)
+}
+
+func keysOf(ranges []ranger.Range) []ranger.Key {
+	return lo.Map(ranges, func(r ranger.Range, _ int) ranger.Key { return r.Key })
 }
 
 // place reports whether the other Core has the range with key once creates are made. It
@@ -348,12 +353,9 @@ func (s *pass) create(r ranger.Range) {
 	s.creates = append(s.creates, r)
 }
 
-// refuse keeps err for the range with key, which the pass then leaves out. A range that
-// a person deleted there during the pass is no refusal.
+// refuse keeps err for the range with key, which the pass then leaves out.
 func (s *pass) refuse(key ranger.Key, err error) {
-	if !errors.Is(err, query.ErrNotFound) {
-		s.refused[key] = refusal{name: s.here[key].Name, reason: err.Error()}
-	}
+	s.refused[key] = refusal{name: s.here[key].Name, reason: err.Error()}
 	isIt := func(r ranger.Range, _ int) bool { return r.Key == key }
 	s.creates = lo.Reject(s.creates, isIt)
 	s.updates = lo.Reject(s.updates, isIt)
@@ -419,10 +421,13 @@ func (s *pass) createRanges(ctx context.Context) error {
 				part[i].Parent = nil
 			}
 		}
-		_, err := s.to.Core.Send[ranges, ranges](
+		if _, err := s.to.Core.Send[ranges, ranges](
 			ctx, rangeCreatePath, ranges{Ranges: part},
-		)
-		return err
+		); err != nil {
+			return err
+		}
+		s.progress.hold(s.batch, keysOf(part)...)
+		return nil
 	}, func(r ranger.Range, err error) { s.refuse(r.Key, err) })
 }
 

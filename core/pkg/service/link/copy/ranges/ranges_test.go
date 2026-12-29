@@ -578,6 +578,20 @@ var _ = Describe("Ranges", func() {
 	})
 
 	Describe("A cut", func() {
+		It("Should send the metadata of a range that is there without it", func(
+			ctx SpecContext,
+		) {
+			r := createRange(ctx, b.here, ranger.Range{Name: "Hot fire"})
+			setPair(ctx, b.here, kv.Pair{Range: r.Key, Key: "part", Value: "A1"})
+			// A cut after the create and before the metadata leaves this.
+			createRange(ctx, b.there, ranger.Range{
+				Key: r.Key, Name: "Hot fire", Origin: &b.here.ClusterKey,
+			})
+			b.start(ctx, 0)
+			b.settled(ctx)
+			Expect(pairsOf(ctx, b.there, r.Key)).
+				To(Equal(map[string]string{"part": "A1"}))
+		})
 		It("Should keep one entry for many edits, and send the last values", func(
 			ctx SpecContext,
 		) {
@@ -823,12 +837,19 @@ var _ = Describe("Ranges", func() {
 					HaveField("Description", ContainSubstring(
 						"The other Core refused Huge: it is larger than 4 MiB",
 					)),
-					HaveField("Details.Added", Equal([]ranger.Key{huge.Key})),
+					HaveField("Details.Added", BeEmpty()),
+					HaveField("Details.Changed", Equal([]ranger.Key{huge.Key})),
 				))
 			for _, r := range big {
 				Expect(pairsOf(ctx, b.there, r.Key)).
 					To(HaveKeyWithValue("log", HaveLen(1<<20)))
 			}
+			By("Not making the range again once a person deleted it there")
+			deleteRange(ctx, b.there, huge.Key)
+			edit(ctx, b.here, huge.Key, "name", "Still huge")
+			b.settled(ctx)
+			Expect(find(ctx, b.there, huge.Key)).
+				Error().To(MatchError(query.ErrNotFound))
 		})
 		It(
 			"Should send nothing to another Core behind the link",
