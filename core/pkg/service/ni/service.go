@@ -153,14 +153,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	s.Chassis.OnProjectSet(s.Devices.FollowChassis)
 	if cfg.Legacy != nil {
-		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
-			Instrumentation: cfg.Instrumentation,
-			DB:              cfg.DB,
-			Namespace:       "ni_cutover",
-			Migrations: []gorp.Migration{
-				s.legacyMigration(cfg.Legacy, cfg.Status),
-			},
-		}); !ok(err, nil) {
+		if err = s.cutover(ctx, cfg); !ok(err, nil) {
 			return nil, err
 		}
 	}
@@ -168,6 +161,29 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// cutover moves the legacy devices into the chassis and device tables. It first brings
+// the stored configs to the shape that the move reads.
+func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
+	for ns, migrations := range configsBeforeFill() {
+		if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       ns,
+			Migrations:      migrations,
+		}); err != nil {
+			return err
+		}
+	}
+	return gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       "ni_cutover",
+		Migrations: []gorp.Migration{
+			s.legacyMigration(cfg.Legacy, cfg.Status),
+		},
+	})
 }
 
 // openTasks opens the config store of each task type of s. It gives each to ok, the
@@ -193,12 +209,12 @@ func (s *Service) openTasks(
 		return err
 	}
 	if s.DigitalRead, err = config.OpenService(
-		ctx, digitalReadServiceConfig(cfg, s.Devices),
+		ctx, s.digitalReadServiceConfig(cfg),
 	); !ok(err, s.DigitalRead) {
 		return err
 	}
 	if s.DigitalWrite, err = config.OpenService(
-		ctx, digitalWriteServiceConfig(cfg, s.Devices),
+		ctx, s.digitalWriteServiceConfig(cfg),
 	); !ok(err, s.DigitalWrite) {
 		return err
 	}
@@ -225,6 +241,7 @@ func (s *Service) analogReadServiceConfig(
 			analogReadSamplesMigration,
 		},
 		Points:          analogReadPoints,
+		Slots:           s.analogReadSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_analog_read",
 		Rates:           analogReadRates,
@@ -282,6 +299,7 @@ func (s *Service) analogWriteServiceConfig(
 			gorp.DanglingMigration(danglingDevices),
 		},
 		Points:          analogWritePoints,
+		Slots:           s.analogWriteSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_analog_write",
 		Rates:           analogWriteRates,
@@ -335,6 +353,7 @@ func (s *Service) counterReadServiceConfig(
 			counterReadSamplesMigration,
 		},
 		Points:          counterReadPoints,
+		Slots:           s.counterReadSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_counter_read",
 		Rates:           counterReadRates,
@@ -381,9 +400,8 @@ func (s *Service) counterReadServiceConfig(
 
 // digitalReadServiceConfig returns the config of the store of digital read tasks, whose
 // devices the service devices holds.
-func digitalReadServiceConfig(
+func (s *Service) digitalReadServiceConfig(
 	cfg ServiceConfig,
-	devices *device.Service,
 ) config.ServiceConfig[DigitalReadConfig, *DigitalReadConfig] {
 	return config.ServiceConfig[DigitalReadConfig, *DigitalReadConfig]{
 		DB:         cfg.DB,
@@ -395,6 +413,7 @@ func digitalReadServiceConfig(
 			digitalReadSamplesMigration,
 		},
 		Points:          digitalReadPoints,
+		Slots:           s.digitalReadSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_digital_read",
 		Rates:           digitalReadRates,
@@ -405,7 +424,7 @@ func digitalReadServiceConfig(
 		PatchEntry:      (*DigitalReadConfig).Patch,
 		HashEntry:       (*DigitalReadConfig).HashContent,
 		HashReferences: hashDevices(
-			devices,
+			s.Devices,
 			func(c *DigitalReadConfig) []DIChannel { return c.Channels },
 			func(ch DIChannel) (*device.Key, bool) {
 				return ch.Device, ch.Disabled
@@ -424,9 +443,8 @@ func digitalReadServiceConfig(
 
 // digitalWriteServiceConfig returns the config of the store of digital write tasks,
 // whose devices the service devices holds.
-func digitalWriteServiceConfig(
+func (s *Service) digitalWriteServiceConfig(
 	cfg ServiceConfig,
-	devices *device.Service,
 ) config.ServiceConfig[DigitalWriteConfig, *DigitalWriteConfig] {
 	return config.ServiceConfig[DigitalWriteConfig, *DigitalWriteConfig]{
 		DB:         cfg.DB,
@@ -437,6 +455,7 @@ func digitalWriteServiceConfig(
 			gorp.DanglingMigration(danglingDevices),
 		},
 		Points:          digitalWritePoints,
+		Slots:           s.digitalWriteSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ni_digital_write",
 		Rates:           digitalWriteRates,
@@ -447,7 +466,7 @@ func digitalWriteServiceConfig(
 		PatchEntry:      (*DigitalWriteConfig).Patch,
 		HashEntry:       (*DigitalWriteConfig).HashContent,
 		HashReferences: hashDevices(
-			devices,
+			s.Devices,
 			func(c *DigitalWriteConfig) []DOChannel { return c.Channels },
 			func(ch DOChannel) (*device.Key, bool) {
 				return ch.Device, ch.Disabled

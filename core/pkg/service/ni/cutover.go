@@ -41,7 +41,8 @@ import (
 // the first in port number order keeps it. A device with no resource name takes its key
 // as one. A device whose properties do not decode, whose rack does not exist, whose
 // typed row is invalid, or that is simulated and shares its resource name on its rack
-// is dropped. Every NI device leaves the legacy table.
+// is dropped. Every NI device leaves the legacy table. Before the move, each task entry
+// with no channel takes the one that the port map of its device holds.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
@@ -129,6 +130,9 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 			})),
 		&rows,
 	).Exec(ctx, c.tx); err != nil || len(rows) == 0 {
+		return err
+	}
+	if err := fillFromPorts(ctx, c.tx, c.svc.channels, rows); err != nil {
 		return err
 	}
 	props := make([]legacyProperties, len(rows))

@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -410,6 +411,98 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Servers.NewWriter(tx).Create(ctx, &srv)
 			})).To(Succeed())
+		})
+
+		slots := func(
+			ctx SpecContext,
+			store config.Store,
+			cfg msgpack.EncodedJSON,
+		) ([]config.Slot, error) {
+			GinkgoHelper()
+			key := MustSucceed(tasks.Create(ctx, store, cfg))
+			return store.Slots(ctx, db, key)
+		}
+
+		It("Should return the slots of a read task", func(ctx SpecContext) {
+			factor := scale.Scale{
+				Name:  uuid.New().String(),
+				Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 2}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return scales.NewWriter(tx).Create(ctx, &factor)
+			})).To(Succeed())
+			found := MustSucceed(slots(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": srv.Key,
+				"channels": []any{
+					map[string]any{
+						"key": "a", "node_id": "NS=2;S=T", "node_name": "Pump temp",
+						"data_type": "int16", "scale": factor.Key,
+						"raw": map[string]any{"channel": 0},
+					},
+					map[string]any{
+						"key": "b", "node_id": "NS=2;S=T", "field": "On",
+						"name": "pump_on", "data_type": "uint8", "disabled": true,
+						"channel": channels[0],
+					},
+				},
+			}))
+			Expect(found).To(HaveLen(3))
+			Expect(found[0].Accepts).To(ContainElement(telem.Int16T))
+			Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
+			Expect(found[2].Accepts).To(ContainElements(telem.Uint8T, telem.Float64T))
+			found[0].Accepts, found[2].Accepts = nil, nil
+			Expect(found).To(Equal([]config.Slot{
+				{
+					Name:      "Pump_temp",
+					Entry:     "Pump temp (NS=2;S=T)",
+					DataType:  telem.Float64T,
+					Path:      []string{"channels", "a", "channel"},
+					Position:  []string{"channels", "0", "channel"},
+					Exclusive: true,
+				},
+				{
+					Entry:     "the raw reading of Pump temp (NS=2;S=T)",
+					Path:      []string{"channels", "a", "raw", "channel"},
+					Position:  []string{"channels", "0", "raw", "channel"},
+					Exclusive: true,
+					RawOf:     true,
+				},
+				{
+					Name:      "pump_on",
+					Entry:     "On of NS=2;S=T",
+					DataType:  telem.Uint8T,
+					Path:      []string{"channels", "b", "channel"},
+					Position:  []string{"channels", "1", "channel"},
+					Channel:   channels[0],
+					Disabled:  true,
+					Exclusive: true,
+				},
+			}))
+		})
+
+		It("Should return the slots of a write task", func(ctx SpecContext) {
+			found := MustSucceed(slots(ctx, svc.Write, msgpack.EncodedJSON{
+				"device": srv.Key,
+				"channels": []any{map[string]any{
+					"key": "a", "node_id": "NS=2;S=V", "node_name": "2nd valve",
+					"data_type": "string",
+				}},
+			}))
+			Expect(found).To(Equal([]config.Slot{{
+				Name:     "_2nd_valve_cmd",
+				Entry:    "2nd valve (NS=2;S=V)",
+				DataType: telem.StringT,
+				Accepts:  []telem.DataType{telem.StringT},
+				Path:     []string{"channels", "a", "cmd_channel"},
+				Position: []string{"channels", "0", "cmd_channel"},
+			}}))
+		})
+
+		It("Should refuse the slots of a task with no server", func(ctx SpecContext) {
+			for _, store := range []config.Store{svc.Read, svc.Write} {
+				Expect(slots(ctx, store, msgpack.EncodedJSON{})).Error().
+					To(MatchError(ContainSubstring("device: choose a server")))
+			}
 		})
 
 		DescribeTable("Should return the node that a task reads or writes each "+

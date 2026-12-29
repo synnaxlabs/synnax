@@ -53,6 +53,19 @@ type Slot struct {
 	RawOf bool
 }
 
+// AnalogTypes returns the data types that the channel of an analog entry may have. It
+// leaves out uint8: such a channel comes from a port that was digital.
+func AnalogTypes() []telem.DataType {
+	return []telem.DataType{
+		telem.Float32T, telem.Float64T,
+		telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T,
+		telem.Uint16T, telem.Uint32T, telem.Uint64T,
+	}
+}
+
+// DigitalTypes returns the data types that the channel of a digital entry may have.
+func DigitalTypes() []telem.DataType { return append(AnalogTypes(), telem.Uint8T) }
+
 // SlotsFunc returns the slots of e in deploy order. snap reads the records that e
 // references, such as the device that names the channels. It writes nothing.
 type SlotsFunc[E any] func(ctx context.Context, snap gorp.Snapshot, e E) ([]Slot, error)
