@@ -11,8 +11,8 @@ package v2
 
 import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
-// NameMigration names each stored device whose name breaks the rule of resource.Name,
-// as resource.CleanName does. The typed devices copy the name.
+// NameMigration corrects the name of each stored device that breaks the rule of
+// resource.Name. The typed devices copy the name.
 var NameMigration = resource.NewNameMigration[Key](
 	"Device",
 	func(d *Device) string { return d.Name },
