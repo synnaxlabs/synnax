@@ -138,8 +138,6 @@ const (
 	verbStop      = "stop"
 	verbRestart   = "restart"
 	verbSet       = "set"
-	verbLog       = "log"
-	verbSupport   = "support-file"
 	verbUpdate    = "update"
 	verbWhenIdle  = "update-when-idle"
 
@@ -155,21 +153,17 @@ const (
 	answerTimeout  = 30 * time.Second
 )
 
-// Actions are what Answer does for an administrator.
+// Actions are what Answer does with the service.
 type Actions struct {
+	// Restart restarts the Core for any user. It fails under a hold.
+	Restart func() error
 	// StartHeld ends a hold and starts the Core.
 	StartHeld func() error
 	// Stop stops the Core and holds it for the administrator with the given name.
 	Stop func(administrator string) error
-	// Restart restarts the Core.
-	Restart func() error
 	// Set changes a setting of the Core. It checks both values, which come from the
 	// request.
 	Set func(setting, value string) error
-	// Log returns the recent log of the Core.
-	Log func() ([]byte, error)
-	// SupportFile returns the support file of the Core.
-	SupportFile func() ([]byte, error)
 }
 
 // handedOver holds the arguments of the `synnax` command for each verb that another
@@ -206,21 +200,20 @@ func change(f func() error) func() ([]byte, error) {
 // user of the computer, so it does only what a request names from a fixed list, and
 // repeats nothing of the request.
 //
-// A request is one line. The line "start" starts the Core for any user, and fails under
-// a hold. Four lines work only for root, which is the Core: "update-resume-when-idle",
-// "core-update" or "core-update-when-idle" with a version, and "core-update-resume".
-// Each other line needs an administrator: "start-held", "stop", "restart", "set" with a
-// setting and a value, "log", "support-file", "update" or "update-when-idle" with a
+// A request is one line. The lines "start" and "restart" start the Core for any user,
+// and fail under a hold. Four lines work only for root, which is the Core:
+// "update-resume-when-idle", "core-update" or "core-update-when-idle" with a version,
+// and "core-update-resume". Each other line needs an administrator: "start-held",
+// "stop", "set" with a setting and a value, "update" or "update-when-idle" with a
 // version, "update-file", "update-file-when-idle", "update-resume", "update-cancel",
 // "update-retry", "undo", "setup", and "uninstall". After such a line comes the
 // external form of a macOS authorization, which must give the right controlRight. After
 // that comes the content of the file, or the new password for "setup", as
 // answer.NewFile reads it.
 //
-// The answer to "log" and "support-file" holds the bytes of the file, so no request
-// names a path. The answer to a line that starts with "core" holds the ID of the
-// process that updates the Core. For each request of an administrator from "update" on,
-// another process reads the rest and answers.
+// The answer to a line that starts with "core" holds the ID of the process that updates
+// the Core. For each request of an administrator from "update" on, another process
+// reads the rest and answers.
 func (h Host) Answer(conn net.Conn, actions Actions) error {
 	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
 		return err
@@ -246,12 +239,8 @@ func (h Host) Answer(conn net.Conn, actions Actions) error {
 			return nil
 		}
 	}
-	timeout := requestTimeout
-	if len(data) > 0 {
-		timeout = answerTimeout
-	}
 	return errors.Combine(
-		conn.SetDeadline(time.Now().Add(timeout)),
+		conn.SetDeadline(time.Now().Add(requestTimeout)),
 		answer.Write(conn, data, err),
 	)
 }
@@ -306,11 +295,7 @@ func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool)
 			return actions.Stop(name)
 		}), administrator: true}, true
 	case verbRestart:
-		return request{do: change(actions.Restart), administrator: true}, true
-	case verbLog:
-		return request{do: actions.Log, administrator: true}, true
-	case verbSupport:
-		return request{do: actions.SupportFile, administrator: true}, true
+		return request{do: change(actions.Restart)}, true
 	case verbResume:
 		return request{do: change(func() error {
 			_, err := h.startForCore(conn, launch.ResumeArgs(true))
@@ -452,14 +437,21 @@ func (h Host) startForUser() error {
 
 // RequestStart asks the control job to start the Core, which any user may do.
 func (h Host) RequestStart() error {
-	return h.request(verbStart, "the Core", answer.Read)
+	return h.request(verbStart, "the Core", answerTimeout, answer.Read)
+}
+
+// RequestRestart asks the control job to restart the Core, which any user may do. It
+// returns once the Core serves again. The start has no time limit, because the first
+// start of a new version updates the data.
+func (h Host) RequestRestart() error {
+	return h.request(verbRestart, "the Core", 0, answer.Read)
 }
 
 // RequestResume asks the control job to install the update that waits, unless something
 // records, which only root may do. It returns once the update starts, and the update
 // then stops the Core.
 func (h Host) RequestResume() error {
-	return h.request(verbResume, "the update", answer.Read)
+	return h.request(verbResume, "the update", answerTimeout, answer.Read)
 }
 
 // RequestUpdate asks the control job to update the Core to version to for a client of
@@ -482,17 +474,19 @@ func (h Host) RequestResumeNow() (uint32, error) {
 // requestProcess asks the control job for line, and returns the ID of the process that
 // it starts.
 func (h Host) requestProcess(line string) (process uint32, err error) {
-	err = h.request(line, "the update", func(r io.Reader) (err error) {
+	read := func(r io.Reader) (err error) {
 		process, err = answer.ReadID(r)
 		return err
-	})
+	}
+	err = h.request(line, "the update", answerTimeout, read)
 	return process, err
 }
 
 // request asks the control job for line, which starts what subject names, and gives the
-// answer to read.
+// answer to read. The answer must come within limit, unless limit is 0.
 func (h Host) request(
 	line, subject string,
+	limit time.Duration,
 	read func(io.Reader) error,
 ) (err error) {
 	if installed, err := h.Installed(); err != nil {
@@ -505,7 +499,11 @@ func (h Host) request(
 		return errors.Wrapf(err, "failed to ask macOS to start %s", subject)
 	}
 	defer func() { err = errors.Combine(err, conn.Close()) }()
-	if err = conn.SetDeadline(time.Now().Add(answerTimeout)); err != nil {
+	var deadline time.Time
+	if limit > 0 {
+		deadline = time.Now().Add(limit)
+	}
+	if err = conn.SetDeadline(deadline); err != nil {
 		return err
 	}
 	if _, err = io.WriteString(conn, line+"\n"); err != nil {

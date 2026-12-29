@@ -100,8 +100,8 @@ Scale::to_proto() const {
     ::service::scale::pb::Scale pb;
     pb.set_key(this->key.to_string());
     pb.set_name(this->name);
-    pb.set_input_unit(this->input_unit);
-    pb.set_output_unit(this->output_unit);
+    pb.set_raw_unit(this->raw_unit);
+    pb.set_scaled_unit(this->scaled_unit);
     {
         auto [v, err] = ::x::curve::to_proto(this->curve);
         if (err) return {{}, err};
@@ -130,8 +130,8 @@ Scale::from_proto(const ::service::scale::pb::Scale &pb) {
         cpp.key = v;
     }
     cpp.name = pb.name();
-    cpp.input_unit = pb.input_unit();
-    cpp.output_unit = pb.output_unit();
+    cpp.raw_unit = pb.raw_unit();
+    cpp.scaled_unit = pb.scaled_unit();
     {
         auto [v, err] = ::x::curve::curve_from_proto(pb.curve());
         if (err) return {{}, err};

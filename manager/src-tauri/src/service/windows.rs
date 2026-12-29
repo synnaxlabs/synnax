@@ -10,7 +10,8 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Read, Write};
-use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -242,10 +243,20 @@ pub fn change(change: Change, held: bool, input: Input) -> Answer {
         return read_start(unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) })
             .map(|()| Vec::new());
     }
-    elevate(&command(change), open_content(change, input)?)
+    let start = if needs_administrator(change) {
+        elevate
+    } else {
+        start
+    };
+    run(start, &command(change), open_content(change, input)?)
 }
 
-/// Returns the `synnax` command that makes the change as an administrator.
+/// Returns whether Windows asks for an administrator before the change.
+fn needs_administrator(change: Change) -> bool {
+    !matches!(change, Change::Restart | Change::Log | Change::SupportFile)
+}
+
+/// Returns the `synnax` command that makes the change.
 fn command(change: Change) -> String {
     match change {
         Change::Start => "service start".to_owned(),
@@ -295,14 +306,51 @@ fn read_start(answer: windows::core::Result<()>) -> Result<(), Refusal> {
     }
 }
 
-/// Does a `synnax` command as an administrator, which Windows asks for, and returns the
-/// answer that the command sends through a pipe. The same pipe gives it the content.
-fn elevate(command: &str, content: Option<Content>) -> Answer {
+/// Does a `synnax` command, whose process comes from `start`, and returns the answer that
+/// the command sends through a pipe. The same pipe gives it the content.
+fn run(
+    start: impl FnOnce(&str, &str) -> Result<OwnedHandle, Refusal>,
+    command: &str,
+    content: Option<Content>,
+) -> Answer {
     // The program of the Core has the name that its installer or its user gave it.
-    let program = HSTRING::from(program(&open(NAME, SERVICE_QUERY_CONFIG)?)?);
+    let program = program(&open(NAME, SERVICE_QUERY_CONFIG)?)?;
     let id = format!("{:032x}", random()?);
     let mut pipe = open_pipe(&id, content.is_some())?;
-    let arguments = HSTRING::from(format!("{command} --answer {id}"));
+    let process = start(&program, &format!("{command} --answer {id}"))?;
+    let handle = HANDLE(process.as_raw_handle());
+    // The command can refuse before it reads the content, and its answer says why.
+    if let Some(content) = content
+        && let Err(e) = send(&mut pipe, handle, content)
+    {
+        eprintln!("failed to send the content: {e}");
+    }
+    let answer = read_pipe(&mut pipe, || ends_within(handle, OPEN_INTERVAL)).unwrap_or_else(|e| {
+        eprintln!("failed to read the answer: {e}");
+        Vec::new()
+    });
+    ends_within(handle, INFINITE);
+    read_answer(&answer)
+}
+
+/// Starts a program with the rights of this user.
+fn start(program: &str, arguments: &str) -> Result<OwnedHandle, Refusal> {
+    let process = Command::new(program)
+        .raw_arg(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // The Core is a console program, and its result comes through the pipe.
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .spawn()
+        .map_err(|e| Refusal::Failed(format!("failed to start {program}: {e}")))?;
+    Ok(process.into())
+}
+
+/// Starts a program as an administrator, which Windows asks for.
+fn elevate(program: &str, arguments: &str) -> Result<OwnedHandle, Refusal> {
+    let program = HSTRING::from(program);
+    let arguments = HSTRING::from(arguments);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS,
@@ -321,21 +369,8 @@ fn elevate(command: &str, content: Option<Content>) -> Answer {
             e.into()
         }
     })?;
-    // The command can refuse before it reads the content, and its answer says why.
-    if let Some(content) = content
-        && let Err(e) = send(&mut pipe, info.hProcess, content)
-    {
-        eprintln!("failed to send the content: {e}");
-    }
-    let ended = || ends_within(info.hProcess, OPEN_INTERVAL);
-    let answer = read_pipe(&mut pipe, ended).unwrap_or_else(|e| {
-        eprintln!("failed to read the answer: {e}");
-        Vec::new()
-    });
-    ends_within(info.hProcess, INFINITE);
-    // SAFETY: Windows gave the handle to this function, which uses it no more.
-    unsafe { CloseHandle(info.hProcess)? };
-    read_answer(&answer)
+    // SAFETY: Windows gave the handle to this function, which gives it to its caller.
+    Ok(unsafe { OwnedHandle::from_raw_handle(info.hProcess.0) })
 }
 
 /// Waits for the end of the process, and returns whether it came in time.
@@ -481,8 +516,6 @@ pub fn is_firewall_open() -> Option<bool> {
 /// Returns whether Windows Firewall has a rule for incoming connections with the name.
 /// Windows answers in the language of the user, and only the exit code tells.
 fn has_firewall_rule(name: &str) -> std::io::Result<bool> {
-    use std::os::windows::process::CommandExt;
-
     let mut folder = [0; 260];
     // SAFETY: Windows writes no more than the length of the buffer.
     let length = unsafe { GetSystemDirectoryW(Some(&mut folder)) } as usize;
@@ -533,6 +566,29 @@ mod tests {
         assert_eq!(contract["pipe"], PIPE);
         let commands: Vec<_> = changes().into_iter().map(command).collect();
         assert_eq!(contract["commands"], serde_json::json!(commands));
+        let user_commands: Vec<_> = changes()
+            .into_iter()
+            // Windows starts the service for this tool with no command.
+            .filter(|change| *change != Change::Start && !needs_administrator(*change))
+            .map(command)
+            .collect();
+        assert_eq!(contract["user_commands"], serde_json::json!(user_commands));
+    }
+
+    #[test]
+    fn starts_a_program_with_the_rights_of_the_user() {
+        let id = format!("{:032x}", random().unwrap());
+        let mut pipe = open_pipe(&id, false).unwrap();
+        let program = std::env::var("ComSpec").unwrap();
+        let process = start(&program, &format!("/c echo ok>{PIPE}{id}")).unwrap();
+        let handle = HANDLE(process.as_raw_handle());
+        let answer = read_pipe(&mut pipe, || ends_within(handle, OPEN_INTERVAL)).unwrap();
+        assert_eq!(answer, b"ok\r\n");
+        assert!(ends_within(handle, INFINITE));
+        let Err(Refusal::Failed(reason)) = start(r"C:\missing\synnax.exe", "") else {
+            panic!("a program that is not there does not start");
+        };
+        assert!(reason.starts_with(r"failed to start C:\missing\synnax.exe: "));
     }
 
     #[test]
@@ -642,8 +698,6 @@ mod tests {
 
     #[test]
     fn does_not_wait_for_a_command_that_ended() {
-        use std::os::windows::io::AsRawHandle;
-
         let mut pipe = open_pipe(&format!("{:032x}", random().unwrap()), true).unwrap();
         let mut command = std::process::Command::new("cmd.exe")
             .args(["/c", "exit"])

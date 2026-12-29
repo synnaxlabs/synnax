@@ -230,7 +230,7 @@ func restartFromCore() error {
 		return errors.Wrap(err, "the account of the Core service cannot restart it")
 	}
 	// The new process refuses too, but the client then gets no error.
-	if err := launch.CheckStart(installation.StateDir(), core()); err != nil {
+	if err := launch.CheckRestart(installation.StateDir(), core()); err != nil {
 		return err
 	}
 	exe, err := os.Executable()
@@ -239,6 +239,12 @@ func restartFromCore() error {
 	}
 	_, err = scm.Detach(exe, "service", "restart")
 	return err
+}
+
+// requestRestart asks the Core for a restart, and waits until it serves again. It
+// writes each step of the start to w.
+func requestRestart(ctx context.Context, w io.Writer) error {
+	return launch.RequestRestart(ctx, w, core().RequestRestart, launchConfig())
 }
 
 // tool returns the management tool beside the binary of the service.
@@ -453,7 +459,7 @@ func installedBinary() (string, bool, error) {
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{configInfo: readConfigInfo()}
+	info := StatusInfo{configInfo: readConfigInfo(ConfigPath())}
 	if st, err := core().Status(); err == nil {
 		info.Installed = true
 		info.State = st.State
@@ -462,7 +468,11 @@ func status() (StatusInfo, error) {
 	} else if !errors.Is(err, scm.ErrNotInstalled) {
 		return StatusInfo{}, err
 	}
-	if err := info.readState(installation.StateDir()); err != nil {
+	var err error
+	if info.Copies, err = installation.FindCopies(StateDir()); err != nil {
+		return StatusInfo{}, err
+	}
+	if err = info.readState(StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
 	return info, nil

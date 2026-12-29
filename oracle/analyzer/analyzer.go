@@ -121,6 +121,7 @@ func Analyze(
 	}
 	detectRecursiveTypes(table)
 	validateDomainOmits(table, diag)
+	validateSensitive(table, diag)
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
@@ -168,6 +169,7 @@ func AnalyzeSeeded(
 	}
 	detectRecursiveTypes(table)
 	validateDomainOmits(table, diag)
+	validateSensitive(table, diag)
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)

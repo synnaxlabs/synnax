@@ -17,9 +17,9 @@ const interpolate = (points: Breakpoint[], reading: number): number => {
   if (Number.isNaN(reading)) return reading;
   let lo: Breakpoint | undefined;
   for (const hi of points) {
-    if (reading <= hi.preScaled) {
+    if (reading <= hi.raw) {
       if (lo == null) return hi.scaled;
-      const t = (reading - lo.preScaled) / (hi.preScaled - lo.preScaled);
+      const t = (reading - lo.raw) / (hi.raw - lo.raw);
       return lo.scaled + t * (hi.scaled - lo.scaled);
     }
     lo = hi;
@@ -36,7 +36,7 @@ export const evaluate = (c: Curve, reading: number): number => {
     case "linear":
       return c.slope * reading + c.offset;
     case "map": {
-      const { preScaled: from, scaled: to } = c;
+      const { raw: from, scaled: to } = c;
       const t = (reading - from.lower) / (from.upper - from.lower);
       return t * (to.upper - to.lower) + to.lower;
     }

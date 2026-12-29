@@ -23,9 +23,9 @@ const CLASS = "live-value";
 
 const INTERVAL = TimeSpan.milliseconds(200);
 
-/** How the next deploy scales the readings. */
+/** How the next deploy scales the raw readings. */
 export interface NextScale {
-  /** Absent when the value is the reading. */
+  /** Absent when the value is the raw reading. */
   curve?: curve.Curve;
   unit: string;
 }
@@ -68,8 +68,8 @@ export interface LiveValueProps {
 
 /**
  * The newest value of a channel, with its unit. Nothing until the channel has one. With
- * raw readings, it starts at the reading, as "0.5509 V → 6.2 psi", and says what a
- * deploy makes of the same reading.
+ * raw readings, it starts at the newest one, as "0.5509 V → 6.2 psi", and says what a
+ * deploy makes of it.
  */
 export const LiveValue = ({
   channel,
@@ -92,7 +92,12 @@ export const LiveValue = ({
     <Flex.Box x align="center" gap="small" className={CSS.B(CLASS)}>
       {reading != null && reading !== value && (
         <>
-          <Text.Text el="output" aria-label="Reading now" variant="numeric" color={9}>
+          <Text.Text
+            el="output"
+            aria-label="Raw reading now"
+            variant="numeric"
+            color={9}
+          >
             {reading}
           </Text.Text>
           <Text.Text color={8} aria-hidden>

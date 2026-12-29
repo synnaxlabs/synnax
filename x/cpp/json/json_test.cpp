@@ -428,6 +428,62 @@ TEST(testConfig, testParseFromFileFailure) {
     expect_one_error(parser, "", "failed to open file: nonexistent_file.json");
 }
 
+/// @brief it should give the position and the reason of a syntax error, and not the
+/// text that the parser read.
+TEST(testConfig, testSyntaxErrorHidesText) {
+    const std::string at = "[json.exception.parse_error.101] parse error at line ";
+    // A missing closing quote.
+    expect_one_error(
+        Parser(std::string("{\n\"password\": \"hunter2\n}")),
+        "",
+        at + "3, column 0: syntax error while parsing value - invalid string: control "
+             "character U+000A (LF) must be escaped to \\u000A or \\n"
+    );
+    // A missing colon.
+    expect_one_error(
+        Parser(std::string("{\n\"password\" hunter2\n}")),
+        "",
+        at + "2, column 12: syntax error while parsing object separator - invalid "
+             "literal; expected ':'"
+    );
+    // A missing opening quote.
+    expect_one_error(
+        Parser(std::string("{\n\"password\": hunter2\"\n}")),
+        "",
+        at + "2, column 13: syntax error while parsing value - invalid literal"
+    );
+    // Text that looks like the end of the parser's own message.
+    expect_one_error(
+        Parser(std::string("{\n\"password\": \"'; expected hunter2")),
+        "",
+        at + "2, column 33: syntax error while parsing value - invalid string: missing "
+             "closing quote"
+    );
+}
+
+/// @brief it should report a number that is out of range without its text.
+TEST(testConfig, testNumberOverflowHidesText) {
+    expect_one_error(
+        Parser(std::string(R"({"password": 72e999})")),
+        "",
+        "[json.exception.out_of_range.406] number overflow"
+    );
+}
+
+/// @brief it should not show a password from a config file with a broken quote.
+TEST(testConfig, testParseFromFileHidesPassword) {
+    const std::string test_file = "broken_quote_config.json";
+    std::ofstream(test_file) << "{\n  \"connection\": {\n"
+                             << "    \"password\": \"hunter2,\n    \"port\": 9090\n"
+                             << "  }\n}";
+    const auto parser = Parser::from_file_path(test_file);
+    std::remove(test_file.c_str());
+    ASSERT_FALSE(parser.ok());
+    const auto message = parser.error().message();
+    EXPECT_TRUE(message.contains("line 4, column 0")) << message;
+    EXPECT_FALSE(message.contains("hunter2")) << message;
+}
+
 /// @brief it should report error when parsing file with invalid JSON.
 TEST(testConfig, testParseFromFileInvalidJSON) {
     std::string test_file = "invalid_config.json";

@@ -48,21 +48,24 @@ type Returns interface {
 //     that the subject owns before and after the change needs none of these;
 //   - for a changed record with no resource type, update on the record that it is
 //     placed in, its owner. A held record (ServiceConfig.Held) needs the action of the
-//     change on its owner instead, unless the subject is that owner. A subject that a
-//     scope narrows cannot change a held record, but each session can end itself;
-//   - update on the target of each place link added or removed, except a link to the
-//     owner or to an owned record that the subject owns. For an owned record, a target
-//     in ServiceConfig.OwnedPlaces needs only retrieve. A target that the record
-//     joins or leaves with its carrier (ServiceConfig.Carriers) needs update on the
-//     carrier instead, and so does one that it leaves to follow a new carrier;
-//   - retrieve on the target of each use link added. A rack is denied a new use of a
-//     record that ServiceConfig.Vouched reports, and a move onto a rack of a record
-//     that uses one or holds a record that uses one;
-//   - retrieve on each record that a request implementing Named names, before apply
-//     runs;
-//   - retrieve on each source of a request that implements Copy;
-//   - retrieve on each record that a response implementing Returns holds and the
-//     transaction did not change.
+//     change on its owner instead, unless the subject is that owner. A new credential
+//
+// (ServiceConfig.Credentials) needs update on that owner too. A subject that a scope
+//
+//	  narrows cannot change a held record, but each session can end itself;
+//	- update on the target of each place link added or removed, except a link to the
+//	  owner or to an owned record that the subject owns. For an owned record, a target
+//	  in ServiceConfig.OwnedPlaces needs only retrieve. A target that the record
+//	  joins or leaves with its carrier (ServiceConfig.Carriers) needs update on the
+//	  carrier instead, and so does one that it leaves to follow a new carrier;
+//	- retrieve on the target of each use link added. A rack is denied a new use of a
+//	  record that ServiceConfig.Vouched reports, and a move onto a rack of a record
+//	  that uses one or holds a record that uses one;
+//	- retrieve on each record that a request implementing Named names, before apply
+//	  runs;
+//	- retrieve on each source of a request that implements Copy;
+//	- retrieve on each record that a response implementing Returns holds and the
+//	  transaction did not change.
 //
 // A link or an owner needs nothing when the write creates or deletes it. A record with
 // no resource type must be placed in exactly one record, unless it is a mirror
@@ -533,7 +536,7 @@ func (s *Service) recordNeeds(
 	if err != nil {
 		return gorp.Target{}, err
 	}
-	if action, ok := s.ownerAction(c, owner, subject, createdOrDeleted); ok {
+	for _, action := range s.ownerActions(c, owner, subject, createdOrDeleted) {
 		if err = needs.add(action, owner); err != nil {
 			return gorp.Target{}, err
 		}
@@ -817,23 +820,35 @@ func checkHeld(subject access.Subject, what string) error {
 	return errors.Wrapf(access.ErrDenied, "%s cannot %s", subject, what)
 }
 
-// ownerAction returns the action that c needs on owner, and false when it needs none.
-func (s *Service) ownerAction(
+// ownerActions returns the actions that c needs on owner.
+func (s *Service) ownerActions(
 	c gorp.Change,
 	owner gorp.Target,
 	subject access.Subject,
 	createdOrDeleted set.Set[gorp.Target],
-) (access.Action, bool) {
+) []access.Action {
 	if createdOrDeleted.Contains(owner) {
-		return "", false
+		return nil
 	}
 	if !slices.Contains(s.cfg.Held, c.Record.Table) {
-		return access.ActionUpdate, true
+		return []access.Action{access.ActionUpdate}
 	}
 	if id, ok := resourceOf(owner); ok && subject.Is(id) {
-		return "", false
+		return nil
 	}
-	return actionOf(c.Kind), true
+	if c.Kind == gorp.ChangeCreate {
+		return s.holderCreateActions(c.Record.Table)
+	}
+	return []access.Action{actionOf(c.Kind)}
+}
+
+// holderCreateActions returns the actions that a new held record of table needs on a
+// holder other than the subject.
+func (s *Service) holderCreateActions(table string) []access.Action {
+	if slices.Contains(s.cfg.Credentials, table) {
+		return []access.Action{access.ActionCreate, access.ActionUpdate}
+	}
+	return []access.Action{access.ActionCreate}
 }
 
 // resourceOf returns the resource of a record, and false when the table of the record
