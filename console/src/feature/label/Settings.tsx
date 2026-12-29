@@ -101,14 +101,11 @@ const CreateLabel = (): ReactElement => {
       <List.Cell>
         <Form.Form<typeof Label.createFormSchema> {...form}>
           <Flex.Box x align="start" gap="medium">
-            <Form.Field
-              path={path.color}
-              showLabel={false}
-              showHelpText={false}
-              className={CSS.BE("label-settings", "color")}
-            >
-              {(p) => <Color.Swatch aria-label="Label color" size="small" {...p} />}
-            </Form.Field>
+            <Flex.Box x align="center" className={CSS.BE("label-settings", "color")}>
+              <Form.Field path={path.color} showLabel={false} showHelpText={false}>
+                {(p) => <Color.Swatch aria-label="Label color" size="small" {...p} />}
+              </Form.Field>
+            </Flex.Box>
             <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text

@@ -11,6 +11,5 @@
 
 /* Keeps the swatch on the line of the name when an error shows under the name. */
 .console-label-settings__color {
-    justify-content: center;
     min-height: var(--pluto-height-medium);
 }
