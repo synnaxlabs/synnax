@@ -775,6 +775,36 @@ describe("actions.Controller", () => {
       expect(controller.hasRedo("k")).toBe(false);
     });
 
+    it("brings back what another writer put inside the value", async () => {
+      // A set replaces the value and all that is inside it.
+      const replace: actions.Reducer<Doc, Action> = (state, acts) => {
+        const inside = Object.entries(state.values).filter(([key]) =>
+          acts.some((a) => a.type === "set" && key === `${a.key}.child`),
+        );
+        const { next, inverse, targets } = reducer(state, acts);
+        const values = { ...next.values };
+        inside.forEach(([key]) => delete values[key]);
+        const restored = inside.map(([key, value]): Action => ({
+          type: "child",
+          key: key.replace(".child", ""),
+          value,
+        }));
+        return { next: { values }, inverse: [...inverse, ...restored], targets };
+      };
+      const { docs, controller } = setupStore({ reduce: replace });
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      await controller.dispatch("k", [{ type: "child", key: "a", value: 7 }], {
+        unrecorded: true,
+      });
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0 });
+      expect(await controller.redo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 1, "a.child": 7 });
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0 });
+    });
+
     it("ignores a remote touch older than the redo entry", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
