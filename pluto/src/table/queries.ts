@@ -71,13 +71,24 @@ export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns
 // or a size, so they redraw no line.
 export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
-const keptIn = ({ rows }: table.Table): xy.XY[] =>
+export interface KeptParams extends KeyParams {
+  editable: boolean;
+}
+
+const keptIn = (
+  { rows }: table.Table,
+  { editable }: Pick<KeptParams, "editable">,
+): xy.XY[] =>
   rows.flatMap(({ cells }, y) =>
-    cells.flatMap(({ config }, x) => (Cell.staysMounted(config) ? [{ x, y }] : [])),
+    cells.flatMap(({ config }, x) =>
+      Cell.staysMounted(config, editable) ? [{ x, y }] : [],
+    ),
   );
 
 /** @returns the places of the cells that stay on the page out of view. */
-export const useKept = Scope.bindHook(createSelector(keptIn, deep.equal));
+export const useKept = Scope.bindHook(
+  createSelector<xy.XY[], KeptParams>(keptIn, deep.equal),
+);
 
 export const useGridlines = Scope.bindHook(
   createSelector(({ gridlines }) => gridlines),
