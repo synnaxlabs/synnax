@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -262,8 +261,16 @@ func (rp *repairer) unrecover(o orphan, reason string) {
 // of key and identity, and lists as unrecovered those that hold a byte and that no
 // later record names.
 func (rp *repairer) orphans(segs map[uint64]held) ([]orphan, error) {
+	keys, err := names.ListDirs(rp.fs)
+	if err != nil {
+		return nil, err
+	}
 	var named []orphan
-	if err := rp.eachDir(func(key channel.Key, infos []xfs.FileInfo) {
+	for _, key := range keys {
+		infos, err := rp.fs.List(names.Dir(key))
+		if err != nil {
+			return nil, err
+		}
 		for _, info := range infos {
 			stem, aside := strings.CutSuffix(info.Name(), names.UnrecoveredSuffix)
 			id, ok := names.ParseNumber(stem, ".seg")
@@ -285,8 +292,6 @@ func (rp *repairer) orphans(segs map[uint64]held) ([]orphan, error) {
 				rp.unrecover(o, unnamedReason)
 			}
 		}
-	}); err != nil {
-		return nil, err
 	}
 	slices.SortFunc(named, func(a, b orphan) int {
 		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.id, b.id))

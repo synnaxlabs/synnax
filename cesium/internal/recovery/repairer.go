@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -621,21 +620,4 @@ func recordOf(sequence uint64, rec log.Record) RepairRecord {
 		out.Kind, out.Key = "Intent", rec.Key
 	}
 	return out
-}
-
-// eachDir calls each with the key and the files of each channel directory, by rising
-// key.
-func (rp *repairer) eachDir(each func(key channel.Key, infos []xfs.FileInfo)) error {
-	keys, err := names.ListDirs(rp.fs)
-	if err != nil {
-		return err
-	}
-	for _, key := range keys {
-		infos, err := rp.fs.List(names.Dir(key))
-		if err != nil {
-			return err
-		}
-		each(key, infos)
-	}
-	return nil
 }

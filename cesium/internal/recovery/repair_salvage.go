@@ -12,7 +12,6 @@ package recovery
 import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/names"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -38,9 +37,17 @@ func (f *segmentFiles) keyOf(segment uint64) (channel.Key, bool) {
 }
 
 func (f *segmentFiles) list() (map[uint64]channel.Key, error) {
+	dirs, err := names.ListDirs(f.rp.fs)
+	if err != nil {
+		return nil, err
+	}
 	keys := make(map[uint64]channel.Key)
 	twice := set.New[uint64]()
-	if err := f.rp.eachDir(func(key channel.Key, infos []xfs.FileInfo) {
+	for _, key := range dirs {
+		infos, err := f.rp.fs.List(names.Dir(key))
+		if err != nil {
+			return nil, err
+		}
 		for _, info := range infos {
 			id, ok := names.ParseNumber(info.Name(), ".seg")
 			if !ok {
@@ -51,8 +58,6 @@ func (f *segmentFiles) list() (map[uint64]channel.Key, error) {
 			}
 			keys[id] = key
 		}
-	}); err != nil {
-		return nil, err
 	}
 	for id := range twice {
 		delete(keys, id)
