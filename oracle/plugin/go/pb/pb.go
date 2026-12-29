@@ -1109,13 +1109,15 @@ func directMapConversion(
 	if mvc != nil {
 		return mvc
 	}
-	valName := dealiasPrimitive(typeRef.TypeArgs[1], data.table).Name
-	if !castablePrimitive(valName) || primitiveNeedsConversion(valName) {
+	valType := dealiasPrimitive(typeRef.TypeArgs[1], data.table).Name
+	if valType == "bytes" {
+		valType = "[]byte"
+	} else if !castablePrimitive(valType) || primitiveNeedsConversion(valType) {
 		return nil
 	}
 	return &mapValueConversionData{
-		GoMapType:         fmt.Sprintf("map[%s]%s", keyType, valName),
-		PBMapType:         fmt.Sprintf("map[%s]%s", keyType, valName),
+		GoMapType:         fmt.Sprintf("map[%s]%s", keyType, valType),
+		PBMapType:         fmt.Sprintf("map[%s]%s", keyType, valType),
 		ForwardValueExpr:  "v",
 		BackwardValueExpr: "v",
 	}
