@@ -166,10 +166,8 @@ func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Lin
 		// report on p before it is in the map.
 		if isDialing {
 			p.done = make(chan struct{})
-			s.report(p, errConnecting)
-		} else {
-			s.report(p, errWaiting)
 		}
+		s.report(p, unopened(l))
 		s.peers.Lock()
 		s.peers.byKey[key] = p
 		s.peers.Unlock()
@@ -540,7 +538,7 @@ func (p *peer) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
 
 // report sets the status of the link of p: connected, or why it is not. It leaves a
 // status that says the same, so the time of a status says since when it holds. A Core
-// that said that it shuts down does not answer, so that also changes nothing.
+// that said that it shuts down does not answer, so its link stays shut down.
 func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
@@ -551,18 +549,17 @@ func (s *Service) report(p *peer, cause error) {
 		p.refusal.Store(nil)
 	}
 	if p.reported.Details.State == StateShutDown && isUnanswered(cause) {
-		return
+		cause = conn.ErrShutDown
 	}
-	st := newStatus(
-		*p.link.Load(), telem.NewTimeStamp(s.cfg.Clock.Now()), stateAfter(cause),
-	)
+	st := newStatus(*p.link.Load(), telem.NewTimeStamp(s.cfg.Clock.Now()), cause)
 	st.Details.Version, st.Details.Cluster = p.version, p.cluster
-	if cause != nil && st.Details.State != StateConnecting {
-		st.Description = describe(cause, *p.link.Load())
-	}
 	if st.Variant == p.reported.Variant && st.Message == p.reported.Message &&
 		st.Description == p.reported.Description {
-		return
+		if reflect.DeepEqual(st.Details, p.reported.Details) {
+			return
+		}
+		// Only the last contact is new, so the state holds since the same time.
+		st.Time = p.reported.Time
 	}
 	if cause != nil {
 		s.cfg.L.Info(
@@ -606,25 +603,35 @@ func stateAfter(cause error) State {
 	}
 }
 
-// newStatus returns the status of l since at.
-func newStatus(l Link, at telem.TimeStamp, state State) Status {
+// newStatus returns the status of l since at: up when cause is nil, or why it is not.
+func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 	st := Status{
 		Owner:   new(l.ResourceID()),
 		Name:    l.Name,
 		Time:    at,
-		Details: StatusDetails{Link: l.Key, State: state},
+		Details: StatusDetails{Link: l.Key, State: stateAfter(cause)},
 	}
-	switch state {
+	switch st.Details.State {
 	case StateConnected:
 		st.Variant, st.Message = status.VariantSuccess, "Connected"
-	case StateShutDown:
-		st.Variant, st.Message = status.VariantDisabled, "Shut down"
 	case StateConnecting:
 		st.Variant, st.Message = status.VariantLoading, "Connecting"
+	case StateShutDown:
+		st.Variant, st.Message = status.VariantDisabled, "Shut down"
+		st.Description = describe(cause, l)
 	default:
 		st.Variant, st.Message = status.VariantWarning, "Not connected"
+		st.Description = describe(cause, l)
 	}
 	return st
+}
+
+// unopened returns why l is not connected before the first try to open it.
+func unopened(l Link) error {
+	if _, ok := l.Route.Variant.(DialRoute); ok {
+		return errConnecting
+	}
+	return errWaiting
 }
 
 func (s *Service) close(c *conn.Conn) {

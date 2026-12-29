@@ -142,6 +142,8 @@ type runningCore struct {
 	token  atomic.Pointer[string]
 	// refusals counts the connections with a token that the Core does not know.
 	refusals atomic.Int32
+	// cutsUpgrade is true for a Core that closes each connection that asks for a link.
+	cutsUpgrade bool
 	// scoped is false for a Core that opens each session without the scope.
 	scoped bool
 	// scope is the scope that the last login asked for.
@@ -315,6 +317,13 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
+	GinkgoHelper()
+	defer GinkgoRecover()
+	if c.cutsUpgrade {
+		conn, _ := MustSucceed2(http.NewResponseController(w).Hijack())
+		Expect(conn.Close()).To(Succeed())
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer "+*c.token.Load() {
 		c.refusals.Add(1)
 		c.refuse(w, auth.ErrInvalidToken)
@@ -658,9 +667,30 @@ var _ = Describe("Connections", func() {
 			))
 		})
 
-		It("Should accept another patch of its release", func(ctx SpecContext) {
+		// anotherPatch returns another patch of the release of this Core.
+		anotherPatch := func() string {
 			parts := strings.SplitN(version.Get(), ".", 3)
-			release := parts[0] + "." + parts[1] + ".99"
+			return parts[0] + "." + parts[1] + ".99"
+		}
+
+		It("Should show the last contact, and since when the state holds", func(
+			ctx SpecContext,
+		) {
+			a.apiKey = "another key"
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			waitOf()
+			first := MustSucceed(b.statusOf(ctx, key))
+			Expect(first).To(beDown("refused the API key"))
+			release := anotherPatch()
+			a.version.Store(&release)
+			b.clock.Advance(waitOf())
+			first.Details.Version = &release
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(Equal(first))
+		})
+
+		It("Should accept another patch of its release", func(ctx SpecContext) {
+			release := anotherPatch()
 			a.version.Store(new(release))
 			key := b.dial(ctx, a, "Core A", false)
 			b.keep()
@@ -872,6 +902,9 @@ var _ = Describe("Connections", func() {
 				nil,
 				"Core A refused the API key of this link. Give the link a new API key.",
 			),
+			Entry("when the other Core closes the connection before the link is open",
+				func() { a.cutsUpgrade = true }, nil,
+				"The connection to Core A ended. It opens again on its own."),
 			Entry("when the connection ends",
 				func() {}, func() { a.line.cut() },
 				"The connection to Core A ended. It opens again on its own."),
@@ -1188,6 +1221,24 @@ var _ = Describe("Connections", func() {
 			Expect(b.statusOf(ctx, key)).To(Equal(first))
 		})
 
+		It("Should show the new name of a link while the Core is off", func(
+			ctx SpecContext,
+		) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			a.link.Leave()
+			a.server.Close()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beShutDown("Core A"))
+			b.apply(ctx, key, link.NewSetAction(link.SetPayload{
+				Path: []string{"name"}, Value: "Core C",
+			}))
+			Eventually(func() (link.Status, error) {
+				b.clock.Advance(maxWait)
+				return b.statusOf(ctx, key)
+			}).Should(SatisfyAll(beShutDown("Core C"), HaveField("Name", "Core C")))
+		})
+
 		It("Should show the goodbye when both Cores call and all connections end",
 			func(ctx SpecContext) {
 				a.keepAnswering(ctx)
@@ -1212,12 +1263,13 @@ var _ = Describe("Connections", func() {
 		) link.Status {
 			GinkgoHelper()
 			st := link.Status{
-				Owner:       new(link.ResourceID(key)),
-				Name:        name,
-				Time:        telem.Now(),
-				Variant:     status.VariantDisabled,
-				Message:     "Shut down",
-				Description: name + " said that it shut down.",
+				Owner:   new(link.ResourceID(key)),
+				Name:    name,
+				Time:    telem.Now(),
+				Variant: status.VariantDisabled,
+				Message: "Shut down",
+				Description: name + " said that it shut down. This link opens again " +
+					"on its own when " + name + " is on.",
 				Details: link.StatusDetails{
 					Link: key, State: link.StateShutDown, Version: new("0.63.0"),
 				},

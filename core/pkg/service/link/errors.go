@@ -60,19 +60,19 @@ func newReleaseError(name, theirs, ours string) error {
 		ours + ": the two Cores run releases that do not work together")}
 }
 
+// isEnd reports whether cause says only that a connection ended or did not open.
+func isEnd(cause error) bool {
+	failed, isNet := errors.AsType[*net.OpError](cause)
+	return isNet && failed.Op != "remote error" || errors.IsAny(
+		cause, io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, conn.ErrStale,
+	)
+}
+
 // isUnanswered reports whether cause says only that nobody answered, which is what a
 // Core that is off looks like.
 func isUnanswered(cause error) bool {
-	failed, isNet := errors.AsType[*net.OpError](cause)
-	return isNet && failed.Op != "remote error" || errors.IsAny(
-		cause,
-		errConnecting,
-		errWaiting,
-		context.DeadlineExceeded,
-		io.EOF,
-		io.ErrUnexpectedEOF,
-		net.ErrClosed,
-		conn.ErrStale,
+	return isEnd(cause) || errors.IsAny(
+		cause, errConnecting, errWaiting, context.DeadlineExceeded,
 	)
 }
 
@@ -114,8 +114,7 @@ func describe(cause error, l Link) string {
 				"and that " + name + " is on."
 		}
 		return name + " does not answer. Check its address, and that it is on."
-	case isNet && failed.Op != "remote error",
-		errors.IsAny(cause, io.EOF, net.ErrClosed, conn.ErrStale):
+	case isEnd(cause):
 		return "The connection to " + name + " ended. It opens again on its own."
 	default:
 		return cause.Error()
