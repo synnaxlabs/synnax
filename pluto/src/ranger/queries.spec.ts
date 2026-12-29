@@ -422,6 +422,39 @@ describe("queries", () => {
   });
 
   describe("useCreateForm", () => {
+    it("should create a range with the trimmed name", async () => {
+      const name = `trimmed-${id.create()}`;
+      const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(created.name, ` ${name} `);
+        result.current.form.set(
+          created.timeRange,
+          TimeStamp.now().spanRange(TimeSpan.minutes(5)).string,
+        );
+      });
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      expect(result.current.form.value().name).toBe(name);
+    });
+
+    it.each(["", "   ", "\t"])("should refuse the blank name %j", (name) => {
+      const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(created.name, name);
+      });
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
+      });
+      expect(result.current.form.get(created.name).status.message).toBe(
+        "Name is required",
+      );
+    });
+
     it("should create a new range", async () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.minutes(5));
 
