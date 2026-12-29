@@ -13,7 +13,7 @@ import type { table } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, location, text } from "@synnaxlabs/x";
+import { box, color, type location, text } from "@synnaxlabs/x";
 import type { CSSProperties, FC, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
@@ -21,6 +21,7 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
+import { FLEX, middleOf, SIDE } from "@/table/cells/place";
 import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
@@ -30,7 +31,6 @@ import { Readout as BaseReadout } from "@/vis/readout";
 import { staleness } from "@/vis/staleness/aether";
 import { StringValue } from "@/vis/stringValue";
 import { Value } from "@/vis/value";
-import { value } from "@/vis/value/aether";
 
 interface KindProps
   extends
@@ -41,15 +41,12 @@ interface KindProps
 }
 
 const STATE = CSS.variable("table-state");
-const BAR_ROOM = CSS.variable("table-bar-room");
+const SHIFT = CSS.variable("table-shift");
 
 const BAR_HEIGHT = 3;
 const BAR_RADIUS = BAR_HEIGHT / 2;
 const BAR_BOTTOM = 4;
 const BAR_INSET = 16;
-// The height of a digit, as a part of the font size.
-const DIGIT_HEIGHT = 0.73;
-const TEXT_INSET = 8;
 
 /** The height that a bar and the line under it take from the content of a cell. */
 const footerOf = (bottomInset: number): number => bottomInset + BAR_BOTTOM + BAR_HEIGHT;
@@ -95,6 +92,8 @@ interface FrameProps
       | "box"
       | "bottomInset"
       | "level"
+      | "place"
+      | "sparkline"
       | "unreadable"
       | "deleted"
       | "faded"
@@ -111,6 +110,8 @@ const Frame = ({
   box: b,
   bottomInset = 0,
   level,
+  place,
+  sparkline,
   unreadable,
   deleted,
   faded,
@@ -120,14 +121,21 @@ const Frame = ({
   bar,
   children,
 }: FrameProps): ReactElement => {
-  const { typography, sizes } = Theming.use();
-  // The canvas centers a number in the cell and moves it up only as far as it needs to
-  // clear the bar. The text on the page gets the room that moves it the same way.
-  const digits = typography[level].size * sizes.base * DIGIT_HEIGHT;
-  const room = 2 * (footerOf(bottomInset) + value.FOOTER_GAP) + digits - box.height(b);
+  const t = Theming.use();
+  const height = box.height(b);
+  const middle = middleOf(t, {
+    place,
+    height,
+    size: t.typography[level].size * t.sizes.base,
+    footer: bar == null ? 0 : footerOf(bottomInset),
+  });
   const style = {
-    [BAR_ROOM]: bar == null ? undefined : `${Math.max(0, room)}px`,
+    justifyContent: FLEX[place.x],
+    [SHIFT]: `${2 * middle - height}px`,
   };
+  // The clock never covers the start of a reading. A number beside a sparkline starts
+  // clear of it, unless it is at the top.
+  const isCovered = place.x === "left" && (place.y === "top" || !sparkline.visible);
   return (
     <Content kind="readout" faded={faded} style={style}>
       {deleted && <Channel.Deleted />}
@@ -139,6 +147,7 @@ const Frame = ({
         unmatched={unmatched}
         unreadable={unreadable}
         deleted={deleted}
+        side={isCovered ? "right" : "left"}
       />
       {children}
       {bar != null && (
@@ -161,6 +170,11 @@ const useTextColor = ({
   return resolve(textColor) ?? theme.textOn(t, t.colors.gray.l11, fill);
 };
 
+// Every kind of content ends at one line at the right of a column. At the left, a number
+// leaves room for its negative sign.
+const sideOf = ({ sizes }: Theming.Theme, { x }: location.XY): number | undefined =>
+  x === "right" ? SIDE * sizes.base : undefined;
+
 // The text of a deleted channel takes the place of the dashes.
 const placeholderOf = (deleted: boolean): string | undefined =>
   deleted ? undefined : BaseReadout.PLACEHOLDER;
@@ -177,7 +191,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     level,
     redline,
     sparkline,
-    location: place = location.CENTER_LEFT,
+    place,
     box: b,
     stalenessTimeout,
     deleted,
@@ -207,7 +221,8 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     stalenessTimeout,
     precision,
     notation,
-    location: sparkline.visible ? place : location.CENTER,
+    location: place,
+    side: sideOf(t, place),
     group: showUnits ? { width: box.width(b), units } : undefined,
     sparkline: sparkline.visible
       ? {
@@ -267,21 +282,27 @@ const TextReadout = (props: KindProps): ReactElement => {
     channel,
     level,
     box: b,
+    place,
     fill,
     stalenessTimeout,
     deleted,
     faded,
   } = props;
   const color = useTextColor(props);
+  const t = Theming.use();
+  const { base } = t.sizes;
+  const height = box.height(b);
+  const middle = middleOf(t, { place, height, size: t.typography[level].size * base });
+  const half = Math.min(middle, height - middle);
   const { stale, received } = StringValue.use({
     color,
     fill,
     aetherKey: cellKey,
     box: box.construct(
-      { x: TEXT_INSET, y: 0 },
-      { width: Math.max(box.width(b) - 2 * TEXT_INSET, 0), height: box.height(b) },
+      { x: SIDE * base, y: middle - half },
+      { width: Math.max(box.width(b) - 2 * SIDE * base, 0), height: 2 * half },
     ),
-    justify: "center",
+    justify: place.x,
     telem: telem.streamChannelStringValue({ channel }),
     level,
     stalenessTimeout,
@@ -304,6 +325,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     enumeration,
     level,
     box: b,
+    place,
     stalenessTimeout,
     deleted,
     faded,
@@ -312,6 +334,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     bottomInset = 0,
   } = props;
   const resolve = Color.useResolve();
+  const t = Theming.use();
   const nameColor = useTextColor(props);
   const { states, ready, entry, unnamed, stale, received } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
@@ -358,7 +381,8 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
           box={b}
           telem={telem.streamChannelValue({ channel })}
           level={level}
-          location={location.CENTER}
+          location={place}
+          side={sideOf(t, place)}
           stalenessTimeout={stalenessTimeout}
           clip
           footer={hasBar ? footerOf(bottomInset) : 0}

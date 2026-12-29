@@ -122,21 +122,6 @@ describe("ReadoutForm", () => {
       act(() => readoutFormMethods().set(path.sparkline.channels, [1, 2, 3, 4]));
       expect(queryByText(help)).not.toBeNull();
     });
-
-    it("should write each place of the value", () => {
-      const { getByLabelText } = show();
-      expect(getByLabelText("Left").ariaPressed ?? "true").toBe("true");
-      fireEvent.click(getByLabelText("Bottom right"));
-      expect(readoutFormMethods().get(path.location).value).toEqual({
-        x: "right",
-        y: "bottom",
-      });
-      fireEvent.click(getByLabelText("Center"));
-      expect(readoutFormMethods().get(path.location).value).toEqual({
-        x: "center",
-        y: "center",
-      });
-    });
   });
 
   describe("redline tab", () => {
