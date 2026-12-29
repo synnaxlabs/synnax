@@ -53,7 +53,7 @@ export const Feed = ({ notifications }: FeedProps): ReactElement => {
   const { statuses: all, silence, silenceAll } = Status.useNotifications();
   const off = Origin.useCores().filter(({ state }) => state === "shut_down");
   const statuses = all.filter(
-    ({ key, details }) => !Origin.isStandIn(key) && !off.some(Origin.isLinkOf(details)),
+    (stat) => !Origin.isStandIn(stat.key) && !off.some(Origin.isLinkOf(stat)),
   );
   const [expanded, setExpanded] = useState(false);
   const rendered = statuses.map((status) => ({

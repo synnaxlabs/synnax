@@ -70,11 +70,15 @@ interface StateDetails {
   version?: string;
 }
 
-/** @returns a test for the Core whose link has a status with the given details. */
-export const isLinkOf =
-  (details: unknown) =>
-  ({ link }: Core): boolean =>
-    link != null && (details as StateDetails | undefined)?.link === link;
+/** The details that a status carries, or none. */
+const detailsOf = <T extends object>(state?: object): Partial<T> =>
+  state != null && "details" in state ? (state.details ?? {}) : {};
+
+/** @returns a test for the Core whose link has the given status. */
+export const isLinkOf = (state: object): ((core: Core) => boolean) => {
+  const { link } = detailsOf<StateDetails>(state);
+  return (core) => link != null && core.link === link;
+};
 
 interface ReportDetails {
   release?: string;
@@ -96,7 +100,7 @@ const HERE = "central";
 export const useHere = (): Core | undefined => {
   const { data: report } = Status.useResult({ key: reportKey(HERE) });
   if (report == null) return undefined;
-  const details = (report.details ?? {}) as ReportDetails;
+  const details = detailsOf<ReportDetails>(report);
   return {
     key: HERE,
     name: report.name,
@@ -112,12 +116,12 @@ const problemOf = (
   state: status.Status,
   report: status.Status | undefined,
 ): Problem | undefined => {
-  const { state: link } = (state.details ?? {}) as StateDetails;
+  const { state: link } = detailsOf<StateDetails>(state);
   if (link === "disconnected")
     return { variant: "warning", text: state.message, since: state.time };
   // A Core that is off or out of reach cannot say what is wrong with it now.
   if (link !== "connected" || report == null) return undefined;
-  const { problem } = (report.details ?? {}) as ReportDetails;
+  const { problem } = detailsOf<ReportDetails>(report);
   if (problem == null) return undefined;
   return { ...problem, since: new TimeStamp(BigInt(problem.since)) };
 };
@@ -133,8 +137,8 @@ export const useCores = (): Core[] => {
     const found = labels.find(({ name }) => name === state?.name);
     if (state == null || found == null) return [];
     const report = statuses.find(({ key }) => key === reportKey(part));
-    const details = (state.details ?? {}) as StateDetails;
-    const facts = (report?.details ?? {}) as ReportDetails;
+    const details = detailsOf<StateDetails>(state);
+    const facts = detailsOf<ReportDetails>(report);
     return [
       {
         key: found.key,
