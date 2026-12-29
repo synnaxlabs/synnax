@@ -105,10 +105,9 @@ type rewrite struct {
 }
 
 // NewCompactor returns the compactor of e, with a valid cfg. reads limits the bytes
-// that
-// it reads, and files the files that it makes. room returns the free space that a copy
-// which frees too little space may use. It must return at once, and nil has room for
-// each copy. The compactor copies the old data files when olds is true.
+// that it reads, and files the files that it makes. room returns the free space that a
+// copy which frees too little space may use. It must return at once, and nil has room
+// for each copy. The compactor copies the old data files when olds is true.
 func NewCompactor(
 	e *store.Engine,
 	cfg GCConfig,

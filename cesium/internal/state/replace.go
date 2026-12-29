@@ -117,7 +117,8 @@ func (c *core) reclaims(seg *Segment, live, end, length int64) bool {
 // samples are left, the last of which ends at offset end: the length of its copy when a
 // rewrite then takes it, and its own length otherwise. It reads seg as sealed, with its
 // record in no part. For a packed segment, the length of the copy is an estimate: the
-// same share of the length as the live bytes are of those before end.
+// same share of the length as the live bytes are of those up to the last sample that
+// seg has now, and at most what live takes where packing saves nothing.
 func (s *State) RewrittenLength(seg *Segment, live, end int64) int64 {
 	length := int64(seg.Length)
 	switch {
@@ -127,7 +128,10 @@ func (s *State) RewrittenLength(seg *Segment, live, end int64) int64 {
 	case seg.Version == packedVersion:
 		return min(
 			length,
-			s.core.padded(int64(float64(length)*float64(live)/float64(end))),
+			s.core.packedLimit(live),
+			s.core.padded(int64(
+				float64(length)*float64(live)/float64(seg.Pointers.End()),
+			)),
 		)
 	default:
 		return s.core.padded(live)

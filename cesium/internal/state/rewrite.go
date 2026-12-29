@@ -14,10 +14,10 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ErrStale is returned by Replace, Keep, and Check when the segment changed
-// after the read of its samples, or when a delete or a Drop may change it before the
-// entry applies. A Check also returns it when the segment no longer reaches the last
-// stamp that the check read.
+// ErrStale is returned by Replace, Keep, and Check when the segment changed after the
+// read of its samples, or when a delete or a Drop may change it before the entry
+// applies. A Check also returns it when the segment no longer reaches the last stamp
+// that the check read.
 var ErrStale = errors.New("segment changed during its read")
 
 // ErrNotLogged marks the error of a Replace or a Keep whose entry the log refused and
@@ -235,12 +235,12 @@ func (s *State) Replace(key uint32, version uint16, r *log.Replace) error {
 
 // Keep checks that segment, the durable record of a Candidate, is a candidate of
 // encoding, then logs a Kept of it, so that no rewrite tries to encode it again. It
-// returns once the state applies the entry, or with the error of the log
-// that refused it. It returns an error that wraps ErrStale, and logs nothing, when the
-// segment is no candidate of encoding, when its durable pointers differ from those of
-// segment, when a delete of its key is in flight, or when its key has a delete intent.
-// Until the entry applies or fails, BeginDelete of the key waits. The caller runs one
-// Replace or Keep at a time.
+// returns once the state applies the entry, or with the error of the log that refused
+// it. It returns an error that wraps ErrStale, and logs nothing, when the segment is no
+// candidate of encoding, when its durable pointers differ from those of segment, when a
+// delete of its key is in flight, or when its key has a delete intent. Until the entry
+// applies or fails, BeginDelete of the key waits. The caller runs one Replace or Keep
+// at a time.
 func (s *State) Keep(segment Segment) error {
 	req := &keepRequest{segment: segment, done: make(chan error, 1)}
 	if err := s.enqueue(req); err != nil {

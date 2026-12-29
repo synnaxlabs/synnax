@@ -794,6 +794,9 @@ func openTS(
 		return ctx.Err()
 	}))
 	if backups != nil {
+		opts = append(opts, cesium.WithRewriteRoom(func() telem.Size {
+			return copyRoom(cfg, backups.cfg.KVFS, path.Join(cfg.Dirname, cesiumDir))
+		}))
 		if needed, err := backups.needOldFiles(); err != nil {
 			cfg.L.Warn(
 				"failed to check whether a backup needs the old time-series files, so "+
@@ -801,13 +804,7 @@ func openTS(
 				zap.Error(err),
 			)
 		} else if !needed {
-			opts = append(opts, cesium.WithVersion0Rewritable(func() telem.Size {
-				return copyRoom(
-					cfg,
-					backups.cfg.KVFS,
-					path.Join(cfg.Dirname, cesiumDir),
-				)
-			}))
+			opts = append(opts, cesium.WithVersion0Rewritable())
 		}
 	}
 	ts, err := cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
