@@ -32,12 +32,13 @@ import { actions } from "@/actions";
 import type { channel } from "@/channel";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
+import type { group } from "@/group";
 import type { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
-import { createOf, encode, reduceAll } from "@/task/actions";
+import { createOf, decodePath, encode, reduceAll } from "@/task/actions";
 import {
   type Action,
   dispatchReqZ,
@@ -46,6 +47,7 @@ import {
   set,
 } from "@/task/actions.gen";
 import {
+  type ChannelSlot,
   type Command,
   commandZ,
   type Key,
@@ -225,6 +227,8 @@ export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
   readonly rack?: rack.Key;
   readonly project?: project.Key;
+  /** The folder of the channels that a deploy creates. */
+  readonly channelGroup?: group.Key;
   name: string;
   internal: boolean;
   type: z.infer<S["type"]>;
@@ -248,6 +252,7 @@ export class Task<S extends Schemas = Schemas> {
       key,
       rack,
       project,
+      channelGroup,
       type,
       name,
       config,
@@ -263,6 +268,7 @@ export class Task<S extends Schemas = Schemas> {
     this.key = key;
     this.rack = rack;
     this.project = project;
+    this.channelGroup = channelGroup;
     this.name = name;
     this.type = type;
     this.config = config;
@@ -286,6 +292,7 @@ export class Task<S extends Schemas = Schemas> {
       key: this.key,
       rack: this.rack,
       project: this.project,
+      channelGroup: this.channelGroup,
       name: this.name,
       type: this.type,
       config: this.config,
@@ -403,11 +410,13 @@ const singleRetrieveParamsZ = z.union([
 export type RetrieveSingleParams = z.input<typeof singleRetrieveParamsZ>;
 
 /** Everything a multi-task retrieval can filter on. */
-export type RetrieveMultipleParams = RetrieveRequest;
+export type RetrieveMultipleParams = Omit<RetrieveRequest, "includeChannelSlots">;
 
-const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
+// The cache holds stored tasks, and the Core computes the slots at each call.
+const storedRequestZ = retrieveRequestZ.omit({ includeChannelSlots: true });
+const filterParamsZ = retrieveInputZ(storedRequestZ.omit({ where: true }).shape);
 type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const requestParamsZ = filter.requestInputZ(retrieveRequestZ, filterParamsZ);
+const requestParamsZ = filter.requestInputZ(storedRequestZ, filterParamsZ);
 
 const retrieveParamsZ = z.union([singleRetrieveParamsZ, requestParamsZ]);
 /** Params for a task retrieval, single or multiple. */
@@ -455,6 +464,10 @@ const createReqZ = <S extends Schemas = Schemas>(schemas?: S) =>
   });
 const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
+const provisionNewReqZ = <S extends Schemas = Schemas>(schemas?: S) =>
+  z.object({ task: payloadZ(schemas) });
+const provisionReqZ = dispatchReqZ.omit({ dispatchKey: true });
+const provisionResZ = z.object({ task: z.object({ key: keyZ }) });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -697,31 +710,96 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Saves the task to the cluster. Creates the task when no task has its key, and
-   * otherwise sets its name, config, and, when given, its rack. The Driver gets the
-   * config on the next start command. A task whose config names devices goes on their
-   * rack.
+   * Edits the task with the key, then makes each channel that its config leaves out,
+   * all in one step: when one part fails, the Core keeps none of it. An enabled entry
+   * with no channel gets a new one in the channel folder of the task. An entry with a
+   * channel keeps it, and its data type changes when the entry needs another one. The
+   * Driver gets the config on the next start command.
+   * @param acts - The edits, in the form that {@link dispatch} takes.
+   * @returns the stored task.
+   * @throws {NotFoundError} if no task has the key.
+   * @throws {ValidationError} if two enabled entries write one channel, or if a new
+   * channel is not valid.
+   */
+  async provision(key: Key, acts: Action | Action[] = []): Promise<Task> {
+    await this.settled(key);
+    const { payload } = await this.retrieve(key);
+    const encoded = array.toArray(acts).map((action) => encode(payload, action));
+    await this.sendProvision({ key, actions: encoded }, provisionReqZ);
+    return await this.retrieve(key);
+  }
+
+  /** Sends a provision, then reads the stored task into the cache. */
+  private async sendProvision<Z extends z.ZodType>(
+    req: z.input<Z>,
+    reqZ: Z,
+  ): Promise<Key> {
+    const { task } = await this.cfg.unary.send(
+      "/task/provision",
+      req,
+      reqZ,
+      provisionResZ,
+    );
+    await this.store.retrieve([task.key], { refresh: true });
+    return task.key;
+  }
+
+  /**
+   * Reads the places in the config of a stored task that hold the key of a channel.
+   * Each slot carries the name of the channel that the next deploy makes for it, and
+   * the data types that its channel can have. The path of a slot is the path of the
+   * {@link set} that changes it. The Core computes the slots at each call.
+   * @returns the slots, or none when the config is not ready to deploy.
+   * @throws {NotFoundError} if no task has the key.
+   */
+  async retrieveChannelSlots(key: Key): Promise<ChannelSlot[]> {
+    const { tasks } = await this.cfg.unary.send(
+      "/task/retrieve",
+      { where: { key: { eq: key } }, includeChannelSlots: true },
+      retrieveRequestZ,
+      retrieveResZ(),
+    );
+    if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
+    const [task] = tasks as Payload[];
+    return (task.channelSlots ?? []).map((slot) => ({
+      ...slot,
+      path: decodePath(task, slot.path),
+    }));
+  }
+
+  /**
+   * Saves the task to the cluster, and makes each channel that its config leaves out,
+   * as {@link provision} does. Creates the task when no task has its key. Otherwise it
+   * sets the name, the config, and, when given, the rack and the channel folder. The
+   * Driver gets the config on the next start command. A task whose config names devices
+   * goes on their rack.
    * @returns the saved task.
    * @throws {ValidationError} if the config names a device that does not exist, if the
-   * devices are on different racks, or if the config does not fit the task's type.
+   * devices are on different racks, if the config does not fit the task's type, or if
+   * {@link provision} refuses it.
    */
   async configure(task: New): Promise<Task>;
   async configure<S extends Schemas>(task: New<S>, schemas: S): Promise<Task<S>>;
 
   async configure<S extends Schemas>(task: New<S>, schemas?: S): Promise<Task<S>> {
-    let stored = await this.retrieveStored(task.key);
+    const key = await this.save(task, schemas);
+    return schemas == null
+      ? ((await this.retrieve(key)) as Task<S>)
+      : await this.retrieve({ key, schemas });
+  }
+
+  private async save<S extends Schemas>(task: New<S>, schemas?: S): Promise<Key> {
+    const stored = await this.retrieveStored(task.key);
     if (stored == null)
       try {
-        return schemas == null
-          ? ((await this.create(task as New)) as Task<S>)
-          : await this.create(task, schemas);
+        return await this.sendProvision({ task }, provisionNewReqZ(schemas));
       } catch (e) {
         // A concurrent configure of the same new key can win the create.
         if (!ValidationError.matches(e)) throw errors.fromUnknown(e);
-        stored = await this.retrieveStored(task.key);
-        if (stored == null) throw errors.fromUnknown(e);
+        if ((await this.retrieveStored(task.key)) == null) throw errors.fromUnknown(e);
+        return await this.save(task, schemas);
       }
-    const { name, rack } = task;
+    const { name, rack, channelGroup } = task;
     const config =
       schemas == null ? task.config : zod.parse(schemas.config, task.config);
     const actions: Action[] = [
@@ -729,15 +807,9 @@ export class Client extends query.Retriever<
       set({ path: ["config"], value: config }),
     ];
     if (rack != null) actions.push(set({ path: ["rack"], value: rack }));
-    // A send skips the encode of a dispatch, so the actions go in the stored form.
-    const { payload } = stored;
-    await this.dispatcher.send(
-      stored.key,
-      actions.map((a) => encode(payload, a)),
-    );
-    return schemas == null
-      ? ((await this.retrieve(stored.key)) as Task<S>)
-      : await this.retrieve({ key: stored.key, schemas });
+    if (channelGroup != null)
+      actions.push(set({ path: ["channelGroup"], value: channelGroup }));
+    return (await this.provision(stored.key, actions)).key;
   }
 
   /** @returns the stored task with the key, or null when there is none. */
