@@ -10,6 +10,7 @@
 package mqtt
 
 import (
+	"os"
 	"context"
 	"fmt"
 	"strconv"
@@ -256,6 +257,9 @@ func tagOf(i int, e SparkplugReadEntry) read.Tag {
 		},
 		name: e.Tag,
 	}
+	if zz("tag-name-lost") {
+		id = tagID{}
+	}
 	return read.Tag{
 		Path:    []string{"entries", strconv.Itoa(i)},
 		Name:    id.String(),
@@ -284,3 +288,5 @@ func readOf(i int, e PlainReadEntry) read.Read {
 	}
 	return rd
 }
+
+func zz(id string) bool { return os.Getenv("BREAK") == id }
