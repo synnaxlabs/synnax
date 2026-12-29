@@ -99,7 +99,6 @@ var _ = Describe("Stream", func() {
 	Describe("OpenSource", func() {
 		It("Should keep a Core away from the data until it closes", func() {
 			source := MustSucceed(storage.OpenSource(from))
-			Expect(source.Extent()).To(Equal(extent))
 			Expect(storage.OpenSource(from)).Error().
 				To(MatchError(ContainSubstring("Failed to acquire lock")))
 			Expect(source.Close()).To(Succeed())
@@ -238,7 +237,7 @@ var _ = Describe("Stream", func() {
 					file("a", "12345"),
 					file("b", "12345"),
 				))).To(SatisfyAll(
-					MatchError(storage.ErrIncomplete),
+					MatchError(ContainSubstring("did not arrive as it was sent")),
 					MatchError(ContainSubstring(text)),
 				))
 			},

@@ -38,9 +38,9 @@ const (
 	headLimit = 4 * telem.Megabyte
 )
 
-// ErrIncomplete is returned when the content of a Stream is not what its first entry
+// errIncomplete is the error for a Stream whose content is not what its first entry
 // says.
-var ErrIncomplete = errors.New("the data did not arrive as it was sent")
+var errIncomplete = errors.New("the data did not arrive as it was sent")
 
 // Extent is how much a data directory holds, without its lock files.
 type Extent struct {
@@ -106,9 +106,6 @@ func OpenSource(dir string) (_ *Source, err error) {
 	return s, nil
 }
 
-// Extent returns how much the data directory holds.
-func (s *Source) Extent() Extent { return s.data.extent() }
-
 // Close lets a Core open the data again.
 func (s *Source) Close() error {
 	var err error
@@ -130,7 +127,7 @@ type streamHead struct {
 // Send writes the data to w in the form that OpenStream reads, with a note for the
 // reader. The note is JSON of at most 3 MB, or nil for none.
 func (s *Source) Send(ctx context.Context, w io.Writer, note jsontext.Value) error {
-	head, err := json.Marshal(streamHead{Extent: s.Extent(), Note: note})
+	head, err := json.Marshal(streamHead{Extent: s.data.extent(), Note: note})
 	if err != nil {
 		return err
 	}
@@ -181,7 +178,7 @@ func OpenStream(r io.Reader) (*Stream, error) {
 		return nil, err
 	}
 	if hdr.Name != headName || hdr.Size > int64(headLimit) {
-		return nil, errors.Wrap(ErrIncomplete, "the first entry is wrong")
+		return nil, errors.Wrap(errIncomplete, "the first entry is wrong")
 	}
 	head, err := io.ReadAll(s.tr)
 	if err != nil {
@@ -249,8 +246,8 @@ func (c ExtractConfig) Validate() error {
 
 // Extract writes the data to a directory, as files of this process, and syncs it. It
 // returns validate.ErrValidation before the disk loses the free space to keep, and an
-// error that matches ErrIncomplete when the content is not what the sender announced.
-// What an Extract that fails wrote stays in the directory. Extract works once.
+// error when the content is not what the sender announced. What an Extract that fails
+// wrote stays in the directory. Extract works once.
 func (s *Stream) Extract(ctx context.Context, cfgs ...ExtractConfig) error {
 	cfg, err := config.New(
 		ExtractConfig{OnProgress: func(_, _ telem.Size) {}},
@@ -285,7 +282,7 @@ func (s *Stream) Extract(ctx context.Context, cfgs ...ExtractConfig) error {
 	}
 	if e.got != e.head {
 		return errors.Wrapf(
-			ErrIncomplete,
+			errIncomplete,
 			"%d of %d files came, with %s of %s",
 			e.got.Files, e.head.Files, e.got.Size, e.head.Size,
 		)
@@ -319,7 +316,7 @@ func (e *extraction) path(name string) string {
 func (e *extraction) write(ctx context.Context, name string, size int64) error {
 	e.got.Files++
 	if e.got.Files > e.head.Files || telem.Size(size) > e.head.Size-e.got.Size {
-		return errors.Wrap(ErrIncomplete, "more came than the first entry says")
+		return errors.Wrap(errIncomplete, "more came than the first entry says")
 	}
 	// O_EXCL also refuses a name that came before.
 	f, err := e.fs.Open(e.path(name), os.O_CREATE|os.O_EXCL|os.O_WRONLY)
