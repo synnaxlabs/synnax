@@ -86,7 +86,9 @@ const describeMove = (snapshot: Snapshot): string => {
   const data = size == null ? "its data" : `${size} of data`;
   const copies = `The Core copies ${data} to \`${folder ?? "the new folder"}\``;
   const stays = "The old folder stays until you delete it.";
-  if (condition !== "running") return `${copies}. ${stays}`;
+  if (condition === "held") return `${copies}. ${stays}`;
+  if (condition !== "running")
+    return `${copies}, then starts with the new folder. ${stays}`;
   const interrupted = listInterrupted(snapshot);
   if (interrupted.length === 0)
     return `${copies} while it works, then restarts to use it. ${stays}`;

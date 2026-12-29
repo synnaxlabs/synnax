@@ -12,7 +12,7 @@ import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { pretendSnapshot, pretendUpdate } from "@/native/testutil";
+import { pretendMove, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 const describeCause = (
   cause: installation.Cause | undefined,
@@ -105,6 +105,19 @@ describe("Core.describe", () => {
       variant: "error",
       title: "Data is not being saved",
     });
+  });
+
+  it("should say that a stopped Core starts at the end of a move of its data", () => {
+    const describeStopped = (phase: installation.MovePhase): string =>
+      Core.describe(
+        pretendSnapshot("stopped", { snapshot: { move: pretendMove({ phase }) } }),
+      ).detail;
+    expect(describeStopped("copying")).toBe(
+      "Nothing records until someone starts the Core or its data has moved.",
+    );
+    expect(describeStopped("failed")).toBe(
+      "Nothing records until someone starts the Core.",
+    );
   });
 
   it("should never call a Core that does not answer stopped", () => {

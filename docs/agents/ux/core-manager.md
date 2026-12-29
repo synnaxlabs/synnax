@@ -56,6 +56,8 @@ too. This file holds what is only here.
   Home it takes the place of the data card.
 - The Core works on, so its state stays "Running", and Stop stays. What the Core refuses
   during a move is disabled, not hidden, because it comes back.
+- A Core that is stopped during the copy shows its own state and Start. "Moving data",
+  with no buttons, is only for the last part, which needs the Core stopped.
 - The result is a notice on Home until the person dismisses it: "The data moved", with a
   button that shows the old folder, or why the move failed.
 

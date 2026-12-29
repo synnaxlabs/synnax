@@ -11,6 +11,7 @@ import { installation } from "@synnaxlabs/client/installation/internal";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { strings, type TimeStamp, url } from "@synnaxlabs/x";
 
+import { isMoving } from "@/core/move";
 import {
   type Condition,
   isDiskFull,
@@ -188,7 +189,9 @@ const describeReason = (snapshot: Snapshot): Reason => {
     case "stopped":
       return {
         reason: "Nothing is recording",
-        detail: "Nothing records until someone starts the Core.",
+        detail: isMoving(snapshot)
+          ? "Nothing records until someone starts the Core or its data has moved."
+          : "Nothing records until someone starts the Core.",
       };
     case "crashed": {
       const described =

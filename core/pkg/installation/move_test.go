@@ -110,6 +110,8 @@ var _ = Describe("Move", func() {
 				Expect(installation.CheckData(data, &move)).To(Succeed())
 			},
 			Entry("after a move", installation.MovePhaseDone, true),
+			Entry("after a power cut at the end of a move",
+				installation.MovePhaseSwitching, true),
 			Entry("after a failed move", installation.MovePhaseFailed, false),
 			Entry("during a move", installation.MovePhaseCopying, false),
 		)
@@ -121,7 +123,7 @@ var _ = Describe("Move", func() {
 		})
 	})
 
-	DescribeTable("CheckMove and Ended should tell a move that goes on",
+	DescribeTable("CheckMove, CheckSwitch, and Ended should tell a move that goes on",
 		func(phase installation.MovePhase, ended bool) {
 			move.Phase = phase
 			Expect(move.Ended()).To(Equal(ended))
@@ -133,6 +135,11 @@ var _ = Describe("Move", func() {
 				)
 			}
 			Expect(installation.CheckMove(dir)).To(matcher)
+			By("Letting the Core start until the move needs it stopped")
+			if phase != installation.MovePhaseSwitching {
+				matcher = Succeed()
+			}
+			Expect(installation.CheckSwitch(dir)).To(matcher)
 		},
 		Entry("one that waits", installation.MovePhaseWaiting, false),
 		Entry("one that copies", installation.MovePhaseCopying, false),
@@ -142,6 +149,7 @@ var _ = Describe("Move", func() {
 	)
 
 	It("Should not count a move whose process is gone", func() {
+		move.Phase = installation.MovePhaseSwitching
 		Expect(installation.WriteMove(dir, move)).To(Succeed())
 		Expect(MustSucceed(installation.ReadMove(dir)).Live()).To(BeTrue())
 		move.Process, move.Started = uint32(os.Getpid()), 1
@@ -150,6 +158,7 @@ var _ = Describe("Move", func() {
 			To(Succeed())
 		Expect(MustSucceed(installation.ReadMove(dir)).Live()).To(BeFalse())
 		Expect(installation.CheckMove(dir)).To(Succeed())
+		Expect(installation.CheckSwitch(dir)).To(Succeed())
 	})
 
 	It("Should find no move in a new folder", func() {

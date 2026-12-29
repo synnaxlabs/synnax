@@ -162,7 +162,8 @@ type Actions struct {
 	StartHeld func() error
 	// Stop stops the Core and holds it for the administrator with the given name.
 	Stop func(administrator string) error
-	// Set changes settings of the Core. It checks the words, which come from the request
+	// Set changes settings of the Core. It checks the words, which come from the
+	// request
 	// and hold the name of each setting before its value.
 	Set func(settings []string) error
 }
@@ -439,7 +440,7 @@ func (h Host) startForUser() error {
 	if err := launch.CheckHold(h.StateDir(), h); err != nil {
 		return err
 	}
-	if err := installation.CheckMove(h.StateDir()); err != nil {
+	if err := installation.CheckSwitch(h.StateDir()); err != nil {
 		return err
 	}
 	return h.Start()

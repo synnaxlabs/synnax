@@ -166,16 +166,20 @@ var _ = Describe("Control job", func() {
 			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
 		})
 
-		It("Should not start a Core whose data moves", func() {
-			Expect(installation.WriteMove(host.StateDir(), installation.Move{
+		It("Should start no Core that a move of its data needs stopped", func() {
+			move := installation.Move{
 				From:  "/old",
 				To:    "/new",
 				Phase: installation.MovePhaseSwitching,
-			})).To(Succeed())
+			}
+			Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
 			Expect(ask("start\n")).To(Equal(
 				"a move of the data to /new is in progress\n",
 			))
 			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
+			move.Phase = installation.MovePhaseCopying
+			Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
+			Expect(ask("start\n")).To(Equal("ok\n"))
 		})
 
 		It("Should tell why the start failed, in one line", func() {

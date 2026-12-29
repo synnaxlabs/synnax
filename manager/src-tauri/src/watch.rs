@@ -577,12 +577,15 @@ impl Inner {
     }
 
     /// Puts what the pages show of the last move of the data in the snapshot, and returns
-    /// whether the data moves now. `live` tells whether the process of the move lives, and
-    /// `data` is the folder that the Core used last.
+    /// whether the move keeps the Core stopped now. `live` tells whether the process of the
+    /// move lives, and `data` is the folder that the Core used last.
     fn show_move(&mut self, file: Option<Record<Move>>, live: bool, data: Option<&str>) -> bool {
         let updated = file.as_ref().map(|file| file.known.updated);
         let (moving, value) = file.map_or((false, None), |file| file.judge(live, data));
-        let notice = updated.filter(|_| !moving && value.is_some());
+        let ended = value
+            .as_ref()
+            .is_some_and(|value| value["phase"] == "done" || value["phase"] == "failed");
+        let notice = updated.filter(|_| ended);
         self.notices.data_move = notice;
         let dismissed = notice.is_some() && notice == self.dismissed.data_move;
         self.snapshot.data_move = value.filter(|_| !dismissed);
@@ -873,7 +876,7 @@ mod tests {
                 .map(String::from)
         };
         let mut inner = inner();
-        assert!(inner.show_move(data_move("copying", 4), true, None));
+        assert!(!inner.show_move(data_move("copying", 4), true, None));
         assert_eq!(
             (phase(&inner).as_deref(), inner.notices.data_move),
             (Some("copying"), None)
@@ -914,7 +917,7 @@ mod tests {
     }
 
     #[test]
-    fn shows_that_the_data_moves_only_while_the_core_does_not_run() {
+    fn shows_that_the_data_moves_only_while_that_keeps_the_core_stopped() {
         let core = Pretend::new("move");
         let process = std::process::id();
         let started = service::process_start(process).unwrap().unwrap();
@@ -924,6 +927,16 @@ mod tests {
         core.put("move.json", &last);
         assert_eq!(core.0.read().condition, Condition::Running);
         core.write("stopped", 412);
+        // A person can start a Core that stopped during the copy.
+        for phase in ["waiting", "copying"] {
+            let mut copying = last.clone();
+            copying["phase"] = json!(phase);
+            core.put("move.json", &copying);
+            let snapshot = core.0.read();
+            assert_eq!(snapshot.condition, Condition::Stopped);
+            assert_eq!(snapshot.data_move, Some(copying));
+        }
+        core.put("move.json", &last);
         let snapshot = core.0.read();
         assert_eq!(snapshot.condition, Condition::Moving);
         assert_eq!(snapshot.data_move, Some(last));

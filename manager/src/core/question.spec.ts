@@ -166,11 +166,15 @@ describe("questions", () => {
         });
       });
 
-      it("should not speak of a restart of a Core that does not run", () => {
-        expect(askMove("stopped", [writer], { disk: undefined })).toEqual({
+      it.each<[Core.Condition, string]>([
+        ["held", ""],
+        ["stopped", ", then starts with the new folder"],
+        ["crashed", ", then starts with the new folder"],
+        ["failed", ", then starts with the new folder"],
+      ])("should tell whether a Core that is %s starts at the end", (c, end) => {
+        expect(askMove(c, [writer], { disk: undefined })).toEqual({
           message: "Move the data?",
-          detail:
-            "The Core copies its data to `/Volumes/Data/Synnax Core`. The old folder stays until you delete it.",
+          detail: `The Core copies its data to \`/Volumes/Data/Synnax Core\`${end}. The old folder stays until you delete it.`,
         });
       });
     });

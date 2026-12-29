@@ -262,6 +262,12 @@ describe("Panel", () => {
       expect(item("Stop Core").getAttribute("aria-disabled")).not.toBe("true");
     });
 
+    it("should offer to start a Core that stopped during the copy", () => {
+      renderPanel(pretendSnapshot("stopped", { snapshot: { move: pretendMove() } }));
+      expect(item("Start Core").getAttribute("aria-disabled")).not.toBe("true");
+      expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
+    });
+
     it("should say that it failed, with no detail, and nothing once it is done", () => {
       const withMove = (phase: "failed" | "done"): Core.Snapshot =>
         pretendSnapshot("running", {

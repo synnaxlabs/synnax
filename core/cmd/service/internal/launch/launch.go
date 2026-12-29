@@ -117,9 +117,9 @@ func withHint(text string, stateErr error) error {
 // each step of the start to w. When the Core stops first, Launch returns the cause,
 // marked with ErrPortInUse for a port that another program holds. When a hold is on and
 // the user may not end it, it returns the error of CheckHold. While a move of the data
-// goes on, it changes nothing, because the move starts the Core itself.
+// needs the Core stopped, Launch changes nothing, because the move starts it itself.
 func Launch(ctx context.Context, w io.Writer, cfg Config) error {
-	if err := installation.CheckMove(cfg.Dir); err != nil {
+	if err := installation.CheckSwitch(cfg.Dir); err != nil {
 		return err
 	}
 	if err := endHold(w, cfg.Dir, cfg.Gate); err != nil {

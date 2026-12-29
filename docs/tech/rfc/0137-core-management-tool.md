@@ -540,7 +540,8 @@ their lock.
   folder above it that a user who is not an administrator can move. macOS sets a new
   external disk to ignore the owner of a file, so the error says how to turn that off.
   The command measures the data itself, because the size in `core.json` leaves out the
-  key-value store and the backups.
+  key-value store and the backups. The Core and other programs fill the disk during a
+  long copy, so the copy also ends before it takes the free space to keep.
 - **The privacy settings of macOS**: They can keep a background program from an external
   disk, whatever rights it has. The error then names the program and **Full Disk
   Access**.
@@ -554,10 +555,12 @@ their lock.
 - **A failure**: The move stops the Core, puts the config file back, starts the Core
   with the old data, and removes the new copy. When a power cut ends the move, the Core
   starts with the old data. A file `MOVING` marks a copy that the Core does not use, so
-  the next move removes such a copy, and no folder of a person.
+  the next move removes such a copy, and no folder of a person. The mark goes before the
+  config file names the folder, so no move removes a folder that the Core used.
 - **Progress**: `move.json` holds the bytes copied and the whole size, so each user of
   the computer sees the move and none can restart the Core in the middle. An
-  administrator can still stop it.
+  administrator can still stop it. A stopped Core can start (§4.2) until the last part
+  of the copy, which needs it stopped.
 
 ## 6 The Console
 

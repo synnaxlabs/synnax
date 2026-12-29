@@ -25,7 +25,7 @@ var ErrDataMissing = errors.New("data missing")
 // exist, or last, the last move or nil, left the data in it.
 func CheckData(data string, last *Move) error {
 	needed := filepath.Dir(data)
-	if last != nil && data == last.home() {
+	if last != nil && last.left(data) {
 		needed = data
 	}
 	if _, err := os.Stat(needed); errors.Is(err, os.ErrNotExist) {
@@ -37,12 +37,9 @@ func CheckData(data string, last *Move) error {
 	return nil
 }
 
-// home returns the folder that holds the data.
-func (m Move) home() string {
-	if m.Phase == MovePhaseDone {
-		return m.To
-	}
-	return m.From
+// left reports whether m can have left the data in the folder dir.
+func (m Move) left(dir string) bool {
+	return dir == m.To || (dir == m.From && m.Phase != MovePhaseDone)
 }
 
 // Ended reports whether m has its result.
@@ -53,12 +50,35 @@ func (m Move) Ended() bool {
 // CheckMove returns an error while a process moves the data of the Core with the state
 // folder dir. A move whose process is gone does not count.
 func CheckMove(dir string) error {
+	move, err := liveMove(dir)
+	if err != nil || move == nil {
+		return err
+	}
+	return move.inProgress()
+}
+
+// CheckSwitch returns the error of CheckMove while the move needs the Core stopped. The
+// Core can start while its data is copied.
+func CheckSwitch(dir string) error {
+	move, err := liveMove(dir)
+	if err != nil || move == nil || move.Phase != MovePhaseSwitching {
+		return err
+	}
+	return move.inProgress()
+}
+
+func (m Move) inProgress() error {
+	return errors.Newf("a move of the data to %s is in progress", m.To)
+}
+
+// liveMove returns the move that a process does or waits for, or nil.
+func liveMove(dir string) (*Move, error) {
 	move, err := ReadMove(dir)
 	if err != nil || move == nil || move.Ended() {
-		return err
+		return nil, err
 	}
 	if live, err := move.Live(); err != nil || !live {
-		return err
+		return nil, err
 	}
-	return errors.Newf("a move of the data to %s is in progress", move.To)
+	return move, nil
 }

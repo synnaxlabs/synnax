@@ -406,7 +406,8 @@ impl Record<Update> {
 }
 
 impl Record<Move> {
-    /// Returns whether the data moves now, and what the pages show of the move.
+    /// Returns whether the move keeps the Core stopped now, and what the pages show of
+    /// it. The Core goes on while its data is copied.
     ///
     /// `live` tells whether the process of the move lives. `data` is the folder that the
     /// Core used last.
@@ -422,7 +423,7 @@ impl Record<Move> {
                 return (false, None);
             }
             MovePhase::Done => {}
-            _ if live => return (true, Some(value)),
+            phase if live => return (phase == MovePhase::Switching, Some(value)),
             _ if data == Some(&last.to) => value["phase"] = json!("done"),
             _ => {
                 value["phase"] = json!("failed");
@@ -778,16 +779,16 @@ mod tests {
 
     #[test]
     fn shows_a_move_that_is_on_or_failed() {
-        for (phase, live, moves) in [
-            ("waiting", true, true),
-            ("copying", true, true),
+        for (phase, live, stops) in [
+            ("waiting", true, false),
+            ("copying", true, false),
             ("switching", true, true),
             ("failed", false, false),
         ] {
             let file = data_move(phase, Path::new("/none"));
             let value = file.value.clone();
-            assert_eq!(file.known.mover().is_some(), moves);
-            assert_eq!(file.judge(live, None), (moves, Some(value)));
+            assert_eq!(file.known.mover().is_some(), live);
+            assert_eq!(file.judge(live, None), (stops, Some(value)));
         }
     }
 
