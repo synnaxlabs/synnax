@@ -924,6 +924,26 @@ func (m Move) Validate() error {
 	return v.Error()
 }
 
+// OlderData is a folder with the data of a Core that a person started by hand, not of
+// the installed Core.
+type OlderData struct {
+	// Path is the absolute path of the folder.
+	Path string `json:"path" msgpack:"path"`
+	// Size is how much the folder holds. It is absent when the search could not read
+	// all of it in time.
+	Size *telem.Size `json:"size,omitzero" msgpack:"size,omitempty"`
+	// Written is when a Core last wrote to the folder.
+	Written telem.TimeStamp `json:"written" msgpack:"written"`
+	// Running is whether a Core works with the folder now.
+	Running bool `json:"running" msgpack:"running"`
+	// Process is the ID of the process of that Core, when the search can read it.
+	Process *uint32 `json:"process,omitzero" msgpack:"process,omitempty"`
+	// Listen is where the Core of the folder listens, as a Core that runs or a config
+	// file says. It is absent when neither names the folder, so nobody knows the
+	// settings of its Core.
+	Listen *string `json:"listen,omitzero" msgpack:"listen,omitempty"`
+}
+
 // LogLevel is how serious an entry of the log is.
 type LogLevel string
 

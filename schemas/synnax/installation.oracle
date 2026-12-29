@@ -486,6 +486,41 @@ Move struct {
     @doc value "is the last move of the data of an installed Core to another folder."
 }
 
+OlderData struct {
+    path    string          {
+        @doc value "is the absolute path of the folder."
+    }
+    size    telem.Size?     {
+        @doc value """
+            is how much the folder holds. It is absent when the search could not read
+            all of it in time.
+        """
+    }
+    written telem.TimeStamp {
+        @doc value "is when a Core last wrote to the folder."
+    }
+    running bool            {
+        @doc value "is whether a Core works with the folder now."
+    }
+    process uint32?         {
+        @doc value """
+            is the ID of the process of that Core, when the search can read it.
+        """
+    }
+    listen  string?         {
+        @doc value """
+            is where the Core of the folder listens, as a Core that runs or a config
+            file says. It is absent when neither names the folder, so nobody knows the
+            settings of its Core.
+        """
+    }
+
+    @doc value """
+        is a folder with the data of a Core that a person started by hand, not of the
+        installed Core.
+    """
+}
+
 LogLevel enum {
     debug = "debug"
     info  = "info"

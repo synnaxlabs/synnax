@@ -287,6 +287,35 @@ export interface MoveZ extends MoveZSchema {}
 /** Move is the last move of the data of an installed Core to another folder. */
 export const moveZ: MoveZ = moveZSchema;
 export interface Move extends z.infer<typeof moveZ> {}
+const olderDataZSchema = z.object({
+  /** path is the absolute path of the folder. */
+  path: z.string(),
+  /**
+   * size is how much the folder holds. It is absent when the search could not read all
+   * of it in time.
+   */
+  size: telem.sizeZ.optional(),
+  /** written is when a Core last wrote to the folder. */
+  written: telem.timeStampZ,
+  /** running is whether a Core works with the folder now. */
+  running: z.boolean(),
+  /** process is the ID of the process of that Core, when the search can read it. */
+  process: z.uint32().optional(),
+  /**
+   * listen is where the Core of the folder listens, as a Core that runs or a config
+   * file says. It is absent when neither names the folder, so nobody knows the settings
+   * of its Core.
+   */
+  listen: z.string().optional(),
+});
+type OlderDataZSchema = typeof olderDataZSchema;
+export interface OlderDataZ extends OlderDataZSchema {}
+/**
+ * OlderData is a folder with the data of a Core that a person started by hand, not of
+ * the installed Core.
+ */
+export const olderDataZ: OlderDataZ = olderDataZSchema;
+export interface OlderData extends z.infer<typeof olderDataZ> {}
 const logEntryZSchema = z.object({
   /** time is when the Core wrote the entry. */
   time: telem.timeStampZ,
