@@ -449,6 +449,12 @@ var _ = Describe("Restore", func() {
 			repository.Commit(map[string]string{"synnax.json": `{"format": 1}`})
 			follow(ctx)
 			push(ctx)
+			// The branch had a tree before the push, so only a pull gives the Global
+			// tier
+			// its first commit.
+			MustSucceed(svc.PullApplyHandler(binder)(
+				AuthedCtx(ctx, u), apiimpact.PullApplyRequest{},
+			))
 			old = head(ctx)
 		})
 
