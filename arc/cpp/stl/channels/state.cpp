@@ -239,11 +239,10 @@ void State::keep_unread(const types::ChannelKey key, Buffer &buf) {
 std::pair<types::ChannelKey, State::Unread *> State::most_unread() const {
     types::ChannelKey key = 0;
     Unread *most = nullptr;
-    for (const auto &[k, buf]: this->reads) {
-        auto *unread = buf.unread.get();
-        if (unread == nullptr || unread->series.size() < 2) continue;
-        if (most == nullptr || unread->bytes > most->bytes ||
-            (unread->bytes == most->bytes && k < key)) {
+    for (const auto k: this->unread_channels) {
+        auto *unread = this->reads.at(k).unread.get();
+        if (unread->series.size() < 2) continue;
+        if (most == nullptr || unread->bytes > most->bytes) {
             key = k;
             most = unread;
         }
@@ -282,17 +281,18 @@ void State::drop_unread(Unread &unread, const size_t n) {
 }
 
 void State::clear_node(const std::string_view key) {
-    for (auto &buf: this->reads | std::views::values) {
-        if (buf.unread == nullptr) continue;
+    std::erase_if(this->unread_channels, [&](const types::ChannelKey channel) {
+        auto &buf = this->reads.at(channel);
         auto &unread = *buf.unread;
         const auto it = unread.readers.find(key);
-        if (it == unread.readers.end()) continue;
+        if (it == unread.readers.end()) return false;
         unread.readers.erase(it);
         this->drop_taken(unread);
-        if (!unread.readers.empty()) continue;
+        if (!unread.readers.empty()) return false;
         std::erase(this->given, buf.unread.get());
         buf.unread.reset();
-    }
+        return true;
+    });
 }
 
 /// @brief returns the samples of series as one series of dt. It shares the buffer of a
@@ -321,6 +321,7 @@ State::read_new(const types::ChannelKey key, const x::telem::DataType &dt) {
     if (buf.unread == nullptr) {
         buf.unread = std::make_unique<Unread>();
         buf.unread->end = buf.ingested;
+        this->unread_channels.push_back(key);
     }
     auto &unread = *buf.unread;
     auto it = unread.readers.find(this->node);
@@ -1058,6 +1059,7 @@ void State::reset() {
     this->wait_bytes = 0;
     this->given.clear();
     this->unread_bytes = 0;
+    this->unread_channels.clear();
     this->brought = false;
     this->skips.clear();
     this->most = 0;

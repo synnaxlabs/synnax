@@ -60,6 +60,8 @@ type runs struct {
 	readers []*reader
 	// bytes is the sum of the bytes of each unread.
 	bytes int
+	// channels holds the key of each channel with an unread.
+	channels []uint32
 }
 
 // release drops the samples that the readers got.
@@ -84,18 +86,17 @@ func (ps *ProgramState) StartRun() { ps.runs.count++ }
 // ClearNode forgets what the function node with key read, and keeps no more samples for
 // it. Its next run that reads a channel counts as its first one.
 func (ps *ProgramState) ClearNode(key string) {
-	for _, b := range ps.reads {
-		if b.unread == nil {
-			continue
-		}
+	ps.runs.channels = slices.DeleteFunc(ps.runs.channels, func(channel uint32) bool {
+		b := ps.reads[channel]
 		delete(b.unread.readers, key)
-		if len(b.unread.readers) == 0 {
-			ps.runs.bytes -= b.unread.bytes
-			b.unread = nil
-			continue
+		if len(b.unread.readers) > 0 {
+			ps.dropTaken(b.unread)
+			return false
 		}
-		ps.dropTaken(b.unread)
-	}
+		ps.runs.bytes -= b.unread.bytes
+		b.unread = nil
+		return true
+	})
 }
 
 // readNew returns the samples of a channel that came since the last run of the current
@@ -111,6 +112,7 @@ func (ps *ProgramState) readNew(key uint32, dt telem.DataType) (telem.Series, er
 	}
 	if b.unread == nil {
 		b.unread = &unread{end: b.ingested, readers: make(map[string]*reader)}
+		ps.runs.channels = append(ps.runs.channels, key)
 	}
 	r := b.unread.readers[ps.runs.node]
 	var series []telem.Series
@@ -158,18 +160,15 @@ func (ps *ProgramState) keepUnread(key uint32, b *buffer, ser telem.Series) {
 }
 
 // mostUnread returns the channel whose waiting series hold the most bytes, of those
-// with more than one, or nil when there is none. The lowest key wins a tie.
+// with more than one, or nil when there is none.
 func (ps *ProgramState) mostUnread() (uint32, *unread) {
 	var (
 		key  uint32
 		most *unread
 	)
-	for k, b := range ps.reads {
-		u := b.unread
-		if u == nil || len(u.series) < 2 {
-			continue
-		}
-		if most == nil || u.bytes > most.bytes || (u.bytes == most.bytes && k < key) {
+	for _, k := range ps.runs.channels {
+		u := ps.reads[k].unread
+		if len(u.series) > 1 && (most == nil || u.bytes > most.bytes) {
 			key, most = k, u
 		}
 	}

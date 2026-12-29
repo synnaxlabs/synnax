@@ -5796,7 +5796,9 @@ var _ = Describe("Deactivate", func() {
 		}
 		Expect(run()).To(MatchSeriesDataV(0.0))
 		Expect(run()).To(MatchSeriesDataV(2.0))
-		n.(node.Deactivator).Deactivate()
+		d, ok := n.(node.Deactivator)
+		Expect(ok).To(BeTrue())
+		d.Deactivate()
 		Expect(run()).To(MatchSeriesDataV(0.0))
 	})
 })

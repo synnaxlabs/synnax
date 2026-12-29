@@ -390,6 +390,8 @@ class State {
     std::vector<Unread *> given;
     /// @brief the sum of the bytes of each unread.
     size_t unread_bytes = 0;
+    /// @brief the key of each channel with an unread.
+    std::vector<types::ChannelKey> unread_channels;
 
     /// @brief adds the newest series of buf, the buffer of key, to those that wait for
     /// its readers. Past a limit it skips the oldest ones. The bytes of a program count
@@ -397,7 +399,7 @@ class State {
     /// other channel its samples.
     void keep_unread(types::ChannelKey key, Buffer &buf);
     /// @brief returns the channel whose waiting series hold the most bytes, of those
-    /// with more than one, or null when there is none. The lowest key wins a tie.
+    /// with more than one, or null when there is none.
     [[nodiscard]] std::pair<types::ChannelKey, Unread *> most_unread() const;
     /// @brief drops the first n series of unread, which wait for the channel with key,
     /// and records a skip the first time.

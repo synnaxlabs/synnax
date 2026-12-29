@@ -205,7 +205,7 @@ func newBuilder(prog ir.IR, runtimeNodes map[string]rnode.Node) *builder {
 	}
 	for i, n := range prog.Nodes {
 		b.nodeIndex[n.Key] = i
-		_, deactivates := runtimeNodes[n.Key].(rnode.Deactivator)
+		deactivator, _ := runtimeNodes[n.Key].(rnode.Deactivator)
 		rn := &node{
 			key:         n.Key,
 			idx:         i,
@@ -214,7 +214,7 @@ func newBuilder(prog ir.IR, runtimeNodes map[string]rnode.Node) *builder {
 			done:        -1,
 			Node:        runtimeNodes[n.Key],
 			outputs:     make([]outputResolved, 0, len(n.Outputs)),
-			deactivates: deactivates,
+			deactivator: deactivator,
 		}
 		// Pre-seed outputs in the IR's declared order. Node impls hardcode
 		// integer ordinals that match positions in this list; the wiring
