@@ -137,6 +137,13 @@ func listedAgain(ranges []RepairExtent, spans []span) []RepairExtent {
 	})
 }
 
+// loseUnit lists key in LostUnits, once.
+func (rp *repairer) loseUnit(key channel.Key) {
+	if i, ok := slices.BinarySearch(rp.rep.LostUnits, key); !ok {
+		rp.rep.LostUnits = slices.Insert(rp.rep.LostUnits, i, key)
+	}
+}
+
 // apply puts p into the state in place of the lost entries up to sequence: limits above
 // every value of the later entries and of the files, the placed segments, a commit for
 // each clock write at a fresh alignment or at the alignment of its copy, and the end of
@@ -155,13 +162,19 @@ func (rp *repairer) apply(sequence uint64, placed []placement, p *plan) error {
 		},
 	}
 	for _, pl := range placed {
-		rb.Creates = append(rb.Creates, log.Create{
+		c := log.Create{
 			Segment:  pl.id,
 			Key:      pl.key,
 			Clock:    pl.cfg.Clock,
 			Version:  segment.VersionOf(pl.cfg.DataType),
 			DataType: pl.cfg.DataType,
-		})
+		}
+		// The checksums that place a file do not cover its unit. Stamps have none.
+		if pl.key != pl.cfg.Clock {
+			c.Unit = telem.UnknownUnit
+			rp.loseUnit(pl.key)
+		}
+		rb.Creates = append(rb.Creates, c)
 	}
 	ends := make(map[uint64]int64)
 	for _, g := range p.groups {

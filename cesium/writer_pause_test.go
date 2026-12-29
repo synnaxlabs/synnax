@@ -407,6 +407,23 @@ var _ = Describe("Pause moves", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 			})
 
+			It("Should keep the unit of a key that moves to a clock of its own", func(
+				ctx SpecContext,
+			) {
+				w := open(ctx, cesium.WriterConfig{
+					Units: map[cesium.ChannelKey]uint16{d1: 7},
+				}, d1, d2)
+				step(ctx, w, d1, d2)
+				fr := pause(ctx, w, 64, keys(d1), d2)
+				Expect(clockOf(fr, d1)).ToNot(Equal(clockOf(fr, d2)))
+				Expect(w.Close(ctx)).To(Succeed())
+				for key, unit := range map[cesium.ChannelKey]uint16{d1: 7, d2: 0} {
+					Expect(db.Units(ctx, key, telem.TimeRangeMax)).To(ConsistOf(
+						HaveField("Unit", unit),
+					))
+				}
+			})
+
 			It("Should still fail a frame that lacks a key of a group that is not "+
 				"adaptive", func(ctx SpecContext) {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

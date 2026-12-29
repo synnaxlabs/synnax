@@ -232,6 +232,19 @@ var _ = Describe("Record", func() {
 			),
 		),
 		Entry(
+			"create with a unit",
+			&log.Create{
+				Segment: 2, Key: 4, Clock: 5, Version: 1, DataType: 6, Unit: 0x0708,
+			},
+			concat(
+				[]byte{2, 0, 0, 0},
+				le32(24),
+				le64(2),
+				le32(4, 5),
+				[]byte{1, 0, 6, 8, 7, 0, 0, 0},
+			),
+		),
+		Entry(
 			"commit",
 			&commit,
 			concat(

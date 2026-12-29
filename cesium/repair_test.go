@@ -68,6 +68,8 @@ var _ = Describe("Repair", func() {
 		keys      []cesium.ChannelKey
 		// dataTypes holds the data type of each key that a spec writes.
 		dataTypes map[cesium.ChannelKey]telem.DataType
+		// units holds the unit of each key that a spec writes with one.
+		units map[cesium.ChannelKey]uint16
 		// capped holds the options that a spec adds to each open.
 		capped []cesium.Option
 		// logGen is the generation of the log whose frames a spec reads and damages.
@@ -164,6 +166,7 @@ var _ = Describe("Repair", func() {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:    dataTypes,
+			Units:    units,
 			Clock:    idx,
 			Channels: chs,
 			Start:    start,
@@ -643,6 +646,7 @@ var _ = Describe("Repair", func() {
 		fs, capped, logGen, held = xfs.NewMem(), nil, 1, 0
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
+		units = nil
 		dataTypes = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 	})
 
@@ -1342,6 +1346,43 @@ var _ = Describe("Repair", func() {
 			}))
 		},
 	)
+
+	It("Should give a segment whose Create is lost the unknown unit, and list its "+
+		"channel once", func(ctx SpecContext) {
+		units = map[cesium.ChannelKey]uint16{data: 7}
+		write(ctx, stretch(10, 3), stretch(13, 2), stretch(15, 1))
+		breakCommits(0)
+		rep := MustSucceed(repair(ctx, yes))
+		Expect(rep.Unrecovered).To(BeEmpty())
+		Expect(rep.LostUnits).To(Equal([]cesium.ChannelKey{data}))
+		session(ctx, func(db *cesium.DB) {
+			f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+			Expect(samplesOf(f, data)).To(Equal([]int64{10, 11, 12, 13, 14, 15}))
+			Expect(
+				f.Get(data).Series,
+			).To(HaveEach(HaveField("Unit", telem.UnknownUnit)))
+			Expect(f.Get(idx).Series).To(HaveEach(HaveField("Unit", BeZero())))
+			commitFrames(ctx, db, keys, 20*telem.SecondTS, frame(keys, 20, 21))
+			Expect(db.Units(ctx, data, telem.TimeRangeMax)).To(HaveExactElements(
+				HaveField("Unit", telem.UnknownUnit),
+				HaveField("Unit", uint16(7)),
+			))
+		})
+	})
+
+	It("Should keep the unit of a segment that lost only a commit", func(
+		ctx SpecContext,
+	) {
+		units = map[cesium.ChannelKey]uint16{data: 7}
+		write(ctx, stretch(10, 3), stretch(13, 2), stretch(15, 1))
+		breakCommits(1)
+		rep := MustSucceed(repair(ctx, yes))
+		Expect(rep.Rebuilt).To(HaveLen(2))
+		Expect(rep.LostUnits).To(BeEmpty())
+		f := readKeys(ctx, data)
+		Expect(samplesOf(f, data)).To(Equal([]int64{10, 11, 12, 13, 14, 15}))
+		Expect(f.Get(data).Series).To(HaveEach(HaveField("Unit", uint16(7))))
+	})
 
 	// unknown creates a segment of a format version that no Core knows.
 	unknown := &log.Create{Segment: 1 << 40, Key: data, Clock: idx, Version: 1 << 15}

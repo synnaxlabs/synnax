@@ -63,6 +63,9 @@ type Segment struct {
 	File uint16
 	// DataType is the data type code of the samples.
 	DataType uint8
+	// Unit is the key of the unit of the samples, or 0 for no unit. The state compares
+	// units and never reads their meaning.
+	Unit uint16
 	// Sealed is true when the segment never grows again.
 	Sealed bool
 	// Checked is true for a version 0 segment that has its check file, so that each of
