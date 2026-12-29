@@ -329,6 +329,47 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, 10, 11, 12, 16, 17, 20, 21, 22)
 	})
 
+	It("Should send many clocks with many short domains", func(ctx SpecContext) {
+		const clocks, domains = 20, 1000
+		keys, copies = from.CreateChannels(ctx, clocks), to.CreateChannels(ctx, clocks)
+		fills.Track(keys)
+		deletes.Track(keys)
+		clear(cfg.Positions)
+		groups := make([]channel.Keys, clocks)
+		for i, key := range keys {
+			cfg.Positions[key], groups[i] = 0, channel.Keys{key}
+		}
+		w := MustOpen(from.Framer.OpenWriter(ctx, svcframer.WriterConfig{
+			Keys:           keys,
+			TimeGroups:     groups,
+			ControlSubject: control.Subject{Name: "Recorder"},
+		}))
+		values := make([]int64, domains)
+		for i := range values {
+			values[i] = int64(i + 1)
+			var fr svcframer.Frame
+			for _, key := range keys {
+				fr = fr.
+					Append(
+						w.Clocks()[key],
+						telem.NewSeriesSecondsTSV(telem.TimeStamp(i+1)),
+					).
+					Append(key, telem.NewSeries(values[i:i+1]))
+			}
+			MustSucceed(w.Write(fr))
+			Expect(w.EndDomain(lo.Values(w.Clocks()))).To(BeTrue())
+		}
+		start(ctx)
+		Eventually(func(g Gomega) {
+			for _, key := range copies {
+				g.Expect(to.Stored(ctx, key)).To(Equal(values))
+			}
+			g.Expect(fills.All()).To(BeEmpty())
+		}).WithTimeout(time.Minute).
+			WithPolling(500 * time.Millisecond).
+			Should(Succeed())
+	}, SpecTimeout(2*time.Minute))
+
 	It("Should send samples from between two domains here that came live", func(
 		ctx SpecContext,
 	) {
