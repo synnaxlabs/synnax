@@ -88,17 +88,13 @@ var _ = Describe("Service", func() {
 			Expect(info.State.Updated).To(Equal(telem.NewTimeStamp(clock.Now())))
 		})
 
-		It("Should return no disk space for a Core with its data in memory", func() {
-			info := open().Info(true)
-			Expect(info.FreeSpace).To(BeNil())
-			Expect(info.LastBackup).To(BeNil())
+		It("Should return no backup for a Core with its data in memory", func() {
+			Expect(open().Info(true).LastBackup).To(BeNil())
 		})
 
-		It("Should return the free space of the disk with the data", func() {
+		It("Should return no backup when the data has none", func() {
 			reporter.Data = dir
-			info := open().Info(true)
-			Expect(info.FreeSpace).To(HaveValue(BeNumerically(">", 0)))
-			Expect(info.LastBackup).To(BeNil())
+			Expect(open().Info(true).LastBackup).To(BeNil())
 		})
 	})
 

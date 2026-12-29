@@ -16,7 +16,12 @@ import {
   dispatchReqZ,
   setUsernamePayloadZ,
 } from "@/auth/password/actions.gen";
-import { type Key, type Password, passwordZ } from "@/auth/password/types.gen";
+import {
+  type Key,
+  type Password,
+  passwordZ,
+  plaintextZ,
+} from "@/auth/password/types.gen";
 import { type Credentials, type Session, sessionZ } from "@/auth/types.gen";
 import { resource } from "@/resource";
 
@@ -25,27 +30,26 @@ export interface CreateParams {
   subject?: resource.ID;
   /** The username to log in with. */
   username: string;
-  /** The password. */
+  /** The password, with 15 to 256 characters. */
   password: string;
 }
 
 const createReqZ = setUsernamePayloadZ.extend({
+  ...plaintextZ.shape,
   subject: resource.idZ.optional(),
-  password: zod.sensitive(z.string()),
 });
 
 export interface SetParams {
   /** The user whose password to set. Defaults to the caller. */
   subject?: resource.ID;
-  /** The new password. */
+  /** The new password, with 15 to 256 characters. */
   password: string;
   /** The caller's current password. Required when the caller sets its own. */
   currentPassword?: string;
 }
 
-const setReqZ = z.object({
+const setReqZ = plaintextZ.extend({
   subject: resource.idZ.optional(),
-  password: zod.sensitive(z.string()),
   currentPassword: zod.sensitive(z.string()).optional(),
   cookie: z.boolean().optional(),
 });
@@ -122,11 +126,10 @@ export class Client {
    * @throws {AccessDeniedError} when the caller may not create and update the user.
    * @throws {NotFoundError} when the user does not exist.
    * @throws {PasswordExistsError} when the user already has a password.
-   * @throws {ValidationError} when the password is empty.
    * @throws {ValidationError} when the username breaks the username rule of the Core.
    * @throws {Error} when the username is empty, has more than 64 characters, or holds
-   * a space, a control character, or an invisible character. The client checks it
-   * before it sends the request.
+   * a space, a control character, or an invisible character, or when the password does
+   * not have 15 to 256 characters. The client checks both before it sends the request.
    */
   async create(params: CreateParams): Promise<void> {
     await this.client.send(CREATE_ENDPOINT, params, createReqZ, emptyResZ);
@@ -138,8 +141,9 @@ export class Client {
    * own session, the client switches to the session the Core opens in its place.
    * @throws {AuthError} when the caller sets its own password with a wrong current one.
    * @throws {AccessDeniedError} when the caller may not update the user.
-   * @throws {ValidationError} when the password is empty, or the caller sets its own
-   * without the current one.
+   * @throws {ValidationError} when the caller sets its own without the current one.
+   * @throws {Error} when the password does not have 15 to 256 characters. The client
+   * checks it before it sends the request.
    */
   async set(params: SetParams): Promise<void> {
     const generation = this.config.generation();
