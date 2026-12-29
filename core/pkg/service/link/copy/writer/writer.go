@@ -293,8 +293,16 @@ func (w *Writer) Write(ctx context.Context, fr framer.Frame) error {
 			return tr.Start < w.from[key]
 		})
 		if older {
+			// Some of the channels can have handled less than the others, so each one
+			// goes on after p. A later gap would give its samples a second time.
 			for key := range p.series {
-				skipped = append(skipped, late.Fill{Channel: key, TimeRange: tr})
+				skipped = append(skipped, late.Fill{
+					Channel: key,
+					TimeRange: telem.TimeRange{
+						Start: min(tr.Start, w.from[key]), End: tr.End,
+					},
+				})
+				w.from[key] = max(w.from[key], tr.End)
 			}
 			w.cfg.OnSkip(skipped)
 			continue
@@ -498,8 +506,7 @@ func (w *Writer) end(ends func(group) bool) {
 }
 
 // Close stores what the Writer wrote and waits until the writer closed. It returns what
-// ended the writer before that. The spans of Unanswered
-// went to no callback.
+// ended the writer before that. The spans of Unanswered went to no callback.
 func (w *Writer) Close() error {
 	err := w.Commit()
 	if err == nil {

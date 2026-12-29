@@ -47,8 +47,10 @@ type span struct {
 	late.Taken
 	// ranges holds the times still to send, in time order. It is nil until load.
 	ranges []telem.TimeRange
-	// asked is set once the other Core said which times of the span it holds.
+	// asked is set once the other Core said which times of the span it holds, and held
+	// is what it said last.
 	asked bool
+	held  []telem.TimeRange
 }
 
 // lateSender sends the late spans of an Engine, newest part first, while no live frame
@@ -334,11 +336,14 @@ func (s *lateSender) maybeCommit(w *writer.Writer) error {
 }
 
 // ask takes out of each span in part the times for which the other Core holds samples.
-// It returns ErrRefused when the other Core already said that for each of them.
+// It returns ErrRefused when the other Core holds the same times of each of them as the
+// last time it said so. Samples can land there between an answer and the next part,
+// such
+// as those of a commit whose answer a cut lost.
 func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
-	asked := false
+	changed := false
 	for _, sp := range s.spans {
-		if sp.asked || len(within(sp.ranges, part)) == 0 {
+		if len(within(sp.ranges, part)) == 0 {
 			continue
 		}
 		held, err := s.cfg.Remote.TimesWithData(
@@ -347,9 +352,10 @@ func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
 		if err != nil {
 			return err
 		}
-		sp.ranges, sp.asked, asked = without(sp.ranges, held), true, true
+		changed = changed || !sp.asked || !slices.Equal(held, sp.held)
+		sp.ranges, sp.asked, sp.held = without(sp.ranges, held), true, held
 	}
-	if !asked {
+	if !changed {
 		return ErrRefused
 	}
 	s.confirm()

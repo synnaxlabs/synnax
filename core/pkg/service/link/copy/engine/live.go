@@ -227,8 +227,11 @@ func (s *liveSender) makeDeletes(
 
 // onSkip keeps the spans that the writer left out.
 func (s *liveSender) onSkip(fills []late.Fill) {
+	for i, f := range fills {
+		fills[i].TimeRange.Start = max(f.TimeRange.Start, s.known[f.Channel])
+	}
 	fills = slices.DeleteFunc(fills, func(f late.Fill) bool {
-		return f.TimeRange.End <= s.known[f.Channel]
+		return f.TimeRange.Start >= f.TimeRange.End
 	})
 	for i, f := range fills {
 		last := s.dropped[f.Channel]
