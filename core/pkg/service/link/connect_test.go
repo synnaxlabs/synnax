@@ -152,8 +152,13 @@ type runningCore struct {
 	half atomic.Pointer[string]
 }
 
-// openCore opens a Core with the given name. Its routes run until the spec ends.
-func openCore(ctx SpecContext, name string) *runningCore {
+// openCore opens a Core with the given name, whose link service gets cfgs. Its routes
+// run until the spec ends.
+func openCore(
+	ctx SpecContext,
+	name string,
+	cfgs ...link.ServiceConfig,
+) *runningCore {
 	GinkgoHelper()
 	disk := &unreadableKV{DB: memkv.New()}
 	db := DeferClose(gorp.Wrap(disk))
@@ -166,21 +171,25 @@ func openCore(ctx SpecContext, name string) *runningCore {
 		DB: db, Status: stat, User: users,
 	}))
 	clock := &gatedClock{Clock: timetestutil.NewClock(time.Now())}
+	cfg := link.ServiceConfig{
+		DB: db, Status: stat, Access: acc.RBAC, Clock: clock,
+		PlaintextServed: new(true),
+	}
+	for _, c := range cfgs {
+		cfg = cfg.Override(c)
+	}
 	c := &runningCore{
-		services: openServicesFor(ctx, users, acc.Rack, link.ServiceConfig{
-			DB: db, Status: stat, Access: acc.RBAC, Clock: clock,
-			PlaintextServed: new(true),
-		}),
-		clock:  clock,
-		db:     db,
-		disk:   disk,
-		apiKey: "key",
-		status: stat,
-		access: acc.RBAC,
-		user:   uuid.New(),
-		scoped: true,
-		hold:   make(chan struct{}),
-		held:   make(chan struct{}, 1),
+		services: openServicesFor(ctx, users, acc.Rack, cfg),
+		clock:    clock,
+		db:       db,
+		disk:     disk,
+		apiKey:   "key",
+		status:   stat,
+		access:   acc.RBAC,
+		user:     uuid.New(),
+		scoped:   true,
+		hold:     make(chan struct{}),
+		held:     make(chan struct{}, 1),
 	}
 	c.version.Store(new(version.Get()))
 	c.token.Store(new("none"))
@@ -787,6 +796,30 @@ var _ = Describe("Connections", func() {
 			b.keep()
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
 			Expect(b.get(ctx, key, "/name")).To(Equal("Core A"))
+		})
+
+		Describe("To a Core that serves its API only over TLS", func() {
+			var secure *runningCore
+			BeforeEach(func(ctx SpecContext) {
+				secure = openCore(
+					ctx, "Core C", link.ServiceConfig{PlaintextServed: new(false)},
+				)
+			})
+
+			It("Should not connect over plain TCP", func(ctx SpecContext) {
+				key := b.dial(ctx, secure, "Core C", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(beDown("serves its API only over TLS"))
+			})
+
+			It("Should connect over TLS", func(ctx SpecContext) {
+				s := secure.serveTLS(nil)
+				key := b.create(ctx, "Core C", b.overTLS(ctx, s, s.Certificate()))
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				Expect(b.get(ctx, key, "/name")).To(Equal("Core C"))
+			})
 		})
 
 		It("Should write one status for tries that fail for one cause",
