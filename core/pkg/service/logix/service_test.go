@@ -533,11 +533,13 @@ var _ = bustestutil.DescribeDeviceEdits(
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		racks := openRack(ctx, statusSvc)
 		svc := MustOpen(logix.OpenService(ctx, logix.ServiceConfig{
-			DB:      db,
-			Status:  statusSvc,
-			Rack:    racks,
-			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
-			Channel: channelSvc,
+			DB:     db,
+			Status: statusSvc,
+			Rack:   racks,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+			Channel: channeltestutil.OpenService(
+				ctx, node, statusSvc, channeltestutil.OpenGroups(ctx, db),
+			),
 		}))
 		return bustestutil.Devices{
 			Services: bustestutil.Services{
