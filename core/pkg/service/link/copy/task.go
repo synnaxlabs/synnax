@@ -225,7 +225,7 @@ func (t *copyTask) reach(
 			return to, err
 		}
 		if ctx.Err() == nil {
-			t.reportFailure(ctx, name, err)
+			t.Report(ctx, "Cannot copy to "+name, err)
 		}
 		if !brk.Wait(ctx) {
 			return target{}, nil
@@ -322,24 +322,8 @@ func (t *copyTask) copiesOf(
 	return copies, nil
 }
 
-// reportFailure shows err, which stops the copy to the Core with name until a new try
-// works.
-func (t *copyTask) reportFailure(ctx context.Context, name string, err error) {
-	message := "Cannot copy to " + name
-	if link.IsDisconnected(err) {
-		err = driver.Warning{
-			Message: message,
-			Description: "The link to " + name + " is not connected. The copy goes on " +
-				"by itself when it is connected again. Settings shows why it is not.",
-		}.Degraded()
-	}
-	t.Report(ctx, message, err)
-}
-
-// report saves the progress, at once and then at each SaveInterval, and shows the
-// problems of e until ctx ends.
+// report saves the progress and shows the problems of e until ctx ends.
 func (t *copyTask) report(ctx context.Context, to target, e *engine.Engine) {
-	to.progress.save(ctx)
 	saves := time.NewTicker(t.factoryCfg.SaveInterval.Duration())
 	defer saves.Stop()
 	looks := time.NewTicker(reportInterval)
@@ -368,7 +352,7 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 	}
 	switch deleted := to.progress.deletedThere(); {
 	case s.Err != nil:
-		t.reportFailure(ctx, to.name, s.Err)
+		t.Report(ctx, "Cannot copy to "+to.name, s.Err)
 	case recent(s.Unsaved):
 		warn("The disk of "+to.name+" is full",
 			"It stores no more samples. Free space there. The samples wait on this "+
