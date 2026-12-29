@@ -19,6 +19,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -394,7 +395,8 @@ class Slave {
             const int ready = select(fd_max + 1, &rd_set, nullptr, nullptr, &timeout);
             if (ready == -1) {
                 if (errno == EINTR) continue;
-                LOG(ERROR) << "Select error: " << strerror(errno);
+                LOG(ERROR) << "Select error: "
+                           << std::generic_category().message(errno);
                 break;
             }
 
@@ -416,7 +418,8 @@ class Slave {
                     );
 
                     if (new_fd == -1) {
-                        LOG(ERROR) << "Accept error: " << strerror(errno);
+                        LOG(ERROR) << "Accept error: "
+                                   << std::generic_category().message(errno);
                         continue;
                     }
 
