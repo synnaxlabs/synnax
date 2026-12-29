@@ -32,6 +32,7 @@ import {
   retrieveNames,
   searchMessageFormats,
 } from "@/platform/icd/testutil";
+import { expectRawChannel, saveRawReading } from "@/platform/scale/testutil";
 import {
   answerNextCommand,
   awaitEditableForm,
@@ -1066,6 +1067,19 @@ describe("Read", () => {
     const ch = await client.channels.retrieve(binding.channel);
     expect(ch.name).toBe(`${channel.escapeInvalidName(httpServer.name)}_data_v`);
     expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
+  });
+
+  it("should save the raw readings of a field beside its values", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("level")],
+    });
+    const { container, draft } = await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    await saveRawReading();
+    const { config } = await deploy(container, draft.key);
+    await expectRawChannel(client, config.endpoints[0].messages[0].bindings[0]);
   });
 
   it("should give the old time field a data channel when it reads again", async () => {

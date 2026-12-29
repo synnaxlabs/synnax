@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -100,6 +99,7 @@ var _ = Describe("Imports", Ordered, func() {
 		layer    *service.Layer
 		db       *gorp.DB
 		proj     project.Project
+		r        = &records{}
 		handlers []freighter.UnaryHandler[apiimpact.ImportFile, apiimpact.Response]
 		plan     func(freighter.Context, upload) (impact.Plan, error)
 		apply    func(freighter.Context, upload) (impact.Plan, error)
@@ -114,19 +114,12 @@ var _ = Describe("Imports", Ordered, func() {
 		}
 		plan, apply = uploadOf(handlers[0]), uploadOf(handlers[1])
 		proj = createProject(ctx, db, layer, "Stand")
+		*r = records{db: db, layer: layer, proj: proj.Key}
 	})
 
 	createChannel := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
+		return r.createChannel(ctx, UniqueChannelName(), nil)
 	}
 	deleteChannel := func(ctx SpecContext, k channel.Key) {
 		GinkgoHelper()

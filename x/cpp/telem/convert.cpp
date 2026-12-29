@@ -8,8 +8,12 @@
 // included in the file licenses/APL.txt.
 
 #include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -69,6 +73,14 @@ Series uuid_text(const Series &s) {
     for (std::size_t i = 0; i < s.size(); i++)
         texts.push_back(s.at<uuid::UUID>(static_cast<int>(i)).to_string());
     return keep_fields(Series(texts, STRING_T), s);
+}
+
+/// @brief returns v as T, or the closest value that T holds. A NaN is 0 as an integer.
+template<typename T>
+T closest(const double v) {
+    if (details::holds<T>(v)) return static_cast<T>(v);
+    if (std::isnan(v)) return 0;
+    return v < 0 ? std::numeric_limits<T>::lowest() : std::numeric_limits<T>::max();
 }
 
 /// @brief calls f with T, the type that convert converts each sample to for dt, and
@@ -148,6 +160,22 @@ convert(const SampleValue &v, const DataType &dt) {
             CONVERSION_ERROR,
             "cannot convert the sample to " + dt.name()
         );
+    return out;
+}
+
+std::pair<Series, bool> saturate(const Series &s, const DataType &dt) {
+    if (!dt.is_number())
+        throw std::runtime_error("cannot saturate a series to " + dt.name());
+    const auto samples = s.samples_inplace<double>();
+    std::pair<Series, bool> out{Series(dt, 0), false};
+    details::with_number(dt, [&]<typename T>() {
+        std::vector<T> data(samples.size());
+        for (std::size_t i = 0; i < data.size(); i++) {
+            data[i] = closest<T>(samples[i]);
+            out.second |= !details::holds<T>(samples[i]);
+        }
+        out.first = keep_fields(Series(data.data(), data.size(), dt), s);
+    });
     return out;
 }
 

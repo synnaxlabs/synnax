@@ -85,23 +85,8 @@ func validateScope(sc ir.Scope, topLevel set.Set[string]) error {
 		}
 	}
 	for _, a := range sc.Activations {
-		if a.Kind == ir.EdgeKindUnspecified {
-			return errors.Wrapf(
-				validate.ErrValidation,
-				"scope %s has an activation with no kind",
-				sc.Key,
-			)
-		}
-		at := &sc
-		for _, key := range a.Path {
-			if at = memberScope(at, key); at == nil {
-				return errors.Wrapf(
-					validate.ErrValidation,
-					"scope %s has an activation with a path to no scope: %s",
-					sc.Key,
-					strings.Join(a.Path, "."),
-				)
-			}
+		if err := validateActivation(sc, a); err != nil {
+			return err
 		}
 	}
 	at := &sc
@@ -129,6 +114,28 @@ func validateScope(sc ir.Scope, topLevel set.Set[string]) error {
 			if err := validateScope(*m.Scope, topLevel); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func validateActivation(sc ir.Scope, a ir.Activation) error {
+	if a.Kind == ir.EdgeKindUnspecified {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"scope %s has an activation with no kind",
+			sc.Key,
+		)
+	}
+	at := &sc
+	for _, key := range a.Path {
+		if at = memberScope(at, key); at == nil {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"scope %s has an activation with a path to no scope: %s",
+				sc.Key,
+				strings.Join(a.Path, "."),
+			)
 		}
 	}
 	return nil

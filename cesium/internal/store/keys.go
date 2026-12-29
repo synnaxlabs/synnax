@@ -398,8 +398,9 @@ func (e *Engine) ClockUsers() (map[channel.Key]set.Set[channel.Key], error) {
 	)
 }
 
-// ClockUsers returns, for each clock in s, the other keys that store a segment on it.
-func ClockUsers(s *state.Snapshot) map[channel.Key]set.Set[channel.Key] {
+// SnapshotClockUsers returns, for each clock in s, the other keys that store a segment
+// on it. It leaves out the keys that only a part names, which Engine.ClockUsers reads.
+func SnapshotClockUsers(s *state.Snapshot) map[channel.Key]set.Set[channel.Key] {
 	users := make(map[channel.Key]set.Set[channel.Key])
 	for _, ch := range s.Channels {
 		for seg := range ch.All() {

@@ -25,8 +25,8 @@ type Writer struct {
 }
 
 // Set stores c as the commit of its unit, in place of the commit that the unit had. The
-// unit is c.Project, or the Core-wide part when c.Project is nil. Set gives c its key
-// and the current time. It returns an error wrapping validate.ErrValidation when c.Hash
+// unit is c.Project, or the Global tier when c.Project is nil. Set gives c its key and
+// the current time. It returns an error wrapping validate.ErrValidation when c.Hash
 // is not a full commit hash, or when the project or the user of c does not exist.
 func (w Writer) Set(ctx context.Context, c *Commit) error {
 	c.Key = keyOf(c.Project)

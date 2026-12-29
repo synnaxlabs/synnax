@@ -716,16 +716,12 @@ func (b *buffer) keepLast(n int) {
 	if drop <= 0 {
 		return
 	}
-	copy(b.Series, b.Series[drop:])
-	clear(b.Series[n:])
-	b.Series = b.Series[:n]
+	b.Series = slices.Delete(b.Series, 0, drop)
 	if cap(b.Series) > max(clearReadsReallocThreshold, 2*n) {
 		b.Series = slices.Clone(b.Series)
 	}
 	if b.arrival != nil {
-		copy(b.arrival, b.arrival[drop:])
-		clear(b.arrival[n:])
-		b.arrival = b.arrival[:n]
+		b.arrival = slices.Delete(b.arrival, 0, drop)
 		if cap(b.arrival) > max(clearReadsReallocThreshold, 2*n) {
 			b.arrival = slices.Clone(b.arrival)
 		}

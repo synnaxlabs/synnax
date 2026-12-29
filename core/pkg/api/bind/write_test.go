@@ -557,9 +557,34 @@ var _ = Describe("Write", func() {
 						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
+		Entry("update on the user of a new API key", func(ctx context.Context) rule {
+			other := newUser(ctx)
+			return rule{
+				write: func(ctx context.Context, tx gorp.Tx) error {
+					_, _, err := svc.APIKey.NewWriter(tx).
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
+					return err
+				},
+				granted: []need{{access.ActionCreate, other.ResourceID()}},
+				needed:  need{access.ActionUpdate, other.ResourceID()},
+			}
+		}),
+		Entry(
+			"only create on the user of a new avatar",
+			func(ctx context.Context) rule {
+				other := newUser(ctx)
+				return rule{
+					write: func(ctx context.Context, tx gorp.Tx) error {
+						return svc.Avatar.NewWriter(tx).Remove(ctx, other.ResourceID())
+					},
+					needed: need{access.ActionCreate, other.ResourceID()},
+				}
+			},
+		),
 		Entry(
 			"delete on the user of a deleted API key",
 			func(ctx context.Context) rule {
@@ -586,7 +611,8 @@ var _ = Describe("Write", func() {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, h)
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
 		Entry(
@@ -2149,6 +2175,41 @@ var _ = Describe("WriteUnchecked", func() {
 		)(ctx, label.Label{Name: uuid.New().String(), Color: labelColor})).Error().To(MatchError(failed))
 		Expect(created.Key).ToNot(BeZero())
 		Expect(labelExists(ctx, created.Key)).To(BeFalse())
+	})
+})
+
+var _ = Describe("WriteUncheckedPrepared", func() {
+	It("Should commit what apply writes with the result of prepare", func(
+		ctx SpecContext,
+	) {
+		l := MustSucceed(bind.WriteUncheckedPrepared(
+			db,
+			func(_ context.Context, name string) (label.Label, error) {
+				return label.Label{Name: name, Color: labelColor}, nil
+			},
+			func(
+				ctx context.Context, tx gorp.Tx, _ string, l label.Label,
+			) (label.Label, error) {
+				err := svc.Label.NewWriter(tx).Create(ctx, &l)
+				return l, err
+			},
+		)(ctx, uuid.New().String()))
+		Expect(labelExists(ctx, l.Key)).To(BeTrue())
+	})
+	It("Should return the error of prepare without running apply", func(
+		ctx SpecContext,
+	) {
+		failed := errors.New("failed")
+		applied := false
+		Expect(bind.WriteUncheckedPrepared(
+			db,
+			func(context.Context, string) (string, error) { return "", failed },
+			func(context.Context, gorp.Tx, string, string) (string, error) {
+				applied = true
+				return "response", nil
+			},
+		)(ctx, "request")).Error().To(MatchError(failed))
+		Expect(applied).To(BeFalse())
 	})
 })
 

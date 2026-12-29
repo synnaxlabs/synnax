@@ -63,6 +63,37 @@ func partDelValues(deleted telem.TimeRange) []float64 {
 	return out
 }
 
+// partDelWrite writes the commits of the workload to db, with the data types of types.
+func partDelWrite(
+	ctx context.Context,
+	db *cesium.DB,
+	types map[cesium.ChannelKey]telem.DataType,
+) {
+	GinkgoHelper()
+	keys := []cesium.ChannelKey{partDelIndex, partDelData}
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: keys,
+		Clock:    partDelIndex,
+		Start:    100 * telem.SecondTS,
+		Types:    types,
+	}))
+	for i := range partDelCommits {
+		stamps := make([]telem.TimeStamp, 10)
+		values := make([]float64, 10)
+		for j := range stamps {
+			s := (i+1)*100 + j
+			stamps[j] = telem.TimeStamp(s) * telem.SecondTS
+			values[j] = float64(s)
+		}
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+	Expect(w.Close(ctx)).To(Succeed())
+}
+
 // partDelOpen opens a DB on fs with a part at each switch and the smallest log files.
 // An open of a crash image writes a log file into the image, and the spec holds the
 // image until its check ends.
@@ -166,18 +197,7 @@ func (im *partDelImages) take() {
 	if !im.armed || im.err != nil {
 		return
 	}
-	key := uint64(len(im.list)) + 1
-	strict, err := im.disk.Crash(fault.CrashConfig{RunKey: key})
-	if err != nil {
-		im.err = err
-		return
-	}
-	lossy, err := im.disk.Crash(fault.CrashConfig{
-		RunKey:            key,
-		DataSurvivalRate:  0.5,
-		TornRate:          0.25,
-		EntrySurvivalRate: 0.5,
-	})
+	strict, lossy, err := crashPair(im.disk, uint64(len(im.list))+1)
 	if err != nil {
 		im.err = err
 		return
@@ -291,27 +311,7 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 					MustSucceed2(w.Commit(ctx, nil))
 					Expect(w.Close(ctx)).To(Succeed())
 				}
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    partDelIndex,
-					Start:    100 * telem.SecondTS,
-					Types:    partDelTypes,
-				}))
-				for i := range partDelCommits {
-					stamps := make([]telem.TimeStamp, 10)
-					values := make([]float64, 10)
-					for j := range stamps {
-						s := (i+1)*100 + j
-						stamps[j] = telem.TimeStamp(s) * telem.SecondTS
-						values[j] = float64(s)
-					}
-					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-						telem.NewSeries(stamps),
-						telem.NewSeries(values),
-					}), nil))
-					MustSucceed2(w.Commit(ctx, nil))
-				}
-				Expect(w.Close(ctx)).To(Succeed())
+				partDelWrite(ctx, db, partDelTypes)
 				partDelSwitch(taken, clock, nudge)
 				partDelSwitch(taken, clock, nudge)
 				_, parts := partedNewest(disk)

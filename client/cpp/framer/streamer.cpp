@@ -7,10 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <algorithm>
 #include <memory>
 #include <mutex>
-#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -63,13 +61,10 @@ std::pair<Streamer, x::errors::Error> Client::open_streamer(
     grpc::framer::StreamerRequest req;
     config.to_proto(req);
     if (!net_stream->send(req).ok()) net_stream->close_send();
-    Codec codec(this->channel_client);
+    Codec codec(this->channel_client, this->versions);
     codec.update_decode_only(config.channels);
     const auto [res, res_err] = net_stream->receive();
-    auto streamer = Streamer(std::move(net_stream), config, res);
-    streamer.codec = std::move(codec);
-    streamer.versions = this->versions;
-    return {std::move(streamer), res_err};
+    return {Streamer(std::move(net_stream), config, std::move(codec), res), res_err};
 }
 
 /// @brief the stream with the receiver that reads it.
@@ -109,9 +104,12 @@ struct Streamer::Conn {
 Streamer::Streamer(
     std::unique_ptr<StreamerStream> stream,
     StreamerConfig config,
+    Codec codec,
     const grpc::framer::StreamerResponse &first
 ):
-    cfg(std::move(config)), conn(std::make_unique<Conn>(std::move(stream), first)) {}
+    cfg(std::move(config)),
+    codec(std::move(codec)),
+    conn(std::make_unique<Conn>(std::move(stream), first)) {}
 
 Streamer::Streamer() = default;
 Streamer::Streamer(Streamer &&) noexcept = default;
@@ -119,41 +117,13 @@ Streamer &Streamer::operator=(Streamer &&) noexcept = default;
 Streamer::~Streamer() = default;
 
 std::pair<x::telem::Frame, x::errors::Error> Streamer::read() {
-    this->assert_open();
-    const auto arrival = this->conn->receiver.receive();
-    const auto &fr = arrival.msg;
-    const auto &exc = arrival.err;
-    if (!exc && fr.missed()) {
-        if (this->cfg.on_missed) this->cfg.on_missed();
-        return {x::telem::Frame(), x::errors::NIL};
-    }
-    if (!fr.buffer().empty()) {
-        auto [frame, decode_err] = this->codec.decode(
-            reinterpret_cast<const std::uint8_t *>(fr.buffer().data()),
-            fr.buffer().size()
-        );
-        if (decode_err) return {std::move(frame), this->decode_error(decode_err)};
-        set_event_times(frame, fr, arrival.sent);
-        return {std::move(frame), x::errors::NIL};
-    }
-    if (exc) return {x::telem::Frame(), exc};
-    auto [frame, proto_err] = x::telem::Frame::from_proto(fr.frame());
-    if (proto_err) return {x::telem::Frame(), this->decode_error(proto_err)};
-    set_event_times(frame, fr, arrival.sent);
-    // The proto form carries the clocks that the stream did not name among its
-    // channels, and from_proto already holds their time.
-    std::lock_guard lock(*this->channels_mu);
-    const auto requested = [this](const channel::Key key) {
-        return std::ranges::contains(this->cfg.channels, key);
-    };
-    for (const auto &[key, _]: frame)
-        if (!requested(key)) return {frame.keep(requested), x::errors::NIL};
+    const auto [res, err, _, sent] = this->conn->receiver.receive();
+    if (err) return {x::telem::Frame(), err};
+    if (res.missed() && this->cfg.on_missed) this->cfg.on_missed();
+    auto [frame, decode_err] = this->codec.decode_buffer(res.buffer());
+    if (decode_err) return {std::move(frame), decode_err};
+    set_event_times(frame, res, sent);
     return {std::move(frame), x::errors::NIL};
-}
-
-x::errors::Error Streamer::decode_error(const x::errors::Error &err) const {
-    if (this->versions == nullptr) return err;
-    return this->versions->decode_error(err);
 }
 
 void Streamer::close_send() const {
@@ -168,20 +138,12 @@ x::errors::Error Streamer::close() const {
 }
 
 x::errors::Error Streamer::set_channels(const std::vector<channel::Key> &channels) {
-    this->assert_open();
     if (const auto err = this->codec.update(channels)) return err;
-    {
-        std::lock_guard lock(*this->channels_mu);
-        this->cfg.channels = channels;
-    }
+    this->cfg.channels = channels;
     grpc::framer::StreamerRequest req;
     this->cfg.to_proto(req);
     std::lock_guard lock(this->conn->mu);
     if (this->conn->send_closed) return freighter::STREAM_CLOSED;
     return this->conn->stream->send(req);
-}
-
-void Streamer::assert_open() const {
-    if (closed) throw std::runtime_error("streamer is closed");
 }
 }

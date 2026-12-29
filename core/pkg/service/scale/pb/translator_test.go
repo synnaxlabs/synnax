@@ -30,8 +30,8 @@ var _ = Describe("Translator", func() {
 		s := scale.Scale{
 			Key:          uuid.New(),
 			Name:         "PT-104",
-			InputUnit:    "V",
-			OutputUnit:   "psi",
+			RawUnit:      "V",
+			ScaledUnit:   "psi",
 			Curve:        curve.Curve{Variant: variant},
 			SerialNumber: "88213",
 			Calibrated:   new(telem.SecondTS),
@@ -42,12 +42,12 @@ var _ = Describe("Translator", func() {
 	},
 		Entry("a line", curve.LinearCurve{Slope: 125, Offset: -62.5}),
 		Entry("two points", curve.MapCurve{
-			PreScaled: spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
-			Scaled:    spatial.Endpoints{Lower: 500, Upper: 0},
+			Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+			Scaled: spatial.Endpoints{Lower: 500, Upper: 0},
 		}),
 		Entry("a table", curve.TableCurve{Breakpoints: []curve.Breakpoint{
-			{PreScaled: 0, Scaled: 1},
-			{PreScaled: 1, Scaled: 3},
+			{Raw: 0, Scaled: 1},
+			{Raw: 1, Scaled: 3},
 		}}),
 		Entry("a polynomial", curve.PolynomialCurve{Coeffs: []float64{1, 0, 2}}),
 	)

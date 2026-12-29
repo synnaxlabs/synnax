@@ -120,7 +120,7 @@ func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error)
 	if err != nil {
 		return channel.Retrieve{}, err
 	}
-	return q.AllowFolders(allowed).Where(channel.Match(func(
+	return q.Allow(allowed).Where(channel.Match(func(
 		_ gorp.Context,
 		_ channel.Retrieve,
 		ch *channel.Channel,

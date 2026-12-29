@@ -15,6 +15,7 @@ import { draw2d } from "@/vis/draw2d";
 import { Buffers, GLData } from "@/vis/render/buffers";
 import { clear } from "@/vis/render/clear";
 import { type CanvasVariant, Context, type ContextProps } from "@/vis/render/context";
+import { createPrograms } from "@/vis/render/GLProgram";
 import { GPUTimer } from "@/vis/render/gpu";
 import { createCountedGL } from "@/vis/render/stats";
 
@@ -88,6 +89,9 @@ export class GLContext extends Context {
     this.addStatus = status.useAdder(ctx);
     const handleError = status.useErrorHandler(ctx);
     this.gl = gl;
+    // The browser can give a context that is already lost, such as after the computer
+    // wakes, and it sends the loss event later.
+    this.loop.glLost = gl.isContextLost();
     this.buffers = new Buffers(
       createCountedGL(this.stats, gl),
       () => this._generation,
@@ -99,7 +103,8 @@ export class GLContext extends Context {
     this.glCanvas.addEventListener("webglcontextrestored", () =>
       handleError(() => this.restore(), "Failed to restore WebGL context"),
     );
-    if (this.os === "Windows") this.clearProgram = new clear.Program(this);
+    if (this.os === "Windows")
+      this.clearProgram = createPrograms(gl, () => new clear.Program(this));
   }
 
   /**
@@ -173,12 +178,10 @@ export class GLContext extends Context {
   // The 2D canvases restore first, so they come back even when the rest fails.
   private restore(): void {
     this.restore2D();
-    this._generation++;
-    this.configureGL();
-    if (this.backBuffer != null) this.backBuffer = this.createBackBuffer();
-    this.markDirty(["gl"]);
-    if (this.os === "Windows") this.clearProgram = new clear.Program(this);
-    this.restoreHandlers.forEach((f) => f());
+    createPrograms(this.gl, () => this.restoreGL());
+    // The browser can lose the context again before the restore ends. It then sends
+    // another loss event, and another restore.
+    if (this.gl.isContextLost()) return;
     this.loop.glLost = false;
     this.resetGPUTimer();
     this.addStatus({
@@ -186,6 +189,15 @@ export class GLContext extends Context {
       variant: "success",
       message: "WebGL context restored",
     });
+  }
+
+  private restoreGL(): void {
+    this._generation++;
+    this.configureGL();
+    if (this.backBuffer != null) this.backBuffer = this.createBackBuffer();
+    this.markDirty(["gl"]);
+    if (this.os === "Windows") this.clearProgram = new clear.Program(this);
+    this.restoreHandlers.forEach((f) => f());
   }
 
   protected override resizeCanvases(): void {

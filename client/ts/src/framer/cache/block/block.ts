@@ -17,7 +17,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import type { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
 import { insertion } from "@/framer/cache/insertion";
@@ -82,6 +82,18 @@ export const derive = (
     alignmentMultiple: s.alignmentMultiple,
     clock: s.clock,
     trusted: true,
+  });
+
+/**
+ * @returns the series with the time range of its stamps: from the first to just after
+ * the last.
+ */
+export const withStamps = (s: Series, stamps: Series): Series =>
+  derive(s, {
+    timeRange: new TimeRange(
+      BigInt(stamps.data[0]),
+      BigInt(stamps.data[stamps.length - 1]) + 1n,
+    ),
   });
 
 /**
@@ -225,7 +237,8 @@ const insertInto = (list: Series[], series: Series): Series[] => {
  * alignment, and each clock and number has an alignment space of its own. Fetched
  * series cover the block from its start. While a join writes the stream into the block,
  * the stream's buffer holds the samples after them. The block of a clock's channel also
- * holds stamps of the clock that came with other channels' samples.
+ * holds stamps of the clock that came with other channels' samples, or that stayed when
+ * its own samples expired.
  */
 export class Raw implements Block {
   readonly range: TimeRange;
@@ -241,8 +254,8 @@ export class Raw implements Block {
   // known holds the clocks the block holds a series of or covered a span of.
   private readonly known = new Set<number>();
   // stamps holds stamps of the block's channel, as a clock, that came with the samples
-  // of other channels. They tell those samples' times, and are not samples of the
-  // channel, so they claim no coverage.
+  // of other channels, or that stayed when the block's own samples expired. They tell
+  // the times of other channels' samples, and claim no coverage.
   private stamps: Series[] = [];
   private stampBytes = 0;
   private _buffer: dynamic.Dynamic | null = null;
@@ -414,14 +427,19 @@ export class Raw implements Block {
   }
 
   /**
-   * Drops the fetched samples, so reads fetch the block again. The stamps that came
-   * with other channels' samples stay, since those samples keep their times.
+   * Drops the fetched samples, so reads fetch the block again. Every stamp of a stored
+   * clock stays, since the Core never changes one and other channels' samples can need
+   * it. On the clock of a calculation only those that came with such samples stay.
    * @returns true if the block held fetched samples or coverage.
    */
   expire(): boolean {
     if (this._fetched.size === 0 && this.coveredEnd.equals(this.range.start))
       return false;
+    const stamps = channel.isCalculationClock(this.channel)
+      ? []
+      : this.fetchedOf(this.channel);
     this._fetched.clear();
+    stamps.forEach((s) => this.addStamps(s));
     this.known.clear();
     this.coveredStart = this.range.start;
     this.coveredEnd = this.range.start;
@@ -492,6 +510,8 @@ export class Raw implements Block {
    */
   addStamps(stamps: Series): void {
     if (stamps.length === 0) return;
+    // A slice of a read's stamps keeps the time range of the whole read.
+    stamps = withStamps(stamps, stamps);
     const own = this.fetchedOf(this.channel);
     const live = this.buffer?.leadingBuffer;
     const held = (s: Series): boolean => holds(s, stamps);

@@ -29,7 +29,7 @@ describe("Scale.Editor", () => {
     render(<Scale.Editor scale={key} />, { wrapper });
 
     // The fields stay read-only until the Core answers what the user can edit.
-    await screen.findByLabelText("Unit of the reading");
+    await screen.findByLabelText("Raw unit");
     fireEvent.click(screen.getByRole("button", { name: "Due" }));
     const field = screen.getByPlaceholderText<HTMLInputElement>("Dec 1, in 1 year");
     expect(field.value).toBe("2027-03-03");

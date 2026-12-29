@@ -454,7 +454,7 @@ describe("Aether Worker", () => {
           -1,
           (c) => (reader = createFailingReader("reader", c)),
         ),
-      ).toThrow();
+      ).toThrow("[failing(reader).updateState] - bad");
       expect(v.children).toHaveLength(0);
       expect(() => update(v, ["test"], 3)).not.toThrow();
       expect(reader!.updatef).toHaveBeenCalledTimes(1);

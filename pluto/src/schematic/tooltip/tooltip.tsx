@@ -16,8 +16,8 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
-import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
-import { type destructor, primitive, strings, TimeSpan } from "@synnaxlabs/x";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { type destructor, location, primitive, strings, TimeSpan } from "@synnaxlabs/x";
 import {
   createContext,
   type PropsWithChildren,
@@ -79,9 +79,14 @@ export const useIsHidden = (): boolean => use(HiddenContext);
 export interface PanelProps {
   anchor: HTMLElement;
   config: Node.Config;
+  /** Shows first, such as why the symbol has no data. It waits for no channel. */
+  header?: ReactElement | null;
 }
 
-const LOCATION: Base.FrameProps["location"] = { x: "center", y: "bottom" };
+const PREFER: Tooltip.FrameProps["prefer"] = [
+  { targetCorner: location.BOTTOM_CENTER, dialogCorner: location.TOP_CENTER },
+  { targetCorner: location.TOP_CENTER, dialogCorner: location.BOTTOM_CENTER },
+];
 const LIST_CLASS = CSS.BE("schematic-tooltip", "list");
 
 type KeysOf<C> = C extends object ? keyof C : never;
@@ -139,7 +144,7 @@ interface SampleAgeProps {
 
 // Mounted only once the tooltip shows, so a mouse sweep creates no worker component.
 const SampleAge = ({ channel }: SampleAgeProps): ReactElement => {
-  const time = LatestSample.use({ channel });
+  const time = LatestSample.use({ channel })?.time;
   // The hook counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   const since = Telem.Text.useTimeSpanSince(time?.add(clockSkew) ?? 0).toString(
@@ -163,8 +168,8 @@ const SampleAge = ({ channel }: SampleAgeProps): ReactElement => {
 };
 
 /** Shows a symbol's configuration beside its element. */
-export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
-  const { delay, isWarm, markClosed } = Base.useConfig();
+export const Panel = ({ anchor, config, header }: PanelProps): ReactElement | null => {
+  const { delay, isWarm, markClosed } = Tooltip.useConfig();
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (isWarm()) return setVisible(true);
@@ -194,7 +199,7 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
   const { data } = Channel.useResultMultiple(
     visible && keys.length > 0 ? { where: { key: { in: keys } } } : null,
   );
-  if (!visible || (keys.length > 0 && data == null)) return null;
+  if (!visible || (keys.length > 0 && data == null && header == null)) return null;
   const channels = CHANNEL_ROWS.flatMap(({ field, icon: RoleIcon }) => {
     const key = values[field];
     if (typeof key !== "number" || primitive.isZero(key)) return [];
@@ -249,16 +254,19 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
       : String(value);
     return <Row key={field} label={label ?? strings.toSentence(field)} value={text} />;
   });
-  if (channels.length + fields.length === 0) return null;
+  const rows = channels.length + fields.length;
+  if (rows === 0 && header == null) return null;
   const divider = (
     <Divider.Divider x className={CSS.BE("schematic-tooltip", "divider")} />
   );
   return (
-    <Base.Frame
+    <Tooltip.Frame
       anchor={anchor}
-      location={LOCATION}
+      prefer={PREFER}
       className={CSS.B("schematic-tooltip")}
     >
+      {header}
+      {header != null && rows > 0 && divider}
       {channels.length > 0 && (
         <Description.List level="small" justify="between" className={LIST_CLASS}>
           {channels}
@@ -276,6 +284,6 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
           <SampleAge key={followed.key} channel={followed.key} />
         </>
       )}
-    </Base.Frame>
+    </Tooltip.Frame>
   );
 };

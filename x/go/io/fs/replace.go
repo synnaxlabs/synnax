@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	replaceSuffix   = ".tmp"
-	replaceAttempts = 5
-	replaceInterval = 20 * time.Millisecond
+	replaceSuffix = ".tmp"
+	heldAttempts  = 5
+	heldInterval  = 20 * time.Millisecond
 )
 
 // ReplaceFile replaces the file at path with a new one that holds the content of r and
@@ -31,20 +31,49 @@ const (
 // one path must not overlap.
 func ReplaceFile(path string, r io.Reader, mode os.FileMode) error {
 	temp := path + replaceSuffix
-	if err := os.Remove(temp); errors.Skip(err, os.ErrNotExist) != nil {
+	if err := RemoveFile(temp); err != nil {
 		return err
 	}
 	err := writeNew(temp, r, mode)
 	if err == nil {
-		// Windows refuses the rename while a reader has the old file open.
-		for range replaceAttempts {
-			if err = os.Rename(temp, path); err == nil {
-				return nil
-			}
-			time.Sleep(replaceInterval)
-		}
+		err = Replace(Default, temp, path)
+	}
+	if err == nil {
+		return nil
 	}
 	return errors.Combine(err, errors.Skip(os.Remove(temp), os.ErrNotExist))
+}
+
+// Replace renames the file temp of fsys over the file name. Windows refuses that while
+// another program has one of them open, so Replace then tries again for a moment.
+func Replace(fsys FS, temp, name string) error {
+	return retryHeld(func() error { return fsys.Rename(temp, name) })
+}
+
+// Remove removes the file or folder name from fsys, as FS.Remove does. Windows refuses
+// that while another program has it open, so Remove then tries again for a moment.
+func Remove(fsys FS, name string) error {
+	return retryHeld(func() error { return fsys.Remove(name) })
+}
+
+// RemoveFile removes the file at path, and does nothing when there is none. Like
+// Remove, it tries again for a moment while another program has the file open. It fails
+// for a folder that is not empty.
+func RemoveFile(path string) error {
+	err := retryHeld(func() error { return os.Remove(path) })
+	return errors.Skip(err, os.ErrNotExist)
+}
+
+// retryHeld calls op again for a moment while it fails because another program has the
+// file open.
+func retryHeld(op func() error) error {
+	for range heldAttempts - 1 {
+		if err := op(); !isHeld(err) {
+			return err
+		}
+		time.Sleep(heldInterval)
+	}
+	return op()
 }
 
 func writeNew(path string, r io.Reader, mode os.FileMode) (err error) {

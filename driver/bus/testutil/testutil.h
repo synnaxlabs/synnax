@@ -260,7 +260,7 @@ inline std::unique_ptr<common::ReadTask> read_task(
             std::move(acquire),
             ASSERT_NIL_P(claims.claim(device, t)),
             std::move(receiver),
-            std::vector{stored},
+            std::vector{common::Input{.ch = stored}},
             true
         ),
         writes

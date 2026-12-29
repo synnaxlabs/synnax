@@ -712,6 +712,7 @@ describe("useLabels", () => {
 
   it("should show the new name of a label the range holds", async () => {
     const name = `original ${id.create()}`;
+    const renamed = `renamed ${id.create()}`;
     const lbl = await client.labels.create({
       name,
       color: { type: "fixed", value: "#FF0000" },
@@ -725,9 +726,9 @@ describe("useLabels", () => {
     await waitFor(() => expect(result.current?.[0]?.name).toEqual(name));
     await client.labels.dispatch(
       lbl.key,
-      label.set({ path: ["name"], value: "renamed" }),
+      label.set({ path: ["name"], value: renamed }),
     );
-    await waitFor(() => expect(result.current?.[0]?.name).toEqual("renamed"));
+    await waitFor(() => expect(result.current?.[0]?.name).toEqual(renamed));
   });
 
   it("should answer a range with no labels with an empty list", async () => {

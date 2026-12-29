@@ -134,9 +134,8 @@ func (s *Service) PrepareCreate(
 		return password.Hash{}, err
 	}
 	if caller := apiauth.GetSubject(ctx); subject != caller {
-		// A first password logs its holder in as the user, so it needs update, as
-		// setting one does, and the binder checks create when the password is stored.
-		// Each hash is slow, so a denied caller costs none.
+		// The binder checks the same access when it stores the password. Each hash is
+		// slow, so a denied caller costs none.
 		if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 			enforcer := s.access.NewEnforcer(snap)
 			for _, action := range []access.Action{

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, project, ranger, type Synnax as Client } from "@synnaxlabs/client";
+import { panel, project, ranger, type Synnax } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createTestClient,
@@ -575,7 +575,7 @@ describe("Panel.useOpenTabs", () => {
 });
 
 describe("Panel.useCanOpenTab", () => {
-  const renderCan = async (as: Client, panelKey?: panel.Key) => {
+  const renderCan = async (as: Synnax, panelKey?: panel.Key) => {
     const { wrapper } = await createPanelWrapper({
       client: as,
       project: await testProject(),

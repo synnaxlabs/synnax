@@ -11,16 +11,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/css";
 
-/** The space between two parts of a {@link Hero}. */
-export const Space = (): ReactElement => <div className={CSS.BE("window", "space")} />;
-
-/**
- * The top half of the window: a mark, words, and what to do, with a {@link Space}
- * between them. The spaces get smaller when what stands below needs the room.
- */
+/** A mark, words, and what to do, in the middle of the space that is free. */
 export const Hero = ({ children }: PropsWithChildren): ReactElement => (
-  <div className={CSS.BE("window", "hero")}>
-    <Space />
-    {children}
-  </div>
+  <div className={CSS.BE("page", "hero")}>{children}</div>
 );

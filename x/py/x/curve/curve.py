@@ -20,23 +20,23 @@ from x.curve.types_gen import (
 
 
 def linear(slope: float = 1, offset: float = 0) -> LinearCurve:
-    """Creates a curve that multiplies a reading by a slope and adds an offset.
+    """Creates a curve that multiplies a raw reading by a slope and adds an offset.
 
-    :param slope: The multiplier of the reading.
+    :param slope: The multiplier of the raw reading.
     :param offset: The number added to the product.
     """
     return LinearCurve(slope=slope, offset=offset)
 
 
-def map(pre_scaled: tuple[float, float], scaled: tuple[float, float]) -> MapCurve:
+def map(raw: tuple[float, float], scaled: tuple[float, float]) -> MapCurve:
     """Creates the straight line through two points. The line goes on past both points.
 
-    :param pre_scaled: The reading at each point, the lower one first.
-    :param scaled: The value at each point, in the same order.
-    :raises ValueError: If the first reading is not below the second.
+    :param raw: The raw reading at each point, the lower one first.
+    :param scaled: The scaled value at each point, in the same order.
+    :raises ValueError: If the first raw reading is not below the second.
     """
     return MapCurve(
-        pre_scaled=spatial.ClosedBounds(lower=pre_scaled[0], upper=pre_scaled[1]),
+        raw=spatial.ClosedBounds(lower=raw[0], upper=raw[1]),
         scaled=spatial.Endpoints(lower=scaled[0], upper=scaled[1]),
     )
 
@@ -45,13 +45,12 @@ def table(points: Sequence[tuple[float, float]]) -> TableCurve:
     """Creates a curve that draws a straight line between each two points. A reading
     outside the table gives the first or the last value.
 
-    :param points: Each reading and its value, in increasing order of reading.
-    :raises ValueError: If there are fewer than two points, or if a reading is not above
-        the one before it.
+    :param points: Each raw reading and its scaled value, in increasing order of raw
+        reading.
+    :raises ValueError: If there are fewer than two points, or if a raw reading is not
+        above the one before it.
     """
-    return TableCurve(
-        breakpoints=[Breakpoint(pre_scaled=r, scaled=v) for r, v in points]
-    )
+    return TableCurve(breakpoints=[Breakpoint(raw=r, scaled=v) for r, v in points])
 
 
 def polynomial(coeffs: Sequence[float]) -> PolynomialCurve:

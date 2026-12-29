@@ -7,12 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type label, ranger, type Synnax as Client } from "@synnaxlabs/client";
+import { type label, ranger, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Analytics } from "@/platform/analytics";
@@ -44,7 +51,7 @@ const client = createTestClient();
 /** Renders the menu of the ranges and waits for their items to load. */
 const renderMenu = async (
   ranges: ranger.Range[],
-  { as = client, analytics }: { as?: Client; analytics?: Analytics.Sink } = {},
+  { as = client, analytics }: { as?: Synnax; analytics?: Analytics.Sink } = {},
 ): Promise<TestStore> => {
   const { wrapper: base, store } = await createConsoleWrapper({ client: as });
   const wrapper = analytics == null ? base : wrapWithSink(base, analytics);
@@ -578,6 +585,33 @@ describe("Range.ContextMenu", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: "Download data" }));
       await screen.findByText("Download data for 2 ranges");
       expect(document.body.textContent).toMatch(/Mar 5, 2020.*Jul 5, 2020/);
+    });
+  });
+
+  describe("delete data", () => {
+    it("should open the dialog on the time of the range", async () => {
+      const rng = await createTestRange(client);
+      await renderMenu([rng]);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete data" }));
+      const dialog = await screen.findByRole("dialog");
+      const picker = await within(dialog).findByRole("button", {
+        name: `Range ${rng.name}`,
+      });
+      expect(picker).toBeTruthy();
+    });
+
+    it("should not offer to delete the data of two ranges at once", async () => {
+      const [one, a, b] = await Promise.all([
+        createTestRange(client),
+        createTestRange(client),
+        createTestRange(client),
+      ]);
+      await renderMenu([one]);
+      expect(await screen.findByRole("menuitem", { name: "Delete data" })).toBeTruthy();
+      cleanup();
+      await renderMenu([a, b]);
+      await screen.findByRole("menuitem", { name: "Compare" });
+      expect(screen.queryByRole("menuitem", { name: "Delete data" })).toBeNull();
     });
   });
 

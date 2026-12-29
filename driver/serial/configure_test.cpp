@@ -17,6 +17,7 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/rack/rack.h"
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/serial/json.gen.h"
 #include "client/cpp/serial/port/json.gen.h"
 #include "client/cpp/serial/port/types.gen.h"
@@ -102,6 +103,18 @@ TEST_F(SerialConfigure, NamesChannelOfBadBinding) {
         status.description,
         "message reading: channel " + std::to_string(missing) + " does not exist"
     );
+}
+
+/// @brief it should fail to configure a binding whose scale the Core does not hold, and
+/// configure it once the Core holds the scale.
+TEST_F(SerialConfigure, RefusesMissingScale) {
+    const auto scale = synnax::scale::testutil::line(2);
+    auto entry = create_lines(*this->client, this->channel().key);
+    entry.messages[0].bindings[0].scale = scale.key;
+    this->client->scales = synnax::scale::testutil::client({});
+    EXPECT_EQ(this->configure({entry}).message, "Failed to configure task");
+    this->client->scales = synnax::scale::testutil::client({scale});
+    EXPECT_NE(this->configure_task(entry), nullptr);
 }
 
 /// @brief it should refuse a second read task on a device and name the first, and

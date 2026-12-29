@@ -26,6 +26,7 @@ const TreeItem = Device.createStatusTreeItem({
   useDelete: Socket.useDelete,
   useRename: Socket.useRename,
   useConnectModal: Socket.useConnectModal,
+  children: Device.listChannels,
   location: {
     value: ({ local, remote }) =>
       remote == null
@@ -34,6 +35,7 @@ const TreeItem = Device.createStatusTreeItem({
     format: Socket.NETWORK.location,
   },
   taskItems: TASK_ITEMS,
+  connectionless: Socket.NETWORK.connectionless,
 });
 
 export const TREE_ITEMS = { udp_socket: TreeItem } satisfies Tree.Items;
