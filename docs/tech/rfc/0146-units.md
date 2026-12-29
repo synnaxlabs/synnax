@@ -107,9 +107,9 @@ A segment stores a `uint16` unit beside its data type. Cesium never reads its me
 ### 3.2 The unit list
 
 `x/go/unit` (NEW) holds one table: symbol, name, kind, factor, offset, and the other
-ways people type it. A generator writes the same table for TypeScript, which converts
-what a screen shows, and for C++ (§3.3). A spec fails while one is stale, as for the
-static theme of Lyra. Python holds text only.
+ways people type it. `go generate` writes the same table for TypeScript, which converts
+what a screen shows, and for C++ (§3.3). CI generates them again and fails when one is
+stale (`scripts/check_go_generate.sh`). Python holds text only.
 
 - **Conversion**: `to = factor * from + offset`, between two units of one kind. Every
   factor is above zero, so a minimum stays a minimum.
