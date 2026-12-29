@@ -852,6 +852,16 @@ var _ = Describe("Service", func() {
 					"cmd_channel", "DIO4 needs uint8",
 				),
 				Entry(
+					"boolean of an analog command",
+					channel.Channel{DataType: telem.BooleanT},
+					func(held channel.Key) task.Task {
+						return writeTask(dev, analog(
+							"a", "DAC0", entry{"cmd_channel": held},
+						))
+					},
+					"cmd_channel", "DAC0 needs float32",
+				),
+				Entry(
 					"time of a state", channel.Channel{DataType: telem.TimestampT},
 					func(held channel.Key) task.Task {
 						return writeTask(dev, analog(
