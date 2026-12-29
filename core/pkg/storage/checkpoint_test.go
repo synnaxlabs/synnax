@@ -115,15 +115,19 @@ var _ = Describe("WriteBackup", func() {
 		stopRun := StartRun(l.Run)
 		write(ctx, l, 10, indexCh.Key, dataCh.Key)
 		Expect(l.KV.Set(ctx, []byte("before"), []byte("stored"))).To(Succeed())
-		stopWrites := GoRun(ctx, func(ctx context.Context) error {
-			for i := 0; ctx.Err() == nil; i++ {
+		writeCtx, stopWrites := context.WithCancel(ctx)
+		defer stopWrites()
+		writes := make(chan error, 1)
+		// Not GoRun, which waits until the goroutine parks: on a fast disk, this one
+		// never does.
+		go func() {
+			var err error
+			for i := 0; err == nil && writeCtx.Err() == nil; i++ {
 				key := fmt.Appendf(nil, "during-%d", i)
-				if err := l.KV.Set(ctx, key, bytes.Repeat(key, 1000)); err != nil {
-					return err
-				}
+				err = l.KV.Set(writeCtx, key, bytes.Repeat(key, 1000))
 			}
-			return nil
-		})
+			writes <- err
+		}()
 		Eventually(func() error {
 			_, closer, err := l.KV.Get([]byte("during-10"))
 			if err != nil {
@@ -132,7 +136,8 @@ var _ = Describe("WriteBackup", func() {
 			return closer.Close()
 		}).Should(Succeed())
 		file := backUp(ctx, l)
-		Expect(stopWrites()).To(Succeed())
+		stopWrites()
+		Eventually(writes).Should(Receive(Succeed()))
 		stopRun()
 		Expect(l.Close(ctx)).To(Succeed())
 

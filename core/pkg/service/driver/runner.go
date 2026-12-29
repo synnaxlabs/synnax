@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/override"
@@ -499,11 +500,27 @@ func (r *Runner) describe(ctx context.Context, err error) string {
 }
 
 // ReportError writes an error status for a run that keeps running. The status stays
-// until the next start or stop: Report does not clear it.
+// until the next start, stop, or ReportState: Report does not clear it.
 func (r *Runner) ReportError(ctx context.Context, message, description string) {
 	if err := r.status.Send(
 		ctx, NoCommand, status.VariantError, true, message, description,
 	); err != nil {
 		r.cfg.L.Error("failed to write task error status", zap.Error(err))
+	}
+}
+
+// ReportState writes the status of a run that keeps running, over any warning or error
+// before it. The same status again writes nothing.
+func (r *Runner) ReportState(
+	ctx context.Context,
+	variant status.Variant,
+	message string,
+	description string,
+	data msgpack.EncodedJSON,
+) {
+	if err := r.status.sendState(
+		ctx, variant, message, description, data,
+	); err != nil {
+		r.cfg.L.Error("failed to write task status", zap.Error(err))
 	}
 }

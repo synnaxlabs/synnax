@@ -63,7 +63,15 @@ func openLicensed(
 	cfgs ...distribution.LayerConfig,
 ) (*api.Layer, *service.Layer) {
 	GinkgoHelper()
-	node := testutil.NewNode(ctx, cfgs...)
+	return openLicensedOn(ctx, testutil.NewNode(ctx, cfgs...), creds)
+}
+
+func openLicensedOn(
+	ctx SpecContext,
+	node testutil.Node,
+	creds auth.Credentials,
+) (*api.Layer, *service.Layer) {
+	GinkgoHelper()
 	signer := svctestutil.NewSigner()
 	lic := svctestutil.NewLicense()
 	key := append([]byte("license/"), lic.Jti.String()...)

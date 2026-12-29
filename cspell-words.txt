@@ -22,6 +22,7 @@ apiapikey
 apiarc
 apiarcdirectory
 apiauth
+apibackup
 apibus
 apicalculation
 apicertificate
@@ -534,6 +535,7 @@ lineplot
 lineplots
 lineplotv
 lineplotversions
+linkbackup
 linkobj
 linkopt
 linkopts
