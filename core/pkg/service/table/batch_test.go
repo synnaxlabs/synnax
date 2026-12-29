@@ -86,7 +86,7 @@ var _ = Describe("Batches", func() {
 		func(ctx SpecContext, between ...table.Action) {
 			t := create(ctx, create3x3())
 			keys := []string{"a", "e", "i", "x", "ghost"}
-			var acts []table.Action
+			acts := make([]table.Action, 0, 2*len(keys)+len(between))
 			for _, k := range keys {
 				acts = append(acts, setCell(k, "before "+k))
 			}
