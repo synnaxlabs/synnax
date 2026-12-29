@@ -187,7 +187,7 @@ class TestCANTask:
         bus = _create_bus(client, task_targets.rack)
         task = _write_task(client, task_targets, bus, None)
         ic = client.icds.retrieve(key=task.config.targets[0].icd)
-        reason = f"(?i:message) Reading of ICD {ic.name} has no CAN identifier"
+        reason = f"Reading of ICD {ic.name} has no CAN identifier"
         with pytest.raises(sy.ValidationError, match=reason):
             client.tasks.configure(task)
         stored = client.tasks.create(
@@ -202,7 +202,8 @@ class TestCANTask:
         assert status.message == "Task cannot start"
         assert status.description is not None
         assert (
-            f"M{reason}. Change the config, then deploy the task." in status.description
+            f"Message {reason}. Change the config, then deploy the task."
+            in status.description
         )
 
     def test_reject_write_on_listen_only_bus(
