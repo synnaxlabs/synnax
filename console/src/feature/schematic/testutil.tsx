@@ -9,6 +9,7 @@
 
 import {
   type channel,
+  type connection,
   DataType,
   type group,
   project,
@@ -18,7 +19,11 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
+import {
+  Panel as PlutoPanel,
+  Schematic as PSchematic,
+  Synnax,
+} from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -203,6 +208,8 @@ export interface RenderSchematicOptions {
   bindings?: Record<string, string[]>;
   /** The platform the keys show for. Defaults to the Console wrapper's. */
   os?: runtime.OS;
+  /** The connection status the component sees. Defaults to disconnected. */
+  connectionStatus?: connection.Status;
 }
 
 const BINDINGS = Command.createBindings([
@@ -226,6 +233,7 @@ export const renderSchematic = async (
     visible = false,
     bindings,
     os,
+    connectionStatus,
   }: RenderSchematicOptions = {},
 ) => {
   const created = await createSchematic(overrides);
@@ -249,7 +257,15 @@ export const renderSchematic = async (
       Session.Panel.internalSelectTab({ key: panelKey, tabKey, otherTabKeys: [] }),
     );
   }
-  const Content = visible ? inPointer(Component) : Component;
+  const Placed = visible ? inPointer(Component) : Component;
+  const Content = (): ReactElement =>
+    connectionStatus == null ? (
+      <Placed />
+    ) : (
+      <Synnax.TestProvider client={as} status={connectionStatus}>
+        <Placed />
+      </Synnax.TestProvider>
+    );
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
   // the work it queues unflushed.
   let result!: ReturnType<typeof render>;
