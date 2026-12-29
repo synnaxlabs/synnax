@@ -498,6 +498,27 @@ var _ = Describe("Service", func() {
 			}}))
 		})
 
+		It("Should ask for a name when an entry and its node have none", func(
+			ctx SpecContext,
+		) {
+			for _, store := range []config.Store{svc.Read, svc.Write} {
+				found := MustSucceed(slots(ctx, store, msgpack.EncodedJSON{
+					"device": srv.Key,
+					"channels": []any{map[string]any{
+						"key": "a", "node_id": "NS=2;S=V", "data_type": "float32",
+					}},
+				}))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].Name).To(BeEmpty())
+				Expect(found[0].Unnamed).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						`channels.0.name: enter a name for the channel of node "NS=2;S=V"`,
+					)),
+				))
+			}
+		})
+
 		It("Should refuse the slots of a task with no server", func(ctx SpecContext) {
 			for _, store := range []config.Store{svc.Read, svc.Write} {
 				Expect(slots(ctx, store, msgpack.EncodedJSON{})).Error().

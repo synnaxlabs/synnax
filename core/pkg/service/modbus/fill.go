@@ -12,7 +12,6 @@ package modbus
 import (
 	"context"
 	"maps"
-	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
@@ -76,10 +75,10 @@ func fillFromLocations(
 	return config.RewriteStored(ctx, tx, f.fillWrite)
 }
 
-// take gives the channel of the map of dev at loc to fields, the fields of an entry. It
-// reports whether it did.
+// take sets held, the channel of an entry, to the one that the map of dev has at loc,
+// and reports whether it did.
 func (f locationFiller) take(
-	fields reflect.Value,
+	held *channel.Key,
 	dev server.Key,
 	loc location,
 	disabled bool,
@@ -91,7 +90,6 @@ func (f locationFiller) take(
 		untyped.dataType = ""
 		key = f.servers[dev][untyped]
 	}
-	held := config.FieldOf[channel.Key](fields, "Channel")
 	return f.Take(held, key, loc.channelTypes(), disabled, used)
 }
 
@@ -111,12 +109,11 @@ func (f locationFiller) fillRead(c *ReadConfig) bool {
 		if !ok {
 			continue
 		}
-		fields := config.FieldsOf(ch.Variant)
-		if !f.take(fields, *c.Device, loc, ch.Base().Disabled, used) {
-			continue
+		base := ch.Base()
+		if f.take(&base.Channel, *c.Device, loc, base.Disabled, used) {
+			c.Channels[i].SetBase(base)
+			filled = true
 		}
-		c.Channels[i].Variant, _ = reflect.TypeAssert[ReadChannelVariant](fields)
-		filled = true
 	}
 	return filled
 }
@@ -137,12 +134,11 @@ func (f locationFiller) fillWrite(c *WriteConfig) bool {
 		if !ok {
 			continue
 		}
-		fields := config.FieldsOf(ch.Variant)
-		if !f.take(fields, *c.Device, loc, ch.Base().Disabled, used) {
-			continue
+		base := ch.Base()
+		if f.take(&base.Channel, *c.Device, loc, base.Disabled, used) {
+			c.Channels[i].SetBase(base)
+			filled = true
 		}
-		c.Channels[i].Variant, _ = reflect.TypeAssert[WriteChannelVariant](fields)
-		filled = true
 	}
 	return filled
 }

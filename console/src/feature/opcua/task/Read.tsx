@@ -214,6 +214,7 @@ const Properties = (): ReactElement => {
 
 const getChannel: ChannelGetter<ReadChannel> = (entry, key) => ({
   path: entry.channel,
+  label: "Channel",
   id: Task.getChannelNameID(key),
 });
 

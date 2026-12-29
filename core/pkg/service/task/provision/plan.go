@@ -236,8 +236,7 @@ func (p planner) settle(
 // rawSlot fills the slot of st, which saves the raw readings of input, from input. It
 // returns false when input holds no numbers, or is not made yet and st is disabled.
 func rawSlot(st *step, input channel.Channel) bool {
-	if !telem.Reducible(input.DataType) || input.DataType == telem.TimestampT ||
-		input.DataType == telem.BooleanT {
+	if !config.IsNumber(input.DataType) {
 		return false
 	}
 	st.slot.Name = strings.TrimSuffix(input.Name, "_scaled") + "_raw"

@@ -130,40 +130,32 @@ var _ = Describe("Filler", Ordered, func() {
 var _ = Describe("Mapped", func() {
 	stored := map[string]channel.Key{
 		"tankPV": 1, "tank_p_v": 2, "motor_r_p_m": 3, "fan_speed": 4, "level": 5,
+		"PV_tank": 6, "TTLevel": 7, "S=PV": 8, "flow_rate": 9, "flowRate": 10,
 	}
-	own := set.New("tankPV", "tank_p_v", "motorRPM", "fanSpeed", "fan_speed")
+	mapped := config.Mapped(stored, set.New(
+		"tankPV", "tank_p_v", "motorRPM", "fanSpeed", "fan_speed", "level", "PV_tank",
+		"TT_level", "S=PV", "flow_rate", "valve",
+	))
 
 	DescribeTable("Should return the channel of an address",
 		func(address string, expected channel.Key) {
-			Expect(config.Mapped(stored, own, address)).To(Equal(expected))
+			Expect(mapped(address)).To(Equal(expected))
 		},
 		Entry("under the address", "level", channel.Key(5)),
+		Entry("under the address after one save", "PV_tank", channel.Key(6)),
+		Entry("under the form after two saves", "TT_level", channel.Key(7)),
 		Entry("under its snake case", "motorRPM", channel.Key(3)),
+		Entry("whose capitals no save changes", "S=PV", channel.Key(8)),
+		Entry("under the address before another key of its form",
+			"flow_rate", channel.Key(9)),
 		Entry("under an address with capitals, which only one node can have",
 			"tankPV", channel.Key(1)),
 		Entry("but not under a key that another address can stand for",
 			"tank_p_v", channel.Key(0)),
-		Entry("but not under a snake case that another address has",
+		Entry("but not under a form that another address has",
 			"fanSpeed", channel.Key(0)),
 		Entry("that the map does not hold", "valve", channel.Key(0)),
 	)
-})
-
-var _ = Describe("FieldsOf", func() {
-	type variant struct{ Name string }
-
-	It("Should return a copy whose fields can be set", func() {
-		old := variant{Name: "a"}
-		v := config.FieldsOf(old)
-		*config.FieldOf[string](v, "Name") = "b"
-		Expect(v.Interface()).To(Equal(variant{Name: "b"}))
-		Expect(old.Name).To(Equal("a"))
-	})
-
-	It("Should panic when the field has another type", func() {
-		Expect(func() { config.FieldOf[int](config.FieldsOf(variant{}), "Name") }).
-			To(PanicWith(ContainSubstring("Name of config_test.variant has another type")))
-	})
 })
 
 var _ = Describe("Slot", func() {
@@ -194,4 +186,15 @@ var _ = Describe("Slot", func() {
 		Expect(config.NumberTypes(telem.Uint8T)).To(Equal(config.DigitalTypes()))
 		Expect(config.NumberTypes(telem.Int16T)).To(Equal(config.AnalogTypes()))
 	})
+
+	DescribeTable("Should tell the types that a scale can take",
+		func(dt telem.DataType, expected bool) {
+			Expect(config.IsNumber(dt)).To(Equal(expected))
+		},
+		Entry("a float", telem.Float32T, true),
+		Entry("a uint8", telem.Uint8T, true),
+		Entry("a timestamp", telem.TimestampT, false),
+		Entry("a boolean", telem.BooleanT, false),
+		Entry("a string", telem.StringT, false),
+	)
 })

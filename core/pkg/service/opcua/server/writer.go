@@ -167,11 +167,9 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
 // action edits only its path of the server that the transaction reads, so edits to
 // other paths that committed before it survive. An empty action list does nothing.
-// Apply
-// returns an error wrapping validate.ErrValidation when an action is a create or the
-// result is invalid or has a taken name, and an error wrapping query.ErrNotFound when
-// no
-// server is stored under key.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// the result is invalid or has a taken name, and an error wrapping query.ErrNotFound
+// when no server is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil

@@ -110,7 +110,8 @@ seconds fails.
   <Fragment slot="python">
 
 When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+choose the names, set `cmd_channel_name` and `state_channel_name` on the entry, or
+create the channels first.
 
 ```python
 import synnax as sy
@@ -147,7 +148,8 @@ select one of them, also pass `pdo_name`, the name of the PDO that holds the ent
   <Fragment slot="typescript">
 
 When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+choose the names, set `cmdChannelName` and `stateChannelName` on the entry, or create
+the channels first.
 
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
@@ -158,7 +160,7 @@ const cmd = await client.channels.create({
   dataType: "uint8",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Valves",
   rack: module.rack,
   type: "ethercat_write",

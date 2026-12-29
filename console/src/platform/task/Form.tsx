@@ -423,13 +423,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
             >
               <Errors.SuspenseBoundary>
                 <FlushesContext value={nested}>
-                  {onConfigure == null ? (
-                    <ChannelSlotsProvider taskKey={taskKey}>
-                      <Form />
-                    </ChannelSlotsProvider>
-                  ) : (
+                  <ChannelSlotsProvider taskKey={taskKey}>
                     <Form />
-                  )}
+                  </ChannelSlotsProvider>
                 </FlushesContext>
               </Errors.SuspenseBoundary>
             </Section.Section>

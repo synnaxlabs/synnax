@@ -38,9 +38,12 @@ export interface ExtraItemProps<C extends Channel> {
   path: deep.Path<C>;
 }
 
-/** @returns where an entry keeps its channel, and the ID of the text that names it. */
+/** @returns where an entry keeps its channel, its label, and the ID of its name. */
 export interface ChannelGetter<C extends Channel> {
-  (entry: deep.Path<C>, key: string): { path: deep.Target<channel.Key>; id: string };
+  (
+    entry: deep.Path<C>,
+    key: string,
+  ): { path: deep.Target<channel.Key>; label: string; id: string };
 }
 
 /** @returns the name that deploying gives a new channel of an entry. */
@@ -81,7 +84,7 @@ const ChannelListItem = <C extends Channel>({
   const nodeIdState = Form.useFieldState(fields.nodeId, { optional: true });
   Form.useStatusDisplay(nodeIdState == null ? null : fields.nodeId);
   const [scaling, setScaling] = useState(false);
-  const { path: channelPath, id } = getChannel(path, rest.itemKey);
+  const { path: channelPath, label, id } = getChannel(path, rest.itemKey);
   const channelKey = Form.useFieldValue(channelPath, { optional: true }) ?? 0;
   const defaultName = Task.usePlannedChannelName(
     channelPath,
@@ -135,7 +138,7 @@ const ChannelListItem = <C extends Channel>({
           path={channelPath}
           namePath={fields.name}
           rawPath={scalePaths?.rawPath}
-          aria-label="Channel"
+          aria-label={label}
         />
         {children({ path })}
         {paths != null && (

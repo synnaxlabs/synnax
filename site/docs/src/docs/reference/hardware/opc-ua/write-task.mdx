@@ -47,7 +47,7 @@ To add many nodes at once, drag a folder into **Channels**, or import a CSV file
   <Fragment slot="python">
 
 When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -71,7 +71,7 @@ task.start()
   <Fragment slot="typescript">
 
 When you configure the task, the Core creates each channel that an entry leaves out. To
-choose the name of a channel, create it first.
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { opcua } from "@synnaxlabs/client";
@@ -82,7 +82,7 @@ const cmd = await client.channels.create({
   dataType: "float64",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Line 1 PLC write",
   rack: server.rack,
   type: "opc_write",
@@ -112,7 +112,7 @@ smaller requests.
 | `name`        | `""`        | The name of the command channel that the Core creates.         |
 | `cmd_channel` |             | The key of the command channel.                                |
 | `node_id`     |             | See [node IDs](/reference/hardware/opc-ua/read-task#node-ids). |
-| `node_name`   | `""`        | The browse name. For display only.                             |
+| `node_name`   | `""`        | The browse name. Names the channel when `name` is empty.       |
 | `data_type`   | `"float32"` | The data type of the channel that the Core creates.            |
 | `disabled`    | `false`     | **Enabled** in the Console. A disabled channel is not written. |
 

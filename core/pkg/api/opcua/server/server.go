@@ -149,8 +149,7 @@ func (s *Service) Create(
 type DispatchRequest = actions.DispatchRequest[server.Key, server.Action]
 
 // Dispatch applies the action sequence to the server atomically. Subscribers to
-// sy_opcua_server_action_set receive the sequence and the added sets after the
-// transaction commits.
+// sy_opcua_server_action_set receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,

@@ -55,6 +55,7 @@ const convertNodeToChannel = (node: Device.ScannedNode): WriteChannel | null =>
 
 const getChannel: ChannelGetter<WriteChannel> = (entry, key) => ({
   path: entry.cmdChannel,
+  label: "Command channel",
   id: Task.getChannelNameID(key, "cmd"),
 });
 

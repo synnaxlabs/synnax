@@ -84,7 +84,7 @@ const video = await client.channels.create({
   dataType: "video",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Test stand camera",
   rack: camera.rack,
   type: "rtsp_read",

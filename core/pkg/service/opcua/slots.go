@@ -24,11 +24,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// isNumber returns whether samples of dt are numbers that a scale can take.
-func isNumber(dt telem.DataType) bool {
-	return telem.Reducible(dt) && dt != telem.TimestampT && dt != telem.BooleanT
-}
-
 // nodeTypes returns the data types that the channel of a node of type dt may have. The
 // Driver converts between numbers. A uint8 or a boolean channel fits only a node of one
 // of these types with no scale, since it loses the numbers of any other.
@@ -40,7 +35,7 @@ func nodeTypes(dt telem.DataType, scaled bool) []telem.DataType {
 		return []telem.DataType{dt, telem.StringT}
 	case dt == telem.BooleanT || dt == telem.Uint8T && !scaled:
 		return append(config.DigitalTypes(), telem.BooleanT)
-	case isNumber(dt):
+	case config.IsNumber(dt):
 		return config.AnalogTypes()
 	default:
 		return []telem.DataType{dt}
@@ -71,7 +66,7 @@ func slot(
 	if ch.NodeName != "" {
 		entry = fmt.Sprintf("%s (%s)", ch.NodeName, ch.NodeID)
 	}
-	return config.Slot{
+	s := config.Slot{
 		Path:     []string{"channels", ch.Key, field},
 		Position: []string{"channels", strconv.Itoa(i), field},
 		Channel:  held,
@@ -81,6 +76,17 @@ func slot(
 		Accepts:  nodeTypes(ch.DataType, scaled),
 		Disabled: ch.Disabled,
 	}
+	if ch.Name == "" && ch.NodeName == "" {
+		s.Name = ""
+		s.Unnamed = validate.PathedError(
+			errors.Wrapf(
+				validate.ErrValidation,
+				"enter a name for the channel of node %q", ch.NodeID,
+			),
+			"channels", strconv.Itoa(i), "name",
+		)
+	}
+	return s
 }
 
 // readSlots returns the channel of each input of c, and after it the channel of its raw
@@ -97,7 +103,7 @@ func readSlots(
 	for i, ch := range c.Channels {
 		dataType := ch.DataType
 		// A scaled number keeps its fraction only in a float.
-		scaled := ch.Scale != nil && isNumber(dataType)
+		scaled := ch.Scale != nil && config.IsNumber(dataType)
 		if scaled {
 			dataType = telem.Float64T
 		}
