@@ -33,7 +33,7 @@ class Client:
     remote.
     """
 
-    _client: UnaryClient
+    _no_read_timeout: UnaryClient
 
     changes: unit.ChangesClient
     """Tells what the Core changed since the last commit to Git."""
@@ -42,9 +42,14 @@ class Client:
     units: unit.Client
     """Tells how far each project, and the Global tier, is behind Git."""
 
-    def __init__(self, *, client: UnaryClient) -> None:
-        self._client = client
-        self.changes = unit.ChangesClient(client=client)
+    def __init__(self, *, client: UnaryClient, no_read_timeout: UnaryClient) -> None:
+        """
+        :param client: Sends the requests that the Core answers by itself.
+        :param no_read_timeout: Sends the requests that can wait for the Git host. The
+            Core limits that wait, so this client must have no read timeout.
+        """
+        self._no_read_timeout = no_read_timeout
+        self.changes = unit.ChangesClient(client=no_read_timeout)
         self.remotes = remote.Client(client=client)
         self.units = unit.Client(client=client)
 
@@ -75,7 +80,7 @@ class Client:
             retrieve a record of the commit or a record that one links to.
         """
         req = _CommitRequest(message=message, project=project, paths=paths)
-        return self._client.send("/git/commit", req, _CommitResponse).commit
+        return self._no_read_timeout.send("/git/commit", req, _CommitResponse).commit
 
     def push(self) -> remote.Push:
         """Pushes the commits of the Core to the Git remote, with the caller as the
@@ -89,4 +94,4 @@ class Client:
         :raises NotFoundError: If the Core has no Git remote.
         :raises AccessDenied: If the caller cannot update the Git remote.
         """
-        return self._client.send("/git/push", Empty(), _PushResponse).push
+        return self._no_read_timeout.send("/git/push", Empty(), _PushResponse).push
