@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
-	"github.com/synnaxlabs/synnax/pkg/service/link/copy"
+	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
@@ -34,7 +34,7 @@ type ServiceConfig struct {
 	// Copy plans the copies.
 	//
 	// [REQUIRED]
-	Copy *copy.Factory
+	Copy *linkcopy.Factory
 	// RBAC checks the access of each request.
 	//
 	// [REQUIRED]
@@ -75,15 +75,15 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // PlanRequest is a request for the plan of a task.
 type PlanRequest struct {
 	// Config is that of the task, saved or not.
-	Config copy.Config `json:"config"`
+	Config linkcopy.Config `json:"config"`
 }
 
 // PlanResponse is the plan of a task.
-type PlanResponse = copy.Plan
+type PlanResponse = linkcopy.Plan
 
 // Plan returns what the start of a task with the config does on the other Core, and
 // changes nothing. It shows names of the other Core, so it needs create on tasks and
-// retrieve on the link. It returns the errors of copy.Factory.Plan.
+// retrieve on the link. It returns the errors of linkcopy.Factory.Plan.
 func (s *Service) Plan(ctx context.Context, req PlanRequest) (PlanResponse, error) {
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		enforcer := s.cfg.RBAC.NewEnforcer(snap)

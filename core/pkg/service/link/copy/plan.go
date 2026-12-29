@@ -95,12 +95,11 @@ func placeOf(g group.Group) group.Sibling {
 	if err != nil {
 		return at
 	}
-	switch g.Parent.Type {
-	case resource.TypeGroup:
+	if g.Parent.Type == resource.TypeGroup {
 		at.Parent = key
-	case resource.TypeProject:
+	}
+	if g.Parent.Type == resource.TypeProject {
 		at.Project = key
-	default:
 	}
 	return at
 }

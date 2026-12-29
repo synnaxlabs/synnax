@@ -18,7 +18,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
-	"github.com/synnaxlabs/synnax/pkg/service/link/copy"
+	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
@@ -33,8 +33,8 @@ var _ = Describe("Service", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		req = apicopy.PlanRequest{Config: copy.Config{
-			Link: uuid.New(), Sources: []copy.Source{{Every: 1}},
+		req = apicopy.PlanRequest{Config: linkcopy.Config{
+			Link: uuid.New(), Sources: []linkcopy.Source{{Every: 1}},
 		}}
 	})
 
