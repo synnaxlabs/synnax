@@ -16,7 +16,12 @@ import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import { createMaster, createSlave } from "@/feature/ethercat/testutil";
+import {
+  createIdentifier,
+  createMaster,
+  createReachedStatus,
+  createSlave,
+} from "@/feature/ethercat/testutil";
 import { renderListener as renderDeviceListener } from "@/platform/device/testutil";
 
 const client = createTestClient();
@@ -96,6 +101,26 @@ describe("EtherCAT.Slave.useListenForChanges", async () => {
     const slave = await createSlave(driver, master);
     await waitFor(() => expect(statuses().find(named(slave.name))).toBeDefined());
     expect(statuses().find(named(configured.name))).toBeUndefined();
+  });
+
+  it("should not notify for a slave that could replace only a disabled one", async () => {
+    const createPair = async () => {
+      const bus = await createMaster(driver, rack.key);
+      const old = await createSlave(driver, bus);
+      await setIdentifier(old.key, createIdentifier());
+      const next = await createSlave(driver, bus);
+      await createReachedStatus(driver, next);
+      return { old, next };
+    };
+    const off = await createPair();
+    await driver.ethercat.slaves.dispatch(
+      off.old.key,
+      ethercat.slave.set({ path: ["disabled"], value: true }),
+    );
+    const on = await createPair();
+    const { statuses } = await renderListener(createTestClient());
+    await waitFor(() => expect(statuses().find(named(on.next.name))).toBeDefined());
+    expect(statuses().find(named(off.next.name))).toBeUndefined();
   });
 
   describe("NOTIFICATION_RULE.inUse", () => {

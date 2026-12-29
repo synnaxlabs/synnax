@@ -162,9 +162,10 @@ describe("Notification", () => {
     await expect(driver.ni.devices.retrieve(device.key)).rejects.toThrow(NotFoundError);
   });
 
-  it("should name each old device, and drop one that connects again", async () => {
-    const a = await createTestDevice(driver, { name: uniqueName("a") });
-    const b = await createTestDevice(driver, { name: uniqueName("b"), rack: a.rack });
+  it("should name each old device in order, and drop one that connects again", async () => {
+    const prefix = uniqueName("daq");
+    const b = await createTestDevice(driver, { name: `${prefix}-10` });
+    const a = await createTestDevice(driver, { name: `${prefix}-9`, rack: b.rack });
     const device = await createConnected({ configured: false, rack: a.rack });
     const notice = await findNotice(device.key);
     await within(notice).findByText(/^Does it replace one of your devices\?/);
@@ -175,6 +176,28 @@ describe("Notification", () => {
     ]);
     await setTestDeviceStatus(driver, a);
     expect(await findButtons(notice, 2)).toEqual([`Replace ${b.name}`, "Configure"]);
+  });
+
+  it("should offer only the old devices that are configured and fit", async () => {
+    const old = await createTestDevice(driver);
+    await createTestDevice(driver, { rack: old.rack, configured: false });
+    await createTestDevice(driver);
+    const device = await createConnected({ configured: false, rack: old.rack });
+    const notice = await findNotice(device.key);
+    await within(notice).findByText(/^Does it replace/);
+    expect(await findButtons(notice, 2)).toEqual([`Replace ${old.name}`, "Configure"]);
+  });
+
+  it("should ask nothing until the new device is connected", async () => {
+    const old = await createTestDevice(driver);
+    const device = await createTestDevice(driver, {
+      configured: false,
+      rack: old.rack,
+    });
+    const notice = await findNotice(device.key);
+    expect(await findButtons(notice, 1)).toEqual(["Configure"]);
+    await setTestDeviceStatus(driver, device);
+    expect(await findButtons(notice, 2)).toEqual([`Replace ${old.name}`, "Configure"]);
   });
 
   it("should stop asking once the user configures the new device", async () => {

@@ -137,6 +137,40 @@ describe("ReplaceMenuItem", () => {
     expect((await findReplace(dialog)).getAttribute("aria-disabled")).toBeNull();
   });
 
+  it("should list the new devices first, then the rest, in order of name", async () => {
+    const old = await createTestDevice(client);
+    const prefix = uniqueName("daq");
+    const names = [`${prefix}-9`, `${prefix}-10`, `${prefix}-1`, `${prefix}-2`];
+    for (const i of [3, 1, 2, 0])
+      await createConnected({ rack: old.rack, name: names[i], configured: i > 1 });
+    const dialog = await openDialog(old);
+    fireEvent.click(await within(dialog).findByText("Select device"));
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("option")
+          .map((o) => names.find((n) => o.textContent?.startsWith(n))),
+      ).toEqual(names),
+    );
+  });
+
+  it("should leave out a device that is off the network or on another rack", async () => {
+    const old = await createTestDevice(client);
+    const off = await createTestDevice(client, { rack: old.rack, configured: false });
+    const away = await createConnected({ configured: false });
+    const free = [
+      await createConnected({ rack: old.rack, configured: false }),
+      await createConnected({ rack: old.rack, configured: false }),
+    ];
+    const dialog = await openDialog(old);
+    fireEvent.click(await within(dialog).findByText("Select device"));
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    for (const d of free)
+      expect(screen.getByRole("option", { name: new RegExp(d.name) })).toBeTruthy();
+    for (const d of [old, off, away])
+      expect(screen.queryByRole("option", { name: new RegExp(d.name) })).toBeNull();
+  });
+
   it("should leave out a device that a task uses", async () => {
     const old = await createTestDevice(client);
     const used = await createConnected({ rack: old.rack, name: uniqueName("used") });

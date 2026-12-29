@@ -13,7 +13,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { ReplaceResult } from "@/platform/device/adapter";
+import type { Device } from "@/platform/device";
 import { ADAPTER, createTestDevice } from "@/platform/device/testutil";
 import { createConsoleWrapper } from "@/testutil";
 
@@ -23,9 +23,9 @@ describe("createUseReplace", () => {
   const replace = async (
     key: string,
     replacement: string,
-  ): Promise<ReplaceResult[]> => {
+  ): Promise<Device.ReplaceResult[]> => {
     const { wrapper } = await createConsoleWrapper({ client });
-    const results: ReplaceResult[] = [];
+    const results: Device.ReplaceResult[] = [];
     const { result } = renderHook(
       () =>
         ADAPTER.useReplace({
