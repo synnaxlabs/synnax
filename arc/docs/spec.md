@@ -676,6 +676,9 @@ sequence with no name. The routed output feeds a sink or a func at the head of a
 and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
 entry.
 
+A node of a flow cannot give a series. A func that returns a series runs only in the
+body of another func.
+
 ### Simple pipelines
 
 ```arc

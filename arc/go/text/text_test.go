@@ -8670,6 +8670,78 @@ time.wait(duration=500ms) -> output`
 			)
 		})
 
+		DescribeTable(
+			"Should reject a node that gives a series",
+			func(
+				ctx SpecContext,
+				node string,
+				source string,
+				series string,
+			) {
+				source = `
+			func gen() series f64 {
+				return [1.0, 2.0]
+			}
+			func pair() {v f64} series f64 {
+				return [v, v]
+			}
+			func names() {v f64} series str {
+				return ["a"]
+			}
+			func named() {v f64} (o series f64) {
+				o = [v]
+			}
+			func pick(s series f64) {v f64} f64 {
+				return s[0]
+			}
+			func size() {s series f64} i64 {
+				return len(s)
+			}
+			` + source
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, symbol.Symbol{
+					Name: "input",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   10081,
+				}))
+				errs := diagnostics.Errors()
+				Expect(errs).To(HaveLen(1), diagnostics.String())
+				Expect(errs[0].Message).To(Equal(
+					"invalid flow connection: a flow cannot carry a series " + series,
+				))
+				lines := strings.Split(source, "\n")
+				line := lines[errs[0].Range.Start.Line]
+				Expect(line[errs[0].Range.Start.Character:]).To(HavePrefix(node))
+			},
+			Entry(
+				"in the middle of a flow",
+				"pair()",
+				"input -> pair() -> size()",
+				"f64",
+			),
+			Entry("at the end of a flow", "pair()", "input -> pair()", "f64"),
+			Entry("at the start of a flow", "gen()", "gen() -> size()", "f64"),
+			Entry("with a str element", "names()", "input -> names()", "str"),
+			Entry("with a named output", "named()", "input -> named()", "f64"),
+			Entry(
+				"as an expression",
+				"input * [",
+				"input * [1.0, 2.0] -> size()",
+				"f64",
+			),
+			Entry("as an argument", "gen()", "input -> pick(gen())", "f64"),
+			Entry("in a routing table", "gen()",
+				"input > 1.0 -> select() -> {true: gen()}", "f64"),
+			Entry(
+				"as a step of a sequence",
+				"gen()",
+				"sequence main() {\n gen()\n}",
+				"f64",
+			),
+			Entry("in a stage", "pair()", "stage main() {\n input -> pair()\n}", "f64"),
+		)
+
 		Context("Implicit Call Triggers", func() {
 			resolver := []symbol.Symbol{
 				{

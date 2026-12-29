@@ -111,6 +111,26 @@ the body never assigns gives the warning
 named output, `return result` fails with
 `invalid return: cannot return a value from a function with no return type`.
 
+A function that returns a series runs only in the body of a different function. In a
+flow, it fails with `invalid flow connection: a flow cannot carry a series f64`. Return
+one value from the function in the flow:
+
+```arc channels="tank_pt, tank_pt_avg"
+func window() {v f64} series f64 {
+    last $= v
+    pair := [last, v]
+    last = v
+    return pair
+}
+
+func mean() {v f64} f64 {
+    data := window(v)
+    return (data[0] + data[1]) / 2.0
+}
+
+tank_pt -> mean() -> tank_pt_avg
+```
+
 <Divider.Divider x />
 
 ## Calls
