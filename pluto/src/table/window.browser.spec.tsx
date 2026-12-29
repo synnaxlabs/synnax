@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient, table } from "@synnaxlabs/client";
+import { table } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { id } from "@synnaxlabs/x";
-import { fireEvent, render } from "@testing-library/react";
+import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Table } from "@/table";
@@ -71,7 +73,7 @@ const setup = async ({ size = 60, configs = {}, ...props }: SetupOptions = {}) =
       />
     );
   };
-  render(
+  await renderThemed(
     <Synnax>
       <Suspense>
         <div style={REGION}>
@@ -89,6 +91,12 @@ const setup = async ({ size = 60, configs = {}, ...props }: SetupOptions = {}) =
 };
 
 describe("Table window", () => {
+  // The strip with the letters has a height in rem, and the table counts on the theme's.
+  beforeEach(() => {
+    document.documentElement.style.fontSize = "6px";
+    return () => document.documentElement.style.removeProperty("font-size");
+  });
+
   it("should have every cell of a small table on the page", async () => {
     await setup({ size: 50 });
     expect(cells()).toHaveLength(2500);
@@ -159,24 +167,30 @@ describe("Table window", () => {
   });
 
   it("should show the cell that a key selects at the far edge", async () => {
-    await setup();
+    const { view } = await setup();
     await userEvent.click(cellAt(1, 1)!);
     await userEvent.keyboard("{Control>}{ArrowRight}{ArrowDown}{/Control}");
     await expect.poll(() => cellAt(59, 59)).not.toBeNull();
-    await expect.element(cellAt(59, 59)!).toBeInViewport();
+    await expect
+      .poll(() => {
+        const cell = cellAt(59, 59)!.getBoundingClientRect();
+        const { right, bottom } = view.getBoundingClientRect();
+        return cell.right <= right && cell.bottom <= bottom;
+      })
+      .toBe(true);
     expect(cellAt(59, 59)!.classList).toContain("lyra--selected");
   });
 
   it("should go on with a resize after the edge scrolls out of view", async () => {
     const { key, view } = await setup();
     const edge = document.querySelector('[aria-label="Resize column A"]')!;
-    const at = { pointerId: 1, button: 0, buttons: 1, clientY: 10 };
+    const at = { pointerId: 1, isPrimary: true, button: 0, clientY: 10 };
     fireEvent.pointerDown(edge, { ...at, clientX: 100 });
     fireEvent.pointerMove(window, { ...at, clientX: 120 });
     view.scrollTo(30 * WIDTH, 0);
     await expect.poll(() => cellAt(33, 1)).not.toBeNull();
     fireEvent.pointerMove(window, { ...at, clientX: 140 });
-    fireEvent.pointerUp(window, { ...at, buttons: 0, clientX: 140 });
+    fireEvent.pointerUp(window, { ...at, clientX: 140 });
     await expect
       .poll(async () => (await client.tables.retrieve(key)).columns[0].size)
       .toBe(WIDTH + 40);
