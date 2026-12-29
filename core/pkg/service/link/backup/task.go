@@ -236,9 +236,8 @@ func describe(name string, err error) (_ status.Variant, message, description st
 	}
 	switch {
 	case errors.Is(err, link.ErrDown):
-		return status.VariantWarning, "Not backed up", "This Core cannot reach " +
-			name + ": " + err.Error() + ". The status of the link may say why. " +
-			"This Core tries again each minute."
+		return status.VariantWarning, "Not backed up", "The link to " + name +
+			" does not work: " + err.Error() + ". This Core tries again each minute."
 	case errors.Is(err, freighter.ErrInterrupted):
 		return status.VariantWarning, "Not backed up", "The download from " + name +
 			" was cut short. This Core tries again soon."

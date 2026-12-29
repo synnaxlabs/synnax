@@ -86,7 +86,8 @@ var _ = Describe("Task", func() {
 	// the task.
 	begin := func(ctx context.Context, connected bool) (stop func()) {
 		GinkgoHelper()
-		Eventually(b.connected).WithArguments(ctx, key).Should(Equal(connected))
+		Eventually(b.linkStatus).WithArguments(ctx, key).
+			Should(HaveField("Details.Connected", connected))
 		t := newTask(ctx)
 		stopRun := StartRun(t.Run)
 		Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -246,11 +247,13 @@ var _ = Describe("Task", func() {
 
 	Describe("A backup that fails", func() {
 		DescribeTable("Should try again each minute while it cannot log in",
-			func(ctx SpecContext, fail func(), connected bool, reason string) {
+			func(
+				ctx SpecContext, fail func(context.Context), connected bool, reason string,
+			) {
 				stop := begin(ctx, true)
 				settle()
 				stop()
-				fail()
+				fail(ctx)
 				last := list()[0].Time
 				clock.Advance(interval)
 				begin(ctx, connected)
@@ -266,11 +269,27 @@ var _ = Describe("Task", func() {
 				}
 				Expect(times()).To(HaveExactElements(start))
 			},
-			Entry("because the link is down", func() { a.cut() }, false,
+			Entry("because the link is down",
+				func(context.Context) { a.cut() }, false,
 				"the link is down"),
-			Entry("because the other Core refuses its key over a link that is up",
-				func() { a.refused.Store(true) }, true,
-				"This Core cannot reach Core A: Core A refused the key of this Core"),
+			Entry(
+				"because the other Core refuses its key over a link that is up",
+				func(context.Context) { a.refused.Store(true) },
+				true,
+				"The link to Core A does not work: Core A refused the key of this Core",
+			),
+			Entry(
+				"because the other Core runs another release",
+				func(ctx context.Context) {
+					a.release.Store(new("0.64.0"))
+					a.cut()
+					Eventually(b.linkStatus).WithArguments(ctx, key).
+						WithTimeout(10 * time.Second).
+						Should(HaveField("Description", ContainSubstring("0.64.0")))
+				},
+				false,
+				"The link to Core A does not work: Core A runs 0.64.0 and this Core runs",
+			),
 		)
 
 		DescribeTable("Should keep nothing, wait longer each time, and recover",

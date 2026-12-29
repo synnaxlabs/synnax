@@ -135,14 +135,14 @@ func (c openCore) link(ctx context.Context, name string, v link.RouteVariant) li
 	return l.Key
 }
 
-// connected reports whether the status of the link of c shows a connection.
-func (c openCore) connected(ctx context.Context, key link.Key) (bool, error) {
+// linkStatus returns the status of the link of c with key.
+func (c openCore) linkStatus(ctx context.Context, key link.Key) (link.Status, error) {
 	var s link.Status
 	err := c.Status.NewRetrieve[link.StatusDetails]().
 		Where(status.MatchOwners[link.StatusDetails](link.ResourceID(key))).
 		Entry(&s).
 		Exec(ctx, c.db)
-	return s.Details.Connected, err
+	return s, err
 }
 
 // coreA is the Core that the tasks back up, behind the routes that they need.
@@ -154,6 +154,8 @@ type coreA struct {
 	// up ends when cut ends every connection to this Core for good.
 	up  context.Context
 	cut context.CancelFunc
+	// release is the release that a says it runs.
+	release atomic.Pointer[string]
 	// refused makes a refuse each login.
 	refused atomic.Bool
 	// answer answers a request for a backup.
@@ -169,6 +171,7 @@ func openCoreA(ctx SpecContext) *coreA {
 	a := &coreA{openCore: open(ctx, "Core A")}
 	a.user = createUser(ctx, a.openCore, "Backup of Core B")
 	Expect(xfs.WriteFile(a.fs, "VERSION", []byte(release))).To(Succeed())
+	a.release.Store(new(version.Get()))
 	a.sendArchive()
 	a.up, a.cut = context.WithCancel(GinkgoT().Context())
 	mux := http.NewServeMux()
@@ -199,8 +202,8 @@ func respond(w http.ResponseWriter, code int, body any) {
 	Expect(json.Codec.EncodeStream(w, body)).To(Succeed())
 }
 
-func (*coreA) check(w http.ResponseWriter, _ *http.Request) {
-	respond(w, http.StatusOK, map[string]string{"node_version": version.Get()})
+func (a *coreA) check(w http.ResponseWriter, _ *http.Request) {
+	respond(w, http.StatusOK, map[string]string{"node_version": *a.release.Load()})
 }
 
 func (a *coreA) logIn(w http.ResponseWriter, r *http.Request) {
