@@ -202,7 +202,10 @@ const RetentionRule = ({
   );
   const { starts: next } = plan.value ?? {};
   const starts = next?.after(opened) === true ? next : undefined;
-  const deletesAt = starts ?? opened;
+  // The Core gives a new rule a day from each preview. The timeline must not follow
+  // that, or each change of the rule would move it.
+  const deletesAt =
+    starts == null ? opened : TimeStamp.min(starts, opened.add(TimeSpan.DAY));
   const at = Number(deletesAt.valueOf());
 
   // The data gets older until the rule deletes, so the time to show goes on to then.
