@@ -129,15 +129,6 @@ def _call(client: sy.Synnax) -> sy.Channel:
     )
 
 
-def _wait_for_status(client: sy.Synnax, key: link.Key, message: str) -> None:
-    until = time.monotonic() + 10
-    status = client.links.retrieve(key, include_status=True).status
-    while status is None or status.message != message:
-        assert time.monotonic() < until, f"the link is not {message}: {status}"
-        time.sleep(0.05)
-        status = client.links.retrieve(key, include_status=True).status
-
-
 @pytest.mark.link
 class TestOpenLink:
     """The test Core has a link to itself, so it is both the Core that passes the calls
@@ -171,7 +162,12 @@ class TestOpenLink:
                 secret=stored.key,
             )
         )
-        _wait_for_status(client, created.key, "Connected")
+        until = time.monotonic() + 10
+        status = client.links.retrieve(created.key, include_status=True).status
+        while status is None or status.message != "Connected":
+            assert time.monotonic() < until, f"the link did not connect: {status}"
+            time.sleep(0.05)
+            status = client.links.retrieve(created.key, include_status=True).status
         return created.key
 
     @pytest.fixture
@@ -228,7 +224,6 @@ class TestOpenLink:
             )
         )
         try:
-            _wait_for_status(client, off.key, "Not connected")
             with pytest.raises(sy.LinkDown, match=off.name):
                 client.links.open(off.key)
         finally:

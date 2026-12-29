@@ -138,8 +138,7 @@ class LinkError(Error):
 
 class LinkDown(LinkError):
     """Raised by a call through a link that is down, such as one to a Core that is off,
-    or that this Core cannot log in to. The message names the other Core,
-    unless the link was just created or deleted.
+    or that this Core cannot log in to. The message names the other Core.
     """
 
     TYPE = LinkError.TYPE + ".down"
