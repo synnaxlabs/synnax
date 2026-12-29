@@ -101,6 +101,22 @@ const defaultOpenWriter: OpenWriter = async (client, config) =>
  */
 const MAX_COMMAND_AGE = TimeSpan.seconds(5);
 
+/** Starts to time a wait. The function it returns gives the time since the start. */
+export type StartWait = () => () => TimeSpan;
+
+/**
+ * Takes the longer of two clocks: the monotonic one can stop while the computer sleeps,
+ * and the wall clock can be set back.
+ */
+const defaultStartWait: StartWait = () => {
+  const wall = TimeStamp.now();
+  const monotonic = performance.now();
+  return () =>
+    TimeSpan.milliseconds(
+      Math.max(performance.now() - monotonic, TimeStamp.now().span(wall).milliseconds),
+    );
+};
+
 export interface CommandOptions {
   /** Sends the command however long it waited. */
   anyAge?: boolean;
@@ -145,7 +161,7 @@ export class Controller
   private readonly registry = new Set<AetherControllerTelem>();
   private needsScheduled = false;
   private readonly openWriter: OpenWriter;
-  private readonly now: () => TimeStamp;
+  private readonly startWait: StartWait;
   private writer?: framer.Writer;
   /**
    * The key of the control subject of the newest writer. It outlives the writer, whose
@@ -181,11 +197,11 @@ export class Controller
   constructor(
     props: aether.ComponentConstructorProps,
     openWriter: OpenWriter = defaultOpenWriter,
-    now: () => TimeStamp = () => TimeStamp.now(),
+    startWait: StartWait = defaultStartWait,
   ) {
     super(props);
     this.openWriter = openWriter;
-    this.now = now;
+    this.startWait = startWait;
   }
 
   /**
@@ -446,13 +462,12 @@ export class Controller
     values: CommandValue[],
     { anyAge = false }: CommandOptions = {},
   ): Promise<void> {
-    const givenAt = this.now();
+    const waited = this.startWait();
+    let dropped = false;
     const send = async (): Promise<void> => {
       if (this.writer == null) return;
-      const age = this.now().span(givenAt);
-      if (!anyAge && age.greaterThan(MAX_COMMAND_AGE))
-        return await this.reportDropped(key);
-      await this.writer.write(key, values);
+      dropped = !anyAge && waited().greaterThan(MAX_COMMAND_AGE);
+      if (!dropped) await this.writer.write(key, values);
     };
     const command = this.claim(key).then(async () => await this.withRetry(send));
     this.commands.add(command);
@@ -461,11 +476,17 @@ export class Controller
     } finally {
       this.commands.delete(command);
     }
+    if (dropped) await this.reportDropped(key);
   }
 
   private async reportDropped(key: channel.Key): Promise<void> {
     const { client, addStatus } = this.internal;
-    const name = (await client?.channels.retrieve(key))?.name ?? key.toString();
+    let name = key.toString();
+    try {
+      name = (await client?.channels.retrieve(key))?.name ?? name;
+    } catch {
+      // The link can drop again here. The key still names the channel.
+    }
     addStatus({
       variant: "error",
       name: this.state.name,

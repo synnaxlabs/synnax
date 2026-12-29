@@ -24,7 +24,7 @@ import {
   rejectRequests,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
-import { EOF, StreamClosed } from "@synnaxlabs/freighter";
+import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import { DataType, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, type Mock, vi } from "vitest";
 import type { z } from "zod";
@@ -71,7 +71,7 @@ const setup = async (
   channels: channel.Key[],
   openWriter?: control.OpenWriter,
   props: Partial<ReturnType<typeof testClientParams>> | null = {},
-  now?: () => TimeStamp,
+  startWait?: control.StartWait,
 ) => {
   const handle = renderAether(control.Colors, {
     state: {},
@@ -79,7 +79,7 @@ const setup = async (
     registry: {
       [control.Controller.TYPE]: class extends control.Controller {
         constructor(props: aether.ComponentConstructorProps) {
-          super(props, openWriter, now);
+          super(props, openWriter, startWait);
         }
       },
     },
@@ -130,10 +130,10 @@ const setup = async (
 const setupCommand = async (
   openWriter?: control.OpenWriter,
   props?: Parameters<typeof setup>[2],
-  now?: () => TimeStamp,
+  startWait?: control.StartWait,
 ) => {
   const ch = await createStored();
-  const mounted = await setup([ch.key], openWriter, props, now);
+  const mounted = await setup([ch.key], openWriter, props, startWait);
   const command = commandOn(mounted.controller, ch.key);
   return { ...mounted, ch, command, stored: async () => await valuesOf(ch.key) };
 };
@@ -535,16 +535,29 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
   });
 
   describe("when a command waits to be sent", () => {
+    /** A clock that moves only when the spec advances it. */
+    const manualWait = () => {
+      let now = TimeSpan.ZERO;
+      const startWait: control.StartWait = () => {
+        const start = now;
+        return () => now.sub(start);
+      };
+      const advance = (by: TimeSpan): void => {
+        now = now.add(by);
+      };
+      return { startWait, advance };
+    };
+
     /** Mounts a controller whose first write takes wait, and then loses its stream. */
     const setupLost = async (wait: TimeSpan) => {
-      let now = TimeStamp.now();
+      const { startWait, advance } = manualWait();
       const { openWriter, write } = countWriters(
         vi.fn().mockImplementationOnce(() => {
-          now = now.add(wait);
+          advance(wait);
           throw new StreamClosed();
         }),
       );
-      const mounted = await setupHeld(openWriter, undefined, () => now);
+      const mounted = await setupHeld(openWriter, undefined, startWait);
       return { ...mounted, openWriter, write };
     };
 
@@ -559,6 +572,28 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(write).toHaveBeenCalledOnce();
       command.set(2);
       await expect.poll(stored).toEqual([2]);
+    });
+
+    it("should name a dropped command by its key when the link drops again", async () => {
+      const { ch, command, controller, openWriter, statuses } = await setupLost(
+        TimeSpan.seconds(6),
+      );
+      const { client: mounted } = controller;
+      assert(mounted != null);
+      const open = openWriter.getMockImplementation();
+      assert(open != null);
+      openWriter.mockImplementation(async (...args) => {
+        const writer = await open(...args);
+        vi.spyOn(mounted.channels, "retrieve").mockRejectedValue(new Unreachable());
+        return writer;
+      });
+      command.set(1);
+      await expect
+        .poll(statuses)
+        .toEqual([
+          text("Command not sent", expect.stringContaining(ch.key.toString())),
+        ]);
+      expect(openWriter).toHaveBeenCalledTimes(2);
     });
 
     it("should send a command that waited 5 seconds", async () => {
@@ -576,16 +611,16 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     });
 
     it("should drop a command whose writer took too long to open", async () => {
-      let now = TimeStamp.now();
+      const { startWait, advance } = manualWait();
       const { openWriter, finishOpen, write } = gateWriters();
       const { command, statuses } = await setupCommand(
         openWriter,
         undefined,
-        () => now,
+        startWait,
       );
       command.set(1);
       await expect.poll(() => openWriter).toHaveBeenCalledOnce();
-      now = now.add(TimeSpan.seconds(6));
+      advance(TimeSpan.seconds(6));
       finishOpen();
       await expect
         .poll(statuses)
