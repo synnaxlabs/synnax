@@ -23,7 +23,10 @@ export interface SingleProps<
   E extends record.Keyed<K> | undefined,
 >
   extends
-    Omit<SingleFrameProps<K, E>, "multiple" | "children" | "selectedFirst">,
+    Omit<
+      SingleFrameProps<K, E>,
+      "multiple" | "children" | "selectedFirst" | "searchText"
+    >,
     Pick<
       BodyProps<K>,
       "emptyContent" | "status" | "onSearch" | "actions" | "footer" | "fixedItems"

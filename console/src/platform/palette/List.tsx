@@ -19,7 +19,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { destructor, type record, strings } from "@synnaxlabs/x";
-import { Fragment, type MouseEvent, type ReactElement, useRef } from "react";
+import { Fragment, type MouseEvent, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -48,6 +48,8 @@ export interface BaseListProps<E extends record.Keyed<string>>
   prefix?: string;
   listItem: Component.RenderProp<List.ItemProps<string>>;
   search: (term: string) => void;
+  /** The term that data answers, when an answer can come after the search. */
+  searchTerm?: string;
   more?: () => void;
   inputPlaceholder: ReactElement;
   /** Renders the details and actions of the highlighted result beside the list. */
@@ -107,6 +109,7 @@ const PaneFrame = ({ pane }: PaneFrameProps): ReactElement => {
 export const BaseList = <E extends record.Keyed<string>>({
   listItem,
   search,
+  searchTerm,
   more,
   prefix = "",
   inputPlaceholder,
@@ -122,10 +125,15 @@ export const BaseList = <E extends record.Keyed<string>>({
   // The search field keeps the focus while the palette is open, so the palette's
   // commands beat the ones of the workspace behind it.
   const inputRef = useRef<HTMLInputElement>(null);
+  // The last term this list searched, which a palette that opens with text has not.
+  const [searched, setSearched] = useState<string>();
   const handleSearch = (v: string) => {
+    const next = strings.trimPrefix(v, prefix);
     onChange(v);
-    search(strings.trimPrefix(v, prefix));
+    setSearched(next);
+    search(next);
   };
+  const stale = searchTerm != null && searched != null && searchTerm !== searched;
   return (
     <Term value={strings.trimPrefix(value, prefix)}>
       <Shortcut.Area active focus={inputRef}>
@@ -135,6 +143,9 @@ export const BaseList = <E extends record.Keyed<string>>({
           onFetchMore={more}
           itemHeight={ITEM_HEIGHT}
           initialHover={0}
+          searchText={value}
+          // Until the results of the text arrive, Enter would open one of an older text.
+          keysActive={stale ? false : undefined}
           closeDialogOnSelect
           virtual
         >

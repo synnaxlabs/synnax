@@ -178,6 +178,7 @@ export const Results = (): ReactElement => {
   const { close, visible } = Dialog.useContext();
   const [value, setValue] = useState<string>("");
   const [data, setData] = useState<result.Result[]>([]);
+  const [answered, setAnswered] = useState("");
   const latest = useRef("");
   const handleSearch = useCallback(
     (query: string) => {
@@ -186,7 +187,9 @@ export const Results = (): ReactElement => {
       if (query.length === 0) return;
       void search(query)
         .then((data) => {
-          if (query === latest.current) setData(data);
+          if (query !== latest.current) return;
+          setData(data);
+          setAnswered(query);
         })
         .catch(console.error);
     },
@@ -203,6 +206,9 @@ export const Results = (): ReactElement => {
       getItem={getItem}
       value=""
       initialHover={0}
+      searchText={value}
+      // Until the results of the text arrive, Enter would open one of an older text.
+      keysActive={empty || answered === value ? undefined : false}
       onChange={(k: string | null) => {
         if (k == null) return;
         document.getElementById(k)?.click();

@@ -341,7 +341,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   const refs = LinePlot.useRanges();
   const states = Session.Range.useSelectMultiple();
   const dispatch = LinePlot.useSingleDispatch();
-  const { data, getItem, subscribe, status, more, search } = Flux.useList(
+  const { data, getItem, subscribe, status, more, search, searchTerm } = Flux.useList(
     (c) => c.ranges,
     { name: "ranges", query: { order: Range.NEWEST } },
   );
@@ -443,6 +443,8 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
           subscribe={subscribeRange}
           onFetchMore={more}
           initialHover={0}
+          // Until the ranges of the term arrive, Enter would pick one of an older term.
+          keysActive={searchTerm === term ? undefined : false}
           virtual
           selectedFirst
         >

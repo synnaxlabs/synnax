@@ -23,7 +23,10 @@ export interface MultipleProps<
   E extends record.Keyed<K> | undefined,
 >
   extends
-    Omit<MultipleFrameProps<K, E>, "multiple" | "children" | "selectedFirst">,
+    Omit<
+      MultipleFrameProps<K, E>,
+      "multiple" | "children" | "selectedFirst" | "searchText"
+    >,
     Pick<
       BodyProps<K>,
       "emptyContent" | "status" | "onSearch" | "actions" | "footer" | "fixedItems"

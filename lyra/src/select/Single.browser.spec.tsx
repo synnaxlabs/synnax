@@ -45,15 +45,16 @@ describe("Select.Single", () => {
   const createSelectSingle = (
     initialValue?: string,
     /** Replaces the keys of the data, as a list that has not loaded every page. */
-    dataKeys?: string[],
+    initialKeys?: string[],
   ) => {
     const onChange = vi.fn();
-    const SelectSingle = (
-      props: Omit<
-        Select.SingleProps<string, TestEntry>,
-        "data" | "value" | "onChange" | "children" | "resourceName"
-      >,
-    ) => {
+    const SelectSingle = ({
+      dataKeys = initialKeys,
+      ...props
+    }: Omit<
+      Select.SingleProps<string, TestEntry>,
+      "data" | "value" | "onChange" | "children" | "resourceName"
+    > & { dataKeys?: string[] }) => {
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
         data: TEST_DATA,
       });
@@ -196,6 +197,82 @@ describe("Select.Single", () => {
     expect(c.getByText("First Item Option")).toBeTruthy();
     expect(c.queryByText("Second Item Option")).toBeNull();
     expect(c.queryByText("Third Item Option")).toBeNull();
+  });
+
+  describe("highlight and search", () => {
+    const openSelect = (
+      props: Pick<Select.SingleProps<string>, "initialHover"> = {},
+      dataKeys?: string[],
+    ) => {
+      const { SelectSingle, onChange } = createSelectSingle();
+      const Component = ({ keys }: { keys?: string[] }) => (
+        <SelectSingle virtual={false} {...props} dataKeys={keys} />
+      );
+      const c = render(<Component keys={dataKeys} />);
+      fireEvent.click(c.getByText("Test Item"));
+      const field = c.getByPlaceholderText("Search Test Items...");
+      return {
+        onChange,
+        type: (value: string) => fireEvent.change(field, { target: { value } }),
+        press: (key: string) => {
+          fireEvent.keyDown(field, { key });
+          fireEvent.keyUp(field, { key });
+        },
+        load: (keys: string[]) => c.rerender(<Component keys={keys} />),
+      };
+    };
+
+    it("should pick the first match of a text typed after the arrow keys", () => {
+      const { onChange, type, press } = openSelect({ initialHover: 0 });
+      press("ArrowDown");
+      press("ArrowDown");
+      type("Item");
+      press("Enter");
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("1");
+    });
+
+    it("should pick nothing after typing when no option starts highlighted", () => {
+      const { onChange, type, press } = openSelect();
+      press("ArrowDown");
+      press("ArrowDown");
+      type("Item");
+      press("Enter");
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should not go back to the old highlight with the old text", () => {
+      const { onChange, type, press } = openSelect();
+      press("ArrowDown");
+      type("I");
+      type("");
+      press("Enter");
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should keep the highlight when the options change under one text", () => {
+      const { onChange, type, press, load } = openSelect({ initialHover: 0 }, [
+        "1",
+        "2",
+      ]);
+      type("Item");
+      press("ArrowDown");
+      load(["3", "1", "2"]);
+      press("Enter");
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("2");
+    });
+
+    it("should pick no old option while the matches load", () => {
+      const { onChange, type, press, load } = openSelect({}, ["1", "2"]);
+      press("ArrowDown");
+      type("Third");
+      press("Enter");
+      load(["3"]);
+      press("Enter");
+      expect(onChange).not.toHaveBeenCalled();
+      press("ArrowDown");
+      press("Enter");
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("3");
+    });
   });
 
   it("should show every item again after a search and a close", () => {

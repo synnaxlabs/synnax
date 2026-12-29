@@ -14,7 +14,13 @@ import {
   TimeSpan,
   xy,
 } from "@synnaxlabs/x";
-import { type KeyboardEvent, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 import { Dialog } from "@/dialog";
 import { useDestructors, useInitializerRef, useSyncedRef } from "@/hooks";
@@ -56,6 +62,11 @@ export interface SelectionOrder<K extends record.Key> extends Order<K> {
 interface BaseProps<K extends record.Key> {
   /** Position in the order a hover starts on. Defaults to none. */
   initialHover?: number;
+  /**
+   * The text the user searches the options with. A change puts a hover back on
+   * `initialHover`. Other changes of the options leave it in place.
+   */
+  searchText?: string;
   /**
    * When to answer the keys. Defaults to the enclosing dialog's visibility for a hover,
    * and to always for the selection.
@@ -181,6 +192,7 @@ export const useCursor = <K extends record.Key>(
 ): UseCursorReturn<K> => {
   const {
     initialHover = -1,
+    searchText = "",
     keysActive,
     moveX,
     order: { getOrder, subscribe, scrollTo, click },
@@ -239,6 +251,10 @@ export const useCursor = <K extends record.Key>(
   useEffect(() => {
     if (hovering && !visible && movedRef.current != null) place(undefined);
   }, [hovering, visible, place]);
+  // Before paint, so the old highlight never shows beside the new text.
+  useLayoutEffect(() => {
+    if (hovering && movedRef.current != null) place(undefined);
+  }, [searchText]);
 
   const moveTo = (key: K, direction: location.Y): void => {
     if (selection != null) movedFromRef.current = selection.selected;

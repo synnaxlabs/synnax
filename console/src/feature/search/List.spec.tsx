@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -293,6 +293,24 @@ describe("Search.List", () => {
       press("Enter");
       expect(onSelect).toHaveBeenCalledTimes(1);
       expect(onSelect.mock.calls[0][0].name).toEqual(ch.name);
+    });
+
+    it("runs no older result on Enter until the search answers", async () => {
+      const [first, second] = await renderActions(2);
+      press("ArrowDown");
+      const held = holdRequests(client, "/resource/search");
+      fireEvent.change(searchInput(), { target: { value: second.name } });
+      press("Enter");
+      await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+      await findListed(first.name);
+      press("Enter");
+      expect(onSelect).not.toHaveBeenCalled();
+      held.release();
+      await waitFor(() => {
+        press("Enter");
+        expect(onSelect).toHaveBeenCalledOnce();
+      });
+      expect(onSelect.mock.calls[0][0].name).toEqual(second.name);
     });
 
     it("renames the result and not the focused tab on Mod+E", async () => {

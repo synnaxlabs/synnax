@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, type lineplot, ranger } from "@synnaxlabs/client";
-import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  holdRequests,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Ranger } from "@synnaxlabs/pluto";
 import {
@@ -246,6 +250,30 @@ describe("lineplot/toolbar/Data", () => {
         fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
       });
       await expectRanges(key, [rolling(FORTY_FIVE_MIN)]);
+    });
+
+    it("picks no older range on Enter until the search answers", async () => {
+      const [first, second] = await Promise.all(
+        ["first", "second"].map(
+          async (name) =>
+            await createTestRange(client, { name: `${name}${uniqueToken()}` }),
+        ),
+      );
+      const { key } = await renderData([]);
+      const input = openSearch();
+      fireEvent.change(input, { target: { value: first.name } });
+      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+      const held = holdRequests(client, "/range/retrieve");
+      fireEvent.change(input, { target: { value: second.name } });
+      await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.getByRole("option", { name: new RegExp(first.name) })).toBeTruthy();
+      held.release();
+      await screen.findByRole("option", { name: new RegExp(second.name) });
+      // The keys follow the new list once its effects run.
+      await act(async () => {});
+      fireEvent.keyDown(input, { key: "Enter" });
+      await expectRanges(key, [{ variant: "key", key: second.key }]);
     });
 
     it("lists a live option for a duration typed into the search", async () => {
