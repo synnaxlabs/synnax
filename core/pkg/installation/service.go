@@ -125,8 +125,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // Info returns the state of the Core, its newest backup, its update, the version that
 // it refuses, and why a client cannot update it. encrypted is whether the connection of
 // that client is encrypted up to this Core. Info leaves out a detail that it cannot
-// read, and
-// logs why.
+// read, and logs why.
 func (s *Service) Info(encrypted bool) Info {
 	info := Info{
 		State:        s.cfg.Reporter.state(),
