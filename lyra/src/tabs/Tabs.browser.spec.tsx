@@ -103,9 +103,9 @@ describe("Tabs", () => {
 
   describe.each(["pill", "default"] as const)("fixed %s tabs", (variant) => {
     it.each([
-      ["with room", 3, 150],
-      ["that scrolls", 12, 120],
-    ])("should keep one width on a click in a strip %s", async (_, count, width) => {
+      ["with room", 3, "--pluto-tabs-tab-width"],
+      ["that scrolls", 12, "--pluto-tabs-tab-min-width"],
+    ])("should keep one width on a click in a strip %s", async (_, count, token) => {
       const keys = Array.from({ length: count }, (_, i) => `Tab ${i}`);
       const { getByRole } = await renderThemed(
         <div style={{ width: 560 }}>
@@ -121,8 +121,9 @@ describe("Tabs", () => {
           </Tabs.Frame>
         </div>,
       );
+      const width = resolve(computed(getByRole("tablist").element(), token), "width");
       const tabs = getByRole("tab").elements();
-      const widths = (): number[] => tabs.map((t) => t.getBoundingClientRect().width);
+      const widths = (): string[] => tabs.map((tab) => computed(tab, "width"));
       expect(widths()).toEqual(keys.map(() => width));
       await clickInPage(tabs[1]);
       await expect.poll(() => tabs[1].getAttribute("aria-selected")).toBe("true");
