@@ -440,7 +440,8 @@ var _ = Describe("Tombstone", func() {
 			Expect(pointerList(got[0].Pointers)).To(HaveLen(3))
 			Expect(open().ReplayEach(10, entry[:1])).To(HaveLen(1))
 			next := &log.Tombstone{Key: 99, Start: 15, End: 25}
-			skipped := MustSucceed(open().ReplayEach(10, append(entry, next)))
+			group := []log.Record{entry[0], entry[1], next}
+			skipped := MustSucceed(open().ReplayEach(10, group))
 			Expect(skipped).To(HaveLen(1))
 			Expect(skipped[0].Record).To(BeIdenticalTo(next))
 		})
