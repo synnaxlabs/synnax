@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -28,7 +29,7 @@ func (n *named) GorpKey() string { return n.Key }
 var _ = Describe("NewNameMigration", func() {
 	migrate := func(ctx SpecContext, stored ...*named) []named {
 		GinkgoHelper()
-		db := DeferClose(gorp.Wrap(memkv.New()))
+		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		Expect(gorp.WrapWriter[string, *named](db).Set(ctx, stored...)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
