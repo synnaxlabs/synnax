@@ -128,9 +128,10 @@ export const Provider = ({
   // The question only grows, so a channel that recovers, or that comes and goes, sends
   // no new request.
   const [asked, setAsked] = useState(NO_KEYS);
-  const lost = [...reports.values()].flatMap(({ stale, missing }) => [
+  const lost = [...reports.values()].flatMap(({ stale, missing, unmatched }) => [
     ...stale,
     ...missing,
+    ...unmatched,
   ]);
   const keys = sorted([...asked, ...lost.filter((key) => primitive.isNonZero(key))]);
   if (keys.length > asked.length) setAsked(keys);

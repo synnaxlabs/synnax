@@ -225,6 +225,15 @@ describe("Problem.Provider", () => {
     expect(causes()[0].source).toBeUndefined();
   });
 
+  it("should name the channel of a value that names no state", async () => {
+    const [ch] = await createChannels(1);
+    const { causes } = await renderProblems({
+      parts: [{ partKey: "cell", name: "", unmatched: [ch.key] }],
+    });
+    await settled(() => expect(causes()[0]?.parts[0].name).toEqual(ch.name));
+    expect(causes()).toHaveLength(1);
+  });
+
   it("should blame the connection without asking the Core", async () => {
     const channels = await createChannels(1);
     const { causes } = await renderProblems(

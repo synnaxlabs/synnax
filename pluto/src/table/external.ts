@@ -26,5 +26,6 @@ export { Menu } from "@/table/menu";
 export * from "@/table/queries";
 export { Scope } from "@/table/scope";
 export type { Sized } from "@/table/sizing";
+export type { FreeSpace } from "@/table/surface";
 export * from "@/table/Suspended";
 export * from "@/table/Table";

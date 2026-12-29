@@ -1,0 +1,532 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  type channel,
+  color as clientColor,
+  connection,
+  DataType,
+  rack,
+  table,
+  task,
+} from "@synnaxlabs/client";
+import {
+  countRequests,
+  createTestClient,
+  RECONCILE_RETRY,
+} from "@synnaxlabs/client/testutil";
+import { computed, renderThemed, withMotion } from "@synnaxlabs/lyra/styletest";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { color, id, TimeSpan } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
+import { act } from "@testing-library/react";
+import { type ReactElement, Suspense } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+import type { z } from "zod";
+
+import type { aether } from "@/aether/aether";
+import { createEntry, createEnumeration } from "@/enumeration/testutil";
+import { Table } from "@/table";
+import { table as aetherTable } from "@/table/aether";
+import { Cell } from "@/table/cells";
+import { createControl, type Held, TestProvider } from "@/telem/control/parts/testutil";
+import { TelemTest } from "@/telem/testutil";
+import { createAsyncSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
+import { button } from "@/vis/button/aether";
+import { Problem } from "@/vis/problem";
+import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
+import { stringValue } from "@/vis/stringValue/aether";
+import { value } from "@/vis/value/aether";
+
+const client = createTestClient();
+
+const CONNECTED: connection.Status = {
+  ...connection.DEFAULT_STATUS,
+  variant: "success",
+  message: "Connected",
+};
+const REASON = ".pluto-problem-reason";
+const TIMEOUT = { timeout: 5000 };
+const RED = color.construct("#ff0000");
+
+type CellInput = z.input<typeof table.cellConfigZ>;
+
+const createChannel = async (dataType = DataType.FLOAT32): Promise<channel.Channel> =>
+  await client.channels.create({ name: `ch_${id.create()}`, dataType, virtual: true });
+
+/** Creates a failed task that writes the channels, on a rack whose Driver runs. */
+const createFailedTask = async (...channels: channel.Channel[]): Promise<task.Task> => {
+  const host = await client.racks.create({ name: id.create() });
+  await client.statuses.set<typeof rack.statusDetailsZ>({
+    owner: rack.resourceID(host.key),
+    name: host.name,
+    variant: "success",
+    message: "Driver running",
+    details: { running: true },
+  });
+  const created = await host.createTask({
+    name: `Sensors ${id.create()}`,
+    type: "labjack_read",
+    config: {
+      channels: channels.map(({ key }, i) => ({
+        type: "analog",
+        key: String(i),
+        channel: key,
+        port: `AIN${i}`,
+      })),
+    },
+  });
+  await client.statuses.set<task.StatusDetailsZodObject>({
+    owner: task.resourceID(created.key),
+    name: created.name,
+    variant: "error",
+    message: "Lost connection",
+    details: { running: false, cmd: "", configHash: "" },
+  });
+  return created;
+};
+
+interface Options {
+  /** What each channel reads. The others send nothing. */
+  values?: Record<number, number>;
+  fills?: Record<string, color.Color>;
+  editable?: boolean;
+  held?: Held[];
+  /** The width of each column, in px. */
+  size?: number;
+  viewer?: typeof client;
+  /** Whether the table gives the reasons for its problems. */
+  explains?: boolean;
+}
+
+/** Renders a table with one row, that holds a cell for each config. */
+const setup = async (
+  configs: Record<string, CellInput>,
+  {
+    values,
+    fills = {},
+    editable = false,
+    held = [],
+    size = 200,
+    viewer = client,
+    explains = true,
+  }: Options = {},
+) => {
+  const project = await client.projects.create({ name: id.create() });
+  const { key: tableKey } = await client.tables.create({
+    project: project.key,
+    name: "problems",
+    rows: [
+      {
+        key: "row",
+        size: 40,
+        cells: Object.entries(configs).map(([key, config]) => ({
+          key,
+          config,
+          fillColor:
+            fills[key] == null
+              ? undefined
+              : clientColor.refZ.parse({ type: "fixed", value: fills[key] }),
+        })),
+      },
+    ],
+    columns: Object.keys(configs).map(() => ({ size })),
+  });
+  const control = createControl();
+  const { factory, sources } = TelemTest.createChannels(values);
+  const read: string[] = [];
+  const counting: typeof factory = {
+    type: factory.type,
+    create: (spec) => {
+      read.push(`${spec.type} ${String(spec.props.channel)}`);
+      return factory.create(spec);
+    },
+  };
+  const fadedValues = new Map<string, boolean>();
+  class ValueProbe extends value.Value {
+    override afterUpdate(ctx: aether.Context): void {
+      super.afterUpdate(ctx);
+      fadedValues.set(this.key, this.state.faded);
+    }
+  }
+  const Wrapper = await createAsyncSynnaxWrapper({
+    client: viewer,
+    connectionStatus: CONNECTED,
+    additionalRegistry: {
+      ...aetherTable.REGISTRY,
+      [value.Value.TYPE]: ValueProbe,
+      ...stringValue.REGISTRY,
+      ...bandStrip.REGISTRY,
+      ...stateIndicator.REGISTRY,
+      ...setpoint.REGISTRY,
+      ...button.REGISTRY,
+      ...control.registry,
+    },
+    telemFactories: [counting],
+    renderContext: canvasTest.record(),
+  });
+  let causes: Problem.Cause[] = [];
+  const Causes = (): null => {
+    causes = Problem.useCauses();
+    return null;
+  };
+  const Focus = ({ parts }: { parts: ReadonlySet<string> | null }): null => {
+    Problem.useFocus(parts);
+    return null;
+  };
+  const drawn = (
+    <div style={{ width: 900, height: 300 }}>
+      <Table.Suspended tableKey={tableKey}>
+        <Table.Table visible centered={false} editable={editable} />
+      </Table.Suspended>
+    </div>
+  );
+  const view = (focus: ReadonlySet<string> | null): ReactElement => (
+    <Wrapper>
+      <Tooltip.Config delay={TimeSpan.ZERO}>
+        <Tooltip.Overflow />
+        <TestProvider>
+          <Suspense>
+            {explains ? (
+              <Problem.Provider visible editable={editable}>
+                {drawn}
+                <Causes />
+                <Focus parts={focus} />
+              </Problem.Provider>
+            ) : (
+              drawn
+            )}
+          </Suspense>
+        </TestProvider>
+      </Tooltip.Config>
+    </Wrapper>
+  );
+  const { rerender } = await renderThemed(view(null));
+  const cell = (key: string): HTMLElement => {
+    const el = document.getElementById(key);
+    assertDefined(el, `no cell ${key}`);
+    return el;
+  };
+  await expect
+    .poll(() => document.getElementById(Object.keys(configs)[0]))
+    .toBeTruthy();
+  await control.hold(...held);
+  return {
+    cell,
+    content: (key: string): HTMLElement => {
+      const el = cell(key).querySelector<HTMLElement>(".pluto-table__cell--content");
+      assertDefined(el, `cell ${key} has no content`);
+      return el;
+    },
+    causes: () => causes,
+    waitForCauses: async (count: number) =>
+      await expect.poll(() => causes.length, TIMEOUT).toBe(count),
+    focus: async (...keys: string[]) =>
+      await rerender(view(keys.length === 0 ? null : new Set(keys))),
+    send: async (channel: channel.Key, sample: number) => {
+      await expect.poll(() => sources.has(channel)).toBe(true);
+      await act(async () => sources.get(channel)?.setValue(sample));
+    },
+    fadedValues,
+    read,
+  };
+};
+
+const reasons = (): string[] =>
+  [...document.querySelectorAll(REASON)].map((el) => el.textContent);
+
+const rest = async (ms = 400): Promise<void> =>
+  await new Promise((resolve) => setTimeout(resolve, ms));
+
+describe("problems of a table", () => {
+  // The pointer can rest where a table mounts, from the spec before this one.
+  beforeEach(async () => await userEvent.unhover(document.body));
+
+  describe("the reason of a cell", () => {
+    it("should show under the pointer, and only for a cell with a problem", async () => {
+      const [lost, live] = [await createChannel(), await createChannel()];
+      const writer = await createFailedTask(lost);
+      const s = await setup(
+        {
+          lost: { variant: "readout", channel: lost.key },
+          live: { variant: "readout", channel: live.key },
+          name: { variant: "text", value: "Pressure" },
+        },
+        { values: { [live.key]: 1 } },
+      );
+      await s.waitForCauses(1);
+      expect(reasons()).toEqual([]);
+      await userEvent.hover(s.cell("lost"));
+      await expect.poll(reasons).toHaveLength(1);
+      expect(reasons()[0]).toContain(writer.name);
+      expect(reasons()[0]).toContain("Lost connection");
+      for (const key of ["live", "name"]) {
+        await userEvent.hover(s.cell(key));
+        await expect.poll(reasons).toEqual([]);
+        await userEvent.hover(s.cell("lost"));
+        await expect.poll(reasons).toHaveLength(1);
+      }
+    });
+
+    it("should name the input of a calculated channel", async () => {
+      const source = await createChannel();
+      await createFailedTask(source);
+      const calculation = await client.calculations.create({
+        name: `calc_${id.create()}`,
+        expression: `return ${source.name} * 2`,
+      });
+      const s = await setup({
+        calculated: { variant: "readout", channel: calculation.output },
+      });
+      await s.waitForCauses(1);
+      await userEvent.hover(s.cell("calculated"));
+      await expect
+        .poll(() => reasons()[0])
+        .toContain(`is calculated from ${source.name}`);
+    });
+
+    it("should come to a cell that loses its data under the pointer", async () => {
+      const { key: channel } = await createChannel();
+      const stalenessTimeout = TimeSpan.SECOND.nanoseconds;
+      const s = await setup(
+        { cell: { variant: "readout", channel, stalenessTimeout } },
+        { values: { [channel]: 1 } },
+      );
+      await userEvent.hover(s.cell("cell"));
+      expect(reasons()).toEqual([]);
+      await expect.poll(reasons, TIMEOUT).toHaveLength(1);
+      await s.send(channel, 2);
+      await expect.poll(reasons, TIMEOUT).toEqual([]);
+    });
+
+    it("should not show while a person edits", async () => {
+      const { key: channel } = await createChannel();
+      const s = await setup(
+        { lost: { variant: "readout", channel } },
+        { editable: true },
+      );
+      await userEvent.hover(s.cell("lost"));
+      await rest(1500);
+      expect(reasons()).toEqual([]);
+    });
+
+    it("should leave the control icon to its own tooltip", async () => {
+      const [command, state] = [await createChannel(), await createChannel()];
+      const s = await setup(
+        {
+          valve: {
+            variant: "setpoint",
+            commandChannel: command.key,
+            stateChannel: state.key,
+          },
+        },
+        { held: [{ channel: command.key, key: "purge", name: "Purge sequence" }] },
+      );
+      await s.waitForCauses(1);
+      await userEvent.hover(s.cell("valve"), { position: { x: 5, y: 35 } });
+      await expect.poll(reasons).toHaveLength(1);
+      const icon = s.cell("valve").querySelector(".pluto-control-icon");
+      assertDefined(icon);
+      await userEvent.hover(icon);
+      await expect.element(page.getByText(/^Purge sequence has control/)).toBeVisible();
+      expect(reasons()).toEqual([]);
+    });
+
+    it("should stay away after a press, until the pointer comes back", async () => {
+      const [command, state] = [await createChannel(), await createChannel()];
+      const { key: enumeration } = await createEnumeration(client, [
+        createEntry("Slow", 1),
+      ]);
+      const s = await setup({
+        mode: {
+          variant: "select",
+          commandChannel: command.key,
+          stateChannel: state.key,
+          enumeration,
+        },
+        name: { variant: "text", value: "Mode" },
+      });
+      await s.waitForCauses(1);
+      await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
+      await expect.poll(reasons).toHaveLength(1);
+      await userEvent.click(s.cell("mode"), { position: { x: 5, y: 35 } });
+      await expect.poll(reasons).toEqual([]);
+      await userEvent.hover(s.cell("mode"), { position: { x: 8, y: 30 } });
+      await rest();
+      expect(reasons()).toEqual([]);
+      await userEvent.hover(s.cell("name"));
+      await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
+      await expect.poll(reasons).toHaveLength(1);
+    });
+
+    it("should leave a cut name in a healthy cell its full text", async () => {
+      const long = "Waiting for the oxidizer tank to reach its pressure";
+      const [live, lost] = [await createChannel(), await createChannel()];
+      const { key: enumeration } = await createEnumeration(client, [
+        createEntry(long, 1),
+      ]);
+      const s = await setup(
+        {
+          name: { variant: "readout", channel: live.key, enumeration },
+          lost: { variant: "readout", channel: lost.key },
+        },
+        { values: { [live.key]: 1 }, size: 80 },
+      );
+      await s.waitForCauses(1);
+      await userEvent.hover(page.getByText(long));
+      await expect.poll(() => page.getByText(long).elements().length).toBe(2);
+      expect(reasons()).toEqual([]);
+    });
+  });
+
+  describe("focus", () => {
+    const createCells = async () => {
+      const [a, b, c, command] = await Promise.all(
+        Array.from({ length: 4 }, async () => await createChannel()),
+      );
+      const redline = {
+        bands: [
+          { key: "high", threshold: 5, color: RED, flashing: false, normal: false },
+        ],
+        smooth: false,
+      };
+      return await setup(
+        {
+          a: { variant: "readout", channel: a.key },
+          b: { variant: "readout", channel: b.key, units: "psi", redline },
+          valve: {
+            variant: "switch",
+            commandChannel: command.key,
+            stateChannel: c.key,
+          },
+          label: { variant: "text", value: "Pressure" },
+        },
+        {
+          values: { [a.key]: 1, [b.key]: 1, [c.key]: 1 },
+          fills: { b: RED },
+          size: 160,
+        },
+      );
+    };
+    const KEYS = ["a", "b", "valve", "label"];
+
+    it("should fade the readings and the controls outside it, and no label", async () => {
+      const s = await createCells();
+      await expect.poll(() => s.fadedValues.size).toBe(2);
+      const opacities = () =>
+        KEYS.map((key) => Number(computed(s.content(key), "opacity")));
+      const fill = computed(s.cell("b"), "background-color");
+      expect(opacities()).toEqual([1, 1, 1, 1]);
+      await s.focus("a");
+      await expect.poll(opacities).toEqual([1, 0.25, 0.25, 1]);
+      await expect
+        .poll(() => [...s.fadedValues.values()].sort())
+        .toEqual([false, true]);
+      expect(computed(s.cell("b"), "opacity")).toBe("1");
+      expect(computed(s.cell("b"), "background-color")).toBe(fill);
+      await s.focus();
+      await expect.poll(opacities).toEqual([1, 1, 1, 1]);
+      await expect.poll(() => [...s.fadedValues.values()]).toEqual([false, false]);
+    });
+
+    it("should ease both ways", async () => {
+      const s = await createCells();
+      const motionOf = (key: string): string =>
+        withMotion(() => computed(s.content(key), "transition"));
+      const live = motionOf("b");
+      expect(live).toMatch(/^opacity 0.16s/);
+      await s.focus("a");
+      expect(motionOf("b")).toBe(live);
+    });
+
+    it("should draw only the cells that change", async () => {
+      const contents = (["readout", "switch", "text"] as const).map((variant) =>
+        vi.spyOn(Cell.REGISTRY[variant], "Content"),
+      );
+      const s = await createCells();
+      await expect.poll(() => s.fadedValues.size).toBe(2);
+      await rest();
+      const drawnFor = async (...keys: string[]): Promise<string[]> => {
+        contents.forEach((spy) => spy.mockClear());
+        await s.focus(...keys);
+        await rest(50);
+        const calls = contents.flatMap((spy) => spy.mock.calls);
+        return [...new Set(calls.map(([{ cellKey }]) => cellKey))].sort();
+      };
+      expect(await drawnFor("a")).toEqual(["b"]);
+      expect(await drawnFor("a", "b")).toEqual(["b"]);
+      expect(await drawnFor("b", "a")).toEqual([]);
+    });
+  });
+
+  it("should read each channel as often as a table that gives no reasons", async () => {
+    const channels = await Promise.all(
+      Array.from({ length: 6 }, async () => await createChannel()),
+    );
+    const [number, name, on, pressure, mode, command] = channels.map(({ key }) => key);
+    const { key: enumeration } = await createEnumeration(client, [
+      createEntry("Open", 1),
+    ]);
+    const cells: Record<string, CellInput> = {
+      number: { variant: "readout", channel: number },
+      name: { variant: "readout", channel: name, enumeration },
+      on: { variant: "switch", stateChannel: on, commandChannel: command },
+      pressure: {
+        variant: "setpoint",
+        stateChannel: pressure,
+        commandChannel: command,
+      },
+      mode: {
+        variant: "select",
+        stateChannel: mode,
+        commandChannel: command,
+        enumeration,
+      },
+    };
+    const read = async (explains: boolean): Promise<string[]> => {
+      const s = await setup(cells, { explains, size: 180 });
+      await rest(1500);
+      if (explains) expect(s.causes()[0].parts).toHaveLength(5);
+      return s.read.toSorted();
+    };
+    const before = await read(false);
+    expect(before.length).toBeGreaterThan(5);
+    expect(await read(true)).toEqual(before);
+  });
+
+  it(
+    "should ask nothing and show nothing while each cell has good data",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const channels = await Promise.all([createChannel(), createChannel()]);
+      const viewer = createTestClient();
+      await viewer.connect();
+      const requests = await countRequests(viewer);
+      const s = await setup(
+        Object.fromEntries(
+          channels.map(({ key }) => [
+            String(key),
+            { variant: "readout", channel: key },
+          ]),
+        ),
+        { viewer, values: Object.fromEntries(channels.map(({ key }) => [key, 1])) },
+      );
+      await rest(1500);
+      expect(s.causes()).toEqual([]);
+      const asked = ["calculation", "task", "rack"].flatMap((name) =>
+        requests.to(`/${name}/retrieve`),
+      );
+      expect(asked).toEqual([]);
+    },
+  );
+});
