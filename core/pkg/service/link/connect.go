@@ -422,7 +422,8 @@ func only(u user.Key) func(context.Context) context.Context {
 // u. Accept returns a validation error while another connection of u lives that calls
 // the same way: with one key on two Cores, each would end the connection of the other.
 // It also returns one for calls to this Core over a connection without TLS, unless
-// ServiceConfig.PlaintextServed is true: this Core would close each of them.
+// ServiceConfig.PlaintextServed is true: this Core would close each of them. After
+// Leave, Accept only says on each connection that this Core shuts down.
 func (s *Service) Accept(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
@@ -436,6 +437,10 @@ func (s *Service) Accept(
 				"use TLS",
 		)
 	}
+	if s.listener.IsLeaving() {
+		// The last connection of u can still be on its way out.
+		return s.serve(w, r, u)
+	}
 	leave, ok := s.enter(visitor{user: u, isServed: isServed})
 	if !ok {
 		return errors.Wrap(
@@ -444,13 +449,7 @@ func (s *Service) Accept(
 	}
 	defer leave()
 	if !isServed {
-		c, err := conn.Accept(w, r, xtime.Uptime)
-		if err != nil {
-			return err
-		}
-		defer context.AfterFunc(r.Context(), func() { s.close(c) })()
-		s.logEnd("another Core disconnected", s.listener.Serve(c, only(u)))
-		return nil
+		return s.serve(w, r, u)
 	}
 	p, ok := s.answering(u)
 	if !ok {
@@ -481,6 +480,22 @@ func (s *Service) Accept(
 		return nil
 	})
 	s.report(p, openedError{err})
+	return nil
+}
+
+// serve takes the connection that another Core opens with r, over which it calls this
+// one as u only, and holds it until it ends or the context of r does.
+func (s *Service) serve(
+	w nethttp.ResponseWriter,
+	r *nethttp.Request,
+	u user.Key,
+) error {
+	c, err := conn.Accept(w, r, xtime.Uptime)
+	if err != nil {
+		return err
+	}
+	defer context.AfterFunc(r.Context(), func() { s.close(c) })()
+	s.logEnd("another Core disconnected", s.listener.Serve(c, only(u)))
 	return nil
 }
 

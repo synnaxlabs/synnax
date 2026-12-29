@@ -119,7 +119,7 @@ func describe(cause error, l Link) string {
 			"check the clocks of both Cores."
 	case isPlaintext:
 		return "The port of " + name + " does not use TLS. Check the port, or set " +
-			"this link to plain TCP."
+			"this link to plain text."
 	case errors.Is(cause, freighter.ErrRequiresTLS):
 		return name + " uses TLS. Set this link to TLS."
 	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":
