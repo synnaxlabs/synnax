@@ -39,6 +39,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Builtin:     r.Builtin,
 		Description: r.Description,
 		Calculated:  r.Calculated,
+		Unit:        r.Unit,
 		Leaseholder: uint32(r.Leaseholder),
 		Concurrency: concurrencyVal,
 	}
@@ -56,6 +57,12 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Project != nil {
 		v := r.Project.String()
 		pb.Project = &v
+	}
+	if r.Units != nil {
+		pb.Units = make(map[uint32]string, len(r.Units))
+		for k, v := range r.Units {
+			pb.Units[uint32(k)] = v
+		}
 	}
 	return pb, nil
 }
@@ -86,6 +93,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Builtin = pb.Builtin
 	r.Description = pb.Description
 	r.Calculated = pb.Calculated
+	r.Unit = pb.Unit
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
 		if err != nil {
@@ -109,6 +117,16 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Project = &v
+	}
+	if pb.Units != nil {
+		r.Units = make(map[servicechannel.UnitKey]string, len(pb.Units))
+		for k, v := range pb.Units {
+			key, err := xpb.Narrow[servicechannel.UnitKey](k)
+			if err != nil {
+				return channel.Channel{}, err
+			}
+			r.Units[key] = v
+		}
 	}
 	defaults.FillGroups(&r)
 	return r, nil

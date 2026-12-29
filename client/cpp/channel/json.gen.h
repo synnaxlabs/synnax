@@ -55,6 +55,7 @@ inline Channel Channel::parse(x::json::Parser parser) {
         ),
         .path = parser.field<std::optional<std::string>>("path"),
         .description = parser.field<std::string>("description", ""),
+        .unit = parser.field<std::string>("unit", ""),
     };
     if (!parser.field_has_err("description") &&
         x::json::code_points(result.description) > 1024)
@@ -73,6 +74,7 @@ inline x::json::json Channel::to_json() const {
     j["concurrency"] = this->concurrency;
     if (this->path.has_value()) j["path"] = *this->path;
     j["description"] = this->description;
+    j["unit"] = this->unit;
     return j;
 }
 

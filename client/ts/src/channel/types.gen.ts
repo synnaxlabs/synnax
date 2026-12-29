@@ -28,6 +28,9 @@ export type Key = z.infer<typeof keyZ>;
 export const localKeyZ = zod.uint20;
 export type LocalKey = z.infer<typeof localKeyZ>;
 
+export const unitKeyZ = zod.uint16;
+export type UnitKey = z.infer<typeof unitKeyZ>;
+
 export const DIRECTIONS = ["read", "write"] as const;
 const directionZSchema = z.enum(DIRECTIONS);
 type DirectionZSchema = typeof directionZSchema;
@@ -255,6 +258,14 @@ const payloadZSchema = z.object({
   calculation: z.uuid().optional(),
   /** project is the project that holds the channel. Absent when global. */
   project: project.keyZ.optional(),
+  /** unit is the unit of new samples and of reads, such as psi. Empty means no unit. */
+  unit: z.string().default(""),
+  /**
+   * units is the text of each unit that the channel has had. Key 0 is for the samples
+   * from before the channel had a unit, and key 65535 for the ones whose unit a repair
+   * lost.
+   */
+  units: zod.nullToUndefined(z.record(unitKeyZ, z.string())),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}

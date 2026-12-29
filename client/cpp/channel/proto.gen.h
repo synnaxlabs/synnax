@@ -215,6 +215,7 @@ Channel::to_proto() const {
     }
     if (this->path.has_value()) pb.set_path(*this->path);
     pb.set_description(this->description);
+    pb.set_unit(this->unit);
     return {pb, x::errors::NIL};
 }
 
@@ -238,6 +239,7 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     }
     if (pb.has_path()) cpp.path = pb.path();
     cpp.description = pb.description();
+    cpp.unit = pb.unit();
     return {cpp, x::errors::NIL};
 }
 
