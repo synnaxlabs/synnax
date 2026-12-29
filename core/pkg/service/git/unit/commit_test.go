@@ -987,6 +987,25 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(changes(ctx, all)).To(BeEmpty())
 		})
 
+		It("Should count a delete in a list that no commit holds", func(
+			ctx SpecContext,
+		) {
+			gone, stays := virtual("feed_pt"), virtual("feed_tc")
+			e.write(ctx, func(tx gorp.Tx) error {
+				w := e.Channel.NewWriter(tx)
+				return errors.Join(w.Create(ctx, &gone), w.Create(ctx, &stays))
+			})
+			start(ctx)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Channel.NewWriter(tx).Delete(ctx, gone.Key(), false)
+			})
+			Expect(restore(ctx)).To(SatisfyAll(
+				HaveField("LostEdits", BeEquivalentTo(1)),
+				HaveField("Commit", BeEmpty()),
+			))
+			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
 		It("Should not count an edit that a pick keeps", func(ctx SpecContext) {
 			start(ctx)
 			edit(ctx)
@@ -997,6 +1016,24 @@ var _ = Describe("The changes of the Core", func() {
 				HaveField("Commit", BeEmpty()),
 			))
 			Expect(changes(ctx, all)).To(HaveExactElements(HaveField("Path", events)))
+		})
+
+		It("Should keep the name that a person gave a file in Git", func(
+			ctx SpecContext,
+		) {
+			const named = folder + "/logs/main log.json"
+			start(ctx)
+			theirs(ctx, func(f files) {
+				f[named] = f[events]
+				delete(f, events)
+			})
+			pulled := head(ctx)
+			e.apply(ctx, &rig.Key, pulled, folder)
+			edit(ctx)
+			Expect(inGit(ctx, commit(ctx))).
+				To(HaveKeyWithValue(named, ContainSubstring("true")))
+			Expect(inGit(ctx, restore(ctx).Commit)).To(Equal(inGit(ctx, pulled)))
+			Expect(changes(ctx, all)).To(BeEmpty())
 		})
 
 		It("Should leave a change of another file uncommitted", func(ctx SpecContext) {
@@ -1079,6 +1116,67 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(plan(ctx, first).Lines).To(BeEmpty())
 		})
 
+		It("Should commit each file of a deleted project that the branch lacks", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Project.NewWriter(tx).Delete(ctx, rig.Key)
+			})
+			theirs(ctx, func(f files) {
+				maps.DeleteFunc(f, func(p, _ string) bool {
+					return strings.HasPrefix(p, folder+"/")
+				})
+			})
+			restored := MustSucceed(tryRestore(ctx, unit.Restore{
+				Folder: new(folder), Commit: first,
+			}, all))
+			Expect(restored.Commit).ToNot(BeEmpty())
+			Expect(inGit(ctx, restored.Commit)).To(Equal(inGit(ctx, first)))
+		})
+
+		It("Should not make a project again over another change in Git", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Project.NewWriter(tx).Delete(ctx, rig.Key)
+			})
+			theirs(ctx, func(f files) {
+				changed := strings.Replace(f[events], "false", "true", 1)
+				Expect(changed).ToNot(Equal(f[events]))
+				f[events] = changed
+			})
+			before := head(ctx)
+			Expect(tryRestore(ctx, unit.Restore{
+				Folder: new(folder), Commit: first,
+			}, all)).Error().To(MatchError(ContainSubstring("pull first")))
+			Expect(head(ctx)).To(Equal(before))
+			Expect(e.Project.NewRetrieve().
+				Where(project.MatchNames("Rig")).
+				Exists(ctx, e.db)).To(BeFalse())
+		})
+
+		It("Should leave the project that has the folder now alone", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			renamed(ctx, "Test stand")
+			commit(ctx)
+			want := inGit(ctx, push(ctx))
+			for p, text := range inGit(ctx, first) {
+				if name, ok := strings.CutPrefix(p, folder+"/"); ok {
+					want["projects/rig (1)/"+name] = text
+				}
+			}
+			restored := MustSucceed(tryRestore(ctx, unit.Restore{
+				Folder: new(folder), Commit: first,
+			}, all))
+			Expect(restored.Owner).ToNot(HaveValue(Equal(rig.Key)))
+			Expect(inGit(ctx, restored.Commit)).To(Equal(want))
+			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
 		It("Should refuse a file that the person cannot retrieve", func(
 			ctx SpecContext,
 		) {
@@ -1098,6 +1196,7 @@ var _ = Describe("The changes of the Core", func() {
 				ctx, ofFirst(), func(project.Key) bool { return true },
 			))
 			failure := errors.New("no")
+			before := head(ctx)
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.Restore(ctx, tx, found, ana.Key, all, func() (
 					session.UnitResult, error,
@@ -1106,6 +1205,7 @@ var _ = Describe("The changes of the Core", func() {
 				})
 				return err
 			})).To(MatchError(failure))
+			Expect(head(ctx)).To(Equal(before))
 		})
 	})
 })

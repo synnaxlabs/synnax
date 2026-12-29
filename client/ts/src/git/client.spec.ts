@@ -232,9 +232,9 @@ describe("git.Client", () => {
       expect(requests).toEqual([["/impact/restore/plan", req]]);
     });
 
-    it("should restore with the token and the picks of the plan", async () => {
+    it("should restore once with the token and the picks of the plan", async () => {
       const done = { ...PLAN, restored: COMMIT };
-      const { client, requests } = answering(done);
+      const { client, requests, unaryNoRetry } = answering(done);
       const restore = { project: PROJECT, commit: COMMIT };
       const options = { picks: PICKS, holderPicks: [HOLDER] };
       await client.planRestore(restore, options);
@@ -249,6 +249,7 @@ describe("git.Client", () => {
         ["/impact/restore/plan", req],
         ["/impact/restore/apply", { ...req, token: "5e" }],
       ]);
+      expect(unaryNoRetry.send).toHaveBeenCalledTimes(1);
     });
 
     it("should refuse two picks for one path before any request", async () => {

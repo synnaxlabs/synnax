@@ -521,7 +521,8 @@ await client.git.restore(morning, { token: old.token });
 A restore takes the file for each line, also when only Synnax changed the record. A line
 with the `side` `core` or `both` shows such a change. To keep the record, plan again
 with a pick, as [for a pull](#pull-a-project). The delete of a channel with recorded
-data always needs a pick.
+data always needs a pick. A record that you made in Synnax since the last pull or push
+of the project stays.
 
 The plan counts the edits in Synnax that no commit holds and that the restore takes
 back. To be able to get them back later, [commit them](#commit-your-changes) first.
@@ -537,7 +538,10 @@ To restore the Global tier, name no project. To bring back a deleted project, gi
 holds the old key fails. Look the record up by its name again.
 
 A restore never deploys. A running task goes on with its old configuration until you
-deploy it again. Only the **Owner** and **Engineer** roles can restore.
+deploy it again. The restore stops a running task only when it deletes the task.
+
+Only the **Owner** and **Engineer** roles can restore. You also need access to each
+record that the restore changes.
 
 <Divider.Divider x />
 

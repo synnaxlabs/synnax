@@ -67,8 +67,10 @@ type Restorable struct {
 // or no project of r, when it lacks a commit and cannot fetch it, and when the commit
 // has no tree or no folder of the project. It returns a validation error for no commit
 // and for a folder that is not the one of a unit. It returns an error wrapping
-// access.ErrDenied when r has the Folder of a project that readable refuses, unless the
-// unit itself last applied from there.
+// access.ErrDenied when readable refuses a project that last applied from the Folder of
+// r, or one with the name in its project file, unless the unit itself last applied from
+// there. A refused project that had the folder before, and now has another folder and
+// another name, causes no denial.
 func (s *Service) ReadRestore(
 	ctx context.Context,
 	r Restore,
@@ -376,7 +378,6 @@ func (c comparison) lost(lines []impact.UnitLine) uint32 {
 		paths.Add(pathsOf(l.Compared, c.folder)...)
 		if l.File != nil {
 			records.Add(l.File.Records...)
-			records.Add(l.File.Folders...)
 		}
 	}
 	for _, l := range lines {
