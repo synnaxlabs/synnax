@@ -81,6 +81,9 @@ var _ = Describe("Seeks of an iterator", func() {
 	add("SeekLE at a sample, then Next", telem.TimeRangeMax,
 		(*cesium.Iterator).SeekLE, 12*s, true,
 		(*cesium.Iterator).Next, 2*telem.Second, 12, 13)
+	add("SeekLE at the first sample, then Next", telem.TimeRangeMax,
+		(*cesium.Iterator).SeekLE, 10*s, true,
+		(*cesium.Iterator).Next, 2*telem.Second, 10, 11)
 	add("SeekLE between two samples, then Next", telem.TimeRangeMax,
 		(*cesium.Iterator).SeekLE, 12500*ms, true,
 		(*cesium.Iterator).Next, telem.Second, 13)

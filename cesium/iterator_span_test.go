@@ -13,10 +13,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -694,6 +696,146 @@ var _ = Describe("Spans of an iterator", func() {
 			Expect(fr.Get(want.index).Series[0].AlignmentBounds()).To(
 				Equal(points.AlignmentBounds()),
 			)
+		}
+	})
+
+	// The pointer log refuses equal stamps in a write, so only a conversion brings
+	// them.
+	Describe("Of a run of equal stamps", func() {
+		// openRun opens the conversion of a store that holds values at stamps, in
+		// seconds, on one pointer.
+		openRun := func(
+			ctx context.Context,
+			disk fs.FS,
+			stamps, values telem.Series,
+			opts ...cesium.Option,
+		) *cesium.DB {
+			GinkgoHelper()
+			tr := telem.TimeRange{
+				Start: stamps.ValueAt[telem.TimeStamp](0),
+				End:   stamps.ValueAt[telem.TimeStamp](-1) + 1,
+			}
+			Expect(oldlayout.Write(
+				disk,
+				oldKey(oldlayout.Channel{
+					Key: index, Index: index, IsIndex: true, DataType: telem.TimestampT,
+				}, tr, stamps),
+				oldKey(oldlayout.Channel{
+					Key: data, Index: index, DataType: values.DataType,
+				}, tr, values),
+			)).To(Succeed())
+			return mustOpenDBOnFS(ctx, disk, opts...)
+		}
+		// chunks reads data over span, forward from the first sample or back from the
+		// last one, until a read finds no sample, and returns the values of each chunk
+		// that holds any, in time order.
+		chunks := func(
+			ctx context.Context,
+			i *cesium.Iterator,
+			span telem.TimeSpan,
+			back bool,
+		) (out [][]string) {
+			GinkgoHelper()
+			seek, read := i.SeekFirst, i.NextChunks
+			if back {
+				seek, read = i.SeekLast, i.PrevChunks
+			}
+			Expect(seek(ctx)).To(BeTrue())
+			for MustSucceed(read(ctx, span, func(fr cesium.Frame) error {
+				var chunk []string
+				for _, series := range fr.Get(data).Series {
+					switch series.DataType {
+					case telem.StringT:
+						chunk = append(chunk, series.Unmarshal[string]()...)
+					case telem.Int64T:
+						for _, v := range series.Unmarshal[int64]() {
+							chunk = append(chunk, strconv.FormatInt(v, 10))
+						}
+					default:
+						for _, v := range series.Unmarshal[float64]() {
+							chunk = append(chunk, strconv.FormatFloat(v, 'g', -1, 64))
+						}
+					}
+				}
+				if len(chunk) > 0 {
+					out = append(out, chunk)
+				}
+				return nil
+			})) {
+				// A read that never moves on would not end.
+				Expect(len(out)).To(BeNumerically("<=", 5))
+			}
+			if back && span == cesium.AutoSpan {
+				slices.Reverse(out)
+			}
+			return out
+		}
+
+		var (
+			numbers = telem.NewSeriesV[int64](1, 2, 3, 4, 5)
+			texts   = telem.NewSeriesV("1aaaaa", "2aaaaa", "3aaaaa", "4aaaaa", "5aaaaa")
+		)
+		for _, back := range []bool{false, true} {
+			name := "Next"
+			if back {
+				name = "Prev"
+			}
+			DescribeTable(
+				"Should return each sample once, and the run in one chunk, with "+name,
+				func(
+					ctx SpecContext,
+					disk string,
+					values telem.Series,
+					chunk, auto int64,
+					span telem.TimeSpan,
+				) {
+					stamps := telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3)
+					db := openRun(ctx, FileSystems[disk](), stamps, values,
+						cesium.WithChunkSize(chunk))
+					i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+						Bounds:        telem.TimeRangeMax,
+						Channels:      []cesium.ChannelKey{index, data},
+						AutoChunkSize: auto,
+					}))
+					want := []string{"1", "2", "3", "4", "5"}
+					if values.DataType == telem.StringT {
+						want = values.Unmarshal[string]()
+					}
+					got := chunks(ctx, i, span, back)
+					Expect(slices.Concat(got...)).To(Equal(want))
+					Expect(len(got)).To(BeNumerically(">", 1))
+					Expect(got).To(ContainElement(ContainElements(want[1:4])))
+				},
+				Entry("of numbers, at most 1 sample, on disk", "osFS", numbers,
+					int64(100), int64(1), cesium.AutoSpan),
+				Entry("of numbers, at most 2 samples", "memFS", numbers,
+					int64(100), int64(2), cesium.AutoSpan),
+				Entry("of numbers, at most 3 samples", "memFS", numbers,
+					int64(100), int64(3), cesium.AutoSpan),
+				Entry("of numbers, in a fixed span", "memFS", numbers,
+					int64(2), int64(0), telem.TimeSpanMax),
+				// A text takes 10 bytes with its length, so 24 bytes hold two.
+				Entry("of texts", "memFS", texts,
+					int64(3), int64(0), cesium.AutoSpan),
+				Entry("of texts, in a fixed span", "memFS", texts,
+					int64(3), int64(0), telem.TimeSpanMax),
+			)
+
+			It("Should keep a group of a limit whole when a run crosses its edge, "+
+				"with "+name, func(ctx SpecContext) {
+				db := openRun(ctx, fs.NewMem(),
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4, 4, 5, 6, 7),
+					telem.NewSeriesV[float64](0, 1, 2, 3, 4, 5, 6, 7))
+				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:        telem.TimeRangeMax,
+					Channels:      []cesium.ChannelKey{data},
+					AutoChunkSize: 1,
+					Reduction:     limitTo(4, telem.AggregationAverage),
+				}))
+				Expect(slices.Concat(chunks(ctx, i, cesium.AutoSpan, back)...)).To(
+					Equal([]string{"0.5", "2.5", "4.5", "6.5"}),
+				)
+			})
 		}
 	})
 })
