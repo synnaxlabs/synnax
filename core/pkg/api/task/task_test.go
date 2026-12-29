@@ -777,6 +777,35 @@ var _ = Describe("Create", func() {
 		},
 	)
 
+	It("Should store a config that names a channel only for a subject that can "+
+		"retrieve the channel", func(ctx SpecContext) {
+		u := createUser(ctx)
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		t := task.Task{
+			Key:  uuid.New(),
+			Type: "opc_read",
+			Rack: new(svc.Rack.EmbeddedKey),
+			Name: "Read " + uuid.New().String(),
+			Config: msgpack.EncodedJSON{"channels": []any{
+				map[string]any{"key": "a", "channel": ch.Key()},
+			}},
+		}
+		grantAll(ctx, u, createNeeds(t)...)
+		req := apitask.CreateRequest{Tasks: []task.Task{t}}
+		id := channel.ResourceID(ch.Key())
+		Expect(create(AuthedCtx(ctx, u), req)).Error().
+			To(denied(u, access.ActionRetrieve, id))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), id)
+		MustSucceed(create(AuthedCtx(ctx, u), req))
+	})
+
 	It(
 		"Should create a task whose config names a secret the subject can retrieve",
 		func(ctx SpecContext) {

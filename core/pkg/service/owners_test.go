@@ -303,6 +303,27 @@ var _ = Describe("Links between projects", Ordered, func() {
 		Expect(save(create(stand3))).To(Succeed())
 	})
 
+	It("Should refuse a task whose config uses a channel of another project", func(
+		ctx SpecContext,
+	) {
+		save := func(ch channel.Channel) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Task.NewWriter(tx).Create(ctx, &task.Task{
+					Type:    "opc_read",
+					Name:    uuid.New().String(),
+					Project: &stand3.Key,
+					Config: msgpack.EncodedJSON{"channels": []any{
+						map[string]any{"key": "a", "channel": ch.Key()},
+					}},
+				})
+			})
+		}
+		foreign := createChannel(ctx, &stand4.Key)
+		Expect(save(foreign)).To(crossedLink(channel.ResourceID(foreign.Key()), stand4))
+		Expect(save(createChannel(ctx, &stand3.Key))).To(Succeed())
+		Expect(save(createChannel(ctx, nil))).To(Succeed())
+	})
+
 	It("Should check a task config against the project that the same batch sets", func(
 		ctx SpecContext,
 	) {

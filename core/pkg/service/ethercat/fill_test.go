@@ -240,9 +240,9 @@ var _ = Describe("An entry that only its slave binds a channel for", func() {
 	})
 
 	DescribeTable("Should give an output its command and its state",
-		func(ctx SpecContext, binding func() any) {
+		func(ctx SpecContext, reads any, binding func() any) {
 			applied(ctx)
-			dev := store(ctx, nil, binding())
+			dev := store(ctx, reads, binding())
 			out := func(key string, index uint16, cmd channel.Key) v3.WriteChannel {
 				return v3.WriteChannel{Variant: v3.EntryWriteChannel{
 					BaseWriteChannel: v3.BaseWriteChannel{
@@ -272,13 +272,22 @@ var _ = Describe("An entry that only its slave binds a channel for", func() {
 				return [2]channel.Key{ch.Base().CmdChannel, ch.Base().StateChannel}
 			})).To(Equal([][2]channel.Key{{ints[0], ints[1]}, {floats[0], 0}, {0, 0}}))
 		},
-		Entry("in the list", func() any {
+		Entry("in the list", nil, func() any {
 			return []any{map[string]any{
 				"index": 0x7000, "sub_index": 1, "command": ints[0], "state": ints[1],
 			}}
 		}),
-		Entry("in the older map", func() any {
-			return map[string]any{"28672_1": ints[0], "state_28672_1": ints[1]}
+		Entry("beside a list of inputs that does not decode", []any{5}, func() any {
+			return []any{map[string]any{
+				"index": 0x7000, "sub_index": 1, "command": ints[0], "state": ints[1],
+			}}
+		}),
+		Entry("in the older map", nil, func() any {
+			return map[string]any{
+				"28672_1": ints[0], "state_28672_1": ints[1],
+				// A state with no command and a key that names no output give nothing.
+				"state_28688_1": floats[1], "bad": floats[2],
+			}
 		}),
 	)
 })

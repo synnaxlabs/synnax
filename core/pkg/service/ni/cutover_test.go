@@ -586,9 +586,12 @@ var _ = Describe("Cutover", func() {
 						"0": pair(float[2], float[3]), "1": pair(gone, float[4]),
 					}),
 					"counter_input": ports(map[string]any{"0": float[5]}),
-					"digital_input": ports(map[string]any{"0l3": bit[1]}),
+					"digital_input": ports(map[string]any{
+						"0l3": bit[1], "0lx": gone, "l0": gone,
+					}),
 					"digital_output": ports(map[string]any{
 						"1l2": pair(bit[2], bit[3]), "1l4": pair(bit[4], gone),
+						"1l5": map[string]any{"state": bit[5]},
 					}),
 				},
 			})
@@ -743,7 +746,9 @@ var _ = Describe("Cutover", func() {
 			ctx SpecContext,
 		) {
 			cfg := v3.DigitalWriteConfig{Key: uuid.New(), Channels: []v3.DOChannel{
-				{Key: "a", Port: 1, Line: 2}, {Key: "b", Port: 1, Line: 4},
+				{Key: "a", Port: 1, Line: 2},
+				{Key: "b", Port: 1, Line: 4},
+				{Key: "c", Port: 1, Line: 5},
 			}}
 			cfg.Device = serial
 			putConfig(ctx, node.DB, &cfg, v3.DigitalWriteMigration)
@@ -754,6 +759,10 @@ var _ = Describe("Cutover", func() {
 			))
 			Expect(got.Channels[1]).To(SatisfyAll(
 				HaveField("CmdChannel", bit[4]), HaveField("StateChannel", BeZero()),
+			))
+			// A state with no command stays out.
+			Expect(got.Channels[2]).To(SatisfyAll(
+				HaveField("CmdChannel", BeZero()), HaveField("StateChannel", BeZero()),
 			))
 		})
 
