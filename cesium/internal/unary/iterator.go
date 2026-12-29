@@ -1503,16 +1503,13 @@ func (i *Iterator) clock() uint32 {
 	return i.idx.Channel.Key
 }
 
-// index returns the index of the clock of the current range, or of the home clock of
-// the iterator when the cursor is at no range.
+// index returns the index of the clock of the current range. The cursor must be at a
+// range.
 func (i *Iterator) index() *index.Domain {
 	if i.Index == nil {
 		return i.idx
 	}
-	if clock := i.internal.Clock(); clock != 0 {
-		return i.Index.Of(clock)
-	}
-	return i.idx
+	return i.Index.Of(i.internal.Clock())
 }
 
 // dropGroup returns stamps, a reduced series of whole groups, without its first group,
