@@ -340,19 +340,22 @@ export class Context {
     "pluto-line-gl-program",
   );
   readonly renderCtx: render.GLContext;
-  private programs: Programs;
+  /** Not set when the context was lost at the mount, until its restore. */
+  private programs?: Programs;
 
   private constructor(renderCtx: render.GLContext) {
     this.renderCtx = renderCtx;
-    this.programs = compile(renderCtx);
+    this.programs = render.createPrograms(renderCtx.gl, () => compile(renderCtx));
     renderCtx.onRestore(() => {
       this.programs = compile(renderCtx);
     });
   }
 
   getProgram(dataType: DataType): GLProgram {
-    if (dataType.equals(DataType.UINT8)) return this.programs.uint8Hybrid;
-    return this.programs.float32;
+    const { programs } = this;
+    if (programs == null)
+      throw new UnexpectedError("no line programs: the WebGL context is lost");
+    return dataType.equals(DataType.UINT8) ? programs.uint8Hybrid : programs.float32;
   }
 
   static create(ctx: aether.Context, renderCtx: render.GLContext): Context {
