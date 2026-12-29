@@ -252,6 +252,38 @@ var _ = Describe("Constraint System", func() {
 		)
 	})
 
+	Describe("ResolveExpression", func() {
+		var (
+			constraint = types.IntegerConstraint()
+			bound      = types.I64()
+		)
+		bound.Unit = &types.Unit{Name: "ms", Scale: 1e6}
+
+		It("Should give a literal the kind of its bound type and not the unit", func() {
+			tv := types.Variable("T", &constraint)
+			system.AddLiteral(tv)
+			system.Substitutions["T"] = bound
+			Expect(system.ResolveExpression(tv)).To(Equal(types.I64()))
+			Expect(system.ResolveExpression(types.Series(tv))).
+				To(Equal(types.Series(types.I64())))
+		})
+
+		It("Should keep the unit of a literal", func() {
+			tv := types.Variable("T", &constraint)
+			tv.Unit = &types.Unit{Name: "s", Scale: 1e9}
+			system.AddLiteral(tv)
+			system.Substitutions["T"] = bound
+			Expect(system.ResolveExpression(tv).Unit).To(Equal(tv.Unit))
+		})
+
+		It("Should give any other variable the unit of its bound type", func() {
+			tv := types.Variable("T", &constraint)
+			system.AddVariable(tv)
+			system.Substitutions["T"] = bound
+			Expect(system.ResolveExpression(tv)).To(Equal(bound))
+		})
+	})
+
 	Describe("String", func() {
 		It("should format constraint system as string", func() {
 			var (

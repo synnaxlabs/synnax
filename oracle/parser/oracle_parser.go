@@ -374,7 +374,7 @@ func oracleparserParserInit() {
 		1, 0, 0, 0, 622, 625, 1, 0, 0, 0, 623, 621, 1, 0, 0, 0, 623, 624, 1, 0,
 		0, 0, 624, 627, 1, 0, 0, 0, 625, 623, 1, 0, 0, 0, 626, 618, 1, 0, 0, 0,
 		627, 630, 1, 0, 0, 0, 628, 626, 1, 0, 0, 0, 628, 629, 1, 0, 0, 0, 629,
-		71, 1, 0, 0, 0, 630, 628, 1, 0, 0, 0, 631, 634, 5, 27, 0, 0, 632, 633,
+		71, 1, 0, 0, 0, 630, 628, 1, 0, 0, 0, 631, 634, 3, 88, 44, 0, 632, 633,
 		5, 17, 0, 0, 633, 635, 7, 0, 0, 0, 634, 632, 1, 0, 0, 0, 634, 635, 1, 0,
 		0, 0, 635, 637, 1, 0, 0, 0, 636, 638, 3, 74, 37, 0, 637, 636, 1, 0, 0,
 		0, 637, 638, 1, 0, 0, 0, 638, 73, 1, 0, 0, 0, 639, 641, 3, 2, 1, 0, 640,
@@ -8902,7 +8902,7 @@ func (p *OracleParser) EnumBody() (localctx IEnumBodyContext) {
 	}
 	_la = p.GetTokenStream().LA(1)
 
-	for _la == OracleParserAT || _la == OracleParserIDENT {
+	for (int64(_la) & ^0x3f) == 0 && ((int64(1)<<_la)&134480062) != 0 {
 		p.SetState(618)
 		p.GetErrorHandler().Sync(p)
 		if p.HasError() {
@@ -8910,7 +8910,7 @@ func (p *OracleParser) EnumBody() (localctx IEnumBodyContext) {
 		}
 
 		switch p.GetTokenStream().LA(1) {
-		case OracleParserIDENT:
+		case OracleParserSTRUCT, OracleParserENUM, OracleParserIMPORT, OracleParserEXTENDS, OracleParserMAP, OracleParserUNION, OracleParserIDENT:
 			{
 				p.SetState(616)
 				p.EnumValue()
@@ -8976,7 +8976,7 @@ type IEnumValueContext interface {
 	GetParser() antlr.Parser
 
 	// Getter signatures
-	IDENT() antlr.TerminalNode
+	VariantName() IVariantNameContext
 	EQUALS() antlr.TerminalNode
 	EnumValueBody() IEnumValueBodyContext
 	INT_LIT() antlr.TerminalNode
@@ -9018,8 +9018,20 @@ func NewEnumValueContext(parser antlr.Parser, parent antlr.ParserRuleContext, in
 
 func (s *EnumValueContext) GetParser() antlr.Parser { return s.parser }
 
-func (s *EnumValueContext) IDENT() antlr.TerminalNode {
-	return s.GetToken(OracleParserIDENT, 0)
+func (s *EnumValueContext) VariantName() IVariantNameContext {
+	var t antlr.RuleContext
+	for _, ctx := range s.GetChildren() {
+		if _, ok := ctx.(IVariantNameContext); ok {
+			t = ctx.(antlr.RuleContext)
+			break
+		}
+	}
+
+	if t == nil {
+		return nil
+	}
+
+	return t.(IVariantNameContext)
 }
 
 func (s *EnumValueContext) EQUALS() antlr.TerminalNode {
@@ -9078,11 +9090,7 @@ func (p *OracleParser) EnumValue() (localctx IEnumValueContext) {
 	p.EnterOuterAlt(localctx, 1)
 	{
 		p.SetState(631)
-		p.Match(OracleParserIDENT)
-		if p.HasError() {
-			// Recognition error - abort rule
-			goto errorExit
-		}
+		p.VariantName()
 	}
 	p.SetState(634)
 	p.GetErrorHandler().Sync(p)

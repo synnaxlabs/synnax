@@ -128,6 +128,9 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			).Exec(ctx, tx); err != nil {
 				return err
 			}
+			if err := disableReplaced(ctx, tx, ins); err != nil {
+				return err
+			}
 			if err := fillFromNodes(ctx, tx, cfg.Channel, rows); err != nil {
 				return err
 			}

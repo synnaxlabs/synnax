@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { group, project, type query, rack, task } from "@synnaxlabs/client";
-import { array, type optional, verbs } from "@synnaxlabs/x";
+import { array, errors, type optional, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Flux } from "@/flux";
@@ -193,7 +193,13 @@ export const { useUpdate: useCommand } = Flux.createUpdate<CommandParams>({
     const keys = commands.map(({ task }) => task);
     // Warm the cache so command listeners can update the tasks' statuses.
     await client.tasks.retrieve({ key: keys, includeStatus: true });
-    await client.tasks.executeCommand({ commands });
+    try {
+      await client.tasks.executeCommand({ commands });
+    } catch (e) {
+      // The user replaced the start, for example with a stop, so nothing failed.
+      if (task.StartSupersededError.matches(e)) return false;
+      throw errors.fromUnknown(e);
+    }
     return data;
   },
 });

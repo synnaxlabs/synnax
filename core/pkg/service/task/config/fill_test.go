@@ -26,6 +26,8 @@ import (
 var _ = Describe("Filler", Ordered, func() {
 	const gone channel.Key = 999999
 	var (
+		db                     *gorp.DB
+		channels               *channel.Service
 		filler                 config.Filler
 		first, second, digital channel.Key
 		accepts                = config.AnalogTypes()
@@ -35,7 +37,8 @@ var _ = Describe("Filler", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		env := racktestutil.OpenServicesOn(ctx, node.DB, node.Identity.HostKey)
-		channels := channeltestutil.OpenService(ctx, node, env.Status, env.Group)
+		db = node.DB
+		channels = channeltestutil.OpenService(ctx, node, env.Status, env.Group)
 		create := func(dt telem.DataType) channel.Key {
 			GinkgoHelper()
 			ch := channel.Channel{
@@ -55,6 +58,21 @@ var _ = Describe("Filler", Ordered, func() {
 		))
 	})
 	BeforeEach(func() { used = make(set.Set[channel.Key]) })
+
+	Describe("ChannelTypes", func() {
+		It("Should return the type of each channel that exists", func(ctx SpecContext) {
+			Expect(config.ChannelTypes(
+				ctx, db, channels, set.New(0, first, digital, gone),
+			)).To(Equal(map[channel.Key]telem.DataType{
+				first: telem.Float32T, digital: telem.Uint8T,
+			}))
+		})
+
+		It("Should return no types for no channel", func(ctx SpecContext) {
+			Expect(config.ChannelTypes(ctx, db, channels, set.New[channel.Key](0))).
+				To(BeEmpty())
+		})
+	})
 
 	Describe("Take", func() {
 		It("Should give an entry the channel, and mark it as used", func() {
@@ -159,6 +177,24 @@ var _ = Describe("Mapped", func() {
 })
 
 var _ = Describe("Slot", func() {
+	DescribeTable("NameField",
+		func(field, expected string) {
+			Expect(config.NameField(field)).To(Equal(expected))
+		},
+		Entry("the channel of an input", "channel", "name"),
+		Entry("the command of an output", "cmd_channel", "cmd_channel_name"),
+		Entry("the state of an output", "state_channel", "state_channel_name"),
+	)
+
+	DescribeTable("EntryType",
+		func(stored *telem.DataType, held, expected telem.DataType) {
+			Expect(config.EntryType(stored, held)).To(Equal(expected))
+		},
+		Entry("a stored type", new(telem.Int16T), telem.BooleanT, telem.Int16T),
+		Entry("no type and a channel", nil, telem.BooleanT, telem.BooleanT),
+		Entry("no type and no channel", nil, telem.DataType(""), telem.Float32T),
+	)
+
 	It("Should give the raw slot the paths beside its channel", func() {
 		s := config.Slot{
 			Name:     "pressure",
@@ -178,6 +214,49 @@ var _ = Describe("Slot", func() {
 			RawOf:     true,
 		}))
 		Expect(s.Path).To(Equal([]string{"channels", "a", "channel"}))
+	})
+
+	// input returns the slot of an input that makes a channel of type dt.
+	input := func(dt telem.DataType) config.Slot {
+		return config.Slot{
+			Name:     "pressure",
+			DataType: dt,
+			Accepts:  config.SwitchTypes(),
+			Converts: true,
+		}
+	}
+
+	DescribeTable("Should accept only a float for decimals", func(dt telem.DataType) {
+		Expect(input(dt).Decimals()).To(Equal(config.Slot{
+			Name:     "pressure",
+			DataType: dt,
+			Accepts:  []telem.DataType{telem.Float32T, telem.Float64T},
+		}))
+	},
+		Entry("a float32", telem.Float32T),
+		Entry("a float64", telem.Float64T),
+	)
+
+	DescribeTable("Should keep an input that sends no decimals",
+		func(dt telem.DataType) {
+			Expect(input(dt).Decimals()).To(Equal(input(dt)))
+		},
+		Entry("an integer", telem.Int16T),
+		Entry("a boolean", telem.BooleanT),
+		Entry("a text", telem.StringT),
+	)
+
+	DescribeTable("Should make the numbers of a scale a float64",
+		func(dt telem.DataType) {
+			Expect(input(dt).Scaled()).To(Equal(input(telem.Float64T).Decimals()))
+		},
+		Entry("an integer", telem.Int16T),
+		Entry("a uint8", telem.Uint8T),
+		Entry("a float32", telem.Float32T),
+	)
+
+	It("Should keep the values of a scaled entry that are no numbers", func() {
+		Expect(input(telem.StringT).Scaled()).To(Equal(input(telem.StringT)))
 	})
 
 	It("Should accept uint8 only for a digital entry or a uint8 value", func() {

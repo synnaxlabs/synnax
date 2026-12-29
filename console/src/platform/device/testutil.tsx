@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, rack, resource, status, type Synnax, task } from "@synnaxlabs/client";
-import { waitForStreamLive } from "@synnaxlabs/client/testutil";
+import { ni, type resource, status, type Synnax, task } from "@synnaxlabs/client";
+import { createRunningRack, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Errors, Flux } from "@synnaxlabs/pluto";
-import { deep, id, TimeSpan, verbs } from "@synnaxlabs/x";
+import { deep, id, verbs } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -23,7 +23,6 @@ import {
   type RenderResult,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
-import { onTestFinished } from "vitest";
 import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -193,79 +192,6 @@ export interface CreateTestDeviceOptions extends Partial<
   /** Where the device sits. Defaults to "dev1". */
   location?: string;
 }
-
-const reportRackRunning = async (client: Synnax, r: rack.Rack): Promise<void> => {
-  await client.statuses.set(
-    status.create<typeof rack.statusDetailsZ>({
-      owner: rack.resourceID(r.key),
-      name: r.name,
-      variant: "success",
-      message: "Driver is running",
-      details: { running: true },
-    }),
-  );
-};
-
-const HEARTBEAT_PERIOD = TimeSpan.seconds(1);
-
-/**
- * Reports the rack as running at the rate of a Driver until the returned stop runs.
- * Resolves once the change stream of the client delivers a status of the rack. Stop
- * ends the reports, waits for the one in flight, and rejects with the error of the
- * first report that failed.
- */
-export const startRackHeartbeat = async (
-  client: Synnax,
-  r: rack.Rack,
-): Promise<() => Promise<void>> => {
-  // The Core gives a new rack an unknown status, and a command wait that sees it fails.
-  // The stream delivers statuses in order, so the wait ends once that status or the
-  // report after it arrives.
-  await waitForStreamLive(client.connection);
-  const owner = resource.idToString(rack.resourceID(r.key));
-  const { promise: delivered, resolve } = Promise.withResolvers<void>();
-  const stopWrites = client.statuses.onWrite((stat, { local }) => {
-    if (!local && stat.owner != null && resource.idToString(stat.owner) === owner)
-      resolve();
-  });
-  try {
-    await reportRackRunning(client, r);
-    await delivered;
-  } finally {
-    stopWrites();
-  }
-  let tick: Promise<void> | null = null;
-  let failure: Error | null = null;
-  const interval = setInterval(() => {
-    if (tick != null) return;
-    tick = reportRackRunning(client, r)
-      .catch((error: unknown) => {
-        failure ??=
-          error instanceof Error ? error : new Error(String(error), { cause: error });
-      })
-      .finally(() => {
-        tick = null;
-      });
-  }, HEARTBEAT_PERIOD.milliseconds);
-  return async () => {
-    clearInterval(interval);
-    await tick;
-    if (failure != null) throw failure;
-  };
-};
-
-/**
- * Creates a rack on the live Core whose Driver reports as running with the integration
- * until the test ends. A failed report fails the test. Call it inside a test.
- */
-export const createRunningRack = async (
-  client: Synnax,
-  ...integrations: rack.Integration[]
-): Promise<rack.Rack> => {
-  const r = await client.racks.create({ name: uniqueName("rack"), integrations });
-  onTestFinished(await startRackHeartbeat(client, r));
-  return r;
-};
 
 export interface CreateWarningScannerOptions {
   /** Why the scan fails. */

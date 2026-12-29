@@ -93,7 +93,7 @@ var _ = Describe("Restrict", func() {
 		})).To(Succeed())
 		creds := auth.Credentials{
 			Username: "caller-" + uuid.New().String(),
-			Password: "pwd",
+			Password: "synnax-password",
 		}
 		caller := MustSucceed(rbactestutil.CreateUser(
 			ctx,
@@ -297,7 +297,7 @@ var _ = Describe("Restrict", func() {
 				[]access.Action{access.ActionRetrieve, access.ActionDelete},
 				channel.ResourceID(ch.Key()),
 			))
-			creds := auth.Credentials{Username: u.Name, Password: "secret"}
+			creds := auth.Credentials{Username: u.Name, Password: "synnax-password"}
 			hash := MustSucceed(svc.Password.Hash(creds.Password))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Password.NewWriter(tx).

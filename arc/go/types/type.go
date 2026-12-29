@@ -156,6 +156,11 @@ func Sequence() Type { return Type{Kind: KindSequence} }
 // Stage returns a stage (within a sequence) type.
 func Stage() Type { return Type{Kind: KindStage} }
 
+// Struct returns the type of the struct name with the given fields.
+func Struct(name string, fields Params) Type {
+	return Type{Kind: KindStruct, Name: name, Inputs: fields}
+}
+
 // Function creates a function type with the given inputs and outputs.
 func Function(props FunctionProperties) Type {
 	return Type{Kind: KindFunction, FunctionProperties: props}
@@ -204,6 +209,9 @@ func Equal(t, v Type) bool {
 			return false
 		}
 		return Equal(*t.Constraint, *v.Constraint)
+	}
+	if t.Kind == KindStruct {
+		return t.Name == v.Name
 	}
 	if t.Kind == KindFunction {
 		if !paramsEqual(t.Inputs, v.Inputs) {
@@ -305,7 +313,7 @@ func Zero(t Type) any {
 		return false
 	case KindInvalid, KindChan, KindSeries, KindVariable, KindNumericConstant,
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
-		KindFunction, KindSequence, KindStage, KindVarRef:
+		KindFunction, KindSequence, KindStage, KindVarRef, KindStruct:
 		return nil
 	default:
 		panic("unknown type kind " + t.Kind.String())

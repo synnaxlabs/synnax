@@ -12,18 +12,27 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { EMAIL } from "@synnaxlabs/site-common/contact";
 import { ContactForm } from "@/components/contact/ContactForm";
 import { TopoCanvas } from "@/components/contact/TopoCanvas";
+
+interface Props {
+    /** Renders the section as a page of its own, with its title as the page heading. */
+    page?: boolean;
+}
+
+const { page = false } = Astro.props;
 ---
 
-<div id="contact" class="contact-outer">
+<div id="contact" class:list={["contact-outer", { "contact-outer--page": page }]}>
     <TopoCanvas client:visible />
     <section class="contact">
-        <Text.Text level="h5" variant="code" className="contact-label">
-            8 -> Get In Touch
-        </Text.Text>
+        {!page && (
+            <Text.Text level="h5" variant="code" className="contact-label">
+                8 -&gt; Get In Touch
+            </Text.Text>
+        )}
 
         <div class="contact-layout">
             <div class="contact-left">
-                <Text.Text level="h2" className="contact-title">
+                <Text.Text level="h2" el={page ? "h1" : "h2"} className="contact-title">
                     Talk to an engineer
                 </Text.Text>
                 <Text.Text
@@ -53,6 +62,14 @@ import { TopoCanvas } from "@/components/contact/TopoCanvas";
     .contact-outer {
         position: relative;
         overflow: hidden;
+    }
+
+    .contact-outer--page {
+        min-height: calc(100vh - var(--nav-height));
+
+        .contact {
+            padding-top: var(--space-2xl);
+        }
     }
 
     .contact-topo {

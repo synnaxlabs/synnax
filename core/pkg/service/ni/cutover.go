@@ -129,6 +129,9 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	).Exec(ctx, c.tx); err != nil || len(rows) == 0 {
 		return err
 	}
+	if err := disableReplaced(ctx, c.tx, c.ins); err != nil {
+		return err
+	}
 	if err := fillFromPorts(ctx, c.tx, c.svc.channels, rows); err != nil {
 		return err
 	}

@@ -11,8 +11,9 @@ import { type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { Text } from "@synnaxlabs/lyra/text";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, Fragment } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
@@ -32,7 +33,7 @@ import {
   pickScale,
   saveRawReading,
 } from "@/platform/scale/testutil";
-import type { Task } from "@/platform/task";
+import { Task } from "@/platform/task";
 import {
   answerCommand,
   answerNextCommand,
@@ -50,7 +51,9 @@ import {
   START_FAILURE,
 } from "@/platform/task/testutil";
 import {
+  awaitTextEditing,
   captureBrowserDownloads,
+  commitTextEdit,
   fakePickedFile,
   findDialogTriggerByText,
   findIconButton,
@@ -415,6 +418,33 @@ describe("Read", () => {
       OPCUA.Task.READ_SCHEMAS,
     );
     expect(config.channels[0].channel).toBe(picked.key);
+  });
+
+  it("should mark the name of a channel until a deploy accepts it", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createReadChannel({ nodeName: "" });
+    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    const rename = async (name: string) => {
+      const id = Task.getChannelNameID(ch.key);
+      act(() => Text.edit(id));
+      const el = await awaitTextEditing(id);
+      act(() => commitTextEdit(el, name));
+    };
+    const expectRefused = async (shown: string, reason: RegExp) => {
+      await clickFailedDeploy(container);
+      fireEvent.pointerOver(screen.getByText(shown), { pointerType: "mouse" });
+      expect(await screen.findByText(reason)).toBeTruthy();
+    };
+    await screen.findByText("No channel");
+    await expectRefused("No channel", /enter a name for the channel of node/i);
+    await rename("tank.level");
+    await expectRefused("tank.level", /must hold a visible character, and no '\.'/);
+    const name = uniqueName("tank");
+    await rename(name);
+    await deployAndAwaitTask(client, container, draft.key);
+    const [{ channel: key }] = await retrieveChannels(draft.key);
+    expect((await client.channels.retrieve(key)).name).toBe(name);
   });
 
   it("should show the names of the channels it creates on deploy", async () => {

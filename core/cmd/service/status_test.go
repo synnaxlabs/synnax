@@ -277,6 +277,89 @@ var _ = Describe("FormatStatus", func() {
 		})
 	})
 
+	Describe("Move", func() {
+		var move installation.Move
+		BeforeEach(func() {
+			move = installation.Move{
+				From:   filepath.Join(GinkgoT().TempDir(), "old"),
+				To:     "/new",
+				Copied: 12 * telem.Gigabyte,
+				Total:  48 * telem.Gigabyte,
+			}
+		})
+		show := func(phase installation.MovePhase, moving bool) string {
+			move.Phase = phase
+			return format(service.StatusInfo{
+				Installed: true,
+				Move:      &move,
+				Moving:    moving,
+			})
+		}
+
+		It("Should show how much is copied, and the change of the folder", func() {
+			Expect(show(installation.MovePhaseCopying, true)).To(ContainSubstring(
+				"Move:    Copied 12 GB of 48 GB to /new. `synnax service move --cancel` " +
+					"ends it.\n",
+			))
+			Expect(show(installation.MovePhaseSwitching, true)).To(ContainSubstring(
+				"Move:    The Core changes to the data in /new.\n",
+			))
+		})
+
+		It("Should show no size before the command knows it", func() {
+			move.Copied, move.Total = 0, 0
+			for _, phase := range []installation.MovePhase{
+				installation.MovePhaseWaiting,
+				installation.MovePhaseCopying,
+			} {
+				Expect(show(phase, true)).To(ContainSubstring(
+					"Move:    Getting ready to copy the data to /new.\n",
+				))
+			}
+		})
+
+		It("Should show a move whose process ended too early", func() {
+			for _, phase := range []installation.MovePhase{
+				installation.MovePhaseWaiting,
+				installation.MovePhaseCopying,
+				installation.MovePhaseSwitching,
+			} {
+				Expect(show(phase, false)).To(ContainSubstring(
+					"Move:    The move of the data to /new did not end.\n",
+				))
+			}
+		})
+
+		It("Should show that the data moved when the Core has the new folder", func() {
+			Expect(os.Mkdir(move.From, 0o700)).To(Succeed())
+			move.Phase = installation.MovePhaseSwitching
+			info := service.StatusInfo{
+				Installed: true,
+				Move:      &move,
+				DataDir:   move.To,
+			}
+			Expect(format(info)).
+				To(ContainSubstring("Move:    The data moved to /new. Delete the old"))
+		})
+
+		It("Should show why a move failed", func() {
+			move.Error = new("the disk is full")
+			Expect(show(installation.MovePhaseFailed, false)).To(ContainSubstring(
+				"Move:    The data did not move to /new: the disk is full\n",
+			))
+		})
+
+		It("Should name the old folder until a person deletes it", func() {
+			Expect(show(installation.MovePhaseDone, false)).
+				ToNot(ContainSubstring("Move:"))
+			Expect(os.Mkdir(move.From, 0o700)).To(Succeed())
+			Expect(show(installation.MovePhaseDone, false)).To(ContainSubstring(
+				"Move:    The data moved to /new. Delete the old folder " + move.From +
+					" when you no longer need it.\n",
+			))
+		})
+	})
+
 	It("Should show the last errors of a Core that does not run", func() {
 		log := filepath.Join(GinkgoT().TempDir(), "synnax.log")
 		Expect(os.WriteFile(

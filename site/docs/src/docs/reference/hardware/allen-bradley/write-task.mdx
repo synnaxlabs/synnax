@@ -119,12 +119,12 @@ refuses does not stop the other commands.
 
 ## Channel options
 
-| Field         | Default     | Notes                                                                                                                                                                                                              |
-| ------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tag`         |             | The [name of the tag](/reference/hardware/allen-bradley/read-task#tag-names).                                                                                                                                      |
-| `data_type`   | `"float32"` | The data type of the channel that the Core creates for the tag: `boolean`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, or `float64`. A channel that exists keeps its own. |
-| `cmd_channel` |             | The key of the command channel.                                                                                                                                                                                    |
-| `disabled`    | `false`     | Leaves the channel out of the task.                                                                                                                                                                                |
+| Field         | Default | Notes                                                                                                                                                                                                                             |
+| ------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tag`         |         | The [name of the tag](/reference/hardware/allen-bradley/read-task#tag-names).                                                                                                                                                     |
+| `data_type`   |         | The data type of the channel: `boolean`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, or `float64`. Absent uses the type of the channel in `cmd_channel`, or `float32` for a new channel. |
+| `cmd_channel` |         | The key of the command channel.                                                                                                                                                                                                   |
+| `disabled`    | `false` | Leaves the channel out of the task.                                                                                                                                                                                               |
 
 <Divider.Divider x />
 

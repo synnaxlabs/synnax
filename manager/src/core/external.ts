@@ -11,6 +11,7 @@ export * from "@/core/authority";
 export * from "@/core/change";
 export * from "@/core/checks";
 export * from "@/core/describe";
+export * from "@/core/move";
 export * from "@/core/question";
 export * from "@/core/settings";
 export * from "@/core/snapshot";

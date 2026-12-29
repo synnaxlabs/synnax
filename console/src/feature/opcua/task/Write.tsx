@@ -59,8 +59,10 @@ const getChannel: ChannelGetter<WriteChannel> = (entry, key) => ({
   id: Task.getChannelNameID(key, "cmd"),
 });
 
-const channelName: ChannelNamer = ({ name, nodeName }) =>
-  primitive.isNonZero(name) ? name : `${channel.escapeInvalidName(nodeName)}_cmd`;
+const channelName: ChannelNamer = ({ name, nodeName }) => {
+  if (primitive.isNonZero(name)) return name;
+  return nodeName === "" ? undefined : `${channel.escapeInvalidName(nodeName)}_cmd`;
+};
 
 interface ContextMenuItemProps extends Task.ContextMenuItemProps<WriteChannel> {}
 

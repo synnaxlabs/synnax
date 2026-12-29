@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
+from synnax.exceptions import PathError
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 
@@ -193,10 +194,12 @@ class TestOPCReadTask:
             device=opc_server,
             channels=[
                 sy.opcua.ReadChannel(
-                    node_id="NS=2;I=8", name=random_name(), data_type="float32"
+                    node_id="NS=2;I=8",
+                    name=random_name(),
+                    data_type=sy.DataType.FLOAT32,
                 ),
                 sy.opcua.ReadChannel(
-                    node_id="NS=2;I=9", data_type="float32", disabled=True
+                    node_id="NS=2;I=9", data_type=sy.DataType.FLOAT32, disabled=True
                 ),
             ],
         )
@@ -204,6 +207,137 @@ class TestOPCReadTask:
         got = sy.opcua.ReadTask(client.tasks.retrieve(name=task.name))
         assert got.config.channels[0].channel != 0
         assert got.config.channels[1].channel == 0
+
+    def test_configure_an_entry_with_no_name(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should ask for the name of the entry, and deploy once it has one."""
+        entry = sy.opcua.ReadChannel(node_id="NS=2;I=8")
+        task = sy.opcua.ReadTask(
+            name=random_name(), device=opc_server, channels=[entry]
+        )
+        with pytest.raises(
+            PathError, match="enter a name for the channel of node"
+        ) as refused:
+            client.tasks.configure(task)
+        assert refused.value.path == ["config", "channels", "0", "name"]
+        task.config.channels[0].name = random_name()
+        client.tasks.configure(task)
+        key = task.config.channels[0].channel
+        assert client.channels.retrieve(key).name == task.config.channels[0].name
+
+    @pytest.mark.parametrize(
+        "data_type", ["boolean", "uint8", "int16", "string", "timestamp"]
+    )
+    def test_configure_a_channel_of_an_entry_with_no_data_type(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+        data_type: str,
+    ) -> None:
+        """Should keep the channel and its data type for a read and a write."""
+        read, command = client.channels.create(
+            [
+                sy.Channel(name=random_name(), data_type=data_type, virtual=True)
+                for _ in range(2)
+            ]
+        )
+        client.tasks.configure(
+            sy.opcua.ReadTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[sy.opcua.ReadChannel(node_id="NS=2;I=8", channel=read.key)],
+            )
+        )
+        client.tasks.configure(
+            sy.opcua.WriteTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[
+                    sy.opcua.WriteChannel(node_id="NS=2;I=9", cmd_channel=command.key)
+                ],
+            )
+        )
+        for key in (read.key, command.key):
+            assert client.channels.retrieve(key).data_type == data_type
+
+    @pytest.mark.parametrize(
+        ("node_type", "command_type"),
+        [
+            (sy.DataType.BOOLEAN, sy.DataType.FLOAT32),
+            (sy.DataType.FLOAT32, sy.DataType.BOOLEAN),
+            (sy.DataType.FLOAT32, sy.DataType.STRING),
+        ],
+    )
+    def test_configure_an_output_with_a_command_of_another_kind(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+        node_type: sy.DataType,
+        command_type: sy.DataType,
+    ) -> None:
+        """Should keep the command channel and its data type."""
+        command = client.channels.create(
+            name=random_name(), data_type=command_type, virtual=True
+        )
+        client.tasks.configure(
+            sy.opcua.WriteTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[
+                    sy.opcua.WriteChannel(
+                        node_id="NS=2;I=9", data_type=node_type, cmd_channel=command.key
+                    )
+                ],
+            )
+        )
+        assert client.channels.retrieve(command.key).data_type == command_type
+
+    def test_configure_a_float_entry_on_an_integer_channel(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should make the channel a float, so the values keep their decimals."""
+        ch = client.channels.create(
+            name=random_name(), data_type=sy.DataType.INT16, virtual=True
+        )
+        client.tasks.configure(
+            sy.opcua.ReadTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[
+                    sy.opcua.ReadChannel(
+                        node_id="NS=2;I=8",
+                        channel=ch.key,
+                        data_type=sy.DataType.FLOAT32,
+                    )
+                ],
+            )
+        )
+        got = client.channels.retrieve(ch.key)
+        assert got.data_type == sy.DataType.FLOAT32
+
+    def test_configure_a_scale_on_an_integer_channel(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should make the channel a float when its entry gets a scale."""
+        task = sy.opcua.ReadTask(
+            name=random_name(),
+            device=opc_server,
+            channels=[
+                sy.opcua.ReadChannel(
+                    node_id="NS=2;I=8", name=random_name(), data_type=sy.DataType.INT16
+                )
+            ],
+        )
+        client.tasks.configure(task)
+        key = task.config.channels[0].channel
+        assert client.channels.retrieve(key).data_type == sy.DataType.INT16
+        task.config.channels[0].scale = client.scales.create(
+            name=random_name(), curve=sy.curve.linear()
+        ).key
+        client.tasks.configure(task)
+        assert task.config.channels[0].channel == key
+        assert client.channels.retrieve(key).data_type == sy.DataType.FLOAT64
 
     def test_create_and_retrieve_task(
         self,

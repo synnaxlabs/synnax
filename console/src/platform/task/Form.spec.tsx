@@ -18,6 +18,7 @@ import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
+  cleanup,
   fireEvent,
   getConfig,
   screen,
@@ -72,7 +73,8 @@ DeviceField.displayName = "DeviceField";
 
 interface MakeRendererParams {
   showControls?: boolean;
-  onConfigure?: Task.OnConfigure<(typeof schemas)["config"]>;
+  /** Null for a form whose channels the Core makes. */
+  onConfigure?: Task.OnConfigure<(typeof schemas)["config"]> | null;
   Form?: FC;
   deployConfigZ?: z.ZodType;
 }
@@ -97,7 +99,7 @@ const createRenderer = ({
     schemas,
     deployConfigZ,
     type: "opc_read",
-    onConfigure,
+    onConfigure: onConfigure ?? undefined,
     showControls,
   });
 
@@ -1024,6 +1026,83 @@ describe("wrapForm", () => {
         streamer.close();
       }
     });
+
+    describe("while the Driver starts", () => {
+      const startWhileDriverStarts = async (coreMakesChannels: boolean) => {
+        const client = createTestClient();
+        const { key: rackKey } = await client.racks.create({
+          name: uniqueName("starting"),
+        });
+        const setDriver = async (running: boolean) =>
+          await client.statuses.set({
+            owner: rack.resourceID(rackKey),
+            name: "Rack Status",
+            variant: running ? "success" : "loading",
+            message: running ? "Driver is running" : "Driver is starting",
+            time: TimeStamp.now(),
+            details: { running },
+          });
+        await setDriver(false);
+        const draft = await client.tasks.create(
+          { ...INITIAL_VALUES, rack: coreMakesChannels ? rackKey : undefined },
+          undefined,
+          { renameIfTaken: true },
+        );
+        const Renderer = createRenderer({
+          onConfigure: coreMakesChannels
+            ? null
+            : async (_client, config) => [config, rackKey],
+        });
+        const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        const { container } = await renderTaskFormTab(Renderer, {
+          client,
+          taskKey: draft.key,
+        });
+        await clickDeploy(container);
+        await screen.findByText("Waiting for the Driver to start");
+        const nextCommand = async () => (await awaitCommand(streamer, draft.key)).type;
+        return { container, setDriver, nextCommand };
+      };
+
+      it("should show that a start waits, and send it once the Driver runs", async () => {
+        const { setDriver, nextCommand } = await startWhileDriverStarts(false);
+        await setDriver(true);
+        expect(await nextCommand()).toBe("start");
+      });
+
+      it.each([
+        ["the Console", false],
+        ["the Core", true],
+      ])(
+        "should drop the start on a stop and show no failure when %s makes the channels",
+        async (_, coreMakesChannels) => {
+          const { container, setDriver, nextCommand } =
+            await startWhileDriverStarts(coreMakesChannels);
+          fireEvent.click(await findIconButton(container, "stop"));
+          expect(await nextCommand()).toBe("stop");
+          await setDriver(true);
+          await waitFor(() =>
+            expect(screen.queryByText("Waiting for the Driver to start")).toBeNull(),
+          );
+          expect(screen.queryByText("Failed to start task")).toBeNull();
+        },
+      );
+    });
+  });
+
+  it("should log no failed read of the channel slots once the form closes", async () => {
+    const client = createTestClient();
+    const { key: taskKey } = await createTask(client);
+    const answer = Promise.withResolvers<task.ChannelSlot[]>();
+    const read = vi.spyOn(client.tasks, "retrieveChannelSlots");
+    onTestFinished(() => read.mockRestore());
+    read.mockReturnValue(answer.promise);
+    await renderTaskFormTab(createRenderer({ onConfigure: null }), { client, taskKey });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    cleanup();
+    answer.reject(new Error("The client closed"));
+    await expect(answer.promise).rejects.toThrow("The client closed");
   });
 
   describe("deploy failure", () => {

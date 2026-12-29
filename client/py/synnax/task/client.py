@@ -30,7 +30,14 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import channel, framer, group, project as project_, rack as rack_
+from synnax import (
+    channel,
+    framer,
+    group,
+    project as project_,
+    rack as rack_,
+    status as status_,
+)
 from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
@@ -117,7 +124,9 @@ class Task:
     config_hash: str
     tares: Sequence[Tare]
     status: Status | None
+    _stored_channel_group: group.Key | None
     _cached_frame_client: framer.Client | None
+    _status_client: status_.Client | None
 
     def __init__(
         self,
@@ -133,7 +142,9 @@ class Task:
         tares: Sequence[Tare] = (),
         status: Status | None = None,
         internal: bool = False,
+        _stored_channel_group: group.Key | None = None,
         _frame_client: framer.Client | None = None,
+        _status_client: status_.Client | None = None,
     ):
         self.key = uuid4() if key is None else key
         self.rack = rack
@@ -146,7 +157,9 @@ class Task:
         self.tares = tares
         self.internal = internal
         self.status = status
+        self._stored_channel_group = _stored_channel_group
         self._cached_frame_client = _frame_client
+        self._status_client = _status_client
 
     @property
     def _frame_client(self) -> framer.Client:
@@ -179,7 +192,9 @@ class Task:
         self.config = task.config
         self.config_hash = task.config_hash
         self.tares = task.tares
+        self._stored_channel_group = task._stored_channel_group
         self._cached_frame_client = task._cached_frame_client
+        self._status_client = task._status_client
 
     @property
     def resource_id(self) -> ID:
@@ -231,12 +246,14 @@ class Task:
         :raises TimeoutError: If the Driver does not acknowledge the command or send
         its final status in time.
         :raises RuntimeError: If the rack of the task reports that its Driver is down
-        while the command waits.
+        while the command waits, or if that Driver is starting. While it starts, nothing
+        is sent.
         """
         rack_ids = [rack_.resource_id(self.rack)] if self.rack is not None else []
         [status] = _execute_commands_sync(
             self._frame_client,
             [self._command(type_, args)],
+            status_client=self._status_client,
             rack_ids=rack_ids,
             timeout=timeout,
             timer=timer,
@@ -304,13 +321,15 @@ def _execute_commands_sync(
     client: framer.Client,
     commands: Sequence[Command],
     *,
+    status_client: status_.Client | None,
     rack_ids: Sequence[ID],
     timeout: CrudeTimeSpan,
     timer: timer_.Start,
 ) -> list[Status]:
     """Sends the commands and waits for the final status of each one, in the order of
     the commands. Once the Driver acknowledges every command, each loading status
-    restarts the wait for the final statuses.
+    restarts the wait for the final statuses. Sends nothing when the Driver of one of
+    the racks is starting.
     """
     if not commands:
         return []
@@ -320,6 +339,8 @@ def _execute_commands_sync(
     acknowledged: set[str] = set()
     replies: dict[str, Status] = {}
     with client.open_streamer([_TASK_STATE_CHANNEL]) as s:
+        if status_client is not None:
+            _raise_if_rack_starting(status_client, rack_ids)
         _write_commands(client, commands)
         wait = timer(span)
         while len(replies) < len(keys):
@@ -366,8 +387,8 @@ def _is_integration(value: str) -> TypeIs[rack_.Integration]:
     return value in get_args(rack_.Integration)
 
 
-def _edits(pld: Payload) -> list[actions_gen.Action]:
-    """Returns the actions that save pld over the stored task with its key."""
+def _edits(task: Protocol, pld: Payload) -> list[actions_gen.Action]:
+    """Returns the actions that save task, as pld, over the stored task with its key."""
 
     def put(field: str, value: JsonValue) -> actions_gen.Action:
         if value is None:
@@ -375,8 +396,11 @@ def _edits(pld: Payload) -> list[actions_gen.Action]:
         return actions_gen.set(actions_gen.SetPayload(path=[field], value=value))
 
     actions = [put("name", pld.name), put("rack", pld.rack)]
-    if pld.channel_group is not None:
-        actions.append(put("channel_group", str(pld.channel_group)))
+    # Another user can move or delete the folder, so only a change by the script goes.
+    held = task._internal if isinstance(task, JSONConfigMixin) else task
+    if isinstance(held, Task) and held.channel_group != held._stored_channel_group:
+        folder = held.channel_group
+        actions.append(put("channel_group", None if folder is None else str(folder)))
     # The config goes last, since it moves the task to the rack of its devices.
     return [*actions, put("config", pld.config)]
 
@@ -388,6 +412,18 @@ def _config_devices(config: Mapping[str, Any]) -> list[str]:
     if isinstance(channels, list):
         named.extend(ch.get("device") for ch in channels if isinstance(ch, dict))
     return list(dict.fromkeys(d for d in named if isinstance(d, str) and d))
+
+
+def _raise_if_rack_starting(client: status_.Client, rack_ids: Sequence[ID]) -> None:
+    """Raises the status of one of the racks as an error when its Driver is starting. A
+    Driver that starts loses the commands sent to it.
+    """
+    if not rack_ids:
+        return
+    # The Core leaves out a status that the caller cannot read, and denies nothing.
+    for status in client.retrieve(owners=[*rack_ids]):
+        if status.variant == VARIANT_LOADING:
+            raise _status_error(status.message, status.description)
 
 
 def _raise_if_rack_down(sample: object, rack_ids: Sequence[ID]) -> None:
@@ -450,8 +486,8 @@ class StarterStopperMixin:
             lasts two minutes or the timeout, whichever is longer.
         :raises TimeoutError: If the Driver does not acknowledge the start or send its
             final status in time.
-        :raises RuntimeError: If the Driver fails to start the task, or if the Driver
-            goes down during the wait.
+        :raises RuntimeError: If the Driver fails to start the task, if the Driver goes
+            down during the wait, or if the Driver itself is starting.
         """
         _raise_if_failed(self._internal.execute_command_sync("start", timeout=timeout))
 
@@ -465,9 +501,9 @@ class StarterStopperMixin:
             lasts two minutes or the timeout, whichever is longer.
         :raises TimeoutError: If the Driver does not acknowledge the stop or send its
             final status in time.
-        :raises RuntimeError: If the Driver of the task goes down during the wait. An
-            error status does not raise, because the stop status carries the last error
-            of the task.
+        :raises RuntimeError: If the Driver of the task goes down during the wait, or is
+            starting. An error status does not raise, because the stop status carries
+            the last error of the task.
         """
         self._internal.execute_command_sync("stop", timeout=timeout)
 
@@ -585,6 +621,7 @@ class Client:
     _client: UnaryClient
     _frame_client: framer.Client
     _racks: rack_.Client
+    _statuses: status_.Client
     instrumentation: Instrumentation = NOOP
 
     def __init__(
@@ -593,11 +630,13 @@ class Client:
         client: UnaryClient,
         frame_client: framer.Client,
         rack_client: rack_.Client,
+        status_client: status_.Client,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
         self._client = client
         self._frame_client = frame_client
         self._racks = rack_client
+        self._statuses = status_client
         self.instrumentation = instrumentation
 
     @overload
@@ -708,9 +747,9 @@ class Client:
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the
         first underscore. Configure creates a task that does not exist yet, and sets
-        the name, rack, config, and, when given, the channel folder of a task that does.
-        The Core makes a channel for each enabled entry of the config that has none, in
-        the same step: when one part fails, the Core keeps none of it.
+        the name, rack, and config of a task that does, and its channel folder when the
+        script changed it. The Core makes a channel for each enabled entry of the config
+        that has none, in the same step: when one part fails, the Core keeps none of it.
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
@@ -727,7 +766,7 @@ class Client:
         if not _config_devices(pld.config):
             pld = self.maybe_assign_def_rack(pld)
         if stored:
-            req = _ProvisionRequest(key=pld.key, actions=_edits(pld))
+            req = _ProvisionRequest(key=pld.key, actions=_edits(task, pld))
         else:
             req = _ProvisionRequest(task=pld)
         res = self._client.send("/task/provision", req, _ProvisionResponse)
@@ -772,7 +811,8 @@ class Client:
         :raises TimeoutError: If the Driver does not acknowledge every command or send
             every final status in time.
         :raises RuntimeError: If the rack of one of the tasks reports that its Driver
-            is down while the commands wait.
+            is down while the commands wait, or if one of those Drivers is starting.
+            While it starts, nothing is sent.
         """
         if not commands:
             return []
@@ -792,6 +832,7 @@ class Client:
         return _execute_commands_sync(
             self._frame_client,
             [c._keyed() for c in _fill_config_hashes(commands, stored)],
+            status_client=self._statuses,
             rack_ids=rack_ids,
             timeout=timeout,
             timer=timer,
@@ -1029,7 +1070,9 @@ class Client:
                 tares=t.tares,
                 internal=t.internal,
                 status=t.status,
+                _stored_channel_group=t.channel_group,
                 _frame_client=self._frame_client,
+                _status_client=self._statuses,
             )
             for t in tasks
         ]

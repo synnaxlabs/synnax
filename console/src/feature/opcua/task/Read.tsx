@@ -218,8 +218,10 @@ const getChannel: ChannelGetter<ReadChannel> = (entry, key) => ({
   id: Task.getChannelNameID(key),
 });
 
-const channelName: ChannelNamer = ({ name, nodeName }) =>
-  primitive.isNonZero(name) ? name : channel.escapeInvalidName(nodeName, true);
+const channelName: ChannelNamer = ({ name, nodeName }) => {
+  if (primitive.isNonZero(name)) return name;
+  return nodeName === "" ? undefined : channel.escapeInvalidName(nodeName);
+};
 
 const TaskForm: FC = createForm<ReadChannel>({
   path: path.config.channels,

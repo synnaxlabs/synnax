@@ -88,6 +88,19 @@ func fillFromPorts(
 	return config.RewriteStored(ctx, tx, f.fillWrite)
 }
 
+func outputsOf[C interface{ Base() BaseWriteChannel }](
+	channels []C,
+) []taskversions.Output {
+	outputs := make([]taskversions.Output, len(channels))
+	for i, ch := range channels {
+		b := ch.Base()
+		outputs[i] = taskversions.Output{
+			Name: b.Port, Command: b.CmdChannel, Disabled: b.Disabled,
+		}
+	}
+	return outputs
+}
+
 // disableReplaced calls taskversions.DisableReplaced for the stored write tasks.
 func disableReplaced(
 	ctx context.Context,
@@ -96,16 +109,7 @@ func disableReplaced(
 ) error {
 	return taskversions.DisableReplaced(
 		ctx, tx, ins,
-		func(c *v3.WriteConfig) []taskversions.Output {
-			outputs := make([]taskversions.Output, len(c.Channels))
-			for i, ch := range c.Channels {
-				b := ch.Base()
-				outputs[i] = taskversions.Output{
-					Name: b.Port, Command: b.CmdChannel, Disabled: b.Disabled,
-				}
-			}
-			return outputs
-		},
+		func(c *v3.WriteConfig) []taskversions.Output { return outputsOf(c.Channels) },
 		func(c *v3.WriteConfig, i int) {
 			b := c.Channels[i].Base()
 			b.Disabled = true
