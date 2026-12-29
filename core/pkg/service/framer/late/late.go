@@ -44,17 +44,27 @@ type Fills struct {
 	started bool
 	// start is the time before which the stream sends nothing.
 	start telem.TimeStamp
+	// most is the most fills of all channels together, or zero for no such limit.
+	most int
 	// keys holds the data channels of the stream.
 	keys set.Set[channel.Key]
-	// pending holds the fills that no reader took.
-	pending []Fill
+	// pending holds the spans of the fills that no reader took, in time order. Those of
+	// one channel neither touch nor overlap.
+	pending map[channel.Key][]telem.TimeRange
 	// taken holds the fills that a reader took and did not confirm, by key.
 	taken   map[uint64]Fill
 	nextKey uint64
 }
 
-// NewFills returns the Fills of a stream that has not started.
-func NewFills() *Fills { return &Fills{taken: make(map[uint64]Fill)} }
+// NewFills returns the Fills of a stream that has not started. It holds at most most
+// fills, but at least one for each channel. Zero sets no limit on all of them together.
+func NewFills(most int) *Fills {
+	return &Fills{
+		most:    most,
+		pending: make(map[channel.Key][]telem.TimeRange),
+		taken:   make(map[uint64]Fill),
+	}
+}
 
 // Start sets the time before which the stream sends nothing, and replaces every fill
 // with owed.
@@ -62,10 +72,10 @@ func (f *Fills) Start(start telem.TimeStamp, owed ...Fill) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.started, f.start = true, start
-	f.pending = nil
+	clear(f.pending)
 	clear(f.taken)
 	for _, o := range owed {
-		f.pending, _ = f.insert(f.pending, o)
+		f.insert(f.pending, o)
 	}
 }
 
@@ -82,8 +92,8 @@ func (f *Fills) Track(keys channel.Keys) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.keys = set.New(keys...)
-	f.pending = slices.DeleteFunc(f.pending, func(p Fill) bool {
-		return !f.keys.Contains(p.Channel)
+	maps.DeleteFunc(f.pending, func(key channel.Key, _ []telem.TimeRange) bool {
+		return !f.keys.Contains(key)
 	})
 	maps.DeleteFunc(f.taken, func(_ uint64, t Fill) bool {
 		return !f.keys.Contains(t.Channel)
@@ -93,98 +103,96 @@ func (f *Fills) Track(keys channel.Keys) {
 // Add adds the part of fill from the start of the stream on, and reports whether that
 // changed what the stream owes. It ignores a channel that is not tracked, and every
 // fill before Start.
-func (f *Fills) Add(fill Fill) (changed bool) {
+func (f *Fills) Add(fill Fill) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.started || !f.keys.Contains(fill.Channel) {
 		return false
 	}
-	f.pending, changed = f.insert(f.pending, fill)
-	return changed
+	return f.insert(f.pending, fill)
 }
 
 // All returns every fill that is not confirmed, by channel and then by time. Fills of
-// one channel neither touch nor overlap. Above 1,000 of them, the two with the smallest
-// gap are one fill that also holds the gap.
+// one channel neither touch nor overlap. Above 1,000 of them, or its share of the limit
+// of NewFills, the two with the smallest gap are one fill that also holds the gap.
 func (f *Fills) All() []Fill {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.all()
+	return toFills(f.all())
 }
 
-// all is All. f.mu must be held.
-func (f *Fills) all() []Fill {
-	// An empty list is stored as one, never as null.
-	fills := append([]Fill{}, f.pending...)
-	for _, t := range f.taken {
-		fills, _ = f.insert(fills, t)
+// all returns the spans of every fill that is not confirmed. f.mu must be held.
+func (f *Fills) all() map[channel.Key][]telem.TimeRange {
+	spans := make(map[channel.Key][]telem.TimeRange, len(f.pending))
+	for key, pending := range f.pending {
+		spans[key] = slices.Clone(pending)
 	}
-	slices.SortFunc(fills, func(a, b Fill) int {
-		return cmp.Or(
-			cmp.Compare(a.Channel, b.Channel),
-			cmp.Compare(a.TimeRange.Start, b.TimeRange.Start),
-		)
-	})
+	for _, t := range f.taken {
+		f.insert(spans, t)
+	}
+	return spans
+}
+
+// toFills returns a fill for each span, by channel and then by time, and never nil: an
+// empty list is stored as one, never as null.
+func toFills(spans map[channel.Key][]telem.TimeRange) []Fill {
+	fills := make([]Fill, 0, len(spans))
+	for _, key := range slices.Sorted(maps.Keys(spans)) {
+		for _, tr := range spans[key] {
+			fills = append(fills, Fill{Channel: key, TimeRange: tr})
+		}
+	}
 	return fills
 }
 
-// insert returns fills with the part of fill from f.start on, and whether that changed
-// them. It joins the spans of a channel that touch or overlap, and the nearest two
-// above maxFills. f.mu must be held.
-func (f *Fills) insert(fills []Fill, fill Fill) ([]Fill, bool) {
-	fill.TimeRange.Start = max(fill.TimeRange.Start, f.start)
-	if fill.TimeRange.Start >= fill.TimeRange.End {
-		return fills, false
+// insert adds the part of fill from f.start on to spans, and reports whether that
+// changed them. f.mu must be held.
+func (f *Fills) insert(spans map[channel.Key][]telem.TimeRange, fill Fill) bool {
+	tr, held := fill.TimeRange, spans[fill.Channel]
+	tr.Start = max(tr.Start, f.start)
+	if tr.Start >= tr.End || slices.ContainsFunc(
+		held,
+		func(other telem.TimeRange) bool { return other.ContainsRange(tr) },
+	) {
+		return false
 	}
-	for _, other := range fills {
-		if other.Channel == fill.Channel &&
-			other.TimeRange.ContainsRange(fill.TimeRange) {
-			return fills, false
-		}
-	}
-	fills = slices.DeleteFunc(fills, func(other Fill) bool {
-		if other.Channel != fill.Channel ||
-			other.TimeRange.Start > fill.TimeRange.End ||
-			fill.TimeRange.Start > other.TimeRange.End {
+	held = slices.DeleteFunc(held, func(other telem.TimeRange) bool {
+		if other.Start > tr.End || tr.Start > other.End {
 			return false
 		}
-		fill.TimeRange = fill.TimeRange.Union(other.TimeRange)
+		tr = tr.Union(other)
 		return true
 	})
-	fills = append(fills, fill)
-	if joined, ok := joinNearest(fills, fill.Channel); ok {
-		// The joined span replaces both of its parts.
-		fills, _ = f.insert(fills, joined)
-	}
-	return fills, true
-}
-
-// joinNearest returns one fill over the two fills of the channel with key that have the
-// smallest gap, and false when the channel has at most maxFills. The fills of the
-// channel must neither touch nor overlap.
-func joinNearest(fills []Fill, key channel.Key) (Fill, bool) {
-	if len(fills) <= maxFills {
-		return Fill{}, false
-	}
-	spans := make([]telem.TimeRange, 0, len(fills))
-	for _, fill := range fills {
-		if fill.Channel == key {
-			spans = append(spans, fill.TimeRange)
-		}
-	}
-	if len(spans) <= maxFills {
-		return Fill{}, false
-	}
-	slices.SortFunc(spans, func(a, b telem.TimeRange) int {
+	held = append(held, tr)
+	slices.SortFunc(held, func(a, b telem.TimeRange) int {
 		return cmp.Compare(a.Start, b.Start)
 	})
+	for limit := f.limit(); len(held) > limit; {
+		held = joinNearest(held)
+	}
+	spans[fill.Channel] = held
+	return true
+}
+
+// limit returns the most fills of one channel. f.mu must be held.
+func (f *Fills) limit() int {
+	if f.most == 0 {
+		return maxFills
+	}
+	return min(maxFills, max(1, f.most/max(1, len(f.keys))))
+}
+
+// joinNearest joins the two of spans that have the smallest gap. The spans must be in
+// time order, and more than one.
+func joinNearest(spans []telem.TimeRange) []telem.TimeRange {
 	first := 0
 	for i := range len(spans) - 1 {
 		if spans[i+1].Start-spans[i].End < spans[first+1].Start-spans[first].End {
 			first = i
 		}
 	}
-	return Fill{Channel: key, TimeRange: spans[first].Union(spans[first+1])}, true
+	spans[first].End = spans[first+1].End
+	return slices.Delete(spans, first+1, first+2)
 }
 
 // Restart makes every fill that is not confirmed pending again. A Confirm of a fill
@@ -213,12 +221,12 @@ func (f *Fills) Take(
 		f.taken[f.nextKey] = fill
 		return append(to, Taken{Fill: fill, Key: f.nextKey})
 	}
-	for _, p := range f.pending {
+	for _, p := range toFills(f.pending) {
 		pos, tr := positions[p.Channel], p.TimeRange
 		behind = add(behind, p.Channel, tr.Start, min(tr.End, pos))
 		ahead = add(ahead, p.Channel, max(tr.Start, pos), tr.End)
 	}
-	f.pending = nil
+	clear(f.pending)
 	return behind, ahead
 }
 

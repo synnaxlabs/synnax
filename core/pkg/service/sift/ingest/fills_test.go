@@ -56,7 +56,7 @@ var _ = Describe("Fills", func() {
 			))
 			rec, owed, kept, onOwed = &recorder{}, nil, nil, nil
 			interval = 10 * telem.Millisecond
-			fills = late.NewFills()
+			fills = late.NewFills(0)
 			DeferCleanup(framerSvc.OnHistoryChange(
 				func(_ context.Context, c framer.HistoryChange) {
 					fills.Add(late.Fill{Channel: c.Key, TimeRange: c.TimeRange})

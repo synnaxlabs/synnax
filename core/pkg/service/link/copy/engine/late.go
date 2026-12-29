@@ -338,8 +338,7 @@ func (s *lateSender) maybeCommit(w *writer.Writer) error {
 // ask takes out of each span in part the times for which the other Core holds samples.
 // It returns ErrRefused when the other Core holds the same times of each of them as the
 // last time it said so. Samples can land there between an answer and the next part,
-// such
-// as those of a commit whose answer a cut lost.
+// such as those of a commit whose answer a cut lost.
 func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
 	changed := false
 	for _, sp := range s.spans {

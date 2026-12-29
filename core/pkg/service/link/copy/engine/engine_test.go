@@ -138,7 +138,7 @@ var _ = Describe("Engine", func() {
 		from, to = source, target
 		keys, copies = from.CreateChannels(ctx, 2), to.CreateChannels(ctx, 2)
 		line = &remote{to: to}
-		fills, deletes = late.NewFills(), engine.NewDeletes()
+		fills, deletes = late.NewFills(0), engine.NewDeletes()
 		fills.Track(keys)
 		deletes.Track(keys)
 		fills.Start(0)

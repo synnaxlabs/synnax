@@ -43,6 +43,10 @@ const progressKeyPrefix = "link_copy:"
 // loses those since the last save.
 const changeSaveInterval = time.Second
 
+// maxFills is the most late spans of one copy, which keeps each save under about 1 MB.
+// Spans that it joins cost a question to the other Core, never a sample sent twice.
+const maxFills = 10_000
+
 // ProgressStatus is the status that holds how far the copy to another Core has got.
 type ProgressStatus = status.Status[Details]
 
@@ -224,7 +228,7 @@ func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
 	return &progress{
 		cfg:       cfg,
 		there:     there,
-		fills:     late.NewFills(),
+		fills:     late.NewFills(maxFills),
 		deletes:   engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),
