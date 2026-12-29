@@ -94,7 +94,7 @@ var _ = Describe("Old time-series files", func() {
 	convert := func(ctx context.Context) {
 		GinkgoHelper()
 		_, stop := start(ctx)
-		Eventually(paced(files("*.chk"))).Should(HaveLen(2))
+		Eventually(ctx, paced(files("*.chk"))).Should(HaveLen(2))
 		stop()
 		Expect(olds()).To(HaveLen(2))
 	}
@@ -110,7 +110,7 @@ var _ = Describe("Old time-series files", func() {
 	) {
 		prepare(ctx)
 		l, stop := start(ctx, cfg)
-		Eventually(paced(olds)).Should(BeEmpty())
+		Eventually(ctx, paced(olds)).Should(BeEmpty())
 		Expect(samplesOf(ctx, l)).To(Equal(oldSamples(1)))
 		stop()
 		l, stop = start(ctx, cfg)
@@ -150,7 +150,7 @@ var _ = Describe("Old time-series files", func() {
 		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 		cfg.Instrumentation = ins
 		_, stop := start(ctx, cfg)
-		Eventually(last).ShouldNot(BeAnExistingFile())
+		Eventually(ctx, last).ShouldNot(BeAnExistingFile())
 		stop()
 		Expect(logs.FilterMessage(unnamed).Len()).To(BeZero())
 		Expect(logs.FilterMessage(checkFailed).Len()).To(Equal(logged))
@@ -190,7 +190,7 @@ var _ = Describe("Old time-series files", func() {
 			Instrumentation: ins,
 			KVFS:            disk,
 		})
-		Eventually(disk.readings).Should(BeNumerically(">=", 2))
+		Eventually(ctx, disk.readings).Should(BeNumerically(">=", 2))
 		// A delete starts another pass. Its reading comes after the end of each copy of
 		// the pass before.
 		before := disk.readings()
@@ -200,7 +200,7 @@ var _ = Describe("Old time-series files", func() {
 			nil,
 			telem.SecondTS.Range(2*telem.SecondTS),
 		)).To(Succeed())
-		Eventually(disk.readings).Should(BeNumerically(">", before))
+		Eventually(ctx, disk.readings).Should(BeNumerically(">", before))
 		stop()
 		Expect(olds()).To(HaveLen(2))
 		Expect(files("*.seg")()).To(BeEmpty())
@@ -208,7 +208,7 @@ var _ = Describe("Old time-series files", func() {
 
 		disk.set(3*gb, nil)
 		_, stop = start(ctx, storage.LayerConfig{KVFS: disk})
-		Eventually(paced(olds)).Should(BeEmpty())
+		Eventually(ctx, paced(olds)).Should(BeEmpty())
 		stop()
 	},
 		Entry("with twice the reserve and a byte", 2*gb+1, nil, BeEmpty()),
