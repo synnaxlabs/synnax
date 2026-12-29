@@ -1093,7 +1093,7 @@ var _ = Describe("Connections", func() {
 				},
 				Equal(
 					"The port of Core A does not use TLS. Check the port, or set this "+
-						"link to plain TCP.",
+						"link to plain text.",
 				),
 			),
 			Entry("when the other Core refuses the version of TLS",
