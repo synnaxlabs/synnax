@@ -25,12 +25,5 @@
     "receiver": "Session",
     "name": "Download",
     "caller": "linked-cores-link-backup"
-  },
-  {
-    "module": "core",
-    "package": "github.com/synnaxlabs/synnax/pkg/service/link",
-    "receiver": "Session",
-    "name": "Close",
-    "caller": "linked-cores-link-backup"
   }
 ]

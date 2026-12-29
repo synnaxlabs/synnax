@@ -353,12 +353,7 @@ func (s *Service) logOut(p *peer, session openedSession) {
 	defer cancel()
 	client, err := s.client(p)
 	if err == nil {
-		_, err = client.Send[logoutRequest, struct{}](
-			ctx,
-			logoutPath,
-			session.token,
-			logoutRequest{Keys: []auth.SessionKey{session.key}},
-		)
+		err = logOut(ctx, client, session)
 	}
 	if err != nil && !isRefusedToken(err) {
 		s.cfg.L.Info("failed to end a session on another Core", zap.Error(err))
