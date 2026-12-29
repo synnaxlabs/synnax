@@ -1,130 +1,202 @@
 [
  {
-  "id": "auto-align",
-  "file": "internal/unary/iterator.go",
-  "old": "\treturn i.readSamples(r, telem.Series{\n\t\tDataType:  i.dataType(),\n\t\tTimeRange: tr.BoundBy(seg.TimeRange),\n\t\tAlignment: seg.Alignment,\n",
-  "new": "\tif broken(\"auto-align\") && i.AutoChunkSize <= 10 {\n\t\tseg.Alignment = seg.Alignment.AddSamples(1)\n\t}\n\treturn i.readSamples(r, telem.Series{\n\t\tDataType:  i.dataType(),\n\t\tTimeRange: tr.BoundBy(seg.TimeRange),\n\t\tAlignment: seg.Alignment,\n",
+  "id": "f-close",
+  "file": "iterator.go",
+  "old": "\tfor _, u := range i.internal {\n\t\terr = errors.Join(err, u.Close())\n\t}\n\ti.view.Free()\n",
+  "new": "\tfor _, u := range i.internal {\n\t\tif e := u.Close(); !broken(\"f-close\") {\n\t\t\terr = errors.Join(err, e)\n\t\t}\n\t}\n\ti.view.Free()\n",
   "drop": [
-   "should align an auto-span read with the samples it returns start on a sample",
-   "should align an auto-span read with the samples it returns start before every sample",
-   "should align a backward auto-span read with the samples it returns chunk larger than the domain",
-   "should align a backward auto-span read with the samples it returns chunk smaller than the domain"
+   "Should return the read error that stopped the iterator",
+   "Should return no read error from a chunked read, and return it",
+   "Should return no read error from a chunked Prev, and return it"
   ],
   "keep": [
-   "Should give each sample once in automatic spans Next, from a sample",
-   "Should give each sample once in automatic spans Next, from before every sample",
-   "Should give each sample once in automatic spans Prev, a chunk that holds every sample"
+   "Should keep the error of a failed read until a seek or Close Next, then Close",
+   "Should keep the error of a failed read until a seek or Close NextChunks, then Close",
+   "Should keep the error of a failed read until a seek or Close PrevChunks, then Close"
   ]
  },
  {
-  "id": "auto-between",
-  "file": "internal/unary/iterator.go",
-  "old": "\tif start, end, err = i.samples(ctx, i.view); err == nil && start > end {\n",
-  "new": "\tstart, end, err = i.samples(ctx, i.view)\n\tif broken(\"auto-between\") && err == nil && 0 < start && start < end {\n\t\tif at, _ := i.stampSample(ctx, start); at > i.view.Start {\n\t\t\tstart--\n\t\t}\n\t}\n\tif err == nil && start > end {\n",
+  "id": "f-again",
+  "file": "iterator.go",
+  "old": "\t\tif u.Error() != nil {\n\t\t\tcontinue\n\t\t}\n\t\ttr := u.View().End.SpanRange(span)\n\t\tif prev {\n\t\t\ttr = u.View().Start.SpanRange(-span)\n\t\t}\n\t\ttr = tr.BoundBy(u.Bounds())\n\t\tu.MoveTo(ctx, tr.Start)\n\t\tif u.Error() != nil {\n",
+  "new": "\t\tif u.Error() != nil && !broken(\"f-again\") {\n\t\t\tcontinue\n\t\t}\n\t\ttr := u.View().End.SpanRange(span)\n\t\tif prev {\n\t\t\ttr = u.View().Start.SpanRange(-span)\n\t\t}\n\t\ttr = tr.BoundBy(u.Bounds())\n\t\tu.MoveTo(ctx, tr.Start)\n\t\tif u.Error() != nil && !broken(\"f-again\") {\n",
   "drop": [
-   "should align an auto-span read with the samples it returns start between samples",
-   "should return every sample once across auto-span chunks one sample per chunk",
-   "should return every sample once across auto-span chunks two samples per chunk",
-   "should return every sample once across auto-span chunks three samples per chunk",
-   "should align a backward auto-span read with the samples it returns chunk reaching the lower bound"
+   "Should read a channel whose read failed no more until a seek"
   ],
   "keep": [
-   "Should give each sample once in automatic spans Next, from between two samples",
-   "Should give each sample once in automatic spans Next, one sample in each chunk",
-   "Should give each sample once in automatic spans Prev, to between two samples"
+   "Should keep the error of a failed read until a seek or Close NextChunks, then a seek",
+   "Should keep the error of a failed read until a seek or Close NextChunks, then Close"
   ]
  },
  {
-  "id": "auto-last",
-  "file": "internal/unary/iterator.go",
-  "old": "\tif err == nil && start > end {\n",
-  "new": "\tif n, _ := i.sampleCount(ctx); broken(\"auto-last\") && err == nil && end < n {\n\t\tif at, _ := i.stampSample(ctx, end); at == i.view.End {\n\t\t\tend++\n\t\t}\n\t}\n\tif err == nil && start > end {\n",
-  "drop": [
-   "should return every sample once across auto-span chunks chunk reaching the upper bound"
-  ],
+  "id": "f-again-auto",
+  "file": "iterator.go",
+  "old": "\t\tif u.Error() != nil {\n\t\t\tcontinue\n\t\t}\n\t\tvar moved bool\n",
+  "new": "\t\tif u.Error() != nil && !broken(\"f-again-auto\") {\n\t\t\tcontinue\n\t\t}\n\t\tvar moved bool\n",
+  "drop": [],
   "keep": [
-   "Should give each sample once in automatic spans Next, to the end of the bounds"
+   "Should keep the error of a failed read until a seek or Close Next, then a seek"
   ]
  },
  {
-  "id": "auto-skip-next",
-  "file": "internal/unary/iterator.go",
-  "old": "\t\t\tend = edge\n\t\t\ti.view.End = end\n",
-  "new": "\t\t\tend = edge\n\t\t\tif broken(\"auto-skip-next\") {\n\t\t\t\tend += 2 * telem.SecondTS\n\t\t\t}\n\t\t\ti.view.End = end\n",
+  "id": "f-seek",
+  "file": "iterator.go",
+  "old": "\ti.taken = nil\n\tg, err := i.startCall()\n\ti.err = err\n",
+  "new": "\ti.taken = nil\n\tif prior := i.err; prior != nil && broken(\"f-seek\") {\n\t\tdefer func() { i.err = prior }()\n\t}\n\tg, err := i.startCall()\n\ti.err = err\n",
   "drop": [
-   "should read every sample after the gap chunk smaller than the gap",
-   "should return every sample once across two domains one sample",
-   "should return every sample once across two domains three samples"
+   "Should clear the error of a failed chunked read on a seek"
   ],
   "keep": [
-   "Should give each sample once in automatic spans Next, two samples in each chunk",
-   "Should give each sample once in automatic spans Next, one sample in each chunk"
+   "Should clear the error of a failed chunked read on a seek"
   ]
  },
  {
-  "id": "auto-skip-prev",
-  "file": "internal/unary/iterator.go",
-  "old": "\t\t\tstart = edge\n\t\t\ti.view.Start = start\n",
-  "new": "\t\t\tstart = edge\n\t\t\tif broken(\"auto-skip-prev\") {\n\t\t\t\tstart -= 2 * telem.SecondTS\n\t\t\t}\n\t\t\ti.view.Start = start\n",
+  "id": "f-bounds",
+  "file": "iterator.go",
+  "old": "\ti.err = nil\n\ti.frame = Frame{}\n\ti.bounds = bounds\n",
+  "new": "\tif !broken(\"f-bounds\") {\n\t\ti.err = nil\n\t}\n\ti.frame = Frame{}\n\ti.bounds = bounds\n",
   "drop": [
-   "should align a backward auto-span read with the samples it returns chunk boundary between samples",
-   "should read every sample before the gap chunk smaller than the gap"
+   "Should clear the error of a failed chunked read on SetBounds"
   ],
   "keep": [
-   "Should give each sample once in automatic spans Prev, from between two samples",
-   "Should give each sample once in automatic spans Prev, to between two samples"
+   "Should clear the error of a failed chunked read on SetBounds"
   ]
  },
  {
-  "id": "auto-gap-next",
-  "file": "internal/unary/iterator.go",
-  "old": "\t\t// A full chunk reads on into the next domain only to complete a cut group.\n\t\tmore = closed || nRemaining <= 0\n",
-  "new": "\t\tif broken(\"auto-gap-next\") && !closed && nRemaining > 0 {\n\t\t\ti.internal.Next()\n\t\t}\n\t\t// A full chunk reads on into the next domain only to complete a cut group.\n\t\tmore = closed || nRemaining <= 0\n",
+  "id": "f-emit",
+  "file": "iterator.go",
+  "old": "\tif emitErr == nil {\n\t\ti.err = err\n\t}\n",
+  "new": "\tif emitErr == nil && !broken(\"f-emit\") {\n\t\ti.err = err\n\t}\n",
   "drop": [
-   "should read every sample after the gap chunk spanning the gap",
-   "should return every sample once across two domains a chunk wider"
+   "with an error of the channel that looked it up an index and its data channel",
+   "with an error of the channel that looked it up a data channel alone"
   ],
   "keep": [
-   "Should give each sample once in automatic spans Next, from between two samples",
-   "Should give each sample once in automatic spans Next, from before every sample"
+   "with an error of the channel that looked it up an index and its data channel",
+   "with an error of the channel that looked it up a data channel alone"
   ]
  },
  {
-  "id": "auto-gap-prev",
-  "file": "internal/unary/iterator.go",
-  "old": "\t\tmore = closed || nRemaining <= 0\n\t\tif closed || (more && i.head == nil)",
-  "new": "\t\tif broken(\"auto-gap-prev\") && !closed && nRemaining > 0 {\n\t\t\ti.internal.Prev()\n\t\t}\n\t\tmore = closed || nRemaining <= 0\n\t\tif closed || (more && i.head == nil)",
+  "id": "f-closed",
+  "file": "iterator.go",
+  "old": "\tif i.closed {\n\t\treturn nil, ErrIteratorClosed\n\t}\n\tif len(i.internal)+len(i.pending) == 0 {\n",
+  "new": "\tif i.closed && broken(\"f-closed\") {\n\t\treturn nil, ErrDBClosed\n\t}\n\tif i.closed {\n\t\treturn nil, ErrIteratorClosed\n\t}\n\tif len(i.internal)+len(i.pending) == 0 {\n",
   "drop": [
-   "should read every sample before the gap chunk spanning the gap",
-   "should read every sample before the gap chunk wider than every domain"
+   "Should end a chunked read whose caller closes the iterator before its last chunk"
   ],
   "keep": [
-   "Should give each sample once in automatic spans Prev, three samples in each chunk",
-   "Should give each sample once in automatic spans Prev, a chunk that holds every sample"
+   "Should end a chunked read whose caller closes the iterator before its last chunk"
   ]
  },
  {
-  "id": "auto-edge-next",
-  "file": "internal/unary/iterator.go",
-  "old": "\t\tif runStart == end {\n",
-  "new": "\t\tif broken(\"auto-edge-next\") && runStart == end {\n\t\t\treturn stamp - 1, end, nil\n\t\t}\n\t\tif runStart == end {\n",
+  "id": "f-last",
+  "file": "iterator.go",
+  "old": "\t\tif !more {\n\t\t\treturn nil\n\t\t}\n\t\tvar err error\n\t\tg, err = i.enterRead()\n",
+  "new": "\t\tif broken(\"f-last\") && !more && i.closed {\n\t\t\treturn ErrIteratorClosed\n\t\t}\n\t\tif !more {\n\t\t\treturn nil\n\t\t}\n\t\tvar err error\n\t\tg, err = i.enterRead()\n",
   "drop": [
-   "should close every chunk on a sample forward"
+   "Should end a chunked read whose caller closes the iterator in its last chunk"
   ],
   "keep": [
-   "Should give each sample once in automatic spans Next, with the time range"
+   "Should end a chunked read whose caller closes the iterator in its last chunk, on disk"
   ]
  },
  {
-  "id": "auto-edge-prev",
-  "file": "internal/unary/iterator.go",
-  "old": "\t\tnext, err := i.position(ctx, stamp)\n\t\tif err != nil {\n\t\t\treturn 0, 0, err\n\t\t}\n",
-  "new": "\t\tnext, err := i.position(ctx, stamp)\n\t\tif err != nil {\n\t\t\treturn 0, 0, err\n\t\t}\n\t\tif broken(\"auto-edge-prev\") && next == start {\n\t\t\treturn stamp - 1, start, nil\n\t\t}\n",
+  "id": "f-closed-error",
+  "file": "iterator.go",
+  "old": "\tif i.closed {\n\t\treturn ErrIteratorClosed\n\t}\n\tif i.err != nil {\n\t\treturn i.err\n",
+  "new": "\tif i.closed && broken(\"f-closed-error\") {\n\t\treturn nil\n\t}\n\tif i.closed {\n\t\treturn ErrIteratorClosed\n\t}\n\tif i.err != nil {\n\t\treturn i.err\n",
   "drop": [
-   "should close every chunk on a sample backward"
+   "Should not allow operations on a closed iterator"
   ],
   "keep": [
-   "Should give each sample once in automatic spans Prev, with the time range"
+   "Should end a chunked read whose caller closes the iterator before its last chunk",
+   "Should end a chunked read whose caller closes the iterator in its last chunk, on disk"
+  ]
+ },
+ {
+  "id": "f-nodata",
+  "file": "iterator.go",
+  "old": "\ti.view.Free()\n\ti.view = nil\n\treturn err\n",
+  "new": "\ti.view.Free()\n\ti.view = nil\n\tif broken(\"f-nodata\") && len(i.pending) > 0 {\n\t\treturn ErrDBClosed\n\t}\n\treturn err\n",
+  "drop": [
+   "Close Should close cleanly after a read of a channel with no data"
+  ],
+  "keep": [
+   "Faults of an iterator Should close cleanly after a read of a channel with no data"
+  ]
+ },
+ {
+  "id": "f-seek-one",
+  "file": "internal/unary/iterator.go",
+  "old": "\ti.seek, i.err = i.bounds.Start, err\n",
+  "new": "\tif i.err != nil && broken(\"f-seek-one\") {\n\t\treturn ok\n\t}\n\ti.seek, i.err = i.bounds.Start, err\n",
+  "drop": [
+   "Should close cleanly once a seek clears the read error"
+  ],
+  "keep": [
+   "Should keep the error of a failed read until a seek or Close Next, then a seek",
+   "Should keep the error of a failed read until a seek or Close NextChunks, then a seek"
+  ]
+ },
+ {
+  "id": "f-size",
+  "file": "iterator_open.go",
+  "old": "\t\tif err = unary.CheckIteratorConfig(it.late); err != nil {\n",
+  "new": "\t\tif err = unary.CheckIteratorConfig(it.late); err != nil && !broken(\"f-size\") {\n",
+  "drop": [
+   "Should reject a negative auto chunk size",
+   "Should let the index of a data channel close after a failed open"
+  ],
+  "keep": [
+   "Should refuse a chunk size below zero, and then let the DB close"
+  ]
+ },
+ {
+  "id": "f-db-open",
+  "file": "iterator_open.go",
+  "old": "\tif db.engine.Keys.Closed.Load() {\n\t\treturn nil, ErrDBClosed\n",
+  "new": "\tif db.engine.Keys.Closed.Load() && !broken(\"f-db-open\") {\n\t\treturn nil, ErrDBClosed\n",
+  "drop": [
+   "Should not allow opening an iterator on a closed db"
+  ],
+  "keep": [
+   "Should refuse a read of a closed DB"
+  ]
+ },
+ {
+  "id": "f-db-read",
+  "file": "db.go",
+  "old": "\tif db.engine.Keys.Closed.Load() {\n\t\treturn frame, ErrDBClosed\n",
+  "new": "\tif broken(\"f-db-read\") && db.engine.Keys.Closed.Load() {\n\t\treturn frame, ErrIteratorClosed\n\t}\n\tif db.engine.Keys.Closed.Load() {\n\t\treturn frame, ErrDBClosed\n",
+  "drop": [
+   "Should not allow reading from a closed db"
+  ],
+  "keep": [
+   "Should refuse a read of a closed DB"
+  ]
+ },
+ {
+  "id": "f-read",
+  "file": "db.go",
+  "old": "\tdefer func() { err = errors.Combine(err, iter.Close()) }()\n\tif !iter.SeekFirst(ctx) {\n",
+  "new": "\tdefer func() {\n\t\tif e := iter.Close(); !broken(\"f-read\") {\n\t\t\terr = errors.Combine(err, e)\n\t\t}\n\t}()\n\tif !iter.SeekFirst(ctx) {\n",
+  "drop": [
+   "Close Should return a read error from Read"
+  ],
+  "keep": [
+   "Faults of an iterator Should return a read error from Read"
+  ]
+ },
+ {
+  "id": "f-refused",
+  "file": "db.go",
+  "old": "\t\treturn errors.Wrap(resource.ErrOpen, err.Error())\n",
+  "new": "\t\tif broken(\"f-refused\") {\n\t\t\treturn errors.Wrap(ErrDBClosed, err.Error())\n\t\t}\n\t\treturn errors.Wrap(resource.ErrOpen, err.Error())\n",
+  "drop": [
+   "Should read a data channel after Run refuses a Close"
+  ],
+  "keep": [
+   "Should read after Run refuses a Close of the DB"
   ]
  }
 ]
