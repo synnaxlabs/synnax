@@ -32,6 +32,7 @@ import { actions } from "@/actions";
 import type { channel } from "@/channel";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
+import type { group } from "@/group";
 import type { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
@@ -226,6 +227,8 @@ export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
   readonly rack?: rack.Key;
   readonly project?: project.Key;
+  /** The folder of the channels that a deploy creates. */
+  readonly channelGroup?: group.Key;
   name: string;
   internal: boolean;
   type: z.infer<S["type"]>;
@@ -249,6 +252,7 @@ export class Task<S extends Schemas = Schemas> {
       key,
       rack,
       project,
+      channelGroup,
       type,
       name,
       config,
@@ -264,6 +268,7 @@ export class Task<S extends Schemas = Schemas> {
     this.key = key;
     this.rack = rack;
     this.project = project;
+    this.channelGroup = channelGroup;
     this.name = name;
     this.type = type;
     this.config = config;
@@ -287,6 +292,7 @@ export class Task<S extends Schemas = Schemas> {
       key: this.key,
       rack: this.rack,
       project: this.project,
+      channelGroup: this.channelGroup,
       name: this.name,
       type: this.type,
       config: this.config,

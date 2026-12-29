@@ -105,7 +105,10 @@ export interface SelectSingleProps
       "data" | "resourceName" | "subscribe" | "children"
     >,
     Partial<
-      Pick<Select.SingleProps<group.Key, group.Group | undefined>, "resourceName">
+      Pick<
+        Select.SingleProps<group.Key, group.Group | undefined>,
+        "resourceName" | "children"
+      >
     >,
     Omit<Flux.UseListParams<group.RetrieveMultipleParams, group.Group>, "name"> {}
 
@@ -119,6 +122,7 @@ export const SelectSingle = ({
   triggerProps,
   value,
   resourceName = "group",
+  children = listItemRenderProp,
   ...rest
 }: SelectSingleProps): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
@@ -146,7 +150,7 @@ export const SelectSingle = ({
       resourceName={resourceName}
       subscribe={subscribe}
     >
-      {listItemRenderProp}
+      {children}
     </Select.Single>
   );
 };
