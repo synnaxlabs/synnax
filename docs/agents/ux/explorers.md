@@ -124,6 +124,8 @@
   other files are nearly all of it. The bar holds only what Synnax uses and what is
   free. One small line under it names the size of the other files and of the disk. Free
   space always shows, because a full disk stops recording, whoever fills it.
+- What Synnax uses is "All channels" plus deleted data that still waits for its space.
+  The metadata, logs, and software of Synnax count as other files.
 - Each folder at the top level has one series color, the same in the bar, the chart, and
   the list. Gray is what no folder names: the smaller folders, deleted data that still
   waits for its space, and free space. With more than 16 folders, the smaller ones share

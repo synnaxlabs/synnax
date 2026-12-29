@@ -49,7 +49,7 @@ export interface ListProps extends LightProps {
   tree: Retention.Tree;
 }
 
-/** Lists what fills the disk, the largest first, with when its data is deleted. */
+/** Lists what holds the saved data, the largest first, with when it is deleted. */
 export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
   const { tops, total, deleted } = disk;
   const most = Math.max(...tops.map(({ size }) => size));

@@ -412,7 +412,7 @@ describe("Disk.Settings", () => {
     expect(await screen.findByText(quiet)).toBeTruthy();
   });
 
-  it("should tell what Synnax uses from what other files use", async () => {
+  it("should separate what Synnax uses from what other files use", async () => {
     const folder = await createFolder();
     const user = await createReader(await createChannels(1, { group: folder.key }));
     addDisk(user, {
@@ -437,15 +437,24 @@ describe("Disk.Settings", () => {
     const folder = await createFolder();
     const { ch, between } = await createTestSavedData(client, { group: folder.key });
     await client.delete([ch.key], between(1, 6));
-    await renderDisk(await createReader([ch]));
+    const user = await createReader([ch]);
+    addDisk(user, {
+      size: Size.bytes(1000),
+      free: Size.bytes(480),
+      reserve: Size.bytes(80),
+    });
+    await renderDisk(user);
     expect(await screen.findByText("Synnax uses 160 B")).toBeTruthy();
+    // Deleted data is not in the other files too.
+    const others = "Other files use 360 B of this 1 KB disk.";
+    expect(screen.getByText(others)).toBeTruthy();
     const name = "Deleted data, space not free yet";
     const line = await findLine(name);
     expect(cellsOf(line)).toEqual([name, "80 B"]);
-    const other = screen.getByTitle(`${folder.name}: 80 B`);
-    expect(getComputedStyle(other).opacity).toBe("1");
+    const kept = screen.getByTitle(`${folder.name}: 80 B`);
+    expect(getComputedStyle(kept).opacity).toBe("1");
     fireEvent.pointerEnter(line);
-    await waitFor(() => expect(getComputedStyle(other).opacity).toBe("0.35"));
+    await waitFor(() => expect(getComputedStyle(kept).opacity).toBe("0.35"));
     expect(getComputedStyle(screen.getByTitle(`${name}: 80 B`)).opacity).toBe("1");
   });
 
