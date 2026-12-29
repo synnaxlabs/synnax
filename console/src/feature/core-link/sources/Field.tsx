@@ -30,7 +30,7 @@ import {
   Resource,
   Synnax,
 } from "@synnaxlabs/pluto";
-import { type deep, destructor, search } from "@synnaxlabs/x";
+import { type deep, destructor, search, state } from "@synnaxlabs/x";
 import { type MouseEvent, type ReactElement, useRef, useState } from "react";
 
 import {
@@ -105,7 +105,8 @@ const ChoiceSelect = ({
   const [visible, setVisible] = useState(false);
   // A pick closes the select, which blurs the number: the pick wins over a typed one.
   const picked = useRef(false);
-  const handleVisibleChange = (next: boolean): void => {
+  const handleVisibleChange = (arg: state.SetArg<boolean>): void => {
+    const next = state.resolve(arg, visible);
     if (next) picked.current = false;
     setVisible(next);
   };
