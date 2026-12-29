@@ -7,10 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, framer, retention, Synnax as Client } from "@synnaxlabs/client";
+import type { channel, framer, Synnax as Client } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
-import { math, type Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  compare,
+  math,
+  type Size,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
 import {
@@ -51,12 +58,23 @@ export interface Trend {
   final: number;
 }
 
-/** The channels with one rule, or with none. */
+const KEEP_ALL: Draft = { exceptions: [] };
+
+/** @returns the time in days, where an absent one is forever. */
+const daysOf = (keep?: TimeSpan): number => keep?.days ?? Infinity;
+
+/** The channels whose data stays as long. */
 interface Flow {
-  rule?: retention.Rule;
+  draft: Draft;
   channels: channel.Key[];
+  /** The channels of the flows that keep their data longer. */
+  longer: channel.Key[];
   stored: SavedData.View;
 }
+
+const LONGEST_FIRST = compare.reverse(
+  compare.by<Flow, number>(({ draft }) => daysOf(draft.keep), compare.numbers),
+);
 
 const flowsOf = (tree: Tree, { channels }: framer.DiskUsage): Flow[] => {
   const flows = new Map<string, Flow>();
@@ -64,22 +82,23 @@ const flowsOf = (tree: Tree, { channels }: framer.DiskUsage): Flow[] => {
     if (stored == null) return;
     const { start, end } = SavedData.viewOf(stored);
     const rule = ruleOf(tree, { type: "channel", key: key.toString() })?.rule;
-    const flow = flows.get(rule?.key ?? "");
+    const draft = rule == null ? KEEP_ALL : draftOf(rule);
+    const id = hash(draft);
+    const flow = flows.get(id);
     if (flow == null) {
-      flows.set(rule?.key ?? "", { rule, channels: [key], stored: { start, end } });
+      flows.set(id, { draft, channels: [key], longer: [], stored: { start, end } });
       return;
     }
     flow.channels.push(key);
     flow.stored.start = Math.min(flow.stored.start, start);
     flow.stored.end = Math.max(flow.stored.end, end);
   });
-  return [...flows.values()];
+  const sorted = [...flows.values()].sort(LONGEST_FIRST);
+  return sorted.map((flow, i) => ({
+    ...flow,
+    longer: sorted.slice(0, i).flatMap(({ channels }) => channels),
+  }));
 };
-
-const KEEP_ALL: Draft = { exceptions: [] };
-
-/** @returns the time in days, where an absent one is forever. */
-const daysOf = (keep?: TimeSpan): number => keep?.days ?? Infinity;
 
 /** New data that stays for some days. */
 interface Rate {
@@ -94,13 +113,29 @@ interface FlowTrend {
   gone: number[];
 }
 
+/**
+ * Measures what the channels of the flow add to those that keep their data longer. The
+ * Core keeps the timestamps that channels share until the last one lets go of them.
+ */
+const loadSizes = async (
+  client: Client,
+  { channels, longer }: Flow,
+  times: TimeRange[],
+): Promise<number[]> => {
+  const [all, before] = await Promise.all([
+    client.diskUsage([...longer, ...channels], times),
+    client.diskUsage(longer, times),
+  ]);
+  return all.timeRanges.map((size, i) => size.sub(before.timeRanges[i]).valueOf());
+};
+
 const loadFlow = async (
   client: Client,
-  { rule, channels, stored }: Flow,
+  flow: Flow,
   ranges: SavedData.LabeledRange[],
   now: number,
 ): Promise<FlowTrend> => {
-  const draft = rule == null ? KEEP_ALL : draftOf(rule);
+  const { draft, stored } = flow;
   const age = Math.min(Math.max((now - stored.start) / DAY, 1), RECENT_DAYS);
   // New data stays as long as the exception that takes it does, or else as the rule.
   const exceptions = longerIn(draft);
@@ -137,15 +172,16 @@ const loadFlow = async (
     return views;
   });
   const views = [...fresh.map(({ views }) => views), ...old];
-  const { timeRanges } = await client.diskUsage(
-    channels,
+  const measured = await loadSizes(
+    client,
+    flow,
     views.flat().map(SavedData.toTimeRange),
   );
   let next = 0;
   const sizes = views.map(({ length }) => {
     const from = next;
     next += length;
-    return math.sum(timeRanges.slice(from, next).map((size) => size.valueOf()));
+    return math.sum(measured.slice(from, next));
   });
   let gone = 0;
   return {
