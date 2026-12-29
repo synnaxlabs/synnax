@@ -66,11 +66,7 @@ func (p *Pipeline) ExecFunc(req Request, emit func(Response) error) Response {
 		// The StreamIterator can still wait to send a response, so only a cancel ends
 		// it. That cancel is not an error of the read.
 		p.Shutdown()
-		err := p.stop()
-		if errors.Is(err, context.Canceled) {
-			err = nil
-		}
-		p.stopErr = errors.Combine(emitErr, err)
+		p.stopErr = errors.Combine(emitErr, errors.Skip(p.stop(), context.Canceled))
 	}()
 	requests := p.Requests.Inlet()
 	for {

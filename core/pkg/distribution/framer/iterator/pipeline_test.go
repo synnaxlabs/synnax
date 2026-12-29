@@ -22,6 +22,21 @@ import (
 	"github.com/synnaxlabs/x/signal"
 )
 
+// expectReturns fails the spec with every goroutine's stack if f stalls.
+func expectReturns(f func()) {
+	GinkgoHelper()
+	done := make(chan struct{})
+	go func() {
+		defer GinkgoRecover()
+		defer close(done)
+		f()
+	}()
+	Eventually(done).WithTimeout(10*time.Second).Should(BeClosed(), func() string {
+		stacks := make([]byte, 1<<20)
+		return string(stacks[:runtime.Stack(stacks, true)])
+	})
+}
+
 var _ = Describe("Pipeline", func() {
 	errRead := errors.New("read failed")
 
@@ -51,21 +66,6 @@ var _ = Describe("Pipeline", func() {
 			Shutdown:  cancel,
 			WaitGroup: sCtx,
 		}
-	}
-
-	// expectReturns fails the spec with every goroutine's stack if f stalls.
-	expectReturns := func(f func()) {
-		GinkgoHelper()
-		done := make(chan struct{})
-		go func() {
-			defer GinkgoRecover()
-			defer close(done)
-			f()
-		}()
-		Eventually(done).WithTimeout(10*time.Second).Should(BeClosed(), func() string {
-			stacks := make([]byte, 1<<20)
-			return string(stacks[:runtime.Stack(stacks, true)])
-		})
 	}
 
 	It("Should return the ack of a request and collect its data", func() {

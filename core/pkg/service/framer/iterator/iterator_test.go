@@ -771,8 +771,20 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						To(MatchSeriesDataV(value))
 					Expect(iter.Close()).To(Succeed())
 				}
+				MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "constant_plain",
+					Expression: "return 5.0",
+				}))
+				tripled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "constant_plain_tripled",
+					Expression: "return constant_plain * 3",
+					Operations: []calculation.Operation{
+						{Variant: calculation.MaxOperation{Window: window}},
+					},
+				}))
 				expectRead(constant.Key(), 5)
 				expectRead(doubled.Key(), 10)
+				expectRead(tripled.Key(), 15)
 			})
 
 			It("Should carry calculation state across domains", func(

@@ -12,7 +12,6 @@ package iterator_test
 import (
 	"context"
 	"io"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -583,15 +582,11 @@ var _ = Describe("New", func() {
 			RouteInletsTo:    []address.Address{"reader"},
 			RouteOutletsFrom: []address.Address{"failing"},
 		}, alamos.Instrumentation{})
-		done := make(chan struct{})
-		go func() {
-			defer GinkgoRecover()
-			defer close(done)
+		expectReturns(func() {
 			Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 			Expect(iter.Error()).To(MatchError(errPart))
 			Expect(iter.Close()).To(MatchError(errPart))
-		}()
-		Eventually(done).WithTimeout(10 * time.Second).Should(BeClosed())
+		})
 	})
 
 	It("Should turn a panic of the stream into its error", func(ctx SpecContext) {
