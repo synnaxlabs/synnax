@@ -223,10 +223,8 @@ export const RangesSelect = ({
   );
   const keys = startsWord(ANY_ENTRY.name, text) ? [ANY_RANGE, ...list.data] : list.data;
   const shown = keys.filter((key) => !taken.has(key));
-  // The labels answer the text late, and until then they are those of an older text.
-  let search: "searching" | "answered" | "failed" = "searching";
-  if (list.answered ? list.searchTerm === term : term === "") search = "answered";
-  else if (list.variant === "error" || list.variant === "disabled") search = "failed";
+  // Until the search of the text ends, the labels are those of an older text.
+  const searching = text !== "" && list.settledTerm !== term;
   // Wrong ranges leave the data in the right ones to be deleted, so Enter picks only an
   // exact name or the only match. A match can be taken, and the search of the Core also
   // finds names that are only close to the text.
@@ -235,7 +233,7 @@ export const RangesSelect = ({
   if (exact.length === 0 && keys.length === 1)
     clear = keys.filter((key) => startsWord(get(key)?.name ?? "", text));
   let hover = -1;
-  if (text !== "" && search === "answered")
+  if (text !== "" && !searching && list.answered)
     // With no option left, the first one is the button that creates a label.
     if (shown.length === 0) hover = 0;
     else if (clear.length === 1) hover = shown.indexOf(clear[0]);
@@ -243,19 +241,18 @@ export const RangesSelect = ({
   // A user who types a name and pushes Enter is faster than the search, so the Enter
   // waits for the labels of its text. A failed search ends the wait.
   const [entered, setEntered] = useState(false);
-  const waiting = visible && text !== "" && search === "searching";
   useEffect(() => {
-    if (!waiting) return;
+    if (!searching) return;
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== "Enter" || isComposing(e)) return;
       if (e.target instanceof HTMLInputElement) setEntered(true);
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [waiting]);
+  }, [searching]);
   const create = Label.useCreate({ onCreate: onChange });
   useEffect(() => {
-    if (!entered || waiting) return;
+    if (!entered || searching) return;
     setEntered(false);
     if (!visible || hover === -1) return;
     // The Enter does what it does on the highlighted option.
@@ -263,7 +260,7 @@ export const RangesSelect = ({
     else if (canCreate) create(term.trim());
     else return;
     setVisible(false);
-  }, [entered, waiting]);
+  }, [entered, searching]);
   return (
     <Select.Single<string, RangesEntry | undefined>
       resourceName="label"
@@ -283,7 +280,7 @@ export const RangesSelect = ({
       status={list.status}
       virtual={false}
       initialHover={hover}
-      keysActive={search === "searching" ? false : undefined}
+      keysActive={searching ? false : undefined}
       variant="floating"
       disabled={disabled}
       preview={preview}

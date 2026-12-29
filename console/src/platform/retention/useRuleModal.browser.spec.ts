@@ -363,6 +363,8 @@ describe("useRuleModal", () => {
       const target = targetOf(ch);
       await createRule(target, { keep: TimeSpan.days(30), keepLonger: [{}] });
       await open(target, { client: user });
+      // The dialog can open before the rule loads its exceptions.
+      await waitFor(() => expect(triggers(RANGES)).toHaveLength(1));
       openList(RANGES, 0);
     };
 
@@ -504,6 +506,20 @@ describe("useRuleModal", () => {
       });
     });
 
+    it("should hold Enter for the text typed after a failed search", async () => {
+      const name = uniqueName("static");
+      await createLabels(name);
+      await openRanges();
+      let fails = true;
+      failRequests(client, (t) => fails && t === "/label/retrieve", new Error("down"));
+      await typeLabel("cold");
+      expect(await screen.findByText("Failed to retrieve labels")).toBeTruthy();
+      fails = false;
+      await typeLabel(name);
+      await pushEnter(SEARCH);
+      await waitFor(() => expect(triggers(RANGES)[0].textContent).toContain(name));
+    });
+
     describe("before the labels of the text arrive", () => {
       /** Pushes Enter for the text while the list still shows the label shown. */
       const enterEarly = async (shown: string, text: string, user = client) => {
@@ -578,6 +594,19 @@ describe("useRuleModal", () => {
         expect(await screen.findByText(`No labels match "${name}"`)).toBeTruthy();
         expectKept("Any range");
         expect(screen.getAllByDisplayValue(name)).toHaveLength(1);
+      });
+
+      it("should pick none when the list closes after Enter", async () => {
+        const [first, second] = [uniqueName("hotfire"), uniqueName("static")];
+        await createLabels(first, second);
+        const held = await enterEarly(first, second);
+        openList(RANGES, 0);
+        await waitFor(() => expect(screen.queryByPlaceholderText(SEARCH)).toBeNull());
+        held.release();
+        openList(RANGES, 0);
+        await typeLabel(second);
+        await findLit(second);
+        expectKept("Any range");
       });
 
       it("should pick none when the text changes after Enter", async () => {

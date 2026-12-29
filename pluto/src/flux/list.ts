@@ -118,6 +118,12 @@ export type UseListReturn<K extends record.Key, E extends record.Keyed<K>> = Omi
    * list reads that term. Empty while the list has no answer.
    */
   searchTerm: string;
+  /**
+   * The search term of the last read that ended: in an answer when answered is set, and
+   * else in a failure. A list still searches while this differs from the term given to
+   * search. Undefined until a read ends.
+   */
+  settledTerm: string | undefined;
 };
 
 /** A window and the search term it answers. */
@@ -232,12 +238,17 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
   const shown = list == null || current != null ? undefined : last;
   const window = current ?? shown?.window;
   const searchTerm = window == null ? "" : (shown?.searchTerm ?? term);
+  const [failedTerm, setFailedTerm] = useState<string | undefined>();
+  // With no Core or no query, no read ever starts.
+  const endedTerm = list == null ? term : failedTerm;
+  const settledTerm = window == null ? endedTerm : searchTerm;
   const reading = useRef<object | null>(null);
 
   const read = async (step: string, run: () => Promise<unknown>): Promise<void> => {
     const token = {};
     reading.current = token;
     setStatus(loadingResult<null>(step));
+    setFailedTerm(undefined);
     let next: Result<null> = successResult<null>(step, null);
     try {
       await run();
@@ -248,7 +259,10 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     reading.current = null;
     // A failed read drops the last answer, so neither the error nor a retry shows
     // records from an earlier query.
-    if (next.variant === "error") setLast(undefined);
+    if (next.variant === "error") {
+      setLast(undefined);
+      setFailedTerm(term);
+    }
     setStatus(next);
   };
 
@@ -391,6 +405,7 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     more,
     search,
     searchTerm,
+    settledTerm,
   };
   if (client == null) return { ...nullClientResult<K[]>(op), ...rest };
   if (listQuery == null) return { ...noQueryResult<K[]>(op), ...rest };
