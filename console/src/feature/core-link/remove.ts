@@ -21,9 +21,9 @@ import { errors } from "@synnaxlabs/x";
 /** What the delete of a link touches on this Core. */
 export interface Scope {
   link: link.Link;
-  /** The secret of the link, unless something else uses it or the caller may not see it. */
+  /** The secret, unless something else uses it or the caller may not see it. */
   secret?: secret.Secret;
-  /** The user that the other Core logs in as, if there is one that the caller may see. */
+  /** The user that the other Core logs in as, if the caller may see one. */
   user?: user.User;
   /** Whether a person can log in as the user, with a password or a provider account. */
   isUserPersonal: boolean;

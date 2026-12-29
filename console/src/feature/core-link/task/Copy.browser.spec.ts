@@ -17,9 +17,19 @@ import {
 import { TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { assert, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
+import { createIdleLink } from "@/platform/core-link/testutil";
 import {
   awaitEditableForm,
   clickDeploy,
@@ -85,6 +95,24 @@ describe("Copy form", () => {
       { renameIfTaken: true },
     );
 
+  /** Answers for the Core what the start of a copy would do on the other one. */
+  const answerPlan = (
+    plan: (config: link.copy.PlacedConfig) => Partial<link.copy.Plan>,
+  ) =>
+    vi
+      .spyOn(client.links.copies, "plan")
+      .mockImplementation(async (config) =>
+        link.copy.planZ.parse(await Promise.resolve(plan(config))),
+      );
+
+  beforeEach(() => {
+    answerPlan(() => ({}));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const renderCopy = async (taskKey: task.Key) => {
     const rendered = await renderTaskFormTab(
       CoreLink.Task.FORMS[CoreLink.Task.COPY_TYPE],
@@ -140,6 +168,92 @@ describe("Copy form", () => {
     const { container } = await renderCopy(key);
     await clickDeploy(container);
     expect(await screen.findByText("Choose something to copy")).toBeTruthy();
+  });
+
+  describe("projects", () => {
+    const WHOLE: link.copy.Source[] = [{ every: 1, excluded: false }];
+
+    it("should show a new project, and take another one that a person picks", async () => {
+      const here = await client.projects.create({ name: uniqueName("Engine tests") });
+      const there = await client.projects.create({ name: uniqueName("Archive") });
+      const plan = answerPlan(({ projects: [picked] }) => ({
+        projects: [
+          picked == null
+            ? { project: here.key, name: here.name }
+            : { ...picked, name: there.name },
+        ],
+      }));
+      const { key } = await createTask(WHOLE);
+      await renderCopy(key);
+      const trigger = await screen.findByText(`${here.name} (new)`);
+      fireEvent.click(trigger);
+      fireEvent.click(await screen.findByRole("option", { name: there.name }));
+      await waitFor(() =>
+        expect(plan.mock.lastCall?.[0].projects).toEqual([
+          { project: here.key, there: there.key },
+        ]),
+      );
+      await waitFor(() => expect(screen.queryByText(`${here.name} (new)`)).toBeNull());
+      screen.getByText(there.name);
+    });
+
+    it("should leave out the channel of a taken path when asked", async () => {
+      const ch = await newStoredChannel(client);
+      const plan = answerPlan(({ sources }) => ({
+        taken: sources.some(({ excluded }) => excluded)
+          ? []
+          : [{ path: ch.name, channels: [ch.key], reason: "Another channel has it" }],
+      }));
+      const { key } = await createTask(WHOLE);
+      await renderCopy(key);
+      await screen.findByText("1 path is taken there");
+      screen.getByText("Another channel has it");
+      fireEvent.click(screen.getByRole("button", { name: `Do not copy ${ch.name}` }));
+      await waitFor(() => expect(screen.queryByText(/taken there/)).toBeNull());
+      expect(plan.mock.lastCall?.[0].sources).toEqual([
+        ...WHOLE,
+        { item: { type: "channel", channel: ch.key }, every: 1, excluded: true },
+      ]);
+    });
+
+    it("should say that the choice holds no channel yet", async () => {
+      const { key } = await createTask(WHOLE);
+      await renderCopy(key);
+      await screen.findByText("No channels to copy yet");
+    });
+
+    it("should check again when a path was solved on the other Core", async () => {
+      let isSolved = false;
+      answerPlan(() => ({
+        taken: isSolved ? [] : [{ path: "a.b", channels: [1], reason: "Taken" }],
+      }));
+      const { key } = await createTask(WHOLE);
+      await renderCopy(key);
+      await screen.findByText("a.b");
+      isSolved = true;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(screen.queryByText("a.b")).toBeNull());
+    });
+
+    it("should say that it cannot check while the link is down", async () => {
+      const plan = answerPlan(() => ({}));
+      const idle = await createIdleLink(client, uniqueName("Central"));
+      const { key } = await createTask(WHOLE, idle.key);
+      await renderCopy(key);
+      await screen.findByText(
+        `${idle.name} is not connected, so its projects and paths cannot be checked.`,
+      );
+      expect(plan).not.toHaveBeenCalled();
+    });
+
+    it("should say why the check failed", async () => {
+      answerPlan(() => {
+        throw new Error("the other Core refused");
+      });
+      const { key } = await createTask(WHOLE);
+      await renderCopy(key);
+      await screen.findByText(/the other Core refused/);
+    });
   });
 
   describe("progress", () => {

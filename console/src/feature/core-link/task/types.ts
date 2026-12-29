@@ -17,7 +17,7 @@ export const COPY_TYPE = `${PREFIX}_copy`;
 /** Starts the key of the progress status of the copy to each Core. */
 export const PROGRESS_KEY_PREFIX = `${COPY_TYPE}:`;
 
-export const deployCopyConfigZ = link.copy.configZ.extend({
+export const deployCopyConfigZ = link.copy.placedConfigZ.extend({
   sources: link.copy.sourceZ
     .array()
     .refine((sources) => sources.some(({ excluded }) => !excluded), {
@@ -27,7 +27,7 @@ export const deployCopyConfigZ = link.copy.configZ.extend({
 
 export const COPY_SCHEMAS = {
   type: z.literal(COPY_TYPE),
-  config: link.copy.configZ,
+  config: link.copy.placedConfigZ,
   statusData: z.unknown().optional(),
 } as const satisfies task.Schemas;
 

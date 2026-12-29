@@ -23,6 +23,7 @@ import type { FC, ReactElement } from "react";
 
 import { Sources } from "@/feature/core-link/sources";
 import { OpenButton } from "@/feature/core-link/task/OpenButton";
+import { Placement } from "@/feature/core-link/task/Placement";
 import {
   COPY_SCHEMAS,
   COPY_TYPE,
@@ -136,6 +137,7 @@ const Form: FC = () => (
           helpText="Keep samples there that are deleted here"
         />
       </PForm.Section>
+      <Placement />
       <Progress />
     </PForm.Sections>
   </div>

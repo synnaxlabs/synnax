@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { link } from "@synnaxlabs/client";
+import type { channel, link } from "@synnaxlabs/client";
 
 /** What a copy takes of a channel: one sample of every that many, or nothing. */
 export type Choice = number | "none";
@@ -57,6 +57,16 @@ export const choicesOf = (sources: readonly link.copy.Source[]): Map<string, Cho
       keyOf(item),
       excluded ? "none" : every,
     ]),
+  );
+
+/** Leaves the channels out of what the sources copy. */
+export const exclude = (
+  sources: readonly link.copy.Source[],
+  channels: readonly channel.Key[],
+): link.copy.Source[] =>
+  channels.reduce<link.copy.Source[]>(
+    (next, channel) => setChoice(next, keyOf({ type: "channel", channel }), "none"),
+    [...sources],
   );
 
 /**
