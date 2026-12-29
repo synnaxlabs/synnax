@@ -184,7 +184,7 @@ TEST_F(LogixWriteTest, WarnsAboutRefusals) {
 }
 
 /// @brief it should accept the channel of another tag that is disabled.
-TEST_F(LogixWriteTest, AcceptsTheChannelOfADisabledTag) {
+TEST_F(LogixWriteTest, AcceptsADisabledEntryOnASharedChannel) {
     const auto rate = this->bind("Counts[3]");
     this->bind("Counts[4]");
     this->config["channels"][1]["cmd_channel"] = rate.key;

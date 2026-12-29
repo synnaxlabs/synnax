@@ -379,7 +379,7 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoEntriesOnOneChannel) {
 }
 
 /// @brief it should accept the channel of another entry that is disabled.
-TEST_F(EtherCATReadTest, ParseConfigAcceptsTheChannelOfADisabledEntry) {
+TEST_F(EtherCATReadTest, ParseConfigAcceptsADisabledEntryOnASharedChannel) {
     const auto data_ch = create_data_channel("shared", x::telem::INT32_T);
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));

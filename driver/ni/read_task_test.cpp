@@ -1896,7 +1896,7 @@ TEST(ReadTaskConfigTest, testRejectsChannelOnTwoPorts) {
 }
 
 /// @brief it should accept a channel on two ports when one of them is disabled.
-TEST(ReadTaskConfigTest, testAcceptsTheChannelOfADisabledPort) {
+TEST(ReadTaskConfigTest, testAcceptsADisabledEntryOnASharedChannel) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto ch = create_virtual_channel(*client, x::telem::FLOAT64_T);
     auto j = analog_config_reading(client, {ch.key, ch.key});

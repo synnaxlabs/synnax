@@ -589,7 +589,7 @@ TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
 }
 
 /// @brief it should accept two outputs on one channel when one of them is disabled.
-TEST(WriteTaskConfigTest, testAcceptsTheChannelOfADisabledOutput) {
+TEST(WriteTaskConfigTest, testAcceptsADisabledEntryOnASharedChannel) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     for (const std::string field: {"cmd_channel", "state_channel"}) {
         const auto shared = create_virtual_channel(*client, x::telem::FLOAT64_T);

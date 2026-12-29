@@ -1167,7 +1167,7 @@ TEST_F(TestWriteTask, testDuplicateCommandChannel) {
 }
 
 /// @brief it should accept the command channel of another output that is disabled.
-TEST_F(TestWriteTask, testAcceptsTheChannelOfADisabledOutput) {
+TEST_F(TestWriteTask, testAcceptsADisabledEntryOnASharedChannel) {
     x::json::json task_cfg{
         {"device", this->opc_server.key.to_string()},
         {"channels",

@@ -1658,7 +1658,7 @@ TEST_F(ReadTaskTest, testRejectsChannelOnTwoPorts) {
 }
 
 /// @brief it should accept a channel on two ports when one of them is disabled.
-TEST_F(ReadTaskTest, testAcceptsChannelOnADisabledPort) {
+TEST_F(ReadTaskTest, testAcceptsADisabledEntryOnASharedChannel) {
     auto first = this->analog("AIN0");
     auto second = this->analog("AIN1");
     second["channel"] = first["channel"];

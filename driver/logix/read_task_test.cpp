@@ -470,7 +470,7 @@ TEST_F(LogixReadTest, Interrupts) {
 }
 
 /// @brief it should accept the channel of another tag that is disabled.
-TEST_F(LogixReadTest, AcceptsTheChannelOfADisabledTag) {
+TEST_F(LogixReadTest, AcceptsADisabledEntryOnASharedChannel) {
     const auto rate = create_stored_channel(*this->client);
     this->bind("Rate", rate);
     this->bind("Rate", rate);

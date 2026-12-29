@@ -1108,7 +1108,7 @@ TEST_F(ModbusReadTest, testDuplicateChannelRejected) {
 }
 
 /// @brief it should accept the channel of another entry that is disabled.
-TEST_F(ModbusReadTest, testAcceptsTheChannelOfADisabledEntry) {
+TEST_F(ModbusReadTest, testAcceptsADisabledEntryOnASharedChannel) {
     const auto ch = create_virtual_channel(*client, x::telem::UINT8_T, "dup");
     auto cfg = create_base_config();
     cfg["channels"].push_back(create_channel_config("coil", ch, 0));

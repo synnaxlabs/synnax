@@ -1585,7 +1585,7 @@ TEST_F(TestReadTask, testDuplicateChannel) {
 }
 
 /// @brief it should accept the channel of another node that is disabled.
-TEST_F(TestReadTask, testAcceptsTheChannelOfADisabledNode) {
+TEST_F(TestReadTask, testAcceptsADisabledEntryOnASharedChannel) {
     x::json::json cfg{
         {"data_saving_disabled", false},
         {"device", this->opc_server.key.to_string()},
