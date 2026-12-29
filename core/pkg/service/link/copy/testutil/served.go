@@ -11,6 +11,7 @@ package testutil
 
 import (
 	"context"
+	stdnet "net"
 	"net/http/httptest"
 	"strings"
 	"uuid"
@@ -24,8 +25,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -48,14 +51,34 @@ func ServeOnDisk(ctx context.Context, name string) (c Core, setFull func(full bo
 	return serve(ctx, node, name, &line{}), setFull
 }
 
-func serve(ctx context.Context, node testutil.Node, name string, l *line) Core {
+// ServeLimited opens a Core as Serve does, whose license allows the number of channels.
+func ServeLimited(ctx context.Context, name string, channels uint32) Core {
+	GinkgoHelper()
+	signer, lic := svctestutil.NewSigner(), svctestutil.NewLicense()
+	lic.Channels = channels
+	return serve(ctx, testutil.NewNode(ctx), name, &line{}, service.LayerConfig{
+		License: license.ServiceConfig{
+			Key: signer.Sign(lic), Anchors: signer.Anchors,
+		},
+	})
+}
+
+func serve(
+	ctx context.Context,
+	node testutil.Node,
+	name string,
+	l *line,
+	cfgs ...service.LayerConfig,
+) Core {
 	GinkgoHelper()
 	c := Core{
 		DB:         node.DB,
 		ClusterKey: node.Identity.Key,
-		Layer: MustOpenContext(layer.Open(ctx, node, service.LayerConfig{
-			RootCredentials: auth.Credentials{Username: "root", Password: "p"},
-		})),
+		Layer: MustOpenContext(layer.Open(
+			ctx, node, append(cfgs, service.LayerConfig{
+				RootCredentials: auth.Credentials{Username: "root", Password: "p"},
+			})...,
+		)),
 		Errors: api.NewErrorCodec(),
 	}
 	StartRun(c.Run)
@@ -82,21 +105,67 @@ func serve(ctx context.Context, node testutil.Node, name string, l *line) Core {
 // new user with every right, and waits until it is up.
 func (c *Core) LinkTo(ctx context.Context, to Core, name string) link.Key {
 	GinkgoHelper()
+	return c.LinkAs(ctx, to, name, to.CreateUser(ctx))
+}
+
+// CreateUser creates a user of c with every right.
+func (c *Core) CreateUser(ctx context.Context) (key user.Key) {
+	GinkgoHelper()
+	Expect(c.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		u, err := c.User.NewWriter(tx).Create(ctx, user.User{
+			Name: "link " + uuid.New().String(), Role: c.RBAC.Builtin.OwnerKey,
+		})
+		key = u.Key
+		return err
+	})).To(Succeed())
+	return key
+}
+
+// LinkAs opens a link as LinkTo does, on which c acts as the user of to with key as.
+func (c *Core) LinkAs(
+	ctx context.Context,
+	to Core,
+	name string,
+	as user.Key,
+) link.Key {
+	GinkgoHelper()
 	var apiKey string
 	Expect(to.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		u, err := to.User.NewWriter(tx).Create(ctx, user.User{
-			Name: "link " + uuid.New().String(), Role: to.RBAC.Builtin.OwnerKey,
-		})
-		if err != nil {
-			return err
-		}
 		_, apiKey, err = to.APIKey.NewWriter(tx).Create(
-			ctx, user.ResourceID(u.Key), "link", apikey.Expiry{},
+			ctx, user.ResourceID(as), "link", apikey.Expiry{},
 		)
 		return err
 	})).To(Succeed())
+	key := c.createLink(ctx, name, to.address, apiKey)
+	Eventually(func() error {
+		session, err := c.Link.Session(ctx, key)
+		if err != nil {
+			return err
+		}
+		session.Close()
+		return nil
+	}).Should(Succeed())
+	return key
+}
+
+// LinkDown opens a link with the given name from c to an address where no Core answers.
+func (c *Core) LinkDown(ctx context.Context, name string) link.Key {
+	GinkgoHelper()
+	closed := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
+	address := MustSucceed(net.Parse(closed.Addr().String()))
+	Expect(closed.Close()).To(Succeed())
+	return c.createLink(ctx, name, address, "no key")
+}
+
+func (c *Core) createLink(
+	ctx context.Context,
+	name string,
+	address net.Address,
+	apiKey string,
+) link.Key {
+	GinkgoHelper()
 	l := link.Link{Name: name, Route: link.Route{Variant: link.DialRoute{
-		Address:   to.address,
+		Address:   address,
 		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 	}}}
 	Expect(c.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -111,13 +180,5 @@ func (c *Core) LinkTo(ctx context.Context, to Core, name string) link.Key {
 		l.Secret = s.Base().Key
 		return c.Link.NewWriter(tx).Create(ctx, &l)
 	})).To(Succeed())
-	Eventually(func() error {
-		session, err := c.Link.Session(ctx, l.Key)
-		if err != nil {
-			return err
-		}
-		session.Close()
-		return nil
-	}).Should(Succeed())
 	return l.Key
 }

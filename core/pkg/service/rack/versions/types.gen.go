@@ -49,7 +49,7 @@ const (
 	IntegrationKafka Integration = v3.IntegrationKafka
 	// IntegrationLabjack reads and writes LabJack devices.
 	IntegrationLabjack Integration = v3.IntegrationLabjack
-	// IntegrationLink keeps backups of linked Cores.
+	// IntegrationLink copies channels to linked Cores and keeps their backups.
 	IntegrationLink Integration = v3.IntegrationLink
 	// IntegrationLogix reads and writes Allen-Bradley Logix controllers.
 	IntegrationLogix Integration = v3.IntegrationLogix

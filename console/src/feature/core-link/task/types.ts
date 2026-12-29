@@ -12,12 +12,12 @@ import * as z from "zod";
 
 export const PREFIX = "link";
 
-export const COPY_TYPE = `${PREFIX}_copy`;
+export const COPY_TYPE = link.copy.TASK_TYPE;
 
 /** Starts the key of the progress status of the copy to each Core. */
 export const PROGRESS_KEY_PREFIX = `${COPY_TYPE}:`;
 
-export const deployCopyConfigZ = link.copy.placedConfigZ.extend({
+export const deployCopyConfigZ = link.copy.configZ.extend({
   sources: link.copy.sourceZ
     .array()
     .refine((sources) => sources.some(({ excluded }) => !excluded), {
@@ -27,7 +27,7 @@ export const deployCopyConfigZ = link.copy.placedConfigZ.extend({
 
 export const COPY_SCHEMAS = {
   type: z.literal(COPY_TYPE),
-  config: link.copy.placedConfigZ,
+  config: link.copy.configZ,
   statusData: z.unknown().optional(),
 } as const satisfies task.Schemas;
 

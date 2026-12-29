@@ -81,7 +81,7 @@ export class Client extends statused.Client<
 > {
   /** The client of the backups that this Core keeps of the linked Cores. */
   readonly backups: backup.Client;
-  /** The client of the tasks that copy channels to a linked Core. */
+  /** The client of the tasks that copy channels to the linked Cores. */
   readonly copies: linkCopy.Client;
   private readonly connect: ClientConfig["connect"];
 

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -56,15 +55,11 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Link *link.Service
-	// Core holds the name of this Core, which names the folder of its copies.
-	//
-	// [REQUIRED]
-	Core *core.Service
 	// ClusterKey is the cluster key of this Core.
 	//
 	// [REQUIRED]
 	ClusterKey uuid.UUID
-	// Project holds the names of projects, which name folders of copies.
+	// Project holds the names of projects, by which copies find theirs.
 	//
 	// [REQUIRED]
 	Project *project.Service
@@ -84,6 +79,11 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Task *task.Service
+	// MetricsFolder returns the key of the folder of the metrics of this Core. It is
+	// first called when a task starts or a person asks for a plan.
+	//
+	// [REQUIRED]
+	MetricsFolder func() group.Key
 	// SaveInterval is how often a task that copies saves its progress.
 	//
 	// [OPTIONAL] - Defaults to 10 s.
@@ -107,13 +107,13 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Link = override.Nil(c.Link, other.Link)
-	c.Core = override.Nil(c.Core, other.Core)
 	c.ClusterKey = override.UUID(c.ClusterKey, other.ClusterKey)
 	c.Project = override.Nil(c.Project, other.Project)
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Task = override.Nil(c.Task, other.Task)
+	c.MetricsFolder = override.Nil(c.MetricsFolder, other.MetricsFolder)
 	c.SaveInterval = override.Numeric(c.SaveInterval, other.SaveInterval)
 	c.Retry = c.Retry.Override(other.Retry)
 	return c
@@ -125,13 +125,13 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("link", c.Link)
-	v.NotNil("core", c.Core)
 	v.Ternary("cluster_key", c.ClusterKey == uuid.Nil(), "must be set")
 	v.NotNil("project", c.Project)
 	v.NotNil("group", c.Group)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("task", c.Task)
+	v.NotNil("metrics_folder", c.MetricsFolder)
 	v.Positive("save_interval", c.SaveInterval)
 	return v.Error()
 }
@@ -251,6 +251,49 @@ func (f *Factory) ConfigureTask(
 		}
 	}
 	return ct, nil
+}
+
+// Plan returns where the start of a task with cfg puts copies on the other Core. It
+// changes nothing. It returns an error that wraps link.ErrDown when the link is down,
+// query.ErrNotFound when it does not exist, and validate.ErrValidation when a task
+// cannot copy with cfg.
+func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
+	if err := cfg.Validate(); err != nil {
+		return Plan{}, err
+	}
+	var l link.Link
+	if err := f.cfg.Link.NewRetrieve().
+		Where(link.MatchKeys(cfg.Link)).
+		Entry(&l).
+		Exec(ctx, f.cfg.DB); err != nil {
+		return Plan{}, err
+	}
+	there := &there{link: f.cfg.Link, key: cfg.Link, here: f.cfg.ClusterKey}
+	defer there.close()
+	cluster, err := there.cluster(ctx)
+	if err != nil {
+		return Plan{}, err
+	}
+	if cluster == there.here {
+		return Plan{}, errSelf
+	}
+	copies, err := there.copies(ctx)
+	if err != nil {
+		return Plan{}, err
+	}
+	p, err := f.cfg.newPlacement(ctx, cfg, l.Name)
+	if err != nil {
+		return Plan{}, err
+	}
+	unknown := p.here
+	if known, ok := f.progress.find(cluster); ok {
+		p.paired = known.pairs()
+		unknown = known.unknown(p.here)
+	}
+	if err = there.plan(ctx, p, copies, unknown); err != nil {
+		return Plan{}, err
+	}
+	return p.plan(), nil
 }
 
 // Unsent is a time of a channel that a task still copies from storage.

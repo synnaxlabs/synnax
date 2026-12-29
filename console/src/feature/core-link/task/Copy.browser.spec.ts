@@ -96,9 +96,7 @@ describe("Copy form", () => {
     );
 
   /** Answers for the Core what the start of a copy would do on the other one. */
-  const answerPlan = (
-    plan: (config: link.copy.PlacedConfig) => Partial<link.copy.Plan>,
-  ) =>
+  const answerPlan = (plan: (config: link.copy.Config) => Partial<link.copy.Plan>) =>
     vi
       .spyOn(client.links.copies, "plan")
       .mockImplementation(async (config) =>

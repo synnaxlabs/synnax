@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
@@ -35,7 +34,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
@@ -50,10 +48,7 @@ type sender struct {
 	factory *linkcopy.Factory
 	// saveInterval is that of the next factory.
 	saveInterval telem.TimeSpan
-	// metrics is the folder of the metrics channels, which the Core stores all the
-	// time.
-	metrics group.Group
-	close   func()
+	close        func()
 }
 
 func serveSender(ctx context.Context, name string) *sender {
@@ -61,10 +56,6 @@ func serveSender(ctx context.Context, name string) *sender {
 	s := &sender{
 		Core: testutil.Serve(ctx, name), saveInterval: 50 * telem.Millisecond,
 	}
-	Expect(s.Group.NewRetrieve().
-		Where(group.MatchNames("Metrics")).
-		Entry(&s.metrics).
-		Exec(ctx, s.DB)).To(Succeed())
 	StartRun(s.beat)
 	s.reopen(ctx)
 	return s
@@ -95,18 +86,9 @@ func (s *sender) beat(ctx context.Context) error {
 	}
 }
 
-// everything returns a config that copies every channel that a spec makes on s.
-func (s *sender) everything(to link.Key) linkcopy.Config {
-	return linkcopy.Config{Link: to, Sources: []linkcopy.Source{
-		{Every: 1},
-		{
-			Item: &linkcopy.Item{
-				Variant: linkcopy.GroupItem{Group: s.metrics.Key},
-			},
-			Every:    1,
-			Excluded: true,
-		},
-	}}
+// wholeCore returns a config that copies every channel that a spec makes.
+func wholeCore(to link.Key) linkcopy.Config {
+	return linkcopy.Config{Link: to, Sources: []linkcopy.Source{{Every: 1}}}
 }
 
 // reopen closes the factory of s and opens a new one, as a restart of the Core does.
@@ -116,18 +98,19 @@ func (s *sender) reopen(ctx context.Context) {
 		s.close()
 	}
 	s.factory = MustSucceed(linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
-		DB:           s.DB,
-		Status:       s.Status,
-		Link:         s.Link,
-		Core:         s.Layer.Core,
-		ClusterKey:   s.ClusterKey,
-		Project:      s.Project,
-		Group:        s.Group,
-		Channel:      s.Channel,
-		Framer:       s.Framer,
-		Task:         s.Task,
-		SaveInterval: s.saveInterval,
-		Retry:        breaker.Config{BaseInterval: 10 * time.Millisecond},
+		DB:         s.DB,
+		Status:     s.Status,
+		Link:       s.Link,
+		ClusterKey: s.ClusterKey,
+		Project:    s.Project,
+		Group:      s.Group,
+		Channel:    s.Channel,
+		Framer:     s.Framer,
+		Task:       s.Task,
+		// The folder is that of the running Core.
+		MetricsFolder: s.Metrics.Folder,
+		SaveInterval:  s.saveInterval,
+		Retry:         breaker.Config{BaseInterval: 10 * time.Millisecond},
 	}))
 	f := s.factory
 	stop := StartRun(f.Run)
@@ -313,7 +296,7 @@ func (s *sender) rename(ctx context.Context, names map[channel.Key]string) {
 	})).To(Succeed())
 }
 
-// path returns the names of the folders of ch on c and its own name.
+// path returns the names of the project and of the folders of ch on c, then its own.
 func path(ctx context.Context, c testutil.Core, ch channel.Channel) string {
 	GinkgoHelper()
 	names := []string{ch.Name}
@@ -327,6 +310,14 @@ func path(ctx context.Context, c testutil.Core, ch channel.Channel) string {
 		if in = nil; g.Parent != nil && g.Parent.Type == resource.TypeGroup {
 			in = new(MustSucceed(group.KeyFromResourceID(*g.Parent)))
 		}
+	}
+	if ch.Project != nil {
+		var p project.Project
+		Expect(c.Project.NewRetrieve().
+			Where(project.MatchKeys(*ch.Project)).
+			Entry(&p).
+			Exec(ctx, c.DB)).To(Succeed())
+		names = append([]string{p.Name}, names...)
 	}
 	return strings.Join(names, ".")
 }
@@ -345,7 +336,7 @@ var _ = Describe("Copy", func() {
 		here, other = serveSender(ctx, "Core A"), testutil.Serve(ctx, "Core B")
 		line = here.LinkTo(ctx, other, "Core B")
 	})
-	everything := func() linkcopy.Config { return here.everything(line) }
+	everything := func() linkcopy.Config { return wholeCore(line) }
 	// restart stops the task of stop, opens the factory again, and starts t.
 	restart := func(ctx context.Context, stop func(), t task.Task) func() {
 		GinkgoHelper()
@@ -354,126 +345,32 @@ var _ = Describe("Copy", func() {
 		return here.start(ctx, t)
 	}
 
-	It("Should copy stored and live samples into the folders of this Core", func(
+	It("Should write no channel there when nothing changed here", func(
 		ctx SpecContext,
 	) {
-		p := project.Project{Name: "Engine 1.2"}
-		tanks := group.Group{Name: "Tanks", Scope: resource.TypeChannel}
-		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := here.Project.NewWriter(tx).Create(ctx, &p); err != nil {
-				return err
-			}
-			tanks.Parent = new(project.ResourceID(p.Key))
-			return here.Group.NewWriter(tx).Create(ctx, &tanks)
-		})).To(Succeed())
-		keys := append(
-			here.channels(ctx, nil, "ambient"),
-			here.channels(ctx, &tanks.Key, "p_01")...,
+		keys := here.channels(ctx, nil, "p_01", "p_02", "p_03")
+		here.store(ctx, keys, 1)
+		t := here.newTask(ctx, "Copy", everything())
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1)
+		stop()
+		here.rename(ctx, map[channel.Key]string{keys[1]: "p_04"})
+		written := make(chan channel.Key, 10)
+		disconnect := other.Channel.Observe().OnChange(
+			func(_ context.Context, r gorp.TxReader[channel.Key, *channel.Channel]) {
+				for c := range r {
+					written <- c.Key
+				}
+			},
 		)
-		here.store(ctx, keys, 1, 2, 3)
-		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", linkcopy.Config{
-			Link: line, Sources: []linkcopy.Source{{Every: 1}},
-		})))
-		here.arrive(ctx, other, keys, 1, 2, 3)
-		here.store(ctx, keys, 10, 11)
-		here.arrive(ctx, other, keys, 1, 2, 3, 10, 11)
-		Expect(path(ctx, other, MustSucceed(here.copyOf(ctx, other, keys[0])))).
-			To(Equal("Core A.ambient"))
-		Expect(path(ctx, other, MustSucceed(here.copyOf(ctx, other, keys[1])))).
-			To(Equal("Core A.Engine 1_2.Tanks.p_01"))
-	})
-
-	Describe("Names", func() {
-		It("Should keep a number while the wanted name is taken there", func(
-			ctx SpecContext,
-		) {
-			keys := here.channels(ctx, nil, "p_01")
-			here.store(ctx, keys, 1)
-			t := here.newTask(ctx, "Copy", everything())
-			stop := here.start(ctx, t)
-			here.arrive(ctx, other, keys, 1)
-			stop()
-			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
-
-			By("Taking the name and one number there while the copy has another one")
-			var blocker channel.Channel
-			Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				w := other.Channel.NewWriter(tx)
-				if err := w.Rename(ctx, held.Key(), "p_01 (2)", false); err != nil {
-					return err
-				}
-				blocker = channel.Channel{
-					Name: "p_01", DataType: telem.Int64T, Group: held.Group,
-				}
-				return w.Create(ctx, &blocker)
-			})).To(Succeed())
-			values := append(make([]int64, 0, 3), 1)
-			for _, second := range []int64{10, 11} {
-				values = append(values, second)
-				stop = here.start(ctx, t)
-				here.store(ctx, keys, second)
-				here.arrive(ctx, other, keys, values...)
-				stop()
-				Expect(here.copyOf(ctx, other, keys[0])).
-					To(HaveField("Name", "p_01 (2)"))
-			}
-
-			By("Taking the wanted name once it is free")
-			Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return other.Channel.NewWriter(tx).Delete(ctx, blocker.Key(), false)
-			})).To(Succeed())
-			DeferCleanup(here.start(ctx, t))
-			Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
-				Should(HaveField("Name", "p_01"))
-		})
-
-		It("Should have the names of two swapped channels right at the second start",
-			func(ctx SpecContext) {
-				keys := here.channels(ctx, nil, "p_01", "p_02")
-				here.store(ctx, keys, 1)
-				t := here.newTask(ctx, "Copy", everything())
-				stop := here.start(ctx, t)
-				here.arrive(ctx, other, keys, 1)
-				stop()
-				for i, name := range []string{"p_03", "p_01", "p_02"} {
-					here.rename(ctx, map[channel.Key]string{keys[i%2]: name})
-				}
-				stop = here.start(ctx, t)
-				here.store(ctx, keys, 5)
-				here.arrive(ctx, other, keys, 1, 5)
-				DeferCleanup(restart(ctx, stop, t))
-				Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
-					Should(HaveField("Name", "p_02"))
-				Expect(here.copyOf(ctx, other, keys[1])).To(HaveField("Name", "p_01"))
-			})
-
-		It("Should write no channel there when nothing changed here", func(
-			ctx SpecContext,
-		) {
-			keys := here.channels(ctx, nil, "p_01", "p_02", "p_03")
-			here.store(ctx, keys, 1)
-			t := here.newTask(ctx, "Copy", everything())
-			stop := here.start(ctx, t)
-			here.arrive(ctx, other, keys, 1)
-			stop()
-			here.rename(ctx, map[channel.Key]string{keys[1]: "p_04"})
-			written := make(chan channel.Key, 10)
-			disconnect := other.Channel.Observe().OnChange(
-				func(_ context.Context, r gorp.TxReader[channel.Key, *channel.Channel]) {
-					for c := range r {
-						written <- c.Key
-					}
-				},
-			)
-			DeferCleanup(func() { disconnect() })
-			DeferCleanup(here.start(ctx, t))
-			here.store(ctx, keys, 5)
-			here.arrive(ctx, other, keys, 1, 5)
-			changed := MustSucceed(here.copyOf(ctx, other, keys[1]))
-			Expect(changed.Name).To(Equal("p_04"))
-			Expect(written).To(Receive(Equal(changed.Key())))
-			Expect(written).ToNot(Receive())
-		})
+		DeferCleanup(func() { disconnect() })
+		DeferCleanup(here.start(ctx, t))
+		here.store(ctx, keys, 5)
+		here.arrive(ctx, other, keys, 1, 5)
+		changed := MustSucceed(here.copyOf(ctx, other, keys[1]))
+		Expect(changed.Name).To(Equal("p_04"))
+		Expect(written).To(Receive(Equal(changed.Key())))
+		Expect(written).ToNot(Receive())
 	})
 
 	Describe("A channel that was deleted there", func() {
@@ -675,39 +572,6 @@ var _ = Describe("Copy", func() {
 			Expect(here.factory.Unsent(ctx)).
 				To(HaveEach(HaveField("TimeRange.Start", BeNumerically(">", last))))
 		}, SpecTimeout(2*time.Minute))
-	})
-
-	It("Should keep the channels of two Cores with one name apart, in one plot", func(
-		ctx SpecContext,
-	) {
-		twin := serveSender(ctx, "Core A")
-		back := twin.LinkTo(ctx, other, "Core B")
-		mine, theirs := here.channels(ctx, nil, "p_01"), twin.channels(ctx, nil, "p_01")
-		here.store(ctx, mine, 1)
-		twin.store(ctx, theirs, 2)
-		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
-		here.arrive(ctx, other, mine, 1)
-		DeferCleanup(twin.start(ctx, twin.newTask(ctx, "Copy", twin.everything(back))))
-		twin.arrive(ctx, other, theirs, 2)
-		first := MustSucceed(here.copyOf(ctx, other, mine[0]))
-		second := MustSucceed(twin.copyOf(ctx, other, theirs[0]))
-		Expect(path(ctx, other, first)).To(Equal("Core A.p_01"))
-		Expect(path(ctx, other, second)).To(Equal("Core A (1).p_01"))
-		Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			p := project.Project{Name: "Review"}
-			if err := other.Project.NewWriter(tx).Create(ctx, &p); err != nil {
-				return err
-			}
-			return other.LinePlot.NewWriter(tx).Create(ctx, new(defaults.Fill(
-				lineplot.LinePlot{
-					Project: &p.Key,
-					Name:    "Both",
-					Channels: lineplot.Channels{
-						Y1: channel.Keys{first.Key(), second.Key()},
-					},
-				},
-			)))
-		})).To(Succeed())
 	})
 
 	It("Should refuse a second task that copies to one Core", func(ctx SpecContext) {
@@ -975,7 +839,11 @@ var _ = Describe("Copy", func() {
 
 		DescribeTable(
 			"Should refuse a config",
-			func(ctx SpecContext, sources func(folder group.Key) []linkcopy.Source, why string) {
+			func(
+				ctx SpecContext,
+				sources func(folder group.Key) []linkcopy.Source,
+				why string,
+			) {
 				racks := group.Group{Name: "Racks", Scope: resource.TypeRack}
 				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return here.Group.NewWriter(tx).Create(ctx, &racks)
@@ -1013,7 +881,11 @@ var _ = Describe("Copy", func() {
 
 		DescribeTable(
 			"Should refuse a start",
-			func(ctx SpecContext, sources func(ctx context.Context) []linkcopy.Source, why string) {
+			func(
+				ctx SpecContext,
+				sources func(ctx context.Context) []linkcopy.Source,
+				why string,
+			) {
 				cfg := everything()
 				cfg.Sources = sources(ctx)
 				t := here.newTask(ctx, "Copy", cfg)

@@ -11,6 +11,7 @@ package copy
 
 import (
 	"context"
+	"fmt"
 	"time"
 	"uuid"
 
@@ -21,10 +22,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -97,7 +98,10 @@ func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error
 		return nil, refuse("The task names no channels. Add the channels to copy, " +
 			"and start it again.")
 	}
-	if _, _, err := t.resolve(ctx); err != nil {
+	if err := t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		_, _, err := t.factoryCfg.resolve(ctx, snap, t.cfg.Sources)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return t.run, nil
@@ -130,6 +134,10 @@ type target struct {
 	copied   []copied
 	// gone holds the kind of each item of the sources that this Core no longer has.
 	gone []string
+	// taken are the paths on the other Core that channels cannot use.
+	taken []TakenPath
+	// unlicensed counts the channels that the license of the other Core refused.
+	unlicensed int
 }
 
 // copyTo copies to the Core with name until ctx ends or the link leads to another Core.
@@ -236,13 +244,13 @@ func (t *copyTask) prepare(
 	); err != nil {
 		return target{}, err
 	}
-	here, stored, err := t.resolve(ctx)
+	p, err := t.factoryCfg.newPlacement(ctx, t.cfg, name)
 	if err != nil {
 		return target{}, err
 	}
-	to.copied = here
+	to.copied = p.here
 	if err = t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		to.gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, stored)
+		to.gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, p.stored)
 		return err
 	}); err != nil {
 		return target{}, err
@@ -251,67 +259,28 @@ func (t *copyTask) prepare(
 	if err != nil {
 		return target{}, err
 	}
-	added := to.progress.know(here, stored)
-	missing := lo.Reject(added, func(c copied, _ int) bool {
-		_, ok := copies[c.Key()]
-		return ok
-	})
-	if len(missing) > 0 {
-		places, err := t.places(ctx, there, missing)
-		if err != nil {
-			return target{}, err
-		}
-		if err = there.create(ctx, places); err != nil {
-			return target{}, err
-		}
-	}
-	if err = there.update(ctx, here, copies); err != nil {
+	p.paired = to.progress.pairs()
+	unknown := to.progress.know(p.here, p.stored)
+	if err = there.plan(ctx, p, copies, unknown); err != nil {
 		return target{}, err
 	}
+	if err = there.update(ctx, p, copies); err != nil {
+		return target{}, err
+	}
+	if err = there.create(ctx, p); err != nil {
+		return target{}, err
+	}
+	to.taken, to.unlicensed = p.taken, p.unlicensed
+	to.progress.pair(p.pairs())
 	// The copies come first: a channel of the progress with no copy counts as deleted.
-	to.progress.add(added)
+	made := set.New(lo.Map(p.channels, func(ch thereChannel, _ int) channel.Key {
+		return ch.Origin.Channel
+	})...)
+	to.progress.add(lo.Filter(unknown, func(c copied, _ int) bool {
+		_, ok := copies[c.Key()]
+		return ok || made.Contains(c.Key())
+	}))
 	return to, nil
-}
-
-func (t *copyTask) resolve(ctx context.Context) (
-	here []copied, stored channelSet, err error,
-) {
-	err = t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		var err error
-		here, stored, err = resolve(
-			ctx,
-			snap,
-			t.factoryCfg.Channel,
-			t.factoryCfg.ClusterKey,
-			t.cfg.Sources,
-		)
-		return err
-	})
-	return here, stored, err
-}
-
-// places returns where the copies of missing go.
-func (t *copyTask) places(
-	ctx context.Context,
-	there *there,
-	missing []copied,
-) ([]place, error) {
-	name, _, err := t.factoryCfg.Core.Name(ctx, t.factoryCfg.DB)
-	if err != nil {
-		return nil, err
-	}
-	var projects []project.Project
-	if err := t.factoryCfg.Project.NewRetrieve().
-		Entries(&projects).
-		Exec(ctx, t.factoryCfg.DB); err != nil {
-		return nil, err
-	}
-	names := lo.SliceToMap(projects, func(p project.Project) (project.Key, string) {
-		return p.Key, p.Name
-	})
-	return lo.Map(missing, func(c copied, _ int) place {
-		return there.placeOf(c, name, names[c.path.Project])
-	}), nil
 }
 
 // copiesOf returns the copies that the Core of to holds now. It returns errMoved when
@@ -388,6 +357,13 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 		warn("The connection to "+to.name+" is too slow",
 			"Live samples are more than 2 s late, so some of them wait and go later. "+
 				"Copy fewer channels, or fewer samples of some of them.")
+	case to.unlicensed > 0:
+		warn(count(to.unlicensed, "channel")+" not copied to "+to.name,
+			"The license of "+to.name+" allows no more channels. Copy fewer channels, "+
+				"or activate a license there that allows more, and start the task "+
+				"again.")
+	case len(to.taken) > 0:
+		warn(takenMessage(to), takenDescription(to))
 	case len(to.gone) > 0:
 		warn(countGone(to.gone)+" deleted on this Core",
 			"The task copies nothing for what is gone. Take it out of the task.")
@@ -402,4 +378,26 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 	default:
 		t.Report(ctx, "", nil)
 	}
+}
+
+func takenMessage(to target) string {
+	verb := " are"
+	if len(to.taken) == 1 {
+		verb = " is"
+	}
+	return count(len(to.taken), "path") + verb + " not free on " + to.name
+}
+
+// takenDescription names the first of the taken paths, as one folder can stop hundreds
+// of channels.
+func takenDescription(to target) string {
+	first := to.taken[0]
+	text := fmt.Sprintf(
+		"`%s` (%s): %s", first.Path, count(len(first.Channels), "channel"),
+		first.Reason,
+	)
+	if more := len(to.taken) - 1; more > 0 {
+		text += " " + count(more, "more path") + " in the settings of the task."
+	}
+	return text + " Then start the task again."
 }

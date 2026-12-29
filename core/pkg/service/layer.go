@@ -359,6 +359,8 @@ type Layer struct {
 	// LinkCopy stores the configuration records of the tasks that copy channels to
 	// other Cores.
 	LinkCopy *linkcopy.Service
+	// LinkCopyFactory runs and plans those copies. Their progress outlives their tasks.
+	LinkCopyFactory *linkcopy.Factory
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
 	// RangeConfiguration attaches the configuration of the Core to ranges.
@@ -513,8 +515,6 @@ type Layer struct {
 	Signals *signals.Provider
 	// siftFactory runs the Sift uploads, which outlive the tasks that claim them.
 	siftFactory *sift.Factory
-	// copyFactory runs the copies to linked Cores, whose progress outlives their tasks.
-	copyFactory *linkcopy.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
 	// closer is for properly shutting down the service layer.
@@ -565,7 +565,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
 	g.Go(func() error { return l.Link.Run(ctx) })
-	g.Go(func() error { return l.copyFactory.Run(ctx) })
+	g.Go(func() error { return l.LinkCopyFactory.Run(ctx) })
 	g.Go(func() error { return l.RetentionRuntime.Run(ctx) })
 	g.Go(func() error { return l.GitRemote.Run(ctx) })
 	g.Go(func() error { return l.GitUnit.Run(ctx) })
@@ -2226,19 +2226,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
-	if l.copyFactory, err = linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
+	if l.LinkCopyFactory, err = linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
 		Instrumentation: cfg.Child("link_copy"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Link:            l.Link,
-		Core:            l.Core,
 		ClusterKey:      cfg.Distribution.Identity.Key,
 		Project:         l.Project,
 		Group:           l.Group,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Task:            l.Task,
-	}); !ok(err, l.copyFactory) {
+		// Metrics opens later, and before the first task starts.
+		MetricsFolder: func() group.Key { return l.Metrics.Folder() },
+	}); !ok(err, l.LinkCopyFactory) {
 		return nil, err
 	}
 	if l.RetentionRuntime, err = retentionruntime.NewService(
@@ -2264,7 +2265,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 						}
 					},
 				)
-				uncopied, err := l.copyFactory.Unsent(ctx)
+				uncopied, err := l.LinkCopyFactory.Unsent(ctx)
 				for _, u := range uncopied {
 					needs = append(needs, retentionruntime.Need{
 						By: u.Task, Channel: u.Channel, TimeRange: u.TimeRange,
@@ -2303,7 +2304,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			kafkaFactory,
 			l.mqttFactory,
 			l.siftFactory,
-			l.copyFactory,
+			l.LinkCopyFactory,
 			fileFactory,
 			rtspFactory,
 			backupFactory,

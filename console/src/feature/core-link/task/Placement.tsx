@@ -26,7 +26,7 @@ import type { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<CopySchemas>>();
 
-type PlanQuery = Pick<link.copy.PlacedConfig, "link" | "sources" | "projects"> & {
+type PlanQuery = Pick<link.copy.Config, "link" | "sources" | "projects"> & {
   /** Says which opening of the form asks, so that each one gets a new answer. */
   opening: string;
 };

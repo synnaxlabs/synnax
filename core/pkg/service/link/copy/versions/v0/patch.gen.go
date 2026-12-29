@@ -27,6 +27,8 @@ func (cv *Config) Patch(c patch.Cursor) error {
 		return patch.Value(&cv.Link, c.Next())
 	case "sources":
 		return patch.Value(&cv.Sources, c.Next())
+	case "projects":
+		return patch.Value(&cv.Projects, c.Next())
 	case "from":
 		return patch.Value(&cv.From, c.Next())
 	case "keeps_deleted":
@@ -44,8 +46,23 @@ func (cv *Config) HashContent(h *content.Hash) {
 	for i0 := range cv.Sources {
 		cv.Sources[i0].HashContent(h)
 	}
+	h.Len(len(cv.Projects))
+	for i0 := range cv.Projects {
+		cv.Projects[i0].HashContent(h)
+	}
 	h.Uint(uint64(cv.From))
 	h.Bool(cv.KeepsDeleted)
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (pp *ProjectPair) HashContent(h *content.Hash) {
+	if pp.Project == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*pp.Project)[:])
+	}
+	h.Bytes(pp.There[:])
 }
 
 // HashContent writes the content of the value to h, without its keys.

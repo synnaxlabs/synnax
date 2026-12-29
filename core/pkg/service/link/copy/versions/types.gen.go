@@ -43,5 +43,9 @@ type ChannelItem = v0.ChannelItem
 // Source says which channels a task copies, and how many of their samples.
 type Source = v0.Source
 
+// ProjectPair is the project on another Core that gets the copies of the channels of a
+// project on this Core.
+type ProjectPair = v0.ProjectPair
+
 // Config configures a task that copies channels to a linked Core.
 type Config = v0.Config

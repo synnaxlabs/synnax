@@ -291,6 +291,12 @@ class TestOpenLink:
             assert not parent.auth.authenticated
             assert fresh_client.auth.authenticated
 
+    def test_copy_plan(self, client: sy.Synnax, key: link.Key) -> None:
+        """Should refuse the plan of a copy to the same Core."""
+        config = link.copy.Config(link=key, sources=[link.copy.Source()])
+        with pytest.raises(sy.ValidationError, match="leads back to this Core"):
+            client.links.copies.plan(config)
+
     def test_backups(
         self, client: sy.Synnax, linked: sy.Synnax, key: link.Key, tmp_path: Path
     ) -> None:

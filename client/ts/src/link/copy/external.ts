@@ -8,5 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/link/copy/client";
-export * from "@/link/copy/plan";
 export * from "@/link/copy/types.gen";

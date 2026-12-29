@@ -17,18 +17,21 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/http"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const (
@@ -38,6 +41,8 @@ const (
 	channelDispatchPath = "/api/v1/channel/dispatch"
 	groupRetrievePath   = "/api/v1/group/retrieve"
 	groupCreatePath     = "/api/v1/group/create"
+	projectRetrievePath = "/api/v1/project/retrieve"
+	projectCreatePath   = "/api/v1/project/create"
 	timesWithDataPath   = "/api/v1/frame/times-with-data"
 	deletePath          = "/api/v1/frame/delete"
 	// createSize is how many channels one call creates.
@@ -55,6 +60,7 @@ type (
 		DataType    telem.DataType  `json:"data_type"`
 		Description string          `json:"description"`
 		Group       *group.Key      `json:"group,omitempty"`
+		Project     *project.Key    `json:"project,omitempty"`
 		Origin      *channel.Origin `json:"origin,omitempty"`
 	}
 	channelRetrieveRequest struct {
@@ -74,6 +80,9 @@ type (
 	groups struct {
 		Groups []group.Group `json:"groups"`
 	}
+	projects struct {
+		Projects []project.Project `json:"projects"`
+	}
 	timesWithDataRequest struct {
 		Key    channel.Key     `json:"key"`
 		Bounds telem.TimeRange `json:"bounds"`
@@ -86,6 +95,17 @@ type (
 		Bounds telem.TimeRange `json:"bounds"`
 	}
 )
+
+// place returns the place of ch.
+func (ch thereChannel) place() group.Sibling {
+	at := group.Sibling{Name: ch.Name}
+	if ch.Group != nil {
+		at.Parent = *ch.Group
+	} else {
+		at.Project = lo.FromPtr(ch.Project)
+	}
+	return at
+}
 
 // there calls the other Core of a link. It logs in for the first call, and again after
 // the session ended. It is safe for concurrent use.
@@ -208,137 +228,217 @@ func (t *there) copies(ctx context.Context) (map[channel.Key]thereChannel, error
 	), nil
 }
 
-// names returns the names in every folder of channels there, those of the channels only
-// in the folders with keys in and at the top. held holds the keys of the folders.
-func (t *there) names(
-	ctx context.Context,
-	in []group.Key,
-) (taken names, held set.Set[group.Key], err error) {
-	res, err := t.send[groupRetrieveRequest, groups](
+// layout returns the projects and the folders of channels of the other Core.
+func (t *there) layout(ctx context.Context) (*layout, error) {
+	held, err := t.send[struct{}, projects](ctx, projectRetrievePath, struct{}{})
+	if err != nil {
+		return nil, err
+	}
+	folders, err := t.send[groupRetrieveRequest, groups](
 		ctx, groupRetrievePath, groupRetrieveRequest{Where: group.Where{
 			Scope: &filter.Set[resource.Type]{
 				In: []resource.Type{resource.TypeChannel},
 			},
 		}},
 	)
-	if err != nil {
-		return nil, nil, err
-	}
-	taken, held = make(names), make(set.Set[group.Key])
-	for _, g := range res.Groups {
-		held.Add(g.Key)
-		var parent group.Key
-		if g.Parent != nil && g.Parent.Type == resource.TypeGroup {
-			if parent, err = group.KeyFromResourceID(*g.Parent); err != nil {
-				return nil, nil, err
-			}
-		}
-		taken.add(parent, g.Name)
-	}
-	siblings, err := t.send[channelRetrieveRequest, channels](
-		ctx, channelRetrievePath, channelRetrieveRequest{Where: &channel.Where{
-			Or: []channel.Where{{Groups: in}, {Grouped: new(false)}},
-		}},
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, ch := range siblings.Channels {
-		taken.add(lo.FromPtr(ch.Group), ch.Name)
-	}
-	return taken, held, nil
+	return newLayout(held.Projects, folders.Groups), err
 }
 
-// create makes the copy of each of places, and the folders that the other Core does not
-// hold. A name that is taken there gets a number.
-func (t *there) create(ctx context.Context, places []place) error {
-	taken, held, err := t.names(ctx, lo.Uniq(lo.Map(
-		places, func(p place, _ int) group.Key { return p.in() },
-	)))
+// siblings returns the channels in the folders with keys in and those in no folder.
+func (t *there) siblings(
+	ctx context.Context,
+	in []group.Key,
+) ([]thereChannel, error) {
+	where := []channel.Where{{Grouped: new(false)}}
+	if len(in) > 0 {
+		where = append(where, channel.Where{Groups: in})
+	}
+	res, err := t.send[channelRetrieveRequest, channels](
+		ctx,
+		channelRetrievePath,
+		channelRetrieveRequest{Where: &channel.Where{Or: where}},
+	)
+	return res.Channels, err
+}
+
+// plan makes p hold what the other Core lacks: the copies of the channels in unknown
+// that are not in copies, with their folders and projects, and the new names of the
+// copies whose channels have one.
+func (t *there) plan(
+	ctx context.Context,
+	p *placement,
+	copies map[channel.Key]thereChannel,
+	unknown []copied,
+) (err error) {
+	if p.layout, err = t.layout(ctx); err != nil {
+		return err
+	}
+	missing := lo.Reject(unknown, func(c copied, _ int) bool {
+		return lo.HasKey(copies, c.Key())
+	})
+	renamed := lo.Filter(p.here, func(c copied, _ int) bool {
+		held, ok := copies[c.Key()]
+		return ok && held.Name != c.Name
+	})
+	if len(missing) == 0 && len(renamed) == 0 {
+		return nil
+	}
+	in := p.folderKeys(missing)
+	for _, c := range renamed {
+		if folder := copies[c.Key()].Group; folder != nil {
+			in = append(in, *folder)
+		}
+	}
+	siblings, err := t.siblings(ctx, lo.Uniq(in))
 	if err != nil {
 		return err
 	}
-	var missing []group.Group
-	for _, p := range places {
-		for _, f := range p.folders {
-			if held.Contains(f.key) {
-				continue
-			}
-			held.Add(f.key)
-			g := group.Group{
-				Key:   f.key,
-				Name:  taken.take(f.parent, f.name),
-				Scope: resource.TypeChannel,
-			}
-			if f.parent != (group.Key{}) {
-				g.Parent = new(group.ResourceID(f.parent))
-			}
-			missing = append(missing, g)
+	for _, ch := range siblings {
+		p.layout.addChannel(ch)
+	}
+	for _, c := range renamed {
+		p.rename(c, copies[c.Key()])
+	}
+	for _, c := range missing {
+		p.place(c)
+	}
+	return nil
+}
+
+// create makes what p plans. What the other Core refuses goes to the taken paths of p,
+// with the channels in it, and create goes on with the rest.
+func (t *there) create(ctx context.Context, p *placement) error {
+	// refused holds the path and the reason of each project and folder that is not
+	// there, by its key.
+	refused := make(map[uuid.UUID]TakenPath)
+	for _, made := range p.projects {
+		_, err := t.send[projects, projects](
+			ctx, projectCreatePath, projects{Projects: []project.Project{made}},
+		)
+		if err != nil && !errors.IsAny(err, validate.ErrValidation, access.ErrDenied) {
+			return err
+		}
+		if err != nil {
+			refused[made.Key] = p.refusal(made.Name, err)
+			delete(p.layout.projects, made.Key)
 		}
 	}
-	if len(missing) > 0 {
-		if _, err = t.send[groups, groups](
-			ctx, groupCreatePath, groups{Groups: missing},
-		); err != nil {
+	for _, level := range p.folders {
+		open := lo.Filter(level, func(g group.Group, _ int) bool {
+			above, ok := refused[inside(placeOf(g))]
+			if ok {
+				refused[g.Key] = above
+			}
+			return !ok
+		})
+		if err := halve(open, func(part []group.Group) error {
+			_, err := t.send[groups, groups](ctx, groupCreatePath, groups{Groups: part})
+			return err
+		}, func(g group.Group, err error) {
+			refused[g.Key] = p.refusal(p.layout.path(placeOf(g)), err)
+		}); err != nil {
 			return err
 		}
 	}
-	for part := range slices.Chunk(places, createSize) {
-		if _, err = t.send[channels, channels](
-			ctx, channelCreatePath, channels{Channels: lo.Map(
-				part, func(p place, _ int) thereChannel {
-					return thereChannel{
-						Name:        taken.take(p.in(), p.Name),
-						DataType:    p.DataType,
-						Description: p.Description,
-						Group:       new(p.in()),
-						Origin: &channel.Origin{
-							Core: t.here, Channel: p.Key(),
-						},
-					}
-				},
-			)},
-		); err != nil {
+	made := p.channels
+	p.channels = nil
+	open := lo.Filter(made, func(ch thereChannel, _ int) bool {
+		above, ok := refused[inside(ch.place())]
+		if ok {
+			p.take(above.Path, ch.Origin.Channel, above.Reason)
+		}
+		return !ok
+	})
+	return t.createChannels(ctx, p, open)
+}
+
+// createChannels creates made, and keeps in p those that the other Core took. It stops
+// at the limit of the license there.
+func (t *there) createChannels(
+	ctx context.Context,
+	p *placement,
+	made []thereChannel,
+) error {
+	for part := range slices.Chunk(made, createSize) {
+		if err := halve(part, func(part []thereChannel) error {
+			if p.unlicensed > 0 {
+				p.unlicensed += len(part)
+				return nil
+			}
+			if _, err := t.send[channels, channels](
+				ctx, channelCreatePath, channels{Channels: part},
+			); err != nil {
+				return err
+			}
+			p.channels = append(p.channels, part...)
+			return nil
+		}, func(ch thereChannel, err error) {
+			if errors.Is(err, license.ErrTooMany) {
+				p.unlicensed++
+				return
+			}
+			refusal := p.refusal(p.layout.path(ch.place()), err)
+			p.take(refusal.Path, ch.Origin.Channel, refusal.Reason)
+		}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// update gives each of copies the name, data type, and description of its channel in
-// here, with one call for each copy that differs. A name that is taken there gets a
-// number. Of two channels that swapped their names, one gets its name at the next
-// update.
-func (t *there) update(
-	ctx context.Context,
-	here []copied,
-	copies map[channel.Key]thereChannel,
+// halve sends items in one call. When the other Core refuses the call, halve sends each
+// half on its own, down to the items at fault, which go to refused.
+func halve[T any](
+	items []T,
+	send func([]T) error,
+	refused func(T, error),
 ) error {
-	changed := lo.Filter(here, func(ch copied, _ int) bool {
-		held, ok := copies[ch.Key()]
-		return ok && (held.Name != ch.Name || held.DataType != ch.DataType ||
-			held.Description != ch.Description)
-	})
-	if len(changed) == 0 {
+	if len(items) == 0 {
 		return nil
 	}
-	taken, _, err := t.names(ctx, lo.Uniq(lo.Map(
-		changed, func(ch copied, _ int) group.Key {
-			return lo.FromPtr(copies[ch.Key()].Group)
-		},
-	)))
-	if err != nil {
+	err := send(items)
+	if err == nil || !errors.IsAny(err, validate.ErrValidation, license.ErrTooMany) {
 		return err
 	}
-	for _, ch := range changed {
-		held := copies[ch.Key()]
-		in := lo.FromPtr(held.Group)
-		var edits []channel.Action
-		if name := taken.rename(in, held.Name, ch.Name); name != held.Name {
-			edits = append(edits, channel.NewRenameAction(
+	if len(items) == 1 {
+		refused(items[0], err)
+		return nil
+	}
+	middle := len(items) / 2
+	if err = halve(items[:middle], send, refused); err != nil {
+		return err
+	}
+	return halve(items[middle:], send, refused)
+}
+
+// update gives the copies the names that p plans, and the data type and the description
+// of their channels, with one call for each copy that differs. A name that the other
+// Core refuses goes to the taken paths of p.
+func (t *there) update(
+	ctx context.Context,
+	p *placement,
+	copies map[channel.Key]thereChannel,
+) error {
+	for _, ch := range p.here {
+		held, ok := copies[ch.Key()]
+		if !ok {
+			continue
+		}
+		if name, ok := p.renames[ch.Key()]; ok {
+			err := t.edit(ctx, held.Key, channel.NewRenameAction(
 				channel.RenamePayload{Name: name},
 			))
+			if err != nil && !errors.Is(err, validate.ErrValidation) {
+				return err
+			}
+			if err != nil {
+				at := held.place()
+				at.Name = name
+				refusal := p.refusal(p.layout.path(at), err)
+				p.take(refusal.Path, ch.Key(), refusal.Reason)
+			}
 		}
+		var edits []channel.Action
 		if held.DataType != ch.DataType {
 			edits = append(edits, setAction("data_type", ch.DataType))
 		}
@@ -348,15 +448,22 @@ func (t *there) update(
 		if len(edits) == 0 {
 			continue
 		}
-		if _, err := t.send[channelDispatchRequest, struct{}](
-			ctx, channelDispatchPath, channelDispatchRequest{
-				Key: held.Key, Actions: edits,
-			},
-		); err != nil {
+		if err := t.edit(ctx, held.Key, edits...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (t *there) edit(
+	ctx context.Context,
+	key channel.Key,
+	edits ...channel.Action,
+) error {
+	_, err := t.send[channelDispatchRequest, struct{}](
+		ctx, channelDispatchPath, channelDispatchRequest{Key: key, Actions: edits},
+	)
+	return err
 }
 
 func setAction(field string, value any) channel.Action {
