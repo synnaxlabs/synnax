@@ -19,6 +19,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/can"
+	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
@@ -82,8 +85,10 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		}
 		plant.SetDefaults()
 		r := rack.Rack{
-			Name:         "Stand",
-			Integrations: []rack.Integration{cluster.Integration, broker.Integration},
+			Name: "Stand",
+			Integrations: []rack.Integration{
+				cluster.Integration, broker.Integration, rack.IntegrationCAN,
+			},
 		}
 		site = broker.Broker{
 			Name: "Site", Address: net.Address{Host: "mqtt.example.com"},
@@ -220,22 +225,39 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Expect(retrieve(ctx, live[0].Key())).To(Equal(live[0]))
 	})
 
+	// level returns a payload of one JSON field, temp, of the variant v.
+	level := func(v icd.JSONFieldVariant) icd.Payload {
+		f := icd.JSONField{Variant: v}
+		f.SetBase(
+			icd.JSONBaseField{Key: temp, Name: "level", Scale: 1, Pointer: "/temp"},
+		)
+		return icd.Payload{Variant: icd.JSONPayload{Fields: []icd.JSONField{f}}}
+	}
+
+	// signal returns the payload of a CAN message of one 8-bit signal, temp, with
+	// factor.
+	signal := func(factor float64) icd.Payload {
+		return icd.Payload{Variant: icd.BinaryPayload{
+			Identifier: &icd.Identifier{Variant: icd.CANIdentifier{
+				ID: 0x100, Transport: icd.Transport{Variant: icd.FrameTransport{}},
+			}},
+			Fields: []icd.BinaryField{{Variant: icd.UnsignedBinaryField{
+				BinaryBaseField: icd.BinaryBaseField{
+					BaseField: icd.BaseField{Key: temp, Name: "level", Scale: factor},
+					BitLength: 8,
+					ByteOrder: icd.ByteOrderLittleEndian,
+				},
+			}}},
+		}}
+	}
+
 	It("Should change a streamed integer channel to a float one in place for a field "+
 		"that became a float, and read into it", func(ctx SpecContext) {
 		live := createVirtual(ctx, telem.Int64T)
-		level := func(v icd.JSONFieldVariant) icd.JSONField {
-			f := icd.JSONField{Variant: v}
-			f.SetBase(icd.JSONBaseField{
-				Key: temp, Name: "level", Scale: 1, Pointer: "/temp",
-			})
-			return f
-		}
 		tank := icd.ICD{Key: uuid.New(), Name: "Tank", Messages: []icd.Message{{
-			Key:  uuid.New(),
-			Name: "Level",
-			Payload: icd.Payload{Variant: icd.JSONPayload{
-				Fields: []icd.JSONField{level(icd.IntegerJSONField{})},
-			}},
+			Key:     uuid.New(),
+			Name:    "Level",
+			Payload: level(icd.IntegerJSONField{}),
 		}}}
 		bound := []icd.ReadBinding{{Field: temp, Channel: live.Key()}}
 		rd := read.Read{ICD: tank.Key, Messages: []icd.ReadMessage{{
@@ -259,15 +281,12 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		payload := []string{"messages", tank.Messages[0].Key.String(), "payload"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.ICD.NewWriter(tx).Apply(ctx, tank.Key, icd.NewSetAction(
-				icd.SetPayload{Path: payload, Value: icd.Payload{
-					Variant: icd.JSONPayload{
-						Fields: []icd.JSONField{level(icd.FloatJSONField{})},
-					},
-				}},
+				icd.SetPayload{Path: payload, Value: level(icd.FloatJSONField{})},
 			)); err != nil {
 				return err
 			}
-			_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
+			var err error
+			t, err = layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
 			return err
 		})).To(Succeed())
 		var stored kafka.ReadConfig
@@ -289,6 +308,95 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			{Data: [][]byte{telem.NewSeriesV(1.5).Data}},
 		}))
 	})
+
+	DescribeTable("Should change a stored integer channel to float64 in place when an "+
+		"edit to its field makes the field send decimals",
+		func(
+			ctx SpecContext,
+			whole, decimal func() icd.Payload,
+			taskType string,
+			config func(ctx SpecContext, ic icd.Key, m icd.ReadMessage) any,
+		) {
+			held := channel.Channel{
+				Name: channeltestutil.UniqueChannelName(), DataType: telem.Int16T,
+			}
+			tank := icd.ICD{
+				Key:  uuid.New(),
+				Name: uuid.New().String(),
+				Messages: []icd.Message{{
+					Key: uuid.New(), Name: "Level", Payload: whole(),
+				}},
+			}
+			t := task.Task{
+				Name: uuid.New().String(), Rack: new(plant.Rack), Type: taskType,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Channel.NewWriter(tx).Create(ctx, &held); err != nil {
+					return err
+				}
+				return layer.ICD.NewWriter(tx).Create(ctx, &tank)
+			})).To(Succeed())
+			t.Config = MustSucceed(msgpack.NewEncodedJSON(
+				config(ctx, tank.Key, icd.ReadMessage{
+					Message:  tank.Messages[0].Key,
+					Bindings: []icd.ReadBinding{{Field: temp, Channel: held.Key()}},
+				}),
+			))
+			path := []string{"messages", tank.Messages[0].Key.String(), "payload"}
+			var deployed task.Task
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Task.NewWriter(tx).Create(ctx, &t); err != nil {
+					return err
+				}
+				if err := layer.ICD.NewWriter(tx).Apply(ctx, tank.Key, icd.NewSetAction(
+					icd.SetPayload{Path: path, Value: decimal()},
+				)); err != nil {
+					return err
+				}
+				var err error
+				deployed, err = layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
+				return err
+			})).To(Succeed())
+			Expect(deployed.Config).To(Equal(t.Config))
+			held.DataType = telem.Float64T
+			Expect(retrieve(ctx, held.Key())).To(Equal(held))
+		},
+		Entry("a JSON field that became a float, with no scale and no factor",
+			func() icd.Payload { return level(icd.IntegerJSONField{}) },
+			func() icd.Payload { return level(icd.FloatJSONField{}) },
+			kafka.ReadTaskType,
+			func(_ SpecContext, ic icd.Key, m icd.ReadMessage) any {
+				cfg := readOf("level")
+				cfg.Topics[0].Records[0].ICD = ic
+				cfg.Topics[0].Records[0].Messages = []icd.ReadMessage{m}
+				return cfg
+			},
+		),
+		Entry("a CAN signal that got a factor",
+			func() icd.Payload { return signal(1) },
+			func() icd.Payload { return signal(0.1) },
+			"can_read",
+			func(ctx SpecContext, ic icd.Key, m icd.ReadMessage) any {
+				b := canbus.Bus{
+					Name: "Bus",
+					Rack: plant.Rack,
+					Adapter: canbus.Adapter{
+						Variant: canbus.SocketcanAdapter{Interface: "can0"},
+					},
+				}
+				b.SetDefaults()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.CAN.Buses.NewWriter(tx).Create(ctx, &b)
+				})).To(Succeed())
+				return can.ReadConfig{
+					Device: new(b.Key),
+					Entries: []bus.ReadEntry{{
+						Key: "entry", ICD: ic, Messages: []icd.ReadMessage{m},
+					}},
+				}
+			},
+		),
+	)
 
 	It("Should change an integer channel to a float one in place for a field that is "+
 		"read through a scale", func(ctx SpecContext) {
