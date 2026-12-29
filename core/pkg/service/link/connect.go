@@ -350,12 +350,21 @@ func (s *Service) openSession(
 // true. This Core then calls the other one, which it allows only for a link that names
 // u. Accept returns a validation error while another connection of u lives that calls
 // the same way: with one key on two Cores, each would end the connection of the other.
+// It also returns one for calls to this Core over a connection without TLS, unless
+// ServiceConfig.PlaintextServed is true: this Core would close each of them.
 func (s *Service) Accept(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
 	u user.Key,
 ) error {
 	isServed := r.URL.Query().Get(serveParam) == "true"
+	if !isServed && !*s.cfg.PlaintextServed && !http.UsesTLS(r) {
+		return errors.Wrap(
+			validate.ErrValidation,
+			"the Core that was dialed serves its API only over TLS, so the link must "+
+				"use TLS",
+		)
+	}
 	leave, ok := s.enter(visitor{user: u, isServed: isServed})
 	if !ok {
 		return errors.Wrap(
