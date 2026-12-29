@@ -529,8 +529,8 @@ describe("useDeleteDataModal", () => {
     });
 
     describe("with no pause between events", () => {
-      // React applies the updates of an event in act before the next event. A browser can
-      // send the next event sooner, so these specs start each drag with no act.
+      // React applies the updates of an event in act before the next event. A browser
+      // can send the next event sooner, so these specs start each drag with no act.
       disableActEnvironment();
 
       const send = (surface: HTMLElement, type: string, at: At): void => {
@@ -551,7 +551,7 @@ describe("useDeleteDataModal", () => {
         return { ch, ...(await findSurface()) };
       };
 
-      /** Ends the drag in the range, and expects the samples after the range to stay. */
+      /** Ends the drag in the range, and expects the samples after it to stay. */
       const expectHeld = async ({ ch, surface, at }: RangeDrag): Promise<void> => {
         for (const part of [0.45, 0.6]) {
           fireEvent.pointerMove(surface, at(part));
