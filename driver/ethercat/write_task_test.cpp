@@ -210,6 +210,36 @@ TEST_F(EtherCATWriteTest, StateChannelPairsWithItsOwnCommandChannel) {
     EXPECT_EQ(outs[1].state.value().key, state_2.key);
 }
 
+/// @brief it should start with two outputs that share a state channel, and give each
+/// output its own command.
+TEST_F(EtherCATWriteTest, TwoOutputsShareAStateChannel) {
+    const auto cmd_1 = this->create_cmd_channel("cmd_1", x::telem::INT16_T);
+    const auto cmd_2 = this->create_cmd_channel("cmd_2", x::telem::INT32_T);
+    const auto state = this->create_cmd_channel("state", x::telem::INT32_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        create_output_channel_config(cmd_1.key, 0x7000, 1, "int16", state.key)
+    );
+    cfg["channels"].push_back(
+        create_output_channel_config(cmd_2.key, 0x7000, 2, "int32", state.key)
+    );
+    auto sink = this->create_sink(cfg);
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+    x::telem::Frame first(cmd_1.key, x::telem::Series(static_cast<int16_t>(5)));
+    ASSERT_NIL(sink.write(first));
+    x::telem::Frame second(cmd_2.key, x::telem::Series(static_cast<int32_t>(70000)));
+    ASSERT_NIL(sink.write(second));
+    ASSERT_EVENTUALLY_EQ(
+        this->mock_master->get_output<int16_t>(0),
+        static_cast<int16_t>(5)
+    );
+    ASSERT_EVENTUALLY_EQ(
+        this->mock_master->get_output<int32_t>(2),
+        static_cast<int32_t>(70000)
+    );
+    ASSERT_NIL(sink.stop());
+}
+
 /// @brief it should report a second write channel on an entry another channel already
 /// uses.
 TEST_F(EtherCATWriteTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
