@@ -20,7 +20,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
@@ -244,6 +244,27 @@ describe("useRuleModal", () => {
     expect(await screen.findByText("160 B")).toBeTruthy();
     await press("Create rule");
     expect((await findRule(target)).keepLonger).toEqual([]);
+  });
+
+  it("should leave out of a range the timestamps that another channel uses", async () => {
+    const { ch, at, between } = await createTestSavedData(client);
+    const names = [uniqueName("one"), uniqueName("other")];
+    const [one, other] = await client.channels.create(
+      names.map((name) => ({ name, dataType: ch.dataType })),
+    );
+    const time = [at(1), at(2), at(3), at(4)];
+    await client.write(time[0], {
+      time,
+      [one.key]: [1, 2, 3, 4],
+      [other.key]: [1, 2, 3, 4],
+    });
+    await createTestRange(client, { timeRange: between(0, 11) });
+    await open(targetOf(one));
+    await pick(AGE, "30 days");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove exception" }));
+    expect(await screen.findByText("1 range loses 32 B")).toBeTruthy();
+    // The total and the line of the range agree.
+    expect(screen.getAllByText("32 B")).toHaveLength(2);
   });
 
   it("should follow the ranges that lose data while it is open", async () => {
@@ -923,6 +944,25 @@ describe("useRuleModal", () => {
       await waitFor(() =>
         expect(screen.getByText(/^Saved data per/).textContent).not.toEqual(step),
       );
+    });
+
+    it("should stay zoomed in when the user changes the rule", async () => {
+      await open(await createHistory());
+      await pick(AGE, "90 days");
+      expect(await screen.findByText("32 B")).toBeTruthy();
+      const surface = await findSurface();
+      const { left, width } = surface.getBoundingClientRect();
+      fireEvent.wheel(surface, { clientX: left + width / 2, deltaY: -500 });
+      const step = await waitFor(() => {
+        const { textContent } = screen.getByText(/^Saved data per/);
+        expect(textContent).not.toContain("day");
+        return textContent;
+      });
+      await pick(AGE, "60 days");
+      expect(await screen.findByText("80 B")).toBeTruthy();
+      // A zoom back to all the time would take a moment to show.
+      await sleep.sleep(TimeSpan.milliseconds(500));
+      expect(screen.getByText(/^Saved data per/).textContent).toEqual(step);
     });
 
     it("should remove the rule past the oldest sample, as Never does", async () => {

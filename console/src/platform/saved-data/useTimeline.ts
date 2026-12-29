@@ -10,7 +10,7 @@
 import type { channel } from "@synnaxlabs/client";
 import { useResize, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
-import { dimensions } from "@synnaxlabs/x";
+import { dimensions, type TimeRange } from "@synnaxlabs/x";
 import { type RefCallback, useEffect, useRef, useState } from "react";
 
 import { type Bar, loadBars, type Piece, useLoaded } from "@/platform/saved-data/data";
@@ -27,7 +27,14 @@ import {
   rangeAt,
   timeAt,
 } from "@/platform/saved-data/layout";
-import { between, pan, type Step, type View, zoom } from "@/platform/saved-data/time";
+import {
+  between,
+  pan,
+  type Step,
+  type View,
+  viewFor,
+  zoom,
+} from "@/platform/saved-data/time";
 
 const ZOOM_MS = 150;
 const WHEEL_ZOOM = 0.003;
@@ -38,10 +45,10 @@ const keyOf = ({ start, end }: View): string => `${start} ${end}`;
 
 export interface TimelineParams {
   channels: channel.Key[];
-  /** All the time that the user can look at. */
-  all: View;
-  /** The time to show first. A change of it zooms there. */
-  home?: View;
+  /** All the time to show. */
+  stored: TimeRange;
+  /** The time to zoom to, at first and when it changes. Without it, that is all. */
+  focus?: TimeRange;
   ranges: DrawnRange[];
   /** The stretches of time to measure apart, in order of time. */
   pieces: Piece[];
@@ -74,7 +81,7 @@ export interface TimelineState {
   zoomTo: (view: View) => void;
   /** Shows all the time, or goes home when it shows that already. */
   toggleZoom: () => void;
-  /** Keeps the view in place when home goes back to all the time. */
+  /** Keeps the view in place when the focus goes away. */
   hold: () => void;
   rangeAt: (point: Point) => PlacedRange | undefined;
   /** @returns the bar whose time is at the point, however high the bar is. */
@@ -87,12 +94,14 @@ export interface TimelineState {
 /** Holds the view of a {@link Timeline}, and loads the bars for it. */
 export const useTimeline = ({
   channels,
-  all,
-  home = all,
+  stored,
+  focus,
   ranges,
   pieces,
 }: TimelineParams): TimelineState => {
   const client = Synnax.use();
+  const all = viewFor(stored);
+  const home = viewFor(stored, focus);
   const [view, setView] = useState(home);
   const [size, setSize] = useState<dimensions.Dimensions>(dimensions.ZERO);
   const [pointer, setPointer] = useState<Point>();
@@ -129,16 +138,21 @@ export const useTimeline = ({
   };
   useEffect(() => () => cancelAnimationFrame(motion.current), []);
 
-  const homeKey = keyOf(home);
-  const lastHome = useRef(homeKey);
+  const focusKey = focus?.toString();
+  // State, so that a hold lands in the same render as the new focus. With a ref, an
+  // effect of the render before it could undo the hold.
+  const [last, setLast] = useState({ focusKey, all });
   useEffect(() => {
-    if (lastHome.current === homeKey) return;
-    lastHome.current = homeKey;
-    zoomTo(home);
+    const moved = last.focusKey !== focusKey;
+    if (!moved && keyOf(last.all) === keyOf(all)) return;
+    setLast({ focusKey, all });
+    const wasAll = keyOf(view) === keyOf(last.all);
+    const isEmpty = view.end <= all.start || view.start >= all.end;
+    if (moved) zoomTo(home);
+    // A view that the user zoomed to stays in place when there is more data.
+    else if (wasAll || isEmpty) zoomTo(all);
   });
-  const hold = (): void => {
-    lastHome.current = keyOf(all);
-  };
+  const hold = (): void => setLast((prev) => ({ ...prev, focusKey: undefined }));
 
   const wheelRef = useSyncedRef((e: WheelEvent, el: HTMLDivElement) => {
     e.preventDefault();

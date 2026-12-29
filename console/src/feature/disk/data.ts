@@ -246,7 +246,7 @@ export const useDisk = (tree?: Retention.Tree): DiskResult => {
   const { last, error, retry } = SavedData.useLoaded(
     client == null || tree == null ? null : tree.shape,
     async () => await loadSizes(client!, tree!),
-    visible ? REFRESH : undefined,
+    { refresh: visible ? REFRESH : undefined },
   );
   if (tree == null || last == null) return { error, retry };
   return { disk: createDisk(tree, last, colors), usage: last.usage, error, retry };
