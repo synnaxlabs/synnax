@@ -9,10 +9,8 @@
 // included in the file licenses/APL.txt.
 
 // The logo is the masthead SVG from https://www.rigetti.com/, unchanged.
-import { Button } from "@synnaxlabs/lyra/button";
 import Arrow from "@/components/common/Arrow.astro";
 import logo from "./logo.svg?raw";
-import { contactHref } from "@/components/contact/link";
 ---
 
 <figure class="rigetti-quote" id="partnership">
@@ -29,28 +27,10 @@ import { contactHref } from "@/components/contact/link";
             provides us with an easy-to-use platform with reliable support.”
         </blockquote>
         <figcaption>Carlos Orozco Gonzalez, Rigetti Computing</figcaption>
-        <div class="rigetti-quote__actions">
-            <Button.Button
-                size="huge"
-                level="p"
-                variant="filled"
-                href={contactHref("quote")}
-                className="rigetti-quote__action"
-            >
-                Talk to an engineer
-                <Arrow direction="right" />
-            </Button.Button>
-            <Button.Button
-                size="huge"
-                level="p"
-                variant="outlined"
-                href="https://docs.synnaxlabs.com/blog/rigetti"
-                className="rigetti-quote__action"
-            >
-                Read the announcement
-                <Arrow direction="right" />
-            </Button.Button>
-        </div>
+        <a class="rigetti-quote__link" href="https://docs.synnaxlabs.com/blog/rigetti">
+            Read the announcement
+            <Arrow direction="right" />
+        </a>
     </div>
 </figure>
 
@@ -70,6 +50,7 @@ import { contactHref } from "@/components/contact/link";
         border: 1px solid var(--quote-line);
         border-radius: 2rem;
         overflow: hidden;
+        transition: border-color 0.2s ease;
         font-family: var(--pluto-font-family);
         background:
             radial-gradient(
@@ -98,6 +79,10 @@ import { contactHref } from "@/components/contact/link";
                 transparent 90%
             ),
             var(--quote-base);
+    }
+
+    .rigetti-quote:hover {
+        border-color: light-dark(#6f8b99, #b7d3e570);
     }
 
     /* Fixed monochrome grain, contained to the color field. */
@@ -147,18 +132,35 @@ import { contactHref } from "@/components/contact/link";
         font-size: 2.3rem;
     }
 
-    .rigetti-quote__actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1.5rem;
-        margin-top: 5rem;
+    a.rigetti-quote__link {
+        display: inline-flex;
+        align-items: center;
+        gap: 1rem;
+        margin-top: 4rem;
+        color: var(--pluto-gray-l10);
+        font-size: 2.3rem;
+        font-weight: 550;
+
+        &:hover {
+            text-decoration: none;
+        }
+
+        &:focus-visible {
+            outline: none;
+        }
     }
 
-    .rigetti-quote :global(.rigetti-quote__action) {
-        padding: 0 3rem 0 3.5rem;
-        font-size: 2.5rem;
-        font-weight: 550;
-        white-space: nowrap;
+    /* The link covers the card, so a click anywhere on it opens the announcement. */
+    .rigetti-quote__link::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 2rem;
+    }
+
+    .rigetti-quote__link:focus-visible::after {
+        outline: 2px solid var(--pluto-primary-z);
+        outline-offset: -4px;
     }
 
     @media (width < 900px) {
@@ -176,10 +178,13 @@ import { contactHref } from "@/components/contact/link";
         }
     }
 
-    @media (width <= 600px) {
-        .rigetti-quote :global(.rigetti-quote__action) {
-            width: 100%;
-            justify-content: center;
+    @media (prefers-reduced-motion: reduce) {
+        .rigetti-quote {
+            transition: none;
+        }
+
+        a.rigetti-quote__link:hover :global(.arrow) {
+            transform: none;
         }
     }
 </style>

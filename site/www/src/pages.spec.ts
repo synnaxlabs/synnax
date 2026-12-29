@@ -128,14 +128,25 @@ describe("pages", () => {
     });
 
     describe("customer quote", () => {
-      it("should name its speaker and link the announcement", () => {
-        const quote = doc.querySelector("figure.rigetti-quote")!;
-        expect(quote.querySelector("figcaption")!.textContent).toBe(
+      const quote = (): Element => doc.querySelector("figure.rigetti-quote")!;
+
+      it("should name its speaker", () => {
+        expect(quote().querySelector("figcaption")!.textContent).toBe(
           "Carlos Orozco Gonzalez, Rigetti Computing",
         );
-        expect(all<HTMLAnchorElement>(quote, "a").map((a) => a.href)).toContain(
-          "https://docs.synnaxlabs.com/blog/rigetti",
-        );
+      });
+
+      it("should hold one link, to the announcement", () => {
+        const links = all<HTMLAnchorElement>(quote(), "a").map((a) => ({
+          name: a.textContent.trim(),
+          href: a.href,
+        }));
+        expect(links).toEqual([
+          {
+            name: "Read the announcement",
+            href: "https://docs.synnaxlabs.com/blog/rigetti",
+          },
+        ]);
       });
     });
 
@@ -219,7 +230,6 @@ describe("pages", () => {
           "drawer",
           "hero",
           "hero",
-          "quote",
         ]);
       });
 
