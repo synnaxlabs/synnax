@@ -71,6 +71,16 @@ const READS = [
   status.TYPE_RESOURCE_ID,
 ];
 
+/**
+ * What a user reads who sees only this folder and channel, because the page loads again
+ * when another spec adds one that the user sees.
+ */
+const readsOnly = (folder: group.Key, ch: channel.Key): resource.ID[] => [
+  ...READS.filter(({ type }) => type !== "channel" && type !== "group"),
+  group.resourceID(folder),
+  channel.resourceID(ch),
+];
+
 const EDITS: TestPolicy[] = [
   { name: "create", objects: [retention.TYPE_RESOURCE_ID], actions: ["create"] },
   {
@@ -131,7 +141,10 @@ const createFolder = async (
 ): Promise<{ key: group.Key; name: string }> =>
   await client.groups.create({ name: uniqueName("folder"), scope: "channel", ...init });
 
-/** Creates channels in the folder, with 160 B each. */
+/**
+ * Creates channels in the folder, with 160 B each. Each one opens a socket, and
+ * Chromium holds back many at once for seconds: use createWrittenTogether for many.
+ */
 const createChannels = async (
   count: number,
   init: Partial<channel.New>,
@@ -210,6 +223,17 @@ const readOver = (folder: string): string | null => {
   return name == null ? null : getBySelector(name, "b").textContent;
 };
 
+/** Makes each reading of the clock a minute later, so each answer is old at once. */
+const hurry = (): void => {
+  const now = performance.now.bind(performance);
+  const minute = TimeSpan.minutes(1).milliseconds;
+  let readings = 0;
+  const spy = vi
+    .spyOn(performance, "now")
+    .mockImplementation(() => now() + ++readings * minute);
+  onTestFinished(() => spy.mockRestore());
+};
+
 const press = async (name: string): Promise<void> => {
   const button = await screen.findByRole("button", { name: new RegExp(`^${name}`) });
   await act(async () => {
@@ -275,22 +299,21 @@ describe("Disk.Settings", () => {
     const folders = await Promise.all(
       Array.from({ length: 30 }, async () => await createFolder()),
     );
-    const channels = await Promise.all(
-      folders.map(async ({ key }) => await createChannels(1, { group: key })),
-    );
-    await renderDisk(await createReader(channels.flat()));
+    const channels = await createWrittenTogether(folders.map(({ key }) => [key, 1]));
+    await renderDisk(await createReader(channels));
     const rest = await screen.findByRole("row", { name: /smaller folders/ });
     const count = Number(/^\d+/.exec(cellsOf(rest)[0] ?? "")?.[0]);
     // Every folder is there once: on its own, or in the line of the rest.
     expect(namesOf()).toHaveLength(30 - count + 1);
     expect(namesOf().at(-1)).toBe(`${count} smaller folders`);
-    const size = Size.bytes(160 * count).toString("semantic");
-    expect(cellsOf(rest).slice(1)).toEqual([size, ""]);
+    // The lines split the 80 B of timestamps that all of the folders share.
+    const size = Math.round(80 * count + 80 / namesOf().length);
+    expect(cellsOf(rest).slice(1)).toEqual([Size.bytes(size).toString("semantic"), ""]);
   });
 
   it("should show the largest channels of a folder, and more on request", async () => {
     const folder = await createFolder();
-    const channels = await createChannels(20, { group: folder.key });
+    const channels = await createWrittenTogether([[folder.key, 20]]);
     await renderDisk(await createReader(channels));
     await findLine(folder.name);
     await press(folder.name);
@@ -501,7 +524,8 @@ describe("Disk.Settings", () => {
 
   it("should say why the sizes did not load, and try again", async () => {
     const folder = await createFolder();
-    const user = await createReader(await createChannels(1, { group: folder.key }));
+    const [ch] = await createChannels(1, { group: folder.key });
+    const user = await createReader([ch], { reads: readsOnly(folder.key, ch.key) });
     let broken = true;
     failRequests(
       user,
@@ -514,6 +538,46 @@ describe("Disk.Settings", () => {
     broken = false;
     await press("Try again");
     expect(await findLine(folder.name)).toBeTruthy();
+  });
+
+  // The page is in no tab here, as on the project splash.
+  it("should follow the data that comes in", async () => {
+    const folder = await createFolder();
+    const { ch, at } = await createTestSavedData(client, { group: folder.key });
+    hurry();
+    await renderDisk(
+      await createReader([ch], { reads: readsOnly(folder.key, ch.key) }),
+    );
+    expect(cellsOf(await findLine(folder.name))[1]).toBe("160 B");
+    await client.write(at(20), { time: [at(20), at(21)], [ch.key]: [1, 2] });
+    await waitFor(async () =>
+      expect(cellsOf(await findLine(folder.name))[1]).toBe("192 B"),
+    );
+  });
+
+  it("should keep the page while the sizes do not load again", async () => {
+    const [from, to] = [await createFolder(), await createFolder()];
+    const channels = await createWrittenTogether([[from.key, 2]]);
+    const user = await createReader(channels);
+    let broken = false;
+    const { failed } = failRequests(
+      user,
+      (target) => broken && target.endsWith("/frame/disk-usage"),
+      new Error("The disk did not answer."),
+    );
+    hurry();
+    await renderDisk(user);
+    await screen.findByText(/^Saved data per/);
+    broken = true;
+    await client.channels.setGroup([channels[0].key], to.key);
+    await findLine(to.name);
+    // Only the chart says so, and it keeps its bars.
+    expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
+    expect(readOver(from.name)).not.toBeNull();
+    const before = failed();
+    await waitFor(() => expect(failed()).toBeGreaterThan(before + 2));
+    expect(await findLine(from.name)).toBeTruthy();
+    expect(await findLine(to.name)).toBeTruthy();
   });
 
   it("should say that the folders and their rules did not load", async () => {

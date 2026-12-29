@@ -47,14 +47,14 @@ export const Stack = ({ tops, stored, lit, onLight }: StackProps): ReactElement 
   const { left, right } = layoutOf(view);
   // A channel that moves to another folder changes the sizes, but not their total.
   const sizes = tops.map(({ key, size }) => `${key} ${size}`).join();
-  const { value, error, retry } = SavedData.useLoaded(
+  const { last, error, retry } = SavedData.useLoaded(
     client == null || right <= left
       ? null
       : `${sizes} ${view.start} ${view.end} ${right - left}`,
     async () => await loadStack(client!, tops, view, right - left),
   );
-  const bars = value?.bars ?? NO_BARS;
-  const layout = layoutOf(value?.view ?? view);
+  const bars = last?.bars ?? NO_BARS;
+  const layout = layoutOf(last?.view ?? view);
   const most = Math.max(0, ...bars.map(({ size }) => size)) * HEADROOM;
   let over: SavedData.Bar | undefined;
   if (pointer != null && pointer.y <= layout.bottom)
@@ -71,7 +71,7 @@ export const Stack = ({ tops, stored, lit, onLight }: StackProps): ReactElement 
   return (
     <Flex.Box y gap="medium" className={CSS.B(B)}>
       <Flex.Box x align="center" gap="large">
-        <SavedData.Caption timeline={{ step: value?.step, error, retry }} />
+        <SavedData.Caption timeline={{ step: last?.step, error, retry }} />
       </Flex.Box>
       <div
         ref={resizeRef}
@@ -84,7 +84,7 @@ export const Stack = ({ tops, stored, lit, onLight }: StackProps): ReactElement 
         }}
         onPointerLeave={() => setPointer(undefined)}
       >
-        {value != null && (
+        {last != null && (
           <svg width={size.width} height={size.height}>
             <SavedData.Axes timeline={{ layout, most }}>
               {over != null && <SavedData.Over layout={layout} view={over} />}
@@ -108,10 +108,10 @@ export const Stack = ({ tops, stored, lit, onLight }: StackProps): ReactElement 
             </SavedData.Axes>
           </svg>
         )}
-        {over != null && value != null && (
+        {over != null && last != null && (
           <SavedData.Card timeline={{ pointer, size }} tall>
             <strong className={CSS.BE(B, "line")}>
-              {SavedData.nameBin(over, value.step, now)}
+              {SavedData.nameBin(over, last.step, now)}
               {over.size > 0 && <b>{SavedData.nameSize(over.size)}</b>}
             </strong>
             {over.size === 0 && <span>No saved data</span>}

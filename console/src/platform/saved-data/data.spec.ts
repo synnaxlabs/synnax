@@ -52,6 +52,20 @@ describe("useLoaded", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it("should keep only the last answer when the load for another key fails", async () => {
+    const load = vi.fn(async () => await Promise.resolve(1));
+    const { result, rerender } = renderHook(
+      ({ key }) => SavedData.useLoaded(key, load),
+      { initialProps: { key: "a" } },
+    );
+    await waitFor(() => expect(result.current.value).toBe(1));
+    load.mockRejectedValueOnce(new Error("no answer"));
+    rerender({ key: "b" });
+    await waitFor(() => expect(result.current.error?.message).toBe("no answer"));
+    expect(result.current.value).toBeUndefined();
+    expect(result.current.last).toBe(1);
+  });
+
   it("should keep the last answer when a refresh fails, and go on", async () => {
     let count = 0;
     const load = async () => {
@@ -61,10 +75,10 @@ describe("useLoaded", () => {
     const values: Array<number | undefined> = [];
     const { result } = renderHook(() => {
       const loaded = SavedData.useLoaded("a", load, REFRESH);
-      values.push(loaded.value);
+      values.push(loaded.last);
       return loaded;
     });
-    await waitFor(() => expect(result.current.value).toBeGreaterThan(2));
+    await waitFor(() => expect(result.current.last).toBeGreaterThan(2));
     expect(result.current.error).toBeUndefined();
     expect(values.slice(values.indexOf(1))).not.toContain(undefined);
   });

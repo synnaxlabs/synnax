@@ -237,18 +237,18 @@ export interface DiskResult {
   retry: () => void;
 }
 
-/** Reads what fills the disk, again and again while the tab shows. */
+/** Reads what fills the disk, again and again while the page shows. */
 export const useDisk = (tree?: Retention.Tree): DiskResult => {
   const client = Synnax.use();
   const colors = Color.useSeriesValues();
-  const visible = Session.Panel.useSelectIsTabVisible();
-  const { value, error, retry } = SavedData.useLoaded(
+  const visible = Session.Panel.useSelectIsSurfaceVisible();
+  const { last, error, retry } = SavedData.useLoaded(
     client == null || tree == null ? null : tree.shape,
     async () => await loadSizes(client!, tree!),
     visible ? REFRESH : undefined,
   );
-  if (tree == null || value == null) return { error, retry };
-  return { disk: createDisk(tree, value, colors), usage: value.usage, retry };
+  if (tree == null || last == null) return { error, retry };
+  return { disk: createDisk(tree, last, colors), usage: last.usage, retry };
 };
 
 /** The bars of the chart, with the part of each item by its key. */

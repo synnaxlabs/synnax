@@ -108,6 +108,8 @@ const SETTLE = TimeSpan.milliseconds(60);
 export interface Loaded<T> {
   /** The newest answer. While a load is under way, that of an earlier key. */
   value?: T;
+  /** The newest answer. Unlike value, it stays when a later load fails. */
+  last?: T;
   /** Whether value is the answer for the key now. */
   current: boolean;
   /** Why the load for the key now failed. */
@@ -120,13 +122,14 @@ interface Answer<T> {
   /** When it came, in the milliseconds of performance.now. */
   at: number;
   value?: T;
+  last?: T;
   error?: Error;
 }
 
 const answer = async <T>(key: string, load: () => Promise<T>): Promise<Answer<T>> => {
   try {
     const value = await load();
-    return { key, at: performance.now(), value };
+    return { key, at: performance.now(), value, last: value };
   } catch (e) {
     return { key, at: performance.now(), error: errors.fromUnknown(e) };
   }
@@ -156,10 +159,7 @@ export const useLoaded = <T>(
       if (signal.aborted) return;
       const next = await answer(key, load);
       if (signal.aborted) return;
-      // A refresh that fails takes nothing away.
-      setState((prev) =>
-        next.error != null && prev?.key === key ? { ...prev, ...next } : next,
-      );
+      setState((prev) => (next.error == null ? next : { ...next, last: prev?.last }));
     },
     [key, attempt],
   );
@@ -175,6 +175,7 @@ export const useLoaded = <T>(
   const mine = state.key === key;
   return {
     value: state.value,
+    last: state.last,
     current: mine && state.error == null,
     error: mine ? state.error : undefined,
     retry,
