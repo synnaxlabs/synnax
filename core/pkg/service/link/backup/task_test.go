@@ -84,8 +84,12 @@ var _ = Describe("Task", func() {
 	}
 	awaitLink := func(ctx context.Context, connected bool) {
 		GinkgoHelper()
+		state := link.StateDisconnected
+		if connected {
+			state = link.StateConnected
+		}
 		Eventually(b.linkStatus).WithArguments(ctx, key).
-			Should(HaveField("Details.Connected", connected))
+			Should(HaveField("Details.State", state))
 	}
 	// begin starts the task once the link is as connected says, and returns what stops
 	// the task.
