@@ -17,18 +17,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	taskprovision "github.com/synnaxlabs/synnax/pkg/service/task/provision"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apitask.ServiceConfig {
 		return apitask.ServiceConfig{
-			DB:      &gorp.DB{},
-			Task:    &task.Service{},
-			Status:  &status.Service{},
-			RBAC:    &rbac.Service{},
-			Stopper: &task.Stopper{},
-			Provision: &taskprovision.Service{},
+			DB:        &gorp.DB{},
+			Task:      &task.Service{},
+			Status:    &status.Service{},
+			RBAC:      &rbac.Service{},
+			Stopper:   &task.Stopper{},
+			Provision: &provision.Service{},
 		}
 	}
 
