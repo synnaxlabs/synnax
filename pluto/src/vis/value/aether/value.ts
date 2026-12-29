@@ -456,7 +456,7 @@ export class Value
     }
     const content = slot.width + unitsWidth;
     const groupWidth = Math.max(total, Math.ceil(content + edges));
-    let start = (groupWidth - content) / 2;
+    let start = Math.max(edge, (total - content) / 2);
     if (x === "left") start = side;
     else if (x === "right") start = groupWidth - content - side;
     return {

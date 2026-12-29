@@ -53,7 +53,7 @@ A table gives the reason, the count, and the list of a schematic. "Why data is l
   its dashes. The hover panel of either starts with the reason. Rejected: a "?" badge in
   a cell, because the dashes already say that there is no data.
 - The clock never covers a reading. It moves to the top right corner in a cell whose
-  reading starts at the left, unless a sparkline is there.
+  reading starts at the left. Beside a sparkline, it moves only for a number at the top.
 - The clock is 12 px, as everywhere else, in a 14 px box. A box of 18 px touches the
   minus sign of "-183.0 °C" in a column of 110 px.
 - The count covers the whole table, so a cell out of view streams its channel too.
