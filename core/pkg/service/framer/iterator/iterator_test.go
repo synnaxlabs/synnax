@@ -785,6 +785,40 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				expectRead(constant.Key(), 5)
 				expectRead(doubled.Key(), 10)
 				expectRead(tripled.Key(), 15)
+
+				sensor := &channel.Channel{
+					Name:     "constant_neighbour_sensor",
+					DataType: telem.Float32T,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
+				writeSamples(
+					ctx,
+					node,
+					channel.Keys{sensor.Key()},
+					telem.NewSeriesSecondsTSV(2, 4, 5, 12, 13),
+					telem.NewSeriesV[float32](1, 2, 3, 4, 5),
+				)
+				neighbour := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "constant_neighbour",
+					DataType:   telem.Float32T,
+					Expression: "return constant_neighbour_sensor * 2",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{neighbour.Key(), tripled.Key()},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 1,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				var values []float32
+				for range 7 {
+					// A span with no sample returns false, and the next one goes on.
+					iter.Next(2 * telem.Second)
+					for _, s := range iter.Value().Get(neighbour.Key()).Series {
+						values = append(values, s.Unmarshal[float32]()...)
+					}
+				}
+				Expect(values).To(Equal([]float32{2, 4, 6, 8, 10}))
+				Expect(iter.Close()).To(Succeed())
 			})
 
 			It("Should carry calculation state across domains", func(

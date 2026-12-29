@@ -11,7 +11,9 @@ package iterator_test
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -401,7 +403,7 @@ var _ = Describe("Read failure", func() {
 			Expect(iter.Value().Get(keys[0]).Len()).To(Equal(count))
 			Expect(iter.Close()).To(Succeed())
 		}
-		DescribeTable("Should give back the files and the view of the read", func(
+		DescribeTable("Should leave no file open, and read and write on", func(
 			ctx SpecContext, read func(context.Context),
 		) {
 			expectWhole(ctx, 3)
@@ -455,6 +457,43 @@ var _ = Describe("Read failure", func() {
 				Expect(p.Close()).To(Succeed())
 			}),
 		)
+
+		It("Should close the storage iterator, whose errors follow the panic", func(
+			ctx SpecContext,
+		) {
+			second := testutil.ChannelKeys(MustSucceed(host.CreateChannels(
+				ctx,
+				[]channel.Channel{{Name: "failure_second", DataType: telem.Int64T}},
+			)))
+			writeClocked(
+				ctx,
+				host,
+				second,
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](10, 11, 12),
+			)
+			iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+				Keys:   append(slices.Clone(keys), second...),
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			// The read of the first channel fails, and that of the second panics.
+			var first string
+			faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(name string) bool {
+				if first == "" {
+					first = name
+				}
+				if name != first {
+					panic("the disk broke")
+				}
+				return true
+			}))
+			Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+			err := iter.Close()
+			Expect(err).To(MatchError(ContainSubstring("the disk broke")))
+			// Combine keeps a second error as a detail.
+			Expect(fmt.Sprintf("%+v", err)).To(ContainSubstring(ErrFault.Error()))
+		})
 	})
 })
 
