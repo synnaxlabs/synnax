@@ -460,12 +460,11 @@ func fitDefaults(s resolution.Type, table *resolution.Table) []checkData {
 			fit := func(absent, given resolution.Field) checkData {
 				return checkData{
 					Invalid: fmt.Sprintf(
-						"!parser.has(%q) && %s%sresult.%s > result.%s",
+						"!parser.has(%q) && %s%s > %s",
 						casing.FieldSnake(absent.Name),
-						fieldGuard,
-						boundGuard,
-						memberName(field),
-						memberName(bound),
+						fieldGuard+boundGuard,
+						"result."+memberName(field),
+						"result."+memberName(bound),
 					),
 					Call: fmt.Sprintf(
 						"result.%s = result.%s", memberName(absent), memberName(given),

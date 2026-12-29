@@ -35,13 +35,13 @@ func (a AtMost[T]) Fill(valid func(T) bool) {
 		return
 	}
 	low, high := *a.low, *a.high
-	if low != low {
+	if math.IsNaN(float64(low)) {
 		*a.low = a.lowDefault
 		if high < a.lowDefault && valid(high) {
 			*a.low = high
 		}
 	}
-	if high != high {
+	if math.IsNaN(float64(high)) {
 		*a.high = a.highDefault
 		if low > a.highDefault && valid(low) {
 			*a.high = low
