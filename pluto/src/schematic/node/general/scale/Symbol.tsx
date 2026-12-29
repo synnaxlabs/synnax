@@ -10,7 +10,7 @@
 import "@/schematic/node/common/primitive/primitive.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { box, dimensions, location, xy } from "@synnaxlabs/x";
+import { box, dimensions, location, primitive, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
@@ -77,6 +77,7 @@ export const Symbol = (props: NodeProps<schematic.ScaleNodeConfig>): ReactElemen
       stale={stale ? [channel] : []}
       missing={received || deleted ? [] : [channel]}
       deleted={deleted}
+      unset={primitive.isZero(channel)}
     >
       <div style={outer} className={CSS.B("symbol-primitive")} />
     </Shell.Shell>
