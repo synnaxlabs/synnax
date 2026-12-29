@@ -1745,9 +1745,9 @@ func (p *Plugin) elementConversion(
             *%s() = v;`, add)
 		}
 		fromPB = func(dst string) string {
-			return fmt.Sprintf(`auto [v, err] = x::json::from_struct(item);
+			return `auto [v, err] = x::json::from_struct(item);
             if (err) return {{}, err};
-            %spush_back(v);`, dst)
+            ` + dst + "push_back(v);"
 		}
 		return toPB, fromPB, true
 	case "any":
