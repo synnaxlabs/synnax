@@ -1355,7 +1355,7 @@ var _ = Describe("Connections", func() {
 				func(w http.ResponseWriter, r *http.Request) {
 					a.isStuck.Store(true)
 					a.connect(w, r)
-				}, "This Core cannot reach Core A at"),
+				}, "Core A did not answer in time. This link opens again"),
 			Entry("and runs another release by then",
 				func(w http.ResponseWriter, r *http.Request) {
 					a.version.Store(new("9.41.0"))

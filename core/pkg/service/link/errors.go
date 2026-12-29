@@ -75,11 +75,16 @@ func isEnd(cause error) bool {
 	)
 }
 
+// wasOpen reports whether cause is the end of a link that was open.
+func wasOpen(cause error) bool {
+	_, ok := errors.AsType[openedError](cause)
+	return ok
+}
+
 // isUnanswered reports whether cause says only that nobody answered, which is what a
 // Core that is off looks like.
 func isUnanswered(cause error) bool {
-	_, wasOpen := errors.AsType[openedError](cause)
-	return !wasOpen && (isEnd(cause) || errors.IsAny(
+	return !wasOpen(cause) && (isEnd(cause) || errors.IsAny(
 		cause, errConnecting, errWaiting, context.DeadlineExceeded,
 	))
 }
@@ -116,7 +121,7 @@ func describe(cause error, l Link) string {
 		return "The port of " + name + " does not use TLS. Check the port, or set " +
 			"this link to plain TCP."
 	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":
-		if route, ok := l.Route.Variant.(DialRoute); ok {
+		if route, ok := l.Route.Variant.(DialRoute); ok && !wasOpen(cause) {
 			return "This Core cannot reach " + name + " at " +
 				xnet.HostPort(route.Address, defaultPort) + ". Check the address, " +
 				"and that " + name + " is on."
