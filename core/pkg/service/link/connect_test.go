@@ -16,6 +16,7 @@ import (
 	"crypto/rand"
 	cryptotls "crypto/tls"
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,6 +33,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -40,6 +43,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -373,6 +377,44 @@ func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
 	if err := c.link.Accept(w, r, c.user); err != nil {
 		c.refuse(w, err)
 	}
+}
+
+// visit opens a connection to c that only returns beats, so c cannot end it at once. It
+// returns what closes when c says goodbye over it.
+func (c *runningCore) visit(ctx context.Context, query string) <-chan struct{} {
+	GinkgoHelper()
+	req := MustSucceed(http.NewRequestWithContext(
+		ctx, http.MethodGet, c.server.URL+"/api/v1/link/connect"+query, http.NoBody,
+	))
+	req.Header.Set("Authorization", "Bearer "+*c.token.Load())
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "synnax-link")
+	res := MustSucceed((&http.Transport{}).RoundTrip(req))
+	Expect(res.StatusCode).To(Equal(http.StatusSwitchingProtocols))
+	line := DeferClose(MustBeOK(res.Body.(io.ReadWriteCloser)))
+	goodbye := make(chan struct{})
+	go func() {
+		head := make([]byte, 5)
+		for {
+			if _, err := io.ReadFull(line, head); err != nil {
+				return
+			}
+			content := make([]byte, binary.BigEndian.Uint32(head[1:]))
+			if _, err := io.ReadFull(line, content); err != nil {
+				return
+			}
+			switch head[0] {
+			case 1:
+				head[0] = 2
+				if _, err := line.Write(slices.Concat(head, content)); err != nil {
+					return
+				}
+			case 3:
+				close(goodbye)
+			}
+		}
+	}()
+	return goodbye
 }
 
 // keep keeps the links of c connected until the spec ends.
@@ -1332,6 +1374,38 @@ var _ = Describe("Connections", func() {
 			},
 			Entry("while the Core is off", true),
 			Entry("while the Core shuts down and still opens connections", false),
+		)
+
+		DescribeTable("Should say goodbye while the last connection is on its way out",
+			func(ctx SpecContext, query string) {
+				a.keepAnswering(ctx)
+				goodbye := a.visit(ctx, "")
+				a.visit(ctx, "?serve=true")
+				left := make(chan struct{})
+				go func() {
+					defer close(left)
+					a.link.Leave()
+				}()
+				Eventually(goodbye).Should(BeClosed())
+				next := MustSucceed(conn.Dial(ctx, conn.DialConfig{
+					Address: a.server.Listener.Addr().String(),
+					URL:     "/api/v1/link/connect" + query,
+					Header: http.Header{
+						"Authorization": {"Bearer " + *a.token.Load()},
+					},
+					Errors: errors.NewCodec(validate.ErrorProvider()),
+				}))
+				ended := make(chan error, 1)
+				go func() {
+					ended <- conn.NewCaller(alamos.Instrumentation{}).
+						Use(next, func() error { return nil })
+				}()
+				Eventually(ended).WithTimeout(10 * time.Second).
+					Should(Receive(MatchError(conn.ErrShutDown)))
+				Eventually(left).Should(BeClosed())
+			},
+			Entry("to a Core that calls this one", ""),
+			Entry("to a Core that this one calls", "?serve=true"),
 		)
 
 		It("Should show the new name of a link while the Core is off", func(

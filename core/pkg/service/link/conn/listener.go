@@ -140,6 +140,16 @@ func (l *Listener) Leave() {
 	defer l.held.Unlock()
 }
 
+// IsLeaving reports whether Leave has begun.
+func (l *Listener) IsLeaving() bool {
+	select {
+	case <-l.leaving:
+		return true
+	default:
+		return false
+	}
+}
+
 // Close implements net.Listener. It ends each connection of Serve, and does not tell
 // the other Core why.
 func (l *Listener) Close() error {
