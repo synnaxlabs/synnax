@@ -7,13 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, type framer, type retention } from "@synnaxlabs/client";
+import {
+  channel,
+  DataType,
+  type framer,
+  type label,
+  type retention,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { createTestLabel } from "@/platform/label/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { Retention } from "@/platform/retention";
 import { renderHookWithConsole } from "@/testutil";
@@ -146,5 +153,42 @@ describe("useTrend", () => {
       "About 24 B of new data a day. Retention rules will delete 8 B a day.",
     );
     expect(nameFill(trend, 15)).toBe("Full in about 10 days");
+  });
+
+  describe("when an exception outlasts the longer of two rules", () => {
+    const createShared = async (): Promise<[channel.Key[], label.Key]> => {
+      const keys = await createDaily(40, 2);
+      const tag = await createTestLabel(client);
+      await createRule(keys[0], {
+        keep: TimeSpan.days(10),
+        keepLonger: [{ label: tag.key }],
+      });
+      // Without a list, a rule keeps every range.
+      await createRule(keys[1], { keep: TimeSpan.days(60), keepLonger: [] });
+      return [keys, tag.key];
+    };
+
+    it("should keep the shared timestamps for it in its ranges", async () => {
+      const [keys, tag] = await createShared();
+      const now = TimeStamp.now();
+      await createTestRange(client, {
+        timeRange: new TimeRange(now.sub(TimeSpan.days(50)), now.add(TimeSpan.DAY)),
+        labels: [tag],
+      });
+      expect(Retention.nameGrowth(await loadTrend(keys))).toBe(
+        "About 24 B of new data a day. Retention rules will delete 8 B a day.",
+      );
+    });
+
+    it("should keep them for the longer rule outside of its ranges", async () => {
+      const [keys] = await createShared();
+      const trend = await loadTrend(keys);
+      expect(Retention.nameGrowth(trend)).toBe(
+        "About 24 B of new data a day. Retention rules delete 24 B a day.",
+      );
+      // The longer rule keeps 960 B, and the other 80 B: 80 B more than there is now.
+      expect(nameFill(trend, 4)).toBe("Full in about 3 weeks");
+      expect(nameFill(trend, 10)).toBe("Not filling up");
+    });
   });
 });
