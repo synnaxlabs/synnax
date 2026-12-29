@@ -124,8 +124,10 @@ var _ = Describe("Str series", func() {
 		Entry("for a write out of bounds", `s := ["a"]
 			s[-2] = "b"
 			return s[0]`),
-		Entry("for + of different lengths", `return join(["a", "b"] + ["c"])`),
-		Entry("for == of different lengths", `m := ["a", "b"] == ["c"]
+		Entry("for + of different lengths", `s := ["c"]
+			return join(["a", "b"] + s)`),
+		Entry("for == of different lengths", `s := ["c"]
+			m := ["a", "b"] == s
 			return f"{m[0]}"`),
 	)
 })
