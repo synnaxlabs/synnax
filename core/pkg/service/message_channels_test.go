@@ -330,10 +330,22 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			t := mqtt.PlainWriteTarget{
 				Topic: topic, ICD: ic.Key, Message: icd.WriteMessage{
 					Message: ic.Messages[0].Key,
-					Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{
-						WriteBaseBinding: icd.WriteBaseBinding{Field: temp},
-						Channel:          shared.Key(),
-					}}},
+					Bindings: append(
+						[]icd.WriteBinding{{Variant: icd.ChannelWriteBinding{
+							WriteBaseBinding: icd.WriteBaseBinding{Field: temp},
+							Channel:          shared.Key(),
+						}}},
+						lo.Map([]icd.FieldKey{mode, text}, func(
+							key icd.FieldKey, _ int,
+						) icd.WriteBinding {
+							return icd.WriteBinding{Variant: icd.ValueWriteBinding{
+								WriteBaseBinding: icd.WriteBaseBinding{Field: key},
+								Value: icd.WriteValue{
+									Variant: icd.StringWriteValue{Value: "on"},
+								},
+							}}
+						})...,
+					),
 				},
 			}
 			t.Key = topic

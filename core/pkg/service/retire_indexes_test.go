@@ -660,8 +660,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).Set(
 			ctx,
 			&channelv1.Channel{
-				Name: "spare_time", Leaseholder: clock.Lease(), LocalKey: clock.LocalKey(),
-				LocalIndex: clock.LocalKey(), IsIndex: true, DataType: telem.TimestampT,
+				Name:        "spare_time",
+				Leaseholder: clock.Lease(),
+				LocalKey:    clock.LocalKey(),
+				LocalIndex:  clock.LocalKey(),
+				IsIndex:     true,
+				DataType:    telem.TimestampT,
 			},
 			&channelv1.Channel{
 				Name: "spare", Leaseholder: value.Lease(), LocalKey: value.LocalKey(),
