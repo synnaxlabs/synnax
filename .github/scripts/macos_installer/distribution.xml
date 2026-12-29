@@ -43,8 +43,8 @@
     ><![CDATA[
 var VERSION = "@VERSION@";
 
-function stop(type, title, message) {
-    my.result.type = type;
+function stop(title, message) {
+    my.result.type = "Fatal";
     my.result.title = title;
     my.result.message = message;
     return false;
@@ -57,7 +57,6 @@ function check() {
         system.sysctl("hw.optional.arm64") != 1
     )
         return stop(
-            "Fatal",
             "This Mac has an Intel processor",
             "Synnax Core needs a Mac with Apple silicon, such as an M1 or a newer chip."
         );
@@ -69,23 +68,9 @@ function check() {
         system.compareVersions(installed.split("-")[0], VERSION.split("-")[0]) > 0
     )
         return stop(
-            "Fatal",
             "This Mac has a newer Core",
             "Core " + installed + " is installed, and this package has Core " +
                 VERSION + ". An older Core cannot read the data of a newer one."
-        );
-    if (
-        system.files.fileExistsAtPath("/usr/local/bin/synnax") &&
-        !system.files.fileExistsAtPath(
-            "/Library/LaunchDaemons/com.synnaxlabs.core.plist"
-        )
-    )
-        return stop(
-            "Warn",
-            "This Mac already has the program /usr/local/bin/synnax",
-            "It stays as it is. If you start a Core with it, that Core keeps its own " +
-                "data, and the Core of this package starts with none. Only one of them " +
-                "can use port 9090, so stop the old Core before you continue."
         );
     return true;
 }

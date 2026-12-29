@@ -490,16 +490,29 @@ uninstall_again() {
     wait_core "$NEW_VERSION"
 }
 
+# Starts the Core of the last stable release at $LINK on port $1, as a person does in a
+# terminal, and keeps its process ID in $BY_HAND.
+start_by_hand() {
+    SYNNAX_PASSWORD=$(cat "$WORK/old_password") "$LINK" start --insecure --no-driver \
+        --listen "localhost:$1" --data "$WORK/by_hand" >> "$WORK/by_hand.log" 2>&1 &
+    BY_HAND=$!
+    PORT=$1 wait_core "$(version_of "$STABLE")"
+}
+
+stop_by_hand() {
+    kill "$BY_HAND"
+    wait "$BY_HAND" || true
+}
+
 # A person of the last stable release put the plain Core at $LINK and starts it by hand.
 by_hand() {
-    local key pid
+    local key
     uninstall_core
     sudo rm -rf "$DIR"
     sudo install -m 0755 "$STABLE" "$LINK"
-    "$LINK" start --insecure --no-driver --data "$WORK/by_hand" > "$WORK/by_hand.log" \
-        2>&1 &
-    pid=$!
-    wait_core "$(version_of "$STABLE")"
+    # The password is new for each test and only opens this throwaway Core.
+    openssl rand -hex 16 | tr -d "\n" > "$WORK/old_password"
+    start_by_hand "$PORT"
     key=$(cluster)
     echo "$key" > "$WORK/key"
 
@@ -507,22 +520,33 @@ by_hand() {
     wait_install_error "port $PORT is in use by"
     cmp "$STABLE" "$LINK" || fail "the install changed $LINK"
     [ "$(cluster)" = "$key" ] || fail "the install stopped the Core that ran"
-    kill "$pid"
-    wait "$pid" || true
+    stop_by_hand
     # launchd starts the installed Core again until the port is free.
     wait_core "$NEW_VERSION"
     [ "$(cluster)" != "$key" ] || fail "the new Core opened the data of the old one"
     wait_tool "$NEW_VERSION"
 }
 
-# The steps of the docs that move the data of that Core to the service.
-moves_data() {
-    sudo "$CORE" service stop
-    sudo mv "$DATA" "$DATA-empty"
-    sudo cp -R "$WORK/by_hand" "$DATA"
-    sudo "$CORE" service start
+# The older Core works on another port, which the service takes over with the data.
+older_data() {
+    local key found PORT=9191
+    key=$(cat "$WORK/key")
+    start_by_hand "$PORT"
+    found=$("$CORE" service find-data | jq -r 'map(select(.running)) | .[0].path')
+    [ "$found" -ef "$WORK/by_hand" ] || fail "the search found '$found' first"
+
+    sudo "$CORE" service use-data "$WORK/by_hand"
+    # This also proves that the older Core stopped, because it had this port.
     wait_core "$NEW_VERSION"
-    [ "$(cluster)" = "$(cat "$WORK/key")" ] || fail "the Core did not open the data"
+    [ "$(cluster)" = "$key" ] || fail "the Core did not open the older data"
+    log_in "$WORK/old_password" | jq -e .token > /dev/null \
+        || fail "the password of the older Core does not work"
+    ! sudo grep -qF -f "$WORK/old_password" "$CONFIG" || fail "$CONFIG has the password"
+
+    # The older Core cannot open data that the new one changed.
+    start_by_hand 9292
+    [ "$(PORT=9292 cluster)" = "$key" ] || fail "the older folder is not as it was"
+    stop_by_hand
     uninstall_core
     cmp "$STABLE" "$LINK" || fail "the uninstall changed $LINK"
 }
@@ -545,7 +569,7 @@ check "An install puts back a Core that an update lost" lost_binary
 check "An uninstall keeps the settings and the data" uninstall
 check "An uninstall that failed finishes later" uninstall_again
 check "An install keeps the Core that a person starts by hand" by_hand
-check "The service opens the data of that Core" moves_data
+check "The service takes over the data and the port of that Core" older_data
 
 if [ ${#FAILED[@]} != 0 ]; then
     printf 'Failed check: %s\n' "${FAILED[@]}"
