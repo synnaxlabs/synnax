@@ -554,7 +554,7 @@ func (s *session) relay(
 // group, and has not relayed it, so that a move of the keys of m to another session
 // waits for the relay. The caller holds the read lock of m's entry.
 func (s *session) markStored(m *groupMember, written cesium.Frame) {
-	if !s.cfg.Mode.stream() || !holds(written, m.keys) {
+	if !s.cfg.Mode.takes() || !holds(written, m.keys) {
 		return
 	}
 	if s.relayed == nil {

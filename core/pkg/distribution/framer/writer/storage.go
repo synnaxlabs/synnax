@@ -302,9 +302,7 @@ func (cs *controls) storageGroup(cfg Config, c *clockWriter) cesium.Group {
 	return g
 }
 
-// openCesium opens a Cesium writer in the mode of cfg, with one group for each handle
-// of
-// ws.
+// openCesium opens a Cesium writer in the mode of cfg, with one group for each of ws.
 func (s *Service) openCesium(
 	ctx context.Context,
 	cfg Config,
