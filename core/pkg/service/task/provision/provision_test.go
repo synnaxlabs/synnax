@@ -14,7 +14,6 @@ import (
 	"maps"
 	"math/rand/v2"
 	"reflect"
-	"slices"
 	"strconv"
 	"uuid"
 
@@ -799,38 +798,48 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should keep the channels of an output, of any kind", func(
 			ctx SpecContext,
 			dataType telem.DataType,
+			output entry,
 		) {
-			for _, output := range []entry{digital("a", "DIO4"), analog("a", "DAC0")} {
-				command := createChannel(ctx, channel.Channel{DataType: dataType})
-				state := createChannel(ctx, channel.Channel{DataType: dataType})
-				t := writeTask(dev, merge(output, entry{
-					"cmd_channel": command.Key(), "state_channel": state.Key(),
-				}))
-				Expect(create(ctx, &t)).To(Succeed())
-				Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
-				Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
-			}
+			command := createChannel(ctx, channel.Channel{DataType: dataType})
+			state := createChannel(ctx, channel.Channel{DataType: dataType})
+			t := writeTask(dev, merge(entry{
+				"cmd_channel": command.Key(), "state_channel": state.Key(),
+			}, output))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
+			Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
 		},
-			Entry("boolean", telem.BooleanT),
-			Entry("string", telem.StringT),
-			Entry("JSON", telem.JSONT),
-			Entry("bytes", telem.BytesT),
-			Entry("UUID", telem.UUIDT),
-			Entry("time", telem.TimestampT),
-			Entry("video", telem.VideoT),
+			Entry("boolean, digital output", telem.BooleanT, digital("a", "DIO4")),
+			Entry("string, digital output", telem.StringT, digital("a", "DIO4")),
+			Entry("JSON, digital output", telem.JSONT, digital("a", "DIO4")),
+			Entry("bytes, digital output", telem.BytesT, digital("a", "DIO4")),
+			Entry("UUID, digital output", telem.UUIDT, digital("a", "DIO4")),
+			Entry("time, digital output", telem.TimestampT, digital("a", "DIO4")),
+			Entry("video, digital output", telem.VideoT, digital("a", "DIO4")),
+			Entry("boolean, analog output", telem.BooleanT, analog("a", "DAC0")),
+			Entry("string, analog output", telem.StringT, analog("a", "DAC0")),
+			Entry("JSON, analog output", telem.JSONT, analog("a", "DAC0")),
+			Entry("bytes, analog output", telem.BytesT, analog("a", "DAC0")),
+			Entry("UUID, analog output", telem.UUIDT, analog("a", "DAC0")),
+			Entry("time, analog output", telem.TimestampT, analog("a", "DAC0")),
+			Entry("video, analog output", telem.VideoT, analog("a", "DAC0")),
 		)
 
 		It("Should offer boolean channels for a digital output only", func(
 			ctx SpecContext,
 		) {
-			slots := MustSucceed(plan(ctx, writeTask(
+			offers := HaveField("DataTypes", ContainElement(telem.BooleanT))
+			Expect(plan(ctx, writeTask(
 				dev, digital("a", "DIO4"), analog("b", "DAC0"),
-			)))
-			Expect(slots).To(HaveLen(4))
-			for i, slot := range slots {
-				Expect(slices.Contains(slot.DataTypes, telem.BooleanT)).To(Equal(i < 2))
-				Expect(slot.DataTypes).ToNot(ContainElement(telem.StringT))
-			}
+			))).To(HaveExactElements(offers, offers, Not(offers), Not(offers)))
+		})
+
+		It("Should not offer a channel that holds no numbers", func(ctx SpecContext) {
+			Expect(plan(ctx, writeTask(
+				dev, digital("a", "DIO4"), analog("b", "DAC0"),
+			))).To(HaveEach(HaveField("DataTypes", Not(ContainElement(
+				BeElementOf(telem.StringT, telem.JSONT, telem.VideoT, telem.TimestampT),
+			)))))
 		})
 
 		Describe("A channel that an entry cannot use", func() {
