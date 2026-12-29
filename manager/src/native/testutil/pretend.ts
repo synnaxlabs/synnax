@@ -35,7 +35,7 @@ export const PRETEND_NETWORKS: Core.Network[] = [
   { name: "Wi-Fi", address: "10.0.4.17", network: "10.0.4.0/22" },
 ];
 
-const PRETEND_DISK: installation.Disk = {
+export const PRETEND_DISK: installation.Disk = {
   telemetry: Size.gigabytes(48),
   free: Size.gigabytes(212),
   size: Size.gigabytes(500),
@@ -43,7 +43,7 @@ const PRETEND_DISK: installation.Disk = {
 };
 
 /** What a new Core reports, which encrypts and serves only its own computer. */
-export const PRETEND_ENCRYPTED: Partial<installation.State> = {
+export const PRETEND_ENCRYPTED: Partial<Core.State> = {
   settings: {
     ...PRETEND_SETTINGS,
     listener: { port: 9090, networks: "none", encrypted: true },
@@ -61,7 +61,7 @@ export const PRETEND_ENCRYPTED: Partial<installation.State> = {
 };
 
 /** What an encrypted Core reports that lets other computers connect. */
-export const PRETEND_SHARED: Partial<installation.State> = {
+export const PRETEND_SHARED: Partial<Core.State> = {
   settings: {
     ...PRETEND_SETTINGS,
     listener: { port: 9090, networks: "all", encrypted: true },
@@ -80,13 +80,13 @@ export const PRETEND_SHARED: Partial<installation.State> = {
 };
 
 /** Like PRETEND_SHARED, with a certificate that ends soon. */
-const PRETEND_EXPIRING: Partial<installation.State> = {
+const PRETEND_EXPIRING: Partial<Core.State> = {
   ...PRETEND_SHARED,
   ca: { ...AUTHORITY, expires: TimeStamp.now().add(TimeSpan.days(41)) },
 };
 
 /** Like PRETEND_SHARED, on a computer with a clock that is behind. */
-export const PRETEND_FUTURE: Partial<installation.State> = {
+export const PRETEND_FUTURE: Partial<Core.State> = {
   ...PRETEND_SHARED,
   ca: { ...AUTHORITY, starts: TimeStamp.now().add(TimeSpan.days(1)) },
 };
@@ -115,7 +115,7 @@ const PORT_IN_USE: installation.State["cause"] = {
 };
 
 // Where the state of each condition differs from the state of a Core that records.
-const STATES: Record<Core.Condition, Partial<installation.State>> = {
+const STATES: Record<Core.Condition, Partial<Core.State>> = {
   running: {},
   starting: { phase: "starting", step: "services", addresses: [], activities: [] },
   stopping: { phase: "stopping", activities: [] },
@@ -136,10 +136,13 @@ const STATES: Record<Core.Condition, Partial<installation.State>> = {
 
 export interface PretendOptions {
   /** What differs from the state that the condition usually has. */
-  state?: Partial<installation.State>;
+  state?: Partial<Core.State>;
   /** What differs from the rest of the snapshot. */
   snapshot?: Partial<Omit<Core.Snapshot, "state" | "condition">>;
 }
+
+/** The home folder of the pretend person. */
+export const PRETEND_HOME = "/Users/ana";
 
 /** @returns an update from 0.63.0 to 0.64.0, changed by overrides. */
 export const pretendUpdate = (
@@ -161,9 +164,7 @@ export const pretendUpdate = (
 const DATA = "/Library/Application Support/synnax-core/data";
 
 /** @returns a move of the data to another disk, changed by overrides. */
-export const pretendMove = (
-  overrides: Partial<installation.Move> = {},
-): installation.Move => ({
+export const pretendMove = (overrides: Partial<Core.Move> = {}): Core.Move => ({
   from: DATA,
   to: "/Volumes/Data/Synnax Core",
   phase: "copying",
@@ -172,6 +173,28 @@ export const pretendMove = (
   process: 512,
   started: ago(TimeSpan.minutes(3)),
   updated: TimeStamp.now(),
+  ...overrides,
+});
+
+/** @returns a copy of the data of an older Core, changed by overrides. */
+export const pretendCopy = (overrides: Partial<Core.Move> = {}): Core.Move =>
+  pretendMove({
+    from: `${PRETEND_HOME}/Desktop/synnax-data`,
+    to: "/Library/Application Support/synnax-core/data-2",
+    older: true,
+    ...overrides,
+  });
+
+/** @returns the data of an older Core that runs, changed by overrides. */
+export const pretendOlder = (
+  overrides: Partial<installation.OlderData> = {},
+): installation.OlderData => ({
+  path: `${PRETEND_HOME}/Desktop/synnax-data`,
+  size: Size.gigabytes(48),
+  written: TimeStamp.now(),
+  running: true,
+  process: 3141,
+  listen: "0.0.0.0:9090",
   ...overrides,
 });
 
@@ -245,6 +268,9 @@ export const pretend = (
   checkRelease: () => {},
   chooseFile: () => {},
   chooseFolder: () => {},
+  findData: async () => [],
+  chooseData: async () => null,
+  readHome: async () => PRETEND_HOME,
   dismissUpdate: () => {},
   dismissMove: () => {},
   saveCertificate: () => {},
@@ -260,6 +286,15 @@ export const pretend = (
   hideIcon: () => {},
   ...overrides,
 });
+
+/** What a Core reports that nobody has used yet. */
+export const PRETEND_NEW: Partial<Core.State> = {
+  ...PRETEND_ENCRYPTED,
+  started: ago(TimeSpan.seconds(20)),
+  activities: [],
+  setup: { username: "synnax" },
+  disk: { ...PRETEND_DISK, telemetry: Size.megabytes(2), free: Size.gigabytes(260) },
+};
 
 const LONG_ERROR =
   "failed to open the engine: open /Library/Application Support/synnax-core/data/kv/000123.sst: too many open files: raise the limit of open files for the service, then start the Core again";
@@ -455,6 +490,74 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         }),
       },
     }),
+  older: () => pretendSnapshot("running", { state: PRETEND_NEW }),
+  older_blocked: () =>
+    pretendSnapshot("failed", {
+      state: {
+        ...PRETEND_NEW,
+        cause: { type: "port_in_use", message: "raw", port: 9090, program: "synnax" },
+      },
+    }),
+  older_small_disk: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_NEW, disk: { ...PRETEND_DISK, free: Size.gigabytes(31) } },
+    }),
+  older_refused: () =>
+    pretendSnapshot("running", {
+      state: PRETEND_NEW,
+      snapshot: {
+        request: {
+          change: { type: "use_data", path: `${PRETEND_HOME}/Desktop/synnax-data` },
+          error: "a Core of the user maria works with the data. Stop it there first",
+        },
+      },
+    }),
+  older_copying: () =>
+    pretendSnapshot("running", {
+      state: PRETEND_NEW,
+      snapshot: { move: pretendCopy() },
+    }),
+  older_copying_later: () =>
+    pretendSnapshot("running", { snapshot: { move: pretendCopy() } }),
+  older_switching: () =>
+    pretendSnapshot("moving", {
+      state: PRETEND_NEW,
+      snapshot: { move: pretendCopy({ phase: "switching" }) },
+    }),
+  older_failed: () =>
+    pretendSnapshot("running", {
+      state: PRETEND_NEW,
+      snapshot: {
+        move: pretendCopy({
+          phase: "failed",
+          error: "version 0.25 wrote the data, which is too old for this Core",
+        }),
+      },
+    }),
+  older_done: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_SHARED, activities: [] },
+      snapshot: { move: pretendCopy({ phase: "done" }) },
+    }),
+  older_done_local: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_ENCRYPTED, activities: [] },
+      snapshot: { move: pretendCopy({ phase: "done" }) },
+    }),
+  older_password: () =>
+    pretendSnapshot("running", {
+      state: {
+        ...PRETEND_SHARED,
+        activities: [],
+        setup: { username: "synnax", shared: true },
+      },
+      snapshot: { move: pretendCopy({ phase: "done" }) },
+    }),
+  older_password_local: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_NEW, setup: { username: "synnax", shared: true } },
+      snapshot: { move: pretendCopy({ phase: "done" }) },
+    }),
   move_refused: () =>
     pretendSnapshot("running", {
       snapshot: {
@@ -472,13 +575,22 @@ const SCENES: Record<string, () => Core.Snapshot> = {
 };
 
 /** @returns the snapshot with the paths and the names of programs that Windows has. */
+const toWindowsPath = (path: string): string => `C:${path.replaceAll("/", "\\")}`;
+
 const toWindows = ({ state, move, ...other }: Core.Snapshot): Core.Snapshot => {
   const from = "C:\\ProgramData\\Synnax\\data";
   const to = "D:\\Synnax Core";
   const rest: Core.Snapshot = {
     ...other,
     ...(other.folder != null && { folder: to }),
-    ...(move != null && { move: { ...move, from, to } }),
+    ...(move != null && {
+      move: {
+        ...move,
+        ...(Core.isOlder(move)
+          ? { from: toWindowsPath(move.from), to: `${from}-2` }
+          : { from, to }),
+      },
+    }),
   };
   if (state == null) return rest;
   const cause =
@@ -489,9 +601,53 @@ const toWindows = ({ state, move, ...other }: Core.Snapshot): Core.Snapshot => {
   return { ...rest, state: { ...state, data, cause } };
 };
 
+const LONG_PATH = `${PRETEND_HOME}/Documents/Projects/2024/hot-fire-campaign/telemetry/stand-2/synnax-data`;
+
+// What the search for the data of older Cores finds, by the name in the address.
+const SEARCHES: Record<string, () => Promise<installation.OlderData[]>> = {
+  one: async () => [pretendOlder()],
+  stopped: async () => [pretendOlder({ running: false, written: ago(TimeSpan.DAY) })],
+  unknown: async () => [
+    pretendOlder({
+      running: false,
+      size: undefined,
+      listen: undefined,
+      written: ago(TimeSpan.days(40)),
+    }),
+  ],
+  several: async () => [
+    pretendOlder(),
+    pretendOlder({
+      path: LONG_PATH,
+      size: Size.gigabytes(212),
+      written: ago(TimeSpan.days(9)),
+      running: false,
+      listen: undefined,
+    }),
+    pretendOlder({
+      path: `${PRETEND_HOME}/synnax-data`,
+      size: Size.megabytes(640),
+      written: ago(TimeSpan.days(420)),
+      running: false,
+      listen: undefined,
+    }),
+  ],
+  many: async () =>
+    Array.from({ length: 9 }, (_, i) =>
+      pretendOlder({
+        path: `${PRETEND_HOME}/stands/stand-${i + 1}/synnax-data`,
+        written: ago(TimeSpan.days(i)),
+        running: i === 0,
+      }),
+    ),
+  slow: async () => await new Promise(() => {}),
+  fails: async () => await Promise.reject(new Error("the search did not start")),
+};
+
 /**
  * @returns the native side of a page in a browser, which has no Core. The address picks
- * what to show: `scene` or `condition`, `question`, `platform`, and `filevault`.
+ * what to show: `scene` or `condition`, `question`, `platform`, `filevault`, and in
+ * `older` what the search for older data finds.
  */
 export const pretendPage = (params: URLSearchParams): Bridge => {
   const scene = SCENES[params.get("scene") ?? ""];
@@ -502,8 +658,20 @@ export const pretendPage = (params: URLSearchParams): Bridge => {
     ...(params.has("filevault") && { fileVault: true }),
   };
   const windows = params.get("platform") === "windows";
+  const search = SEARCHES[params.get("older") ?? ""] ?? (async () => []);
+  const findData = async (): Promise<installation.OlderData[]> => {
+    const found = await search();
+    if (!windows) return found;
+    return found.map((data) => ({ ...data, path: toWindowsPath(data.path) }));
+  };
   return pretend(windows ? toWindows(snapshot) : snapshot, {
     platform: windows ? "windows" : "macos",
+    findData,
+    chooseData: async () =>
+      pretendOlder({
+        path: windows ? "E:\\Archive\\synnax-data" : "/Volumes/Archive/synnax-data",
+        running: false,
+      }),
     watchQuestion: (onAsk) => {
       if (question != null) onAsk(question);
       return () => {};

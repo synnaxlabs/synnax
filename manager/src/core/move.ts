@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client";
 import { TimeSpan } from "@synnaxlabs/x";
 
-import type { Condition, Snapshot } from "@/core/snapshot";
+import type { Condition, Move, Snapshot } from "@/core/snapshot";
 
 /** @returns whether the data of the Core moves to another folder now. */
 export const isMoving = ({ move }: Snapshot): boolean =>
@@ -44,9 +43,15 @@ export const measureMove = ({
   total,
   started,
   updated,
-}: installation.Move): Progress => {
+  older,
+}: Move): Progress => {
   if (phase === "switching")
-    return { value: 100, label: "Changing the Core to the new folder" };
+    return {
+      value: 100,
+      label: older
+        ? "Starting this Core with the data"
+        : "Changing the Core to the new folder",
+    };
   if (total.valueOf() === 0) return { value: 0, label: "Getting ready to copy" };
   const part = copied.valueOf() / total.valueOf();
   const label = `${copied.toString("semantic")} of ${total.toString("semantic")} copied`;

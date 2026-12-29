@@ -14,6 +14,8 @@ import type { Core } from "@/core";
 import { Native } from "@/native";
 import {
   pretend,
+  PRETEND_NEW,
+  pretendCopy,
   pretendMove,
   pretendSnapshot,
   pretendUpdate,
@@ -290,6 +292,26 @@ describe("Panel", () => {
     expect(document.activeElement).toBe(item("Open Console"));
     fireEvent.focus(window);
     expect(document.activeElement).toBe(menu);
+  });
+
+  describe("a copy of older data", () => {
+    it("should show how far it is, and offer no setup before it ends", () => {
+      renderPanel(
+        pretendSnapshot("running", {
+          state: PRETEND_NEW,
+          snapshot: { move: pretendCopy() },
+        }),
+      );
+      expect(screen.getByText("Copying data")).toBeTruthy();
+      expect(screen.getByText(/^12 GB of 48 GB copied/)).toBeTruthy();
+      expect(itemNames()).not.toContain("Finish setup");
+    });
+
+    it("should name it when it fails", () => {
+      const move = pretendCopy({ phase: "failed", error: "raw" });
+      renderPanel(pretendSnapshot("running", { snapshot: { move } }));
+      expect(screen.getByText("Failed to use the older data")).toBeTruthy();
+    });
   });
 
   it("should move through its items with the arrow keys, and close on Escape", () => {

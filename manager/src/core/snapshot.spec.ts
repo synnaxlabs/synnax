@@ -72,6 +72,8 @@ describe("snapshot", () => {
       { type: "set", port: 9091 },
       { type: "set", consoleUpdates: true },
       { type: "move" },
+      { type: "use_data", path: "/Users/ana/synnax-data" },
+      { type: "cancel_move" },
       { type: "update", version: "0.64.0", whenIdle: true },
       { type: "update_file", whenIdle: false },
       { type: "resume_update" },
@@ -79,6 +81,7 @@ describe("snapshot", () => {
       { type: "retry_update" },
       { type: "go_back" },
       { type: "setup" },
+      { type: "keep_password" },
       { type: "uninstall" },
     ];
     for (const change of changes)
