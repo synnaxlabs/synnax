@@ -62,18 +62,19 @@ function Install-Msi([string]$folder, [string]$arguments) {
 
 # Returns the Consoles in the list of installed programs.
 function Get-Entries {
-    return @(Get-ChildItem $lists | Get-ItemProperty |
-        Where-Object { $_.DisplayName -in "Synnax", $name })
+    Get-ChildItem $lists | Get-ItemProperty |
+        Where-Object { $_.DisplayName -in "Synnax", $name }
 }
 
 # Returns the shortcuts of a Console in these folders.
 function Get-Shortcuts([string[]]$folders) {
-    return @(Get-ChildItem $folders -Recurse -Filter "*Synnax*.lnk")
+    Get-ChildItem $folders -Recurse -Filter "*Synnax*.lnk"
 }
 
 # Fails unless Windows shows one Console with the new name, which runs from the folder.
 function Assert-Console([string]$folder, [bool]$desktop = $true, [int]$entries = 1) {
-    $found = Get-Entries
+    # Without @, one entry has no count.
+    $found = @(Get-Entries)
     $shown = ($found | ForEach-Object {
         "$($_.DisplayName) $($_.DisplayVersion)"
     }) -join ", "
@@ -90,14 +91,14 @@ function Assert-Console([string]$folder, [bool]$desktop = $true, [int]$entries =
         Assert (-not (Test-Path $place)) "$place is left"
     }
 
-    $links = Get-Shortcuts $menus
+    $links = @(Get-Shortcuts $menus)
     Assert ($links.Count -ge 1) "the Start menu has no Console"
     if ($desktop) {
-        $icons = Get-Shortcuts $desktops
+        $icons = @(Get-Shortcuts $desktops)
         Assert ($icons.Count -ge 1) "the desktop has no Console"
         $links += $icons
     } else {
-        Assert ((Get-Shortcuts $desktops).Count -eq 0) "the desktop has a Console"
+        Assert (@(Get-Shortcuts $desktops).Count -eq 0) "the desktop has a Console"
     }
     Assert ($links.Count -le $entries * 2) "there are $($links.Count) shortcuts"
     foreach ($link in $links) {
@@ -135,8 +136,8 @@ function Test-Check([string]$title, [scriptblock]$body) {
         New-Item -Force "$data\marker" | Out-Null
         & $body | Out-Host
         Uninstall-Consoles
-        Assert ((Get-Entries).Count -eq 0) "the list of programs still has a Console"
-        Assert ((Get-Shortcuts ($menus + $desktops)).Count -eq 0) `
+        Assert (@(Get-Entries).Count -eq 0) "the list of programs still has a Console"
+        Assert (@(Get-Shortcuts ($menus + $desktops)).Count -eq 0) `
             "the uninstaller left a shortcut"
         Write-Host "PASS $title"
     } catch {
