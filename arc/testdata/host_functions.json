@@ -26,6 +26,8 @@
     "write_u8": "(param i32 i32) (result)"
   },
   "math": {
+    "mod_f32": "(param f32 f32) (result f32)",
+    "mod_f64": "(param f64 f64) (result f64)",
     "pow_f32": "(param f32 f32) (result f32)",
     "pow_f64": "(param f64 f64) (result f64)",
     "pow_i16": "(param i32 i32) (result i32)",
