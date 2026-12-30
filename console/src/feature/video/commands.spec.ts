@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { renderPalette } from "@/feature/command/testutil";
 import { Video } from "@/feature/video";
 import { expectOffered, expectWithheld } from "@/platform/command/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import { Session } from "@/session";
 import { resolveFocusedTab } from "@/testutil";
 
@@ -30,7 +31,7 @@ describe("Video Commands", () => {
       commands: Video.COMMANDS,
       client,
       preloadedState: {
-        [Session.Project.SLICE_NAME]: { version: 0, selected: project.key },
+        [Session.Project.SLICE_NAME]: createActiveState(project),
       },
     });
     await openCommandPalette();

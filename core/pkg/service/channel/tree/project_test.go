@@ -10,6 +10,8 @@
 package tree_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
@@ -25,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/errors"
@@ -39,6 +42,15 @@ var _ = Describe("Projects", Ordered, func() {
 		svc            *tree.Service
 		stand3, stand4 *project.Key
 	)
+	createProject := func(ctx SpecContext, name string) *project.Key {
+		GinkgoHelper()
+		p := project.Project{Name: name}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Project.NewWriter(tx).Create(ctx, &p)
+		})).To(Succeed())
+		return &p.Key
+	}
+
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
@@ -46,15 +58,8 @@ var _ = Describe("Projects", Ordered, func() {
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 		StartRun(layer.Arc.Run)
 		svc = layer.Tree
-		create := func(name string) *project.Key {
-			GinkgoHelper()
-			p := project.Project{Name: name}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Project.NewWriter(tx).Create(ctx, &p)
-			})).To(Succeed())
-			return &p.Key
-		}
-		stand3, stand4 = create("stand_3"), create("stand_4")
+		stand3 = createProject(ctx, "stand_3")
+		stand4 = createProject(ctx, "stand_4")
 	})
 
 	// folderAt creates a folder at the top of the project p, or of Global for nil.
@@ -530,6 +535,288 @@ var _ = Describe("Projects", Ordered, func() {
 			func() *project.Key { return nil },
 		),
 	)
+
+	Describe("MoveToTier", func() {
+		// apply plans the move with no picks, applies its token, and returns the plan.
+		apply := func(
+			ctx SpecContext,
+			move tree.Edit,
+		) (planned impact.Plan, err error) {
+			GinkgoHelper()
+			pass := MustSucceed(svc.Prepare(ctx, move))
+			if planned, err = svc.Plan(
+				ctx, db, move, pass, impact.PlanOptions{},
+			); err != nil {
+				return impact.Plan{}, err
+			}
+			err = db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Apply(
+					ctx, tx, move, pass, impact.ApplyOptions{Token: planned.Token},
+				)
+				return err
+			})
+			return planned, err
+		}
+		parentOf := func(ctx SpecContext, g group.Group) *resource.ID {
+			GinkgoHelper()
+			var got group.Group
+			Expect(layer.Group.NewRetrieve().
+				Where(group.MatchKeys(g.Key)).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			return got.Parent
+		}
+		// show creates a schematic in the project p that shows the channel k.
+		show := func(
+			ctx SpecContext,
+			p *project.Key,
+			k channel.Key,
+		) schematic.Schematic {
+			GinkgoHelper()
+			var value schematic.ReadoutNodeConfig
+			value.SetDefaults()
+			value.Channel = k
+			s := schematic.Schematic{
+				Name:    UniqueChannelName(),
+				Project: p,
+				Nodes: []schematic.Node{{
+					Key:    "value",
+					Config: schematic.NodeConfig{Variant: value},
+				}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Schematic.NewWriter(tx).Create(ctx, &s)
+			})).To(Succeed())
+			return s
+		}
+
+		It("Should move a channel and a folder with a subfolder to Global and back",
+			func(ctx SpecContext) {
+				top := channelAt(ctx, stand3, UniqueChannelName())
+				g := folderAt(ctx, stand3, UniqueChannelName())
+				sub := folderIn(ctx, g, UniqueChannelName())
+				inner := channelIn(ctx, g, UniqueChannelName())
+				deep := channelIn(ctx, sub, UniqueChannelName())
+				reader := arcOf(ctx, stand3, g.Name+"."+sub.Name+"."+deep.Name)
+				source := arcText(ctx, reader)
+				for _, to := range []*project.Key{nil, stand3} {
+					planned := MustSucceed(apply(ctx, svc.MoveToTier(
+						[]channel.Key{top.Key()}, []group.Key{g.Key}, to,
+					)))
+					Expect(planned.Records).
+						To(Equal([]resource.ID{top.ResourceID(), g.ResourceID()}))
+					// The path from the top of a tier stays, so no text changes.
+					Expect(planned.Entries).To(BeEmpty())
+					Expect(arcText(ctx, reader)).To(Equal(source))
+					if to == nil {
+						Expect(parentOf(ctx, g)).To(BeNil())
+					} else {
+						Expect(parentOf(ctx, g)).
+							To(HaveValue(Equal(project.ResourceID(*to))))
+					}
+					Expect(parentOf(ctx, sub)).To(HaveValue(Equal(g.ResourceID())))
+					Expect(stored(ctx, top.Key()).Group).To(BeNil())
+					Expect(stored(ctx, inner.Key()).Group).To(Equal(&g.Key))
+					Expect(stored(ctx, deep.Key()).Group).To(Equal(&sub.Key))
+					for _, ch := range []channel.Channel{top, inner, deep} {
+						Expect(stored(ctx, ch.Key()).Project).To(Equal(to))
+					}
+				}
+			},
+		)
+
+		It("Should edit the text that names a channel it takes out of a folder", func(
+			ctx SpecContext,
+		) {
+			g := folderAt(ctx, stand3, UniqueChannelName())
+			ch := channelIn(ctx, g, UniqueChannelName())
+			a := arcOf(ctx, stand3, g.Name+"."+ch.Name)
+			planned := MustSucceed(apply(
+				ctx, svc.MoveToTier([]channel.Key{ch.Key()}, nil, nil),
+			))
+			Expect(planned.Entries).To(Equal(
+				[]impact.Entry{updateText(arc.ResourceID(a))},
+			))
+			Expect(arcText(ctx, a)).To(Equal(fn(ch.Name)))
+		})
+
+		It("Should move a calculation with the channel that it reads", func(
+			ctx SpecContext,
+		) {
+			input := channelAt(ctx, stand3, UniqueChannelName())
+			g := folderAt(ctx, stand3, UniqueChannelName())
+			calc := calculationIn(ctx, g, input.Name)
+			MustSucceed(apply(ctx, svc.MoveToTier(
+				[]channel.Key{input.Key()}, []group.Key{g.Key}, nil,
+			)))
+			Expect(stored(ctx, calc.Output).Project).To(BeNil())
+			Expect(stored(ctx, input.Key()).Project).To(BeNil())
+		})
+
+		It("Should keep the retention rules of a channel and a folder", func(
+			ctx SpecContext,
+		) {
+			ch := channelAt(ctx, stand3, UniqueChannelName())
+			g := folderAt(ctx, stand3, UniqueChannelName())
+			rules := []retention.Rule{
+				{Target: new(ch.ResourceID()), Keep: new(telem.Hour)},
+				{Target: new(g.ResourceID()), Keep: new(2 * telem.Hour)},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Retention.NewWriter(tx).CreateMany(ctx, &rules)
+			})).To(Succeed())
+			planned := MustSucceed(apply(ctx, svc.MoveToTier(
+				[]channel.Key{ch.Key()}, []group.Key{g.Key}, nil,
+			)))
+			Expect(planned.Entries).To(BeEmpty())
+			Expect(stored(ctx, ch.Key()).Project).To(BeNil())
+			Expect(parentOf(ctx, g)).To(BeNil())
+			var kept []retention.Rule
+			Expect(layer.Retention.NewRetrieve().
+				Where(retention.MatchTargets(ch.ResourceID(), g.ResourceID())).
+				Entries(&kept).
+				Exec(ctx, db)).To(Succeed())
+			Expect(kept).To(ConsistOf(rules[0], rules[1]))
+		})
+
+		// showIn makes the reader a schematic of the project p.
+		showIn := func(p **project.Key) func(SpecContext, channel.Channel, string) {
+			return func(ctx SpecContext, ch channel.Channel, _ string) {
+				GinkgoHelper()
+				show(ctx, *p, ch.Key())
+			}
+		}
+		// calculate makes the reader a global calculation.
+		calculate := func(ctx SpecContext, _ channel.Channel, path string) {
+			GinkgoHelper()
+			calculationIn(ctx, folderAt(ctx, nil, UniqueChannelName()), path)
+		}
+
+		// Each reader links, before the move, to a channel of from that the move takes
+		// away from it.
+		DescribeTable("Should refuse a move that breaks a link, and move nothing",
+			func(
+				ctx SpecContext,
+				inFolder bool,
+				from **project.Key,
+				read func(SpecContext, channel.Channel, string),
+				to **project.Key,
+			) {
+				var (
+					ch     channel.Channel
+					path   string
+					keys   []channel.Key
+					groups []group.Key
+				)
+				if inFolder {
+					g := folderAt(ctx, *from, UniqueChannelName())
+					ch = channelIn(ctx, g, UniqueChannelName())
+					path = g.Name + "." + ch.Name
+					groups = []group.Key{g.Key}
+				} else {
+					ch = channelAt(ctx, *from, UniqueChannelName())
+					path = ch.Name
+					keys = []channel.Key{ch.Key()}
+				}
+				read(ctx, ch, path)
+				before := stored(ctx, ch.Key())
+				_, err := apply(ctx, svc.MoveToTier(keys, groups, *to))
+				crossed := MustBeOK(errors.AsType[gorp.OwnerError](err))
+				Expect(crossed.Links).To(HaveLen(1))
+				Expect(crossed.Links[0].Target).
+					To(Equal(gorp.NewTarget("channel", ch.Key())))
+				Expect(stored(ctx, ch.Key())).To(Equal(before))
+			},
+			Entry("of a channel to another project",
+				false, &stand3, showIn(&stand3), &stand4),
+			Entry("of a folder to another project",
+				true, &stand3, showIn(&stand3), &stand4),
+			Entry("of a channel that a global calculation reads",
+				false, new(*project.Key), calculate, &stand3),
+			Entry("of a folder that a global calculation reads",
+				true, new(*project.Key), calculate, &stand3),
+			Entry("of a channel that another project shows",
+				false, new(*project.Key), showIn(&stand4), &stand3),
+		)
+
+		It("Should refuse a calculation that leaves the channel that it reads", func(
+			ctx SpecContext,
+		) {
+			input := channelAt(ctx, stand3, UniqueChannelName())
+			g := folderAt(ctx, stand3, UniqueChannelName())
+			calc := calculationIn(ctx, g, input.Name)
+			_, err := apply(ctx, svc.MoveToTier(nil, []group.Key{g.Key}, nil))
+			Expect(MustBeOK(errors.AsType[gorp.OwnerError](err)).Links).To(HaveLen(1))
+			Expect(stored(ctx, calc.Output).Project).To(Equal(stand3))
+		})
+
+		It("Should heal a tombstone at the top of the tier", func(ctx SpecContext) {
+			dead := channelAt(ctx, nil, UniqueChannelName())
+			s := show(ctx, stand4, dead.Key())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
+			})).To(Succeed())
+			live := channelAt(ctx, stand3, dead.Name)
+			planned := MustSucceed(apply(
+				ctx, svc.MoveToTier([]channel.Key{live.Key()}, nil, nil),
+			))
+			Expect(planned.Entries).To(ContainElement(And(
+				HaveField("Record", schematic.ResourceID(s.Key)),
+				HaveField("Effect", impact.EffectRetarget),
+			)))
+			var healed schematic.Schematic
+			Expect(layer.Schematic.NewRetrieve().
+				Where(schematic.MatchKeys(s.Key)).
+				Entry(&healed).
+				Exec(ctx, db)).To(Succeed())
+			Expect(healed.Nodes[0].Config.Variant).
+				To(HaveField("Channel", Equal(live.Key())))
+		})
+
+		It("Should refuse the token of a move to another tier", func(ctx SpecContext) {
+			keys := []channel.Key{channelAt(ctx, stand3, UniqueChannelName()).Key()}
+			planned := MustSucceed(svc.Plan(
+				ctx, db, svc.MoveToTier(keys, nil, nil), nil, impact.PlanOptions{},
+			))
+			err := db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Apply(
+					ctx,
+					tx,
+					svc.MoveToTier(keys, nil, stand4),
+					nil,
+					impact.ApplyOptions{Token: planned.Token},
+				)
+				return err
+			})
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
+			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+		})
+
+		It("Should refuse a channel and a folder of one name", func(ctx SpecContext) {
+			ch := channelAt(ctx, stand3, UniqueChannelName())
+			g := folderAt(ctx, stand4, ch.Name)
+			// Neither name is taken in the project that both move to.
+			to := createProject(ctx, "stand_"+ch.Name)
+			move := svc.MoveToTier([]channel.Key{ch.Key()}, []group.Key{g.Key}, to)
+			refused := MatchError(
+				"name: a channel named " + ch.Name + " already exists",
+			)
+			Expect(svc.Plan(ctx, db, move, nil, impact.PlanOptions{})).
+				Error().To(refused)
+			Expect(stored(ctx, ch.Key()).Project).To(Equal(stand3))
+		})
+
+		It("Should fail for a project that does not exist", func(ctx SpecContext) {
+			ch := channelAt(ctx, stand3, UniqueChannelName())
+			missing := uuid.New()
+			move := svc.MoveToTier([]channel.Key{ch.Key()}, nil, &missing)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Apply(ctx, tx, move, nil, impact.ApplyOptions{})
+				return err
+			})).To(MatchError(ContainSubstring(missing.String())))
+			Expect(stored(ctx, ch.Key()).Project).To(Equal(stand3))
+		})
+	})
 
 	It("Should refuse the token of a plan from before a move between tiers", func(
 		ctx SpecContext,

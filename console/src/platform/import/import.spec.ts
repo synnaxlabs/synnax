@@ -13,6 +13,7 @@ import { act, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Import } from "@/platform/import";
+import { Session } from "@/session";
 import { interceptFilePicker, renderHookWithConsole } from "@/testutil";
 
 afterEach(() => {
@@ -29,7 +30,9 @@ describe("use", () => {
     const picker = interceptFilePicker();
     const { result } = await renderHookWithConsole(useHarness, {
       client: createTestClient(),
-      preloadedState: { project: { version: 0, selected: "project-1" } },
+      preloadedState: {
+        project: { ...Session.Project.ZERO_SLICE_STATE, selected: "project-1" },
+      },
     });
     act(() => result.current.run());
     await waitFor(() => expect(picker.lastInput()).toBeDefined());

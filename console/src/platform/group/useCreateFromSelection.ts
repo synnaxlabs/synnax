@@ -14,7 +14,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Group } from "@synnaxlabs/pluto";
 import { uuid, verbs } from "@synnaxlabs/x";
 
-import { placement } from "@/platform/group/placement";
+import { parentFor, placement, retrieveTier } from "@/platform/group/placement";
 import { Impact } from "@/platform/impact";
 import { Tree } from "@/platform/tree";
 
@@ -34,17 +34,23 @@ const base = Flux.createUpdate<CreateParams>({
   verbs: verbs.CREATE,
   update: async ({ client, data }) => {
     const {
-      selection: { ancestorID, rootID, top },
+      selection: { ancestorID, rootID, top, topAncestors },
       state: { getResource },
       group: { name, key },
       move,
       ancestors,
     } = data;
     const id = group.resourceID(key);
+    // Search results show the records of two tiers in one tree, so the tier comes from
+    // the first item, or from the top folder above it.
+    const tier =
+      rootID.type === "channel" && parentFor(ancestorID) == null
+        ? await retrieveTier(client, topAncestors[0].at(-2) ?? top[0])
+        : undefined;
     const create = client.groups.createRequest({
       key,
       name,
-      ...placement(ancestorID, rootID),
+      ...placement(ancestorID, rootID, tier),
     });
     if (rootID.type !== "channel") {
       await client.batch.send([create, ...client.groups.moveRequests(top, id)]);

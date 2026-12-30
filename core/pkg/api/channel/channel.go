@@ -825,7 +825,7 @@ func matchesOther(w channel.Where) bool {
 		w.DataType != nil || w.Builtin != nil || w.Virtual != nil ||
 		w.Calculated != nil || len(w.Groups) > 0 || len(w.Within) > 0 ||
 		w.Grouped != nil || w.Used != nil || len(w.Projects) > 0 ||
-		len(w.Devices) > 0
+		len(w.Devices) > 0 || w.Global != nil
 }
 
 // translateForward returns the API form of channels. Each channel that a calculation in

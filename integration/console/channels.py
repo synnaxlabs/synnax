@@ -35,6 +35,7 @@ class ChannelClient(ResourceClient):
 
     ITEM_PREFIX = "channel:"
     _HEADER = ".console-toolbar__header"
+    _GLOBAL_TOGGLE = ".console-global-section__header [aria-expanded]"
     _SEARCH_FIELD = "input[placeholder='Search channels']"
 
     def __init__(
@@ -71,8 +72,15 @@ class ChannelClient(ResourceClient):
         return item
 
     def show_channels(self) -> None:
-        """Show the channels pane in the sidebar if not already visible."""
+        """Show the channels pane in the sidebar if not already visible, with its
+        Global section open. A channel that the client creates in no project is there.
+        """
         self.layout.show_resource_toolbar("Channels")
+        self.layout.page.locator(self._HEADER).first.wait_for(state="visible")
+        # Search results take the place of the section.
+        section = self.layout.page.locator(self._GLOBAL_TOGGLE)
+        if section.count() > 0 and section.get_attribute("aria-expanded") == "false":
+            section.click()
         self.layout.page.locator(f"div[id^='{self.ITEM_PREFIX}']").first.wait_for(
             state="visible", timeout=5000
         )

@@ -15,6 +15,7 @@ import { act, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Import } from "@/platform/import";
+import { createActiveState } from "@/platform/project/testutil";
 import { Session } from "@/session";
 import { renderHookWithConsole, type TestStore } from "@/testutil";
 
@@ -29,7 +30,7 @@ const renderImportBatch = async () => {
       importBatch: Import.useImportBatch(),
       notifications: Status.useNotifications(),
     }),
-    { client, preloadedState: { project: { version: 0, selected: proj.key } } },
+    { client, preloadedState: { project: createActiveState(proj) } },
   );
   const createLogID = async (): Promise<resource.ID> => {
     const { key } = await client.logs.create({

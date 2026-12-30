@@ -31,6 +31,7 @@ export const createLines = (builtins: () => Set<Key> | null): Lines => ({
   leaseholder: (ch, value) => filter.matchesSet(value, ch.leaseholder),
   virtual: (ch, value) => ch.virtual === value,
   calculated: (ch, value) => ch.calculated === value,
+  global: (ch, value) => (ch.project == null) === value,
   path: null,
   within: null,
   used: null,
