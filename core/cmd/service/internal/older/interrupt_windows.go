@@ -61,14 +61,14 @@ var (
 // InterruptWindow presses Ctrl+C in the window of the given process. This process must
 // have no window of its own.
 func InterruptWindow(id uint32) error {
-	if ok, _, _ := attachConsole.Call(uintptr(id)); ok == 0 {
+	if ok, _, cause := attachConsole.Call(uintptr(id)); ok == 0 {
 		if exists, err := process.PidExists(int32(id)); err != nil || !exists {
 			return err
 		}
-		return errors.New(
-			"the older Core has no window that this user can reach. Stop that Core " +
+		return errors.Combine(errors.New(
+			"the older Core has no window that this user can reach. Stop that Core "+
 				"the way it was started, and try again",
-		)
+		), cause)
 	}
 	// The key also reaches this process, which must live to report the result. A window
 	// that a process attaches to removes its handlers, those of Go included.
