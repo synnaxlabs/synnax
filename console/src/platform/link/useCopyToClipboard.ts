@@ -18,6 +18,8 @@ export interface CopyToClipboardParams {
   clusterKey?: string;
   name: string;
   resourceID?: resource.ID;
+  /** The cluster key of the linked Core that has the resource, if not this one. */
+  core?: string;
 }
 
 export interface CopyToClipboard {
@@ -27,7 +29,7 @@ export interface CopyToClipboard {
 export const useCopyToClipboard = (): CopyToClipboard => {
   const copy = Clipboard.useCopy();
   const addStatus = Status.useAdder();
-  return ({ clusterKey, name, resourceID }) => {
+  return ({ clusterKey, name, resourceID, core }) => {
     if (clusterKey == null) {
       addStatus({
         variant: "error",
@@ -37,6 +39,6 @@ export const useCopyToClipboard = (): CopyToClipboard => {
       });
       return;
     }
-    return copy(create(clusterKey, resourceID), "link", name);
+    return copy(create(clusterKey, resourceID, core), "link", name);
   };
 };

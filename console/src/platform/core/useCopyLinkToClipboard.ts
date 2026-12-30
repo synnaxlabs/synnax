@@ -9,6 +9,7 @@
 
 import type { resource } from "@synnaxlabs/client";
 
+import { CoreScope } from "@/platform/core-scope";
 import { Link } from "@/platform/link";
 import { Session } from "@/session";
 
@@ -24,5 +25,6 @@ export interface CopyLinkToClipboard {
 export const useCopyLinkToClipboard = (): CopyLinkToClipboard => {
   const copyLink = Link.useCopyToClipboard();
   const clusterKey = Session.Core.useSelectClusterKey();
-  return (params) => copyLink({ ...params, clusterKey });
+  const core = CoreScope.useKey() ?? undefined;
+  return (params) => copyLink({ ...params, clusterKey, core });
 };

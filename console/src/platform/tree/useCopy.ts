@@ -12,6 +12,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { strings } from "@synnaxlabs/x";
 
 import type { Clipboard } from "@/platform/clipboard";
+import { CoreScope } from "@/platform/core-scope";
 import { Link } from "@/platform/link";
 import { useItems } from "@/platform/tree/context";
 import type { Resource } from "@/platform/tree/types";
@@ -49,6 +50,7 @@ export interface Copy {
 export const useCopy = (): Copy => {
   const items = useItems();
   const clusterKey = Session.Core.useSelectClusterKey();
+  const core = CoreScope.useKey() ?? undefined;
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
@@ -63,7 +65,7 @@ export const useCopy = (): Copy => {
           items[id.type]?.linkable !== true
         )
           return escaped;
-        const href = strings.escapeHTML(Link.create(clusterKey, id));
+        const href = strings.escapeHTML(Link.create(clusterKey, id, core));
         return `<a href="${href}">${escaped}</a>`;
       })
       .join("<br>");
