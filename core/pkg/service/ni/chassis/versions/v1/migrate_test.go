@@ -14,9 +14,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -53,5 +58,48 @@ var _ = Describe("Migration", func() {
 			ResourceName: old.ResourceName,
 			Model:        old.Model,
 		}))
+	})
+})
+
+var _ = Describe("NewNameMigration", func() {
+	It("Should give the corrected name to the status of the NI chassis", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		named := v1.Chassis{Key: uuid.New(), Rack: 1, Name: "cDAQ-9189 "}
+		blank := v1.Chassis{Key: uuid.New(), Rack: 1, Name: "  "}
+		owner := resource.ID{Type: resource.TypeNIChassis, Key: named.Key.String()}
+		Expect(gorp.NewCreate[v1.Key, *v1.Chassis]().
+			Entries(new([]*v1.Chassis{&named, &blank})).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+				Owner:   &owner,
+				Name:    named.Name,
+				Variant: status.VariantSuccess,
+				Message: "Connected",
+				Time:    telem.Now(),
+			})
+		})).To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "ni_chassis",
+			Migrations: []gorp.Migration{v1.NewNameMigration(statuses)},
+		})).To(Succeed())
+		var got []v1.Chassis
+		Expect(gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Chassis](), &got).
+			Exec(ctx, db)).To(Succeed())
+		Expect(lo.Map(got, func(e v1.Chassis, _ int) string { return e.Name })).
+			To(ConsistOf("cDAQ-9189", "NI chassis "+blank.Key.String()[:8]))
+		var s status.Status[any]
+		Expect(statuses.NewRetrieve[any]().
+			Where(status.MatchOwners[any](owner)).
+			Entry(&s).
+			Exec(ctx, db)).To(Succeed())
+		Expect(s.Name).To(Equal("cDAQ-9189"))
+		Expect(s.Message).To(Equal("Connected"))
 	})
 })
