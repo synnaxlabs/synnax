@@ -356,10 +356,13 @@ describe("User.KeySettings", () => {
     await createTestAuthClient({ apiKey: token }).sessions.retrieve();
     await renderAs(as, <User.KeySettings />);
     const row = await screen.findByLabelText(unused.name);
-    expect(within(row).getByText("Never used")).toBeTruthy();
-    expect(
-      within(screen.getByLabelText(key.name)).queryByText("Never used"),
-    ).toBeNull();
+    expect(within(row).getByText("No recorded use")).toBeTruthy();
+    const { lastUsed } = await client.auth.apiKeys
+      .retrieve([key.subject])
+      .then((keys) => keys.find((k) => k.key === key.key)!);
+    expect(lastUsed).toBeDefined();
+    const used = lastUsed!.toString("ISODate", "local");
+    expect(within(screen.getByLabelText(key.name)).getByText(used)).toBeTruthy();
   });
 
   it("should delete an API key from its menu after confirming", async () => {
