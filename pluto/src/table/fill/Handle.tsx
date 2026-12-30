@@ -19,8 +19,6 @@ import { offsetOf, type Sizes } from "@/table/sizing";
 export interface HandleProps {
   block: Block;
   sizes: Sizes;
-  /** The size of the strips with the letters and the numbers, in px. */
-  inset: number;
   onPointerDown: PointerEventHandler;
 }
 
@@ -28,14 +26,13 @@ export interface HandleProps {
 export const Handle = ({
   block: { end },
   sizes,
-  inset,
   onPointerDown,
 }: HandleProps): ReactElement => (
   <div
     className={CSS.cls(CSS.BE("table-frame", "fill-handle"), Cursor.DRAG_CLASS)}
     style={{
-      left: inset + offsetOf(sizes.x, end.x + 1),
-      top: inset + offsetOf(sizes.y, end.y + 1),
+      left: offsetOf(sizes.x, end.x + 1),
+      top: offsetOf(sizes.y, end.y + 1),
     }}
     onPointerDown={onPointerDown}
   />

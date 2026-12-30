@@ -71,6 +71,12 @@ const offsetOf = (transform: string | undefined): xy.XY => {
   return m == null ? xy.ZERO : { x: Number(m[1]), y: Number(m[2] ?? 0) };
 };
 
+/** Where a table starts in its container. */
+const startOf = ({ style }: HTMLElement): xy.XY => ({
+  x: parseFloat(style.marginLeft) || 0,
+  y: parseFloat(style.marginTop) || 0,
+});
+
 const THEME = Theming.themeZ.parse(Theming.SYNNAX_THEMES.synnaxLight);
 const RADIUS = THEME.sizes.border.radius.small * THEME.sizes.base;
 
@@ -119,7 +125,7 @@ describe("Table", () => {
     const project = await client.projects.create({ name: `center ${id.create()}` });
     // A value cell, not a text cell: value is the variant that draws on the
     // canvas, so its recorded draw calls pin the centering offset into the
-    // canvas path alongside the DOM transform.
+    // canvas path alongside the DOM margin.
     const created = await client.tables.create({
       project: project.key,
       name: "center_table",
@@ -200,7 +206,7 @@ describe("Table", () => {
     rowSize: number = ROW_SIZE,
   ) =>
     await waitFor(() => {
-      expect(offsetOf(frame().style.transform)).toEqual(offset);
+      expect(startOf(frame())).toEqual(offset);
       pumpRender();
       const b = lastCellBox();
       const origin = { x: Indicator.SIZE, y: Indicator.SIZE };
@@ -246,7 +252,7 @@ describe("Table", () => {
       await expectPlacement(frame, settled);
       fireEvent.pointerDown(frame());
       await resizeRow(200);
-      expect(offsetOf(frame().style.transform)).toEqual(settled);
+      expect(startOf(frame())).toEqual(settled);
       // The cell grew but its origin must stay held with the frame.
       await expectPlacement(frame, settled, 200);
       fireEvent.pointerUp(window);
@@ -962,10 +968,14 @@ describe("Table", () => {
     const translation = (el: HTMLElement | null): xy.XY =>
       el == null
         ? xy.ZERO
-        : xy.translate(offsetOf(el.style.transform), translation(el.parentElement));
+        : xy.translate(
+            offsetOf(el.style.transform),
+            startOf(el),
+            translation(el.parentElement),
+          );
 
-    // Every element measures at the surface's top left, moved by the translate
-    // transforms on it and its ancestors, as a browser measures it.
+    // Every element measures at the surface's top left, moved by the margins and the
+    // translate transforms on it and its ancestors, as a browser measures it.
     beforeEach(() => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
         function (this: HTMLElement) {
