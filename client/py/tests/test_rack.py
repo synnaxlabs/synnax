@@ -237,11 +237,41 @@ class TestRackClient:
         assert client.racks.retrieve(key=rack.key).integrations == ["ni"]
 
     def test_retrieve_embedded(self, client: sy.Synnax) -> None:
+        """Should retrieve the embedded rack with the lowest key."""
         rack = client.racks.retrieve_embedded()
-        assert isinstance(rack, sy.Rack)
-        # Cache should return the same rack
-        cached_rack = client.racks.retrieve_embedded()
-        assert rack.key == cached_rack.key
+        assert rack.embedded
+        embedded = client.racks.retrieve(embedded=True)
+        assert rack.key == min(r.key for r in embedded)
+
+    def test_retrieve_embedded_follows_integrations(
+        self, client: sy.Synnax, fresh_client: sy.Synnax
+    ) -> None:
+        """Should follow integrations that another client gives the embedded racks."""
+        racks = client.racks.retrieve(embedded=True)
+        racks.sort(key=lambda r: r.key, reverse=True)
+
+        def set_integrations(r: sy.Rack, value: list[rack.Integration]) -> None:
+            payload = rack.SetPayload(path=["integrations"], value=value)
+            fresh_client.racks.dispatch(r.key, rack.set(payload))
+
+        others = {r.key: [i for i in r.integrations if i != "ethercat"] for r in racks}
+        message = "No embedded rack runs the ethercat integration"
+        try:
+            for r in racks:
+                set_integrations(r, others[r.key])
+            with pytest.raises(sy.NotFoundError, match=message):
+                client.racks.retrieve_embedded("ethercat")
+            # Each rack has a lower key than the one before it.
+            for r in racks:
+                set_integrations(r, [*others[r.key], "ethercat"])
+                assert client.racks.retrieve_embedded("ethercat").key == r.key
+            for r in racks:
+                set_integrations(r, others[r.key])
+            with pytest.raises(sy.NotFoundError, match=message):
+                client.racks.retrieve_embedded("ethercat")
+        finally:
+            for r in racks:
+                set_integrations(r, r.integrations)
 
     def test_retrieve_embedded_by_integration(self, client: sy.Synnax) -> None:
         """Should retrieve the embedded rack that runs an integration."""
