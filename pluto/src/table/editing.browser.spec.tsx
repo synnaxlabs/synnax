@@ -1013,7 +1013,7 @@ describe("Table editing", () => {
 
     it("should show a name in one line in the column that it widens", async () => {
       // The widest letters, so a width that counts letters is too small. The ID is
-      // short, as a column widens to 280 px at most and an ID can hold wide letters too.
+      // short, as a column widens to 280 px at most and an ID can hold wide letters.
       const { key: channel, name } = await client.channels.create({
         name: `${id.create().slice(0, 5)}_${"W".repeat(12)}`,
         dataType: DataType.UINT8,
