@@ -15,7 +15,7 @@ import {
   project,
   type resource,
   schematic,
-  type Synnax as Client,
+  type Synnax,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
@@ -79,7 +79,7 @@ const groupResource = (g: group.Group) =>
 
 interface RenderMenuOptions {
   items?: Tree.Items;
-  as?: Client;
+  as?: Synnax;
   rootID?: resource.ID;
   parentID?: resource.ID | null;
   resources?: Tree.Resource[];
