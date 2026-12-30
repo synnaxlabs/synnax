@@ -371,3 +371,66 @@ var _ = Describe("Arguments", func() {
 		})
 	})
 })
+
+var _ = Describe("CheckValue", func() {
+	limit := types.Param{Name: "limit", Type: types.F32()}
+
+	// check checks value for the field limit, at the top level or in a function.
+	check := func(
+		ctx SpecContext,
+		value string,
+		inFunction bool,
+	) (context.Context[parser.IProgramContext], bool) {
+		GinkgoHelper()
+		aCtx := program(ctx, tank+"func f() {}")
+		structs.CollectDeclarations(aCtx)
+		decl := MustSucceed(aCtx.Scope.Resolve(ctx, "tank"))
+		if inFunction {
+			aCtx = aCtx.WithScope(MustSucceed(aCtx.Scope.Add(ctx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+				AST:  aCtx.AST.TopLevelItem(1).FunctionDeclaration(),
+			})))
+		}
+		expr, diag := parser.ParseExpression(value)
+		Expect(diag).To(BeNil())
+		return aCtx, structs.CheckValue(aCtx, decl, limit, expr)
+	}
+
+	DescribeTable("Should accept in a function",
+		func(ctx SpecContext, value string) {
+			aCtx, ok := check(ctx, value, true)
+			Expect(ok).To(BeTrue())
+			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(*aCtx.FieldValues).To(BeEmpty())
+		},
+		Entry("a channel", "a_pt"),
+		Entry("a calculation with a channel", "a_pt * 2"),
+	)
+
+	DescribeTable("Should reject outside a function",
+		func(ctx SpecContext, value string) {
+			aCtx, ok := check(ctx, value, false)
+			Expect(ok).To(BeFalse())
+			Expect(aCtx.Diagnostics.String()).To(ContainSubstring(
+				"field 'limit' of struct 'tank' has the type f32, which cannot follow a " +
+					"channel",
+			))
+			Expect(*aCtx.FieldValues).To(BeEmpty())
+		},
+		Entry("a channel", "a_pt"),
+		Entry("a channel in parentheses", "(a_pt)"),
+	)
+
+	It("Should leave another value outside a function to the check of the reads", func(
+		ctx SpecContext,
+	) {
+		aCtx, ok := check(ctx, "a_pt * 2", false)
+		Expect(ok).To(BeTrue())
+		Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+		Expect(*aCtx.FieldValues).To(HaveLen(1))
+		Expect((*aCtx.FieldValues)[0].Expr.GetText()).To(Equal("a_pt*2"))
+		Expect((*aCtx.FieldValues)[0].Struct).To(Equal("tank"))
+		Expect((*aCtx.FieldValues)[0].Field).To(Equal(limit))
+	})
+})
