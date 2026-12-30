@@ -312,7 +312,7 @@ describe("Input.Item", () => {
       const border = (el: Element): string => computed(el, "border-top-color");
       const statusColor = (): string => resolve(`var(--pluto-${status}-z)`);
 
-      it.each([
+      const CONTROLS: [string, ReactElement, string][] = [
         ["a text input", input(), "lyra-input"],
         ["a textarea", input({ area: true }), "lyra-input"],
         [
@@ -354,30 +354,64 @@ describe("Input.Item", () => {
           <Color.Swatch key="swatch" value="#000000" onChange={vi.fn()} />,
           "lyra-color-swatch",
         ],
-      ])("should show on %s, not on its value", async (_, control, className) => {
-        const { container } = await renderThemed(
-          <>
-            {control}
-            {marked(control)}
-          </>,
-        );
-        const [plain, el] = container.querySelectorAll(`.${className}`);
-        const colors = (root: Element): string[] =>
-          [...root.querySelectorAll("*")].map((e) => computed(e, "color"));
-        expect(border(el)).toBe(statusColor());
-        expect(colors(el)).toEqual(colors(plain));
+      ];
+
+      it.each(CONTROLS)(
+        "should show on %s, not on its value",
+        async (_, control, className) => {
+          const { container } = await renderThemed(
+            <>
+              {control}
+              {marked(control)}
+            </>,
+          );
+          const [plain, el] = container.querySelectorAll(`.${className}`);
+          const colors = (root: Element): string[] =>
+            [...root.querySelectorAll("*")].map((e) => computed(e, "color"));
+          expect(border(el)).toBe(statusColor());
+          expect(colors(el)).toEqual(colors(plain));
+        },
+      );
+
+      it.each(CONTROLS)(
+        "should give way to the focus of %s and come back after it",
+        async (_, control, className) => {
+          const { container } = await renderThemed(
+            <>
+              {control}
+              {marked(control)}
+            </>,
+          );
+          const [plain, el] = container.querySelectorAll<HTMLElement>(`.${className}`);
+          const look = (root: Element): string[] =>
+            ["border-top-color", "box-shadow", "outline-style", "color"].map((p) =>
+              computed(root, p),
+            );
+          const target = (root: HTMLElement): HTMLElement =>
+            root.querySelector<HTMLElement>("input, textarea") ?? root;
+          act(() => target(plain).focus());
+          const focused = look(plain);
+          act(() => target(el).focus());
+          expect(look(el)).toEqual(focused);
+          act(() => target(el).blur());
+          expect(border(el)).toBe(statusColor());
+        },
+      );
+
+      it("should turn blue on a focused input", async () => {
+        await show(input());
+        act(() => textbox().focus());
+        expect(border(frame())).toBe(resolve("var(--pluto-primary-z)"));
+        expect(computed(frame(), "outline-style")).toBe("none");
+        expect(textbox().getAttribute("aria-describedby")).not.toBeNull();
       });
 
-      it("should stay on a focused input, with its text color and the focus ring", async () => {
-        await show(input());
-        expect(computed(frame(), "outline-style")).toBe("none");
-        act(() => textbox().focus());
-        expect(computed(textbox(), "color")).toBe(resolve("var(--pluto-text-color)"));
-        expect(border(frame())).toBe(statusColor());
-        expect(computed(frame(), "outline-style")).toBe("solid");
-        expect(computed(frame(), "outline-color")).toBe(
-          resolve("var(--pluto-primary-z)", "outline-color"),
-        );
+      it("should leave a select while its list is open", async () => {
+        await show(ports());
+        const trigger = byClass("lyra-dialog__trigger");
+        fireEvent.click(trigger);
+        expect(trigger.getAttribute("aria-expanded")).toBe("true");
+        await expect.poll(() => border(trigger)).toBe(resolve("var(--pluto-gray-l7)"));
       });
 
       it.each(["text", "shadow"] as const)(

@@ -271,7 +271,7 @@ describe("Editor", () => {
   });
 
   it.each(["error", "warning"] as const)(
-    "should show the %s of its field on its border, also while focused",
+    "should show the %s of its field on its border, except while focused",
     async (status) => {
       await renderThemed(
         <Input.Item label="Expression" status={status} helpText="Bad">
@@ -294,11 +294,12 @@ describe("Editor", () => {
       const marked = resolve(`var(--pluto-${status}-z)`);
       expect(computed(frame, "border-top-color")).toBe(marked);
       await userEvent.click(codeLine());
-      await expect.poll(() => computed(frame, "outline-style")).toBe("solid");
-      expect(computed(frame, "outline-color")).toBe(
-        resolve("var(--pluto-primary-z)", "outline-color"),
-      );
-      expect(computed(frame, "border-top-color")).toBe(marked);
+      await expect
+        .poll(() => computed(frame, "border-top-color"))
+        .toBe(resolve("var(--pluto-primary-z)"));
+      expect(computed(frame, "outline-style")).toBe("none");
+      (document.activeElement as HTMLElement).blur();
+      await expect.poll(() => computed(frame, "border-top-color")).toBe(marked);
     },
   );
 

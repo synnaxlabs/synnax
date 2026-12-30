@@ -59,7 +59,7 @@
     after blur. Focus thickens the border to a full 1px, so the padding gives back the
     difference from the theme border width to keep the text from shifting. */
     &.lyra--bordered:has(.monaco-editor.focused) {
-        border-color: var(--pluto-editor-status-color, var(--pluto-primary-z));
+        border-color: var(--pluto-primary-z);
         border-width: 1px;
         padding: calc(2rem - 1px + var(--pluto-border-width)) var(--pluto-border-width);
     }
@@ -70,14 +70,6 @@
 
     &.pluto-editor--warning {
         --pluto-editor-status-color: var(--pluto-warning-z);
-    }
-
-    /* The border shows the status, so the focus shows on the ring of a button. */
-    &.lyra--bordered:is(.pluto-editor--error, .pluto-editor--warning):has(
-            .monaco-editor.focused
-        ) {
-        outline: 1px solid var(--pluto-primary-z);
-        outline-offset: var(--pluto-focus-ring-offset);
     }
 }
 

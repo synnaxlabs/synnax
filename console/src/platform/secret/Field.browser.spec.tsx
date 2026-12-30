@@ -176,10 +176,15 @@ describe("Secret.Field", () => {
           { wrapper },
         );
         const trigger = await findDialogTriggerByText(s.name);
-        if (shown != null)
-          expect(computed(trigger, "border-top-color")).toBe(
-            resolve(`var(--pluto-${shown}-z)`),
-          );
+        const border = (): string => computed(trigger, "border-top-color");
+        if (shown != null) {
+          const statusColor = resolve(`var(--pluto-${shown}-z)`);
+          expect(border()).toBe(statusColor);
+          act(() => trigger.focus());
+          expect(border()).toBe(resolve("var(--pluto-gray-l7)"));
+          act(() => trigger.blur());
+          expect(border()).toBe(statusColor);
+        }
         const all = [trigger, ...trigger.querySelectorAll("*")];
         const colors = all.map((el) => computed(el, "color"));
         cleanup();

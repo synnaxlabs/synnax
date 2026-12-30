@@ -547,10 +547,16 @@ describe("Certificate.Field", () => {
     );
     const border = (label: string): string =>
       computed(getPEMInput(label).closest(".console-pem-input")!, "border-top-color");
+    act(() => getPEMInput("Certificate").focus());
+    expect(border("Certificate")).toBe(resolve("var(--pluto-primary-z)"));
+    act(() => getPEMInput("Certificate").blur());
     expect(border("Certificate")).toBe(border("Private key"));
     fireEvent.click(findButton("Create"));
     await screen.findByText("Certificate is required");
+    act(() => getPEMInput("Certificate").blur());
     expect(border("Certificate")).toBe(resolve("var(--pluto-error-z)"));
+    act(() => getPEMInput("Certificate").focus());
+    expect(border("Certificate")).toBe(resolve("var(--pluto-primary-z)"));
     expect(border("Private key")).not.toBe(border("Certificate"));
     expect(onChange).not.toHaveBeenCalled();
   });

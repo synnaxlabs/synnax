@@ -62,8 +62,10 @@ export const PEMInput = ({
       y
       align="stretch"
       justify="start"
-      className={CSS.B("pem-input")}
-      borderColor={status == null ? 6 : `var(--pluto-${status}-z)`}
+      className={CSS.cls(
+        CSS.B("pem-input"),
+        status != null && CSS.BM("pem-input", status),
+      )}
       onDrop={handleDrop}
     >
       <Input.Text
