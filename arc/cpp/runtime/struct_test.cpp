@@ -137,6 +137,50 @@ func f() {
             45
         },
         StructProgram{
+            "ValuesThatAreNoConstants",
+            R"(
+base f32 := 100
+top := tank{pt = %b_pt%, out = %b_out%, limit = base * 2}
+
+stage hold() {
+    x f32 := 50
+    t := tank{pt = %a_pt%, out = %a_out%, limit = top.limit + x * 2}
+    report(t)
+}
+%trig% => hold())",
+            305
+        },
+        StructProgram{
+            "NewValueInAFunction",
+            R"(
+func f() {
+    t := tank{pt = %a_pt%, out = %a_out%, limit = 1}
+    for i := range(3) {
+        t.limit += 100
+    }
+    t.limit = t.limit - 1
+    report(t)
+}
+%trig% -> f())",
+            305
+        },
+        StructProgram{
+            "NewValueInASequence",
+            R"(
+sequence main() {
+    t := tank{pt = %a_pt%, out = %a_out%, limit = 1}
+    stage first {
+        t.limit = 300
+        t.limit > 5 => next
+    }
+    stage second {
+        report(t)
+    }
+}
+%trig% => main())",
+            305
+        },
+        StructProgram{
             "TwoBlocksWithOneName",
             R"(
 func f() {

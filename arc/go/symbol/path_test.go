@@ -796,6 +796,8 @@ var _ = Describe("Struct fields", func() {
 
 	It("Should report only a field of a struct that a variable holds", func() {
 		Expect(pt.IsField()).To(BeTrue())
+		Expect(pt.Holder()).To(BeIdenticalTo(variable))
+		Expect(variable.Holder()).To(BeNil())
 		Expect(variable.IsField()).To(BeFalse())
 		Expect(decl.IsField()).To(BeFalse())
 	})

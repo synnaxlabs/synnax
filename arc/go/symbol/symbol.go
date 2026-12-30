@@ -221,16 +221,22 @@ func (s *Symbol) InFunctionBody() bool {
 	return ok
 }
 
-// IsField reports whether s is a field of the struct that a variable or parameter
-// holds.
-func (s *Symbol) IsField() bool {
+// Holder returns the variable or parameter whose struct has the field s, or nil when s
+// is no field.
+func (s *Symbol) Holder() *Symbol {
 	head, _, dotted := strings.Cut(s.Name, ".")
 	if !dotted || s.Parent == nil {
-		return false
+		return nil
 	}
-	holder := s.Parent.FindChild(head)
-	return holder != nil && holder.HoldsStruct()
+	if holder := s.Parent.FindChild(head); holder != nil && holder.HoldsStruct() {
+		return holder
+	}
+	return nil
 }
+
+// IsField reports whether s is a field of the struct that a variable or parameter
+// holds.
+func (s *Symbol) IsField() bool { return s.Holder() != nil }
 
 // FlatParams returns params with each struct parameter replaced by its fields.
 func FlatParams(params types.Params) types.Params {

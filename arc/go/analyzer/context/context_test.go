@@ -159,63 +159,47 @@ var _ = Describe("Context", func() {
 	})
 
 	Describe("RejectValueField", func() {
-		// declare adds a struct variable with a channel field and a value field to
-		// scope, and returns the two fields.
+		// declare adds a struct of kind with a channel field and a value field to a new
+		// function, and returns the two fields.
 		declare := func(
 			specCtx SpecContext,
-			scope *symbol.Symbol,
+			root *symbol.Symbol,
+			kind symbol.Kind,
 		) (pt, limit *symbol.Symbol) {
 			GinkgoHelper()
-			MustSucceed(scope.Add(specCtx, symbol.Symbol{
-				Name: "t", Kind: symbol.KindVariable, Struct: &symbol.Symbol{},
+			fn := MustSucceed(root.Add(specCtx, symbol.Symbol{
+				Name: "f", Kind: symbol.KindFunction,
 			}))
-			pt = MustSucceed(scope.Add(specCtx, symbol.Symbol{
-				Name: "t.pt",
-				Kind: symbol.KindVariable,
-				Type: types.Chan(types.F32()),
+			pt = MustSucceed(fn.Add(specCtx, symbol.Symbol{
+				Name: "t.pt", Kind: kind, Type: types.Chan(types.F32()),
 			}))
-			limit = MustSucceed(scope.Add(specCtx, symbol.Symbol{
-				Name: "t.limit", Kind: symbol.KindVariable, Type: types.F32(),
+			limit = MustSucceed(fn.Add(specCtx, symbol.Symbol{
+				Name: "t.limit", Kind: kind, Type: types.F32(),
+			}))
+			MustSucceed(fn.Add(specCtx, symbol.Symbol{
+				Name: "t", Kind: kind, Struct: &symbol.Symbol{},
 			}))
 			return pt, limit
 		}
 
-		It("Should reject a value field of a struct in a scope", func(
+		It("Should reject a value field of a struct parameter", func(
 			specCtx SpecContext,
 		) {
 			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
-			seq := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "s", Kind: symbol.KindSequence,
-			}))
-			_, limit := declare(specCtx, seq)
+			pt, limit := declare(specCtx, ctx.Scope, symbol.KindInput)
 			Expect(ctx.RejectValueField(limit, "t.limit")).To(BeTrue())
+			Expect(ctx.RejectValueField(pt, "t.pt")).To(BeFalse())
 			Expect(*ctx.Diagnostics).To(HaveLen(1))
 			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
 				"cannot assign to 't.limit': a value field can only be read",
 			))
 		})
 
-		It("Should reject a value field at the top level as a top-level variable", func(
-			specCtx SpecContext,
-		) {
+		It("Should accept a field of a struct variable", func(specCtx SpecContext) {
 			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
-			_, limit := declare(specCtx, ctx.Scope)
-			Expect(ctx.RejectValueField(limit, "t.limit")).To(BeTrue())
-			Expect(*ctx.Diagnostics).To(HaveLen(1))
-			Expect((*ctx.Diagnostics)[0].Message).
-				To(ContainSubstring("cannot reassign top-level variable 't.limit'"))
-		})
-
-		It("Should accept a channel field and a plain variable", func(
-			specCtx SpecContext,
-		) {
-			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
-			pt, _ := declare(specCtx, ctx.Scope)
-			x := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "x", Kind: symbol.KindVariable, Type: types.I64(),
-			}))
+			pt, limit := declare(specCtx, ctx.Scope, symbol.KindVariable)
+			Expect(ctx.RejectValueField(limit, "t.limit")).To(BeFalse())
 			Expect(ctx.RejectValueField(pt, "t.pt")).To(BeFalse())
-			Expect(ctx.RejectValueField(x, "x")).To(BeFalse())
 			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 	})

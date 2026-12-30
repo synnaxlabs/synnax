@@ -231,18 +231,20 @@ tank_a.pt > tank_a.limit -> out`)
 		),
 	)
 
-	DescribeTable("Should give one error for a new value of a field in",
+	DescribeTable("Should accept a new value of a field in",
 		func(ctx SpecContext, source string) {
 			diags := analyze(ctx, source).Diagnostics
-			Expect(diags.Errors()).To(HaveLen(1), diags.String())
-			Expect(diags.String()).To(ContainSubstring(
-				"cannot assign to 'x.limit': a value field can only be read",
-			))
+			Expect(diags.Ok()).To(BeTrue(), diags.String())
 		},
 		Entry(
 			"a function",
 			"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
 				"    x.limit = 500\n}",
+		),
+		Entry(
+			"a function with an operator",
+			"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x.limit += 500\n}",
 		),
 		Entry(
 			"an assignment in a stage",
@@ -333,6 +335,18 @@ tank_a.pt > tank_a.limit -> out`)
 			"tank_a := tank{log = a_log, pt = a_pt, limit = 300}\n"+
 				"stage s { tank_a.limit = 500 }",
 			"cannot reassign top-level variable 'tank_a.limit'",
+		),
+		Entry(
+			"a new value of another type for a field",
+			"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x.limit = \"high\"\n}",
+			"type mismatch: cannot assign str to 'x.limit' (type f32)",
+		),
+		Entry(
+			"an operator on a field in a stage",
+			"stage s() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"    x.limit += 500\n}",
+			"compound assignment to a variable is not supported",
 		),
 		Entry(
 			"a new value for a value field of a struct parameter",

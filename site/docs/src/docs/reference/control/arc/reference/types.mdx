@@ -348,9 +348,10 @@ start_a => a_run
 ```
 
 A function, a stage, or a sequence can also declare a struct variable of its own. A
-value field takes a value such as `limit = base * 2`. It does not follow a channel. For
-a value that changes with a channel, declare a `chan` field. This function has a struct
-of its own:
+value field takes a value such as `limit = base * 2`, and it can get a new value later.
+Outside a function, a value that you give with `=` cannot read a channel. A flow such as
+`a_pt * 2 -> t.limit` can write the field. For a value that changes with a channel,
+declare a `chan` field. This function has a struct of its own:
 
 ```arc channels="a_pt, a_vlv" bodies="protect"
 struct tank {
@@ -361,6 +362,9 @@ struct tank {
 
 func protect() {
     t := tank{pt = a_pt, vlv = a_vlv, limit = 300}   // only this function sees t
+    if t.vlv {
+        t.limit = 350
+    }
     if t.pt > t.limit {
         t.vlv = false
     }
