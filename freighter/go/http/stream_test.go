@@ -981,7 +981,7 @@ var _ = Describe("Stream", func() {
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
 			conn, _ := MustSucceed2(fhttptestutil.Dial(
-				ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/"+query, headers,
+				ctx, &ws.Dialer{}, "ws://"+ownAddr+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			Expect(next(conn).Type).To(Equal(fhttp.WSMessageTypeOpen))
