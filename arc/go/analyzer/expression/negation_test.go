@@ -10,6 +10,8 @@
 package expression_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
@@ -98,6 +100,23 @@ var _ = Describe("Negation of an unsigned series", func() {
 		},
 		Entry("in a function", "func f() i64 {\nreturn len(-samples)\n}", "2:11"),
 		Entry("in a flow", "len(-samples) -> out", "1:4"),
+	)
+
+	It(
+		"Should report each operator in the order of the source",
+		func(bCtx SpecContext) {
+			diags := analyze(
+				bCtx,
+				"func f(x series u8, z series u16) {\na := -z\nb := len(-x) + len(-z)\n}",
+			)
+			positions := make([]string, len(diags))
+			for i, d := range diags {
+				positions[i] = fmt.Sprintf(
+					"%d:%d", d.Range.Start.Line+1, d.Range.Start.Character,
+				)
+			}
+			Expect(positions).To(Equal([]string{"2:5", "3:9", "3:19"}))
+		},
 	)
 
 	DescribeTable("Should accept another operand",
