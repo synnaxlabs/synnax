@@ -1316,10 +1316,11 @@ var _ = Describe("@ref", func() {
 			`).
 					ToContain(
 						"Detach: func(e *ReadConfig, t swatch.Key) {",
-						"if v7, ok := e.Label.Fill.Variant.(swatch.NamedRef); ok && v7.Key == t {",
-						"var d8 ReadConfig",
-						"d8.SetDefaults()",
-						"e.Label.Fill = d8.Label.Fill",
+						"if v3, ok := e.Label.Fill.Variant.(swatch.NamedRef); ok && v3.Key == t {",
+						"var d4 ReadConfig",
+						"d4.SetDefaults()",
+						"e.Label.Fill = d4.Label.Fill",
+						"e.Title.Fill = d4.Title.Fill",
 					)
 			},
 		)
@@ -1340,7 +1341,17 @@ var _ = Describe("@ref", func() {
 				markers Marker[]
 			`).
 				ToContain(
-					"var d8 Label",
+					"var d7 Label",
+					"d7.SetDefaults()",
+					"e.Labels[i5].Fill = d7.Fill",
+					"var d9 Label",
+					"v6.Fill = d9.Fill",
+					"e.ByName[k7] = v6",
+					"var d4 Label",
+					"e.Label.Fill = d4.Fill",
+					"var d10 SpotMarker",
+					"v8.Label.Fill = d10.Label.Fill",
+					"e.Markers[i7].Variant = v8",
 				)
 		})
 
