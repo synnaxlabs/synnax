@@ -56,6 +56,9 @@ type Returns interface {
 //   - retrieve on the target of each use link added. A rack is denied a new use of a
 //     record that ServiceConfig.Vouched reports, and a move onto a rack of a record
 //     that uses one or holds a record that uses one;
+//   - retrieve on each vouched record that a changed record uses, when the change
+//     redirects them (ServiceConfig.Redirects). A rack needs none for a record that
+//     stays on it;
 //   - retrieve on each record that a request implementing Named names, before apply
 //     runs;
 //   - retrieve on each source of a request that implements Copy;
@@ -417,6 +420,11 @@ func (s *Service) changeNeeds(
 	if err := s.checkVouched(ctx, tx, subject, c); err != nil {
 		return err
 	}
+	if err := s.redirectNeeds(
+		ctx, tx, subject, c, createdOrDeleted, needs,
+	); err != nil {
+		return err
+	}
 	added, removed := linkChanges(c)
 	joined, err := s.carry(added, c.Links, func(t gorp.Target) ([]gorp.Link, error) {
 		return gorp.LinksOf(ctx, tx, t)
@@ -672,6 +680,55 @@ func (s *Service) checkVouched(
 		}
 	}
 	return nil
+}
+
+// redirectNeeds adds retrieve on each vouched record that the record of c uses to needs
+// when c redirects them. A record that the write creates or deletes needs none, and
+// neither does a change that subject, a rack, makes to a record that stays on it, as
+// the rack reads what its records use.
+func (s *Service) redirectNeeds(
+	ctx context.Context,
+	tx gorp.Tx,
+	subject resource.ID,
+	c gorp.Change,
+	createdOrDeleted set.Set[gorp.Target],
+	needs accessNeeds,
+) error {
+	if s.cfg.Redirects == nil || s.cfg.Vouched == nil || c.Kind != gorp.ChangeUpdate {
+		return nil
+	}
+	record, ok := resourceOf(c.Record)
+	if !ok || placedIn(c.Links, subject) && placedIn(linksBefore(c), subject) {
+		return nil
+	}
+	redirects, err := s.cfg.Redirects(ctx, tx, record)
+	if err != nil || !redirects {
+		return err
+	}
+	for _, l := range c.Links {
+		if createdOrDeleted.Contains(l.Target) {
+			continue
+		}
+		_, vouched, err := s.vouchedUse(ctx, tx, l)
+		if err != nil {
+			return err
+		}
+		if !vouched {
+			continue
+		}
+		if err = needs.add(access.ActionRetrieve, l.Target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placedIn reports whether links hold a place link to target.
+func placedIn(links []gorp.Link, target resource.ID) bool {
+	return slices.ContainsFunc(links, func(l gorp.Link) bool {
+		id, ok := resourceOf(l.Target)
+		return l.Kind == gorp.Place && ok && id == target
+	})
 }
 
 // vouchedUse returns the target of l, and whether l is a use of a record that
