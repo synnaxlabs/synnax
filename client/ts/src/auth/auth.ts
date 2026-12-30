@@ -350,6 +350,8 @@ export class Client {
   private authState: AuthState = { authenticated: false };
   // why the Core revoked the session, until new credentials are set
   private revocation?: Error;
+  // the password change in flight, which settles without an error
+  private changing?: Promise<void>;
   authenticating: Promise<Error | null> | undefined;
   private generation = 0;
   // the key of the session this client opened with credentials; a resumed session
@@ -381,6 +383,7 @@ export class Client {
       credential: () => this.session?.credential,
       onChange: (subject, change) => this.updateOwnCredentials(subject, change),
       onSession: (token, replacement) => this.replaceSession(token, replacement),
+      onSet: (change) => this.trackChange(change),
       endSession: async (token, stale) => await this.endSession(token, stale.key),
     });
     this.oidc = new oidc.Client(client);
@@ -394,11 +397,20 @@ export class Client {
     if (own && this.credentials != null) Object.assign(this.credentials, change);
   }
 
+  private trackChange(change: Promise<void>): void {
+    const settled = change.catch(() => {});
+    this.changing = settled;
+    void settled.then(() => {
+      if (this.changing === settled) this.changing = undefined;
+    });
+  }
+
   private replaceSession(token: string, replacement: Session): void {
     // with no session held, the request's session ended and this one succeeds it
     const succeeds = this.session == null || this.session.key === this.ownedSession;
     if (this.ownedSession != null && succeeds) this.ownedSession = replacement.key;
     this.authState = { authenticated: true, token, session: replacement };
+    this.revocation = undefined;
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
   }
@@ -744,6 +756,13 @@ export class Client {
           throw ended;
         }
         if (!cookieLost && !RETRY_ON.some((e) => e.matches(parsed))) throw parsed;
+        // The Core ends the old session before it answers a password change of this
+        // client, so the answer can still bring the next session.
+        if (
+          PasswordChangedError.matches(parsed) &&
+          !reqCtx.target.endsWith(password.SET_ENDPOINT)
+        )
+          await this.changing;
         if (this.authState === authState && !this.keyed && isRevocation(parsed)) {
           this.authState = { authenticated: false };
           this.authenticating = undefined;

@@ -251,6 +251,37 @@ describe("auth", () => {
         await expect(client.sessions.retrieve()).rejects.toThrow(SessionRevokedError);
     });
 
+    it.each([InvalidTokenError, ExpiredTokenError])(
+      "should log in again when a session ended with %o",
+      async (ErrorType) => {
+        const { client, mw, onFailure } = createRetryClient();
+        const tokens: (string | undefined)[] = [];
+        await mw(DUMMY_CTX, async () => {
+          tokens.push(client.token);
+          if (tokens.length === 1) throw new SessionEndedError();
+          if (tokens.length === 2) throw new ErrorType();
+          return DUMMY_CTX;
+        });
+        expect(tokens).toHaveLength(3);
+        expect(tokens[1]).toEqual(tokens[0]);
+        expect(tokens[2]).not.toEqual(tokens[0]);
+        expect(onFailure).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should log in at once with an API key when a stream ended", async () => {
+      const { client, onFailure } = await openRevocable("key");
+      const tokens: (string | undefined)[] = [];
+      await client.middleware()(DUMMY_CTX, async () => {
+        tokens.push(client.token);
+        if (tokens.length === 1) throw new SessionEndedError();
+        return DUMMY_CTX;
+      });
+      expect(tokens).toHaveLength(2);
+      expect(tokens[1]).not.toEqual(tokens[0]);
+      expect(onFailure).not.toHaveBeenCalled();
+    });
+
     it("should ask why a stream ended before it logs in again", async () => {
       const { client, mw, onFailure } = createRetryClient();
       const tokens: (string | undefined)[] = [];
