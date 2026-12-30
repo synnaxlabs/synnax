@@ -41,9 +41,6 @@ export const useSelectSelected = (): Core | undefined => useSelector(selectSelec
 export const selectClusterKey = (state: StoreState): string | undefined =>
   selectSelected(state)?.clusterKey;
 
-export const useSelectClusterKey = (): string | undefined =>
-  useSelector(selectClusterKey);
-
 /**
  * The Core to reach the given cluster through, preferring the selected one so a link to
  * the cluster already open does not switch Cores.

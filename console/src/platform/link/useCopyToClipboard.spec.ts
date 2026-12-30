@@ -13,7 +13,10 @@ import { act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, type Mock } from "vitest";
 
 import { Link } from "@/platform/link";
+import { createCore } from "@/session/core/testutil";
 import { renderHookWithConsole } from "@/testutil";
+
+const CORE = createCore("My Core");
 
 describe("Link.useCopyToClipboard", () => {
   let writeText: Mock;
@@ -23,34 +26,32 @@ describe("Link.useCopyToClipboard", () => {
 
   it("copies the Console's address when no resource ID is given", async () => {
     const { result } = await renderHookWithConsole(() => Link.useCopyToClipboard());
-    act(() => result.current({ clusterKey: "abc", name: "My Core" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(Link.create("abc")));
+    act(() => result.current({ core: CORE, name: "My Core" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(Link.create(CORE)));
   });
 
   it("appends the resource type and key when an ID is given", async () => {
     const { result } = await renderHookWithConsole(() => Link.useCopyToClipboard());
     act(() =>
       result.current({
-        clusterKey: "abc",
+        core: CORE,
         name: "My Range",
         resourceID: { type: "range", key: "r1" },
       }),
     );
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
-        Link.create("abc", { type: "range", key: "r1" }),
+        Link.create(CORE, { type: "range", key: "r1" }),
       ),
     );
   });
 
-  // A Core caches its cluster key on the first connection, so a link to one never
-  // connected would name nothing the person receiving it could open.
-  it("copies nothing for a Core that has never connected", async () => {
+  it("copies nothing without a Core", async () => {
     const { result } = await renderHookWithConsole(() => ({
       copy: Link.useCopyToClipboard(),
       notifications: Status.useNotifications(),
     }));
-    act(() => result.current.copy({ clusterKey: undefined, name: "My Core" }));
+    act(() => result.current.copy({ core: undefined, name: "My Range" }));
     await waitFor(() =>
       expect(
         result.current.notifications.statuses.map(({ variant, name, message }) => ({
@@ -59,7 +60,7 @@ describe("Link.useCopyToClipboard", () => {
           message,
         })),
       ).toEqual([
-        { variant: "error", name: "My Core", message: "Failed to copy link" },
+        { variant: "error", name: "My Range", message: "Failed to copy link" },
       ]),
     );
     expect(writeText).not.toHaveBeenCalled();

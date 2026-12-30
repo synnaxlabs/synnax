@@ -8,11 +8,24 @@
 // included in the file licenses/APL.txt.
 
 import type { resource } from "@synnaxlabs/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
+
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, mocks);
+});
 
 import { Link } from "@/platform/link";
+import { createCore } from "@/session/core/testutil";
 
 const RANGE: resource.ID = { type: "range", key: "r1" };
+const CORE = createCore("Alpha", {
+  host: "core.example.com",
+  port: 9090,
+  insecure: false,
+});
 
 describe("Link.create", () => {
   const original = window.location.href;
@@ -20,17 +33,46 @@ describe("Link.create", () => {
   afterEach(() => window.history.replaceState(null, "", original));
 
   it("should be the Console's address alone without a resource", () => {
-    expect(Link.create("c1")).toBe(`${window.location.origin}/console/`);
+    expect(Link.create(CORE)).toBe(`${window.location.origin}/console/`);
   });
 
   it("should name the resource on the Console's address", () => {
-    expect(Link.create("c1", RANGE)).toBe(
+    expect(Link.create(CORE, RANGE)).toBe(
       `${window.location.origin}/console/?type=range&key=r1`,
     );
   });
 
   it("should make a link that parses back to the resource", () => {
-    expect(Link.parse(Link.create("c1", RANGE))).toEqual({ resource: RANGE });
+    expect(Link.parse(Link.create(CORE, RANGE))).toEqual({ resource: RANGE });
+  });
+});
+
+describe("Link.create in the desktop Console", () => {
+  beforeEach(() => {
+    mocks.engine = "tauri";
+  });
+  afterEach(() => {
+    mocks.engine = "web";
+  });
+
+  it("should be the address of the Core without a resource", () => {
+    expect(Link.create(CORE)).toBe("https://core.example.com:9090/");
+  });
+
+  it("should name the resource on the address of the Core", () => {
+    expect(Link.create(CORE, RANGE)).toBe(
+      "https://core.example.com:9090/?type=range&key=r1",
+    );
+  });
+
+  it("should use HTTP for a Core without TLS", () => {
+    expect(Link.create({ ...CORE, insecure: true }, RANGE)).toBe(
+      "http://core.example.com:9090/?type=range&key=r1",
+    );
+  });
+
+  it("should put the host of an IPv6 Core in brackets", () => {
+    expect(Link.create({ ...CORE, host: "fe80::1" })).toBe("https://[fe80::1]:9090/");
   });
 });
 
