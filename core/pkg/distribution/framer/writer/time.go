@@ -41,7 +41,7 @@ func (c Config) timeField() string {
 	}
 }
 
-func invalid(msg string) error { return validate.Errorf("%s", msg) }
+func invalid(msg string) error { return errors.Wrap(validate.ErrValidation, msg) }
 
 func channelInvalid(key channel.Key, msg string) error {
 	return channel.Error{Key: key, Err: invalid(msg)}
@@ -180,11 +180,10 @@ func checkGroupRecords(
 	}
 	for _, ch := range stored {
 		if key := ch.Key(); !grouped.Contains(key) {
-			return validate.PathedError(channelInvalid(
-				key,
-				"is in no time group. Each stored channel of the writer is in exactly "+
+			return validate.PathedError(channel.Error{Key: key, Err: validate.Errorf(
+				"is in no time group. Each stored channel of the writer is in exactly " +
 					"one time group.",
-			), "time_groups")
+			)}, "time_groups")
 		}
 	}
 	return nil
@@ -234,7 +233,7 @@ func timeOfError(source channel.Key, err error) error {
 	}
 	return validate.PathedError(channel.Error{Key: source, Err: errors.Combine(
 		errors.Mark(
-			invalid(
+			validate.Errorf(
 				"has no stored sample at the start. A writer with time_of starts "+
 					"at a stored sample of that channel.",
 			),
