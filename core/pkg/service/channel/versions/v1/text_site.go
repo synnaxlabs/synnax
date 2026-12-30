@@ -50,8 +50,8 @@ type TextSite struct {
 	BesideCapture bool `json:"beside_capture,omitempty"`
 	// Dash is set on a name with a '-' whose reading the upgrade warns about.
 	Dash Dash `json:"dash,omitempty"`
-	// RateCast is set on a cast from a rate to a time span, which has no names.
-	RateCast *RateCast `json:"rate_cast,omitempty"`
+	// Cast is set on a cast. The site then has no names.
+	Cast *Cast `json:"cast,omitempty"`
 }
 
 // Report returns the message and the description of the warning about s, in the text of
@@ -66,8 +66,8 @@ func (s TextSite) Report(holder string) (message, description string) {
 	}
 	where := fmt.Sprintf("The text of %s %q", noun, holder)
 	at := fmt.Sprintf("line %d, column %d", s.Line, s.Column+1)
-	if s.RateCast != nil {
-		return s.RateCast.report(where, at)
+	if s.Cast != nil {
+		return s.Cast.report(where, at)
 	}
 	spaced := strings.ReplaceAll(s.Name, "-", " - ")
 	switch s.Dash {

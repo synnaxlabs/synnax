@@ -43,9 +43,9 @@ func BenchmarkRewrite(b *testing.B) {
 	}
 }
 
-// BenchmarkRateCasts rewrites a calculation of lines statements, 100 of which cast a
+// BenchmarkCasts rewrites a calculation of lines statements, 100 of which cast a
 // rate to a time span.
-func BenchmarkRateCasts(b *testing.B) {
+func BenchmarkCasts(b *testing.B) {
 	ctx := context.Background()
 	for _, lines := range []int{100, 1_000, 10_000} {
 		b.Run(fmt.Sprintf("lines=%d", lines), func(b *testing.B) {
@@ -59,7 +59,7 @@ func BenchmarkRateCasts(b *testing.B) {
 					1,
 				)
 			}
-			c := v1.RateCasts{Renames: w.Renames, Ambient: w.Ambient}
+			c := v1.Casts{Renames: w.Renames, Ambient: w.Ambient}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
@@ -67,8 +67,8 @@ func BenchmarkRateCasts(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				if len(res[0].RateCasts) != 100 {
-					b.Fatalf("rewrote %d casts, not 100", len(res[0].RateCasts))
+				if len(res[0].Casts) != 100 {
+					b.Fatalf("rewrote %d casts, not 100", len(res[0].Casts))
 				}
 			}
 		})

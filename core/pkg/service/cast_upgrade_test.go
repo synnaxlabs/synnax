@@ -26,14 +26,14 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Rate cast upgrade", func() {
+var _ = Describe("Cast upgrade", func() {
 	const (
 		raw       = "func f() f64 {\n    return f64(i64 ms(10hz))\n}"
 		rewritten = "func f() f64 {\n    return f64(i64 ms(i64(10hz)))\n}"
-		message   = "Kept the number of a rate in a cast to a time span"
-		rest      = "The cast kept the number of the rate, so 10hz became 10 ms, not " +
-			"100 ms. The upgrade wrote i64 ms(i64(10hz)), which gives the same value. " +
-			"For the period of a rate x, use time.interval(x)."
+		message   = "Kept the number of a cast to another unit"
+		rest      = "The cast dropped the unit and kept the number, so 10hz became " +
+			"10ms, not 100ms. The upgrade wrote i64 ms(i64(10hz)), which gives the " +
+			"same value. For the period of a rate x, use time.interval(x)."
 	)
 
 	It("Should rewrite Arcs, graphs, and calculations, warn, and compile them", func(
@@ -62,6 +62,30 @@ var _ = Describe("Rate cast upgrade", func() {
 				`column 21. `+rest,
 		))
 		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
+		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+	})
+
+	It("Should compile an Arc after the rewrite of each kind of series cast", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"sensor"}, func([]channelv1.Channel) {})
+		arcs := storeArcs(ctx, n, []string{`func f() i64 {
+    rates := [10hz, 20hz]
+    raw series i64 := [3, 4]
+    a := series i64 ms(rates)
+    b := series i64 ms(raw + 1)
+    c := series i64(rates)
+    d := series f64([1, 2] * 2)
+    e := series f64 s([2.5hz])
+    g := series i64 ms([1s, 2s])
+    h := series f32([])
+    j := series i64(raw)
+    return i64(a[1]) + i64(b[0]) + c[0] + i64(d[0]) + i64(e[0]) + i64(g[0]) +
+        len(h) + j[0]
+}`}, nil)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, arcs[0])).ToNot(ContainSubstring(":= series"))
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
 

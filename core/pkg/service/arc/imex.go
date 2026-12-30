@@ -212,9 +212,9 @@ func (s *Service) writePaths(
 }
 
 // upgradeText rewrites, in the texts of a, each name with a '-' that channels resolve
-// (channelv1.Dashes) and then each cast from a rate to a time span
-// (channelv1.RateCasts). It writes a warning status for each cast, and for each name
-// that it kept or that has a second reading.
+// (channelv1.Dashes) and then each cast that Arc now reads in another way
+// (channelv1.Casts). It writes a warning status for each cast that dropped a unit or
+// that it kept, and for each name that it kept or that has a second reading.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -253,7 +253,7 @@ func (s *Service) upgradeText(
 	}
 	for _, w := range []channelv1.TextRewriter{
 		dashes,
-		channelv1.RateCasts{Renames: renames, Ambient: ambient},
+		channelv1.Casts{Renames: renames, Ambient: ambient},
 	} {
 		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {
 			return err

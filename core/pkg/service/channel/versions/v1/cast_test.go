@@ -1,0 +1,239 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package v1_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/gorp"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+var _ = Describe("Casts", func() {
+	rewrite := func(ctx SpecContext, src v1.Source) v1.Result {
+		GinkgoHelper()
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		renames := MustSucceed(v1.DashRename(db, map[v1.Key]v1.TextChannel{
+			1: {Name: "temp", DataType: telem.Float64T},
+		}))
+		c := v1.Casts{Renames: renames, Ambient: stl.NewSymbols()}
+		return MustSucceed(c.RewriteAll(ctx, []v1.Source{src}))[0]
+	}
+	// body returns a program whose function holds expr on its last line.
+	body := func(expr string) string {
+		return "func f() {\n    rate := 10hz\n    slow f64 hz := 2.7hz\n" +
+			"    rates := [10hz, 20hz]\n    slows := [2.5hz, 4.7hz]\n" +
+			"    raw series i64 := [3, 4]\n    delays := [1s, 2s]\n    y := " +
+			expr + "\n}"
+	}
+	// units returns the units that each of casts dropped and gave.
+	units := func(casts []v1.Cast) []string {
+		found := make([]string, len(casts))
+		for i, c := range casts {
+			found[i] = c.From + ">" + c.To
+		}
+		return found
+	}
+
+	DescribeTable(
+		"Should keep the value",
+		func(ctx SpecContext, expr, expected string, dropped ...string) {
+			res := rewrite(ctx, v1.Source{Text: body(expr), Form: v1.FormProgram})
+			Expect(res.Parsed).To(BeTrue())
+			Expect(res.Text).To(Equal(body(expected)))
+			Expect(units(res.Casts)).To(Equal(append([]string{}, dropped...)))
+			again := rewrite(ctx, v1.Source{Text: res.Text, Form: v1.FormProgram})
+			Expect(again).To(Equal(v1.Result{Text: res.Text, Parsed: true}))
+		},
+		Entry("a rate", "i64 ms(10hz)", "i64 ms(i64(10hz))", "hz>ms"),
+		Entry("a scaled rate", "i64 ns(5khz)", "i64 ns(i64(5khz))", "khz>ns"),
+		Entry("a float rate", "f64 ms(2.5hz)", "f64 ms(f64(2.5hz))", "hz>ms"),
+		Entry("a rate variable", "i64 ms(rate)", "i64 ms(i64(rate))", "hz>ms"),
+		Entry("a float rate variable", "i64 ms(slow)", "i64 ms(i64(slow))", "hz>ms"),
+		Entry("a narrow target", "u8 s(rate)", "u8 s(u8(rate))", "hz>s"),
+		Entry(
+			"an expression",
+			"-i64 ms(rate * 2) + 5ms",
+			"-i64 ms(i64(rate * 2)) + 5ms",
+			"hz>ms",
+		),
+		Entry("an element", "i64 ms(rates[1])", "i64 ms(i64(rates[1]))", "hz>ms"),
+		Entry("a cast in a cast", "i64 ms(i64 hz(i64 ms(rate)))",
+			"i64 ms(i64(i64 hz(i64 ms(i64(rate)))))", "hz>ms", "hz>ms"),
+		Entry("two in one line", "i64 ms(rate) + i64 ms(slow)",
+			"i64 ms(i64(rate)) + i64 ms(i64(slow))", "hz>ms", "hz>ms"),
+		Entry("a placeholder after a wide character",
+			`f"é° {i64 ms(rate)} {i64 ms(rate)}"`,
+			`f"é° {i64 ms(i64(rate))} {i64 ms(i64(rate))}"`, "hz>ms", "hz>ms"),
+		Entry("a series cast at the start of the operand of another cast",
+			"i64 ms(series i64 hz(raw)[1])", "i64 ms(i64((raw * 1hz)[1]))", "hz>ms"),
+		Entry("a literal of rates", "series i64 ms([10hz, rate])",
+			"[i64 ms(i64(10hz)), i64 ms(i64(rate))]", "hz>ms"),
+		Entry("a literal of another dimension", "series i64 ms([5psi])",
+			"[i64 ms(i64(5psi))]", "psi>ms"),
+		Entry("a literal of the same dimension", "series i64 ms([1s, 2s])",
+			"[i64 ms(1s), i64 ms(2s)]"),
+		Entry("a literal that gets no unit", "series i64([5psi])", "[i64(5psi)]",
+			"psi>"),
+		Entry("a literal of plain numbers", "series f64([1, 2])", "[f64(1), f64(2)]"),
+		Entry("a literal that gets a unit", "series i64 ms([1, 2])",
+			"[i64 ms(1), i64 ms(2)]"),
+		Entry("an empty literal", "series f64 ms([])", "[f64 ms(0)][0:0]"),
+		Entry("a series of rates", "series i64 ms(rates)", "(rates / 1hz * 1ms)",
+			"hz>ms"),
+		Entry("a series of float rates", "series f64 s(slows)",
+			"(slows / 1.0hz * 1.0s)", "hz>s"),
+		Entry("a series with an operator", "series i64 ms(rates + 1hz)",
+			"((rates + 1hz) / 1hz * 1ms)", "hz>ms"),
+		Entry("a series in another unit of the same dimension",
+			"series i64 ms(delays)", "(delays / 1s * 1ms)", "s>ms"),
+		Entry("a series that gets no unit", "series i64(delays)", "(delays / 1s)",
+			"s>"),
+		Entry("a series that gets a unit", "series i64 ms(raw)", "(raw * 1ms)"),
+		Entry("a series of the same type", "series i64(raw)", "raw"),
+		Entry("an expression of the same type", "series i64(raw * 2)[1]",
+			"(raw * 2)[1]"),
+		Entry("an expression of literals", "series f64([1, 2] * 2)",
+			"(([1, 2] * 2) * f64(1))"),
+	)
+
+	DescribeTable("Should keep and warn about a cast that no text replaces",
+		func(ctx SpecContext, expr string) {
+			src := body(expr)
+			res := rewrite(ctx, v1.Source{Text: src, Form: v1.FormProgram})
+			Expect(res).To(Equal(v1.Result{Text: src, Parsed: true, Casts: []v1.Cast{
+				{Text: expr, Line: 8, Column: 9},
+			}}))
+		},
+		Entry("a series of integers to floats", "series f64(raw)"),
+		Entry("a series of floats to integers", "series i64 ms(slows)"),
+		Entry("a series to the unsigned type", "series u64(raw)"),
+		Entry("a series to a number", "f64(raw)"),
+		Entry("a number to a series", "series i64(rate)"),
+	)
+
+	DescribeTable("Should keep another text",
+		func(ctx SpecContext, expr string) {
+			src := body(expr)
+			res := rewrite(ctx, v1.Source{Text: src, Form: v1.FormProgram})
+			Expect(res).To(Equal(v1.Result{Text: src, Parsed: true}))
+		},
+		Entry("a cast to another rate", "i64 khz(rate)"),
+		Entry("a cast with no unit", "i64(rate)"),
+		Entry("a cast between time spans", "i64 ms(5s)"),
+		Entry("a cast between two other dimensions", "i64 ms(5psi)"),
+		Entry("a cast from a time span", "i64 hz(100ms)"),
+		Entry("a cast to a type with an unknown unit", "i64 blob(rate)"),
+		Entry("a cast of an unknown name", "i64 ms(missing)"),
+		Entry("a series cast of an unknown name", "series i64 ms(missing)"),
+		Entry("a series of strings, which never compiled", `series str(["a"])`),
+	)
+
+	It("Should return each cast with its place and its new text", func(
+		ctx SpecContext,
+	) {
+		res := rewrite(ctx, v1.Source{
+			Text:     "{\n    d := i64 ns(x)\n    return f64(d)\n}",
+			Form:     v1.FormBody,
+			Function: "f",
+			Inputs: types.Params{{Name: "x", Type: types.WithUnit(
+				types.F64(),
+				&types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"},
+			)}},
+			Outputs: types.Params{{Name: "output", Type: types.F64()}},
+		})
+		Expect(res.Text).
+			To(Equal("{\n    d := i64 ns(i64(x))\n    return f64(d)\n}"))
+		cast := v1.Cast{
+			Text:    "i64 ns(x)",
+			NewText: "i64 ns(i64(x))",
+			From:    "hz",
+			To:      "ns",
+			Rate:    true,
+			Line:    2,
+			Column:  9,
+		}
+		Expect(res.Casts).To(Equal([]v1.Cast{cast}))
+		id := resource.ID{Type: resource.TypeArc, Key: "a"}
+		Expect(res.TextSites(id, "f")).To(Equal([]v1.TextSite{{
+			Holder: id, Function: "f", Line: 2, Column: 9, Cast: &cast,
+		}}))
+	})
+
+	DescribeTable("Should report a cast",
+		func(cast v1.Cast, message, rest string) {
+			got, description := v1.TextSite{
+				Holder:   resource.ID{Type: resource.TypeArc, Key: "a"},
+				Function: "f",
+				Line:     2,
+				Column:   9,
+				Cast:     &cast,
+			}.Report("fill")
+			Expect(got).To(Equal(message))
+			Expect(description).To(Equal(
+				`The text of function "f" of Arc "fill" holds ` + cast.Text +
+					" at line 2, column 10. The cast " + rest,
+			))
+		},
+		Entry("from a rate",
+			v1.Cast{
+				Text: "i64 ns(x)", NewText: "i64 ns(i64(x))",
+				From: "hz", To: "ns", Rate: true,
+			},
+			"Kept the number of a cast to another unit",
+			"dropped the unit and kept the number, so 10hz became 10ns, not 100ms. "+
+				"The upgrade wrote i64 ns(i64(x)), which gives the same value. For "+
+				"the period of a rate x, use time.interval(x)."),
+		Entry("to another unit",
+			v1.Cast{
+				Text: "series i64 ms(xs)", NewText: "(xs / 1s * 1ms)",
+				From: "s", To: "ms",
+			},
+			"Kept the number of a cast to another unit",
+			"dropped the unit and kept the number, so 1s became 1ms. The upgrade "+
+				"wrote (xs / 1s * 1ms), which gives the same value."),
+		Entry("to no unit",
+			v1.Cast{Text: "series i64(xs)", NewText: "(xs / 1s)", From: "s"},
+			"Kept the number of a cast to another unit",
+			"dropped the unit and kept the number, so 1s became 1 with no unit. The "+
+				"upgrade wrote (xs / 1s), which gives the same value."),
+		Entry("that no text replaces",
+			v1.Cast{Text: "series f64(xs)"},
+			"Kept a cast that Arc no longer has",
+			"did not convert the elements: it read their bytes as the other type. "+
+				"Arc no longer does this, no text gives the same value, and the Arc "+
+				"does not compile with the cast. Write the value that you need there."),
+	)
+
+	It("Should rewrite a calculation, whose first line moves", func(ctx SpecContext) {
+		res := rewrite(ctx, v1.Source{
+			Text: "return temp * f64(i64 ms(10hz)) +\n  f64(i64 ms(20hz))",
+			Form: v1.FormCalculation,
+		})
+		Expect(res.Text).To(Equal(
+			"return temp * f64(i64 ms(i64(10hz))) +\n  f64(i64 ms(i64(20hz)))",
+		))
+		Expect(res.Casts[0].Column).To(Equal(18))
+	})
+
+	It("Should keep a text that does not parse", func(ctx SpecContext) {
+		res := rewrite(
+			ctx,
+			v1.Source{Text: "x := := i64 ms(10hz)", Form: v1.FormProgram},
+		)
+		Expect(res).To(Equal(v1.Result{Text: "x := := i64 ms(10hz)"}))
+	})
+})

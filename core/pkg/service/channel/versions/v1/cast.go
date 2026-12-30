@@ -1,0 +1,339 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package v1
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
+)
+
+// Cast is a cast in text of a v0.62 Core that the upgrade warns about.
+type Cast struct {
+	// Text is the cast, and NewText the text with the same value that the upgrade wrote
+	// in its place. NewText is empty for a cast that the upgrade kept, since it has no
+	// such text.
+	Text    string `json:"text"`
+	NewText string `json:"new_text,omitempty"`
+	// From is the unit that the cast dropped, and To the unit that it gave to the same
+	// number, or empty for none. Both are empty for a cast that the upgrade kept.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	// Rate is true for a cast from a rate to a time span.
+	Rate bool `json:"rate,omitempty"`
+	// Line counts from 1, and Column counts characters from 0.
+	Line   int `json:"-"`
+	Column int `json:"-"`
+}
+
+// report returns the message and the description of the warning about c, which stands
+// at
+// at in the text that where names.
+func (c Cast) report(where, at string) (message, description string) {
+	if c.NewText == "" {
+		return "Kept a cast that Arc no longer has", fmt.Sprintf(
+			"%s holds %s at %s. The cast did not convert the elements: it read their "+
+				"bytes as the other type. Arc no longer does this, no text gives the "+
+				"same value, and the Arc does not compile with the cast. Write the "+
+				"value that you need there.",
+			where, c.Text, at,
+		)
+	}
+	became := "1 with no unit"
+	if c.To != "" {
+		became = "1" + c.To
+	}
+	change, advice := fmt.Sprintf("1%s became %s", c.From, became), ""
+	if c.Rate {
+		change = fmt.Sprintf("10hz became 10%s, not 100ms", c.To)
+		advice = " For the period of a rate x, use time.interval(x)."
+	}
+	return "Kept the number of a cast to another unit", fmt.Sprintf(
+		"%s holds %s at %s. The cast dropped the unit and kept the number, so %s. The "+
+			"upgrade wrote %s, which gives the same value.%s",
+		where, c.Text, at, change, c.NewText, advice,
+	)
+}
+
+// Casts rewrites each cast of a v0.62 Core that Arc now reads in another way or
+// refuses, to a text with the value that it had: a cast from a rate to a time span, and
+// a cast to
+// a series. `i64 ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the number of the
+// rate. Each Result has the casts to warn about in Casts: the ones that dropped a unit,
+// and the ones that no text replaces, which it keeps. It runs after the dash pass.
+type Casts struct {
+	// Renames binds each name of the text to one channel.
+	Renames *Renames
+	// Ambient holds the global symbols beside the channels.
+	Ambient []*symbol.Symbol
+}
+
+var _ TextRewriter = Casts{}
+
+// RewriteAll implements TextRewriter. A text that does not parse stays as it is.
+func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
+	results := make([]Result, len(srcs))
+	for i, src := range srcs {
+		results[i] = Result{Text: src.Text, Parsed: true}
+		a, ok, err := Rewriter{Ambient: c.Ambient}.
+			Analyze(ctx, src, names{renames: c.Renames})
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			results[i].Parsed = false
+			continue
+		}
+		w := newCastWriter(src.Text, a.Shift)
+		var (
+			edits  []text.Edit
+			warned []Cast
+			// first holds the position in edits of the first edit of each of warned.
+			first []int
+		)
+		for _, cast := range a.Casts {
+			own, warning := w.rewrite(cast)
+			if warning != nil {
+				warned = append(warned, *warning)
+				first = append(first, len(edits))
+			}
+			edits = append(edits, own...)
+		}
+		// The rewrite of a cast holds the rewrite of each cast in its operand.
+		for j := range warned {
+			if warned[j].NewText != "" {
+				warned[j].NewText = w.within(warned[j], edits[first[j]:])
+			}
+		}
+		results[i].Text = text.Rewrite(src.Text, joined(edits))
+		results[i].Casts = warned
+	}
+	return results, nil
+}
+
+// joined returns edits with one edit for each offset where several start. The first of
+// them only inserts, since it belongs to the cast around the others.
+func joined(edits []text.Edit) []text.Edit {
+	at := make(map[int]int, len(edits))
+	out := make([]text.Edit, 0, len(edits))
+	for _, e := range edits {
+		if i, ok := at[e.Start]; ok {
+			out[i].Text += e.Text
+			out[i].End = max(out[i].End, e.End)
+			continue
+		}
+		at[e.Start] = len(out)
+		out = append(out, e)
+	}
+	return out
+}
+
+// castWriter writes the edits of the casts of one text.
+type castWriter struct {
+	src   string
+	runes []rune
+	// lines holds the offset in runes of the start of each line.
+	lines []int
+	// shift is how many characters stand before the first line in the parsed text.
+	shift int
+}
+
+func newCastWriter(src string, shift int) castWriter {
+	w := castWriter{src: src, runes: []rune(src), lines: []int{0}, shift: shift}
+	for i, r := range w.runes {
+		if r == '\n' {
+			w.lines = append(w.lines, i+1)
+		}
+	}
+	return w
+}
+
+// rewrite returns the edits that keep the v0.62 value of cast, and the warning about
+// it,
+// or nil for none. The NewText of a warning about a cast with edits is not empty, and
+// within gives its final text.
+func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
+	from, to := cast.Source.Unwrap(), cast.Target.Unwrap()
+	series := cast.Target.Kind == types.KindSeries
+	if !series && cast.Source.Kind != types.KindSeries {
+		if !types.UnitsReciprocal(from.Unit, to.Unit) {
+			return nil, nil
+		}
+		return w.wrap(cast.AST.Expression(), unitless(to)), w.warning(cast)
+	}
+	numbers := from.IsNumeric() || from.Kind == types.KindBool ||
+		from.Kind == types.KindVariable
+	if !numbers || !to.IsNumeric() {
+		// A v0.62 Core refused it too.
+		return nil, nil
+	}
+	if lit := parser.GetLiteral(cast.AST.Expression()); series && lit != nil &&
+		lit.SeriesLiteral() != nil {
+		edits := w.elements(cast, lit.SeriesLiteral())
+		if types.UnitsConvertible(from.Unit, to.Unit) || !drops(from.Unit, to.Unit) {
+			return edits, nil
+		}
+		return edits, w.warning(cast)
+	}
+	if !series || cast.Source.Kind != types.KindSeries ||
+		(from.Kind != to.Kind && from.Kind != types.KindVariable) {
+		start, end := w.span(cast.AST)
+		return nil, w.at(start, Cast{Text: string(w.runes[start:end])})
+	}
+	edits := w.scale(cast, from, to)
+	if !drops(from.Unit, to.Unit) {
+		return edits, nil
+	}
+	return edits, w.warning(cast)
+}
+
+// drops reports whether a value in from loses its unit on the way to to.
+func drops(from, to *types.Unit) bool {
+	return from != nil && (to == nil || !from.Equal(*to))
+}
+
+func unitless(t types.Type) string { return types.WithUnit(t, nil).String() }
+
+// elements returns the edits that write the cast of the series literal lit as a literal
+// of cast elements. A v0.62 Core converted an element only to another unit of its
+// dimension.
+func (w castWriter) elements(
+	cast expression.Cast,
+	lit parser.ISeriesLiteralContext,
+) []text.Edit {
+	to := cast.Target.Unwrap()
+	start, end := w.span(cast.AST)
+	list := lit.ExpressionList()
+	if list == nil {
+		// Only the element gives an empty series its type.
+		return []text.Edit{
+			{Start: start, End: end, Text: "[" + to.String() + "(0)][0:0]"},
+		}
+	}
+	from, stop := w.span(cast.AST.Expression())
+	edits := []text.Edit{{Start: start, End: from}}
+	casts := []string{to.String()}
+	if types.UnitsIncompatible(cast.Source.Unwrap().Unit, to.Unit) {
+		casts = append(casts, unitless(to))
+	}
+	for _, elem := range list.AllExpression() {
+		edits = append(edits, w.wrap(elem, casts...)...)
+	}
+	return append(edits, text.Edit{Start: stop, End: end})
+}
+
+// scale returns the edits that write the cast of a series as an operation with a 1 in
+// each unit. It takes away the unit from and gives the unit to to the same numbers. The
+// types from and to have one kind, or from is the type of literals with no type yet.
+func (w castWriter) scale(cast expression.Cast, from, to types.Type) []text.Edit {
+	one := func(u *types.Unit) string {
+		switch {
+		case from.Kind == types.KindVariable:
+			return types.WithUnit(to, u).String() + "(1)"
+		case to.IsFloat():
+			return "1.0" + u.Name
+		default:
+			return "1" + u.Name
+		}
+	}
+	var after string
+	if drops(from.Unit, to.Unit) {
+		after = " / " + one(from.Unit)
+	}
+	if to.Unit != nil && (from.Unit == nil || !from.Unit.Equal(*to.Unit)) {
+		after += " * " + one(to.Unit)
+	}
+	if after == "" && from.Kind == types.KindVariable {
+		after = " * " + one(nil)
+	}
+	var open, shut string
+	if parser.GetPrimaryExpression(cast.AST.Expression()) == nil {
+		open, shut = "(", ")"
+	}
+	if after != "" {
+		open, shut = "("+open, shut+after+")"
+	}
+	start, end := w.span(cast.AST)
+	operand, stop := w.span(cast.AST.Expression())
+	return []text.Edit{
+		{Start: start, End: operand, Text: open},
+		{Start: stop, End: end, Text: shut},
+	}
+}
+
+// wrap returns the edits that cast expr to each of casts, the outermost first.
+func (w castWriter) wrap(expr antlr.ParserRuleContext, casts ...string) []text.Edit {
+	var open, shut string
+	for _, c := range casts {
+		open += c + "("
+		shut += ")"
+	}
+	start, end := w.span(expr)
+	return []text.Edit{
+		{Start: start, End: start, Text: open},
+		{Start: end, End: end, Text: shut},
+	}
+}
+
+// warning returns the warning about cast, which has edits and dropped a unit.
+func (w castWriter) warning(cast expression.Cast) *Cast {
+	from, to := cast.Source.Unwrap().Unit, cast.Target.Unwrap().Unit
+	start, end := w.span(cast.AST)
+	c := Cast{Text: string(w.runes[start:end]), From: from.Name}
+	c.NewText = c.Text
+	if to != nil {
+		c.To, c.Rate = to.Name, types.UnitsReciprocal(from, to)
+	}
+	return w.at(start, c)
+}
+
+// at returns c with the position of the character at offset start.
+func (w castWriter) at(start int, c Cast) *Cast {
+	c.Line, c.Column = position(w.src, len(string(w.runes[:start])))
+	return &c
+}
+
+// within returns the text of c after those of edits that are in it.
+func (w castWriter) within(c Cast, edits []text.Edit) string {
+	start := w.offset(c.Line, c.Column)
+	end := start + len([]rune(c.Text))
+	var own []text.Edit
+	for _, e := range edits {
+		if e.Start >= start && e.End <= end {
+			own = append(own, text.Edit{
+				Start: e.Start - start, End: e.End - start, Text: e.Text,
+			})
+		}
+	}
+	return text.Rewrite(c.Text, joined(own))
+}
+
+// span returns the offsets of the start and the end of node. A token of a placeholder
+// has its position in the source, but not its offset.
+func (w castWriter) span(node antlr.ParserRuleContext) (start, end int) {
+	at := func(t antlr.Token) int {
+		column := t.GetColumn()
+		if t.GetLine() == 1 {
+			column -= w.shift
+		}
+		return w.offset(t.GetLine(), column)
+	}
+	last := node.GetStop()
+	return at(node.GetStart()), at(last) + last.GetStop() - last.GetStart() + 1
+}
+
+// offset returns the offset of the character at line and column.
+func (w castWriter) offset(line, column int) int { return w.lines[line-1] + column }

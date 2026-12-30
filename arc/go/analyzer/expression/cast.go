@@ -20,8 +20,8 @@ import (
 	basetypes "github.com/synnaxlabs/arc/types"
 )
 
-// RateCast is a cast from a rate, or a series of rates, to a time span.
-type RateCast struct {
+// Cast is a cast that the analysis typed.
+type Cast struct {
 	// AST is the cast.
 	AST parser.ITypeCastContext
 	// Source is the type of the operand. For a channel, it is the type of its values.
@@ -30,10 +30,11 @@ type RateCast struct {
 	Target basetypes.Type
 }
 
-// RateCasts returns each cast from a rate to a time span that the analysis of ctx
-// typed, in the order of the source.
-func RateCasts[T antlr.ParserRuleContext](ctx context.Context[T]) []RateCast {
-	var found []RateCast
+// Casts returns each cast that the analysis of ctx typed, in the order of the source.
+// It
+// also returns the ones that the analysis refused.
+func Casts[T antlr.ParserRuleContext](ctx context.Context[T]) []Cast {
+	var found []Cast
 	for node, typ := range ctx.TypeMap {
 		cast, ok := node.GetParent().(parser.ITypeCastContext)
 		if !ok || cast.Type_() == nil {
@@ -45,13 +46,9 @@ func RateCasts[T antlr.ParserRuleContext](ctx context.Context[T]) []RateCast {
 			continue
 		}
 		source := ctx.Constraints.ResolveExpression(typ).UnwrapChan()
-		if (source.Kind == basetypes.KindSeries) != (target.Kind == basetypes.KindSeries) ||
-			!basetypes.UnitsReciprocal(source.Unwrap().Unit, target.Unwrap().Unit) {
-			continue
-		}
-		found = append(found, RateCast{AST: cast, Source: source, Target: target})
+		found = append(found, Cast{AST: cast, Source: source, Target: target})
 	}
-	slices.SortFunc(found, func(a, b RateCast) int {
+	slices.SortFunc(found, func(a, b Cast) int {
 		at, other := a.AST.GetStart(), b.AST.GetStart()
 		return cmp.Or(
 			cmp.Compare(at.GetLine(), other.GetLine()),

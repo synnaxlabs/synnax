@@ -149,12 +149,11 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
-// rateCastMigration writes each cast from a rate to a time span in an Arc so that it
-// keeps its v0.62 value (channelv1.RateCasts). It runs after dashedArcMigration, so
-// each
+// castMigration rewrites each cast in an Arc that Arc now reads in another way, so that
+// it keeps its v0.62 value (channelv1.Casts). It runs after dashedArcMigration, so each
 // '-' is an operator, and before every pass that needs the text of an Arc to compile.
-var rateCastMigration = migrate.New(
-	"v63_rate_casts",
+var castMigration = migrate.New(
+	"v63_casts",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 		channels, err := storedChannels(ctx, tx)
 		if err != nil {
@@ -168,7 +167,7 @@ var rateCastMigration = migrate.New(
 		if err != nil {
 			return err
 		}
-		w := channelv1.RateCasts{Renames: renames, Ambient: storedArcSymbols()}
+		w := channelv1.Casts{Renames: renames, Ambient: storedArcSymbols()}
 		return rewriteArcs(ctx, tx, w, arcs)
 	},
 )
@@ -424,8 +423,7 @@ func reportRenames(
 // reportTextSites writes a warning status for each reference in stored text that the
 // text passes left on the old name of a renamed channel or without the quotes that its
 // name needs, for each name with a '-' that has a second reading, and for each cast
-// from
-// a rate to a time span (channelv1.StagedTextSites).
+// that dropped a unit or that has no new text (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,
