@@ -183,6 +183,7 @@ chst
 cigps
 CISA
 ckpt
+clis
 clks
 closability
 closables
