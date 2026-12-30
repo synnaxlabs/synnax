@@ -126,22 +126,20 @@ var _ = Describe("Reveal", func() {
 		data := "comment\n" + string(key) + pemText
 		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText)))
 	})
-	// expectLogged expects one log entry with message, with the string fields and an
+	// failures returns the entries of the log about files that Reveal cannot read.
+	failures := func() []observer.LoggedEntry {
+		return logs.FilterMessage("failed to read a file of a certificate").All()
+	}
+	// failure matches the entry about file, a file of the certificate Plant, with an
 	// error that cause matches.
-	expectLogged := func(
-		message string,
-		fields map[string]string,
-		cause OmegaMatcher,
-	) {
-		GinkgoHelper()
-		matchers := []OmegaMatcher{
+	failure := func(file string, cause OmegaMatcher) OmegaMatcher {
+		return SatisfyAll(
+			HaveField("ContextMap()", SatisfyAll(
+				HaveKeyWithValue("name", "Plant"),
+				HaveKeyWithValue("file", file),
+			)),
 			HaveField("Context", ContainElement(HaveField("Interface", cause))),
-		}
-		for k, v := range fields {
-			matchers = append(matchers,
-				HaveField("ContextMap()", HaveKeyWithValue(k, v)))
-		}
-		Expect(logs.FilterMessage(message).All()).To(ConsistOf(SatisfyAll(matchers...)))
+		)
 	}
 	DescribeTable(
 		"Should log why it cannot read a path, and return the same error for "+
@@ -158,11 +156,7 @@ var _ = Describe("Reveal", func() {
 					fileOf(c).Path,
 				)),
 			))
-			expectLogged(
-				"failed to read a certificate file",
-				map[string]string{"name": "Plant", "path": fileOf(c).Path},
-				cause,
-			)
+			Expect(failures()).To(ConsistOf(failure(fileOf(c).Path, cause)))
 		},
 		Entry("a missing file", func() string {
 			return filepath.Join(GinkgoT().TempDir(), "missing.pem")
@@ -201,11 +195,62 @@ var _ = Describe("Reveal", func() {
 				"folder, that the folder holds the file, and that the user who runs "+
 				"the Core can read it. The log of the Core gives the cause"),
 		))
-		expectLogged(
-			"failed to read a private key file",
-			map[string]string{"name": "Plant", "file": "missing.pem"},
-			MatchError(fs.ErrNotExist),
+		Expect(failures()).To(
+			ConsistOf(failure("missing.pem", MatchError(fs.ErrNotExist))),
 		)
+	})
+	Describe("a certificate that stays unreadable", func() {
+		var c certificate.Certificate
+		write := func(text string) {
+			GinkgoHelper()
+			Expect(os.WriteFile(fileOf(c).Path, []byte(text), 0o600)).To(Succeed())
+		}
+		fail := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(
+				MatchError(validate.ErrValidation),
+			)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			path := filepath.Join(GinkgoT().TempDir(), "cert.pem")
+			c = e.create(ctx, atPath(coreRack, path), nil)
+			fail(ctx)
+			Expect(failures()).To(HaveLen(1))
+		})
+		It("Should not log the same cause again", func(ctx SpecContext) {
+			fail(ctx)
+			Expect(failures()).To(HaveLen(1))
+		})
+		It("Should log a new cause", func(ctx SpecContext) {
+			write("not a certificate")
+			fail(ctx)
+			Expect(failures()).To(HaveExactElements(
+				failure(fileOf(c).Path, MatchError(fs.ErrNotExist)),
+				failure(
+					fileOf(c).Path,
+					MatchError(ContainSubstring("holds no certificate")),
+				),
+			))
+		})
+		It("Should log the same cause again after a read succeeds", func(
+			ctx SpecContext,
+		) {
+			write(pemText)
+			MustSucceed(e.svc.Reveal(ctx, e.db, keyOf(c)))
+			Expect(os.Remove(fileOf(c).Path)).To(Succeed())
+			fail(ctx)
+			Expect(failures()).To(HaveLen(2))
+		})
+		It("Should log the same cause again for a new certificate with the key", func(
+			ctx SpecContext,
+		) {
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Delete(ctx, keyOf(c))
+			})).To(Succeed())
+			c = e.create(ctx, c, nil)
+			fail(ctx)
+			Expect(failures()).To(HaveLen(2))
+		})
 	})
 	It("Should refuse a file certificate of another rack", func(ctx SpecContext) {
 		c := e.create(ctx, onDisk(otherRack), nil)
