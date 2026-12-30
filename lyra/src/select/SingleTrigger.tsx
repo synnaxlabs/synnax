@@ -142,10 +142,12 @@ export const SingleTrigger = <K extends record.Key>({
   const { name, icon } = item ?? {};
   const resolvedIcon = renderIcon?.(item) ?? icon ?? baseIcon;
   const endContent = iconOnly ? undefined : renderEndContent?.(item);
-  const canDrop: Haul.CanDrop = (hauled) =>
-    canDropProp == null
-      ? staticCanDrop(hauled, haulType, allSelected, disabled, canDropItem)
-      : disabled !== true && canDropProp(hauled);
+  const canDrop: Haul.CanDrop = (hauled) => {
+    if (disabled === true || preview === true) return false;
+    return canDropProp == null
+      ? staticCanDrop(hauled, haulType, allSelected, canDropItem)
+      : canDropProp(hauled);
+  };
   const selectDropped: Haul.OnDrop = ({ items }) => {
     const dropped = Haul.filterByType(haulType, items).filter(
       (h) => canDropItem?.(h) !== false,

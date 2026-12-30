@@ -144,10 +144,9 @@ export const staticCanDrop = <K extends record.Key>(
   { items: entities }: Haul.DraggingState,
   haulType: string,
   value: K[] | readonly K[],
-  disabled?: boolean,
   canDropItem?: (item: Haul.Item) => boolean,
 ): boolean => {
-  if (haulType === "" || disabled === true) return false;
+  if (haulType === "") return false;
   const f = Haul.filterByType(haulType, entities).filter(
     (h) => canDropItem?.(h) !== false,
   );
@@ -193,10 +192,12 @@ export const MultipleTrigger = <
   const reselectNoop = useReselectNoop();
   const { getItem } = List.useUtilContext<K, E>();
   const { toggle, toggleAt, visible, triggerRef } = Dialog.useContext();
-  const canDrop: Haul.CanDrop = (hauled) =>
-    canDropProp == null
-      ? staticCanDrop(hauled, haulType, array.toArray(value), disabled, canDropItem)
-      : disabled !== true && canDropProp(hauled);
+  const canDrop: Haul.CanDrop = (hauled) => {
+    if (disabled === true || preview === true) return false;
+    return canDropProp == null
+      ? staticCanDrop(hauled, haulType, array.toArray(value), canDropItem)
+      : canDropProp(hauled);
+  };
   const selectDropped: Haul.OnDrop = ({ items }) => {
     const dropped = Haul.filterByType(haulType, items).filter(
       (h) => canDropItem?.(h) !== false,
