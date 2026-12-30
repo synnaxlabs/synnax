@@ -10792,19 +10792,27 @@ TEST(ForwarderTest, LeavesTheGroupsItDidNotTakeWhenItStopsInASplit) {
     const auto server = std::make_shared<GatedFactory>();
     auto fr = three_groups(1);
     {
-        // The second group waits for space until the Core takes the first.
+        // The write reads the clock when the first group in the queue paces the second.
+        Forwarder *stopping = nullptr;
+        const auto writer = std::this_thread::get_id();
         Forwarder forwarder(
             server,
             THREE_GROUPS,
-            {.budget = std::make_shared<Budget>(1), .max_frame_size = 1}
+            {.max_frame_size = 1, .clock = [&stopping, &server, writer] {
+                 if (std::this_thread::get_id() == writer && stopping != nullptr) {
+                     server->await_started(1);
+                     server->lose(x::errors::NOT_SUPPORTED);
+                     while (stopping->retry())
+                         std::this_thread::yield();
+                     stopping = nullptr;
+                 }
+                 return std::chrono::steady_clock::now();
+             }}
         );
         ASSERT_NIL(forwarder.opened());
-        auto write = std::async(std::launch::async, [&] {
-            return forwarder.write(fr);
-        });
-        server->await_started(1);
-        server->lose(x::errors::NOT_SUPPORTED);
-        ASSERT_OCCURRED_AS(write.get(), x::errors::NOT_SUPPORTED);
+        stopping = &forwarder;
+        ASSERT_OCCURRED_AS(forwarder.write(fr), x::errors::NOT_SUPPORTED);
+        ASSERT_EQ(stopping, nullptr);
         ASSERT_OCCURRED_AS(forwarder.close(), x::errors::NOT_SUPPORTED);
         EXPECT_EQ(forwarder.dropped().total(), 1);
     }
