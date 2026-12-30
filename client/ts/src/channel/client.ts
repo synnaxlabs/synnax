@@ -287,6 +287,8 @@ export interface RetrieveOptions extends ProjectOptions, query.FetchOptions {}
 export interface LookUpOptions extends ProjectOptions {
   /** Asks for the path of each channel. */
   includePath?: boolean;
+  /** Reads the channels from the Core and not from the cache. */
+  refresh?: boolean;
 }
 
 /** Options for {@link Client.delete}. */
@@ -739,11 +741,12 @@ export class Client extends query.Retriever<
    */
   async lookUp(
     lookups: Lookup[],
-    { includePath = false, project }: LookUpOptions = {},
+    { includePath = false, project, refresh = false }: LookUpOptions = {},
   ): Promise<Channel[]> {
     if (lookups.length === 0) return [];
     const keys = lookups.filter((l): l is Key => typeof l === "number");
     if (keys.length === lookups.length) {
+      if (refresh) await this.store.retrieve(keys, { refresh });
       const retrieved = await this.retrieve(
         includePath ? { where: { key: { in: keys } }, includePath } : keys,
       );
@@ -762,7 +765,7 @@ export class Client extends query.Retriever<
       return found;
     }
     const unit = await this.projectKey(project);
-    const cached = this.lookUpCached(lookups, includePath, unit);
+    const cached = refresh ? null : this.lookUpCached(lookups, includePath, unit);
     if (cached != null) return cached;
     const payloads = await this.fetchWithPaths({
       where: lookupWhere(lookups),

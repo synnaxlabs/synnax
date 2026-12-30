@@ -47,10 +47,12 @@ const (
 )
 
 var (
+	// errConnectionDown is the cause of errNotConnected. errors.Is matches every
+	// temporary error to errNotConnected, but only errNotConnected to
+	// errConnectionDown.
+	errConnectionDown = errors.New("broker is not connected")
 	// errNotConnected is a temporary error: the connection connects again on its own.
-	errNotConnected = errors.Mark(
-		errors.New("broker is not connected"), driver.ErrTemporary,
-	)
+	errNotConnected = errors.Mark(errConnectionDown, driver.ErrTemporary)
 	// errBrokerTimeout is the temporary error of a broker that does not answer an
 	// operation in time.
 	errBrokerTimeout = errors.Mark(
@@ -746,6 +748,11 @@ func (a *attachment) subscribe(ctx context.Context, filter string, qos byte) err
 	}
 	token := client.Subscribe(filter, qos, nil)
 	if err := wait(ctx, token, c.operationTimeout); err != nil {
+		// The next connect subscribes to every filter, also when the connection closes
+		// during this subscribe.
+		if ctx.Err() == nil && errors.Is(err, errConnectionDown) {
+			return nil
+		}
 		return err
 	}
 	c.mu.Lock()
@@ -822,8 +829,11 @@ func (a *attachment) close() (unused bool) {
 const subscribeRefused = 0x80
 
 // refusedFilters returns the filters that the broker refused in the answer to a
-// completed subscribe token.
+// completed subscribe token of a session.
 func refusedFilters(token paho.Token) set.Set[string] {
+	if d, ok := token.(*subscribeDelivery); ok {
+		token = d.token
+	}
 	subToken, ok := token.(*paho.SubscribeToken)
 	if !ok {
 		panic(fmt.Sprintf("subscribe token is a %T", token))
@@ -865,13 +875,13 @@ func waitSubscribe(ctx context.Context, token paho.Token, timeout time.Duration)
 
 type session struct {
 	paho.Client
-	// timeout bounds the wait of each publish for the broker.
+	// timeout bounds the wait of each publish and subscribe for the broker.
 	timeout time.Duration
 	lost    chan error
 	// ended closes when the connection drops or close runs.
 	ended chan struct{}
 	end   func()
-	// over is the token of a publish that the session ended under.
+	// over is the token of a publish or subscribe that the session ended under.
 	over *delivery
 	// calls is read-held for each publish. close write-holds it for good, so close
 	// returns after the last Paho call, and later publishes end at once.
@@ -942,6 +952,76 @@ func (s *session) Publish(
 	}
 }
 
+// Subscribe implements paho.Client. Its token ends as the token of SubscribeMultiple
+// does.
+func (s *session) Subscribe(
+	topic string,
+	qos byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	return s.subscribe([]string{topic}, func() paho.Token {
+		return s.Client.Subscribe(topic, qos, callback)
+	})
+}
+
+// SubscribeMultiple implements paho.Client. Its token ends with errNotConnected when
+// the session ends before the broker answers. A subscribe that the session ends under
+// can run on in the client for the write timeout.
+func (s *session) SubscribeMultiple(
+	filters map[string]byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	return s.subscribe(slices.Collect(maps.Keys(filters)), func() paho.Token {
+		return s.Client.SubscribeMultiple(filters, callback)
+	})
+}
+
+// subscribe returns a token for call, which subscribes the client to filters.
+func (s *session) subscribe(filters []string, call func() paho.Token) paho.Token {
+	d := &subscribeDelivery{done: make(chan struct{})}
+	// The client stays connected after it refuses an invalid filter.
+	if err := (&packets.SubscribePacket{Topics: filters}).Validate(); err != nil {
+		d.err = err
+		close(d.done)
+		return d
+	}
+	queued := make(chan struct{})
+	// close does not wait for this goroutine. A client that closes during call can
+	// block it for the write timeout, which would delay an edit of the broker.
+	go func() {
+		defer close(d.done)
+		timer := time.NewTimer(s.timeout)
+		defer timer.Stop()
+		token := call()
+		close(queued)
+		select {
+		case <-token.Done():
+			if d.err = token.Error(); d.err == nil {
+				d.token = token
+				return
+			}
+		case <-s.ended:
+			d.err = errNotConnected
+			return
+		case <-timer.C:
+			d.err = errBrokerTimeout
+			return
+		}
+		// The client fails the token of a broken connection before the session ends.
+		select {
+		case <-s.ended:
+			d.err = errNotConnected
+		case <-timer.C:
+		}
+	}()
+	select {
+	case <-queued:
+		return d
+	case <-s.ended:
+		return s.over
+	}
+}
+
 func (s *session) close() {
 	s.end()
 	s.calls.Lock()
@@ -954,6 +1034,13 @@ type delivery struct {
 }
 
 var _ paho.Token = (*delivery)(nil)
+
+// subscribeDelivery is the token of a subscribe.
+type subscribeDelivery struct {
+	// token is the token of the client. It is set only when the broker answered.
+	token paho.Token
+	delivery
+}
 
 // Wait implements paho.Token.
 func (d *delivery) Wait() bool {

@@ -172,8 +172,8 @@ describe("Project Commands", () => {
     const archive = new TextDecoder().decode(await downloads.blobs[0].arrayBuffer());
     expect(archive.startsWith("PK")).toBe(true);
     expect(archive).toContain("manifest.json");
-    expect(archive).toContain(`${logName}.json`);
-    expect(archive).toContain("Main.json");
+    expect(archive).toContain(`${logName.toLowerCase()}.json`);
+    expect(archive).toContain("main.json");
   });
 });
 

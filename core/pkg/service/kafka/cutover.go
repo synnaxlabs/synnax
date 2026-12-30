@@ -180,7 +180,7 @@ func (m *move) deleteCredentials(ctx context.Context) error {
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {
-	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason)
 }
 
 // parseBrokers parses each of brokers and drops repeats. It leaves out each broker that

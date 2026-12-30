@@ -13,19 +13,19 @@ import type { table } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, type location, text } from "@synnaxlabs/x";
+import { box, color, type location } from "@synnaxlabs/x";
 import type { CSSProperties, FC, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
-import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
-import { canvasLook, pageLook } from "@/table/cells/look";
 import { defaultPlace, FLEX, middleOf, SIDE } from "@/table/cells/place";
 import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { useShownText } from "@/table/cells/shownText";
 import { telem } from "@/telem/aether";
+import { Text as PText } from "@/text";
+import type { text } from "@/text/aether";
 import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
 import { Problem } from "@/vis/problem";
@@ -33,11 +33,14 @@ import { Readout as BaseReadout } from "@/vis/readout";
 import { staleness } from "@/vis/staleness/aether";
 import { StringValue } from "@/vis/stringValue";
 import { Value } from "@/vis/value";
+import { value } from "@/vis/value/aether";
 
 interface KindProps
   extends
-    Omit<VariantProps<table.ReadoutCellConfig>, "align">,
+    Omit<VariantProps<table.ReadoutCellConfig>, "align" | "textStyle" | "textColor">,
     Omit<BaseReadout.UseKindReturn, "kind"> {
+  /** How the reading draws. It has a color only when a person picked one. */
+  look: text.Look;
   /** Where the reading goes. */
   place: location.XY;
   /** Whether the cell fades while a person looks at others. */
@@ -95,7 +98,7 @@ interface FrameProps
       | "channel"
       | "box"
       | "bottomInset"
-      | "level"
+      | "look"
       | "place"
       | "unreadable"
       | "deleted"
@@ -114,7 +117,7 @@ const Frame = ({
   channel,
   box: b,
   bottomInset = 0,
-  level,
+  look,
   place,
   unreadable,
   deleted,
@@ -131,7 +134,7 @@ const Frame = ({
   const middle = middleOf(t, {
     place,
     height,
-    size: theme.fontSize(t, level),
+    size: look.size,
     footer: bar == null ? 0 : footerOf(bottomInset),
   });
   const style = {
@@ -167,12 +170,11 @@ const Frame = ({
 // The color is for text on the page. A number on the canvas takes only a color that the
 // person picked, because the canvas may replace it to keep the number legible.
 const useTextColor = ({
-  textColor,
+  look,
   fill,
-}: Pick<KindProps, "textColor" | "fill">): color.Color => {
-  const [picked] = Color.useValues([textColor]);
+}: Pick<KindProps, "look" | "fill">): color.Color => {
   const t = Theming.use();
-  return picked ?? theme.textOn(t, t.colors.gray.l11, fill);
+  return look.color ?? theme.textOn(t, t.colors.gray.l11, fill);
 };
 
 // At the right of a column, every kind of content ends at one line. At the left, a
@@ -193,7 +195,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     notation,
     units,
     borderRadius,
-    level,
+    look,
     redline,
     sparkline,
     place,
@@ -201,12 +203,11 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     stalenessTimeout,
     deleted,
     faded,
-    textColor,
     fill,
     bottomInset = 0,
   } = props;
-  const [picked] = Color.useValues([textColor]);
   const t = Theming.use();
+  const unitsProps = PText.usePageProps(value.unitsLook(look.size));
   const source = telem.streamChannelValue({ channel, rollingAverage });
   const hasRedline = redline.bands.length > 0;
   // A number with a sparkline has no fixed place to put its units beside.
@@ -217,7 +218,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     groupWidth,
     width: unitsLeft,
   } = Value.use({
-    look: { ...canvasLook(t, level), color: picked },
+    look,
     fill,
     aetherKey: cellKey,
     box: loading ? box.ZERO : b,
@@ -268,11 +269,10 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     >
       {showUnits && groupWidth != null && !loading && !deleted && (
         <Text.Text
-          level={text.downLevel(level)}
-          weight={400}
+          {...unitsProps}
           color={theme.mutedTextOn(t, fill)}
           className={CSS.BE("table", "units")}
-          style={{ left: unitsLeft }}
+          style={{ ...unitsProps.style, left: unitsLeft }}
         >
           {units}
         </Text.Text>
@@ -285,7 +285,7 @@ const TextReadout = (props: KindProps): ReactElement => {
   const {
     cellKey,
     channel,
-    level,
+    look,
     box: b,
     place,
     fill,
@@ -297,10 +297,10 @@ const TextReadout = (props: KindProps): ReactElement => {
   const t = Theming.use();
   const { base } = t.sizes;
   const height = box.height(b);
-  const middle = middleOf(t, { place, height, size: theme.fontSize(t, level) });
+  const middle = middleOf(t, { place, height, size: look.size });
   const half = Math.min(middle, height - middle);
   const { stale, received } = StringValue.use({
-    look: { ...canvasLook(t, level), color },
+    look: { ...look, color },
     fill,
     aetherKey: cellKey,
     box: box.construct(
@@ -327,19 +327,18 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     cellKey,
     channel,
     enumeration,
-    level,
+    look,
     box: b,
     place,
     stalenessTimeout,
     deleted,
     faded,
-    textColor,
     fill,
     bottomInset = 0,
   } = props;
-  const [picked] = Color.useValues([textColor]);
   const t = Theming.use();
   const nameColor = useTextColor(props);
+  const nameProps = PText.usePageProps(look);
   const { states, ready, entry, unnamed, stale, received } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
     loading,
@@ -368,7 +367,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     >
       {entry != null && !deleted && (
         <Text.Text
-          level={level}
+          {...nameProps}
           variant="numeric"
           overflow="fade"
           color={color.cssString(nameColor)}
@@ -377,11 +376,11 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
         </Text.Text>
       )}
       {ready && entry == null && !unnamed && !deleted && (
-        <BaseReadout.Placeholder look={pageLook(t, level)} fill={fill} />
+        <BaseReadout.Placeholder look={look} fill={fill} />
       )}
       {unnamed && (
         <Unnamed
-          look={{ ...canvasLook(t, level), color: picked }}
+          look={look}
           fill={fill}
           aetherKey={cellKey}
           box={b}
@@ -406,13 +405,12 @@ const KINDS: Record<BaseReadout.Kind, FC<KindProps>> = {
 };
 
 /** Readout is a cell that shows the latest sample of any channel. */
-export const Readout = ({
-  align,
-  ...props
-}: VariantProps<table.ReadoutCellConfig>): ReactElement => {
+export const Readout = (props: VariantProps<table.ReadoutCellConfig>): ReactElement => {
+  const { align, textStyle, textColor, ...rest } = props;
   const { kind, ...loaded } = BaseReadout.useKind(props);
+  const look = PText.useLook(textStyle, textColor);
   const faded = Problem.useIsFaded(props.cellKey);
   const Kind = KINDS[kind];
   const place = align ?? defaultPlace(props, kind === "text");
-  return <Kind {...props} {...loaded} place={place} faded={faded} />;
+  return <Kind {...rest} {...loaded} look={look} place={place} faded={faded} />;
 };
