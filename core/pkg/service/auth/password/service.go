@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for opening a [Service].
@@ -175,9 +176,10 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 }
 
 // Authenticate implements [auth.Authenticator]. It checks the password that Find
-// returns for the proof's username. An unknown username and a wrong password both
-// return [auth.ErrInvalidCredentials]. A hash made by an algorithm the service does not
-// accept also fails with it, and names the algorithm. A password whose hash is not
+// returns for the proof's username. An unknown username, a wrong password, and a hash
+// made by an algorithm the service does not accept all return the same
+// [auth.ErrInvalidCredentials], and the last one also logs a warning. A password whose
+// hash is not
 // current, or has weaker parameters than a current hash, is stored again with the
 // current algorithm. A password whose hash a reset of the secrets key cleared fails
 // with [auth.ErrInvalidCredentials]. When too many checks run at once and none ends
@@ -315,10 +317,15 @@ func (s *Service) matchFolded(key string) Filter {
 func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error) {
 	h, ok := s.verifierFor(hash)
 	if !ok {
-		return nil, errors.Combine(errors.Wrap(
+		s.cfg.L.Warn(
+			"refused a login, because FIPS mode does not accept the hash of the "+
+				"stored password. Set the password of the user again",
+			zap.String("username", creds.Username),
+		)
+		return nil, errors.Combine(
 			auth.ErrInvalidCredentials,
-			"the stored hash uses an algorithm this Core does not accept",
-		), s.checkPads(nil, creds.Password))
+			s.checkPads(nil, creds.Password),
+		)
 	}
 	if err := h.verify(hash, creds.Password); err != nil {
 		return nil, errors.Combine(err, s.checkPads(h, creds.Password))

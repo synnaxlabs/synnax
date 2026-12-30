@@ -23,6 +23,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
@@ -33,6 +35,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -941,13 +945,19 @@ var _ = Describe("Hash upgrade", func() {
 })
 
 var _ = Describe("Service with FIPS", func() {
-	var svc *password.Service
+	var (
+		svc  *password.Service
+		logs *observer.ObservedLogs
+	)
 	BeforeEach(func(ctx SpecContext) {
+		var ins alamos.Instrumentation
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			Cipher:     aead,
-			DB:         db,
-			FIPS:       new(true),
-			WeakHashes: new(true),
+			Instrumentation: ins,
+			Cipher:          aead,
+			DB:              db,
+			FIPS:            new(true),
+			WeakHashes:      new(true),
 		}))
 	})
 	It("Should hash new passwords with PBKDF2 and HMAC-SHA-512", func(ctx SpecContext) {
@@ -994,23 +1004,32 @@ var _ = Describe("Service with FIPS", func() {
 			Expect(storedHash(ctx, svc, alice)).To(Equal(old))
 		})
 	})
-	It("Should refuse a bcrypt hash", func(ctx SpecContext) {
-		name := uuid.New().String()
-		hash := MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost))
-		createHash(ctx, db, subject(), name, hash)
-		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
-			MatchError(auth.ErrInvalidCredentials),
-			MatchError(ContainSubstring("does not accept")),
-		))
-	})
-	It("Should refuse an Argon2id hash", func(ctx SpecContext) {
-		name := uuid.New().String()
-		createHash(ctx, db, subject(), name, argon2idHash(8, 1))
-		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
-			MatchError(auth.ErrInvalidCredentials),
-			MatchError(ContainSubstring("does not accept")),
-		))
-	})
+	DescribeTable("Should refuse an old hash as it refuses an unknown username",
+		func(ctx SpecContext, stored func() []byte) {
+			name := uuid.New().String()
+			createHash(ctx, db, subject(), name, stored())
+			_, unknown := svc.Authenticate(ctx, proof("nobody", "p"))
+			Expect(unknown).To(MatchError(auth.ErrInvalidCredentials))
+			Expect(logs.Len()).To(BeZero())
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidCredentials),
+				MatchError(unknown.Error()),
+			))
+			Expect(logs.All()).To(ConsistOf(SatisfyAll(
+				HaveField("Message", ContainSubstring("FIPS mode does not accept")),
+				WithTransform(
+					observer.LoggedEntry.ContextMap,
+					HaveKeyWithValue("username", name),
+				),
+			)))
+		},
+		Entry("bcrypt", func() []byte {
+			return MustSucceed(
+				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+			)
+		}),
+		Entry("Argon2id", func() []byte { return argon2idHash(8, 1) }),
+	)
 })
 
 var _ = Describe("Hash encryption", func() {
