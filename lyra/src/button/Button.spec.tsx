@@ -302,6 +302,17 @@ describe("Button", () => {
   });
 
   describe("onClickDelay", () => {
+    /** Renders a button whose onClick waits for a hold of one second. */
+    const renderHeld = (props: Partial<Button.ButtonProps> = {}) => {
+      const onClick = vi.fn();
+      const c = render(
+        <Button.Button onClickDelay={1000} onClick={onClick} {...props}>
+          Hello
+        </Button.Button>,
+      );
+      return { c, onClick };
+    };
+
     beforeEach(() => {
       vi.useFakeTimers();
     });
@@ -311,12 +322,7 @@ describe("Button", () => {
     });
 
     it("should require the caller to press and hold the button for the onClickDelay to be triggered", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button onClickDelay={1000} onClick={onClick}>
-          Hello
-        </Button.Button>,
-      );
+      const { c, onClick } = renderHeld();
       fireEvent.mouseDown(c.getByText("Hello"));
       expect(onClick).not.toHaveBeenCalled();
       act(() => {
@@ -326,12 +332,7 @@ describe("Button", () => {
     });
 
     it("should not call onClick if the button is not held down for the onClickDelay", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button onClickDelay={1000} onClick={onClick}>
-          Hello
-        </Button.Button>,
-      );
+      const { c, onClick } = renderHeld();
       fireEvent.mouseDown(c.getByText("Hello"));
       vi.advanceTimersByTime(10);
       fireEvent.mouseUp(c.getByText("Hello"));
@@ -340,12 +341,7 @@ describe("Button", () => {
     });
 
     it("should not fire after the button unmounts mid-hold", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button onClickDelay={1000} onClick={onClick}>
-          Hello
-        </Button.Button>,
-      );
+      const { c, onClick } = renderHeld();
       fireEvent.mouseDown(c.getByText("Hello"));
       c.unmount();
       vi.advanceTimersByTime(2000);
@@ -353,12 +349,7 @@ describe("Button", () => {
     });
 
     it("should cancel the hold when the button becomes disabled", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button onClickDelay={1000} onClick={onClick}>
-          Hello
-        </Button.Button>,
-      );
+      const { c, onClick } = renderHeld();
       fireEvent.mouseDown(c.getByText("Hello"));
       c.rerender(
         <Button.Button onClickDelay={1000} onClick={onClick} disabled>
@@ -370,12 +361,7 @@ describe("Button", () => {
     });
 
     it("should not call onClick after a hold when preventClick is true", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button onClickDelay={1000} onClick={onClick} preventClick>
-          Hello
-        </Button.Button>,
-      );
+      const { c, onClick } = renderHeld({ preventClick: true });
       fireEvent.mouseDown(c.getByText("Hello"));
       act(() => {
         vi.advanceTimersByTime(2000);
@@ -384,12 +370,7 @@ describe("Button", () => {
     });
 
     it("should ignore a secondary-button hold", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button onClickDelay={1000} onClick={onClick}>
-          Hello
-        </Button.Button>,
-      );
+      const { c, onClick } = renderHeld();
       fireEvent.mouseDown(c.getByText("Hello"), { button: 2 });
       vi.advanceTimersByTime(10000);
       expect(onClick).not.toHaveBeenCalled();

@@ -209,8 +209,9 @@ bool set_setup_status(
 void add_settings_error(const std::string &error, SlaveStatus &status) {
     if (error.empty()) return;
     if (!status.description.empty()) status.description += ' ';
-    status.description += "Failed to read the settings: " + error +
-                          ". The Driver tries again while no task uses the port.";
+    status.description += "Failed to read the settings: " + error;
+    if (!error.ends_with('.')) status.description += '.';
+    status.description += " The Driver tries again while no task uses the port.";
     status.variant = synnax::status::VARIANT_WARNING;
 }
 
@@ -776,7 +777,6 @@ Scanner::Found Scanner::found_slaves(
         out.positions.emplace_back(out.slaves.size());
         out.slaves.push_back(std::move(s));
     }
-    keep_bound_pdos(out.slaves, on_master);
     return out;
 }
 

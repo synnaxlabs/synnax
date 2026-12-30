@@ -865,13 +865,18 @@ export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) 
         <TypeFields type={type} path={path} />
       </Form.Section>
       <RangeSection path={path} hardware={device?.hardware} />
+      <Form.Section title="Channel">
+        <Task.ChannelField
+          path={path.channel}
+          namePath={path.name}
+          rawPath={path.raw}
+        />
+      </Form.Section>
       <InputScaling
         path={path}
         scalePath={path.scale}
         rawPath={path.raw}
         channelsPath={channelsPath}
-        device={device}
-        kind={ANALOG_INPUT}
         unitOf={unitOf}
         rangeOf={rangeOf}
       />

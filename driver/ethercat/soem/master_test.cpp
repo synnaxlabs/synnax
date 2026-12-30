@@ -438,6 +438,23 @@ TEST_F(SOEMMasterTest, ScanSocketCheckFails) {
     EXPECT_FALSE(this->mock->init_called);
 }
 
+/// @brief it should tell the user that the computer has no such interface, and not ask
+/// for permission to open it.
+TEST_F(SOEMMasterTest, ScanReportsAMissingInterface) {
+    this->mock->has_interface = false;
+    this->mock->check_socket_err = errors::PERMISSION_DENIED;
+    const auto err = this->master->scan().second;
+    ASSERT_OCCURRED_AS(err, errors::MASTER_INIT_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "The computer that runs the Driver has no network interface eth0. Check the "
+        "name, or connect the adapter."
+    );
+    this->mock->check_socket_err = x::errors::NIL;
+    this->mock->init_return = 0;
+    EXPECT_EQ(this->master->scan().second.data(), err.data());
+}
+
 /// @brief it should tell the user how to get raw Ethernet access when the socket fails
 /// to open, and close the socket.
 TEST_F(SOEMMasterTest, ScanInitFails) {
@@ -1002,7 +1019,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) 
     EXPECT_EQ(
         slaves[0].status.pdo_discovery_error,
         "SOEM cannot map this module because sync manager 2 has fixed PDOs and the "
-        "other sync managers have assigned PDOs. Use IgH for this module"
+        "other sync managers have assigned PDOs. Use IgH for this module."
     );
     EXPECT_TRUE(this->mock->eeprom_held.empty());
 }
@@ -2553,7 +2570,7 @@ TEST_F(SOEMMasterTest, ReceiveBlamesTheUSBAdapterOnlyWhileFramesComeBack) {
         late.data(),
         "process data receive failed. Ethernet 2 is a USB adapter, which can hold "
         "frames back. Use a PCIe or onboard Ethernet adapter, or lower the rate of the "
-        "fastest task on the network"
+        "fastest task on the network."
     );
     this->skip(x::telem::MILLISECOND);
     this->mock->send_return = 0;

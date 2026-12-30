@@ -10,13 +10,7 @@
 import type { log as clientLog } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import {
-  box,
-  type color as xcolor,
-  type optional,
-  TimeSpan,
-  type xy,
-} from "@synnaxlabs/x";
+import { box, type color, type optional, TimeSpan, type xy } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
 import type { z } from "zod";
 
@@ -27,6 +21,9 @@ import { log } from "@/log/aether";
 
 // Formatting the entry cap takes seconds on a slow machine.
 const COPY_TIMEOUT = TimeSpan.seconds(30);
+
+const DEFAULT_TIMESTAMP_PRECISION =
+  log.logStateZ.shape.timestampPrecision.parse(undefined);
 
 export interface UseProps
   extends
@@ -83,14 +80,13 @@ export interface UseReturn {
 
 export const use = ({
   aetherKey,
-  font,
+  look,
   visible = true,
   channelNamesHidden = false,
   timestampsHidden = false,
-  timestampPrecision = 0,
+  timestampPrecision = DEFAULT_TIMESTAMP_PRECISION,
   timeZone = "local",
   channels: rawChannels,
-  color,
   telem,
   hold,
   onHold,
@@ -110,15 +106,14 @@ export const use = ({
     for (const ch of retrievedChannels) types[String(ch.key)] = String(ch.dataType);
   const channelDataTypes = types;
   const resolve = Color.useResolve();
-  const channelColors: Record<string, xcolor.Color> = {};
+  const channelColors: Record<string, color.Color> = {};
   for (const e of channels) {
     const c = resolve(e.color);
     if (c != null) channelColors[String(e.channel)] = c;
   }
 
   const memoProps = useMemoDeepEqual({
-    font,
-    color,
+    look,
     telem,
     visible,
     channelNamesHidden,

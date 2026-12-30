@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	oldcolor "github.com/synnaxlabs/x/color/versions/v2"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -105,10 +106,11 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 }
 
 // migrateValue lifts a v6 value cell to a readout. A staleness timeout in seconds
-// becomes a span of at least 1 second, and one that is not a positive number becomes 5
-// seconds. A rolling average clamps to 1 through 65535, and a precision clamps to 0
-// through 17. The staleness color goes, since a stale readout shows a badge. The
-// readout gets a hidden sparkline with the default settings.
+// becomes a span of at least 1 second. The old default of 5 seconds, or a timeout that
+// is not a positive number, becomes the new default. A rolling average clamps to 1
+// through 65535, and a precision clamps to 0 through 17. The staleness color goes, as a
+// stale readout shows a badge. The readout gets a hidden sparkline with the default
+// settings.
 func migrateValue(
 	ctx context.Context,
 	old v6.ValueCellConfig,
@@ -161,8 +163,10 @@ const maxStalenessTimeout telem.TimeSpan = 1<<53 - 1
 
 func migrateStalenessTimeout(seconds float64) telem.TimeSpan {
 	if math.IsNaN(seconds) || seconds <= 0 {
-		return 5 * telem.Second
+		return vis.MigrateStalenessTimeout(5 * telem.Second)
 	}
 	ns := math.Round(max(seconds, 1) * float64(telem.Second))
-	return telem.TimeSpan(min(ns, float64(maxStalenessTimeout)))
+	return vis.MigrateStalenessTimeout(
+		telem.TimeSpan(min(ns, float64(maxStalenessTimeout))),
+	)
 }

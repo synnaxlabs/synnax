@@ -79,9 +79,6 @@ type ScramSha256Auth = versions.ScramSha256Auth
 // ScramSha512Auth authenticates with the SASL SCRAM-SHA-512 mechanism.
 type ScramSha512Auth = versions.ScramSha512Auth
 
-// Read binds a value in the records of a topic to a channel.
-type Read = versions.Read
-
 // StatusDetails identifies the cluster and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 

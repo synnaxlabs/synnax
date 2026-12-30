@@ -420,6 +420,30 @@ var _ = Describe("Service", func() {
 			)
 		})
 
+		Describe("ClaimUnit", func() {
+			It("Should refuse a claim on a channel that a writer has open", func(
+				ctx SpecContext,
+			) {
+				v := channel.NewKey(1, 4)
+				svc.SetChannelResolver(records{v: {
+					RawKey:   v,
+					Virtual:  true,
+					DataType: telem.Float64T,
+				}})
+				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+					ControlSubject: low,
+					Keys:           channel.Keys{v},
+					Start:          10 * telem.SecondTS,
+				}))
+				Expect(svc.ClaimUnit(v)).Error().To(MatchError(ContainSubstring(
+					`cannot change the unit while "Low" has the channel open`,
+				)))
+				Expect(w.Close()).To(Succeed())
+				release := MustSucceed(svc.ClaimUnit(v))
+				release()
+			})
+		})
+
 		Describe("DeleteTimeRange", func() {
 			It(
 				"Should name the persist only writer that holds part of the time range",

@@ -743,7 +743,7 @@ var _ = Describe("Task", func() {
 				Entry(&stat).Exec(ctx, db)).To(Succeed())
 			Expect(stat.Variant).To(BeEquivalentTo("error"))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring("not found"))
+			Expect(stat.Description).To(HavePrefix("Not found"))
 			Expect(stat.Details.Running).To(BeFalse())
 		})
 
@@ -1108,7 +1108,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(BeEquivalentTo("error"))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(ContainSubstring("not found"))
+				Expect(stat.Description).To(HavePrefix("Not found"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
 		)
@@ -1474,6 +1474,20 @@ var _ = Describe("Task", func() {
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 				To(Succeed())
+			// The first writer in the process reserves its segments in the log and does
+			// not wait for it, so faults could fail that entry and the first write with
+			// it. The log keeps its order, so a later durable entry proves the reserve.
+			after := createStored(ctx, "after_open")
+			durable := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           []channel.Key{after.Key()},
+				ArrivalTimed:   new(true),
+			}))
+			Expect(durable.Write(frame.NewUnary(
+				after.Key(),
+				telem.NewSeriesV[uint8](1),
+			))).To(BeTrue())
+			Expect(durable.Close()).To(Succeed())
 			faultyFS.SetOptions(faults(out)...)
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -1525,18 +1539,29 @@ var _ = Describe("Task", func() {
 		)
 
 		// stopWithFaults starts a copy with faults, waits until the copy is stored, and
-		// stops the task, which syncs the writer. It returns the status of the stop and
-		// the channel that the task writes.
+		// stops the task, which syncs the writer. The writer streams the copy once it
+		// is stored. A read of storage can miss it, since a sync 1 s after the start
+		// also fails and takes it back. It returns the status of the stop and the
+		// channel that the task writes.
 		stopWithFaults := func(
 			ctx SpecContext,
 			faults func(out channel.Channel) []fstestutil.FaultyFSOption,
 		) (task.Status, channel.Channel) {
 			GinkgoHelper()
-			t, svcTask, out := startFailedWrite(ctx, copySrc, faults)
-			Eventually(func() []uint8 {
-				values, _ := readStored(ctx, out)
-				return values
-			}).Should(HaveLen(1))
+			var responses <-chan framer.StreamerResponse
+			t, svcTask, out := startFailedWrite(
+				ctx,
+				copySrc,
+				func(out channel.Channel) []fstestutil.FaultyFSOption {
+					var stop func()
+					responses, stop = openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+					DeferCleanup(stop)
+					return faults(out)
+				},
+			)
+			var res framer.StreamerResponse
+			Eventually(ctx, responses).Should(Receive(&res))
+			Expect(res.Frame.Get(out.Key()).Series).To(HaveLen(1))
 			Expect(t.Exec(ctx, task.Command{Type: "stop", Key: "cmd-stop"})).
 				To(Succeed())
 			stat := retrieve(ctx, svcTask)
@@ -6226,7 +6251,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(ContainSubstring(
+				Expect(stat.Description).To(HaveSuffix(
 					"needs a batch capacity of at least 16 bytes, but it is 8",
 				))
 				Expect(stat.Details.Running).To(BeFalse())
@@ -6355,6 +6380,36 @@ var _ = Describe("Task", func() {
 				}).Should(Succeed())
 			},
 		)
+
+		It("Should report a period that is not positive", func(ctx SpecContext) {
+			out := createVirtualCh(ctx, "zero_live_period", telem.Uint8T)
+			// The start refuses a constant, and a variable that nothing writes is one.
+			svcTask := startText(ctx, arc.Text{Raw: fmt.Sprintf(`
+				import time
+				sequence main() {
+					d i64 ms := 0ms
+					stage run {
+						time.interval(period=d) -> %s
+					}
+					stage later {
+						5000ms -> d
+					}
+				}
+				1 => main()
+			`, out.Name)}, "test-zero-live-period")
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				g.Expect(stat).To(And(
+					HaveField("Message", "Node failed"),
+					HaveField("Description", HaveSuffix(
+						"The interval period must be positive, not 0s",
+					)),
+				))
+			}).Should(Succeed())
+		})
 
 		It(
 			"Should report a sample out of range once a calculated channel that it "+

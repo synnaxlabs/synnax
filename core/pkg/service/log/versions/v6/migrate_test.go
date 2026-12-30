@@ -18,6 +18,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v5"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v6"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -39,6 +40,11 @@ var _ = Describe("Migrate", func() {
 	It("Should keep an absent channel color absent", func(ctx SpecContext) {
 		e := MustSucceed(v6.MigrateChannelEntry(ctx, v5.ChannelEntry{Channel: 1}))
 		Expect(e.Color).To(BeNil())
+	})
+
+	It("Should keep a stored timestamp precision of 0", func(ctx SpecContext) {
+		l := MustSucceed(v6.MigrateLog(ctx, v5.Log{Name: "L", TimestampPrecision: 0}))
+		Expect(l.TimestampPrecision).To(BeZero())
 	})
 
 	It("Should lift logs that v0.62 stored to v6", func(ctx SpecContext) {
@@ -76,6 +82,10 @@ var _ = Describe("Migrate", func() {
 			Where(gorp.MatchKeys[v6.Key, *v6.Log](old.Key)),
 			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal("Engine"))
+		Expect(got.TextStyle).To(Equal(text.Ref{
+			Variant: text.FixedRef{Size: 13, Weight: 400},
+		}))
+		Expect(got.TextColor).To(BeNil())
 		Expect(got.TimestampPrecision).To(BeEquivalentTo(3))
 		Expect(got.ChannelNamesHidden).To(BeTrue())
 		Expect(got.TimeZone).To(BeEquivalentTo("UTC"))

@@ -214,7 +214,7 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
         page.set_parameters(sample_rate=10, stream_rate=100)
         page.deploy(expect=None)
         message = page.field_help_text("Stream rate")
-        assert "less than or equal to the sample rate" in message, (
+        assert message == "Must be at most the sample rate", (
             f"Stream rate field should report the rate conflict, got '{message}'"
         )
         self.assert_not_deployed(page, label="invalid rates")
@@ -235,25 +235,7 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             for task in tasks:
                 keys.update(self.channel_keys(task))
                 self.client.tasks.delete(task.key)
-        keys.update(self.recorded_channel_keys())
         name = self.sim_classes[0].device_name
-        for server in self.client.opcua.servers.retrieve(name=[name]):
-            bindings = [*server.reads, *server.writes, *server.unresolved]
-            keys.update(b.channel for b in bindings)
-        for modbus_server in self.client.modbus.servers.retrieve(name=[name]):
-            keys.update(r.channel for r in modbus_server.reads)
-            keys.update(w.channel for w in modbus_server.writes)
         self.delete_test_servers()
-        for tcp_server in self.client.tcp.servers.retrieve(name=[name]):
-            keys.update(
-                k for read in tcp_server.reads.values() for k in read.channels.values()
-            )
-            keys.update(w.channel for w in tcp_server.writes.values())
         keys.discard(0)
         delete_channels(self.client, list(keys))
-
-    def recorded_channel_keys(self) -> set[int]:
-        """Return every channel that deploy recorded on the resource and that the
-        cleanup does not read from it, including ones a later config edit no longer
-        references. The default returns none."""
-        return set()

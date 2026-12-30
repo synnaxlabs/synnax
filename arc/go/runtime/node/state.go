@@ -113,6 +113,7 @@ func (s *ProgramState) bindInput(key string, p types.Param) input {
 		src := ir.Handle{Node: p.Type.Name, Param: ir.DefaultOutputParam}
 		return input{
 			reference: true,
+			computed:  !s.isVariable(src.Node),
 			source:    s.outputs[src],
 			rearm:     s.rearmRule(key, src.Node),
 		}
@@ -173,11 +174,10 @@ func (s *ProgramState) appendTriggerInputs(nd *State, n ir.Node) {
 // Register reads re-arm on fresh values; deref reads on post-entry values; self-write
 // feeders on Reset only.
 func (s *ProgramState) rearmRule(key, source string) rearmRule {
-	srcNode, found := s.ir.Nodes.Find(source)
-	if !found ||
-		(srcNode.Type != "variable" && srcNode.Type != "stateful_variable") {
+	if !s.isVariable(source) {
 		return rearmAlways
 	}
+	srcNode := s.ir.Nodes.Get(source)
 	if s.hasEdge(key, srcNode.Key) {
 		return rearmOnReset
 	}
@@ -185,6 +185,12 @@ func (s *ProgramState) rearmRule(key, source string) rearmRule {
 		return rearmOnArrival
 	}
 	return rearmOnFresh
+}
+
+// isVariable reports whether the node at key holds a variable.
+func (s *ProgramState) isVariable(key string) bool {
+	n, found := s.ir.Nodes.Find(key)
+	return found && (n.Type == "variable" || n.Type == "stateful_variable")
 }
 
 // writesVarRef reports whether the node feeds a variable it reads by var ref.
@@ -213,6 +219,9 @@ type input struct {
 	// reference marks a channel or variable reference. It carries no data series and
 	// never gates execution.
 	reference bool
+	// computed marks a reference to a node that computes the argument of a call, not to
+	// a variable.
+	computed bool
 	// literal marks an input fed by a configured value rather than an edge. A
 	// configured value has no time of its own.
 	literal bool
@@ -370,6 +379,18 @@ func (s *State) InputStale(paramIndex int) bool {
 	return paramIndex >= 0 && paramIndex < len(s.inputs) && s.inputs[paramIndex].stale
 }
 
+// computedArguments returns the outputs of the nodes that compute the arguments of this
+// node.
+func (s *State) computedArguments() []*value {
+	var arguments []*value
+	for i := range s.inputs {
+		if in := &s.inputs[i]; in.computed && in.source != nil {
+			arguments = append(arguments, in.source)
+		}
+	}
+	return arguments
+}
+
 // RefSourced reports whether the reference input at paramIndex is edge-fed.
 func (s *State) RefSourced(paramIndex int) bool {
 	return paramIndex >= 0 && paramIndex < len(s.inputs) &&
@@ -481,20 +502,24 @@ func (s *State) InputFresh(i int) bool {
 	return i >= 0 && i < len(s.inputs) && s.inputs[i].pending()
 }
 
-// LastChanged returns the series of the most-recently-changed input, marking it
-// consumed for last-write-wins. ok is false when no input has new data.
+// LastChanged returns the series of the most-recently-changed input and marks every
+// input consumed, so an older write never follows a newer one. ok is false when no
+// input has new data.
 func (s *State) LastChanged() (telem.Series, bool) {
 	var best *input
 	for i := range s.inputs {
 		in := &s.inputs[i]
-		if in.pending() && (best == nil || in.source.rev > best.source.rev) {
+		if !in.pending() {
+			continue
+		}
+		in.consume()
+		if best == nil || in.taken.rev > best.taken.rev {
 			best = in
 		}
 	}
 	if best == nil {
 		return telem.Series{}, false
 	}
-	best.consume()
 	return best.taken.data, true
 }
 

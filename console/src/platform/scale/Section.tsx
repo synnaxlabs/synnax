@@ -108,13 +108,8 @@ export interface Paths {
   rawPath?: deep.Target<scale.RawReadings | undefined>;
 }
 
-interface RawReadingsProps extends Required<Pick<Paths, "rawPath">> {
-  /** The name of the channel of the values. */
-  name: string;
-}
-
 /** Turns raw readings on, and names the channel that saves them. */
-const RawReadings = ({ rawPath, name }: RawReadingsProps): ReactElement => {
+const RawReadings = ({ rawPath }: Required<Pick<Paths, "rawPath">>): ReactElement => {
   const { set, remove } = Form.useContext();
   const raw = Form.useFieldValue(rawPath, { optional: true }) ?? undefined;
   const isPreview = Task.useIsPreview();
@@ -136,7 +131,7 @@ const RawReadings = ({ rawPath, name }: RawReadingsProps): ReactElement => {
         {raw != null && (
           <Task.ChannelName
             channel={raw.channel}
-            defaultName={Task.rawChannelName(name)}
+            path={deep.present(rawPath).channel}
             level="p"
             color={10}
           />
@@ -156,12 +151,10 @@ const LiveInput = ({ rawPath, ...rest }: LiveInputProps): ReactElement => {
 };
 
 export interface SectionProps extends Paths {
-  /** The channel of the input, or the command channel of the output. 0 while none. */
-  channel: channel.Key;
+  /** Holds the channel of the input, or the command channel of the output. */
+  channelPath: deep.Target<channel.Key>;
   /** The channel that holds the state of an output. The header shows its value. */
   stateChannel?: channel.Key;
-  /** The name of the channel until it exists. A new scale takes the channel's name. */
-  defaultName: string;
   /** The unit of the signal before the scale, or empty when nobody knows it. */
   unit?: string;
   /** The values that the signal can take, for the two points of a new scale. */
@@ -176,7 +169,7 @@ export interface SectionProps extends Paths {
    * Where the task keeps the data type of a channel that a deploy creates. The first
    * scale sets it to float64, so the channel keeps the fraction of its values.
    */
-  dataTypePath?: deep.Target<string>;
+  dataTypePath?: deep.Target<string | undefined>;
 }
 
 /**
@@ -188,9 +181,8 @@ export interface SectionProps extends Paths {
 export const Section = ({
   path,
   rawPath,
-  channel,
-  stateChannel = channel,
-  defaultName,
+  channelPath,
+  stateChannel,
   unit = "",
   range = DEFAULT_RANGE,
   scales,
@@ -201,6 +193,8 @@ export const Section = ({
   const client = Synnax.use();
   const taskKey = Task.useKey();
   const { set, remove } = Form.useContext();
+  const channel = Form.useFieldValue(channelPath);
+  const planned = Task.usePlannedChannelName(channelPath);
   const picked = Form.useFieldValue(path, { optional: true }) ?? undefined;
   const isRunning = Task.useIsRunning();
   const isPreview = Task.useIsPreview();
@@ -237,10 +231,8 @@ export const Section = ({
       setCreated(data);
     },
   });
-  const channelName = main?.name ?? defaultName;
   const handleCreate = (term: string): void => {
-    const names = [term, channelName, defaultName].map((name) => name.trim());
-    const name = names.find((name) => name !== "") ?? "Untitled";
+    const name = term.trim() || main?.name || planned || "Untitled";
     create(Scale.createDraft(name, unit, range));
   };
   const isMismatched = current != null && !Scale.fits(current, unit);
@@ -266,18 +258,19 @@ export const Section = ({
     const { data } = curve.curveZ.safeParse(current.curve);
     if (data != null) next = { curve: data, unit: current.scaledUnit };
   }
-  const live = { channel: stateChannel, ...units };
+  const shown = stateChannel ?? channel;
+  const live = { channel: shown, ...units };
   return (
     <Form.Section
       title="Scaling"
       actions={
         isRunning &&
-        stateChannel !== 0 &&
+        shown !== 0 &&
         (rawPath == null ? (
-          <LiveValue key={stateChannel} {...live} />
+          <LiveValue key={shown} {...live} />
         ) : (
           <LiveInput
-            key={stateChannel}
+            key={shown}
             rawPath={rawPath}
             next={next}
             tare={tare?.offset}
@@ -315,9 +308,7 @@ export const Section = ({
       {tareable && main?.dataType.isFloat === true && (
         <Tare channel={main.key} tare={tare} unit={units.unit} skipped={skipped} />
       )}
-      {rawPath != null && (
-        <RawReadings key={channel} rawPath={rawPath} name={channelName} />
-      )}
+      {rawPath != null && <RawReadings key={channel} rawPath={rawPath} />}
       {discarded != null && (
         <Discard
           key={discarded.key}

@@ -119,7 +119,7 @@ var _ = Describe("Service", func() {
 	)
 	set := func(ctx SpecContext, subject resource.ID, name, plaintext string) {
 		GinkgoHelper()
-		hash := MustSucceed(passwords.Hash(plaintext))
+		hash := MustSucceed(passwords.Hash(ctx, plaintext))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return passwords.NewWriter(tx).Set(ctx, subject, name, hash)
 		})).To(Succeed())

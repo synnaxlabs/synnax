@@ -1182,6 +1182,34 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(waits).To(BeFalse())
 		})
 
+		It("Should report the text of a join error with no validation suffix", func(
+			ctx SpecContext,
+		) {
+			c, _ := openSum(ctx, 1)
+			var fr frame.Frame
+			for key, s := range samples(0, 1, 1, 2, 3).Entries() {
+				s.AlignmentMultiple = 2
+				fr = fr.Append(key, s)
+			}
+			var reported []calculator.Status
+			_, changed := groupOf(c).Next(ctx, clocked(fr), func(
+				_ context.Context,
+				_ channel.Key,
+				_ string,
+				st calculator.Status,
+			) bool {
+				reported = append(reported, st)
+				return true
+			})
+			Expect(changed).To(BeFalse())
+			Expect(reported).To(ConsistOf(And(
+				HaveField("Message", "Failed to run calculation"),
+				HaveField(
+					"Description", "input 0 steps its alignment by 2, not 1",
+				),
+			)))
+		})
+
 		It("Should give the samples that wait for an input once Wait passes with no "+
 			"sample of it", func(ctx SpecContext) {
 			// Only an input that can lead makes the join wait, so both are fast.
