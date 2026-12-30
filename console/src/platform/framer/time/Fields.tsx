@@ -81,6 +81,7 @@ export const EdgeField = ({
   >
     <Input.DateTime
       bound={edge}
+      aria-label={edge === "start" ? "Start time" : "End time"}
       anchors={edge === "start" ? { end: other } : { start: other }}
       className={CSS.BE(B, "field")}
       {...rest}

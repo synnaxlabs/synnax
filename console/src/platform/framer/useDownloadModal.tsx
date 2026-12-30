@@ -298,7 +298,7 @@ const Download = ({
               time={time}
               shown={shown}
               size={total.value}
-              calculated={saved?.calculated === true}
+              allSaved={saved?.calculated === false}
             />
             {several && (
               <Times

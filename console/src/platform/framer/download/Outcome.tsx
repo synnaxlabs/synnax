@@ -31,8 +31,8 @@ export interface ChosenProps {
   shown: TimeRange[];
   /** The size of the saved data in the times. Absent until it loads. */
   size?: Size;
-  /** Whether a calculated channel can give samples where no data is saved. */
-  calculated: boolean;
+  /** Whether the channels have only saved samples, with no calculated channel. */
+  allSaved: boolean;
 }
 
 const precisionOf = (length: TimeSpan): TimeSpan => {
@@ -46,7 +46,7 @@ export const Chosen = ({
   time: { kind, last },
   shown,
   size,
-  calculated,
+  allSaved,
 }: ChosenProps): ReactElement => {
   if (!shown.every((time) => time.isValid))
     return (
@@ -84,7 +84,7 @@ export const Chosen = ({
           {size.toString("semantic")} of saved data
         </Text.Text>
       )}
-      {size?.isZero === true && !calculated && (
+      {size?.isZero === true && allSaved && (
         <Text.Text level="small" status="warning">
           <Icon.Warning />
           No saved data at this time
@@ -117,7 +117,7 @@ export const Times = ({
   <div className={CSS.BE(B, "times")} onPointerLeave={() => onHover(undefined)}>
     {times.map(({ timeRange, range }, i) => (
       <Flex.Box
-        key={range?.key ?? timeRange.toString()}
+        key={range?.key ?? i}
         x
         align="center"
         className={CSS.cls(

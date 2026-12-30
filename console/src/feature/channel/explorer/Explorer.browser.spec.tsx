@@ -32,7 +32,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Synnax } from "@synnaxlabs/pluto";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import {
@@ -43,8 +43,9 @@ import {
   readProgram,
 } from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Modals } from "@/platform/modals";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findButton, findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
@@ -52,6 +53,7 @@ import { View } from "@/platform/view";
 import { createTabWrapper } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
+  captureBrowserDownloads,
   commitTextEdit,
   createTestClientWithGrants,
   openSubmenu,
@@ -476,16 +478,28 @@ describe("channel explorer", () => {
         return { a, b, live, apart, folder };
       };
 
-      /** Picks the item of the group, and expects the dialog on its channels. */
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      /** Picks the item of the group, and expects a file of its channels. */
       const expectDownload = async (
         heading: HTMLElement,
         name: string,
         selected: number,
       ): Promise<void> => {
+        const downloads = captureBrowserDownloads();
         fireEvent.contextMenu(heading);
         fireEvent.click(await screen.findByText("Download data"));
-        await screen.findByText(`Download data for ${name}`);
+        await findDownloadDialog();
         await screen.findByText(`${selected} selected`);
+        const button = findButton("Download");
+        await waitFor(() =>
+          expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+        );
+        fireEvent.click(button);
+        await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+        expect(downloads.anchors[0].download).toBe(`${name}.csv`);
       };
 
       it("should download the channels of a folder", async () => {
