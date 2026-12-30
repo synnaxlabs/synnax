@@ -51,6 +51,7 @@ backplane
 backticked
 badc
 basex
+bazelbuild
 bazelignore
 bazelrc
 bazelversion
@@ -312,6 +313,7 @@ icds
 icdv
 idents
 iepe
+imagebuilder
 imager
 imds
 imex
@@ -421,6 +423,7 @@ modicon
 monostate
 mosquitto
 mqtts
+msiexec
 mstcpip
 multiedit
 multiplexor
@@ -463,8 +466,10 @@ nodrag
 nohup
 nolint
 nolintnextline
+nologo
 nonroot
 norecursedirs
+norestart
 noservice
 nosniff
 nosystem
