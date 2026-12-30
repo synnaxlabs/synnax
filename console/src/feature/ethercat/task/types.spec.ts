@@ -421,3 +421,28 @@ describe("slavesOf", () => {
     expect(EtherCAT.Task.slavesOf({})).toEqual([]);
   });
 });
+
+describe("getRowName", () => {
+  const slave = { key: DEV, pdos: { inputs: [STATUS_ENTRY], outputs: [] } };
+  const entry = EtherCAT.Task.createEntryReadChannel(DEV, STATUS_ENTRY);
+
+  it("should name a channel by its entry and address", () => {
+    expect(EtherCAT.Task.getRowName([slave], entry, 0, "inputs")).toBe(
+      "Status 0x6000:01",
+    );
+  });
+
+  it("should name a channel by its address until its slave is known", () => {
+    expect(EtherCAT.Task.getRowName([], entry, 0, "inputs")).toBe("0x6000:01");
+  });
+
+  it("should tell channels with no entry apart by their row", () => {
+    const empty = EtherCAT.Task.createReadChannel([]);
+    expect(EtherCAT.Task.getRowName([slave], empty, 2, "inputs")).toBe("Row 3");
+  });
+
+  it("should name an unresolved channel by its entry name", () => {
+    const unresolved = createUnresolvedReadChannel(DEV, "Status");
+    expect(EtherCAT.Task.getRowName([slave], unresolved, 0, "inputs")).toBe("Status");
+  });
+});

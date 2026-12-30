@@ -62,7 +62,7 @@ const deploySamplingZ = z.discriminatedUnion("type", [
 ]);
 
 /** @returns the name of a channel's node with its ID, or its ID when it has no name. */
-const nodeLabel = ({ nodeName, nodeId }: opcua.BaseChannel): string =>
+export const nodeLabel = ({ nodeName, nodeId }: opcua.BaseChannel): string =>
   primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
 
 export const deployReadConfigZ = opcua.readConfigZ

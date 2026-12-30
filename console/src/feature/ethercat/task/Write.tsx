@@ -101,7 +101,7 @@ const Form: FC = () => {
     <Flex.Box y grow empty>
       <Task.Views.ListAndDetails<WriteChannel>
         path={path.config.channels}
-        rowName={(ch) => getRowName(slaves ?? [], ch, "outputs")}
+        rowName={(ch, i) => getRowName(slaves ?? [], ch, i, "outputs")}
         listItem={listItem}
         details={channelDetails}
         detailsTitle={detailsTitle}

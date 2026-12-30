@@ -25,7 +25,7 @@ import { type FC, useState } from "react";
 
 import { Device } from "@/feature/opcua/device";
 import { CSV } from "@/feature/opcua/task/csv";
-import type { Channel } from "@/feature/opcua/task/types";
+import { type Channel, nodeLabel } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Runtime } from "@/platform/runtime";
@@ -52,10 +52,9 @@ export interface ScalingGetter<C extends Channel> {
 
 const ROW_FIELDS = { nodeId: "", ...Task.Views.CHANNEL_FIELDS };
 
-const rowName = ({ nodeName, nodeId }: Channel, index: number): string => {
-  if (primitive.isNonZero(nodeName)) return nodeName;
-  return primitive.isNonZero(nodeId) ? nodeId : `Row ${index + 1}`;
-};
+// Nodes under different parents often share a name, so the ID tells them apart.
+const rowName = (channel: Channel, index: number): string =>
+  primitive.isNonZero(channel.nodeId) ? nodeLabel(channel) : `Row ${index + 1}`;
 
 interface ChannelListItemProps<C extends Channel> extends Omit<
   Task.ChannelListItemProps,

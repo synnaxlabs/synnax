@@ -499,8 +499,8 @@ describe("Read", () => {
     const rows = await screen.findAllByRole("option");
     expect(rows).toHaveLength(2);
     const line = await screen.findByText(
-      `${first.nodeName}: This node ID has already been used elsewhere in the ` +
-        "configuration",
+      `${first.nodeName} (${first.nodeId}): This node ID has already been used ` +
+        "elsewhere in the configuration",
       { ignore: "[hidden]" },
     );
     expect(screen.getByText("(1 more warning)")).toBeTruthy();
@@ -523,7 +523,9 @@ describe("Read", () => {
     await clickFailedDeploy(container);
     await expectNameError(
       `${ch.nodeName} ${ch.nodeId}`,
-      new RegExp(`^${ch.nodeName}: Array sampling cannot read structure fields$`),
+      new RegExp(
+        `^${ch.nodeName} \\(${ch.nodeId}\\): Array sampling cannot read structure fields$`,
+      ),
     );
     expect(onStatuses.mock.calls.flat(2)).not.toContainEqual(START_FAILURE);
   });
