@@ -118,12 +118,14 @@ var _ = Describe("NewNameMigration", func() {
 		ctx SpecContext,
 	) {
 		t := v5.Task{Key: uuid.New(), Name: " Weather ", Type: "http_read"}
-		Expect(statuses.NewWriter(nil).Set(ctx, &status.Status[any]{
-			Owner:   new(owner(t.Key)),
-			Name:    t.Name,
-			Variant: status.VariantDisabled,
-			Message: "Task not deployed",
-			Time:    telem.Now(),
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+				Owner:   new(owner(t.Key)),
+				Name:    t.Name,
+				Variant: status.VariantDisabled,
+				Message: "Task not deployed",
+				Time:    telem.Now(),
+			})
 		})).To(Succeed())
 		Expect(run(ctx, t).Name).To(Equal("Weather"))
 		var got status.Status[any]
