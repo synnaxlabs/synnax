@@ -45,7 +45,7 @@ import {
   reportTaskRunning,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, findIconButton } from "@/testutil";
+import { expectFieldStatus, findDialogTriggerByText, findIconButton } from "@/testutil";
 
 const client = createTestClient();
 
@@ -300,9 +300,11 @@ describe("Read", () => {
     });
     const { container } = await renderRead({ client, taskKey: draft.key });
     await clickDeploy(container);
-    expect(
-      await screen.findByText("A T8 task with thermocouples samples at 250 Hz or less"),
-    ).toBeTruthy();
+    await expectFieldStatus(
+      "Sample rate",
+      "error",
+      "A T8 task with thermocouples samples at 250 Hz or less",
+    );
   });
 
   it("should allow a T7 task with thermocouples above 250 Hz", async () => {
