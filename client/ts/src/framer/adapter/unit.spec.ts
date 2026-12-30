@@ -201,9 +201,10 @@ describe("units", () => {
 
     it("should refuse the recorded unit for one channel", async () => {
       const ch = await create("psi");
-      await expect(read(ch, { [ch.key]: "stored" })).rejects.toThrow(
-        `cannot use the unit "stored" for channel ${ch.key} alone`,
-      );
+      for (const unit of ["stored", " stored "])
+        await expect(read(ch, { [ch.key]: unit })).rejects.toThrow(
+          `cannot use the unit "stored" for channel ${ch.key} alone`,
+        );
     });
   });
 
