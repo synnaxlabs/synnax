@@ -370,7 +370,7 @@ describe("useDownloadModal", () => {
       await waitFor(() => expect(listedTimes()).toHaveLength(2));
       await client.ranges.delete(gone.key);
       await waitFor(() => expect(listedTimes()).toHaveLength(0));
-      expect(findButton(`Range ${kept.name}`)).toBeTruthy();
+      expect(screen.getByRole("button", { name: `Range ${kept.name}` })).toBeTruthy();
       expect(await downloadSamples()).toEqual([4, 5]);
     });
 
