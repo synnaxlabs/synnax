@@ -25,13 +25,16 @@ const TALL = 0.6;
  * @param drawn - Whether the modal draws. It is placed each time this turns true.
  * @param fullHeight - The tallest the modal gets in normal use, in pixels. A modal that
  * is taller when it is placed goes by its own height.
+ * @param replacedTop - The top of the modal that this one replaces, if any. The top
+ * holds still, unless this modal needs a higher one.
  */
 export const useModalPlacement = (
   surfaceRef: RefObject<HTMLElement | null>,
   drawn: boolean,
   fullHeight = 0,
+  replacedTop = Infinity,
 ): void => {
-  const place = (): void => {
+  const place = (highest = Infinity): void => {
     const surface = surfaceRef.current;
     if (!drawn || surface == null) return;
     const { style } = surface;
@@ -41,7 +44,9 @@ export const useModalPlacement = (
     if (height > window.innerHeight * TALL)
       style.setProperty(TOP, `clamp(0px, (100% - ${height}px) / 2, 8%)`);
     else style.removeProperty(TOP);
+    if (highest < parseFloat(getComputedStyle(surface).top))
+      style.setProperty(TOP, `${highest}px`);
   };
-  useWindowResize(place);
-  useLayoutEffect(place, [drawn, fullHeight]);
+  useWindowResize(() => place());
+  useLayoutEffect(() => place(replacedTop), [drawn, fullHeight]);
 };

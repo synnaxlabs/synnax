@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 import "@/form/OptionalSection.css";
 
 import { deep } from "@synnaxlabs/x";
@@ -20,6 +21,7 @@ import {
 
 import { Caret } from "@/caret";
 import { CSS } from "@/css";
+import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { type ContextValue, useContext } from "@/form/Context";
 import { Text } from "@/text";
@@ -112,6 +114,7 @@ export const OptionalSection = ({
           className={CSS.cls(
             CSS.BE("form-section", "body"),
             CSS.BE("form-optional-section", "body"),
+            Dialog.STACK_CLASS,
           )}
         >
           {children}
