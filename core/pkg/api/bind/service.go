@@ -96,10 +96,9 @@ type ServiceConfig struct {
 	// [OPTIONAL] - Defaults to nil, which vouches for no record.
 	Vouched func(ctx context.Context, tx gorp.Tx, target resource.ID) (bool, error)
 	// Redirects returns the records for which the change that tx makes to record
-	// changes
-	// where or how they send the records of Vouched that they use: a Kafka cluster with
-	// a new address, or each cluster that trusts a certificate with a new PEM. Such a
-	// change needs retrieve on what they use, as a new use does.
+	// changes where or how they send the records of Vouched that they use: a Kafka
+	// cluster with a new address, or each cluster that trusts a certificate with a new
+	// PEM. Such a change needs retrieve on what they use, as a new use does.
 	//
 	// [OPTIONAL] - Defaults to nil, which redirects nothing.
 	Redirects func(
