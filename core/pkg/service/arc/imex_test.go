@@ -325,8 +325,10 @@ var _ = Describe("ImEx", func() {
 					)
 					return err
 				})).To(SatisfyAll(
-					MatchError(ContainSubstring(`version 99 of "arc"`)),
-					MatchError(ContainSubstring("newer than this Core supports")),
+					MatchError(
+						ContainSubstring(`this Core supports "arc" up to version`),
+					),
+					MatchError(ContainSubstring("the file has version 99")),
 				))
 			},
 		)

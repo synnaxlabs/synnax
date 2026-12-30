@@ -700,6 +700,10 @@ var _ = Describe("Import XTCE", func() {
 <SequenceContainer name="M">
 <EntryList><ParameterRefEntry parameterRef="Nope"/></EntryList>
 </SequenceContainer></ContainerSet>`), `"/S/M": parameter "Nope" does not exist`),
+		Entry("a missing included container", xtceDoc(xtceTypes+`<ContainerSet>
+<SequenceContainer name="M">
+<EntryList><ContainerRefEntry containerRef="Nope"/></EntryList>
+</SequenceContainer></ContainerSet>`), `"/S/M": container "Nope" does not exist`),
 		Entry("a missing type", xtceDoc(xtceTypes+`
 <ParameterSet><Parameter name="A" parameterTypeRef="Nope"/></ParameterSet>
 <ContainerSet><SequenceContainer name="M">
@@ -988,6 +992,10 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
 			``,
 		), `"/S/M": the restriction of /S/M is empty`),
+		Entry("a value that does not fit the parameter", xtceRestricted(
+			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="300"/>`,
+		), `"/S/M": the restriction on parameter K: `),
 		Entry("a comparison of a later instance", xtceRestricted(
 			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
 			`<Comparison parameterRef="K" value="1" instance="1"/>`,

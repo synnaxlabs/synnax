@@ -231,7 +231,7 @@ var _ = Describe("Service", func() {
 						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
 					).Normalize(ctx, db),
 				)
-				newer := "version 2 of %q is newer than this Core supports (latest: 1)"
+				newer := "this Core supports %q up to version 1, and the file has version 2"
 				Expect(s.Decode(ctx, 2, msgpack.EncodedJSON{})).Error().
 					To(MatchError(ContainSubstring(newer, s.Type())))
 			},

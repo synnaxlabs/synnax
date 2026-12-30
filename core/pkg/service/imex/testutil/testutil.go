@@ -110,10 +110,10 @@ func ItImports(imports func() Imports) {
 				imex.ImportOptions{Parent: i.Parent},
 			)).Error().To(gomega.SatisfyAll(
 				gomega.MatchError(gomega.ContainSubstring(
-					"version 99 of %q", i.Type,
+					"this Core supports %q up to version", i.Type,
 				)),
 				gomega.MatchError(
-					gomega.ContainSubstring("newer than this Core supports"),
+					gomega.ContainSubstring("the file has version 99"),
 				),
 			))
 		},
