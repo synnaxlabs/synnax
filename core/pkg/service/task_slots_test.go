@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -43,20 +44,27 @@ var _ = Describe("Task entries that are not ready", Ordered, ContinueOnFailure, 
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
+		stand := rack.Rack{Name: "Stand", Integrations: []rack.Integration{
+			rack.IntegrationNI, rack.IntegrationEtherCAT, rack.IntegrationLogix,
+			rack.IntegrationRTSP,
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Rack.NewWriter(tx).Create(ctx, &stand)
+		})).To(Succeed())
 		plc := controller.Controller{
-			Rack:    layer.Rack.EmbeddedKey,
+			Rack:    stand.Key,
 			Name:    "Press",
 			Address: net.Address{Host: "localhost"},
 			Path:    "1,0",
 		}
 		drive := slave.Slave{
-			Rack: layer.Rack.EmbeddedKey, Name: "Drive", Serial: 7, VendorID: 2,
+			Rack: stand.Key, Name: "Drive", Serial: 7, VendorID: 2,
 			Identifier: "drive",
 		}
 		bus := master.Master{
-			Rack: layer.Rack.EmbeddedKey, Name: "Bus", Interface: "eth0",
+			Rack: stand.Key, Name: "Bus", Interface: "eth0",
 		}
-		cam := camera.Camera{Rack: layer.Rack.EmbeddedKey, Name: "Pad"}
+		cam := camera.Camera{Rack: stand.Key, Name: "Pad"}
 		cam.SetDefaults()
 		cam.Address.Host, cam.Address.Port = "127.0.0.1", new(uint16(554))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
