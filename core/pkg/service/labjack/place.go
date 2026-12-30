@@ -231,7 +231,7 @@ func (p placer) read(
 		fit.Notes = append(fit.Notes, "not isolated from the other inputs")
 	}
 	if s.changes() && s.to == device.ModelT4 {
-		fit.Notes = append(fit.Notes, "12-bit readings")
+		fit.Notes = append(fit.Notes, "coarser readings (12-bit)")
 	}
 	return fit, nil
 }

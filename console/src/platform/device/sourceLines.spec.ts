@@ -199,6 +199,17 @@ describe("sourceLines", () => {
       });
     const picked = { channels: [1], from: at("a", "AIN0"), to: at("a", "AIN1") };
 
+    it("should name the channel that reads another way, and count several", () => {
+      const adjusted = [
+        { channels: [1], note: "up to 10 V, not 11 V" },
+        { channels: [1, 2], note: "coarser readings (12-bit)" },
+      ];
+      expect(describeChanges({ adjusted })).toEqual([
+        "pt: up to 10 V, not 11 V.",
+        "2 channels: coarser readings (12-bit).",
+      ]);
+    });
+
     it("should say nothing about the move that the person picked", () => {
       expect(describeChanges({ moved: [picked] })).toEqual([]);
     });

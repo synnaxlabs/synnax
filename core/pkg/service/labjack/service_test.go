@@ -1530,7 +1530,7 @@ var _ = Describe("Service", func() {
 					return map[string]any{"type": "analog", "range": rng}
 				}
 				const (
-					bits     = "12-bit readings"
+					bits     = "coarser readings (12-bit)"
 					isolated = "not isolated from the other inputs"
 				)
 				set := func(field string, value any) patch.Set {

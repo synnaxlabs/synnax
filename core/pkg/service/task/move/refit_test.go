@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	bits12  = "12-bit readings"
+	bits12  = "coarser readings (12-bit)"
 	lowAIN5 = "AIN5 of a T4 reads 0 to 2.5 V"
 )
 

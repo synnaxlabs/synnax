@@ -40,8 +40,7 @@ const retrieve = async (
     rack: device.rack,
     config: { device: device.key, channels },
   });
-  const listed = await addresses?.retrieve(client, device.key, [t]);
-  if (listed == null) throw new Error("the source lists no ports");
+  const listed = await addresses.retrieve(client, device.key, [t]);
   return new Map(listed.map((port) => [`${port.kind} ${port.address}`, port]));
 };
 
@@ -64,12 +63,21 @@ describe("SOURCE_CONFIG", () => {
     expect(listed.get("DO DIO5")).toMatchObject({ terminal: "FIO5", free: true });
   });
 
+  it("should note the small range of the shared inputs of a T4", async () => {
+    const noted = async (model: "t4" | "t7"): Promise<string[]> => {
+      const listed = await retrieve(await createDevice(model), "labjack_read", []);
+      return [...listed.values()].flatMap((p) => (p.note == null ? [] : [p.address]));
+    };
+    expect(await noted("t7")).toEqual([]);
+    expect(await noted("t4")).toEqual([4, 5, 6, 7, 8, 9, 10, 11].map((n) => `AIN${n}`));
+  });
+
   it.each([
     ["AIN3", "labjack_read", "AI"],
     ["DAC1", "labjack_write", "AO"],
     ["DIO4", "labjack_read", "DI"],
     ["DIO4", "labjack_write", "DO"],
   ])("should give %s in a %s the kind %s", (address, taskType, kind) => {
-    expect(addresses?.kindOf({ address, taskType })).toBe(kind);
+    expect(addresses.kindOf({ address, taskType })).toBe(kind);
   });
 });
