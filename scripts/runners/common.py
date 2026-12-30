@@ -45,7 +45,7 @@ AGENT_CHANNELS = {
 }
 
 # Values of the <runner>_gh status channels.
-MISSING, OFFLINE, IDLE, BUSY = -1, 0, 1, 2
+OFFLINE, IDLE, BUSY = 0, 1, 2
 
 # Measured values cannot be taken over and spoofed.
 PUBLISH_AUTHORITY = sy.Authority.ABSOLUTE
