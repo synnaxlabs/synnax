@@ -545,6 +545,11 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         }),
       },
     }),
+  older_canceled: () =>
+    pretendSnapshot("running", {
+      state: PRETEND_NEW,
+      snapshot: { move: pretendCopy({ phase: "failed" }) },
+    }),
   older_done: () =>
     pretendSnapshot("running", {
       state: { ...PRETEND_SHARED, activities: [] },
