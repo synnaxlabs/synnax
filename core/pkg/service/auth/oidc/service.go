@@ -302,18 +302,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	if s.unlinked, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *UnlinkedAccount]{
-		DB: cfg.DB,
-		References: []gorp.Reference[string, *UnlinkedAccount]{
-			gorp.NewKeyReference(
-				gorp.KeyReferenceConfig[string, *UnlinkedAccount, user.Key]{
-					Name:     "user",
-					Table:    "user",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets:  func(u *UnlinkedAccount) []user.Key { return []user.Key{u.User} },
-				},
-			),
-		},
+		DB:              cfg.DB,
+		References:      unlinkedAccountReferences(),
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, errors.Combine(err, s.table.Close())

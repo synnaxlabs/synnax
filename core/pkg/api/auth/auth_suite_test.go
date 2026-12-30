@@ -38,6 +38,7 @@ func TestAPIAuth(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
+	services    authtestutil.Services
 	db          *gorp.DB
 	authSvc     *auth.Service
 	passwordSvc *password.Service
@@ -56,7 +57,7 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	services := authtestutil.Open(ctx, creds)
+	services = authtestutil.Open(ctx, creds)
 	db, root = services.DB, services.Root
 	passwordSvc, apiKeySvc = services.Password, services.APIKey
 	provider = testutil.NewProvider()

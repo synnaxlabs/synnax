@@ -104,8 +104,9 @@ var _ = Describe("MirrorTables", func() {
 	It("Should name the tables that a reset writes besides the session and link", func(
 		ctx SpecContext,
 	) {
+		linked := services.CreateUser(ctx, "linked", "synnax-password")
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := oidcSvc.NewWriter(tx).Create(ctx, root.Key, oidc.Account{
+			_, err := oidcSvc.NewWriter(tx).Create(ctx, linked.Key, oidc.Account{
 				Provider: "idp",
 				Issuer:   provider.Issuer(),
 				ID:       uuid.New().String(),
@@ -118,7 +119,7 @@ var _ = Describe("MirrorTables", func() {
 		tx := DeferClose(db.OpenTx())
 		Expect(authSvc.NewWriter(tx).
 			Revoke(ctx, auth.EndReasonRevoked, session.Key)).To(Succeed())
-		Expect(oidcSvc.NewWriter(tx).Reset(ctx, root.Key)).To(Succeed())
+		Expect(oidcSvc.NewWriter(tx).Reset(ctx, linked.Key)).To(Succeed())
 		Expect(changedTables(tx)).To(ConsistOf(append(
 			apiauth.MirrorTables(),
 			types.Name[auth.Session](),

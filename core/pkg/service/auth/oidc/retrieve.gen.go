@@ -208,3 +208,31 @@ func (r Retrieve) Count(ctx context.Context, snap gorp.Snapshot) (int, error) {
 func (r Retrieve) Exists(ctx context.Context, snap gorp.Snapshot) (bool, error) {
 	return r.gorp.Exists(ctx, snap)
 }
+
+// unlinkedAccountReferences returns the references of UnlinkedAccount.
+func unlinkedAccountReferences() []gorp.Reference[string, *UnlinkedAccount] {
+	return []gorp.Reference[string, *UnlinkedAccount]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *UnlinkedAccount, user.Key]{
+			Name:     "user",
+			Table:    "user",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *UnlinkedAccount) []user.Key {
+				var targets []user.Key
+				targets = append(targets, e.User)
+				return targets
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *UnlinkedAccount,
+				to map[user.Key]user.Key,
+			) error {
+				if t, ok := to[e.User]; ok {
+					e.User = t
+				}
+				return nil
+			},
+		}),
+	}
+}
