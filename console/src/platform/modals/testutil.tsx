@@ -143,6 +143,15 @@ export const pressEscape = async (): Promise<void> => {
   });
 };
 
+/** Focuses the field and presses Enter through the browser driver, as a user does. */
+export const pressEnterIn = async (field: HTMLElement): Promise<void> => {
+  await act(async () => {
+    const { userEvent } = await import("vitest/browser");
+    field.focus();
+    await userEvent.keyboard("{Enter}");
+  });
+};
+
 /**
  * Pulls the close callback the store bound into the topmost modal's rendered content.
  */

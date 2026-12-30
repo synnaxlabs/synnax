@@ -38,6 +38,7 @@ import {
   findButton,
   findDismissButton,
   openModal,
+  pressEnterIn,
   pressEscape,
   pressSubmit,
   renderModalOpener,
@@ -726,6 +727,34 @@ describe("useModal", () => {
         "Failed to set password",
       ]),
     );
+  });
+
+  it("should create, then set a password when Enter is pressed in its field", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+    });
+    const create = vi.spyOn(client.auth.passwords, "create");
+    const set = vi.spyOn(client.auth.passwords, "set");
+    const username = uniqueName("user");
+    await type("Username", username);
+    await type("Password", "short");
+    await pressEnterIn(screen.getByLabelText(/^Password/));
+    expect(create).not.toHaveBeenCalled();
+    await type("Password", "created-password");
+    await pressEnterIn(screen.getByLabelText(/^Password/));
+    const field = await screen.findByLabelText(/^New password/);
+    await expectPassword(username, "created-password");
+    await type("New password", "short");
+    await pressEnterIn(field);
+    expect(set).not.toHaveBeenCalled();
+    await type("New password", "changed-password");
+    await pressEnterIn(field);
+    await screen.findByText("Successfully changed password");
+    await expectPassword(username, "changed-password");
   });
 
   describe("password managers", () => {
