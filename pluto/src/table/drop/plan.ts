@@ -112,8 +112,11 @@ export const planOf = (
     !Merge.isCovered(merges, row.cells[0].key) &&
     isEmptyRow(row);
   const first = growTo(t, entries.length > 0 ? start.y + 1 : 0, start.x + 1);
-  if (start.x === 0 && entries.length > 0 && takesName(first.grown.rows[start.y]))
-    start.x = 1;
+  if (start.x === 0 && entries.length > 0) {
+    const row = first.grown.rows[start.y];
+    // A merged cell can cover the second cell, which then takes no channel.
+    if (takesName(row) && !Merge.isCovered(merges, row.cells[1].key)) start.x = 1;
+  }
   const places = placesFrom(first.grown, start, entries.length);
   const last = places.at(-1) ?? { x: 0, y: -1 };
   const rest = growTo(first.grown, last.y + 1, last.x + 1);

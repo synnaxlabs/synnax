@@ -428,6 +428,30 @@ describe("a drop of channels on a table", () => {
         ]);
       });
 
+      it("should take the channel when it fills the first two columns", () => {
+        const t = merged([EMPTY, [NOTE, NOTE, TEXT]], "a1", "b1");
+        expect(shown(drop(t, [PRESSURE], "a1"))).toEqual([
+          ["readout 1", "", ""],
+          ["Note", "Note", ""],
+        ]);
+      });
+
+      it("should leave the channel in the first column when it is beside it", () => {
+        const t = merged([[NOTE, NOTE, TEXT], EMPTY, EMPTY], "b1", "b2");
+        expect(shown(drop(t, [PRESSURE], "a2"))).toEqual([
+          ["Note", "Note", ""],
+          ["readout 1", "", ""],
+          ["", "", ""],
+        ]);
+      });
+
+      it("should take the name of a channel beside it", () => {
+        const t = merged([EMPTY], "a1", "b1");
+        expect(shown(drop(t, [PRESSURE], "c1"))).toEqual([
+          ["pressure", "", "readout 1"],
+        ]);
+      });
+
       it("should widen only by what all of it lacks", () => {
         const t = merged([[NOTE, TEXT, TEXT]], "b1", "c1");
         for (const column of t.columns) column.size = 40;
