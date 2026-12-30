@@ -222,6 +222,9 @@ type Target struct {
 	Link link.Key
 	// From is the time before which a range must have ended to stay here.
 	From telem.TimeStamp
+	// OnChange is called when the Core that answers does not have Identity any more.
+	// The copy then waits for the caller to stop it.
+	OnChange func()
 }
 
 // Start copies ranges to t until the caller calls stop, which returns when no call is

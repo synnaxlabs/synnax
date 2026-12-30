@@ -56,6 +56,8 @@ type bench struct {
 	link        link.Key
 	proxy       *testutil.Proxy
 	task        task.Task
+	// changed gets a value when the Core behind the link is not the target any more.
+	changed chan struct{}
 }
 
 func (b *bench) config() ranges.Config {
@@ -109,7 +111,7 @@ func (b *bench) deleteTask(ctx context.Context) {
 func (b *bench) start(ctx context.Context, from telem.TimeStamp) (stop func()) {
 	GinkgoHelper()
 	return b.startTo(ctx, remote.Identity{
-		ClusterKey: b.there.ClusterKey, Store: b.there.Core.Store(),
+		ClusterKey: b.there.ClusterKey, StoreKey: b.there.Core.StoreKey(),
 	}, from)
 }
 
@@ -123,7 +125,7 @@ func (b *bench) startTo(
 	// The ctx of a spec ends before its cleanups, and a task outlives neither.
 	end := b.registry.Start(context.WithoutCancel(ctx), ranges.Target{
 		Core: core, Identity: id, Name: "Lab", Task: b.task, Link: b.link,
-		From: from,
+		From: from, OnChange: func() { b.changed <- struct{}{} },
 	})
 	stop = sync.OnceFunc(func() {
 		end()
@@ -283,6 +285,7 @@ var _ = Describe("Ranges", func() {
 	BeforeEach(func(ctx SpecContext) {
 		b = &bench{
 			here: testutil.Serve(ctx, "Engine"), there: testutil.Serve(ctx, "Lab"),
+			changed: make(chan struct{}, 1),
 		}
 		b.link, b.proxy = b.here.LinkThrough(ctx, b.there, "Lab")
 		b.task = b.newTask(ctx, "Copy to Lab")
@@ -876,11 +879,7 @@ var _ = Describe("Ranges", func() {
 
 			By("Sending nothing to it before the task starts again")
 			late := createRange(ctx, b.here, ranger.Range{Name: "Late"})
-			Eventually(func() (string, error) {
-				s, err := b.progress(ctx)
-				return s.Description, err
-			}).WithTimeout(arrival).
-				Should(ContainSubstring("the Core that answers this link changed"))
+			Eventually(b.changed).WithTimeout(arrival).Should(Receive())
 			Expect(find(ctx, b.there, late.Key)).
 				Error().To(MatchError(query.ErrNotFound))
 
@@ -892,7 +891,33 @@ var _ = Describe("Ranges", func() {
 			b.settled(ctx)
 			Expect(find(ctx, b.there, kept.Key)).To(HaveField("Name", "Renamed"))
 			Expect(b.progress(ctx)).
-				To(HaveField("Details.Store", b.there.Core.Store()))
+				To(HaveField("Details.Store", b.there.Core.StoreKey()))
+		})
+		It("Should change a parent from before the start on a rebuilt Core", func(
+			ctx SpecContext,
+		) {
+			stop()
+			parent := createRange(ctx, b.here, ranger.Range{
+				Name: "Campaign", TimeRange: seconds(10, 20),
+			})
+			child := createRange(ctx, b.here, ranger.Range{
+				Name: "First", TimeRange: seconds(40, 50), Parent: &parent.Key,
+			})
+			stop = b.start(ctx, 30*telem.SecondTS)
+			b.held(ctx, child.Key)
+			b.settled(ctx)
+			backup := b.there.Backup(ctx)
+			edit(ctx, b.here, parent.Key, "name", "Renamed")
+			b.settled(ctx)
+			stop()
+			b.proxy.Cut()
+			b.there = testutil.ServeRebuilt(ctx, "Lab", backup)
+			b.proxy.LeadTo(b.there)
+			b.proxy.Restore()
+			b.start(ctx, 30*telem.SecondTS)
+			Eventually(find).WithArguments(ctx, b.there, parent.Key).
+				WithTimeout(arrival).
+				Should(HaveField("Name", "Renamed"))
 		})
 		It("Should start again for another task, with what was deleted there", func(
 			ctx SpecContext,
@@ -1089,17 +1114,8 @@ var _ = Describe("Ranges", func() {
 			"Should send nothing to another Core behind the link",
 			func(ctx SpecContext) {
 				r := createRange(ctx, b.here, ranger.Range{Name: "Hot fire"})
-				expected := uuid.New()
-				b.startTo(ctx, remote.Identity{ClusterKey: expected}, 0)
-				Eventually(func() (string, error) {
-					var s status.Status[ranges.Details]
-					err := b.here.Status.NewRetrieve[ranges.Details]().
-						Where(status.MatchKeys[ranges.Details](statusKey(expected))).
-						Entry(&s).
-						Exec(ctx, b.here.DB)
-					return s.Description, err
-				}).WithTimeout(arrival).
-					Should(ContainSubstring("the Core that answers this link changed"))
+				b.startTo(ctx, remote.Identity{ClusterKey: uuid.New()}, 0)
+				Eventually(b.changed).WithTimeout(arrival).Should(Receive())
 				Expect(find(ctx, b.there, r.Key)).
 					Error().To(MatchError(query.ErrNotFound))
 			},

@@ -54,9 +54,9 @@ var _ = Describe("Core", func() {
 
 	It("Should return the identity of the other Core", func(ctx SpecContext) {
 		Expect(core.Identity(ctx)).To(Equal(remote.Identity{
-			ClusterKey: there.ClusterKey, Store: there.Core.Store(),
+			ClusterKey: there.ClusterKey, StoreKey: there.Core.StoreKey(),
 		}))
-		Expect(there.Core.Store()).ToNot(Equal(here.Core.Store()))
+		Expect(there.Core.StoreKey()).ToNot(Equal(here.Core.StoreKey()))
 	})
 
 	It("Should log in once for all of its calls, and log out at the end", func(

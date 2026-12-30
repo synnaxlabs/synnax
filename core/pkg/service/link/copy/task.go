@@ -182,7 +182,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	defer t.copyRanges(ctx, there, to)()
+	defer t.copyRanges(ctx, there, to, func() { cancel(errChanged) })()
 	e, err := engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,
@@ -236,15 +236,17 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	return err
 }
 
-// copyRanges copies the ranges of this Core until the caller calls stop.
+// copyRanges copies the ranges of this Core until the caller calls stop. It calls
+// onChange when the link does not lead to the Core of to any more.
 func (t *copyTask) copyRanges(
 	ctx context.Context,
 	there *there,
 	to target,
+	onChange func(),
 ) (stop func()) {
 	return t.ranges.Start(ctx, ranges.Target{
 		Core: there.Core, Identity: to.id, Name: to.name, Task: t.task,
-		Link: t.cfg.Link, From: t.cfg.From,
+		Link: t.cfg.Link, From: t.cfg.From, OnChange: onChange,
 	})
 }
 
@@ -299,12 +301,12 @@ func (t *copyTask) prepare(
 	if err != nil {
 		return target{}, err
 	}
-	held, err := there.holdings(ctx, id.Store)
+	held, err := there.holdings(ctx, id.StoreKey)
 	if err != nil {
 		return target{}, err
 	}
 	unknown := to.progress.know(p.here, p.stored, held)
-	p.paired = to.progress.pairs()
+	p.paired = to.progress.pairs(held)
 	if err = there.plan(ctx, p, held, unknown); err != nil {
 		return target{}, err
 	}
@@ -314,15 +316,13 @@ func (t *copyTask) prepare(
 	if err = there.create(ctx, p); err != nil {
 		return target{}, err
 	}
-	to.progress.pair(p.pairs())
-	to.placement, p.layout = p, nil
-	// The copies come first: a channel of the progress with no copy counts as deleted.
 	made := set.New(lo.Map(p.channels, func(ch thereChannel, _ int) channel.Key {
 		return ch.Origin.Channel
 	})...)
-	to.progress.add(lo.Filter(unknown, func(c copied, _ int) bool {
+	to.progress.reach(held, p.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
 		return lo.HasKey(held.copies, c.Key()) || made.Contains(c.Key())
 	}))
+	to.placement, p.layout = p, nil
 	return to, nil
 }
 
@@ -333,16 +333,17 @@ func (t *copyTask) copiesOf(
 	there *there,
 	to target,
 ) (map[channel.Key]writer.Copy, error) {
+	held, err := there.copies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The identity comes after the copies, so held is what the Core of to holds.
 	id, err := there.Identity(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if id != to.id {
 		return nil, errChanged
-	}
-	held, err := there.copies(ctx)
-	if err != nil {
-		return nil, err
 	}
 	to.progress.findDeleted(held)
 	copies := make(map[channel.Key]writer.Copy, len(to.here))
@@ -385,7 +386,7 @@ func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 	if len(to.taken) > 0 {
 		return true
 	}
-	held, err := there.holdings(ctx, to.id.Store)
+	held, err := there.holdings(ctx, to.id.StoreKey)
 	if err != nil {
 		return true
 	}

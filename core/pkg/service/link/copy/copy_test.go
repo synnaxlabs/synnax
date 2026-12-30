@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -378,6 +379,79 @@ var _ = Describe("Copy", func() {
 			WithTimeout(10 * time.Second).
 			Should(HaveField("Message", "1 channel was deleted on Lab"))
 		stop()
+		Expect(here.progressTo(ctx, other)).
+			To(HaveField("Details.Store", other.Core.StoreKey()))
+	})
+
+	It("Should hold back what a rebuilt Core lost when a cut ends the start", func(
+		ctx SpecContext,
+	) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		backup := other.Backup(ctx)
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		t := here.newTask(ctx, "Copy", wholeCore(through))
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 2)
+		stop()
+		Expect(here.factory.Unsent(ctx)).To(ConsistOf(
+			HaveField("TimeRange.Start", BeNumerically(">", 2*telem.SecondTS)),
+		))
+		proxy.Cut()
+		other = testutil.ServeRebuilt(ctx, "Lab", backup)
+		proxy.LeadTo(other)
+		proxy.Restore()
+		isMade := make(chan struct{})
+		cut := sync.OnceFunc(func() {
+			proxy.Cut()
+			close(isMade)
+		})
+		DeferCleanup(other.DB.Observe().OnChange(
+			func(_ context.Context, c gorp.Commit) {
+				for range other.Channel.Changes(c) {
+					cut()
+				}
+			},
+		))
+		DeferCleanup(here.start(ctx, t))
+		Eventually(isMade).WithTimeout(20 * time.Second).Should(BeClosed())
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(20 * time.Second).
+			Should(HaveField("Message", "Cannot copy to Lab"))
+		Expect(here.factory.Unsent(ctx)).To(ConsistOf(SatisfyAll(
+			HaveField("Channel", keys[0]),
+			HaveField("TimeRange.Start", telem.TimeStamp(0)),
+		)))
+		proxy.Restore()
+		here.arrive(ctx, other, keys, 1, 2)
+	})
+
+	It("Should send ranges to a rebuilt Core that gets no channel", func(
+		ctx SpecContext,
+	) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		backup := other.Backup(ctx)
+		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", wholeCore(through))))
+		arrives := func(name string) {
+			GinkgoHelper()
+			r := ranger.Range{Name: name, TimeRange: telem.NewRangeSeconds(1, 2)}
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Ranger.NewWriter(tx).Create(ctx, &r)
+			})).To(Succeed())
+			Eventually(func() error {
+				var held ranger.Range
+				return other.Ranger.NewRetrieve().
+					Where(ranger.MatchKeys(r.Key)).
+					Entry(&held).
+					Exec(ctx, other.DB)
+			}).WithTimeout(20 * time.Second).Should(Succeed())
+		}
+		arrives("Before")
+		proxy.Cut()
+		other = testutil.ServeRebuilt(ctx, "Lab", backup)
+		proxy.LeadTo(other)
+		proxy.Restore()
+		arrives("After")
 	})
 
 	It("Should write no channel there when nothing changed here", func(

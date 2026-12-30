@@ -345,7 +345,7 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	if id.ClusterKey == there.here {
 		return Plan{}, errSelf
 	}
-	held, err := there.holdings(ctx, id.Store)
+	held, err := there.holdings(ctx, id.StoreKey)
 	if err != nil {
 		return Plan{}, err
 	}

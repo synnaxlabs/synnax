@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
@@ -218,9 +219,16 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !held || p.task != t.Task.Key || p.store != t.Identity.Store {
+	isNew := !held || p.task != t.Task.Key
+	if isNew || p.store != t.Identity.StoreKey {
+		// The new walk skips a range that ended before the start and is there only as a
+		// parent, so a rebuilt Core gets the changes of these ranges from here.
+		older := slices.Concat(p.sent.Slice(), p.changed.Slice())
 		p.forgetLocked()
 		p.stored = p.stored && held
+		if !isNew {
+			p.changed.Add(older...)
+		}
 	}
 	if p.walked != nil {
 		for _, r := range owed {
@@ -232,7 +240,7 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	}
 	clear(p.refused)
 	clear(p.doubted)
-	p.task, p.link, p.store = t.Task.Key, t.Link, t.Identity.Store
+	p.task, p.link, p.store = t.Task.Key, t.Link, t.Identity.StoreKey
 	p.start = t.From
 	p.taskName, p.name, p.problem = t.Task.Name, t.Name, ""
 	p.working = true
@@ -261,6 +269,10 @@ func (p *progress) work(ctx context.Context, t Target) error {
 			more, err = p.step(ctx, t)
 		}
 		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, errMoved) {
+			t.OnChange()
 			return nil
 		}
 		p.report(err)

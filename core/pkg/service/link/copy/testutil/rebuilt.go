@@ -15,13 +15,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/kv"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // Backup returns a backup of c, which holds its records and no samples.
@@ -36,17 +31,7 @@ func (c *Core) Backup(ctx context.Context) []byte {
 // records and the cluster key of the Core that made the backup.
 func ServeRebuilt(ctx context.Context, name string, backup []byte) Core {
 	GinkgoHelper()
-	clocks := MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
-		ErrorHandler: func(err error) { panic(err) },
-	}))
-	cfg := storage.LayerConfig{
-		Dirname: GinkgoT().TempDir(),
-		Version: "0.0.0",
-		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
-			keys, err := clocks.Take(ctx, n)
-			return keys.Uint32(), err
-		},
-	}
+	cfg := storage.LayerConfig{Dirname: GinkgoT().TempDir(), Version: "0.0.0"}
 	keep := func(context.Context, kv.DB) error { return nil }
 	Expect(storage.Rebuild(ctx, storage.RebuildConfig{
 		Backup:       bytes.NewReader(backup),
@@ -56,9 +41,6 @@ func ServeRebuilt(ctx context.Context, name string, backup []byte) Core {
 		WriteKeyFile: func() error { return nil },
 		KeyFilename:  "secrets.key",
 	}, cfg)).To(BeTrue())
-	layer := MustOpenContext(storage.OpenLayer(ctx, cfg))
-	StartRun(layer.Run)
-	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
-	clocks.Bind(node.Channel)
+	node, _ := nodeOn(ctx, cfg)
 	return serve(ctx, node, name, &line{})
 }

@@ -106,9 +106,9 @@ type Identity struct {
 	// ClusterKey is the cluster key of the Core. A Core that is rebuilt from a backup
 	// keeps it.
 	ClusterKey uuid.UUID `json:"cluster_key"`
-	// Store is the key of the store that holds the samples of the Core. A Core that is
-	// rebuilt from a backup has a new one.
-	Store string `json:"store"`
+	// StoreKey is the key of the store that holds the samples of the Core. A Core that
+	// is rebuilt from a backup has a new one.
+	StoreKey string `json:"store_key"`
 }
 
 // Identity returns the identity of the Core. A new route of the link can lead to

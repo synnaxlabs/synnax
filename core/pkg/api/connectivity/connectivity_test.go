@@ -94,7 +94,7 @@ var _ = Describe("Check", func() {
 		Expect(res.ClusterKey).To(Equal(node.Identity.Key.String()))
 		Expect(res.NodeKey).To(Equal(node.Identity.HostKey))
 		Expect(res.NodeVersion).To(Equal(version.Get()))
-		Expect(res.Store).To(Equal(coreSvc.Store()))
+		Expect(res.StoreKey).To(Equal(coreSvc.StoreKey()))
 	})
 
 	It("Should leave out the name of a Core that nobody named", func(ctx SpecContext) {
