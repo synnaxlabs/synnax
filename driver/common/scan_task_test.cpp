@@ -731,7 +731,11 @@ struct SignalScan {
     }
 };
 
-const synnax::channel::Channel THING_SET{.key = 100, .name = "sy_thing_set"};
+const synnax::channel::Channel THING_SET{
+    .key = 100,
+    .name = "sy_thing_set",
+    .data_type = x::telem::STRING_T
+};
 
 /// @brief it should pass the frames of a channel that the scanner names to on_signal.
 TEST(TestScanTask, PassesScannerSignalsToScanner) {
@@ -775,7 +779,11 @@ TEST(TestScanTask, OpensNoStreamWithoutSignals) {
 /// @brief it should pass each series of a frame to the scanner with the channel that
 /// carries it.
 TEST(TestScanTask, RoutesEachSignalByChannel) {
-    const synnax::channel::Channel thing_delete{.key = 101, .name = "sy_thing_delete"};
+    const synnax::channel::Channel thing_delete{
+        .key = 101,
+        .name = "sy_thing_delete",
+        .data_type = x::telem::STRING_T
+    };
     SignalScan scan({THING_SET, thing_delete});
     scan.task->start();
     x::defer::defer stop([&] { scan.task->stop(); });
@@ -790,6 +798,24 @@ TEST(TestScanTask, RoutesEachSignalByChannel) {
     EXPECT_EQ(scan.scanner->received[0].second, std::vector<std::string>{"b"});
     EXPECT_EQ(scan.scanner->received[1].first, "sy_thing_set");
     EXPECT_EQ(scan.scanner->received[1].second, std::vector<std::string>{"a"});
+}
+
+/// @brief it should skip a series that does not hold the data type of its signal
+/// channel, and pass the next one.
+TEST(TestScanTask, SkipsSignalOfAnotherDataType) {
+    SignalScan scan({THING_SET});
+    scan.task->start();
+    x::defer::defer stop([&] { scan.task->stop(); });
+    scan.cluster_api->signals->send(
+        x::telem::Frame(THING_SET.key, x::telem::Series(1.0))
+    );
+    scan.cluster_api->signals->send(
+        x::telem::Frame(THING_SET.key, x::telem::Series(std::string("a")))
+    );
+    scan.task->stop();
+    std::lock_guard lock(scan.scanner->mu);
+    ASSERT_EQ(scan.scanner->received.size(), 1);
+    EXPECT_EQ(scan.scanner->received[0].second, std::vector<std::string>{"a"});
 }
 
 /// @brief it should stop the signal stream when a scan throws, so that the task can

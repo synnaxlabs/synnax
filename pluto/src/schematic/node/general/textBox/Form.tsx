@@ -15,12 +15,14 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
+import { Text } from "@/text";
 
 const path = deep.path<schematic.TextBoxNodeConfig>();
 
@@ -38,7 +40,7 @@ export const TextBoxForm = (): ReactElement => {
       <Form.Section title="Content">
         <Label.NameField />
         <Form.TextField path={path.value} label="Text" padHelpText={false} />
-        <Label.StyleFields path={path} />
+        <Text.FormFields path={path} fallback={Theming.use().colors.gray.l11} />
         <Form.Field path={path.align} label="Alignment" padHelpText={false}>
           {({ value, onChange }) => (
             <Select.Flex.Alignment value={value} onChange={onChange} />
