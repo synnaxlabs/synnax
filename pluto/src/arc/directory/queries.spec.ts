@@ -116,7 +116,7 @@ describe("Arc.Directory", () => {
         expect(await result.current.updateAsync(data)).toBe(false);
       });
       expect(result.current.status.description).toBe(
-        `Name "${other.name}" is already used in this folder`,
+        "A folder with this name already exists in Global",
       );
     });
 
@@ -129,7 +129,7 @@ describe("Arc.Directory", () => {
         );
       });
       expect(result.current.status.description).toBe(
-        `Name "${name}" is already used in this folder`,
+        "A folder with this name already exists in Global",
       );
     });
 

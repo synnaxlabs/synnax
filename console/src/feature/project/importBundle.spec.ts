@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { project, Synnax } from "@synnaxlabs/client";
+import { arc, type project, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -39,5 +40,31 @@ describe("Project.importBundle", () => {
     expect(proj.name).toEqual(`${src.name} (1)`);
     const logs = await client.logs.retrieve({ projects: [imported] });
     expect(logs.map(({ name }) => name)).toEqual(["Metrics"]);
+  });
+
+  it("should say which Arc of the bundle has a used name", async () => {
+    const src = await client.projects.create({ name: uniqueName("import") });
+    const taken = await client.arcs.create({
+      name: uniqueName("arc"),
+      type: "automation",
+      source: { mode: "text" },
+    });
+    const tab = {
+      variant: "resource" as const,
+      key: uuid.create(),
+      resource: arc.resourceID(taken.key),
+    };
+    await client.panels.create({
+      name: "Controls",
+      project: src.key,
+      root: { variant: "leaf", tabs: [tab] },
+    });
+    const bundle = await exportBundle(src.key);
+    const { store } = await createConsoleWrapper({ client });
+    await expect(
+      Project.importBundle(`${src.name}.zip`, bundle, { client, store }),
+    ).rejects.toThrow(
+      new Error(`An Arc named "${taken.name}" already exists in Global`),
+    );
   });
 });

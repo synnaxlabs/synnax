@@ -7,10 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DisconnectedError } from "@synnaxlabs/client";
+import {
+  DisconnectedError,
+  PathError,
+  type project,
+  type Synnax,
+} from "@synnaxlabs/client";
+import type { UploadBody } from "@synnaxlabs/freighter";
+import { Arc } from "@synnaxlabs/pluto";
 
 import type { Import } from "@/platform/import";
 import { Session } from "@/session";
+
+/**
+ * Imports a zipped project bundle through the Core. A refused name of an Arc in the
+ * bundle throws an error with a text for a toast.
+ */
+export const importProject = async (
+  client: Synnax | null,
+  bundle: UploadBody,
+  filename: string,
+): Promise<project.Project> => {
+  if (client == null) throw new DisconnectedError();
+  try {
+    return await client.projects.import(bundle, { filename, renameIfTaken: true });
+  } catch (e) {
+    throw PathError.matchExact(e) ? Arc.toFailure(e) : e;
+  }
+};
 
 /**
  * Imports a zipped project bundle through the Core and selects the created project. The
@@ -22,10 +46,6 @@ export const importBundle: Import.BundleImporter = async (
   bundle,
   { client, store },
 ) => {
-  if (client == null) throw new DisconnectedError();
-  const imported = await client.projects.import(bundle, {
-    filename: name,
-    renameIfTaken: true,
-  });
+  const imported = await importProject(client, bundle, name);
   store.dispatch(Session.Project.select(imported.key));
 };
