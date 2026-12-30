@@ -1108,8 +1108,13 @@ describe("useModal", () => {
     });
 
     it("should show when each session was last used", async () => {
-      const { client, id } = await openWithSessions();
-      for (const { origin, lastActive } of await client.auth.sessions.retrieve([id])) {
+      const client = createTestClient();
+      const retrieve = vi.spyOn(client.auth.sessions, "retrieve");
+      await openWithSessions(async () => client);
+      // An open stream moves the last use, so compare with the answer the dialog got.
+      const listed: auth.Session[] = await retrieve.mock.results[0].value;
+      expect(listed).toHaveLength(2);
+      for (const { origin, lastActive } of listed) {
         if (origin == null) throw new Error("the session has no origin");
         const opened = origin.created.toString("dateTime", "local");
         const used = lastActive.toString("dateTime", "local");
