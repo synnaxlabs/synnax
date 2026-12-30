@@ -214,6 +214,13 @@ export const getInputItem = (labelText: string): HTMLElement => {
   return item;
 };
 
+/** The bounds of the box that the user sees around a text input. */
+export const getInputBounds = (input: HTMLElement): DOMRect => {
+  const box = input.closest(".lyra-input");
+  if (box == null) throw new Error("no box around the input");
+  return box.getBoundingClientRect();
+};
+
 /**
  * Finds the input element of the Pluto input item labeled with labelText. Pluto input
  * labels are sibling elements, so role/label queries cannot reach the input.
