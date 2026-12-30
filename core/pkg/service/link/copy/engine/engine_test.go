@@ -1784,6 +1784,21 @@ var _ = Describe("Engine", func() {
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
 
+		It("Should send the values that a writer there held up once it ends", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			// Only another look at the same samples can send them.
+			cfg.QuietTime = telem.Hour
+			start(ctx)
+			there := hold(ctx, 11)
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 19)...)
+			goesOn(ctx, point{10, 11}, point{14, 15})
+			Expect(there.Close()).To(Succeed())
+			arrive(ctx, point{10, 11}, point{14, 15})
+			Expect(attempts.Load()).To(BeEquivalentTo(1))
+		})
+
 		It("Should send late values of the channels that no writer there holds", func(
 			ctx SpecContext,
 		) {
