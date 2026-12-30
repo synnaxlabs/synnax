@@ -28,6 +28,7 @@ import { ICD } from "@/icd";
 import { Item } from "@/item";
 import { Label } from "@/label";
 import { Ranger } from "@/ranger";
+import { Scale } from "@/scale";
 import { Task } from "@/task";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
@@ -86,6 +87,13 @@ const CASES: Record<string, Case> = {
       }),
     retrieve: async (c, key) => await c.ranges.retrieve(key),
     useForm: Ranger.useForm,
+  },
+  scale: {
+    target: "/scale/dispatch",
+    create: async (c, name) =>
+      await c.scales.create(Scale.createDraft(name, "V", { lower: 0, upper: 10 })),
+    retrieve: async (c, key) => await c.scales.retrieve(key),
+    useForm: Scale.useForm,
   },
   task: {
     target: "/task/dispatch",

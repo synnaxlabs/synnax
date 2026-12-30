@@ -590,16 +590,17 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(pinned).toMatchObject({ source: "stored", pem: SERVER_CERTIFICATE.pem });
   });
 
-  it("should refuse the name of a server, not of its trusted certificate", async () => {
-    const { scan } = await openOnRunningRack();
+  it("should name a trusted certificate without the space before a server name", async () => {
+    const { scan, result } = await openOnRunningRack();
+    const name = uniqueName("opcua_server");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: ` ${name}` } });
     fireEvent.click(screen.getByText("Sign"));
     await offerCertificate(scan);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Plant" } });
     const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
     fireEvent.click(findButton("Trust and connect"));
-    // The test runs only once the Core has accepted the certificate.
     await accepted.answered;
-    await screen.findByText(/must not start or end with a space/);
+    await result();
+    expect(await retrieveByName(`${name} server certificate`)).toHaveLength(1);
   });
 
   it("should delete a trusted certificate when its save fails", async () => {
