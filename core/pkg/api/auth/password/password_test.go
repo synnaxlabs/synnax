@@ -625,7 +625,11 @@ var _ = Describe("A Core with no free hash slot", func() {
 		as := func(u user.User) freighter.Context {
 			GinkgoHelper()
 			_, token := MustSucceed2(
-				logins.LogIn(ctx, keyProof(core.CreateKey(ctx, u.ResourceID()))),
+				logins.LogIn(
+					ctx,
+					keyProof(core.CreateKey(ctx, u.ResourceID())),
+					auth.Origin{},
+				),
 			)
 			return authtestutil.Authed(ctx, logins, token)
 		}
