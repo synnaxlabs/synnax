@@ -1001,20 +1001,20 @@ describe("Task", async () => {
 
           it("should not read when nobody subscribes", async () => {
             const { reader, key, dev, channelSlots, subscribe } = await createReader();
-            const change = async () => {
-              await setPort(key, `AIN${Math.floor(Math.random() * 10)}`);
+            const change = async (port: string) => {
+              await setPort(key, port);
               await setIdentifier(dev.key);
               await client.channels.create({ name: id.create(), dataType: "float32" });
               await sleep.sleep(QUIET);
             };
             const reads = countReads(reader);
-            await change();
+            await change("AIN5");
             expect(reads()).toBe(0);
             const stops = [subscribe(), subscribe()];
             await channelSlots.retrieve(key);
             stops.forEach((stop) => stop());
             const before = reads();
-            await change();
+            await change("AIN6");
             expect(reads()).toBe(before);
           });
         });

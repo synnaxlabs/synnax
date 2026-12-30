@@ -427,6 +427,7 @@ export class Cache {
   /**
    * Subscribes to the key of each record that changes in any table that
    * {@link createTable} made. Returns a destructor that unsubscribes.
+   * @internal
    */
   onRecordChange(callback: (key: record.Key) => void): destructor.Destructor {
     return this.recordObserver.onChange(callback);
