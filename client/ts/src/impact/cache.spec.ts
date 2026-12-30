@@ -14,6 +14,7 @@ import type { channel } from "@/channel";
 import { group } from "@/group";
 import { impact } from "@/impact";
 import { NotFoundError, PlanChangedError, type Synnax } from "@/index";
+import { project } from "@/project";
 import {
   createChannelGroup,
   createRequestHold,
@@ -42,8 +43,8 @@ const parentOf = async (client: Synnax, key: group.Key) =>
   (await client.groups.retrieve({ key })).parent;
 
 const placeOf = async (client: Synnax, key: channel.Key) => {
-  const { name, group } = await client.channels.retrieve(key);
-  return { name, group };
+  const { name, group, project } = await client.channels.retrieve(key);
+  return { name, group, project };
 };
 
 const folderOf = async (client: Synnax, key: group.Key) => {
@@ -107,6 +108,30 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
       return {
         change: impact.moveGroups([key], parent.key),
         later: impact.moveGroups([key]),
+        read: async (c) => await folderOf(c, key),
+      };
+    },
+  ],
+  [
+    "a channel move to a project",
+    async (client) => {
+      const { key } = await newVirtualChannel(client);
+      const proj = await client.projects.create({ name: id.create() });
+      return {
+        change: impact.moveToTier({ channels: [key], project: proj.key }),
+        later: impact.moveToTier({ channels: [key] }),
+        read: async (c) => await placeOf(c, key),
+      };
+    },
+  ],
+  [
+    "a folder move to a project",
+    async (client) => {
+      const { key } = await createChannelGroup(client);
+      const proj = await client.projects.create({ name: id.create() });
+      return {
+        change: impact.moveToTier({ groups: [key], project: proj.key }),
+        later: impact.moveToTier({ groups: [key] }),
         read: async (c) => await folderOf(c, key),
       };
     },
@@ -178,6 +203,21 @@ describe("impact cache", () => {
     await client.impact.apply(impact.moveChannels([ch.key]));
     await client.impact.apply(impact.moveGroups([folder.key]));
     expect(await groupOf(client, ch.key)).toBeUndefined();
+    expect(await parentOf(client, folder.key)).toBeUndefined();
+  });
+
+  it("should move channels and folders between tiers before the stream does", async () => {
+    const { client, hold } = await createHeldClient();
+    const { key: proj } = await client.projects.create({ name: id.create() });
+    const folder = await createChannelGroup(client);
+    const { key } = await newVirtualChannel(client);
+    const move = { channels: [key], groups: [folder.key] };
+    hold();
+    await client.impact.apply(impact.moveToTier({ ...move, project: proj }));
+    expect((await client.channels.retrieve(key)).project).toEqual(proj);
+    expect(await parentOf(client, folder.key)).toEqual(project.resourceID(proj));
+    await client.impact.apply(impact.moveToTier(move));
+    expect((await client.channels.retrieve(key)).project).toBeUndefined();
     expect(await parentOf(client, folder.key)).toBeUndefined();
   });
 

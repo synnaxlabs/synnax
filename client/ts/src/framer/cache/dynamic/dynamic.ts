@@ -86,7 +86,7 @@ const shouldCompact = (buffer: Series): boolean => {
 
 /**
  * Grows written series in one leading buffer, and flushes it when a series does not fit
- * or does not continue it, or holds another data type. The buffer takes its data type
+ * or does not continue it, or holds another data type or unit. The buffer takes both
  * from the series written, so it needs no channel metadata.
  */
 export class Dynamic {
@@ -177,6 +177,9 @@ export class Dynamic {
       alignment,
       clock: source.clock,
       key: `dynamic-${this.counter}`,
+      unitKey: source.unitKey,
+      unit: source.unit,
+      targetUnit: source.targetUnit,
     });
   }
 
@@ -249,7 +252,8 @@ export class Dynamic {
     if (this.curr != null)
       if (
         !this.curr.dataType.equals(series.dataType) ||
-        series.clock !== this.curr.clock
+        series.clock !== this.curr.clock ||
+        series.unitKey !== this.curr.unitKey
       )
         this.flushCurr(res);
       else if (series.alignment < this.curr.alignment) {

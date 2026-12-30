@@ -41,6 +41,7 @@ cc_library(
         "//x/cpp/json",
         "//x/cpp/log",
         "//x/cpp/os",
+        "//x/cpp/strings",
         "//x/cpp/thread",
         "//x/cpp/thread/rt",
         "//x/cpp/uuid",

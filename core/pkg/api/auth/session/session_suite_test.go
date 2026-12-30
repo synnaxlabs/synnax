@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
@@ -77,7 +79,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	clock = timetestutil.NewClock(time.Now())
 	authSvc = services.OpenAuth(ctx, nil, auth.ServiceConfig{Clock: clock})
 	createUser, createKey, grant = services.CreateUser, services.CreateKey, services.Grant
-	apiSvc = newService(authSvc)
+	apiSvc = newService(authSvc, newClock())
 	binder := services.NewBinder()
 	retrieveSessions = bind.Read(binder, func(
 		ctx context.Context,
@@ -89,13 +91,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deleteSessions = bind.Write(binder, apiSvc.Delete)
 })
 
-func newService(svc *auth.Service) *session.Service {
+// newClock returns a clock that stands still.
+func newClock() *timetestutil.Clock {
+	return timetestutil.NewClock(time.Unix(1_700_000_000, 0))
+}
+
+func newService(svc *auth.Service, clock xtime.Clock) *session.Service {
 	GinkgoHelper()
 	return MustSucceed(session.NewService(session.ServiceConfig{
 		DB:       db,
 		Auth:     svc,
 		Password: passwordSvc,
 		User:     userSvc,
+		Throttle: MustSucceed(throttle.New(throttle.Config{Clock: clock})),
 	}))
 }
 

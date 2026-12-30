@@ -428,7 +428,11 @@ when most types need it, declare it file-level and omit the exceptions.
   every language the type generates.
 - Go has no field-level omit. `@go marshal omit` keeps a field out of the codec;
   `@go wire omit` keeps it out of JSON and msgpack (`json:"-" msgpack:"-"`), so the API
-  can return a stored record without a secret. Both are version-owned.
+  can return a stored record without a secret. `@go imex omit` keeps a field in the
+  Core: an exported file leaves it out, at any depth of the exported type. Use it for a
+  field that the Driver or the Core writes, and for a link to a record that no file
+  holds, such as a range. It has an effect only in a type with a bare or `body`
+  `@go imex`, and in the types that such a type holds. All three are version-owned.
 
 ## Secrets
 
@@ -480,8 +484,9 @@ fields that a document reaches outside a list fails generation.
 every language shares, such as the units and their factors. Use it for a table that more
 than one language reads, instead of a copy in each language or a generator of its own.
 Go gets a function, `func Units() []Unit`, that returns a new list on each call, so no
-caller can change another caller's list. TypeScript gets `UNITS`, a read-only array.
-Both go in `constants.gen.*` next to the types.
+caller can change another caller's list. TypeScript gets `UNITS`, a read-only array. C++
+gets a function, `const std::vector<Unit> &units()`, that builds the list on the first
+call. Each goes in `constants.gen.*` next to the types.
 
 - The value is a list of any length. It holds text, numbers, booleans, members of a
   string enum, or structs of these and lists of these. The types are in the same file as
@@ -489,8 +494,8 @@ Both go in `constants.gen.*` next to the types.
   optional field.
 - The analyzer checks each value against its type. A struct value names every required
   field, and Oracle writes the default of each field it leaves out.
-- Only Go and TypeScript have a generator. In a file with a `@py` or `@cpp` output, put
-  `@py omit` or `@cpp omit` on the constant.
+- Python has no generator. In a file with a `@py` output, put `@py omit` on the
+  constant.
 - A constant is not stored, so it goes in a live schema, never in a version file.
 - A float is written so that it reads back exactly. A spec SHOULD check the values
   against a source other than the constant.
@@ -540,6 +545,12 @@ and an OPC UA server in one project cannot have one name. Go gets an index and a
 method that returns a `group.NamedTable`: the writer of the service creates records
 through it, and its service adds `NumberDuplicateNames` to the list in
 `core/pkg/service/layer.go`.
+
+The same marks on a record's required `handle` keep its handle unique, apart from its
+name: each field has its own place, exemptions, and space. Go gets a second index and a
+`handled` method that returns a `group.HandledTable`. The writer calls its `Take` before
+`Validate`, which makes a handle from the name when a create has none, and the service
+adds `FillHandles` to the handle migration in `core/pkg/service/layer.go`.
 
 ## Owners of records
 
