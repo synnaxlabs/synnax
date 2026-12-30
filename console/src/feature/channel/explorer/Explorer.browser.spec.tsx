@@ -1102,7 +1102,7 @@ describe("channel explorer", () => {
       const { output, description } = await createFailedCalculation(client);
       await renderExplorer(await createView("none"));
       search(output.name);
-      await findLine(output);
+      await waitFor(() => expect(listed()).toEqual([output.name]));
       const indicator = await waitFor(() => {
         const icon = screen
           .getByRole("listitem", { name: output.name })
@@ -1131,6 +1131,7 @@ describe("channel explorer", () => {
       expect(read.payload.calculation).toBeUndefined();
       await renderExplorer(await createView("none"), { viewer: reader });
       search(output.name);
+      await waitFor(() => expect(listed()).toEqual([output.name]));
       const line = await findLine(output);
       await waitFor(() =>
         expect(line.querySelector(".lyra-icon--calculation")).not.toBeNull(),

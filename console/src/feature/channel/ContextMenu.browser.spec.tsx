@@ -31,6 +31,7 @@ import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil"
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Panel } from "@/platform/panel";
+import { findOption } from "@/platform/picker/testutil";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
   createTestClientWithGrants,
@@ -199,12 +200,8 @@ describe("Channel.ContextMenu", () => {
       const channels = [
         await createVirtualChannel(client, await createPanelProject(client)),
       ];
-      const folders = await openFolders(channels);
-      search(folders, folder.name);
-      const option = (
-        await within(folders).findByText(folder.name)
-      ).closest<HTMLElement>('[role="option"]');
-      assertDefined(option);
+      await openFolders(channels);
+      const option = await findOption("folder", folder.name);
       expect(await within(option).findByText("Global")).toBeVisible();
     });
 
