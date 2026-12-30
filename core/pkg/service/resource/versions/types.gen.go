@@ -116,6 +116,8 @@ const (
 	TypeRetentionRule Type = v0.TypeRetentionRule
 	// TypeCoreLink identifies a link to another Core.
 	TypeCoreLink Type = v0.TypeCoreLink
+	// TypeTextStyle identifies a text style.
+	TypeTextStyle Type = v0.TypeTextStyle
 )
 
 // ID is a unique identifier for a Resource. An example:

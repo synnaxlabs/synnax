@@ -55,8 +55,13 @@ Borders struct { top Line?, right Line?, bottom Line?, left Line? }
 
 Gridlines enum { always, editing, never }
 
-Cell struct  { key, config, fill_color color.Ref?, borders Borders = {} }
-Table struct { ..., gridlines Gridlines = GridlinesAlways }
+Cell struct  {
+    key, config, fill_color color.Ref?, borders Borders = {}, align spatial.LocationXY?,
+    merge string?
+}
+Table struct {
+    ..., gridlines Gridlines = GridlinesAlways, frozen_row string?, frozen_column string?
+}
 ```
 
 - **An edge has three states**: No line set, which shows the gridline; `none`, which
@@ -65,15 +70,19 @@ Table struct { ..., gridlines Gridlines = GridlinesAlways }
   one home. It leaves the text config and `vis.ReadoutConfig`, and becomes the first
   field of the schematic's own `readout`, so a stored schematic keeps its bytes. The
   `fill_color` of a control stays in its config, because it colors the control.
-- **The place of a number moves to the readout**: `location spatial.LocationXY?`
-  replaces `sparkline.value_location`, because it places the number and not the
-  sparkline. It acts beside a visible sparkline, and absent means the left center.
+- **The alignment moves to the cell**: `align` has a horizontal and a vertical part, and
+  replaces the `align` of the text config and `sparkline.value_location`. Text and
+  readouts then line up in one column with one setting. Absent means the left center for
+  a number beside a visible sparkline, and the center for all other content, as in 0.62.
+  A choice of the center is stored, so it also centers a number beside a sparkline. A
+  control fills its cell and ignores the field.
 - **Links**: Each color is a `color.Ref`. The generated reference check covers the fill
   and all four edges, so a deleted named color becomes its fixed value.
-- **Edits**: `fill_color`, `borders`, and `gridlines` take path actions (`@patch`), with
-  one path for each edge, so edits of different edges both stay. The TypeScript handler
-  refuses a path into a cell outside `config` (`client/ts/src/table/actions.ts`), so it
-  widens, as do the cell queries in Pluto. There is no new action.
+- **Edits**: `fill_color`, `borders`, `align`, and `gridlines` take path actions
+  (`@patch`), with one path for each edge, so edits of different edges both stay. The
+  TypeScript handler refuses a path into a cell outside `config`
+  (`client/ts/src/table/actions.ts`), so it widens, as do the cell queries in Pluto.
+  There is no new action.
 
 Three other shapes are rejected. A line on the row or the column gives one edge three
 owners. With only top and left lines on a cell, a row that moves leaves its bottom line
@@ -92,7 +101,7 @@ fill counts as no fill.
 
 ### 3.2 What an edit does to the format
 
-| Edit                        | Fill and lines                                            |
+| Edit                        | Fill, lines, and alignment                                |
 | --------------------------- | --------------------------------------------------------- |
 | Move a row or column        | Go with their cells                                       |
 | Add a row or column         | Copied from the one beside it, as below                   |
@@ -101,14 +110,14 @@ fill counts as no fill.
 | Copy and paste              | Copied with the cell                                      |
 | Paste properties            | With **All** or **Style**                                 |
 
-A new row takes the types, the fills, and the left and right lines of the row beside it,
-so the line under a header does not repeat. A new column takes the top and bottom lines.
-At an edge of the table, the outer line moves to the new row or column. The line after
-the only row or column stays, because it sits under or beside a header. The client sends
-these cells in `AddRow` and `AddCol`, each under the key of its column or row, with a
-template that fills a column or row that someone else adds first. So an undo puts each
-cell back in its own column and row, whatever moved in between. `SetCell` and
-`EraseCells` replace only `config`, so they keep the format.
+A new row takes the types, the fills, the alignment, and the left and right lines of the
+row beside it, so the line under a header does not repeat. A new column takes the top
+and bottom lines. At an edge of the table, the outer line moves to the new row or
+column. The line after the only row or column stays, because it sits under or beside a
+header. The client sends these cells in `AddRow` and `AddCol`, each under the key of its
+column or row, with a template that fills a column or row that someone else adds first.
+So an undo puts each cell back in its own column and row, whatever moved in between.
+`SetCell` and `EraseCells` replace only `config`, so they keep the format.
 
 ### 3.3 Drawing
 
@@ -121,13 +130,17 @@ The overlay redraws on a change to the layout or the format, never on a sample.
 
 - `MigrateCell` moves the fill of a version 6 text or value cell to the cell. A value
   cell with redline bands still loses its fill, as `migrateValue` decided.
+- `MigrateCell` also moves the alignment of a version 6 text cell to the cell. The start
+  becomes the left and the end becomes the right. A stretched text becomes the left,
+  where it drew. The center becomes absent, which draws the same. A value cell had no
+  alignment, so it stays absent.
 - `MigrateTable` sets `gridlines` to `always` by hand. The generated step leaves it
   empty, which is not a valid value, and nothing fails to compile. Lines start empty.
 - A table from 0.62 looks as it did, but for the gridlines beside its filled cells
   (§3.1) and its automatic text (§3.6). Imports of version 6 files take the same path.
-- A development store with version 7 cannot be read after this change, as with #13396
-  and #13400. Export the demo's tables first, then correct their fills and value places
-  in the files.
+- A Core does not start on a development store that holds a table in an earlier shape of
+  version 7. Export the tables with the older Core first, correct their fills and
+  alignment in the files, and import them into a new store.
 
 ### 3.5 What a table shows by default
 
@@ -178,8 +191,8 @@ and **Cut** (Cmd+X). Cmd+B sets the weight of text cells, as the **Style** tab d
 
 A **Cells** tab beside **Properties** lists the six types. A person drags a type onto a
 cell or a selection, or clicks to change the selected cells, with the schematic's
-highlight. The change keeps every field that both types have, carries the alignment
-between text and a readout, and asks first when it loses content.
+highlight. The change keeps every field that both types have and the format of the cell,
+and asks first when it loses content.
 
 ### 3.10 Channels dropped on a table
 
@@ -205,11 +218,74 @@ values fits. The preview shows each name. A cell with no match, or with two, sta
 empty, and a warning lists it. A fill replaces content with no question, as in a
 spreadsheet.
 
+### 3.12 Frozen rows and columns
+
+The first rows and columns can stay in view while the rest scrolls, for every person who
+opens the table. `frozen_row` and `frozen_column` hold the key of the last one that
+stays. A key that no row has freezes nothing.
+
+| Edit                           | Frozen rows after |
+| ------------------------------ | ----------------- |
+| Add among them                 | One more          |
+| Add after them                 | The same          |
+| Remove one of them             | One less          |
+| Move one of them out           | One less          |
+| Move another one in among them | One more          |
+| Any other move                 | The same          |
+
+The key then names the last of them, and with none left it is cleared. Columns follow
+the same rule. The reducers apply it in Go and in TypeScript, and both suites read one
+list of cases, `core/testdata/table_reduce/vectors.json`. A count in place of a key is
+rejected: two people who edit at once would each move the edge.
+
+The letters and the numbers stay in view too. A line of 2 px marks the edge while cells
+are hidden under it, unless a person set a line there. An axis freezes only while 78 px
+beside the frozen part can scroll. In a smaller tab the table scrolls as one, and
+nothing stored changes.
+
+### 3.13 Merged cells
+
+A person can merge a block of cells into one, such as a title over three columns. Each
+cell of the block holds the same mark in `merge`, a key that means nothing else. The
+cells show as one only when they fill a whole rectangle and only the first has content.
+Otherwise each one shows on its own, so an edit from any client can split a merged cell
+but never hide content.
+
+- **Rejected shapes**: A list of blocks on the table, with a start and a size, goes
+  stale when a client that knows nothing of it adds a row. A column span on the first
+  cell has the same fault. A mark that names the first cell needs a new value in each
+  cell when the first one goes.
+- **One undo step**: Pluto adds the changes that keep the marks right to the same list
+  of actions as the edit. The Core applies them and holds no rule for merged cells.
+
+| Edit under a title                                | Result                                     |
+| ------------------------------------------------- | ------------------------------------------ |
+| Add a column between its columns                  | It gets one column longer                  |
+| Delete a column of it                             | It gets shorter and keeps its content      |
+| Move a column within it                           | It keeps its place and its content         |
+| Move a column out of it                           | It gets shorter, and an empty cell leaves  |
+| Move a column in whose cell there is empty        | It gets longer                             |
+| Move a column in whose cell there has content     | The column lands at the nearest free place |
+| Paste one cell on it                              | It stays merged and takes the content      |
+| Paste a block of cells on it                      | It takes the cells as they were copied     |
+| Paste text of a spreadsheet, a covered cell empty | It stays merged                            |
+
+Rows follow the same rules. To be merged is a part of the format, as a fill is, so a
+copy of cells brings it. Each cell of the block keeps its own lines, and those inside do
+not show. When one of these edits changes which cells are at a side of the block, each
+line of that side stays in its row or column, and a cell that leaves the block loses it.
+A new row or column takes the line of a side that has only one.
+
+"Merge cells" keeps the first content of the block and asks first when more than one
+cell has content. A covered cell keeps its size and draws no content, so a merged cell
+needs no span on the page. A merged cell across the frozen edge gets shorter as the
+table scrolls, and its content stays in the middle of what shows.
+
 ## 4 Outside this design
 
 - Text styles shared by every visualization (a name, a size, a weight, a color) get
   their own RFC. The weight of a readout comes with them.
-- Merged cells, frozen rows, and formulas.
+- Formulas.
 
 ## 5 Implementation phases
 

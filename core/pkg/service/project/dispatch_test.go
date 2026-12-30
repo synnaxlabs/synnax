@@ -65,7 +65,8 @@ var _ = Describe("Dispatch", func() {
 	It("Should store the edited name", func(ctx SpecContext) {
 		name := uuid.New().String()
 		Expect(apply(ctx, set("name", name))).To(Succeed())
-		Expect(retrieve(ctx)).To(Equal(project.Project{Key: p.Key, Name: name}))
+		Expect(retrieve(ctx)).
+			To(Equal(project.Project{Key: p.Key, Handle: p.Handle, Name: name}))
 	})
 
 	It("Should refuse a path outside the editable fields", func(ctx SpecContext) {

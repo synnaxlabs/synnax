@@ -141,6 +141,7 @@ jobs:
       client_ts: ${{ steps.filter.outputs.client_ts }}
       console: ${{ steps.filter.outputs.console }}
       console_build: ${{ steps.filter.outputs.console_build }}
+      console_fips: ${{ steps.filter.outputs.console_fips }}
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
@@ -660,6 +661,8 @@ jobs:
       directory: console
       package: console
       shards: 5
+      # A slow runner can take 20 minutes for a shard that usually takes 12.
+      test_timeout: 30
       webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -862,7 +865,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         exclude:
-          - os: ${{ !inputs.full && 'windows-latest' }}
+          - os:
+              ${{ !inputs.full && needs.changes.outputs.console_fips != 'true' &&
+              'windows-latest' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

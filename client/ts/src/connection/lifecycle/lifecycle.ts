@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, id, semver, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { deep, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import {
   type Config,
@@ -20,6 +20,7 @@ import {
   type Status,
   type StatusDetails,
 } from "@/connection/status";
+import { version } from "@/connection/version";
 import {
   AuthError,
   BusyError,
@@ -137,14 +138,6 @@ const enterUnreachable = (
 
 export const isSelfHealing = (reason: Reason): boolean => reason !== "auth";
 
-// A 0.0 major.minor marks a development build, which pairs with anything.
-const isDev = (version: string): boolean => version.startsWith("0.0.");
-
-const isCompatible = (nodeVersion: string, clientVersion: string): boolean =>
-  isDev(nodeVersion) ||
-  isDev(clientVersion) ||
-  semver.equal(clientVersion, nodeVersion, { patchIgnored: true });
-
 // Exceeded skew clears only below this fraction of the threshold, so skew that hovers
 // at the threshold does not flip the flag on every check.
 const CLOCK_SKEW_CLEAR_FRACTION = 0.5;
@@ -184,7 +177,7 @@ const checkFacts = (
   // the check traverses the auth middleware, so a response is proof of auth
   authenticated: true,
   ...skewFacts(prev, info, config),
-  clientServerCompatible: isCompatible(info.nodeVersion, config.clientVersion),
+  clientServerCompatible: version.isCompatible(info.nodeVersion, config.clientVersion),
   license: info.license,
 });
 
@@ -278,7 +271,7 @@ const reduceCheckFailure = (
   config: Config,
   info?: Info,
 ): Status => {
-  if (info != null && !isCompatible(info.nodeVersion, config.clientVersion))
+  if (info != null && !version.isCompatible(info.nodeVersion, config.clientVersion))
     return enterError(
       prev,
       INCOMPATIBLE,

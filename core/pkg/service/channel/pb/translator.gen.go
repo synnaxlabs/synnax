@@ -85,6 +85,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		DataType:    string(r.DataType),
 		Virtual:     r.Virtual,
 		Description: r.Description,
+		Unit:        uint32(r.Unit),
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -93,6 +94,12 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Project != nil {
 		v := r.Project.String()
 		pb.Project = &v
+	}
+	if r.Units != nil {
+		pb.Units = make(map[uint32]string, len(r.Units))
+		for k, v := range r.Units {
+			pb.Units[uint32(k)] = v
+		}
 	}
 	if r.Origin != nil {
 		var err error
@@ -114,6 +121,11 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		return r, nil
 	}
 	defaults.Prefill(&r)
+	var err error
+	r.Unit, err = xpb.Narrow[channel.UnitKey](pb.Unit)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.RawKey = channel.Key(pb.Key)
 	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
@@ -132,6 +144,16 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Project = &v
+	}
+	if pb.Units != nil {
+		r.Units = make(map[channel.UnitKey]string, len(pb.Units))
+		for k, v := range pb.Units {
+			key, err := xpb.Narrow[channel.UnitKey](k)
+			if err != nil {
+				return channel.Channel{}, err
+			}
+			r.Units[key] = v
+		}
 	}
 	if pb.Origin != nil {
 		val, err := OriginFromPB(pb.Origin)
@@ -163,58 +185,6 @@ func ChannelsFromPB(pbs []*Channel) ([]channel.Channel, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = ChannelFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CommandStatePairToPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairToPB(r channel.CommandStatePair) (*CommandStatePair, error) {
-	pb := &CommandStatePair{
-		Command: uint32(r.Command),
-	}
-	if r.State != nil {
-		v := uint32(*r.State)
-		pb.State = &v
-	}
-	return pb, nil
-}
-
-// CommandStatePairFromPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairFromPB(pb *CommandStatePair) (channel.CommandStatePair, error) {
-	var r channel.CommandStatePair
-	if pb == nil {
-		return r, nil
-	}
-	r.Command = channel.Key(pb.Command)
-	if pb.State != nil {
-		v := channel.Key(*pb.State)
-		r.State = &v
-	}
-	return r, nil
-}
-
-// CommandStatePairsToPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsToPB(rs []channel.CommandStatePair) ([]*CommandStatePair, error) {
-	result := make([]*CommandStatePair, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = CommandStatePairToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CommandStatePairsFromPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsFromPB(pbs []*CommandStatePair) ([]channel.CommandStatePair, error) {
-	result := make([]channel.CommandStatePair, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = CommandStatePairFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

@@ -33,6 +33,7 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -140,6 +141,9 @@ type Input struct {
 	Source secret.Source `json:"source"`
 	// Name is the name of the secret.
 	Name string `json:"name"`
+	// Handle is the handle of the secret. An empty handle asks the Core to make one
+	// from the name.
+	Handle handle.Handle `json:"handle"`
 	// Value is the plain text value of a stored secret.
 	Value string `json:"value"`
 	// Filename is the name of a file secret's file in the secrets folder of the rack.
@@ -156,7 +160,7 @@ type Input struct {
 }
 
 func (in Input) secret() (Secret, error) {
-	base := secret.Base{Key: in.Key, Name: in.Name}
+	base := secret.Base{Key: in.Key, Handle: in.Handle, Name: in.Name}
 	filename := cmp.Or(in.Filename, in.LegacyFilename)
 	v := validate.New()
 	switch in.Source {

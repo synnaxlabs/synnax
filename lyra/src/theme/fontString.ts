@@ -10,16 +10,30 @@
 import type { text } from "@synnaxlabs/x";
 
 import { Component } from "@/component";
+import { fontSize } from "@/theme/fontSize";
 import type { ThemeSpec } from "@/theme/theme";
 
 /** The canvas face: Inter, Inter with tabular digits ("Inter Tabular"), or code. */
 export type FontVariant = "prose" | "numeric" | "code";
 
-interface FontStringOptions {
-  level: text.Level | Component.Size;
+interface FontStringBaseOptions {
   weight?: text.Weight;
   variant?: FontVariant;
 }
+
+interface LevelFontStringOptions extends FontStringBaseOptions {
+  /** The level of the theme that sets the size. */
+  level: text.Level | Component.Size;
+  size?: never;
+}
+
+interface SizeFontStringOptions extends FontStringBaseOptions {
+  /** The size in pixels. */
+  size: number;
+  level?: never;
+}
+
+type FontStringOptions = LevelFontStringOptions | SizeFontStringOptions;
 
 type FontThreshold = {
   weight: number;
@@ -49,12 +63,9 @@ const matchThreshold = (weight: text.Weight): FontThreshold | undefined =>
 
 export const fontString = (
   theme: ThemeSpec,
-  { level, weight, variant = "prose" }: FontStringOptions,
+  { level, size, weight, variant = "prose" }: FontStringOptions,
 ): string => {
-  const {
-    typography,
-    sizes: { base },
-  } = theme;
+  const { typography } = theme;
   let fmly = typography.family;
   if (variant === "code") fmly = typography.codeFamily;
   else if (variant === "numeric") fmly = NUMERIC_FAMILY;
@@ -63,10 +74,13 @@ export const fontString = (
     const threshold = matchThreshold(weight);
     if (threshold != null) fmly = threshold.value;
   }
-  const size =
-    typography[Component.isSize(level) ? Component.SIZE_TEXT_LEVELS[level] : level]
-      .size;
-  const sizePx = (base * size).toFixed(1);
+  const px =
+    size ??
+    fontSize(
+      theme,
+      Component.isSize(level) ? Component.SIZE_TEXT_LEVELS[level] : level,
+    );
+  const sizePx = px.toFixed(1);
   const [family, serif] = fmly.split(", ");
   if (weight != null) return ` ${weight} ${sizePx}px ${family}, ${serif}`;
   return ` ${sizePx}px ${fmly}`;

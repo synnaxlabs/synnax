@@ -457,7 +457,6 @@ var _ = Describe("Cluster scan", func() {
 		) {
 			c := newCluster(brokers(cluster))
 			c.Name = ""
-			c.Reads = []kcluster.Read{{Topic: "plant"}}
 			args := map[string]any{"cluster": c}
 			expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
 		})

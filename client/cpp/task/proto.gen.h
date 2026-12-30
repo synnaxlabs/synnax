@@ -172,6 +172,33 @@ Tare::from_proto(const ::service::task::pb::Tare &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::task::pb::ChannelSlot, x::errors::Error>
+ChannelSlot::to_proto() const {
+    ::service::task::pb::ChannelSlot pb;
+    for (const auto &item: this->path)
+        pb.add_path(item);
+    pb.set_name(this->name);
+    if (this->data_type.has_value()) pb.set_data_type(this->data_type->to_proto());
+    for (const auto &item: this->accepts) {
+        pb.add_accepts(item.to_proto());
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<ChannelSlot, x::errors::Error>
+ChannelSlot::from_proto(const ::service::task::pb::ChannelSlot &pb) {
+    ChannelSlot cpp;
+    for (const auto &item: pb.path())
+        cpp.path.push_back(item);
+    cpp.name = pb.name();
+    if (pb.has_data_type())
+        cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
+    for (const auto &item: pb.accepts()) {
+        cpp.accepts.push_back(::x::telem::DataType::from_proto(item));
+    }
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::task::pb::Task, x::errors::Error> Task::to_proto() const {
     ::service::task::pb::Task pb;
     pb.set_key(this->key.to_string());
