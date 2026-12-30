@@ -379,16 +379,7 @@ var _ = Describe("A full log", func() {
 		MustSucceed2(w.Write(ctx, telem.UnaryFrame(idx, telem.NewSeries(stamps)), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Sync(ctx)).To(Succeed())
-		files := func() []string {
-			GinkgoHelper()
-			var out []string
-			for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
-				if strings.HasSuffix(info.Name(), ".seg") {
-					out = append(out, info.Name())
-				}
-			}
-			return out
-		}
+		files := func() []string { return segments(mem, idx) }
 		old := files()
 		Expect(old).To(HaveLen(1))
 		refused := fill(ctx, db, filler)
