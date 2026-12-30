@@ -7,7 +7,9 @@
   The sites set more readable colors in `site/common/src/base.css`.
 - Arc code has one palette for the Console and the sites, in
   `arc/ts/src/grammar/tokens.ts`. Each color reads at 4.5:1 on every surface that shows
-  Arc code, a selection included.
+  Arc code, a selection included. Its keywords and functions differ on purpose from
+  those of the other languages, which the Console never shows under the selection of an
+  editor.
 - The copy button sits at the top right, centered on the first line. A one-line block
   centers its line in the box.
 
