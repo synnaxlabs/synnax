@@ -403,11 +403,15 @@ var _ = Describe("Ranges", func() {
 			extra := createLabel(ctx, b.there, "Reviewed")
 			edit(ctx, b.there, r.Key, "labels",
 				append(MustSucceed(find(ctx, b.there, r.Key)).Labels, extra))
-			setPair(ctx, b.there, metadata.Pair{Range: r.Key, Key: "note", Value: "good"})
+			setPair(
+				ctx,
+				b.there,
+				metadata.Pair{Range: r.Key, Key: "note", Value: "good"},
+			)
 			inTx(ctx, b.here, func(tx gorp.Tx) error {
 				return b.here.RangeMetadata.NewWriter(tx).Apply(
 					ctx, metadata.Pair{Range: r.Key, Key: "part"}.GorpKey(),
-					kv.NewSetAction(kv.SetPayload{Path: []string{"value"}, Value: "A2"}),
+					metadata.NewSetAction(metadata.SetPayload{Path: []string{"value"}, Value: "A2"}),
 				)
 			})
 			setPair(ctx, b.here, metadata.Pair{Range: r.Key, Key: "shift", Value: "2"})
@@ -523,7 +527,11 @@ var _ = Describe("Ranges", func() {
 			top := createRange(ctx, b.here, ranger.Range{
 				Name: "Campaign", TimeRange: seconds(1, 2),
 			})
-			setPair(ctx, b.here, metadata.Pair{Range: top.Key, Key: "part", Value: "A1"})
+			setPair(
+				ctx,
+				b.here,
+				metadata.Pair{Range: top.Key, Key: "part", Value: "A1"},
+			)
 			middle := createRange(ctx, b.here, ranger.Range{
 				Name: "Day", TimeRange: seconds(1, 3), Parent: &top.Key,
 			})

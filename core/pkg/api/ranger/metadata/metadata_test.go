@@ -133,7 +133,10 @@ var _ = Describe("Retrieve", func() {
 		))
 	},
 		Entry("with both a range and ranges", func() apimetadata.RetrieveRequest {
-			return apimetadata.RetrieveRequest{Range: r.Key, Ranges: []ranger.Key{r.Key}}
+			return apimetadata.RetrieveRequest{
+				Range:  r.Key,
+				Ranges: []ranger.Key{r.Key},
+			}
 		}),
 		Entry("with none", func() apimetadata.RetrieveRequest {
 			return apimetadata.RetrieveRequest{}

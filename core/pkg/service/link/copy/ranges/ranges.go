@@ -309,7 +309,7 @@ func (r *Registry) onRange(
 // onPair adds the range of a new or changed pair to each progress.
 func (r *Registry) onPair(
 	_ context.Context,
-	batch actions.Scoped[string, kv.Action],
+	batch actions.Scoped[string, metadata.Action],
 ) {
 	key, err := uuid.Parse(metadata.Pair{}.GorpKeyRange(batch.Key))
 	if err != nil {

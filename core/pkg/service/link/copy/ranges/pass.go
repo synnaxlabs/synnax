@@ -537,11 +537,13 @@ func pairRequests(own []metadata.Pair, there map[string]string) []request {
 		} else if value != p.Value {
 			requests = append(requests, request{
 				Endpoint: pairDispatch,
-				Payload: dispatch[string, kv.Action]{
+				Payload: dispatch[string, metadata.Action]{
 					Key: p.GorpKey(),
-					Actions: []kv.Action{kv.NewSetAction(kv.SetPayload{
-						Path: []string{"value"}, Value: p.Value,
-					})},
+					Actions: []metadata.Action{
+						metadata.NewSetAction(metadata.SetPayload{
+							Path: []string{"value"}, Value: p.Value,
+						}),
+					},
 				},
 			})
 		}
