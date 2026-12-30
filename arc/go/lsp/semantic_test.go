@@ -775,6 +775,15 @@ var _ = Describe("Semantic Tokens", func() {
 			))
 		})
 
+		It("routes the for of stable.for to function", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri,
+				"import stable\n\nsensor -> stable.for(duration=5s) -> output")
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+			Expect(tokens).To(ContainElement(decodedToken{
+				Line: 2, StartChar: 17, Length: 3, TokenType: tokenTypeFunction,
+			}))
+		})
+
 		It(
 			"routes sequence and stage names to their own token types",
 			func(ctx SpecContext) {
