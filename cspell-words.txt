@@ -4,6 +4,7 @@ acontext
 acst
 actiongraph
 actool
+adaptert
 addf
 addopts
 advapi
