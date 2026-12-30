@@ -275,7 +275,8 @@ func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 // ClaimUnit claims key, a stored or leased virtual channel, for a change of its unit
 // and returns the function that releases the claim, which the caller calls once. While
 // the claim holds, a writer open on key waits. ClaimUnit fails with an error that wraps
-// validate.ErrValidation and names a writer that holds key.
+// validate.ErrValidation when a writer has key open and names no unit for it. The error
+// names that writer.
 func (s *Service) ClaimUnit(key channel.Key) (release func(), err error) {
 	return s.writer.ClaimUnit(key)
 }
