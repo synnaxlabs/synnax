@@ -1,0 +1,235 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Compares the software of the hardware test stations with infra/hitl-stations once a day.
+# It only reads. It stays out of the hitl concurrency group, where its run would cancel
+# a hardware test that waits. It leaves the stations of the hardware tests alone while
+# one runs or waits, and reports a test that blocks them for hours.
+#
+# synnax-server-1 also reads the stations on its network. The cRIO is not checked, as the
+# station's only login to it is the administrator.
+
+name: Check - Stations
+
+on:
+  schedule:
+    # The hardware tests end by 14:00 UTC, and they own the whole Saturday.
+    - cron: "30 14 * * 0-5"
+  workflow_dispatch:
+
+permissions: {}
+
+# A run whose runner went offline waits for up to a day, so the next run ends it.
+concurrency:
+  group: check-stations
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Find the stations to check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      busy: ${{ steps.busy.outputs.busy }}
+      since: ${{ steps.busy.outputs.since }}
+      network: ${{ steps.runners.outputs.network }}
+      mac: ${{ steps.runners.outputs.mac }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Look for a hardware test
+        id: busy
+        # An explicit bash sets pipefail, so a failed read fails the step.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: .github/scripts/hitl_busy.sh | tee -a "$GITHUB_OUTPUT"
+
+      # GITHUB_TOKEN cannot read the runners. The runner of synnax-server-1 belongs to
+      # the organization.
+      - name: Create an App token for the organization
+        id: org-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RUNNERS_GH_CLIENT_ID }}
+          private-key: ${{ secrets.RUNNERS_GH_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-organization-self-hosted-runners: read
+
+      # The runners of synnax-server-3 belong to the repository. With an owner, this
+      # token would reach the other repositories of the App too.
+      - name: Create an App token for the repository
+        id: repo-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RUNNERS_GH_CLIENT_ID }}
+          private-key: ${{ secrets.RUNNERS_GH_APP_KEY }}
+          permission-administration: read
+
+      # A job for an offline runner would wait for a day and hold back the report.
+      - name: Find the online runners
+        id: runners
+        shell: bash
+        env:
+          ORG_TOKEN: ${{ steps.org-token.outputs.token }}
+          REPO_TOKEN: ${{ steps.repo-token.outputs.token }}
+          ORG: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+        run: |
+          online() {
+            gh api "$1/actions/runners?per_page=100" --paginate --jq '.runners[]
+              | select(.status == "online") | .labels[].name' |
+              awk -v label="$2" '$0 == label { found = 1 }
+                END { print found ? "true" : "false" }'
+          }
+          network=$(GH_TOKEN=$ORG_TOKEN online "orgs/$ORG" hitl)
+          mac=$(GH_TOKEN=$REPO_TOKEN online "repos/$REPO" macos-build-bot)
+          echo "network=$network" | tee -a "$GITHUB_OUTPUT"
+          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
+
+  network:
+    name: Check the stations on the network of synnax-server-1
+    needs: plan
+    if: needs.plan.outputs.busy == 'false' && needs.plan.outputs.network == 'true'
+    runs-on: [self-hosted, hitl]
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      busy: ${{ steps.busy.outputs.busy }}
+      server_1: ${{ steps.server_1.outputs.server_1 }}
+      server_2: ${{ steps.server_2.outputs.server_2 }}
+      cx_1: ${{ steps.cx_1.outputs.cx_1 }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      # The job can wait for its runner, so a hardware test can start after the first
+      # look. A new run builds for longer than this job takes.
+      - name: Look for a hardware test again
+        id: busy
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $busy = & "$env:ProgramFiles\Git\bin\bash.exe" .github/scripts/hitl_busy.sh
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Output $busy
+          [IO.File]::AppendAllLines($env:GITHUB_OUTPUT, [string[]]$busy)
+
+      - name: Check synnax-server-1
+        id: server_1
+        if: steps.busy.outputs.busy == 'false'
+        continue-on-error: true
+        timeout-minutes: 4
+        shell: powershell
+        run: >-
+          uv run --no-project --python '>=3.13' python .github/scripts/check_station.py
+          synnax-server-1 --local --output server_1
+
+      - name: Check synnax-server-2
+        id: server_2
+        if: steps.busy.outputs.busy == 'false'
+        continue-on-error: true
+        timeout-minutes: 4
+        shell: powershell
+        run: >-
+          uv run --no-project --python '>=3.13' python .github/scripts/check_station.py
+          synnax-server-2 --ssh-config infra/hitl-stations/ssh_config --output server_2
+
+      - name: Check synnax-cx-1
+        id: cx_1
+        if: steps.busy.outputs.busy == 'false'
+        continue-on-error: true
+        timeout-minutes: 4
+        shell: powershell
+        run: >-
+          uv run --no-project --python '>=3.13' python .github/scripts/check_station.py
+          synnax-cx-1 --ssh-config infra/hitl-stations/ssh_config --output cx_1
+
+  mac:
+    name: Check synnax-server-3
+    needs: plan
+    # No hardware test uses this station, so a busy one does not hold it back.
+    if: needs.plan.outputs.mac == 'true'
+    runs-on: [self-hosted, macos-build-bot]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      server_3: ${{ steps.server_3.outputs.server_3 }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check synnax-server-3
+        id: server_3
+        continue-on-error: true
+        timeout-minutes: 4
+        shell: bash
+        run: >-
+          uv run --no-project --python '>=3.13' python .github/scripts/check_station.py
+          synnax-server-3 --local --output server_3
+
+  report:
+    name: Report the problems
+    needs: [plan, network, mac]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Report the problems
+        # An explicit bash sets pipefail, so tee keeps the script's exit code.
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -I .github/scripts/report_stations.py |
+            tee "$RUNNER_TEMP/stations.txt"
+
+      - name: Post the problems to Slack
+        if: failure() && github.event_name == 'schedule'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          text=$(cat "$RUNNER_TEMP/stations.txt" 2> /dev/null || true)
+          # The script prints a line for each kind of problem when it could run.
+          if [ -z "$text" ]; then text="Test station check could not run."; fi
+          jq --null-input --arg text "$text $RUN_URL" '{text: $text}' |
+            curl --fail --silent --show-error \
+              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"

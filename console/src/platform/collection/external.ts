@@ -8,5 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/collection/ExpandableItem";
-export * from "@/platform/collection/NameForm";
 export * from "@/platform/collection/Table";

@@ -15,14 +15,17 @@ import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access, Color } from "@synnaxlabs/pluto";
 import { type DragEvent, type RefObject, useRef } from "react";
 
-import type { CanDropProps, Drop, Item } from "@/platform/tree/item";
+import type { CanDropProps, Drop, Dropped, Item } from "@/platform/tree/item";
 import { Store } from "@/platform/tree/store";
+import { createHaulItem, movedInto, type Tier } from "@/platform/tree/tier";
 import type { GetResource } from "@/platform/tree/types";
 
 export interface UseDragAndDropProps {
   client: Synnax;
   store: Store.Store;
   root: resource.ID;
+  /** The tier that the tree shows, when it shows one. */
+  tier: Tier | undefined;
   resolveItem: (type: resource.Type) => Item;
   /** The item that takes drops on the root. */
   rootItem: Item;
@@ -52,6 +55,7 @@ export const useDragAndDrop = ({
   client,
   store,
   root,
+  tier,
   resolveItem,
   rootItem,
   selectedRef,
@@ -67,6 +71,20 @@ export const useDragAndDrop = ({
 
   const rootKey = resource.idToString(root);
 
+  // An item inside another dragged item travels with it. Moving it explicitly would
+  // re-parent it onto the destination as a sibling of its own parent.
+  const resolveMoved = (keys: string[]): Dropped[] => {
+    const nodeOf = (key: string): string => nodesRef.current.get(key) ?? key;
+    const contained = store.getContained(keys.map(nodeOf));
+    return keys
+      .filter((key) => !contained.has(nodeOf(key)))
+      .map((key) => ({
+        id: resource.parseID(key),
+        name: store.get(nodeOf(key))?.name ?? key,
+        ancestors: store.getAncestors(nodeOf(key)),
+      }));
+  };
+
   // Returns null when the drop moves nothing, moves an item into itself, breaks a rule
   // of the destination's item, or lacks the permission to move.
   const resolveMove = (
@@ -74,26 +92,23 @@ export const useDragAndDrop = ({
     { source, items }: Haul.DraggingState,
   ): CanDropProps | null => {
     const dropped = Tree.filterHaulItems(items);
-    const nodeOf = (id: string): string => nodesRef.current.get(id) ?? id;
     if (dropped.length === 0 || source.type !== Tree.HAUL_TYPE) return null;
     const atRoot = key === rootKey;
+    // The part that holds the tree takes the items of another tier at the top.
+    const entering = movedInto(tier, items);
+    if (entering != null && atRoot) return null;
     // The tree does not show its root, so the root has no name to give.
     const destination = atRoot ? { key, id: root, name: "" } : store.get(key);
     if (destination == null) return null;
     const item = atRoot ? rootItem : resolveItem(destination.id.type);
-    // An item inside another dragged item travels with it. Moving it explicitly would
-    // re-parent it onto the destination as a sibling of its own parent.
-    const contained = store.getContained(dropped.map(({ key }) => nodeOf(key)));
-    const haulMoved = dropped.filter(({ key }) => !contained.has(nodeOf(key)));
+    const moved = entering ?? resolveMoved(dropped.map(({ key }) => key));
     const ancestors = atRoot ? [] : store.getAncestors(key);
     const above = new Set([key, ...resource.idToString(ancestors)]);
-    if (haulMoved.length === 0 || haulMoved.some(({ key }) => above.has(key)))
+    if (
+      moved.length === 0 ||
+      moved.some(({ id }) => above.has(resource.idToString(id)))
+    )
       return null;
-    const moved = haulMoved.map(({ key }) => ({
-      id: resource.parseID(key),
-      name: store.get(nodeOf(key))?.name ?? key,
-      ancestors: store.getAncestors(nodeOf(key)),
-    }));
     if (moved.every(({ ancestors }) => resource.idToString(ancestors[0]) === key))
       return null;
     const move = { source, items, root, destination, ancestors, moved };
@@ -144,6 +159,8 @@ export const useDragAndDrop = ({
       Tree.createHaulItem(resource.idToString(res.id)),
       ...resolveItem(res.id.type).haulItems(res, client),
     ]);
+    if (tier !== undefined)
+      items.push(createHaulItem(tier, resolveMoved(resource.idToString(dragged))));
     const pressed = getResource(key);
     const preview = resolveItem(pressed.id.type).haulPreview({
       resource: pressed,
