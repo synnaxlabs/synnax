@@ -76,17 +76,20 @@ const samplesPerBlock = 8_192
 // 1s. It counts the reads of the segment files of one channel.
 type cacheCase struct {
 	db    *cesium.DB
+	fs    xfs.FS
 	reads *atomic.Int64
 }
 
-func newCacheCase(ctx context.Context, counted cesium.ChannelKey) cacheCase {
+func newCacheCase(
+	ctx context.Context,
+	counted cesium.ChannelKey,
+	opts ...cesium.Option,
+) cacheCase {
 	GinkgoHelper()
 	reads := &atomic.Int64{}
 	fs := countFS{FS: xfs.NewMem(), counted: channelKeyToPath(counted), reads: reads}
-	return cacheCase{
-		db:    mustOpenDBOnFS(ctx, fs, cesium.WithReadsChecked()),
-		reads: reads,
-	}
+	opts = append(opts, cesium.WithReadsChecked())
+	return cacheCase{db: mustOpenDBOnFS(ctx, fs, opts...), fs: fs, reads: reads}
 }
 
 func (c cacheCase) stamp(sample int) telem.TimeStamp {
@@ -94,7 +97,7 @@ func (c cacheCase) stamp(sample int) telem.TimeStamp {
 }
 
 // write writes the domains [from, to) of per samples each with one writer, which gives
-// each domain a pointer and all of them one segment.
+// each domain a pointer. They share one segment while it has room.
 func (c cacheCase) write(ctx context.Context, from, to, per int) {
 	GinkgoHelper()
 	keys := []cesium.ChannelKey{cacheIdx, cacheData}
@@ -172,10 +175,12 @@ var _ = Describe("Block cache", func() {
 
 	It("Should add no block but its first in a scan forward over many segments",
 		func(ctx SpecContext) {
-			c := newCacheCase(ctx, cacheData)
+			// The writes fill a segment each.
+			c := newCacheCase(ctx, cacheData, cesium.WithFileSizeCap(80_000*telem.Byte))
 			c.write(ctx, 0, 100, 100)
 			c.write(ctx, 100, 200, 100)
 			c.write(ctx, 200, 300, 100)
+			Expect(segments(c.fs, cacheData)).To(HaveLen(3))
 			c.readsOf(ctx, 0, 30_000)
 			// Each is the first sample of a later segment.
 			c.expectCached(ctx, nil, []int{10_000, 20_000})
