@@ -344,14 +344,9 @@ func retrieveEnumeration(
 	return e, nil
 }
 
-// dropUndrawnLooks gives each stored symbol with no commands its symbol.DrawnLooks.
+// dropUndrawnLooks gives each stored symbol its symbol.DrawnLooks.
 func dropUndrawnLooks(ctx context.Context, tx gorp.Tx) error {
 	return gorp.NewUpdate[symbol.Key, *symbol.Symbol]().
-		Where(gorp.Match[symbol.Key, *symbol.Symbol](func(
-			_ gorp.Context, sym *symbol.Symbol,
-		) (bool, error) {
-			return len(sym.Data.Commands) == 0, nil
-		})).
 		Change(func(_ gorp.Context, sym *symbol.Symbol) *symbol.Symbol {
 			sym.Data.Looks = symbol.DrawnLooks(sym.Data)
 			return sym
