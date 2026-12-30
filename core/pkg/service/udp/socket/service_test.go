@@ -97,8 +97,8 @@ var _ = Describe("Service", func() {
 				return &r
 			},
 			Handle: func(r *socket.Socket) handle.Handle { return r.Handle },
-			Create: func(ctx context.Context, r *socket.Socket) error {
-				return svc.NewWriter(tx).Create(ctx, r)
+			Create: func(ctx context.Context, r *socket.Socket, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
 			SetHandle: func(
 				ctx context.Context,

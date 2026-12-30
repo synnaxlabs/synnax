@@ -185,8 +185,8 @@ var _ = Describe("Service", func() {
 				return &r
 			},
 			Handle: func(r *broker.Broker) handle.Handle { return r.Handle },
-			Create: func(ctx context.Context, r *broker.Broker) error {
-				return svc.NewWriter(tx).Create(ctx, r)
+			Create: func(ctx context.Context, r *broker.Broker, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
 			CreateLater: func(ctx context.Context, r *broker.Broker) error {
 				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)

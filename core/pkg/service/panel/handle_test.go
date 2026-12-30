@@ -35,8 +35,8 @@ var _ = svctestutil.DescribeHandles(func(
 			}))
 		},
 		Handle: func(e *panel.Panel) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *panel.Panel) error {
-			return svc.NewWriter(tx).Create(ctx, e)
+		Create: func(ctx context.Context, e *panel.Panel, rename bool) error {
+			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		SetHandle: func(ctx context.Context, key panel.Key, h handle.Handle) error {
 			return svc.NewWriter(tx).Apply(ctx, key, panel.NewSetAction(

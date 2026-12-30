@@ -32,8 +32,8 @@ var _ = svctestutil.DescribeHandles(func(
 			return &role.Role{Key: uuid.New(), Name: name, Handle: h}
 		},
 		Handle: func(e *role.Role) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *role.Role) error {
-			return svc.NewWriter(tx, false).Create(ctx, e)
+		Create: func(ctx context.Context, e *role.Role, rename bool) error {
+			return svc.NewWriter(tx, false).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		Matched: func(
 			ctx context.Context,

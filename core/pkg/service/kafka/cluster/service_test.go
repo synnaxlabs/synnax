@@ -204,8 +204,8 @@ var _ = Describe("Service", func() {
 				return &r
 			},
 			Handle: func(r *cluster.Cluster) handle.Handle { return r.Handle },
-			Create: func(ctx context.Context, r *cluster.Cluster) error {
-				return svc.NewWriter(tx).Create(ctx, r)
+			Create: func(ctx context.Context, r *cluster.Cluster, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
 			CreateLater: func(ctx context.Context, r *cluster.Cluster) error {
 				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)

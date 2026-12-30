@@ -46,8 +46,8 @@ var _ = svctestutil.DescribeHandles(func(
 			}
 		},
 		Handle: func(e *device.Device) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *device.Device) error {
-			return svc.NewWriter(tx).Create(ctx, e)
+		Create: func(ctx context.Context, e *device.Device, rename bool) error {
+			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		CreateLater: func(ctx context.Context, e *device.Device) error {
 			return svc.NewWriter(tx).WithHandlesLater().Create(ctx, e)

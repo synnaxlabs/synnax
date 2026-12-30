@@ -36,8 +36,8 @@ var _ = svctestutil.DescribeHandles(func(
 			return &icd.ICD{Key: uuid.New(), Name: name, Handle: h}
 		},
 		Handle: func(e *icd.ICD) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, e *icd.ICD) error {
-			return svc.NewWriter(tx).Create(ctx, e)
+		Create: func(ctx context.Context, e *icd.ICD, rename bool) error {
+			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		SetHandle: func(ctx context.Context, key icd.Key, h handle.Handle) error {
 			return svc.NewWriter(tx).Apply(ctx, key, icd.NewSetAction(

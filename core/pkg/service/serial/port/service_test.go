@@ -103,8 +103,8 @@ var _ = Describe("Service", func() {
 				return &r
 			},
 			Handle: func(r *port.Port) handle.Handle { return r.Handle },
-			Create: func(ctx context.Context, r *port.Port) error {
-				return svc.NewWriter(tx).Create(ctx, r)
+			Create: func(ctx context.Context, r *port.Port, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
 			SetHandle: func(
 				ctx context.Context,

@@ -97,8 +97,8 @@ var _ = Describe("Service", func() {
 				return &r
 			},
 			Handle: func(r *controller.Controller) handle.Handle { return r.Handle },
-			Create: func(ctx context.Context, r *controller.Controller) error {
-				return svc.NewWriter(tx).Create(ctx, r)
+			Create: func(ctx context.Context, r *controller.Controller, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
 			},
 			SetHandle: func(
 				ctx context.Context,
