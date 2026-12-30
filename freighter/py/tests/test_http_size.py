@@ -7,10 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import gzip
 import json
 import threading
 import time
-import zlib
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -182,10 +182,10 @@ def endless_url() -> Iterator[URL]:
             self.send_response(200)
             self.send_header("Content-Encoding", "gzip")
             self.end_headers()
-            packer = zlib.compressobj(wbits=31)
+            member = gzip.compress(bytes(1 << 20))
             try:
                 while True:
-                    self.wfile.write(packer.compress(bytes(1 << 20)))
+                    self.wfile.write(member)
             except OSError:
                 pass
 
