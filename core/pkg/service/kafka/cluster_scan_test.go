@@ -35,8 +35,10 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
 var _ = Describe("Cluster scan", func() {
@@ -715,6 +717,28 @@ var _ = Describe("Cluster scan", func() {
 				Expect(stat.Description).To(MatchRegexp(
 					`^[A-Z].*[^.]\. Check that the TLS and SASL settings match the ` +
 						`listener of the broker\.$`,
+				))
+			},
+		)
+
+		It("Should name the grant that a user without access to the metadata needs",
+			func(ctx SpecContext) {
+				fake := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
+				DeferCleanup(fake.Close)
+				fake.ControlKey(
+					int16(kmsg.Metadata),
+					func(req kmsg.Request) (kmsg.Response, error, bool) {
+						fake.KeepControl()
+						res := req.ResponseKind().(*kmsg.MetadataResponse)
+						res.ErrorCode = kerr.ClusterAuthorizationFailed.Code
+						return res, nil, true
+					},
+				)
+				stat := testCluster(ctx, newCluster(brokers(fake)))
+				expectFailure(stat, "Not authorized to read metadata")
+				Expect(stat.Description).To(MatchRegexp(
+					`^[A-Z].*[^.]\. Grant the user the Describe operation on the ` +
+						`cluster\.$`,
 				))
 			},
 		)

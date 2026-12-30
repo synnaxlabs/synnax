@@ -63,9 +63,9 @@ var _ = Describe("Discover", func() {
 			return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 		}
 
-		// critical returns a TLS server whose self-signed certificate has a critical
-		// extension that no verifier handles.
-		critical := func() *httptest.Server {
+		// selfSigned returns a TLS server whose self-signed certificate has the changes
+		// of edit.
+		selfSigned := func(edit func(*x509.Certificate)) *httptest.Server {
 			GinkgoHelper()
 			key := MustSucceed(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 			tmpl := &x509.Certificate{
@@ -77,12 +77,8 @@ var _ = Describe("Discover", func() {
 				BasicConstraintsValid: true,
 				IsCA:                  true,
 				IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
-				ExtraExtensions: []pkix.Extension{{
-					Id:       asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1},
-					Critical: true,
-					Value:    []byte{0x05, 0x00},
-				}},
 			}
+			edit(tmpl)
 			der := MustSucceed(
 				x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key),
 			)
@@ -142,7 +138,13 @@ var _ = Describe("Discover", func() {
 
 		It("Should not trust a certificate with an unhandled critical extension",
 			func(ctx SpecContext) {
-				server := critical()
+				server := selfSigned(func(c *x509.Certificate) {
+					c.ExtraExtensions = []pkix.Extension{{
+						Id:       asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1},
+						Critical: true,
+						Value:    []byte{0x05, 0x00},
+					}}
+				})
 				expectRejected(
 					handshake(ctx, server, trusting(server)),
 					"Certificate not trusted",
@@ -151,6 +153,29 @@ var _ = Describe("Discover", func() {
 				)
 			},
 		)
+
+		It("Should reject a certificate that expired", func(ctx SpecContext) {
+			server := selfSigned(func(c *x509.Certificate) {
+				c.NotBefore = time.Now().Add(-2 * time.Hour)
+				c.NotAfter = time.Now().Add(-time.Hour)
+			})
+			expectRejected(
+				handshake(ctx, server, trusting(server)),
+				"Certificate not valid",
+				"Check the dates and the usage of the certificate of the server.",
+			)
+		})
+
+		It("Should report a server that closes the connection", func(ctx SpecContext) {
+			conn, peer := net.Pipe()
+			DeferCleanup(conn.Close)
+			Expect(peer.Close()).To(Succeed())
+			expectFailure(
+				driver.Handshake(ctx, conn, "127.0.0.1:9093", nil),
+				"TLS handshake failed",
+				"Check that this port of the server uses TLS.",
+			)
+		})
 
 		It("Should reject a certificate that does not name the host",
 			func(ctx SpecContext) {
