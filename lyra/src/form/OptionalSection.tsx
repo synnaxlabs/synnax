@@ -40,7 +40,8 @@ export interface OptionalSectionProps extends PropsWithChildren {
  * A group of fields that work when nobody touches them, inside stacked `Sections`. It
  * starts closed. Its header then says what the fields hold and how many differ from the
  * defaults. It opens when one of its fields has an error, and cannot close until the
- * error is gone. Its caret hangs 3.5rem into the margin before the title.
+ * error is gone. Its caret hangs 3.5rem into the margin before the title. Set
+ * `--pluto-form-label-column` to fit its labels, so no control moves when it opens.
  */
 export const OptionalSection = ({
   title,
