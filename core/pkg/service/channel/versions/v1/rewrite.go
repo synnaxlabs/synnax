@@ -197,6 +197,9 @@ type Result struct {
 	// Unused are the lines that were only a value and that can have an effect, in order
 	// (LoneValues).
 	Unused []UnusedLine
+	// Rejected is the error of the first line of the text that Arc now rejects, or nil
+	// (LoneValues).
+	Rejected *diagnostics.Diagnostic
 }
 
 // TextRewriter rewrites the texts of one holder, such as the bodies of one graph.
@@ -1089,9 +1092,9 @@ func position(text string, offset int) (int, int) {
 	return line, utf8.RuneCountInString(text[lineStart:offset])
 }
 
-// TextSites returns each kept reference of res, each with a Dash, and each line of
-// Unused as a text site of holder. function names the graph function that holds the
-// text, or is empty for none.
+// TextSites returns each kept reference of res, each with a Dash, each line of Unused,
+// and the line of Rejected as a text site of holder. function names the graph function
+// that holds the text, or is empty for none.
 func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 	var sites []TextSite
 	for _, r := range res.References {
@@ -1118,6 +1121,15 @@ func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 			Line:     u.Line,
 			Column:   u.Column,
 			Unused:   u.Unused,
+		})
+	}
+	if r := res.Rejected; r != nil {
+		sites = append(sites, TextSite{
+			Holder:   holder,
+			Function: function,
+			Line:     int(r.Range.Start.Line) + 1,
+			Column:   int(r.Range.Start.Character),
+			Rejected: r.Message,
 		})
 	}
 	return sites

@@ -180,6 +180,16 @@ var _ = Describe("Lines", func() {
 		Entry("at the start of a flow in a stage", "stage s {\n    W q.pt_01 -> b\n}"),
 	)
 
+	It("Should fix the lines beside a line that can hold a channel path", func() {
+		fixed, ok := parser.FixLines(
+			"stage s {\n    W q.pt_01 -> b\n    f() -> c, g() -> d\n}",
+		)
+		Expect(ok).To(BeTrue())
+		Expect(fixed).To(Equal(
+			"stage s {\n    W q.pt_01 -> b\n    f() -> c\n    g() -> d\n}",
+		))
+	})
+
 	DescribeTable("Should split a line with a value that is no part of a channel path",
 		func(source, want string) {
 			fixed, ok := parser.FixLines(source)

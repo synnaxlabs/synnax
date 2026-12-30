@@ -53,6 +53,9 @@ type TextSite struct {
 	// Unused is set on a line that was only a value and that the upgrade changed. The
 	// site then has no Name.
 	Unused Unused `json:"unused,omitempty"`
+	// Rejected is the error of a line that Arc now rejects and the upgrade kept. The
+	// site then has no Name.
+	Rejected string `json:"rejected,omitempty"`
 }
 
 // Report returns the message and the description of the warning about s, in the text of
@@ -67,6 +70,13 @@ func (s TextSite) Report(holder string) (message, description string) {
 	}
 	where := fmt.Sprintf("The text of %s %q", noun, holder)
 	at := fmt.Sprintf("line %d, column %d", s.Line, s.Column+1)
+	if s.Rejected != "" {
+		return "Kept a line that Arc no longer accepts", fmt.Sprintf(
+			"%s does not compile: %s, at %s. The upgrade found no text that does the "+
+				"same, so it kept the line. Edit the line.",
+			where, s.Rejected, at,
+		)
+	}
 	switch s.Unused {
 	case UnusedKept:
 		return "Changed a line that is only a value", fmt.Sprintf(

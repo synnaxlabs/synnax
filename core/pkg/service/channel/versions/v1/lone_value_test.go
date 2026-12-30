@@ -146,6 +146,13 @@ var _ = Describe("LoneValues", func() {
 		Expect(res.Unused).To(BeEmpty())
 	})
 
+	It("Should report a line that Arc still rejects", func(ctx SpecContext) {
+		const text = "stage s {\n    pt -> gone(), 1 -> gone()\n}"
+		res := rewrite(ctx, v1.FormProgram, text)
+		Expect(res.Text).To(Equal(text))
+		Expect(res.Rejected).To(HaveValue(HaveField("Range.Start.Line", uint32(1))))
+	})
+
 	const bump = "func bump() f64 {\n    return 1.0\n}\n"
 
 	DescribeTable("Should put a value of a stage with no effect in a comment",

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -54,8 +55,8 @@ type LoneValues struct {
 
 var _ TextRewriter = LoneValues{}
 
-// RewriteAll implements TextRewriter. A text that a v0.62 Core could not parse stays as
-// it is.
+// RewriteAll implements TextRewriter. The result of a text with a line that Arc still
+// rejects has it in Rejected. A text that a v0.62 Core could not parse stays as it is.
 func (l LoneValues) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
 	results := make([]Result, len(srcs))
 	for i, src := range srcs {
@@ -75,8 +76,29 @@ func (l LoneValues) RewriteAll(ctx context.Context, srcs []Source) ([]Result, er
 			}
 		}
 		results[i].Text, results[i].Unused = w.text(), w.unused
+		if diag := parseErrors(src.Form, results[i].Text); diag != nil {
+			results[i].Rejected = &(*diag)[0]
+		}
 	}
 	return results, nil
+}
+
+// parseErrors returns the errors that Arc now gives for the syntax of raw, or nil.
+func parseErrors(form Form, raw string) *diagnostics.Diagnostics {
+	switch form {
+	case FormCalculation:
+		_, diag := parser.ParseBody(raw)
+		if diag == nil {
+			return nil
+		}
+		return parser.UnwrapDiagnostics(diag, raw)
+	case FormBody:
+		_, diag := parser.ParseBlock(raw)
+		return diag
+	case FormProgram, FormModule:
+	}
+	_, diag := parser.Parse(raw)
+	return diag
 }
 
 // loneValueRewrite holds the changes of LoneValues to one text.

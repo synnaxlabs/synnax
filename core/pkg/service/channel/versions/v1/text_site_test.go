@@ -16,10 +16,12 @@ import (
 	. "github.com/onsi/gomega"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Text sites", func() {
@@ -115,6 +117,26 @@ var _ = Describe("Text sites", func() {
 		Entry("that runs at other times", v1.UnusedSampled,
 			"Changed when a line of a stage runs", "It now runs on each new sample"),
 	)
+
+	It("Should report a line that Arc now rejects", func() {
+		res := v1.Result{Rejected: &diagnostics.Diagnostic{
+			Message: "two statements on one line",
+			Range:   protocol.Range{Start: protocol.Position{Line: 1, Character: 4}},
+		}}
+		sites := res.TextSites(calc, "")
+		Expect(sites).To(Equal([]v1.TextSite{{
+			Holder:   calc,
+			Line:     2,
+			Column:   4,
+			Rejected: "two statements on one line",
+		}}))
+		message, description := sites[0].Report("doubled")
+		Expect(message).To(Equal("Kept a line that Arc no longer accepts"))
+		Expect(description).To(Equal(`The text of calculated channel "doubled" does ` +
+			"not compile: two statements on one line, at line 2, column 5. The " +
+			"upgrade found no text that does the same, so it kept the line. Edit " +
+			"the line."))
+	})
 
 	It("Should return a site for each line that was only a value", func() {
 		res := v1.Result{Unused: []v1.UnusedLine{

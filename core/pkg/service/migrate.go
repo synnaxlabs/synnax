@@ -149,10 +149,10 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
-// loneValueMigration puts in a comment each line of a function of an Arc that is only a
-// value and has no effect (channelv1.LoneValues), and stages each line that Arc now
-// rejects for the report. It runs after dashedArcMigration, so each name is whole, and
-// before every pass that needs the text of an Arc to compile.
+// loneValueMigration rewrites each line of a function or a stage of an Arc that is only
+// a value (channelv1.LoneValues), and stages for the report each one that can have an
+// effect and a line that Arc still rejects. It runs after dashedArcMigration, so each
+// name is whole, and before every pass that needs the text of an Arc to compile.
 var loneValueMigration = migrate.New(
 	"v63_lone_values",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {

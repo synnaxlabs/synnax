@@ -19,9 +19,10 @@ import (
 
 // FixLines returns source with each item on lines of its own, and with each line break
 // at a place where a line can end. The items of source stay as cfg reads them. A value
-// alone on a line of a function has no such form, so it stays. FixLines returns source
-// and false when source has a syntax error or it finds no form with the same items and
-// comments.
+// alone on a line of a function has no such form, so it stays, and so does a line that
+// can hold one channel path with a space in it. FixLines returns source and false when
+// source has a syntax error, when only such paths are left to fix, or when it finds no
+// form with the same items and comments.
 func FixLines(source string, cfgs ...Config) (string, bool) {
 	return fixLines(source, ConfigOf(cfgs...), 0, (*ArcParser).Program)
 }
@@ -55,17 +56,21 @@ func fixLines[T antlr.Tree](
 	}
 	kept := comments(stream.GetAllTokens())
 	runes := []rune(source)
-	var edits []edit
+	var (
+		edits   []edit
+		skipped bool
+	)
 	for _, v := range checkLayout(
 		tree, runes, stream.GetAllTokens(), false, bodyStart > 0,
 	) {
 		if v.path && !cfg.FreeLines {
-			return source, false
+			skipped = true
+			continue
 		}
 		edits = append(edits, v.edits...)
 	}
 	if len(edits) == 0 {
-		return source, true
+		return source, !skipped
 	}
 	fixed := applyEdits(runes, edits)
 	cfg.FreeLines = false
