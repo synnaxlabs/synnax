@@ -10,6 +10,8 @@
 package framer_test
 
 import (
+	"bytes"
+	"io"
 	"time"
 	"uuid"
 
@@ -28,10 +30,28 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// errKeyRead is the error of each read of the key of an unreadableKey.
+var errKeyRead = errors.New("the store cannot read the key")
+
+// unreadableKey is a store that fails each read of a key that holds key.
+type unreadableKey struct {
+	kv.DB
+	key []byte
+}
+
+func (u unreadableKey) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	if bytes.Contains(key, u.key) {
+		return nil, nil, errKeyRead
+	}
+	return u.DB.Get(key, opts...)
+}
 
 var _ = Describe("Task commands", func() {
 	var r rack.Rack
@@ -76,9 +96,14 @@ var _ = Describe("Task commands", func() {
 		}
 		return u.ResourceID()
 	}
-	// send writes the samples to the task command channel as subject, and returns the
-	// error that ends the writer.
-	send := func(ctx SpecContext, subject resource.ID, samples ...any) error {
+	// sendTo writes the samples to the task command channel of api as subject, and
+	// returns the error that ends the writer.
+	sendTo := func(
+		ctx SpecContext,
+		api *apiframer.Service,
+		subject resource.ID,
+		samples ...any,
+	) error {
 		GinkgoHelper()
 		key := svc.Task.CommandChannelKey()
 		client, server := freightertestutil.NewStreams[
@@ -86,7 +111,7 @@ var _ = Describe("Task commands", func() {
 			apiframer.WriterResponse,
 		](ctx)
 		done := make(chan error, 1)
-		go func() { done <- apiSvc.Write(subjectCtx(ctx, subject), server) }()
+		go func() { done <- api.Write(subjectCtx(ctx, subject), server) }()
 		Expect(client.Send(apiframer.WriterRequest{
 			Config: apiframer.WriterConfig{
 				Keys:           channel.Keys{key},
@@ -103,6 +128,10 @@ var _ = Describe("Task commands", func() {
 		var err error
 		Eventually(done).WithTimeout(5 * time.Second).Should(Receive(&err))
 		return err
+	}
+	send := func(ctx SpecContext, subject resource.ID, samples ...any) error {
+		GinkgoHelper()
+		return sendTo(ctx, apiSvc, subject, samples...)
 	}
 	command := func(t task.Task, cmdType string, args msgpack.EncodedJSON) task.Command {
 		return task.Command{Task: t.Key, Type: cmdType, Key: "cmd", Args: args}
@@ -359,6 +388,16 @@ var _ = Describe("Task commands", func() {
 			Type: "list",
 			Key:  "cmd",
 		})).To(MatchError(access.ErrDenied))
+	})
+
+	It("Should return the error of a failed task read", func(ctx SpecContext) {
+		t := createTask(ctx, "kafka_scan")
+		api := openService(svc, db, apiframer.ServiceConfig{
+			DB: gorp.Wrap(unreadableKey{DB: db.DB, key: t.Key[:]}),
+		})
+		subject := operator(ctx, access.ActionUpdate, t.ResourceID())
+		Expect(sendTo(ctx, api, subject, command(t, "test_connection", nil))).
+			To(MatchError(errKeyRead))
 	})
 
 	DescribeTable("Samples that only read a stored record",
