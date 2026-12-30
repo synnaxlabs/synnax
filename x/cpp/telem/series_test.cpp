@@ -1403,6 +1403,30 @@ TEST(SeriesFromBytes, Variable) {
     ASSERT_EQ(s.strings(), (std::vector<std::string>{"hi", "x"}));
 }
 
+/// @brief it should keep only the samples before one whose length passes the end.
+TEST(SeriesFromBytes, VariableKeepsWholeSamples) {
+    const std::vector<std::uint8_t> bytes = {2, 0, 0, 0, 'h', 'i', 9, 0, 0, 0, 'x'};
+    const auto s = Series::from_bytes(STRING_T, bytes.size(), bytes);
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.byte_size(), 6);
+    ASSERT_EQ(s.strings(), std::vector<std::string>{"hi"});
+    std::vector<std::string_view> views;
+    s.view_samples(views);
+    ASSERT_EQ(views, std::vector<std::string_view>{"hi"});
+    ASSERT_EQ(s.at<std::string>(0), "hi");
+}
+
+/// @brief it should keep only the samples of a message before one whose length passes
+/// the end.
+TEST(SeriesFromProto, VariableKeepsWholeSamples) {
+    auto pb = Series(std::vector<std::string>{"hi", "x"}).to_proto();
+    (*pb.mutable_data())[6] = 9;
+    const auto s = ASSERT_NIL_P(Series::from_proto(pb));
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.byte_size(), 6);
+    ASSERT_EQ(s.strings(), std::vector<std::string>{"hi"});
+}
+
 /// @brief it should build a boolean series from samples packed one to a bit, lowest bit
 /// first.
 TEST(SeriesFromBytes, PackedBoolean) {
