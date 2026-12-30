@@ -120,7 +120,7 @@ var _ = Describe("Units", func() {
 				Entry(
 					"a blank text",
 					units.Selection{Texts: map[channel.Key]string{pt1: " "}},
-					"texts.1",
+					"units.texts.1",
 				),
 				Entry(
 					"a text and a key for one channel",
@@ -457,7 +457,7 @@ var _ = Describe("Units", func() {
 				),
 				Entry("a blank text",
 					units.Selection{Texts: map[channel.Key]string{pt1: ""}},
-					"texts.1",
+					"units.texts.1",
 				),
 			)
 		})

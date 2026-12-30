@@ -55,6 +55,7 @@ var _ = Describe("Service", func() {
 		))
 		store.TS.SetRecordedClocks(nil)
 		svc = MustSucceed(framer.OpenService(framer.ServiceConfig{TS: store.TS}))
+		svc.SetChannelResolver(records{})
 	})
 	stream := func(
 		ctx SpecContext,

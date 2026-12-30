@@ -148,6 +148,30 @@ var _ = Describe("Units", func() {
 			Expect(fr.Get(idx).Series).To(HaveEach(HaveField("Unit", BeZero())))
 		})
 
+		It("Should give the unit of the writer to each series that a write returns",
+			func(ctx SpecContext) {
+				keys := []cesium.ChannelKey{idx, data}
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    testutil.Types(withIndex(idx, data, telem.Float64T)...),
+					Units:    map[cesium.ChannelKey]uint16{idx: bar, data: psi},
+					Clock:    idx,
+					Channels: keys,
+					Start:    10 * s,
+				}))
+				values := telem.NewSeriesV(1.0, 2)
+				values.Unit = bar
+				written, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					keys,
+					[]telem.Series{telem.NewSeriesSecondsTSV(10, 11), values},
+				), nil))
+				Expect(written.Get(data).Series).
+					To(ConsistOf(HaveField("Unit", Equal(psi))))
+				Expect(written.Get(idx).Series).
+					To(ConsistOf(HaveField("Unit", BeZero())))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+
 		DescribeTable("Should reduce each side of a change of unit alone",
 			func(
 				ctx SpecContext,

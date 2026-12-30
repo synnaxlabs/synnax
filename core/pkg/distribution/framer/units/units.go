@@ -43,11 +43,12 @@ func (s Selection) IsZero() bool {
 }
 
 // Validate returns an error wrapping validate.ErrValidation when s names a unit with
-// no text, or names two units for one channel.
+// no text, or names two units for one channel. Its path starts at units, the field that
+// holds a Selection in every request.
 func (s Selection) Validate() error {
 	v := validate.New()
 	for _, key := range slices.Sorted(maps.Keys(s.Texts)) {
-		field := "texts." + strconv.FormatUint(uint64(key), 10)
+		field := "units.texts." + strconv.FormatUint(uint64(key), 10)
 		v.NotEmptyString(field, unit.Normalize(s.Texts[key]))
 		_, both := s.Keys[key]
 		v.Ternary(field, both, "a channel cannot have a unit by text and by key")
@@ -118,7 +119,7 @@ func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
 		if _, has := ch.Units[named]; !has && named != 0 {
 			return validate.PathedError(
 				validate.Errorf("channel %q has no unit %d", ch.Name, named),
-				"keys."+strconv.FormatUint(uint64(key), 10),
+				"units.keys."+strconv.FormatUint(uint64(key), 10),
 			)
 		}
 		src.key, src.text = named, ch.Units[named]
