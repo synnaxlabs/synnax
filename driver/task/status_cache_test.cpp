@@ -183,6 +183,17 @@ synnax::task::Task new_task(const std::string &name) {
     return {.key = x::uuid::create(), .name = name};
 }
 
+/// @brief it should start the description with a capital.
+TEST(StatusCacheTest, StartsTheDescriptionWithACapital) {
+    const auto task = new_task("refused");
+    const auto cache = cache_with(holding(task));
+    auto status = message_status(task, "Failed to start task");
+    status.description = "failed to open serial port COM3";
+    cache->set(status);
+    const auto latest = cache->latest(synnax::task::resource_id(task.key));
+    EXPECT_EQ(latest.value().description, "Failed to open serial port COM3");
+}
+
 /// @brief it should return from set, and read the latest status, while the Core does
 /// not answer a write.
 TEST(StatusCacheTest, SetDoesNotWaitOnTheCore) {

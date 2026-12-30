@@ -39,7 +39,7 @@ public:
         this->count++;
         if (this->described.size() < MAX_DESCRIBED)
             this->described.push_back(
-                channel + " (" + tag + "): " + common::error_sentence(err)
+                "Channel " + channel + " (" + tag + "): " + common::error_sentence(err)
             );
     }
 

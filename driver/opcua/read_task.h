@@ -144,6 +144,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return this->time_name;
     }
 
+    /// @returns what a problem of node i is about, such as "Channel valve".
+    [[nodiscard]] std::string subject(const std::size_t i) const {
+        return (i < this->channels.size() ? "Channel " : "Node ") + this->node_name(i);
+    }
+
     /// @returns whether the time of each read times channel i. A virtual channel has no
     /// stored time.
     [[nodiscard]] bool timed(const std::size_t i) const {
@@ -511,11 +516,11 @@ protected:
     /// the server lacks it.
     [[nodiscard]] std::string
     bad_status(const std::size_t i, const UA_StatusCode status) const {
-        const auto &name = this->cfg.node_name(i);
+        const auto subject = this->cfg.subject(i);
         if (!this->positions[i].has_value())
-            return name + ": the server has no namespace " +
+            return subject + ": the server has no namespace " +
                    this->cfg.node(i).id.namespace_uri() + ".";
-        return errors::channel_status(name, status);
+        return errors::value_status(subject, status);
     }
 
     x::errors::Error connect() {
@@ -533,16 +538,15 @@ protected:
         Quality &q,
         const Convert &convert
     ) const {
-        const auto &name = this->cfg.node_name(i);
         if (UA_StatusCode_isBad(result.status)) {
             q.add_bad(this->bad_status(i, result.status));
             return std::nullopt;
         }
         if (UA_StatusCode_isUncertain(result.status))
-            q.add_uncertain(errors::channel_status(name, result.status));
+            q.add_uncertain(errors::value_status(this->cfg.subject(i), result.status));
         auto [v, err] = convert(result.value);
         if (!err) return std::move(v);
-        q.add_bad(name + ": " + err.data() + ".");
+        q.add_bad(this->cfg.subject(i) + ": " + err.data() + ".");
         return std::nullopt;
     }
 
