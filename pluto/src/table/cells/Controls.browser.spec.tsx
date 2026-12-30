@@ -9,8 +9,6 @@
 
 import "@/table/Table.css";
 
-import "@/table/Table.css";
-
 import { type channel, DataType, type Synnax, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
