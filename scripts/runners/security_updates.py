@@ -172,7 +172,8 @@ class Updates:
 
     def install_groups(self) -> bool:
         """Installs the security updates, a group at a time. Tries each package once, so
-        one that fails does not hold back the others.
+        a download that fails does not hold back the other groups. A package that dpkg
+        cannot configure does, until its cause is gone.
 
         :returns: whether every group ended with no error, and none is left."""
         ok = True
