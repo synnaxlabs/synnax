@@ -12,11 +12,12 @@ import { compare } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
 import {
+  aggregationsOf,
   type Choice,
   choicesOf,
   CORE,
   keyOf,
-  nameChoice,
+  type Reduction,
 } from "@/feature/core-link/sources/choice";
 import { Channel } from "@/platform/channel";
 
@@ -88,9 +89,31 @@ export interface Line {
   holder?: string;
   total: number;
   copied: number;
-  /** How many channels are copied with fewer samples, by their choice. */
-  thinned: ReadonlyMap<number, number>;
+  /** How many channels are copied with fewer samples, by how: "at 1 of 10". */
+  thinned: ReadonlyMap<string, number>;
 }
+
+/**
+ * @returns what a channel gets from the choice of a line above it: the first sample of
+ * each group when it has no value of the kind that the line asks for.
+ */
+const follow = (choice: Choice, channel: channel.Channel): Choice =>
+  choice === "none" || aggregationsOf(channel).includes(choice.aggregation)
+    ? choice
+    : { ...choice, aggregation: "decimate" };
+
+/** Says how a line is copied with fewer samples, such as "as averages of 10". */
+const sayHow = ({ every, aggregation }: Reduction): string => {
+  const samples = every.toLocaleString();
+  switch (aggregation) {
+    case "decimate":
+      return `at 1 of ${samples}`;
+    case "average":
+      return `as averages of ${samples}`;
+    case "min_max":
+      return `as min/max of ${samples}`;
+  }
+};
 
 /** @returns the line of the branch and of each branch and leaf in it, by key. */
 export const toLines = (
@@ -109,26 +132,28 @@ export const toLines = (
     const choice = own ?? above;
     const base = { key, name, choice, isOwn: own != null, holder };
     if ("channel" in node) {
+      const choice = own ?? follow(above, node.channel);
       const line: Line = {
         ...base,
+        choice,
         channel: node.channel,
         total: 1,
         copied: choice === "none" ? 0 : 1,
-        thinned: new Map(choice === "none" || choice === 1 ? [] : [[choice, 1]]),
+        thinned: new Map(
+          choice === "none" || choice.every === 1 ? [] : [[sayHow(choice), 1]],
+        ),
       };
       lines.set(key, line);
       return line;
     }
-    const thinned = new Map<number, number>();
+    const thinned = new Map<string, number>();
     const line = { ...base, total: 0, copied: 0, thinned };
     lines.set(key, line);
     [...node.branches, ...node.leaves].forEach((child) => {
       const held = visit(child, choice, name);
       line.total += held.total;
       line.copied += held.copied;
-      held.thinned.forEach((n, every) =>
-        thinned.set(every, (thinned.get(every) ?? 0) + n),
-      );
+      held.thinned.forEach((n, how) => thinned.set(how, (thinned.get(how) ?? 0) + n));
     });
     return line;
   };
@@ -154,10 +179,7 @@ export const summarize = ({ total, copied, thinned }: Line): string => {
       : `${copied.toLocaleString()} of ${total.toLocaleString()} ${all}`;
   if (thinned.size === 0) return count;
   const few = [...thinned.values()].reduce((a, b) => a + b, 0);
-  const how =
-    thinned.size === 1
-      ? `at ${nameChoice(thinned.keys().next().value!)}`
-      : "with fewer samples";
+  const how = thinned.size === 1 ? thinned.keys().next().value! : "with fewer samples";
   return few === copied
     ? `${count} ${how}`
     : `${count}, ${few.toLocaleString()} of them ${how}`;

@@ -90,7 +90,10 @@ func (s *sender) beat(ctx context.Context) error {
 
 // wholeCore returns a config that copies every channel that a spec makes.
 func wholeCore(to link.Key) linkcopy.Config {
-	return linkcopy.Config{Link: to, Sources: []linkcopy.Source{{Every: 1}}}
+	return linkcopy.Config{
+		Link:    to,
+		Sources: []linkcopy.Source{{Every: 1, Aggregation: telem.AggregationDecimate}},
+	}
 }
 
 // reopen closes the factory of s and opens a new one, as a restart of the Core does.
@@ -607,7 +610,7 @@ var _ = Describe("Copy", func() {
 				Item: &linkcopy.Item{
 					Variant: linkcopy.GroupItem{Group: tanks.Key},
 				},
-				Every: 1, Excluded: true,
+				Every: 1, Aggregation: telem.AggregationDecimate, Excluded: true,
 			})
 			t = here.newTask(ctx, "Copy", cfg)
 			DeferCleanup(here.start(ctx, t))
@@ -764,7 +767,12 @@ var _ = Describe("Copy", func() {
 		t := here.newTask(ctx, "Copy", linkcopy.Config{
 			Link: line,
 			Sources: []linkcopy.Source{
-				{Item: item(keys[0]), Every: 1}, {Item: item(keys[1]), Every: 1},
+				{
+					Item:        item(keys[0]),
+					Every:       1,
+					Aggregation: telem.AggregationDecimate,
+				},
+				{Item: item(keys[1]), Every: 1, Aggregation: telem.AggregationDecimate},
 			},
 		})
 		stop := here.start(ctx, t)
@@ -803,7 +811,7 @@ var _ = Describe("Copy", func() {
 			Item: &linkcopy.Item{
 				Variant: linkcopy.GroupItem{Group: here.Metrics.Folder()},
 			},
-			Every: 1,
+			Every: 1, Aggregation: telem.AggregationDecimate,
 		})
 		t := here.newTask(ctx, "Copy", cfg)
 		DeferCleanup(here.start(ctx, t))
@@ -864,7 +872,12 @@ var _ = Describe("Copy", func() {
 			stop()
 			cfg := everything()
 			cfg.Sources = append(cfg.Sources, linkcopy.Source{
-				Item: item(keys[0]), Every: 1, Excluded: true,
+				Item: item(
+					keys[0],
+				),
+				Every:       1,
+				Aggregation: telem.AggregationDecimate,
+				Excluded:    true,
 			})
 			t.Config = encode(cfg)
 			here.setTask(ctx, t)
@@ -1070,6 +1083,7 @@ var _ = Describe("Copy", func() {
 		t := here.newTask(ctx, "Copy", everything())
 		stop := here.start(ctx, t)
 		here.arrive(ctx, other, keys, 1, 5)
+		here.settle(ctx, keys, 5)
 		stop()
 		wrong := everything()
 		wrong.Link = here.LinkTo(ctx, testutil.Serve(ctx, "Core C"), "Core C")
@@ -1278,14 +1292,101 @@ var _ = Describe("Copy", func() {
 			cfg := everything()
 			cfg.Sources = append(
 				cfg.Sources,
-				linkcopy.Source{Item: item(keys[1]), Every: 2},
-				linkcopy.Source{Item: item(keys[2]), Every: 1, Excluded: true},
+				linkcopy.Source{
+					Item:        item(keys[1]),
+					Every:       2,
+					Aggregation: telem.AggregationDecimate,
+				},
+				linkcopy.Source{
+					Item:        item(keys[2]),
+					Every:       1,
+					Aggregation: telem.AggregationDecimate,
+					Excluded:    true,
+				},
 			)
 			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
 			here.arrive(ctx, other, keys[:1], 1, 2, 3, 4)
 			here.arrive(ctx, other, keys[1:2], 1, 3)
 			Expect(here.copyOf(ctx, other, keys[2])).Error().
 				To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should copy averages and extremes, and note it on their copies", func(
+			ctx SpecContext,
+		) {
+			keys := here.channels(ctx, nil, "all", "mean", "ends")
+			// Sample 9 starts the third group, so the second one goes out.
+			here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+			cfg := everything()
+			cfg.Sources = append(cfg.Sources, linkcopy.Source{
+				Item: item(keys[1]), Every: 4, Aggregation: telem.AggregationAverage,
+			}, linkcopy.Source{
+				Item: item(keys[2]), Every: 4, Aggregation: telem.AggregationMinMax,
+			})
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
+			here.arrive(ctx, other, keys[:1], 1, 2, 3, 4, 5, 6, 7, 8, 9)
+			here.arrive(ctx, other, keys[1:2], 2, 6)
+			here.arrive(ctx, other, keys[2:], 1, 4, 5, 8)
+			for i, reduced := range []bool{false, true, true} {
+				Expect(here.copyOf(ctx, other, keys[i])).
+					To(HaveField("Reduced", reduced))
+			}
+		})
+
+		It("Should note on a copy that it gets averages from now on", func(
+			ctx SpecContext,
+		) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1, 2)
+			t := here.newTask(ctx, "Copy", everything())
+			stop := here.start(ctx, t)
+			here.arrive(ctx, other, keys, 1, 2)
+			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", false))
+			here.settle(ctx, keys, 2)
+			stop()
+			averages := everything()
+			averages.Sources = []linkcopy.Source{{
+				Every: 2, Aggregation: telem.AggregationAverage,
+			}}
+			t.Config = encode(averages)
+			here.setTask(ctx, t)
+			stop = here.start(ctx, t)
+			here.store(ctx, keys, 11, 13, 14)
+			here.arrive(ctx, other, keys, 1, 2, 12)
+			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", true))
+			here.settle(ctx, keys, 13)
+			stop()
+			t.Config = encode(everything())
+			here.setTask(ctx, t)
+			DeferCleanup(here.start(ctx, t))
+			here.store(ctx, keys, 21, 22)
+			here.arrive(ctx, other, keys, 1, 2, 12, 14, 21, 22)
+			Expect(here.copyOf(ctx, other, keys[0])).To(HaveField("Reduced", true))
+		})
+
+		It("Should copy the first sample of each group of text", func(
+			ctx SpecContext,
+		) {
+			text := channel.Channel{Name: "state", DataType: telem.StringT}
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Channel.NewWriter(tx).Create(ctx, &text)
+			})).To(Succeed())
+			w := MustSucceed(here.openWriter(ctx, channel.Keys{text.Key()}))
+			MustSucceed(w.Write(framer.Frame{}.
+				Append(w.Clocks()[text.Key()], telem.NewSeriesSecondsTSV(1, 2, 3)).
+				Append(text.Key(), telem.NewSeriesV("idle", "fill", "fire"))))
+			Expect(w.Close()).To(Succeed())
+			cfg := everything()
+			cfg.Sources[0].Every = 2
+			cfg.Sources[0].Aggregation = telem.AggregationAverage
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
+			Eventually(here.copyOf).WithArguments(ctx, other, text.Key()).
+				WithTimeout(20 * time.Second).
+				Should(HaveField("Reduced", false))
+			held := MustSucceed(here.copyOf(ctx, other, text.Key()))
+			Eventually(func() []string {
+				return other.StoredAs[string](ctx, held.Key())
+			}).WithTimeout(20 * time.Second).Should(Equal([]string{"idle", "fire"}))
 		})
 
 		DescribeTable(
@@ -1315,7 +1416,16 @@ var _ = Describe("Copy", func() {
 				gone := named(p.Key, folder.Key, keys[2])
 				cfg := everything()
 				cfg.Sources = []linkcopy.Source{
-					{Item: &gone, Every: 1}, {Item: item(keys[1]), Every: 1},
+					{
+						Item:        &gone,
+						Every:       1,
+						Aggregation: telem.AggregationDecimate,
+					},
+					{
+						Item:        item(keys[1]),
+						Every:       1,
+						Aggregation: telem.AggregationDecimate,
+					},
 				}
 				t := here.newTask(ctx, "Copy", cfg)
 				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1399,14 +1509,27 @@ var _ = Describe("Copy", func() {
 				))
 			},
 			Entry("with the whole Core twice", func(group.Key) []linkcopy.Source {
-				return []linkcopy.Source{{Every: 1}, {Every: 2}}
+				return []linkcopy.Source{
+					{Every: 1, Aggregation: telem.AggregationDecimate},
+					{Every: 2, Aggregation: telem.AggregationDecimate},
+				}
 			}, "sources.1.item: must not be in the list twice"),
 			Entry("with a folder of racks", func(folder group.Key) []linkcopy.Source {
 				return []linkcopy.Source{{
 					Item:  &linkcopy.Item{Variant: linkcopy.GroupItem{Group: folder}},
-					Every: 1,
+					Every: 1, Aggregation: telem.AggregationDecimate,
 				}}
 			}, "sources.0.item: must be a folder of channels"),
+			Entry("with extremes of 5 samples", func(group.Key) []linkcopy.Source {
+				return []linkcopy.Source{
+					{Every: 5, Aggregation: telem.AggregationMinMax},
+				}
+			}, "sources.0.every: must be an even number above 2"),
+			Entry("with extremes of 2 samples", func(group.Key) []linkcopy.Source {
+				return []linkcopy.Source{
+					{Every: 2, Aggregation: telem.AggregationMinMax},
+				}
+			}, "sources.0.every: must be an even number above 2"),
 			Entry("that keeps one of zero samples", func(group.Key) []linkcopy.Source {
 				return []linkcopy.Source{{}}
 			}, "every"),
@@ -1463,10 +1586,48 @@ var _ = Describe("Copy", func() {
 					Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return here.Channel.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
-					return []linkcopy.Source{{Item: item(ch.Key()), Every: 1}}
+					return []linkcopy.Source{
+						{
+							Item:        item(ch.Key()),
+							Every:       1,
+							Aggregation: telem.AggregationDecimate,
+						},
+					}
 				},
 				status.VariantWarning,
 				"virtual is virtual, so it has no stored samples. Take",
+			),
+			Entry(
+				"with an average of text",
+				func(ctx context.Context) []linkcopy.Source {
+					ch := channel.Channel{Name: "state", DataType: telem.StringT}
+					Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return here.Channel.NewWriter(tx).Create(ctx, &ch)
+					})).To(Succeed())
+					return []linkcopy.Source{{
+						Item:        item(ch.Key()),
+						Every:       2,
+						Aggregation: telem.AggregationAverage,
+					}}
+				},
+				status.VariantWarning,
+				"state has no average, since its data type is string. Take",
+			),
+			Entry(
+				"with an average of true and false",
+				func(ctx context.Context) []linkcopy.Source {
+					ch := channel.Channel{Name: "open", DataType: telem.BooleanT}
+					Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return here.Channel.NewWriter(tx).Create(ctx, &ch)
+					})).To(Succeed())
+					return []linkcopy.Source{{
+						Item:        item(ch.Key()),
+						Every:       2,
+						Aggregation: telem.AggregationAverage,
+					}}
+				},
+				status.VariantWarning,
+				"open has no average, since its data type is bool",
 			),
 		)
 	})
@@ -1493,6 +1654,35 @@ var _ = Describe("Copy", func() {
 			here.arrive(ctx, other, keys, 1, 3)
 		})
 
+		DescribeTable(
+			"Should let samples cross that an import stores in place of the newest",
+			func(ctx SpecContext, reopens bool) {
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1)
+				here.store(ctx, keys, 5, 6)
+				t := here.newTask(ctx, "Copy", everything())
+				stop := here.start(ctx, t)
+				here.arrive(ctx, other, keys, 1, 5, 6)
+				stop()
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (5 * telem.SecondTS).Range(9*telem.SecondTS),
+				)).To(Succeed())
+				if reopens {
+					here.reopen(ctx)
+				}
+				w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys: keys, Mode: framer.WriterModePersistOnly,
+					ControlSubject: control.Subject{Name: "Recorder"},
+				}))
+				MustSucceed(w.Write(secondsFrame(w, keys, 3, 4)))
+				Expect(w.Close()).To(Succeed())
+				DeferCleanup(here.start(ctx, t))
+				here.arrive(ctx, other, keys, 1, 3, 4)
+			},
+			Entry("while the task is stopped", false),
+			Entry("after the Core started again", true),
+		)
+
 		It("Should not cross when the copy keeps deleted samples", func(
 			ctx SpecContext,
 		) {
@@ -1506,6 +1696,36 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys, 9)
 			here.arrive(ctx, other, keys, 1, 2, 3, 9)
 		})
+
+		DescribeTable(
+			"Should cross only from when the copy no longer keeps deleted samples",
+			func(ctx SpecContext, reopens bool) {
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1, 2, 3)
+				cfg := everything()
+				cfg.KeepsDeleted = true
+				t := here.newTask(ctx, "Copy", cfg)
+				stop := here.start(ctx, t)
+				here.arrive(ctx, other, keys, 1, 2, 3)
+				here.settle(ctx, keys, 3)
+				stop()
+				remove(ctx, keys)
+				if reopens {
+					here.reopen(ctx)
+				}
+				cfg.KeepsDeleted = false
+				t.Config = encode(cfg)
+				DeferCleanup(here.start(ctx, t))
+				here.store(ctx, keys, 9)
+				here.arrive(ctx, other, keys, 1, 2, 3, 9)
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, (3 * telem.SecondTS).Range(4*telem.SecondTS),
+				)).To(Succeed())
+				here.arrive(ctx, other, keys, 1, 2, 9)
+			},
+			Entry("after a stop", false),
+			Entry("after the Core started again", true),
+		)
 	})
 
 	It("Should copy the older samples once the task copies from an earlier time", func(

@@ -480,6 +480,21 @@ func (m MultiSeries) AlignmentBounds() AlignmentBounds {
 	}
 }
 
+// Within returns the samples with the alignments in bounds, all of which one of the
+// series must hold. It returns false when none does.
+func (m MultiSeries) Within(bounds AlignmentBounds) (Series, bool) {
+	for _, s := range m.Series {
+		held, multiple := s.AlignmentBounds(), Alignment(s.Multiple())
+		if held.Lower > bounds.Lower || held.Upper < bounds.Upper {
+			continue
+		}
+		_, s = s.SplitAt(int64((bounds.Lower - held.Lower) / multiple))
+		s, _ = s.SplitAt(int64((bounds.Upper - bounds.Lower) / multiple))
+		return s, true
+	}
+	return Series{}, false
+}
+
 // Append appends a series of any data type to the MultiSeries.
 func (m MultiSeries) Append(series Series) MultiSeries {
 	m.Series = append(m.Series, series)

@@ -640,7 +640,7 @@ var _ = Describe("Plan", func() {
 			To(MatchError(query.ErrNotFound))
 		cfg := wholeCore(line)
 		cfg.Sources = append(cfg.Sources, linkcopy.Source{
-			Item: item(moved.Key()), Every: 1,
+			Item: item(moved.Key()), Every: 1, Aggregation: telem.AggregationDecimate,
 		})
 		Expect(here.factory.Plan(ctx, cfg)).Error().
 			To(invalid(moved.Name + " is a metric of this Core"))
@@ -662,22 +662,54 @@ var _ = Describe("Plan", func() {
 			Exec(ctx, here.DB)).To(Succeed())
 		Expect(metrics).ToNot(BeEmpty())
 		refuses(
-			linkcopy.Source{Item: item(metrics[0].Key()), Every: 1},
+			linkcopy.Source{
+				Item:        item(metrics[0].Key()),
+				Every:       1,
+				Aggregation: telem.AggregationDecimate,
+			},
 			metrics[0].Name+" is a metric of this Core, and metrics stay on their Core.",
 		)
 		folder := &linkcopy.Item{
 			Variant: linkcopy.GroupItem{Group: here.Metrics.Folder()},
 		}
 		refuses(
-			linkcopy.Source{Item: folder, Every: 1},
+			linkcopy.Source{
+				Item:        folder,
+				Every:       1,
+				Aggregation: telem.AggregationDecimate,
+			},
 			"The metrics of this Core stay on this Core.",
 		)
 		By("Taking a source that leaves them out")
 		cfg := wholeCore(line)
 		cfg.Sources = append(cfg.Sources, linkcopy.Source{
-			Item: folder, Every: 1, Excluded: true,
+			Item:        folder,
+			Every:       1,
+			Aggregation: telem.AggregationDecimate,
+			Excluded:    true,
 		})
 		Expect(here.factory.Plan(ctx, cfg)).To(HaveField("Taken", BeEmpty()))
+	})
+
+	It("Should take parts of any project, whatever the project of the task", func(
+		ctx SpecContext,
+	) {
+		cfg := wholeCore(line)
+		cfg.Sources = append(cfg.Sources, linkcopy.Source{
+			Item:  &linkcopy.Item{Variant: linkcopy.GroupItem{Group: tanks}},
+			Every: 1, Excluded: true, Aggregation: telem.AggregationDecimate,
+		}, linkcopy.Source{
+			Item: item(p01), Every: 10, Aggregation: telem.AggregationAverage,
+		})
+		t := task.Task{
+			Name:   "Copy",
+			Type:   "link_copy",
+			Rack:   new(here.Rack.EmbeddedKey),
+			Config: encode(cfg),
+		}
+		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return here.Task.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
 	})
 
 	It("Should give two Cores one project, with one source for each channel", func(

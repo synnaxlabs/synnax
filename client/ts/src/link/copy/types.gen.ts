@@ -246,6 +246,12 @@ const sourceZSchema = z.object({
   item: zod.nullToUndefined(itemZ),
   /** every copies one of this many samples of the clock of each channel. */
   every: z.uint32().min(1).default(1),
+  /**
+   * aggregation is what the copy holds for each group of every samples: decimate for
+   * the first sample, average for the mean, and min_max for the lowest and the highest.
+   * An average and a min_max come only from stored samples, once their group ended.
+   */
+  aggregation: telem.aggregationZ.default("decimate"),
   /** excluded is true for channels that the task does not copy. */
   excluded: z.boolean().default(false),
 });

@@ -188,6 +188,11 @@ type Source struct {
 	Item *Item `json:"item,omitzero" msgpack:"item,omitempty"`
 	// Every copies one of this many samples of the clock of each channel.
 	Every uint32 `json:"every" msgpack:"every"`
+	// Aggregation is what the copy holds for each group of every samples: decimate for
+	// the first sample, average for the mean, and min_max for the lowest and the
+	// highest. An average and a min_max come only from stored samples, once their group
+	// ended.
+	Aggregation telem.Aggregation `json:"aggregation" msgpack:"aggregation"`
 	// Excluded is true for channels that the task does not copy.
 	Excluded bool `json:"excluded" msgpack:"excluded"`
 }
@@ -195,6 +200,7 @@ type Source struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (s *Source) SetDefaults() {
 	s.Every = 1
+	s.Aggregation = telem.AggregationDecimate
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
@@ -220,6 +226,7 @@ func (s *Source) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (s Source) Validate() error {
 	v := validate.New()
+	v.Ternaryf("aggregation", !s.Aggregation.IsValid(), "invalid aggregation: %v", s.Aggregation)
 	v.GreaterThanEq("every", s.Every, 1)
 	if s.Item != nil {
 		v.Exec(func() error { return validate.PathedError(s.Item.Validate(), "item") })
