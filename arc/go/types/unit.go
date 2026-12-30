@@ -9,7 +9,12 @@
 
 package types
 
-import "math"
+import (
+	"math"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/x/telem"
+)
 
 // wholeFactorTolerance is the relative error under which a factor is a whole number.
 // It is 4 times the float64 epsilon.
@@ -56,6 +61,45 @@ func InputPeriod(t Type) float64 {
 		return 0
 	}
 	return PeriodFactor(t.Elem.Unit, t.Unit)
+}
+
+// WithRuntimeUnits returns t with only the units that a runtime reads: the ns of a
+// timestamp, and both units of a variable that converts to the unit of the input that
+// reads it. The rest guide the compiler, which writes each conversion into the code.
+func WithRuntimeUnits(t Type) Type {
+	up, _ := InputScale(t)
+	converts := up != 1 || InputPeriod(t) != 0
+	if t.Elem != nil && !converts {
+		elem := WithRuntimeUnits(*t.Elem)
+		t.Elem = &elem
+	}
+	if t.Constraint != nil {
+		constraint := WithRuntimeUnits(*t.Constraint)
+		t.Constraint = &constraint
+	}
+	if !converts && !IsTimestamp(t) {
+		t.Unit = nil
+	}
+	t.Inputs = ParamsWithRuntimeUnits(t.Inputs)
+	t.Outputs = ParamsWithRuntimeUnits(t.Outputs)
+	return t
+}
+
+// ParamsWithRuntimeUnits returns a copy of p with WithRuntimeUnits of each type.
+func ParamsWithRuntimeUnits(p Params) Params {
+	if len(p) == 0 {
+		return p
+	}
+	return lo.Map(p, func(p Param, _ int) Param {
+		p.Type = WithRuntimeUnits(p.Type)
+		return p
+	})
+}
+
+// IsTimestamp reports whether t is a timestamp, which is an i64 in ns.
+func IsTimestamp(t Type) bool {
+	dt, ok := t.ToTelem()
+	return ok && dt == telem.TimestampT
 }
 
 // PeriodFactor returns what to divide by a rate in from to get its period in to.

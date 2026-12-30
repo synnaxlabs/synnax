@@ -70,8 +70,10 @@ func Hash(a Base) (string, error) {
 
 // HashProgram returns the xxhash64 of a compiled program as 16 lowercase hex
 // characters. The program holds the code of every module the Arc imports, so an
-// edit to a module at any depth moves the hash of each importer.
+// edit to a module at any depth moves the hash of each importer. A unit moves the hash
+// only when it changes what the program does.
 func HashProgram(p arc.Program) (string, error) {
+	p.IR = p.IR.WithRuntimeUnits()
 	b, err := json.Marshal(p, json.Deterministic(true))
 	if err != nil {
 		return "", errors.Wrap(err, "failed to hash program")
