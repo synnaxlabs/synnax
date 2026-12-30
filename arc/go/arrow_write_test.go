@@ -254,8 +254,7 @@ trig -> f()
 		Expect(readAll[float64](fr, out)).To(Equal([]float64{8, -1}))
 	})
 
-	// Old programs hold this, so a stage keeps its reading.
-	It("Should continue a call with the next line in a stage", func(ctx SpecContext) {
+	It("Should write a negative value under a call in a stage", func(ctx SpecContext) {
 		h := newRuntimeHarness(
 			ctx,
 			"func five() f64 {\nreturn 5.0\n}\n"+
@@ -266,7 +265,7 @@ trig -> f()
 		h.Ingest(trig, telem.NewSeriesV[uint8](1))
 		h.Tick(ctx, telem.Millisecond)
 		fr, _ := h.Flush()
-		Expect(readAll[float64](fr, out)).To(Equal([]float64{4}))
+		Expect(readAll[float64](fr, out)).To(Equal([]float64{-1}))
 	})
 
 	It("Should end a statement before a write that starts with '-' or '['", func(

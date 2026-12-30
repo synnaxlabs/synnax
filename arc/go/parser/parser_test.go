@@ -10,7 +10,6 @@
 package parser_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -1111,7 +1110,6 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				Entry("a dotted name", "x -> t.vlv", "x", "t.vlv"),
 				Entry("a negative value", "-1 -> out", "-1", "out"),
 				Entry("a call", "f(x) -> out", "f(x)", "out"),
-				Entry("a target on the next line", "x\n-> out", "x", "out"),
 			)
 
 			DescribeTable("Should read a line of a body",
@@ -1128,10 +1126,8 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 					"f()\n[1, 2] -> out", "f()", "[1,2]->out"),
 				Entry("with a write of one element under a call",
 					"f(x)\n[1] -> out", "f(x)", "[1]->out"),
-				Entry("with a write that ends on a later line",
-					"f()\n[\n1,\n-2\n]\n-> out", "f()", "[1,-2]->out"),
-				Entry("with a write that continues at an operator",
-					"f()\n-x\n+ 1 -> out", "f()", "-x+1->out"),
+				Entry("with a write of a series on several lines",
+					"f()\n[\n1,\n-2\n] -> out", "f()", "[1,-2]->out"),
 				Entry("with a write under a comment",
 					"f() // a\n// b\n-1 -> out", "f()", "-1->out"),
 				Entry("with a write under a comment that ends on its line",
@@ -1150,43 +1146,26 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				),
 				Entry("with a write in a nested block",
 					"if x {\nf()\n-1 -> a\n}\n-2 -> a", "ifx{f()\n-1->a}", "-2->a"),
-				Entry("with a write under a line that starts with '-'",
-					"y := x\n-1\n-2 -> a", "y:=x-1", "-2->a"),
-
-				// These lines read as before `->` was a statement.
-				Entry("that starts with '-' and is no write", "y := x\n-1", "y:=x-1"),
-				Entry("that starts with '-' under a call", "f()\n-1", "f()-1"),
-				Entry("that starts with '[' and is no write", "y := s\n[0]", "y:=s[0]"),
-				Entry("that starts with '-' above a write",
-					"y := x\n-1\n2 -> a", "y:=x-1", "2->a"),
-				Entry("that starts with '-' above an assignment",
-					"y := x\n-1\nz = 2", "y:=x-1", "z=2"),
-				Entry("that ends with '-'", "f() -\n1 -> out", "f()-1->out"),
-				Entry("in parentheses", "(f()\n-1) -> out", "(f()-1)->out"),
-				Entry("in the inputs of a call", "f(x\n-1) -> out", "f(x-1)->out"),
+				Entry("in parentheses", "(f() -\n1) -> out", "(f()-1)->out"),
+				Entry("in the inputs of a call", "f(x -\n1) -> out", "f(x-1)->out"),
 			)
 
 			DescribeTable("Should reject a value that a write seems to continue",
 				func(body, fixed string) {
-					_, diag := parser.ParseBlock("{\n" + body + " -> out\n}")
+					source := "{\n" + body + " -> out\n}"
+					_, diag := parser.ParseBlock(source)
 					Expect(*diag).To(HaveLen(1))
 					d := (*diag)[0]
 					Expect(d.Message).To(ContainSubstring("this value has no effect"))
 					Expect(d.Range.Start).To(Equal(protocol.Position{Line: 1}))
-					Expect(d.Fixes).To(HaveLen(1))
-					lines := strings.Split(body, "\n")
-					for _, e := range slices.Backward(d.Fixes[0].Edits) {
-						line := &lines[e.Range.Start.Line-1]
-						at := e.Range.Start.Character
-						*line = (*line)[:at] + e.NewText + (*line)[at:]
-					}
-					Expect(strings.Join(lines, "\n")).To(Equal(fixed))
-					MustSucceed(parser.ParseBlock("{\n" + fixed + " -> out\n}"))
+					want := "{\n" + fixed + " -> out\n}"
+					Expect(fix(source, d)).To(Equal(want))
+					MustSucceed(parser.ParseBlock(want))
 				},
-				Entry("at a '-'", "x * gain\n- offset", "(x * gain\n- offset)"),
+				Entry("at a '-'", "x * gain\n- offset", "(x * gain -\noffset)"),
 				Entry("at a '-' after a call in a value",
-					"f(x) + 1\n- y * 2", "(f(x) + 1\n- y * 2)"),
-				Entry("at a '['", "s\n[1]", "(s\n[1])"),
+					"f(x) + 1\n- y * 2", "(f(x) + 1 -\ny * 2)"),
+				Entry("at a '['", "s\n[1]", "(s[\n1])"),
 			)
 
 			It("Should reject such a value in a nested block of a function", func() {
@@ -1194,10 +1173,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 					To(MatchError(ContainSubstring("this value has no effect")))
 			})
 
-			// Old programs hold these, so they keep their meaning. A channel name ends
-			// a
-			// flow, and a call does not.
-			DescribeTable("Should read a flow outside a function as before",
+			DescribeTable("Should start a new item at a line that starts with '-'",
 				func(open, above string, flows ...string) {
 					program := MustSucceed(parser.Parse(
 						"func f() {v f64} f64 {\nreturn v\n}\n" + open +
@@ -1213,9 +1189,9 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 					"sequence s() {\n", "x -> a", "x->a", "-1->b"),
 				Entry("in a stage under a flow to a call",
 					"stage s() {\n", "x -> f()", "x->f()", "-1->b"),
-				Entry("in a stage under a call", "stage s() {\n", "f()", "f()-1->b"),
+				Entry("in a stage under a call", "stage s() {\n", "f()", "-1->b"),
 				Entry("in a sequence under a call",
-					"sequence s() {\n", "f()", "f()-1->b"),
+					"sequence s() {\n", "f()", "-1->b"),
 			)
 
 			DescribeTable("Should give no write for another statement",

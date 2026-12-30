@@ -12,6 +12,25 @@ MultiLineComment ::= '/*' .*? '*/'
 
 Comments are allowed anywhere in the source code.
 
+## Lines
+
+A line end ends the statement, the step, or the item on the line. Two of them cannot
+share a line, and a comma does not separate them. A line that starts with `-` or `[`
+starts a new one: `f()` and then `-1 -> output` is a call and a write.
+
+An item takes more than one line only inside brackets:
+
+- In `( )` and `[ ]`, and in the `{ }` of a list, a line ends after an operator, a
+  comma, or the open bracket. The lists are the fields of a struct and of a struct
+  value, the triggers of a function, and the entries of a routing table.
+- The closing bracket can start a line, with no comma before it.
+- In the `( )` of an `import` or an `authority`, each entry can have its own line.
+- The `{` of a body and an `else` are on the line of the token before them.
+
+Outside brackets, a line cannot start with an operator, `.`, `->`, or `=>`, and it
+cannot end with an operator, `=`, `:=`, `$=`, `->`, or `=>`. A `return` and its value
+are on one line.
+
 ## Type system
 
 ### Primitive types
@@ -591,11 +610,8 @@ channel. In a function, `->` is a statement and not a flow: it runs one time whe
 function reaches it, and it cannot chain, end in a call, or write a variable.
 `target = value` is the same write.
 
-A write that starts a line is a statement of its own, also when it starts with `-` or
-`[`: `f()` and then `-1 -> output` is a call and a write. Any other line that starts
-with `-` or `[` continues the expression above it. A line above such a write that is
-only a value and no call has no effect, so it is an error: `a` and then `- b -> output`
-must be `(a - b) -> output`, or end its first line with the `-`.
+A line of a function that is only a value and no call has no effect, so it is an error:
+`a` and then `- b -> output` must be `(a - b) -> output`.
 
 `time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
 the same call: the stamp that the sample was written with, or its arrival stamp for a
