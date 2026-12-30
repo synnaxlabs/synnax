@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -298,9 +299,9 @@ var _ = Describe("OIDC links", func() {
 			})).To(Succeed())
 			Expect(authSvc.LogIn(ctx, auth.Proof{
 				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
-			})).Error().To(MatchError(ContainSubstring("the user is disabled")))
+			})).Error().To(HaveWireType("sy.auth.user_disabled"))
 			Expect(redeem(ctx, created.Token, grantAccount(uuid.New().String()))).
-				Error().To(MatchError(ContainSubstring("the user is disabled")))
+				Error().To(HaveWireType("sy.auth.user_disabled"))
 		})
 		It("Should deny a user removing another user's link", func(ctx SpecContext) {
 			alice := createUser(ctx, "alice-"+uuid.New().String())

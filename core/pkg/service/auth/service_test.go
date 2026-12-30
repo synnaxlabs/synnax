@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -265,7 +266,7 @@ var _ = Describe("Service", func() {
 		) {
 			disabled.Add(alice)
 			Expect(svc.LogIn(ctx, proof(username, "synnax-password"))).Error().
-				To(MatchError(ContainSubstring("the user is disabled")))
+				To(HaveWireType("sy.auth.user_disabled"))
 			Expect(svc.LogIn(ctx, proof(username, "wrong"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 			Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
@@ -1109,7 +1110,7 @@ var _ = Describe("Service", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, _, err := svc.NewWriter(tx).Open(ctx, alice, session.Credential)
 					return err
-				})).To(MatchError(ContainSubstring("the user is disabled")))
+				})).To(HaveWireType("sy.auth.user_disabled"))
 			})
 			It("Should reject an unknown credential", func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
