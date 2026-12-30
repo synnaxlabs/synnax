@@ -572,13 +572,6 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	varType, exprType types.Type,
 ) bool {
-	if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
-		return false
-	}
-	// Check magnitude safety for unit conversions (warnings only)
-	if varType.Unit != nil && exprType.Unit != nil {
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
 	mismatch := func() diagnostics.Diagnostic {
 		return codes.TypeMismatch.Atf(
 			ctx.AST,
@@ -587,6 +580,19 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 			name,
 			varType,
 		)
+	}
+	if varType.Kind == types.KindChan {
+		// The name takes the channel and not a value, so nothing converts.
+		if !types.UnitsAssignable(varType.Unwrap().Unit, exprType.Unwrap().Unit) {
+			ctx.Diagnostics.Add(mismatch())
+			return false
+		}
+	} else if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
+		return false
+	}
+	// Check magnitude safety for unit conversions (warnings only)
+	if varType.Unit != nil && exprType.Unit != nil {
+		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	}
 	return checkValueType(
 		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,

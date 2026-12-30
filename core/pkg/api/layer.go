@@ -1708,7 +1708,9 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.StatusRetrieve, l.Status.Retrieve)
 	t.StatusDelete.BindHandler(bind.Write(l.binder, l.Status.Delete))
 	t.StatusDispatch.BindHandler(bind.Write(l.binder, l.Status.Dispatch))
-	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
+	t.StatusSetByKeyOrName.BindHandler(
+		bind.WriteRights(l.binder, l.Status.SetByKeyOrName),
+	)
 
 	// VIEW
 	bind.Create(l.binder, t.ViewCreate, l.View.Create, l.View.Replay())

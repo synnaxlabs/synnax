@@ -22,10 +22,11 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// AdoptUnits makes each calculation that reads a channel of labels which gets its first
+// AdoptUnits makes each calculation that uses a channel of labels which gets its first
 // unit ignore that unit when the unit would change its results. The expression has
-// numbers from before the unit, such as 50psi beside a channel in bar. A calculation
-// whose output keep accepts does not change, and nil keep accepts none.
+// numbers from before the unit, such as 50psi beside a channel in bar, and the first
+// unit of an output says what its samples are already in. A calculation that keep
+// accepts does not change, and nil keep accepts none.
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -36,9 +37,10 @@ func (s *Service) AdoptUnits(
 	if len(first) == 0 {
 		return nil
 	}
+	keys := slices.Collect(maps.Keys(first))
 	var calcs []Calculation
 	if err := s.NewRetrieve().
-		Where(MatchReads(slices.Collect(maps.Keys(first))...)).
+		Where(Or(MatchReads(keys...), MatchOutputs(keys...))).
 		Entries(&calcs).
 		Exec(ctx, tx); err != nil {
 		return err
@@ -50,7 +52,7 @@ func (s *Service) AdoptUnits(
 			continue
 		}
 		stored := c.Units
-		c.Units = channel.IgnoreUnits(stored, c.Reads, first)
+		c.Units = channel.IgnoreUnits(stored, channelsOf(c), first)
 		if len(c.Units) == len(stored) {
 			continue
 		}
@@ -70,6 +72,11 @@ func (s *Service) AdoptUnits(
 		}
 	}
 	return nil
+}
+
+// channelsOf returns the channels that c reads and the one that it writes.
+func channelsOf(c Calculation) []channel.Key {
+	return append(slices.Clone(c.Reads), c.Output)
 }
 
 // setUnits stores units as the units of the calculation with key, and broadcasts a set

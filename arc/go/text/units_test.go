@@ -120,6 +120,10 @@ var _ = Describe("Units of channels", func() {
 			"a channel with a unit for a sequence parameter with none",
 			"sequence fill(pt chan f64) {\n    pt -> out\n}\nplain > 1.0 => fill(p_psi)",
 		),
+		Entry("a name for a channel in its unit",
+			"p chan f64 psi := p_psi\np -> out_bar"),
+		Entry("a name in a unit for a channel with none",
+			"p chan f64 psi := plain\np -> out_bar"),
 	)
 
 	DescribeTable("Should refuse",
@@ -140,6 +144,13 @@ var _ = Describe("Units of channels", func() {
 		Entry("a channel in another unit than its channel parameter",
 			"func f(c chan f64 bar) { out = c * 2.0 }\nplain -> f(c=p_psi)",
 			"expected f64 bar, got f64 psi in argument 'c' of 'f'"),
+		Entry("a name in another unit than its channel",
+			"p chan f64 bar := p_psi\np -> out",
+			"cannot assign chan f64 psi to 'p' (type chan f64 bar)"),
+		Entry("a field in another unit than its channel",
+			"struct tank {\n    pt chan f64 bar,\n}\n"+
+				"ox := tank{pt = p_psi}\nox.pt -> out",
+			"cannot assign chan f64 psi to 'ox.pt' (type chan f64 bar)"),
 		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
 			"incompatible units: °C vs K"),
 	)

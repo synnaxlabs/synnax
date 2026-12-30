@@ -317,7 +317,11 @@ the old unit.
 unit. When the expression has a unit of its own, such as psi from its inputs, the result
 converts to the one of the output, and a unit that does not convert is an error. Synnax
 works the data out at each read, so all of it is in the current unit, and each
-automation of the output keeps the old one (§3.5).
+automation of the output keeps the old one (§3.5). The first unit of an output converts
+nothing: it says what the results already are, so the calculation gets 65535 for its
+output, as an automation does for a channel that it writes (§3.8). A calculation made
+for a channel that has a unit converts to it, and a later change of the unit drops the
+entry of the output, so its result converts from then on.
 
 **A first unit** on a channel with none converts nothing. The old data stays unlabeled,
 and the channel page offers to label it. It makes the plan of §3.5 too, which lists each
@@ -468,8 +472,9 @@ It equals only itself. A comparison of a channel in °C with `300K` is an error 
 names both. An exponent can be any number with no unit, since `dp ^ 0.5` must still
 compile when `dp` gets psi.
 
-A write converts to the unit of the channel, as a write to a variable does:
+A write in text converts to the unit of the channel, as a write to a variable does:
 `p_psi -> p_bar` writes bar. When one of them has no unit, the number goes in as it is.
+A graph refuses an edge between two units, and names both.
 
 An automation that compiled before must not change its meaning. The Core compiles it
 again when its Driver restarts, so a rule that waits for a deploy is not enough. So the

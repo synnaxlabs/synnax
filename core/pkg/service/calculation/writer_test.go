@@ -861,6 +861,22 @@ var _ = Describe("Writer", func() {
 			Expect(err).To(MatchError(ContainSubstring("incompatible dimensions")))
 		})
 
+		It(
+			"Should refuse at the expression a result that does not convert to the unit "+
+				"of the output",
+			func(ctx SpecContext) {
+				label(ctx, in, "", "K", nil)
+				out := createVirtual(ctx, "out")
+				label(ctx, out, "", "bar", nil)
+				err := create(ctx, &calculation.Calculation{
+					Output: out.Key(), Expression: "return in * 2.0",
+				})
+				Expect(err).To(MatchError(ContainSubstring("cannot write K to")))
+				Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
+					To(Equal([]string{"expression"}))
+			},
+		)
+
 		It("Should ignore the first unit of a channel that it read before", func(
 			ctx SpecContext,
 		) {
@@ -944,6 +960,23 @@ var _ = Describe("Writer", func() {
 				channel.UnitUse{Channel: other.Key(), Unit: ignored},
 			))
 		})
+
+		It("Should keep the results of a calculation whose output gets its first unit",
+			func(ctx SpecContext) {
+				label(ctx, in, "", "K", nil)
+				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				var out channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(c.Output)).
+					Entry(&out).
+					Exec(ctx, node.DB)).To(Succeed())
+				kept := channel.UnitUse{Channel: out.Key(), Unit: ignored}
+				label(ctx, out, "", "bar", nil)
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
+				By("Compiling the expression again")
+				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
+			})
 
 		DescribeTable("Should change no calculation",
 			func(ctx SpecContext, old, text string, keep func(gorp.Target) bool) {

@@ -401,16 +401,22 @@ func (w Writer) compileAnalyzed(
 	if err = w.setPrimary(ctx, c, result, named, clocks); err != nil {
 		return err
 	}
+	// With no operations, only the result of the expression can fail, as when its unit
+	// does not convert to the one of output.
+	field := "expression"
+	if len(c.Operations) > 0 {
+		field = "operations"
+	}
 	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
 		Clocks:         clocks,
-	}), "operations"); err != nil {
+	}), field); err != nil {
 		return err
 	}
 	c.Reads = result.Deps
-	c.Units = channel.KeepUnits(c.Units, c.Reads)
+	c.Units = channel.KeepUnits(c.Units, channelsOf(*c))
 	c.Units, err = w.settleUnits(ctx, output, *c)
 	return err
 }

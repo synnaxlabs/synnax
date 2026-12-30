@@ -124,7 +124,10 @@ func outputType(cfg Config, result AnalysisResult) types.Type {
 	if t.Unit == nil || HasDerivative(cfg.Calculation.Operations) {
 		return t
 	}
-	if in := arcunits.In(t, channel.UnitOf(cfg.Channel, nil)); in.Unit != nil {
+	if in := arcunits.In(
+		t,
+		channel.UnitOf(cfg.Channel, cfg.Calculation.Units),
+	); in.Unit != nil {
 		return in
 	}
 	return t

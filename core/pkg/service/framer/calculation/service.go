@@ -592,8 +592,7 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 }
 
 // sameModule reports whether a and b run the same calculation, with the same code, on
-// channels of the same types and clocks, into the same unit. The names of the channels
-// can differ.
+// channels of the same types, clocks, and units. The names of the channels can differ.
 func sameModule(a, b compiler.Module) bool {
 	return a.Channel.Equals(b.Channel, "Name") &&
 		a.Channel.Unit == b.Channel.Unit &&

@@ -431,8 +431,8 @@ func keysOf(names map[uint32]string) channel.Keys {
 }
 
 // placeUnstored makes output, which is not stored yet, resolve at its path with samples
-// of the type t.
-// An output in a folder that does not exist has no path, so it places none.
+// of the type t. An output in a folder that does not exist has no path, so it places
+// none.
 func (a *Analyzer) placeUnstored(
 	ctx context.Context,
 	output channel.Channel,

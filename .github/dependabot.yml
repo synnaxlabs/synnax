@@ -197,6 +197,7 @@ updates:
       - /deploy/preview/state
       - /infra/agent-runner
       - /infra/runner-fleet
+      - /infra/runner-images
     schedule:
       interval: monthly
     cooldown:

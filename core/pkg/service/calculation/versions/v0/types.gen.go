@@ -272,7 +272,8 @@ type Calculation struct {
 	Reads []channel.Key `json:"reads" msgpack:"reads"`
 	// Units are the units that the numbers of the expression are in, at most one for
 	// each channel. 65535 is no unit: the numbers are from before the channel had one.
-	// A channel of reads with none here has the unit of its new samples.
+	// A channel of reads with none here has the unit of its new samples. The result
+	// converts to the unit of the output, except with 65535 for the output.
 	Units []channel.UnitUse `json:"units" msgpack:"units"`
 	// Status is the status of the calculation, joined on retrieve.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`

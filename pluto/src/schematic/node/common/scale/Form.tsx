@@ -20,7 +20,7 @@ import { Channel } from "@/channel";
 import { Notation } from "@/notation";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import type { Config } from "@/schematic/node/common/scale/config";
-import type { ColorFallbacks } from "@/schematic/node/spec";
+import type { ColorFallback, ColorFallbacks } from "@/schematic/node/spec";
 import { Text } from "@/text";
 import { Unit } from "@/unit";
 import { Scale } from "@/vis/scale";
@@ -164,13 +164,20 @@ export const DisplayFields = ({
   </>
 );
 
+export interface StyleFieldsProps {
+  /** The color of a level that has none. Defaults to the first series color. */
+  levelFallback?: ColorFallback;
+}
+
 /** Colors of the level and the axis, and the text style and color of the labels. */
-export const StyleFields = (): ReactElement => (
+export const StyleFields = ({
+  levelFallback = Scale.levelColorFallback,
+}: StyleFieldsProps): ReactElement => (
   <>
     <NodeForm.ColorField
       path={root.levelColor}
       label="Level"
-      fallback={Scale.levelColorFallback}
+      fallback={levelFallback}
     />
     <NodeForm.ColorField
       path={root.axisColor}
