@@ -11,7 +11,7 @@ import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, scrollGaps } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color } from "@synnaxlabs/x";
@@ -764,6 +764,27 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await expectPart("Part 1");
       return { symbol, handle };
     };
+
+    it("should scroll the fields of the inspector under a header that holds still", async () => {
+      await openEditModal();
+      const heading = await within(getInspector()).findByRole("heading", {
+        name: "Look",
+      });
+      const line = heading.closest("header") ?? heading.parentElement;
+      assertDefined(line, "the heading has no line");
+      let box: HTMLElement | null = line;
+      while (box != null && !/auto|scroll/.test(getComputedStyle(box).overflowY))
+        box = box.parentElement;
+      assertDefined(box, "the inspector has no scroll box");
+      const name = screen.getByPlaceholderText("Part name");
+      const { top } = name.getBoundingClientRect();
+      const { fits, scrolls } = scrollGaps(line, box);
+      expect(scrolls).toEqual(fits);
+      expect(fits.right).toBe(fits.left);
+      box.scrollTop = box.scrollHeight;
+      expect(box.scrollTop).toBeGreaterThan(0);
+      expect(name.getBoundingClientRect().top).toBe(top);
+    });
 
     const retrieveStoredCommands = async (key: schematic.Key) =>
       (await createTestClient().schematics.retrieve(key)).nodes.map(({ config }) =>
