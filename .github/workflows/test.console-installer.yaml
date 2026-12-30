@@ -52,7 +52,7 @@ jobs:
           mkdir -p "$BINARY_DIR"
           7z e -y "-o$BINARY_DIR" "$RUNNER_TEMP"/stable/*-setup.exe synnax-console.exe
           cat > "$RUNNER_TEMP/new.json" <<'JSON'
-          {"version": "0.900.0", "bundle": {"createUpdaterArtifacts": false}}
+          {"version": "0.200.0", "bundle": {"createUpdaterArtifacts": false}}
           JSON
           cd console
           pnpm exec tauri bundle --bundles nsis,msi --no-sign --config \
