@@ -1769,7 +1769,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   // Returns whether a sample, as the Core sent it, edits a doc that the store does not
   // hold and that no list needs.
-  private isSkimmable(sample: unknown): sample is record.Unknown {
+  private canSkim(sample: unknown): sample is record.Unknown {
     if (!narrow.isObject(sample)) return false;
     const { key, actions } = sample as Partial<Frame<Key, Action>>;
     if (key == null || this.docs.has(key) || !Array.isArray(actions)) return false;
@@ -1954,7 +1954,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       records: this.docs.name,
       schema,
       skim: (sample): SkimmedFrame<Key, Action> | undefined => {
-        if (!this.isSkimmable(sample)) return undefined;
+        if (!this.canSkim(sample)) return undefined;
         const frame = parse({ ...sample, actions: [] });
         // The schema can give the key another form.
         if (this.docs.has(frame.key)) return undefined;
