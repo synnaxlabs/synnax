@@ -243,19 +243,27 @@ var _ = Describe("Unary request", func() {
 			To(Equal([]grpc.MethodInfo{{Name: "Exec"}}))
 	})
 
-	It("Should not decode a request that the middleware refuses", func(
-		ctx SpecContext,
-	) {
-		server.Use(freighter.MiddlewareFunc(func(
-			ctx freighter.Context,
-			_ freighter.Next,
-		) (freighter.Context, error) {
-			return ctx, testutil.ErrCustom
-		}))
-		Expect(v1.NewTestUnaryServiceClient(conn).Exec(ctx, &v1.Request{Id: 1})).
-			Error().To(MatchError(ContainSubstring(testutil.ErrCustom.Error())))
-		Expect(decoder.decoded.Load()).To(BeZero())
-	})
+	DescribeTable("Should return the error of a middleware that refuses the request",
+		func(ctx SpecContext, req []byte) {
+			server.Use(freighter.MiddlewareFunc(func(
+				ctx freighter.Context,
+				_ freighter.Next,
+			) (freighter.Context, error) {
+				return ctx, testutil.ErrCustom
+			}))
+			Expect(conn.Invoke(
+				ctx,
+				v1.TestUnaryService_Exec_FullMethodName,
+				req,
+				nil,
+				grpc.ForceCodecV2(rawCodec{}),
+			)).To(MatchError(ContainSubstring(testutil.ErrCustom.Error())))
+			Expect(decoder.decoded.Load()).To(BeZero())
+		},
+		Entry("for a valid request", []byte{0x08, 0x01}),
+		Entry("for a request over the size limit", make([]byte, 1<<10+1)),
+		Entry("for a request that is not a protobuf message", []byte{0xff}),
+	)
 
 	DescribeTable("Should keep the status code of a request that it cannot decode",
 		func(ctx SpecContext, req []byte, code codes.Code) {
