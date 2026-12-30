@@ -865,7 +865,7 @@ TEST_F(GsUSBTest, GivesErrorOfFailedAdapter) {
     this->expect_refused(
         props(1),
         transport::UNREACHABLE_ERROR,
-        "gs_usb SN " + SERIAL +
+        "Interface gs_usb SN " + SERIAL +
             " CH 2: failed to open: A device attached to the system is not functioning."
     );
     port->close();

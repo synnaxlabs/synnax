@@ -458,7 +458,7 @@ TEST_F(CANConfigure, RefusesWriteOfFDMessageOnBusWithNoFD) {
     ASSERT_EQ(
         this->failure(),
         "message m0 of ICD " + ic.name + " is a CAN FD frame, but CAN bus " +
-            "Interface " + this->dev.name + " has no CAN FD"
+            this->dev.name + " has no CAN FD"
     );
 }
 
@@ -473,7 +473,7 @@ TEST_F(CANConfigure, RefusesReadOfFDMessageOnBusWithNoFD) {
     ASSERT_EQ(
         this->failure(),
         "message m0 of ICD " + ic.name + " is a CAN FD frame, but CAN bus " +
-            "Interface " + this->dev.name + " has no CAN FD"
+            this->dev.name + " has no CAN FD"
     );
 }
 
