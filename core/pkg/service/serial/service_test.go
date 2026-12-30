@@ -97,8 +97,10 @@ var _ = Describe("Service", func() {
 		read := devices.Stores[0]
 		task := MustSucceed(tasks.Create(ctx, read, msgpack.EncodedJSON{
 			"device": key,
+			// A read that a task does not skip needs a framing.
 			"entries": []any{map[string]any{
-				"icd": ic.Key,
+				"icd":      ic.Key,
+				"disabled": true,
 				"messages": []any{map[string]any{
 					"message":  reading.Key,
 					"bindings": []any{map[string]any{"field": weight.Key}},
