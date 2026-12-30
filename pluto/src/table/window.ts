@@ -15,6 +15,10 @@ import type { Sizes } from "@/table/sizing";
 /** A table with no more cells than this has all of them on the page. */
 const WHOLE = 2500;
 
+/** @returns whether a table is small enough to have all of its cells on the page. */
+export const isWhole = (rows: RowLayout[]): boolean =>
+  rows.length * (rows[0]?.cells.length ?? 0) <= WHOLE;
+
 /**
  * Some of the rows or columns of a table, in order. A shown one has its cells on the
  * page, and a kept one only the cells that must stay there. A gap stands for a run of
@@ -88,7 +92,7 @@ export const useLanes = ({
   const bottom = box.bottom(zone);
   const x = useAxis("x", sizes.x, columnShifts, left, right, pinned, kept);
   const y = useAxis("y", sizes.y, rowShifts, top, bottom, pinned, kept);
-  return rows.length * (rows[0]?.cells.length ?? 0) <= WHOLE ? null : { x, y };
+  return isWhole(rows) ? null : { x, y };
 };
 
 // A hook, so the compiler caches the lanes of one axis apart from the other.

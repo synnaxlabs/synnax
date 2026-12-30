@@ -14,7 +14,13 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { xy } from "@synnaxlabs/x";
-import { type ComponentPropsWithRef, type ReactElement, useRef, useState } from "react";
+import {
+  type ComponentPropsWithRef,
+  type ReactElement,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
@@ -57,7 +63,7 @@ import { Selection } from "@/table/selection";
 import { transform } from "@/table/shift";
 import { type Sized, type Sizes, sizesOf, totalOf } from "@/table/sizing";
 import { useSurface, type UseSurfaceProps } from "@/table/surface";
-import { type Lane, useLanes } from "@/table/window";
+import { isWhole, type Lane, useLanes } from "@/table/window";
 
 // useSizes is a hook because the compiler caches a hook's result, which keeps the rows
 // from rendering on each change of the selection.
@@ -280,10 +286,15 @@ export const Table = ({
   const origin = xy.translate(offset, { x: inset, y: inset });
   // The cell that holds the focus stays on the page, so a scroll never ends an edit. A
   // lone selected cell stays too, for the keys that edit it.
+  const isWindowed = !isWhole(rows);
   const [focused, setFocused] = useState<string | null>(null);
   const handleFocus = ({ target }: React.FocusEvent) =>
     setFocused(cellAt(rows, target));
-  const lone = selected.length === 1 ? selected[0] : null;
+  // A table that grows can have an open edit from before.
+  useLayoutEffect(() => {
+    if (isWindowed) setFocused(cellAt(rows, document.activeElement));
+  }, [isWindowed]);
+  const lone = isWindowed && selected.length === 1 ? selected[0] : null;
   // The element that the pointer pressed last stays, as a drag ends when it goes.
   const [held, setHeld] = useState<string | null>(null);
   const handleHold = ({ target }: React.PointerEvent) =>
@@ -428,10 +439,10 @@ export const Table = ({
               onPaste={editable ? onPaste : undefined}
               onClick={selection.onClick}
               onContextMenu={selection.onClick}
-              onPointerDownCapture={handleHold}
+              onPointerDownCapture={isWindowed ? handleHold : undefined}
               onPointerDown={selection.onPointerDown}
               onKeyDownCapture={selection.onKeyDownCapture}
-              onFocus={handleFocus}
+              onFocus={isWindowed ? handleFocus : undefined}
               tabIndex={-1}
               aria-rowcount={
                 lanes == null ? undefined : rows.length + (showIndicators ? 1 : 0)
