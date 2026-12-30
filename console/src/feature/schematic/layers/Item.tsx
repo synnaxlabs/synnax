@@ -40,8 +40,8 @@ export interface Actions {
   dragEnd: (event: DragEvent) => void;
   /** @returns the dragged items that the drop moves. */
   drop: (target: string, zone: Zone, items: Haul.Item[]) => Haul.Item[];
-  /** renamable is whether the menu offers to rename the item. */
-  menu: (key: string, event: MouseEvent, renamable: boolean) => void;
+  /** renameable is whether the menu offers to rename the item. */
+  menu: (key: string, event: MouseEvent, renameable: boolean) => void;
   open: () => void;
 }
 

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { useSyncExternalStore } from "react";
 
 import type { Formats } from "@/platform/icd/Formats";
@@ -18,7 +18,7 @@ import type { Formats } from "@/platform/icd/Formats";
  * changes.
  */
 export const useStructure = <S>(formats: Formats, read: () => S): S => {
-  const { bind } = PForm.useContext();
+  const { bind } = Form.useContext();
   const subscribe = (onChange: () => void) => {
     const unbinds = [
       bind(onChange),

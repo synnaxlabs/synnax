@@ -22,7 +22,6 @@ import argparse
 import os
 import time
 from collections.abc import Callable, Iterable
-from functools import partial
 from pathlib import Path
 from typing import Protocol
 
@@ -82,13 +81,18 @@ class Client(Protocol):
     def open_streamer(self, channels: list[str], /) -> Streamer: ...
 
 
-def handlers(*, aws: AWS, github: GitHub) -> Handlers:
-    return {
-        "ec2_cmd": {
-            True: partial(ec2_on.run, aws=aws),
-            False: partial(ec2_off.run, aws=aws, github=github),
-        },
-    }
+def handlers(*, aws: AWS, github: GitHub, registry: Path) -> Handlers:
+    """The handler of each command. Each call reads the runners in registry again."""
+
+    def start(runner: str) -> None:
+        ec2_on.run(runner, aws=aws, known=known_runners(registry))
+
+    def stop(runner: str) -> str | None:
+        return ec2_off.run(
+            runner, aws=aws, github=github, known=known_runners(registry)
+        )
+
+    return {"ec2_cmd": {True: start, False: stop}}
 
 
 def existing_channels(
@@ -197,7 +201,7 @@ def main() -> None:
     creator = Channels(client=client, enabled=args.create_channels)
     log = Log(client=client, channels=creator, channel=LOG, echo=True)
     github = GitHub(secret("GH_APP_ID", store=store), secret("GH_APP_KEY", store=store))
-    commands = handlers(aws=AWS(), github=github)
+    commands = handlers(aws=AWS(), github=github, registry=STATE_FILE)
     alive = Heartbeat(client=client, channels=creator, name=HEARTBEAT)
     listener = Listener(client=client, commands=commands, log=log)
     try:

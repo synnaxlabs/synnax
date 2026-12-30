@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -53,7 +54,7 @@ var _ = Describe("PolicyMigration", func() {
 			Status:     stat,
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, pdb, roles)),
 		}))
-		devices := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+		devices := MustOpen(labjack.OpenService(ctx, hardware.Config{
 			DB:     pdb,
 			Status: stat,
 		}))
@@ -78,7 +79,6 @@ var _ = Describe("PolicyMigration", func() {
 			Serial:     470010001,
 			Connection: labjack.ConnectionUSB,
 			Model:      labjack.ModelT7,
-			Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 		}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return devices.NewWriter(tx).Create(ctx, &d)
@@ -92,7 +92,6 @@ var _ = Describe("PolicyMigration", func() {
 			Serial:     440010001,
 			Connection: labjack.ConnectionUSB,
 			Model:      labjack.ModelT7,
-			Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 		}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return devices.NewWriter(tx).Create(ctx, &rawDevice)

@@ -31,11 +31,11 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "driver/bus/holders.h"
 #include "driver/bus/receiver.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -162,6 +162,7 @@ inline synnax::bus::ReadEntry create_lines(
 ) {
     const auto v = text_field("v");
     auto ic = text_icd(v, {.framing = std::move(framing)});
+    ic.name += " " + ic.key.to_string();
     EXPECT_NIL(client.icds.create(ic));
     return read_entry(ic, v, key);
 }
@@ -175,6 +176,7 @@ create_setpoints(const synnax::Synnax &client, const synnax::channel::Key key) {
         v,
         {.icd = "controller", .message = "setpoint", .prefix = "SET"}
     );
+    ic.name += " " + ic.key.to_string();
     EXPECT_NIL(client.icds.create(ic));
     return write_target(ic, v, key);
 }
@@ -232,7 +234,7 @@ inline std::unique_ptr<common::ReadTask> read_task(
     const std::shared_ptr<task::Context> &ctx,
     const std::string &name,
     Acquire acquire,
-    ReadClaims &claims,
+    common::ReadClaims &claims,
     const std::string &device,
     const synnax::bus::ReadEntry &entry,
     const synnax::icd::ICD &ic,
@@ -258,7 +260,7 @@ inline std::unique_ptr<common::ReadTask> read_task(
             std::move(acquire),
             ASSERT_NIL_P(claims.claim(device, t)),
             std::move(receiver),
-            std::vector{stored},
+            std::vector{common::Input{.ch = stored}},
             true
         ),
         writes

@@ -135,6 +135,7 @@ func convertAgain(
 	cfg LayerConfig,
 	fs xfs.FS,
 	db kv.DB,
+	backups *Backups,
 ) (*cesium.DB, error) {
 	ts, err := fs.Sub(path.Join(cfg.Dirname, cesiumDir))
 	if err != nil {
@@ -152,7 +153,7 @@ func convertAgain(
 			"update left, to convert the old time-series files again",
 		zap.String("suffix", suffix),
 	)
-	return openTS(ctx, cfg, fs, db)
+	return openTS(ctx, cfg, fs, db, backups)
 }
 
 // reportConversion sends the error handler of cfg the warnings of the conversion at

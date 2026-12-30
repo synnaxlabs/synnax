@@ -15,11 +15,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
 	"regexp"
-	"strconv"
 )
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
@@ -27,21 +27,6 @@ type Device = versions.Device
 
 // Key uniquely identifies an NI device.
 type Key = versions.Key
-
-// AnalogInputPorts holds the channels that a device reads analog input into.
-type AnalogInputPorts = versions.AnalogInputPorts
-
-// AnalogOutputChannels holds the channels of one analog output port.
-type AnalogOutputChannels = versions.AnalogOutputChannels
-
-// CounterInputChannels holds the channels of one counter input.
-type CounterInputChannels = versions.CounterInputChannels
-
-// DigitalInputChannels holds the channels of one digital input port.
-type DigitalInputChannels = versions.DigitalInputChannels
-
-// DigitalOutputChannels holds the channels of one digital output port.
-type DigitalOutputChannels = versions.DigitalOutputChannels
 
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
@@ -69,36 +54,27 @@ const (
 type AIChannelType = versions.AIChannelType
 
 const (
-	AIChannelTypeAIVoltage                   AIChannelType = versions.AIChannelTypeAIVoltage
-	AIChannelTypeAIAccel                     AIChannelType = versions.AIChannelTypeAIAccel
-	AIChannelTypeAIBridge                    AIChannelType = versions.AIChannelTypeAIBridge
-	AIChannelTypeAICurrent                   AIChannelType = versions.AIChannelTypeAICurrent
-	AIChannelTypeAIForceBridgeTable          AIChannelType = versions.AIChannelTypeAIForceBridgeTable
-	AIChannelTypeAIForceBridgeTwoPointLin    AIChannelType = versions.AIChannelTypeAIForceBridgeTwoPointLin
-	AIChannelTypeAIForceIEPE                 AIChannelType = versions.AIChannelTypeAIForceIEPE
-	AIChannelTypeAIMicrophone                AIChannelType = versions.AIChannelTypeAIMicrophone
-	AIChannelTypeAIPressureBridgeTable       AIChannelType = versions.AIChannelTypeAIPressureBridgeTable
-	AIChannelTypeAIPressureBridgeTwoPointLin AIChannelType = versions.AIChannelTypeAIPressureBridgeTwoPointLin
-	AIChannelTypeAIResistance                AIChannelType = versions.AIChannelTypeAIResistance
-	AIChannelTypeAIRTD                       AIChannelType = versions.AIChannelTypeAIRTD
-	AIChannelTypeAIStrainGauge               AIChannelType = versions.AIChannelTypeAIStrainGauge
-	AIChannelTypeAITempBuiltin               AIChannelType = versions.AIChannelTypeAITempBuiltin
-	AIChannelTypeAIThermocouple              AIChannelType = versions.AIChannelTypeAIThermocouple
-	AIChannelTypeAITorqueBridgeTable         AIChannelType = versions.AIChannelTypeAITorqueBridgeTable
-	AIChannelTypeAITorqueBridgeTwoPointLin   AIChannelType = versions.AIChannelTypeAITorqueBridgeTwoPointLin
-	AIChannelTypeAIVelocityIEPE              AIChannelType = versions.AIChannelTypeAIVelocityIEPE
-	AIChannelTypeAIAccel4WireDCVoltage       AIChannelType = versions.AIChannelTypeAIAccel4WireDCVoltage
-	AIChannelTypeAIAccelCharge               AIChannelType = versions.AIChannelTypeAIAccelCharge
-	AIChannelTypeAICharge                    AIChannelType = versions.AIChannelTypeAICharge
-	AIChannelTypeAICurrentRMS                AIChannelType = versions.AIChannelTypeAICurrentRMS
-	AIChannelTypeAIForceBridgePolynomial     AIChannelType = versions.AIChannelTypeAIForceBridgePolynomial
-	AIChannelTypeAIFreqVoltage               AIChannelType = versions.AIChannelTypeAIFreqVoltage
-	AIChannelTypeAIPressureBridgePolynomial  AIChannelType = versions.AIChannelTypeAIPressureBridgePolynomial
-	AIChannelTypeAIThermistorIEx             AIChannelType = versions.AIChannelTypeAIThermistorIEx
-	AIChannelTypeAIThermistorVEx             AIChannelType = versions.AIChannelTypeAIThermistorVEx
-	AIChannelTypeAITorqueBridgePolynomial    AIChannelType = versions.AIChannelTypeAITorqueBridgePolynomial
-	AIChannelTypeAIVoltageRMS                AIChannelType = versions.AIChannelTypeAIVoltageRMS
-	AIChannelTypeAIVoltageWithExcit          AIChannelType = versions.AIChannelTypeAIVoltageWithExcit
+	AIChannelTypeAIVoltage             AIChannelType = versions.AIChannelTypeAIVoltage
+	AIChannelTypeAIAccel               AIChannelType = versions.AIChannelTypeAIAccel
+	AIChannelTypeAIBridge              AIChannelType = versions.AIChannelTypeAIBridge
+	AIChannelTypeAICurrent             AIChannelType = versions.AIChannelTypeAICurrent
+	AIChannelTypeAIForceIEPE           AIChannelType = versions.AIChannelTypeAIForceIEPE
+	AIChannelTypeAIMicrophone          AIChannelType = versions.AIChannelTypeAIMicrophone
+	AIChannelTypeAIResistance          AIChannelType = versions.AIChannelTypeAIResistance
+	AIChannelTypeAIRTD                 AIChannelType = versions.AIChannelTypeAIRTD
+	AIChannelTypeAIStrainGauge         AIChannelType = versions.AIChannelTypeAIStrainGauge
+	AIChannelTypeAITempBuiltin         AIChannelType = versions.AIChannelTypeAITempBuiltin
+	AIChannelTypeAIThermocouple        AIChannelType = versions.AIChannelTypeAIThermocouple
+	AIChannelTypeAIVelocityIEPE        AIChannelType = versions.AIChannelTypeAIVelocityIEPE
+	AIChannelTypeAIAccel4WireDCVoltage AIChannelType = versions.AIChannelTypeAIAccel4WireDCVoltage
+	AIChannelTypeAIAccelCharge         AIChannelType = versions.AIChannelTypeAIAccelCharge
+	AIChannelTypeAICharge              AIChannelType = versions.AIChannelTypeAICharge
+	AIChannelTypeAICurrentRMS          AIChannelType = versions.AIChannelTypeAICurrentRMS
+	AIChannelTypeAIFreqVoltage         AIChannelType = versions.AIChannelTypeAIFreqVoltage
+	AIChannelTypeAIThermistorIEx       AIChannelType = versions.AIChannelTypeAIThermistorIEx
+	AIChannelTypeAIThermistorVEx       AIChannelType = versions.AIChannelTypeAIThermistorVEx
+	AIChannelTypeAIVoltageRMS          AIChannelType = versions.AIChannelTypeAIVoltageRMS
+	AIChannelTypeAIVoltageWithExcit    AIChannelType = versions.AIChannelTypeAIVoltageWithExcit
 )
 
 // AOChannelType is the type of an analog output channel.
@@ -175,6 +151,8 @@ type Where struct {
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the devices in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the devices in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }
 
 // Identity holds the device fields that the scanner owns.
@@ -219,16 +197,6 @@ type Configuration struct {
 	// Identifier is the prefix of the device's channel names. Absent while the device
 	// is unconfigured.
 	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
-	// AnalogInput are the channels of the analog input ports.
-	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
-	// AnalogOutput maps an analog output port number to its channels.
-	AnalogOutput map[uint16]AnalogOutputChannels `json:"analog_output" msgpack:"analog_output"`
-	// CounterInput maps a counter number to its channels.
-	CounterInput map[uint16]CounterInputChannels `json:"counter_input" msgpack:"counter_input"`
-	// DigitalInput maps a digital port number to its input channels.
-	DigitalInput map[uint16]DigitalInputChannels `json:"digital_input" msgpack:"digital_input"`
-	// DigitalOutput maps a digital port number to its output channels.
-	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output" msgpack:"digital_output"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -238,11 +206,6 @@ func (c Configuration) Validate() error {
 	v.NotEmptyString("name", c.Name)
 	if c.Identifier != nil {
 		v.Ternary("identifier", !validatePattern0.MatchString(string(*c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
-	}
-	for key, value := range c.DigitalOutput {
-		v.Exec(func() error {
-			return validate.PathedError(value.Validate(), "digital_output", strconv.FormatUint(uint64(key), 10))
-		})
 	}
 	return v.Error()
 }

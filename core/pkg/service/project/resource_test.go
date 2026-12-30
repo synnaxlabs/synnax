@@ -76,14 +76,6 @@ var _ = Describe("Resource", func() {
 			},
 		)
 	})
-	Describe("ResourceIDsFromProjects", func() {
-		It("Should map a slice of projects to resource IDs", func() {
-			a := project.Project{Key: uuid.New(), Name: "a"}
-			b := project.Project{Key: uuid.New(), Name: "b"}
-			Expect(project.ResourceIDsFromProjects([]project.Project{a, b})).
-				To(ConsistOf(a.ResourceID(), b.ResourceID()))
-		})
-	})
 	Describe("Project.ResourceID", func() {
 		It("Should return a resource ID populated from the project's key", func() {
 			p := project.Project{Key: uuid.New(), Name: "x"}

@@ -38,7 +38,8 @@ export const naturalLanguageJoin = (
 };
 
 /**
- * Creates a list of short identifiers from a given name.
+ * Creates a list of short identifiers from a given name. Leaves out each character of
+ * the name that an identifier cannot hold.
  *
  * @param name - The name to create identifiers from.
  * @returns An array of unique short identifiers. Each starts with a letter and holds
@@ -50,13 +51,14 @@ export const naturalLanguageJoin = (
  * createShortIdentifiers("Alice 123");
  * // ["a1", "a_1", "a123", "a_123", "ali123", "ali_123"]
  * createShortIdentifiers("Bob"); // ["bob"]
+ * createShortIdentifiers("Bob (1)"); // ["b1", "b_1", "bob1", "bob_1"]
  * ```
  */
 export const createShortIdentifiers = (name: string): string[] => {
   const words = name
     .split(" ")
-    .filter((word) => word !== "")
-    .map((word) => word.toLowerCase().replace(/-/g, "_"));
+    .map((word) => word.toLowerCase().replace(/-/g, "_").replace(/\W/g, ""))
+    .filter((word) => word !== "");
   const identifiers = new Set<string>();
   const add = (parts: string[]) => {
     identifiers.add(parts.join(""));
@@ -112,6 +114,28 @@ export const escapeHTML = (s: string): string =>
 /** Capitalizes the first character of the given string. */
 export const capitalize = (str: string): string =>
   str.charAt(0).toUpperCase() + str.slice(1);
+
+// A name such as `nginx.exe` or `core.json` keeps its first letter.
+const STARTS_WITH_WORD_REGEX = /^[a-z]+(?=[\s,:;]|$)/;
+const ENDED_REGEX = /[.!?]$|^$/;
+
+/**
+ * Trims a message, such as the text of an error, and capitalizes its first word. A name
+ * at the start, such as a file or a path, keeps its case.
+ */
+export const startSentence = (message: string): string => {
+  const text = message.trim();
+  return STARTS_WITH_WORD_REGEX.test(text) ? capitalize(text) : text;
+};
+
+/**
+ * Makes a message, such as the text of an error, a full sentence: as
+ * {@link startSentence}, with a period at the end when it has no end mark.
+ */
+export const completeSentence = (message: string): string => {
+  const text = startSentence(message);
+  return ENDED_REGEX.test(text) ? text : `${text}.`;
+};
 
 /** Converts a string to kebab-case, splitting on spaces, camelCase, and capitals. */
 export const toKebab = (str: string): string =>

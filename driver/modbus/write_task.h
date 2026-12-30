@@ -19,6 +19,7 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/task/json.gen.h"
 
+#include "driver/common/block.h"
 #include "driver/common/write_task.h"
 #include "driver/modbus/block.h"
 #include "driver/modbus/channels.h"
@@ -63,7 +64,7 @@ struct BaseWriter : Writer {
     /// @brief the channels of the writer, sorted by address.
     std::vector<Channel> channels;
 
-    explicit BaseWriter(const std::vector<Channel> &channels): channels(channels) {
+    explicit BaseWriter(std::vector<Channel> channels): channels(std::move(channels)) {
         channel::sort_by_address(this->channels);
     }
 
@@ -99,7 +100,7 @@ protected:
     static x::errors::Error check(
         const x::errors::Error &err,
         const std::string &table,
-        const block::Block &b,
+        const common::Block &b,
         const std::vector<Channel> &chs,
         Refusals &refused
     ) {
@@ -124,10 +125,10 @@ class CoilWriter final : public BaseWriter<channel::OutputCoil> {
 
 public:
     explicit CoilWriter(
-        const std::vector<channel::OutputCoil> &chs,
+        std::vector<channel::OutputCoil> chs,
         const device::RequestConfig &requests = {}
     ):
-        BaseWriter(chs), limit(requests.max_write_bits) {}
+        BaseWriter(std::move(chs)), limit(requests.max_write_bits) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
@@ -135,13 +136,17 @@ public:
         Refusals &refused
     ) override {
         const auto cmds = this->commanded(commands);
-        for (const auto &b: block::plan(cmds, this->limit, 0)) {
+        for (const auto &b: common::plan_blocks(cmds, this->limit, 0)) {
             std::vector<uint8_t> bits(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
                 const auto &value = command(commands, cmds[i]);
                 bits[cmds[i].address - b.start] = x::telem::cast<double>(value) != 0;
             }
-            const auto err = dev->write_bits(b.start, b.count, bits.data());
+            const auto err = dev->write_bits(
+                static_cast<int>(b.start),
+                b.count,
+                bits.data()
+            );
             if (auto stop = check(err, "coils", b, cmds, refused)) return stop;
         }
         return x::errors::NIL;
@@ -155,10 +160,10 @@ class RegisterWriter final : public BaseWriter<channel::OutputHoldingRegister> {
 
 public:
     explicit RegisterWriter(
-        const std::vector<channel::OutputHoldingRegister> &chs,
+        std::vector<channel::OutputHoldingRegister> chs,
         const device::RequestConfig &requests = {}
     ):
-        BaseWriter(chs), limit(requests.max_write_registers) {}
+        BaseWriter(std::move(chs)), limit(requests.max_write_registers) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
@@ -166,7 +171,7 @@ public:
         Refusals &refused
     ) override {
         const auto cmds = this->commanded(commands);
-        for (const auto &b: block::plan(cmds, this->limit, 0)) {
+        for (const auto &b: common::plan_blocks(cmds, this->limit, 0)) {
             std::vector<uint16_t> registers(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
                 const auto &ch = cmds[i];
@@ -179,7 +184,11 @@ public:
                     ))
                     return err;
             }
-            const auto err = dev->write_registers(b.start, b.count, registers.data());
+            const auto err = dev->write_registers(
+                static_cast<int>(b.start),
+                b.count,
+                registers.data()
+            );
             if (auto stop = check(err, "holding registers", b, cmds, refused))
                 return stop;
         }
@@ -191,8 +200,8 @@ public:
 /// go in one mask write.
 class RegisterBitWriter final : public BaseWriter<channel::OutputRegisterBit> {
 public:
-    explicit RegisterBitWriter(const std::vector<channel::OutputRegisterBit> &chs):
-        BaseWriter(chs) {}
+    explicit RegisterBitWriter(std::vector<channel::OutputRegisterBit> chs):
+        BaseWriter(std::move(chs)) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
@@ -212,7 +221,7 @@ public:
                     or_mask |= bit;
             }
             const auto err = dev->mask_write_register(address, and_mask, or_mask);
-            const block::Block b{address, 1, first, last};
+            const common::Block b{address, 1, first, last};
             if (auto stop = check(err, "holding registers", b, cmds, refused))
                 return stop;
         }

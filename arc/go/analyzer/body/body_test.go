@@ -1094,12 +1094,12 @@ var _ = Describe("Sequence Analyzer", func() {
 				variableOf(types.Chan(types.I64())),
 				false,
 			),
-			Entry("modulo of a float", "total %= 2.0", variableOf(types.F64()), false),
+			Entry("modulo of a float", "total %= 2.0", variableOf(types.F64()), true),
 			Entry(
 				"modulo of a 32-bit float",
 				"total %= 2.0",
 				variableOf(types.F32()),
-				false,
+				true,
 			),
 			Entry(
 				"subtraction from a string",
@@ -1274,12 +1274,12 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry(
 				"modulo of a float variable",
 				"sequence main() {\nv f64 := 1.0\nstage s {\nv %= 2.0\n}\n}\n",
-				false,
+				true,
 			),
 			Entry(
 				"modulo of a variable with a float literal",
 				"sequence main() {\nv := 1.5\nstage s {\nv %= 2.0\n}\n}\n",
-				false,
+				true,
 			),
 			Entry(
 				"series variable",

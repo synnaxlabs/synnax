@@ -17,7 +17,7 @@ WriteTaskCase: Write-specific lifecycle (command sending).
 
 import sys
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias, override
@@ -27,7 +27,6 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import create_channel, hold
-from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
 from x.telem import to_float, to_int
 
@@ -65,8 +64,6 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
 
     def set_internal(self, task: sy.Task) -> None: ...
 
-    def write_bindings(self, client: UnaryClient) -> None: ...
-
 
 Task: TypeAlias = DriverTask[sy.task.StartConfig]
 """The bound of the task that a TaskCase tests."""
@@ -84,6 +81,7 @@ def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.Stat
         entries=[
             sy.enumeration.Entry(key=w, value=i, name=w) for i, w in enumerate(words)
         ],
+        rename_if_taken=True,
     )
     return sy.icd.States(
         enumeration=created.key,
@@ -109,7 +107,7 @@ def create_json_read(
     timed = [] if time is None else [time]
     fields = list({f.key: f for f in [*timed, *(f for f, _ in bindings)]}.values())
     message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
-    ic = client.icds.create(name=name, messages=[message])
+    ic = client.icds.create(name=name, messages=[message], rename_if_taken=True)
     return ic.key, sy.icd.ReadMessage(
         message=message.key,
         time=None if time is None else time.key,
@@ -133,7 +131,7 @@ def create_json_write(
         name=name,
         payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
     )
-    ic = client.icds.create(name=name, messages=[message])
+    ic = client.icds.create(name=name, messages=[message], rename_if_taken=True)
     return ic.key, sy.icd.WriteMessage(
         message=message.key,
         bindings=[
@@ -468,22 +466,6 @@ def assert_create_refused(client: sy.Synnax, task: sy.task.Protocol, label: str)
     raise AssertionError(f"Core did not refuse {label}")
 
 
-def assert_configure_not_found(
-    case: TestCase, task: sy.task.Protocol, label: str
-) -> str:
-    """Save a task and fail the case unless the Core refuses it because a record that
-    it names does not exist. Returns the refusal message."""
-    try:
-        case.client.tasks.configure(task)
-    except sy.NotFoundError as e:
-        message = str(e)
-    else:
-        cleanup_task(case.client, task)
-        case.fail(f"Configure did not refuse {label}")
-    case.log(f"  Correctly refused ({label}): {message}")
-    return message
-
-
 def assert_deploy_fails(
     case: TestCase, task: DriverTask[sy.task.StartConfig], label: str
 ) -> None:
@@ -640,6 +622,11 @@ def command_of(status: sy.task.Status) -> str:
 def is_running(status: sy.task.Status) -> bool:
     """Returns true if a status reports its task as running."""
     return status.details is not None and status.details.running
+
+
+def is_stopped(status: sy.task.Status) -> bool:
+    """Returns true if a task status reports a stopped task."""
+    return status.details is not None and not status.details.running
 
 
 def expect_status(
@@ -813,21 +800,21 @@ def assert_sample_rate(
 
 
 def delete_channels(client: sy.Synnax, keys: list[int]) -> None:
-    """Delete channels by key, then the indexes they depend on. Missing keys are
-    skipped."""
-    channels: list[sy.Channel] = []
+    """Delete channels by key. Missing keys are skipped."""
+    found: list[int] = []
     for key in set(keys):
         try:
-            channels.append(client.channels.retrieve(key))
+            found.append(client.channels.retrieve(key).key)
         except sy.NotFoundError:
             pass
-    data_keys = [ch.key for ch in channels if not ch.is_index]
-    index_keys = {ch.index for ch in channels if not ch.is_index and ch.index != 0}
-    index_keys.update(ch.key for ch in channels if ch.is_index)
-    if data_keys:
-        client.channels.delete(data_keys)
-    if index_keys:
-        client.channels.delete(list(index_keys))
+    if found:
+        client.channels.delete(found)
+
+
+def delete_scales(client: sy.Synnax, channels: Iterable[object]) -> None:
+    """Delete the scales that the channels of a deleted task used."""
+    scales = [getattr(ch, "scale", None) for ch in channels]
+    client.scales.delete([key for key in scales if key is not None])
 
 
 class TaskCase[TaskT: Task](TestCase):

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -43,14 +42,6 @@ var _ = Describe(
 			cfg, groups = serviceConfig(ctx, node, node.DB)
 			svc = MustOpen(channel.OpenService(ctx, cfg))
 		})
-		folder := func(ctx SpecContext, name string) group.Group {
-			GinkgoHelper()
-			g := group.Group{Name: name, Scope: resource.TypeChannel}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groups.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			return g
-		}
 		create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
@@ -59,19 +50,18 @@ var _ = Describe(
 				Virtual:  true,
 				Group:    g,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, svc, &ch)
 			return ch
 		}
 		analyze := func(ctx SpecContext, expression string) error {
 			GinkgoHelper()
-			_, err := compiler.NewAnalyzer(resolver.New(svc, db), db).AnalyzeExpression(
-				ctx,
-				channel.Channel{Name: UniqueChannelName(), Virtual: true},
-				expression,
-				false,
-			)
+			_, err := compiler.NewAnalyzer(resolver.ByReader(svc, db), db).
+				AnalyzeExpression(
+					ctx,
+					channel.Channel{Name: UniqueChannelName(), Virtual: true},
+					expression,
+					false,
+				)
 			return err
 		}
 		inNamedFolder := func(ctx SpecContext, folderName string) (
@@ -79,11 +69,11 @@ var _ = Describe(
 			string,
 		) {
 			GinkgoHelper()
-			g := folder(ctx, folderName)
+			g := CreateFolder(ctx, db, groups, folderName)
 			ch := create(ctx, UniqueChannelName(), &g.Key)
 			path := folderName + "." + ch.Name
 			Eventually(func(g Gomega) {
-				g.Expect(resolver.New(svc, db).Search(ctx, ch.Name)).
+				g.Expect(resolver.New(svc, db, nil).Search(ctx, ch.Name)).
 					To(ContainElement(HaveField("Name", path)))
 			}).Should(Succeed())
 			return ch, path
@@ -197,10 +187,10 @@ var _ = Describe(
 
 		It("Should resolve a bare name at the top level only, and a channel of the "+
 			"same name in a folder by its path", func(ctx SpecContext) {
-			g := folder(ctx, "repeat_a")
+			g := CreateFolder(ctx, db, groups, "repeat_a")
 			name := UniqueChannelName()
 			inFolder := create(ctx, name, &g.Key)
-			r := resolver.New(svc, db)
+			r := resolver.New(svc, db, nil)
 			Expect(r.Resolve(ctx, name)).Error().To(SatisfyAll(
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring(`no channel at "`+name+`"`)),

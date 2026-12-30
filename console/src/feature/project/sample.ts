@@ -13,15 +13,19 @@ import {
   DataType,
   lineplot,
   NotFoundError,
+  type query,
   rack,
   schematic,
   status,
   type Synnax,
   UnexpectedError,
 } from "@synnaxlabs/client";
-import { dynamicWindow, TimeSpan } from "@synnaxlabs/x";
+import { dynamicWindow, timer, TimeSpan } from "@synnaxlabs/x";
 
 const NAME = "Sample project";
+
+// The user can hold the names of the sample in the project.
+const NAME_OPTIONS: query.NameOptions = { renameIfTaken: true };
 
 // Fixed keys let each new sample replace the last one, even after a rename, so only one
 // copy of the Arc programs drives the sample channels.
@@ -203,13 +207,69 @@ const createLinePlot = (ch: Channels): lineplot.New => ({
   ranges: [{ variant: "window", window: dynamicWindow(TimeSpan.seconds(30)) }],
 });
 
-const deploy = async (client: Synnax, key: arc.Key): Promise<void> => {
-  const racks = await client.racks.retrieve({
-    integrations: rack.integrationZ.enum.arc,
-    embedded: true,
-  });
-  if (racks.length === 0) throw new NotFoundError("No Driver can run Arc programs");
-  const task = await client.arcs.updateTask(key, { rack: racks[0].key });
+/** How long an open waits for a Driver that is not ready. */
+const DRIVER_READY_LIMIT = TimeSpan.seconds(30);
+
+/**
+ * Returns the Driver to run the Arc programs, or undefined while one may still start. A
+ * Driver that runs with an error, such as an outbox that did not open, still takes
+ * commands.
+ * @throws when no Driver can run them, with the status that says why if there is one.
+ */
+const pickDriver = (racks: rack.Rack[]): rack.Key | undefined => {
+  let waiting = false;
+  let blocked: rack.Status | undefined;
+  for (const { key, integrations, status: stat } of racks)
+    if (stat?.variant === "disabled") blocked ??= stat;
+    else if (stat?.details.running !== true || stat.variant === "loading")
+      waiting = true;
+    else if (integrations.includes(rack.integrationZ.enum.arc)) return key;
+  if (waiting) return undefined;
+  if (blocked != null) throw status.toError(blocked);
+  throw new NotFoundError("No Driver can run Arc programs");
+};
+
+/**
+ * Waits for a Driver that can run the Arc programs, since a Driver loses a command sent
+ * before it reports that it runs.
+ */
+const waitForDriver = async (
+  client: Synnax,
+  { driver, startTimer = timer.start }: CreateOptions,
+): Promise<rack.Key> => {
+  // The stream opens before the first read, so no status is missed between them.
+  const statuses = await client.openStreamer(status.SET_CHANNEL_NAME);
+  const limit = startTimer(DRIVER_READY_LIMIT);
+  const wait = async (): Promise<rack.Key> => {
+    while (true) {
+      const racks = await client.racks.retrieve({
+        where: driver == null ? { embedded: { eq: true } } : { key: { eq: driver } },
+        includeStatus: true,
+      });
+      const picked = pickDriver(racks);
+      if (picked != null) return picked;
+      await statuses.read();
+    }
+  };
+  try {
+    return await Promise.race([
+      wait(),
+      limit.expired.then(() => {
+        throw new Error("The Driver is not ready. Try again in a moment.");
+      }),
+    ]);
+  } finally {
+    limit.cancel();
+    statuses.close();
+  }
+};
+
+const deploy = async (
+  client: Synnax,
+  key: arc.Key,
+  driver: rack.Key,
+): Promise<void> => {
+  const task = await client.arcs.updateTask(key, { rack: driver });
   if (task == null) throw new UnexpectedError(`Arc ${key} has no task`);
   // A start leaves a running Arc alone, so the stop resets its stage and state. The
   // Driver does not answer a stop for a new task, but it runs commands in order, so the
@@ -233,24 +293,48 @@ export interface Programs {
   sequence: string;
 }
 
+/** Options for {@link create}. */
+export interface CreateOptions {
+  /** The Driver that runs the Arc programs. Defaults to an embedded one. */
+  driver?: rack.Key;
+  /** Starts the limit on the wait for the Driver. Defaults to the system clock. */
+  startTimer?: timer.Start;
+}
+
 /**
  * Creates the sample project and starts its Arc programs, replacing any old sample. The
- * line plot shows the last 30 seconds.
+ * line plot shows the last 30 seconds. Waits up to 30 seconds for the Driver to run.
+ * @throws before it changes anything when no Driver runs in that time or can run them.
  */
-export const create = async (client: Synnax, programs: Programs): Promise<void> => {
+export const create = async (
+  client: Synnax,
+  programs: Programs,
+  options: CreateOptions = {},
+): Promise<void> => {
+  const driver = await waitForDriver(client, options);
   const ch = await createChannels(client);
   // A reset keeps the project, so the visualizations that the user added to it stay.
-  if (await exists(client)) await client.projects.rename(KEYS.project, NAME);
-  else await client.projects.create({ key: KEYS.project, name: NAME });
+  // The project also keeps its name when another project holds the name of the sample.
+  if (await exists(client)) {
+    const projects = await client.projects.retrieve({});
+    if (projects.every(({ name }) => name !== NAME))
+      await client.projects.rename(KEYS.project, NAME);
+  } else await client.projects.create({ key: KEYS.project, name: NAME }, NAME_OPTIONS);
   // Deleting an Arc deletes its task, which stops the old program.
   await Promise.all([
     client.arcs.delete([KEYS.simulator, KEYS.sequence]),
     client.panels.delete(KEYS.panel),
     client.schematics.delete(KEYS.schematic),
-    client.lineplots.delete(KEYS.linePlot),
+    client.linePlots.delete(KEYS.linePlot),
   ]);
-  await client.schematics.create({ ...createSchematic(ch), project: KEYS.project });
-  await client.lineplots.create({ ...createLinePlot(ch), project: KEYS.project });
+  await client.schematics.create(
+    { ...createSchematic(ch), project: KEYS.project },
+    NAME_OPTIONS,
+  );
+  await client.linePlots.create(
+    { ...createLinePlot(ch), project: KEYS.project },
+    NAME_OPTIONS,
+  );
   await client.arcs.create([
     {
       key: KEYS.simulator,
@@ -265,38 +349,43 @@ export const create = async (client: Synnax, programs: Programs): Promise<void> 
       source: { mode: "text", text: { raw: programs.sequence } },
     },
   ]);
-  await deploy(client, KEYS.simulator);
-  await deploy(client, KEYS.sequence);
-  await client.panels.create({
-    key: KEYS.panel,
-    name: NAME,
-    project: KEYS.project,
-    root: {
-      variant: "split",
-      direction: "x",
-      size: 0.55,
-      first: {
+  await deploy(client, KEYS.simulator, driver);
+  await deploy(client, KEYS.sequence, driver);
+  await client.panels.create(
+    {
+      key: KEYS.panel,
+      name: NAME,
+      project: KEYS.project,
+      root: {
         variant: "split",
-        direction: "y",
+        direction: "x",
         size: 0.55,
         first: {
-          variant: "leaf",
-          tabs: [
-            { variant: "resource", resource: schematic.resourceID(KEYS.schematic) },
-          ],
+          variant: "split",
+          direction: "y",
+          size: 0.55,
+          first: {
+            variant: "leaf",
+            tabs: [
+              { variant: "resource", resource: schematic.resourceID(KEYS.schematic) },
+            ],
+          },
+          last: {
+            variant: "leaf",
+            tabs: [
+              { variant: "resource", resource: lineplot.resourceID(KEYS.linePlot) },
+            ],
+          },
         },
         last: {
           variant: "leaf",
-          tabs: [{ variant: "resource", resource: lineplot.resourceID(KEYS.linePlot) }],
+          tabs: [
+            { variant: "resource", resource: arc.resourceID(KEYS.sequence) },
+            { variant: "resource", resource: arc.resourceID(KEYS.simulator) },
+          ],
         },
       },
-      last: {
-        variant: "leaf",
-        tabs: [
-          { variant: "resource", resource: arc.resourceID(KEYS.sequence) },
-          { variant: "resource", resource: arc.resourceID(KEYS.simulator) },
-        ],
-      },
     },
-  });
+    NAME_OPTIONS,
+  );
 };

@@ -25,7 +25,7 @@ class PressSimDAQ(SimDAQ):
         self.log("Creating channels...")
         client = self.client
 
-        self.press_pt = client.channels.create(
+        client.channels.create(
             name="press_pt",
             data_type=sy.DataType.FLOAT32,
             retrieve_if_name_exists=True,
@@ -48,25 +48,25 @@ class PressSimDAQ(SimDAQ):
         client.write(sy.Timestamp.now(), self.test_flag_cmd.key, [0])
         client.write(sy.Timestamp.now(), self.end_test_cmd.key, [0])
 
-        self.press_vlv_cmd = client.channels.create(
+        client.channels.create(
             name="press_vlv_cmd",
             data_type=sy.DataType.UINT8,
             retrieve_if_name_exists=True,
         )
 
-        self.press_vlv_state = client.channels.create(
+        client.channels.create(
             name="press_vlv_state",
             data_type=sy.DataType.UINT8,
             retrieve_if_name_exists=True,
         )
 
-        self.vent_vlv_cmd = client.channels.create(
+        client.channels.create(
             name="vent_vlv_cmd",
             data_type=sy.DataType.UINT8,
             retrieve_if_name_exists=True,
         )
 
-        self.vent_vlv_state = client.channels.create(
+        client.channels.create(
             name="vent_vlv_state",
             data_type=sy.DataType.UINT8,
             retrieve_if_name_exists=True,
@@ -145,8 +145,7 @@ class PressSimDAQ(SimDAQ):
                     if vent_vlv_state == 1:
                         press_pt -= 0.4
 
-                    if press_pt < 0:
-                        press_pt = 0
+                    press_pt = max(press_pt, 0)
 
                     press_pt += random.uniform(-0.05, 0.05)
                     writer.write(

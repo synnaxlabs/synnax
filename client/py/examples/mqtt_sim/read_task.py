@@ -125,3 +125,9 @@ try:
                     )
 except KeyboardInterrupt:
     print("\nStopped.")
+
+# Names are unique, so delete the task, its ICD, and its enumeration to let the example
+# start again.
+client.tasks.delete(tsk.key)
+client.icds.delete(plant.key)
+client.enumerations.delete(plant_state.key)

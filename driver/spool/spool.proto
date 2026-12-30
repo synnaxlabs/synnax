@@ -16,7 +16,8 @@ package driver.spool.pb;
 
 // Subject is the control subject of the writer of a segment.
 message Subject {
-  string key = 1;
+  reserved 1;
+  reserved "key";
   string name = 2;
   uint32 group = 3;
 }

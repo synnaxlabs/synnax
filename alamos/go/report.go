@@ -25,6 +25,8 @@ type ReportProvider interface {
 // ReporterConfig is the configuration for a Reporter.
 type ReporterConfig struct {
 	// Filter must be non-nil. The Reporter does not call it.
+	//
+	// [REQUIRED]
 	Filter EnvironmentFilter
 }
 

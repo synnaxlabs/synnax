@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Log as Base } from "@synnaxlabs/pluto";
+import { Log } from "@synnaxlabs/pluto";
 import { location, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
@@ -80,16 +80,16 @@ interface SearchProps extends CloseProps {
 // The box that finds and filters the lines of a log.
 const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
   const ref = useRef<HTMLDivElement>(null);
-  const key = Base.useKey();
+  const key = Log.useKey();
   const dispatch = Session.useDispatch();
   const search = Session.Log.useSelectSearch();
-  const { jump, status } = Base.useJump();
+  const { jump, status } = Log.useJump();
   const reading = useShownAfterDelay(status === "reading");
-  const searchedTo = Base.useSearchedTo();
+  const searchedTo = Log.useSearchedTo();
   const set = (change: Partial<Session.Log.SearchState>): void => {
     dispatch(Session.Log.setSearch({ key, ...change }));
   };
-  const invalid = Base.search.invalid(search);
+  const invalid = Log.search.invalid(search);
   return (
     // While the box holds the focus, it wins Cancel over the areas around it.
     <Shortcut.Area active focus={ref}>
@@ -186,9 +186,9 @@ const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
 };
 
 export const Controls = (): ReactElement => {
-  const key = Base.useKey();
+  const key = Log.useKey();
   const hold = Session.Log.useSelectHold();
-  const unseen = Base.useUnseen();
+  const unseen = Log.useUnseen();
   const dispatch = Session.useDispatch();
   const search = Session.Log.useSelectSearch();
   // A stored search shows, so the lines it hides are never a surprise. Only a
@@ -243,7 +243,7 @@ export const Controls = (): ReactElement => {
             tooltip={
               <Text.Text level="small" color={11}>
                 {`${hold ? "Resume" : "Pause"} scrolling`}
-                <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
+                <Shortcut.Text command={Log.HOLD_COMMAND} level="small" />
               </Text.Text>
             }
           >

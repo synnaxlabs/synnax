@@ -86,9 +86,14 @@ func (r *Renames) Resolve(_ context.Context, name string) (*symbol.Symbol, error
 	return r.symbol(name, b.key), nil
 }
 
-// ResolveKey implements symbol.Resolver. It finds nothing, since no pass reads a key.
-func (*Renames) ResolveKey(_ context.Context, key uint32) (*symbol.Symbol, error) {
-	return nil, errors.Wrapf(query.ErrNotFound, "channel %d", key)
+// ResolveKey implements symbol.Resolver. The symbol has the name that the channel has
+// after the upgrade.
+func (r *Renames) ResolveKey(_ context.Context, key uint32) (*symbol.Symbol, error) {
+	ch, ok := r.channels[Key(key)]
+	if !ok {
+		return nil, errors.Wrapf(query.ErrNotFound, "channel %d", key)
+	}
+	return r.symbol(ch.Name, Key(key)), nil
 }
 
 // symbol returns the channel symbol of key under name.
@@ -864,6 +869,9 @@ type parsed struct {
 	// block is the expression of a calculation, whose function the analysis adds under
 	// scope.
 	block parser.IBlockContext
+	ast   antlr.ParserRuleContext
+	// diag gets what the analysis reports.
+	diag *diagnostics.Diagnostics
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -877,6 +885,40 @@ func (p parsed) channels() (types.Channels, error) {
 		return types.Channels{}, err
 	}
 	return fn.Channels, nil
+}
+
+// Analysis is a text that Rewriter.Analyze bound and analyzed.
+type Analysis struct {
+	// Scope is the scope that holds the text, for symbol.ScopeAt.
+	Scope *symbol.Symbol
+	// AST is the parse tree of the text.
+	AST antlr.ParserRuleContext
+	// Shift is how many characters stand before the first line of the text in AST and
+	// in the columns of Scope.
+	Shift int
+	// Diagnostics is what the analysis reported.
+	Diagnostics *diagnostics.Diagnostics
+}
+
+// Analyze binds the text of src as Rewrite does, with the channels that names resolves,
+// and analyzes it. It ignores Renames and OldNames. It reports false when the text does
+// not parse, or when its graph function does not bind.
+func (w Rewriter) Analyze(
+	ctx context.Context,
+	src Source,
+	names symbol.Resolver,
+) (Analysis, bool, error) {
+	p, ok, err := w.parse(ctx, src, src.Text, names)
+	if err != nil || !ok {
+		return Analysis{}, false, err
+	}
+	p.analyze()
+	return Analysis{
+		Scope:       p.scope,
+		AST:         p.ast,
+		Shift:       p.shift,
+		Diagnostics: p.diag,
+	}, true, nil
 }
 
 // column returns the column of r in the scope of p.
@@ -895,7 +937,7 @@ func (w Rewriter) parse(
 	ctx context.Context,
 	src Source,
 	raw string,
-	names names,
+	names symbol.Resolver,
 ) (parsed, bool, error) {
 	root := symbol.NewRoot(names, w.Ambient)
 	switch src.Form {
@@ -907,6 +949,8 @@ func (w Rewriter) parse(
 				shift:   1,
 				analyze: func() { statement.AnalyzeFunctionBody(aCtx) },
 				block:   block,
+				ast:     block,
+				diag:    aCtx.Diagnostics,
 			}, true, nil
 		}
 	case FormBody:
@@ -918,10 +962,15 @@ func (w Rewriter) parse(
 			aCtx := acontext.NewRoot(ctx, t.AST, root).
 				WithConfig(w.Config).
 				WithModule(src.Form == FormModule)
-			return parsed{scope: root, analyze: func() {
-				analyzer.AnalyzeProgram(aCtx)
-				authority.Analyze(aCtx)
-			}}, true, nil
+			return parsed{
+				scope: root,
+				analyze: func() {
+					analyzer.AnalyzeProgram(aCtx)
+					authority.Analyze(aCtx)
+				},
+				ast:  t.AST,
+				diag: aCtx.Diagnostics,
+			}, true, nil
 		}
 	default:
 		return parsed{}, false, errors.Newf("unknown text form %d", src.Form)
@@ -971,7 +1020,12 @@ func (w Rewriter) parseBody(
 		}
 	}
 	aCtx := acontext.NewRoot(ctx, block, root).WithConfig(w.Config).WithScope(fn)
-	return parsed{scope: fn, analyze: func() { analyzer.AnalyzeBlock(aCtx) }}, true, nil
+	return parsed{
+		scope:   fn,
+		analyze: func() { analyzer.AnalyzeBlock(aCtx) },
+		ast:     block,
+		diag:    aCtx.Diagnostics,
+	}, true, nil
 }
 
 // unlessConflict returns err, or nil when err is the error of a declaration that reuses

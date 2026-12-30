@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
@@ -63,7 +64,12 @@ func createUser(ctx SpecContext, username string) user.User {
 	))
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return passwordSvc.NewWriter(tx).
-			Set(ctx, u.ResourceID(), username, hash(passwordSvc, "p"))
+			Set(
+				ctx,
+				u.ResourceID(),
+				username,
+				hash(ctx, passwordSvc, "synnax-password"),
+			)
 	})).To(Succeed())
 	return u
 }
@@ -92,7 +98,12 @@ func grantRoleChange(ctx SpecContext, u user.User, roles ...role.Key) {
 		userSvc,
 		u.Key,
 		[]access.Action{access.ActionUpdate},
-		append([]resource.ID{{Type: resource.TypeUser}}, role.ResourceIDs(roles)...)...,
+		append(
+			[]resource.ID{{Type: resource.TypeUser}},
+			lo.Map(roles, func(k role.Key, _ int) resource.ID {
+				return role.ResourceID(k)
+			})...,
+		)...,
 	))
 }
 
@@ -627,7 +638,7 @@ var _ = Describe("Service", func() {
 						ctx,
 						created.ResourceID(),
 						username,
-						hash(passwordSvc, "password"),
+						hash(ctx, passwordSvc, "synnax-password"),
 					)
 				})).To(Succeed())
 				Expect(del(
@@ -640,7 +651,7 @@ var _ = Describe("Service", func() {
 						Exists(ctx, db),
 				).
 					To(BeFalse())
-				Expect(logIn(ctx, username, "password")).Error().
+				Expect(logIn(ctx, username, "synnax-password")).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			},
 		)
@@ -690,7 +701,7 @@ var _ = Describe("Service", func() {
 				role.ResourceID(roleOf(ctx, u.Key)),
 			))
 			MustSucceed(del(fctx, apiuser.DeleteRequest{Keys: []user.Key{u.Key}}))
-			Expect(logIn(ctx, u.Name, "p")).Error().
+			Expect(logIn(ctx, u.Name, "synnax-password")).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should refuse to delete the root user", func(ctx SpecContext) {

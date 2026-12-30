@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/go/marshal"
+	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -201,6 +202,38 @@ var _ = Describe("Go Marshal Plugin", func() {
 				resp := MustGenerate(source, "test", loader, marshalPlugin)
 				ExpectContent(resp, "codec.gen.go").
 					ToContain("func (s Shape) EncodeOrc")
+			})
+
+			It("Should reject a union whose base does not resolve", func() {
+				source := `
+					@go output "core/pkg/test"
+					@pb
+
+					Circle struct {
+						radius float64
+
+						@go marshal
+					}
+
+					Shape union on variant {
+						circle Circle
+
+						@go marshal
+					}
+				`
+				req := MustGenerateRequest(source, "test", loader)
+				table := req.Resolutions
+				for i, t := range table.Types {
+					form, ok := t.Form.(resolution.UnionForm)
+					if !ok {
+						continue
+					}
+					form.Extends = []resolution.TypeRef{{Name: "test.Missing"}}
+					table.Types[i].Form = form
+				}
+				Expect(marshalPlugin.Generate(req)).Error().To(MatchError(
+					ContainSubstring("union Shape: unresolved base test.Missing"),
+				))
 			})
 
 			It("Should reject a union variant referencing an untagged struct", func() {
@@ -1929,6 +1962,16 @@ var _ = Describe("Receiver Names", func() {
 			"type OrderedReadChain struct{ Children []OrderedReadChain }",
 		),
 		Entry(
+			"a Go keyword",
+			"GraphOverlay struct { name string }",
+			"type GraphOverlay struct{ Name string }",
+		),
+		Entry(
+			"a Go builtin",
+			"LabelEntryName struct { labels string[] }",
+			"type LabelEntryName struct{ Labels []string }",
+		),
+		Entry(
 			"the json package",
 			"JustSomeOtherNode struct { data any }",
 			"type JustSomeOtherNode struct{ Data any }",
@@ -2975,7 +3018,7 @@ var _ = Describe("Same-Named Entries Across Namespaces", func() {
 
 var _ = Describe("Versioned codec requirement", func() {
 	It(
-		"Should reject a marshalled type outside a versions/vN package",
+		"Should reject a marshaled type outside a versions/vN package",
 		func() {
 			loader := NewMockFileLoader()
 			source := `
@@ -2994,7 +3037,7 @@ var _ = Describe("Versioned codec requirement", func() {
 	)
 
 	It(
-		"Should accept a marshalled type in a versions/vN package",
+		"Should accept a marshaled type in a versions/vN package",
 		func() {
 			loader := NewMockFileLoader()
 			source := `

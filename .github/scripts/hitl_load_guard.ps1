@@ -14,7 +14,7 @@
 
 param(
     [Parameter(Mandatory)]
-    [ValidateSet("pause", "wait", "release")]
+    [ValidateSet("pause", "freeze", "wait", "release")]
     [string]$Action,
     # How long a wait may take.
     [int]$Seconds = 600

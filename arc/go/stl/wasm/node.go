@@ -55,15 +55,20 @@ type nodeImpl struct {
 	offsets       []int
 	selIdx        int
 	nodeKeySetter NodeKeySetter
-	stringInputs  []bool
-	// stringSamples views each sample of each streamed string input in this cycle. A
-	// view past the length is nil, so it holds no earlier input.
-	stringSamples [][][]byte
-	chanInputs    []bool
-	varInputs     []bool
-	stringOutputs []bool
-	strings       *stlstrings.ProgramState
-	channels      *stlchannels.ProgramState
+	// handleInputs marks the inputs that the guest takes as a handle to a str.
+	handleInputs []bool
+	// samples views each sample of each streamed handle input in this cycle. A view
+	// past the length is nil, so it holds no earlier input.
+	samples    [][][]byte
+	chanInputs []bool
+	varInputs  []bool
+	// handleOutputs marks the outputs that the guest gives as a handle to a str.
+	handleOutputs []bool
+	// packed holds the samples of each handle output in this cycle, in the layout of
+	// a variable-length series. It swaps with the data of the output at the end.
+	packed   [][]byte
+	strings  *stlstrings.ProgramState
+	channels *stlchannels.ProgramState
 	// batch is nil when the node's signature does not admit vectorization.
 	batch        *batchCall
 	inputsJoined bool
@@ -106,8 +111,6 @@ func (n *nodeImpl) call(ctx context.Context) ([]result, error) {
 	return n.outputValues, nil
 }
 
-func (n *nodeImpl) Init(node.Context) {}
-
 // dataFresh reports whether any input other than $sel has unconsumed data.
 func (n *nodeImpl) dataFresh() bool {
 	for i := range n.ir.Inputs {
@@ -144,7 +147,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	if !n.RefreshInputs() || !n.readRefInputs() {
 		return
 	}
-	n.readStringInputs()
+	n.readHandleInputs()
 
 	maxLength, longestInputIdx := n.longestInput()
 	if maxLength <= 0 {
@@ -153,7 +156,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	for j := range n.offsets {
 		n.offsets[j] = 0
 	}
-	stringResults := n.resizeOutputs(maxLength)
+	n.resizeOutputs(maxLength)
 	n.copyInputBounds(longestInputIdx)
 	// Dispatcher drivers alternate; no input's time is honest, so stamp the clock.
 	stamps := sampleStamps{clock: longestInputIdx < 0 || n.selIdx >= 0}
@@ -168,8 +171,8 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	}
 	n.channels.SetReserveStamps(ctx.ReserveStamps)
 	batched := n.batch != nil && maxLength > 1 && n.runBatch(ctx, maxLength, stamps)
-	trapped := !batched && n.runSamples(ctx, maxLength, stamps, stringResults)
-	n.emitOutputs(ctx, stringResults)
+	trapped := !batched && n.runSamples(ctx, maxLength, stamps)
+	n.emitOutputs(ctx)
 	if !batched && !trapped {
 		ctx.MarkDone()
 	}
@@ -197,8 +200,8 @@ func (n *nodeImpl) readRefInputs() bool {
 		if t.Len() == 0 {
 			return false
 		}
-		if n.stringInputs[i] {
-			n.params[i] = uint64(n.strings.Create(string(t.At(-1))))
+		if n.handleInputs[i] {
+			n.params[i] = n.inputHandle(t.At(-1))
 		} else {
 			n.params[i] = valueAt(t, int(t.Len()-1))
 		}
@@ -210,15 +213,20 @@ func (n *nodeImpl) streamed(i int) bool {
 	return n.ir.Inputs[i].Value == nil && !n.chanInputs[i] && !n.varInputs[i]
 }
 
-// readStringInputs views the samples of each streamed string input once per cycle. A
-// string series finds a sample by a scan from its start, so the node must not index it
-// per sample.
-func (n *nodeImpl) readStringInputs() {
+// inputHandle returns a new handle to the value of a handle input that sample holds.
+func (n *nodeImpl) inputHandle(sample []byte) uint64 {
+	return uint64(n.strings.Create(string(sample)))
+}
+
+// readHandleInputs views the samples of each streamed handle input once per cycle. A
+// variable-length series finds a sample by a scan from its start, so the node must not
+// index it per sample.
+func (n *nodeImpl) readHandleInputs() {
 	for i := range n.ir.Inputs {
-		if !n.stringInputs[i] || !n.streamed(i) {
+		if !n.handleInputs[i] || !n.streamed(i) {
 			continue
 		}
-		views := n.stringSamples[i]
+		views := n.samples[i]
 		samples := views[:0]
 		for data := n.Input(i).Data; ; {
 			sample, size := telem.UnmarshalVariableSample(data)
@@ -231,13 +239,13 @@ func (n *nodeImpl) readStringInputs() {
 		if len(samples) < len(views) {
 			clear(views[len(samples):])
 		}
-		n.stringSamples[i] = samples
+		n.samples[i] = samples
 	}
 }
 
 func (n *nodeImpl) inputLen(i int) int64 {
-	if n.stringInputs[i] {
-		return int64(len(n.stringSamples[i]))
+	if n.handleInputs[i] {
+		return int64(len(n.samples[i]))
 	}
 	return n.Input(i).Len()
 }
@@ -267,16 +275,11 @@ func (n *nodeImpl) longestInput() (int64, int) {
 }
 
 // resizeOutputs pre-sizes numeric outputs so setValueAt can do fixed-stride writes per
-// sample. String outputs are variable-density, so it returns a buffer to accumulate
-// them in instead.
-func (n *nodeImpl) resizeOutputs(maxLength int64) [][]string {
-	var stringResults [][]string
+// sample. A handle output has a variable length, so its samples go to an empty buffer.
+func (n *nodeImpl) resizeOutputs(maxLength int64) {
 	for i := range n.ir.Outputs {
-		if n.stringOutputs[i] {
-			if stringResults == nil {
-				stringResults = make([][]string, len(n.ir.Outputs))
-			}
-			stringResults[i] = make([]string, 0, maxLength)
+		if n.handleOutputs[i] {
+			n.packed[i] = n.packed[i][:0]
 		} else {
 			out := n.Output(i)
 			*out = out.Resized(maxLength)
@@ -284,7 +287,6 @@ func (n *nodeImpl) resizeOutputs(maxLength int64) [][]string {
 		outTime := n.OutputTime(i)
 		*outTime = outTime.Resized(maxLength)
 	}
-	return stringResults
 }
 
 // copyInputBounds copies alignment and time range from the inputs to the outputs. When
@@ -351,7 +353,6 @@ func (n *nodeImpl) runSamples(
 	ctx node.Context,
 	maxLength int64,
 	stamps sampleStamps,
-	stringResults [][]string,
 ) bool {
 	excess := 0
 	for i := range maxLength {
@@ -359,7 +360,7 @@ func (n *nodeImpl) runSamples(
 		excess -= n.loadSampleParams(i)
 		res, err := n.call(ctx.Context)
 		if err == nil {
-			excess += n.appendResults(res, i, maxLength, stamps.at(i), stringResults)
+			excess += n.appendResults(res, i, maxLength, stamps.at(i))
 			if excess > stlstrings.MaxBytes {
 				err = stlstrings.ErrLimit
 			}
@@ -377,9 +378,6 @@ func (n *nodeImpl) runSamples(
 			for j := range n.offsets {
 				n.offsets[j] = 0
 			}
-			for j := range stringResults {
-				stringResults[j] = stringResults[j][:0]
-			}
 			return true
 		}
 		n.strings.Release(mark)
@@ -396,10 +394,10 @@ func (n *nodeImpl) loadSampleParams(i int64) int {
 			continue
 		}
 		idx := int(i % n.inputLen(j))
-		if n.stringInputs[j] {
-			sample := n.stringSamples[j][idx]
+		if n.handleInputs[j] {
+			sample := n.samples[j][idx]
 			loaded += len(sample)
-			n.params[j] = uint64(n.strings.Create(string(sample)))
+			n.params[j] = n.inputHandle(sample)
 		} else {
 			n.params[j] = valueAt(n.Input(j), idx)
 		}
@@ -413,14 +411,13 @@ func (n *nodeImpl) appendResults(
 	res []result,
 	i, maxLength int64,
 	ts uint64,
-	stringResults [][]string,
 ) int {
 	appended := 0
 	for j, value := range res {
 		if !value.Changed {
 			continue
 		}
-		if n.stringOutputs[j] {
+		if n.handleOutputs[j] {
 			// WASM returned an i32 string handle; materialize it to its actual string
 			// value, mirroring loadSampleParams.
 			s, ok := n.strings.Get(uint32(value.Value))
@@ -437,7 +434,8 @@ func (n *nodeImpl) appendResults(
 				)
 				continue
 			}
-			stringResults[j] = append(stringResults[j], s)
+			n.packed[j] = telem.ByteOrder.AppendUint32(n.packed[j], uint32(len(s)))
+			n.packed[j] = append(n.packed[j], s...)
 			appended += len(s)
 		} else {
 			setValueAt(*n.Output(j), n.offsets[j], value.Value)
@@ -448,14 +446,17 @@ func (n *nodeImpl) appendResults(
 	return appended
 }
 
-func (n *nodeImpl) emitOutputs(ctx node.Context, stringResults [][]string) {
+func (n *nodeImpl) emitOutputs(ctx node.Context) {
 	for j := range n.ir.Outputs {
-		if n.stringOutputs[j] {
-			out := n.Output(j)
-			out.Data = telem.NewSeriesV(stringResults[j]...).Data
-		} else {
-			out := n.Output(j)
+		out := n.Output(j)
+		switch {
+		case !n.handleOutputs[j]:
 			*out = out.Resized(int64(n.offsets[j]))
+		case n.offsets[j] > 0:
+			out.Data, n.packed[j] = n.packed[j], out.Data
+		default:
+			// A reader can still hold the last data, so the next run must not reuse it.
+			out.Data = nil
 		}
 		outTime := n.OutputTime(j)
 		*outTime = outTime.Resized(int64(n.offsets[j]))

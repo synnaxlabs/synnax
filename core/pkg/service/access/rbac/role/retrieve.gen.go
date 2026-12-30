@@ -15,7 +15,9 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -35,8 +37,10 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Role, string]
-	search *gorp.SearchIndex[Key, *Role]
+	name          *gorp.SortedIndex[Key, *Role, string]
+	search        *gorp.SearchIndex[Key, *Role]
+	sibling       *gorp.UniqueIndex[Key, *Role, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *Role, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -51,9 +55,55 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Role](
 			"search",
 			func(e *Role) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
+		sibling:       group.NewNameIndex(tableName, siblingOf),
+		handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Role records, and false when e can
+// share its name.
+func siblingOf(e *Role) (group.Sibling, bool) {
+	if e.Internal {
+		return group.Sibling{}, false
+	}
+	s := group.Sibling{Name: e.Name}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Role],
+) group.NamedTable[Key, *Role] {
+	return group.NamedTable[Key, *Role]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Role, name string) { e.Name = name },
+	}
+}
+
+// handleSiblingOf returns the place of the handle of e among the Role
+// records.
+func handleSiblingOf(e *Role) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Role],
+) group.HandledTable[Key, *Role] {
+	return group.HandledTable[Key, *Role]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Role) string { return e.Name },
+		SetHandle: func(e *Role, handle handle.Handle) { e.Handle = handle },
 	}
 }
 
@@ -63,6 +113,8 @@ func (i indexes) all() []gorp.Index[Key, *Role] {
 	return []gorp.Index[Key, *Role]{
 		i.name,
 		i.search,
+		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -154,6 +206,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Role] {
 		return gorp.MatchKeys[Key, *Role](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// roles whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Role] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Role) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 

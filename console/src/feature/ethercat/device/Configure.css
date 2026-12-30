@@ -22,11 +22,6 @@
     width: 24rem;
 }
 
-.console-ethercat-sync__auto {
-    padding: 1rem;
-    border-top: var(--pluto-border-width) solid var(--pluto-gray-l6);
-}
-
 .console-ethercat-sync__badge {
     margin-left: auto;
 }

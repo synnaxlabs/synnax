@@ -217,8 +217,9 @@ func rewriteOutputPaths(
 	members set.Set[string],
 ) *resolution.Table {
 	clone := &resolution.Table{
-		Imports: table.Imports,
-		Types:   make([]resolution.Type, 0, len(table.Types)),
+		Imports:   table.Imports,
+		Types:     make([]resolution.Type, 0, len(table.Types)),
+		Constants: table.Constants,
 	}
 	for _, typ := range table.Types {
 		goPath := output.GetPath(typ, "go")

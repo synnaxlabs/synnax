@@ -25,12 +25,12 @@ func (s *StatusDetails) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = xmsgpack.Unmarshal(raw, (*alias)(s)); err != nil {
+	if err := xmsgpack.Unmarshal(raw, (*alias)(s)); err != nil {
 		return err
 	}
 	if !s.Running {
 		var legacy struct{ Running bool }
-		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
+		if err := xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		s.Running = legacy.Running

@@ -77,6 +77,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a server whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	// CreateResponse carries the created servers with their keys.
 	CreateResponse struct {
@@ -130,7 +133,9 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Server.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.cfg.Server.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Servers {
 		req.Servers[i].Status = nil
 		if err := w.Create(ctx, &req.Servers[i]); err != nil {
@@ -143,22 +148,16 @@ func (s *Service) Create(
 // DispatchRequest carries an action sequence to apply to one server.
 type DispatchRequest = actions.DispatchRequest[server.Key, server.Action]
 
-// DispatchResponse carries the actions the Core added to a dispatch: a set of the
-// stored reads or writes when the Core stored a node ID in another form.
-type DispatchResponse = actions.DispatchResponse[server.Action]
-
 // Dispatch applies the action sequence to the server atomically. Subscribers to
-// sy_opcua_server_action_set receive the sequence and the added sets after the
-// transaction commits.
+// sy_opcua_server_action_set receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (DispatchResponse, error) {
-	added, err := s.cfg.Server.NewWriter(tx).
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Server.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		Apply(ctx, req.Key, req.Actions...)
-	return DispatchResponse{Actions: added}, err
 }
 
 // DeleteRequest carries the keys of the servers to delete.

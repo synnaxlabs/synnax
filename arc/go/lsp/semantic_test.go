@@ -237,7 +237,7 @@ var _ = Describe("Semantic Tokens", func() {
 			"routes a call of a built-in func to the function token type when a "+
 				"channel shares its name",
 			func(ctx SpecContext) {
-				server = MustSucceed(lsp.New(lsp.Config{
+				server, _ = SetupTestServer(lsp.Config{
 					NewRoot: func() *symbol.Symbol {
 						return NewRoot(StaticResolver{{
 							Name: "len",
@@ -246,8 +246,7 @@ var _ = Describe("Semantic Tokens", func() {
 							ID:   44,
 						}})
 					},
-				}))
-				server.SetClient(&MockClient{})
+				})
 				OpenArcDocument(server, ctx, uri, "func test() {s str} i64 {\n"+
 					"    x := len\n"+
 					"    return len(s)\n"+

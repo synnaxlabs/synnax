@@ -23,13 +23,7 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import {
-  AccessDeniedError,
-  NotFoundError,
-  UnexpectedError,
-  ValidationError,
-} from "@/errors";
-import type { ClockAccess } from "@/framer/clockAccess";
+import { NotFoundError, UnexpectedError, ValidationError } from "@/errors";
 import { ClockTimes } from "@/framer/clockTimes";
 
 type ColumnType = "key" | "name" | null;
@@ -97,14 +91,11 @@ export let addTime: (frame: Frame, series: Series) => void;
  */
 export let heldTime: (frame: Frame, series: Series) => Series | undefined;
 
-/** @returns true if the frame holds a time series of the clock. */
-export let holdsClock: (frame: Frame, clock: channel.Key) => boolean;
-
 /**
- * Sets what tells a frame that a read made whether the caller may read a time that the
- * frame lacks. The framer does not export it.
+ * @returns the time series that the frame holds for the clock. They can time samples
+ * that an earlier frame brought. The framer does not export it.
  */
-export let setClockAccess: (frame: Frame, access: ClockAccess) => void;
+export let clockTimes: (frame: Frame, clock: number) => Series[];
 
 /**
  * A frame is a collection of series mapped to a particular channel. Frames
@@ -146,7 +137,6 @@ export class Frame {
   readonly series: Series[] = [];
   // #times holds the time series of each clock, by clock key, once the frame holds one.
   #times: Map<number, ClockTimes> | undefined;
-  #clockAccess: ClockAccess | undefined;
 
   static {
     addTime = (frame, series) => {
@@ -155,10 +145,7 @@ export class Frame {
     };
     heldTime = (frame, series) =>
       frame.#times?.get(series.clock)?.at(series) ?? undefined;
-    holdsClock = (frame, clock) => frame.#times?.has(clock) === true;
-    setClockAccess = (frame, access) => {
-      frame.#clockAccess = access;
-    };
+    clockTimes = (frame, clock) => [...(frame.#times?.get(clock) ?? [])];
   }
 
   constructor(
@@ -169,7 +156,6 @@ export class Frame {
       this.columns = columnsOrData.columns;
       this.series = columnsOrData.series;
       this.#times = columnsOrData.#times;
-      this.#clockAccess = columnsOrData.#clockAccess;
       return;
     }
 
@@ -354,8 +340,6 @@ export class Frame {
   /**
    * @returns the time of the channel: one time series for each series of the channel,
    * with the same length.
-   * @throws {AccessDeniedError} if the caller may read the channel but not its time.
-   * A live frame can throw NotFoundError first, until the Core answers.
    * @throws {NotFoundError} if the frame holds no time for the channel: the read marked
    * it untimed, or it has no clock.
    */
@@ -363,7 +347,6 @@ export class Frame {
 
   /**
    * @returns the time series of one series of the frame, with the same length.
-   * @throws {AccessDeniedError} if the caller may read the series but not its time.
    * @throws {NotFoundError} if the frame holds no time for the series.
    */
   time(series: Series): Series;
@@ -377,7 +360,6 @@ export class Frame {
 
   // Adds the time series that other holds to the frame's own.
   private keepTimes(other: Frame): void {
-    this.#clockAccess ??= other.#clockAccess;
     other.#times?.forEach((times, clock) => {
       this.#times ??= new Map();
       map.getOrInsert(this.#times, clock, () => new ClockTimes()).add(times);
@@ -391,20 +373,9 @@ export class Frame {
       throw new NotFoundError(
         `The frame holds no time for ${name}, which has no clock`,
       );
-    const access = this.#clockAccess;
-    if (access?.denies(series.clock) === true) {
-      const column = this.columns[this.series.indexOf(series)];
-      const ch = (typeof column === "number" ? access.nameOf(column) : column) ?? name;
-      throw new AccessDeniedError(
-        `No access to the time of ${ch}. Its times are on channel ${series.clock}. ` +
-          "Ask an administrator for access to that channel. You can still read the " +
-          `values of ${ch}`,
-      );
-    }
     throw new NotFoundError(
       `The frame holds no time for ${name}. The read marked it untimed, or its stamps ` +
-        `are in another frame of the read. If channel ${series.clock} is in the read, ` +
-        "leave it out to get them in this frame",
+        "are in another frame of the read",
     );
   }
 

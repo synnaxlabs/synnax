@@ -34,9 +34,10 @@ devices.
   stores each sensor in a channel.
 - [Command valves and relays](/reference/hardware/ni/digital-write-task) -> a write task
   sends each value you write to a command channel to an output.
-- [Read and write PLC values](/reference/hardware/modbus/connect-server) -> Modbus and
-  [OPC UA](/reference/hardware/opc-ua/connect-server) tasks read registers and nodes,
-  and write commands back.
+- [Read and write PLC values](/reference/hardware/modbus/connect-server) -> Modbus,
+  [OPC UA](/reference/hardware/opc-ua/connect-server), and
+  [Allen-Bradley](/reference/hardware/allen-bradley/connect-controller) tasks read
+  registers, nodes, and tags, and write commands back.
 - [Poll a web API](/reference/hardware/http/read-task) -> an HTTP read task reads JSON,
   text, or binary responses from a device or service on a schedule.
 - [Read and write EtherCAT I/O modules](/reference/hardware/ethercat/configure-device)
@@ -71,8 +72,9 @@ to the Driver.
 
 - [Devices](/reference/hardware/devices) -> a device is one piece of hardware or one
   server. The Driver finds NI, LabJack, and EtherCAT devices by itself. You connect
-  Modbus, OPC UA, HTTP, and WebSocket servers, serial, TCP, and UDP devices, CAN buses,
-  MQTT brokers, Kafka clusters, and RTSP cameras by their address, port, or interface.
+  Allen-Bradley controllers, Modbus, OPC UA, HTTP, and WebSocket servers, serial, TCP,
+  and UDP devices, CAN buses, MQTT brokers, Kafka clusters, and RTSP cameras by their
+  address, port, or interface.
 - [Tasks](/reference/hardware/tasks) -> a task is a job that the Driver runs on a
   device. A read task records values in channels. A write task sends the commands from
   channels to outputs.

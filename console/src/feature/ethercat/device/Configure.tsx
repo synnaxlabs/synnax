@@ -53,7 +53,7 @@ import {
   takesCycles,
 } from "@/feature/ethercat/device/syncMode";
 import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
-import { useRetrieve as useMaster } from "@/feature/ethercat/master/queries";
+import { useRetrieve } from "@/feature/ethercat/master/queries";
 import { slotOf } from "@/feature/ethercat/slave/hardware";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
@@ -134,27 +134,25 @@ const ModeSelect = ({
       variant="floating"
       triggerProps={{ status: stale ? "error" : undefined }}
       footer={
-        <Flex.Box className={CSS.BE("ethercat-sync", "auto")} full="x">
-          <Select.Item<number>
-            itemKey={AUTO}
-            textValue={autoName}
-            label={
-              <>
-                {autoName}
-                <Input.AutoBadge className={BADGE_CLASS} />
-              </>
-            }
-          >
-            <Icon.Auto />
-            <Text.Text>
+        <Select.Item<number>
+          itemKey={AUTO}
+          textValue={autoName}
+          label={
+            <>
               {autoName}
               <Input.AutoBadge className={BADGE_CLASS} />
-            </Text.Text>
-            <Select.ItemDescription>
-              {autoDescription(modes, catalog)}
-            </Select.ItemDescription>
-          </Select.Item>
-        </Flex.Box>
+            </>
+          }
+        >
+          <Icon.Auto />
+          <Text.Text>
+            {autoName}
+            <Input.AutoBadge className={BADGE_CLASS} />
+          </Text.Text>
+          <Select.ItemDescription>
+            {autoDescription(modes, catalog)}
+          </Select.ItemDescription>
+        </Select.Item>
       }
     >
       {modes.map((mode, i) => (
@@ -272,7 +270,7 @@ const useSlot = (
   key: ethercat.slave.Key,
   master: ethercat.master.Key,
 ): ReturnType<typeof slotOf> => {
-  const { data } = useMaster({ key: master });
+  const { data } = useRetrieve({ key: master });
   return data == null ? null : slotOf(data, key);
 };
 

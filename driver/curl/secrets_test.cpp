@@ -50,7 +50,7 @@ secret::Reader store_on_rack(
     EXPECT_NIL(client.racks.create(rack));
     synnax::http::server::Server server{
         .rack = rack.key,
-        .name = "server",
+        .name = make_unique_name("server"),
         .transport = tls,
         .address = {.host = "example.com"},
         .auth = auth,
@@ -120,7 +120,7 @@ TEST(ReadAuth, SendsNothingForEmptySecret) {
     const auto key = secret::testutil::create_file_secret(rack.key, "empty");
     synnax::http::server::Server server{
         .rack = rack.key,
-        .name = "server",
+        .name = make_unique_name("server"),
         .address = {.host = "example.com"},
         .auth = http_auth::BearerAuth{.token = key},
     };

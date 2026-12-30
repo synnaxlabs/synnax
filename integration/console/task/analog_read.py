@@ -13,18 +13,12 @@ from console.task.channels.analog_input import (
     Accelerometer,
     Bridge,
     Current,
-    ForceBridgeTable,
-    ForceBridgeTwoPointLinear,
     ForceIEPE,
     Microphone,
-    PressureBridgeTable,
-    PressureBridgeTwoPointLinear,
     Resistance,
     StrainGauge,
     TemperatureBuiltinSensor,
     Thermocouple,
-    TorqueBridgeTable,
-    TorqueBridgeTwoPointLinear,
     VelocityIEPE,
     Voltage,
 )
@@ -34,19 +28,13 @@ type _Channel = (
     Accelerometer
     | Bridge
     | Current
-    | ForceBridgeTable
-    | ForceBridgeTwoPointLinear
     | ForceIEPE
     | Microphone
-    | PressureBridgeTable
-    | PressureBridgeTwoPointLinear
     | Resistance
     | RTD
     | StrainGauge
     | TemperatureBuiltinSensor
     | Thermocouple
-    | TorqueBridgeTable
-    | TorqueBridgeTwoPointLinear
     | VelocityIEPE
     | Voltage
 )

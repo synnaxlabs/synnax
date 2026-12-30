@@ -166,11 +166,9 @@ describe("log/aether/Log", () => {
   });
 
   describe("lineHeight", () => {
-    it("should calculate from theme typography and base size", () => {
-      const { leaf } = setup();
-      const expected = THEME.typography[leaf.state.font].size * THEME.sizes.base;
-      expect(leaf.lineHeight).toBe(expected);
-      expect(leaf.lineHeight).toBeGreaterThan(0);
+    it("should be the size of the text", () => {
+      const { leaf } = setup([], REGION_500, { look: { size: 27, weight: 400 } });
+      expect(leaf.lineHeight).toBe(27);
     });
   });
 
@@ -247,17 +245,17 @@ describe("log/aether/Log", () => {
       expect(inkTop + 10 / 2).toBeCloseTo(selectionY(recorder) + leaf.lineHeight / 2);
     });
 
-    it("should set the code font before measuring", () => {
-      const { leaf, recorder, updateState } = setup();
+    it("should measure the code font at the size and weight of the text", () => {
+      const { recorder, updateState } = setup();
       const fonts: string[] = [];
       vi.spyOn(recorder.text, "metrics").mockImplementation((_, font) => {
         fonts.push(font);
         return metrics(8, 2);
       });
-      updateState({});
-      expect(fonts).toContain(
-        theme.fontString(THEME, { level: leaf.state.font, variant: "code" }),
-      );
+      const look = { size: 19, weight: 600 };
+      updateState({ look });
+      const drawn = theme.fontString(THEME, { ...look, variant: "code" });
+      expect(new Set(fonts)).toEqual(new Set([drawn]));
     });
   });
 
@@ -445,7 +443,7 @@ describe("log/aether/Log", () => {
       updateState({ scrolling: true, empty: false, wheelPos: 300 });
       expect(source.resumeCalls).toBe(0);
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
-      expect(source.resumeCalls).toBeGreaterThan(0);
+      expect(source.resumeCalls).toBe(1);
     });
 
     it("should clear the loading state of a read that resuming cancels", () => {
@@ -470,7 +468,7 @@ describe("log/aether/Log", () => {
       expect(source.resumeCalls).toBe(0);
       leaf.hold(false);
       expect(leaf.state.scrolling).toBe(false);
-      expect(source.resumeCalls).toBeGreaterThan(0);
+      expect(source.resumeCalls).toBe(1);
     });
   });
 
@@ -709,6 +707,23 @@ describe("log/aether/Log", () => {
       source.setEntries([]);
       const filtered = { ...base, wheelPos: 2000, scrolling: true, search: FILTERED };
       updateState(filtered);
+      updateState(filtered);
+      expect(leaf.state.scrolling).toBe(true);
+      expect(source.resumeCalls).toBe(0);
+    });
+
+    it("should stay paused when no stored line matches the filter", () => {
+      const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
+      const { leaf, source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 2000, scrolling: true });
+      source.setEntries([]);
+      const filtered = { ...base, wheelPos: 2000, scrolling: true, search: FILTERED };
+      updateState(filtered);
+      source.exhausted = true;
+      source.notify();
       updateState(filtered);
       expect(leaf.state.scrolling).toBe(true);
       expect(source.resumeCalls).toBe(0);
@@ -1008,7 +1023,7 @@ describe("log/aether/Log", () => {
         { x: 0, y: 0 },
         { width: PADDING * 2 + 6 + 10 * CHAR, height: 500 },
       );
-      const drawn = highlights("aaaaaaaabbbbcc", { text: "bbbb" }, BARE, region);
+      const drawn = highlights("11111111222233", { text: "2222" }, BARE, region);
       expect(drawn.map(({ column, columns }) => [column, columns])).toEqual([
         [8, 2],
         [0, 2],
@@ -1468,14 +1483,24 @@ describe("log/aether/Log", () => {
   });
 
   describe("color handling", () => {
-    it("should use gray.l11 as text color when no custom color is set", () => {
-      const { leaf } = setup([makeEntry(0)]);
-      expect(leaf.state.color).toBeUndefined();
+    // fills returns the fill colors of a frame with one line, in the look.
+    const fills = (look?: Record<string, unknown>): string[] => {
+      const { leaf, recorder } = setup([makeEntry(0)], REGION_500, look && { look });
+      recorder.lower2d.calls.length = 0;
+      leaf.render();
+      return recorder.lower2d.calls
+        .filter((c) => c.op === "set:fillStyle")
+        .map((c) => String(c.args[0]));
+    };
+
+    it("should draw text with no color of its own in gray.l11", () => {
+      expect(fills()).toContain(color.hex(THEME.colors.gray.l11));
     });
 
-    it("should accept a custom text color", () => {
-      const { leaf } = setup([], REGION_500, { color: "#ff0000" });
-      expect(leaf.state.color).toEqual(color.construct("#ff0000"));
+    it("should draw text in the color of its look", () => {
+      const drawn = fills({ size: 14, weight: 400, color: "#ff0000" });
+      expect(drawn).toContain("#ff0000");
+      expect(drawn).not.toContain(color.hex(THEME.colors.gray.l11));
     });
   });
 
@@ -3088,6 +3113,20 @@ describe("log/aether/Log", () => {
       source.notify();
       expect(rowEntries(leaf).at(-1)).toBe(99);
     });
+
+    it("should show the newest entries that a log paused while empty reads", () => {
+      const { leaf, source } = setup();
+      leaf.hold(true);
+      source.setEntries(Array.from({ length: 100 }, (_, i) => makeEntry(i)));
+      source.notify();
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
+
+    it("should show the newest entries of a log that mounts paused at no position", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, REGION_500, { scrolling: true });
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
   });
 
   describe("press and drag", () => {
@@ -3468,11 +3507,11 @@ describe("log/aether/Log", () => {
     });
 
     it("should select characters from a click to the pointer", () => {
-      const { leaf } = setup(valued("abcdef", "ghij"), NARROW, BARE);
+      const { leaf } = setup(valued("a1c3e5", "g7i9"), NARROW, BARE);
       leaf.render();
       leaf.press(at(leaf, 0, 2), false);
       leaf.drag(at(leaf, 1, 3));
-      expect(selectedText(leaf)).toBe("cdef\nghi");
+      expect(selectedText(leaf)).toBe("c3e5\ng7i");
     });
 
     it("should return to the whole line when a drag comes back to its start", () => {
@@ -3490,7 +3529,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should select whole lines in a drag from a shift-click", () => {
-      const { leaf } = setup(valued("abcdef", "ghij", "klm"), NARROW, {
+      const { leaf } = setup(valued("a1c3e5", "g7i9", "k2m"), NARROW, {
         ...BARE,
         selectionStart: 0,
         selectionEnd: 0,
@@ -3498,7 +3537,7 @@ describe("log/aether/Log", () => {
       leaf.render();
       leaf.press(at(leaf, 1, 2), true);
       leaf.drag(at(leaf, 2, 1));
-      expect(selectedText(leaf)).toBe("abcdef\nghij\nklm");
+      expect(selectedText(leaf)).toBe("a1c3e5\ng7i9\nk2m");
     });
 
     it("should select whole lines on select-all", () => {
@@ -3534,7 +3573,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should start a selection at the oldest line when its start is evicted", () => {
-      const entries = valued("abcdef", "ghijkl", "mnopqr");
+      const entries = valued("a1c3e5", "g7i9k2", "m4o6q8");
       const { leaf, source } = setup(entries, NARROW, {
         ...BARE,
         selectionStart: 0,
@@ -3550,7 +3589,7 @@ describe("log/aether/Log", () => {
         selectionEnd: 1,
         selectionEndChar: 2,
       });
-      expect(leaf.selection().lines.map(({ text }) => text)).toEqual(["ghijkl", "mn"]);
+      expect(leaf.selection().lines.map(({ text }) => text)).toEqual(["g7i9k2", "m4"]);
     });
 
     const copied = (
@@ -3601,10 +3640,10 @@ describe("log/aether/Log", () => {
         selectionEnd: 0,
         selectionEndChar: 4,
       };
-      expect(copied(["abcdef", "ghij", "klmnop"], selection)).toEqual([
-        "ef",
-        "ghij",
-        "kl",
+      expect(copied(["a1c3e5", "g7i9", "k2m4o6"], selection)).toEqual([
+        "e5",
+        "g7i9",
+        "k2",
       ]);
     });
 
@@ -3616,8 +3655,8 @@ describe("log/aether/Log", () => {
         selectionEndChar: 0,
       };
       const shown = { timestampsHidden: false, channelNamesHidden: true };
-      expect(copied(["abcdef", "ghij"], selection, shown)).toHaveLength(1);
-      expect(copied(["abcdef", "ghij"], selection)).toEqual(["cdef"]);
+      expect(copied(["a1c3e5", "g7i9"], selection, shown)).toHaveLength(1);
+      expect(copied(["a1c3e5", "g7i9"], selection)).toEqual(["c3e5"]);
     });
 
     it("should leave out a first line the selection starts past the end of", () => {
@@ -3627,7 +3666,7 @@ describe("log/aether/Log", () => {
         selectionEnd: 1,
         selectionEndChar: 2,
       };
-      expect(copied(["abc", "defg"], selection)).toEqual(["de"]);
+      expect(copied(["a1c", "3e5g"], selection)).toEqual(["3e"]);
     });
 
     it("should keep a blank line of a whole-line selection", () => {
@@ -3649,7 +3688,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should be empty while a drag holds no character", () => {
-      const { leaf } = setup(valued("abc", "defg"), NARROW, BARE);
+      const { leaf } = setup(valued("a1c", "3e5g"), NARROW, BARE);
       leaf.render();
       leaf.press(at(leaf, 0, 10), false);
       expect(leaf.state.selectionEmpty).toBe(false);
@@ -3658,11 +3697,11 @@ describe("log/aether/Log", () => {
       expect(selectedText(leaf)).toBe("");
       leaf.drag(at(leaf, 1, 2));
       expect(leaf.state.selectionEmpty).toBe(false);
-      expect(selectedText(leaf)).toBe("de");
+      expect(selectedText(leaf)).toBe("3e");
     });
 
     it("should be empty once the entries of its characters are evicted", () => {
-      const entries = valued("abc", "defg");
+      const entries = valued("a1c", "3e5g");
       const { leaf, source } = setup(entries, NARROW, {
         ...BARE,
         selectionStart: 0,
@@ -3719,7 +3758,7 @@ describe("log/aether/Log", () => {
     };
 
     it("should draw a selection box behind the selected characters", () => {
-      const boxes = boxesOf(["abcdef", "ghij", "klmnop"], {
+      const boxes = boxesOf(["a1c3e5", "g7i9", "k2m4o6"], {
         selectionStart: 0,
         selectionStartChar: 2,
         selectionEnd: 2,

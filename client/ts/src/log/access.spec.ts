@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { AccessDeniedError, NotFoundError } from "@/index";
@@ -17,7 +18,7 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 const client = createTestClient();
 
 const createLog = async () => {
-  const proj = await client.projects.create({ name: "test" });
+  const proj = await client.projects.create({ name: `test ${id.create()}` });
   return await client.logs.create({ project: proj.key, name: "test" });
 };
 
@@ -53,7 +54,7 @@ describe("log", () => {
         objects: [log.resourceID(""), project.TYPE_RESOURCE_ID],
         actions: ["create", "update"],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await userClient.logs.create({ project: proj.key, name: "test" });
     });
 
@@ -63,7 +64,7 @@ describe("log", () => {
         objects: [log.resourceID("")],
         actions: ["create"],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await expect(
         userClient.logs.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -75,7 +76,7 @@ describe("log", () => {
         objects: [log.resourceID("")],
         actions: [],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await expect(
         userClient.logs.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);

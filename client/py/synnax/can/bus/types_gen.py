@@ -11,14 +11,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, rack as rack_, status as status_
+from synnax import project as project_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
+from x.filter import shorthand
 
 STATE_ERROR_ACTIVE: Literal["error_active"] = "error_active"
 
@@ -67,29 +68,6 @@ class FD(BaseModel):
     """
 
     data_bitrate: int = Field(default=2000000, gt=0, le=4294967295)
-
-
-class ReadChannels(BaseModel):
-    """Holds the channels that a deploy made for one message.
-
-    Attributes:
-        channels: Maps the pointer of each JSON field, and the key of each other field,
-            to the channel that holds it.
-    """
-
-    channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=dict
-    )
-
-
-class WriteChannel(BaseModel):
-    """Holds the command channel that a deploy made for one bound field.
-
-    Attributes:
-        channel: Is the command channel of the bound field.
-    """
-
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -185,6 +163,7 @@ class Where(BaseModel):
         key: Selects by key.
         name: Selects by name.
         rack: Selects by rack.
+        projects: Matches the buses in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -195,6 +174,12 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    projects: list[project_.Key] | None = None
+
+    @field_validator("projects", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -208,6 +193,7 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -262,13 +248,8 @@ class Bus(BaseModel):
         fd: Configures CAN FD. Absent when the bus carries only classic frames.
         listen_only: Is true when the Driver never sends or acknowledges a frame on the
             bus. Only read tasks that send no requests can use the bus.
-        reads: Holds the channels that deploying read tasks made for each message, keyed
-            by the key of the read entry and the key of the message joined as
-            <entry>#<message>. The next deploy reuses them.
-        writes: Holds the command channel that deploying write tasks made for each bound
-            field, keyed by the key of the write target and the key of the field joined
-            as <target>#<field>. The next deploy reuses them.
         status: Is the current status of the bus.
+        project: Is the project that holds the bus. Absent when the bus is global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -278,9 +259,8 @@ class Bus(BaseModel):
     bitrate: int = Field(default=500000, gt=0, le=4294967295)
     fd: FD | None = None
     listen_only: bool = False
-    reads: dict[str, ReadChannels] = Field(default_factory=dict)
-    writes: dict[str, WriteChannel] = Field(default_factory=dict)
     status: Status | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

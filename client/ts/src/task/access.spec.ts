@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it } from "vitest";
+import { id, TimeSpan } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished } from "vitest";
 
+import { channel } from "@/channel";
+import { framer } from "@/framer";
 import { AccessDeniedError, NotFoundError } from "@/index";
 import { rack } from "@/rack";
 import { status } from "@/status";
@@ -29,7 +32,7 @@ describe("task", () => {
         name: "test",
       });
       const randomTask = await rack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -48,7 +51,7 @@ describe("task", () => {
         name: "test",
       });
       const randomTask = await rack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -72,7 +75,7 @@ describe("task", () => {
       });
       const userRack = await userClient.racks.retrieve(rck.key);
       await userRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -86,7 +89,7 @@ describe("task", () => {
       });
       await expect(
         userClient.tasks.create({
-          name: "test",
+          name: `test ${id.create()}`,
           type: "pagerduty_alert",
           config: {},
         }),
@@ -107,7 +110,7 @@ describe("task", () => {
         name: "test",
       });
       const randomTask = await rck.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -116,6 +119,62 @@ describe("task", () => {
         NotFoundError,
       );
     });
+
+    it.each([{ cache: true }, { cache: false }])(
+      "should send a command without read access to statuses, with cache $cache",
+      async ({ cache }) => {
+        const channels = await client.channels.retrieve([
+          task.COMMAND_CHANNEL_NAME,
+          status.SET_CHANNEL_NAME,
+        ]);
+        const userClient = await createTestClientWithPolicy(
+          client,
+          [
+            {
+              name: "command",
+              objects: channels.flatMap(({ key }) => [
+                channel.resourceID(key),
+                framer.resourceID(key.toString()),
+              ]),
+              actions: ["create", "retrieve"],
+            },
+            { name: "tasks", objects: [task.resourceID("")], actions: ["retrieve"] },
+          ],
+          undefined,
+          { cache },
+        );
+        const r = await client.racks.create({ name: `test ${id.create()}` });
+        const owner = rack.resourceID(r.key);
+        await client.statuses.set({
+          owner,
+          name: "Rack Status",
+          variant: "success",
+          message: "Driver is running",
+          details: { running: true },
+        });
+        const { key } = await r.createTask({
+          name: `test ${id.create()}`,
+          type: "pagerduty_alert",
+          config: {},
+        });
+        expect(await userClient.statuses.retrieveOwned([owner])).toEqual([]);
+        const t = await userClient.tasks.retrieve(key);
+        const commands = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => commands.close());
+        // The Core withholds the reply from a caller that cannot read statuses.
+        await expect(
+          t.executeCommandSync({ type: "scan", timeout: TimeSpan.milliseconds(300) }),
+        ).rejects.toThrow("timed out after 300ms");
+        const sent: string[] = [];
+        while (!sent.includes(key))
+          sent.push(
+            ...(await commands.read())
+              .get(task.COMMAND_CHANNEL_NAME)
+              .parseJSON(task.commandZ)
+              .map((c) => c.task),
+          );
+      },
+    );
 
     it("should deny access when no delete policy exists", async () => {
       const userClient = await createTestClientWithPolicy(client, {
@@ -127,7 +186,7 @@ describe("task", () => {
         name: "test",
       });
       const randomTask = await rack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });

@@ -51,14 +51,15 @@ fileDomain
 // Definitions
 // =============================================================================
 
-// Top-level definitions are structs, enums, type definitions, discriminated unions, or
-// filters
+// Top-level definitions are structs, enums, type definitions, discriminated unions,
+// filters, or constants
 definition
     : structDef
     | enumDef
     | typeDefDef
     | unionDef
     | filterDef
+    | constDef
     ;
 
 // =============================================================================
@@ -348,7 +349,7 @@ enumBody
 // narrows another, where each member is bare.
 // Optional body block for value-level domains (e.g., @doc)
 enumValue
-    : IDENT (EQUALS (INT_LIT | STRING_LIT))? enumValueBody?
+    : variantName (EQUALS (INT_LIT | STRING_LIT))? enumValueBody?
     ;
 
 // Optional body for enum values (domains only)
@@ -474,4 +475,21 @@ filterDef
 // Filter body contains lines and/or filter-level domains
 filterBody
     : ((fieldDef | domain) nl*)*
+    ;
+
+// =============================================================================
+// Constant Definitions
+// =============================================================================
+
+// Name-first constant definition, a list of values that every language shares:
+//   Units const Unit[] = [
+//       { symbol = "psi", factor = 6894.757293168362 },
+//       { symbol = "bar", factor = 100000.0 }
+//   ] {
+//       @doc value "holds each unit."
+//   }
+//
+// `const` is a soft keyword validated by the analyzer, as `filter` is for filters.
+constDef
+    : IDENT IDENT typeRef EQUALS nl* arrayDefault aliasBody?
     ;

@@ -91,10 +91,8 @@ var _ = Describe("Service helpers", func() {
 
 		It("Should refuse a built-in channel", func(ctx SpecContext) {
 			builtin := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &builtin)
@@ -102,34 +100,6 @@ var _ = Describe("Service helpers", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return Delete(ctx, svc, tx, builtin.Key())
 			})).To(MatchError(ContainSubstring("can't delete built-in channel")))
-		})
-
-		It("Should refuse a channel that another channel restricts", func(
-			ctx SpecContext,
-		) {
-			idx := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
-			data := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return Delete(ctx, svc, tx, idx.Key())
-			})).To(MatchError(gorp.RestrictError{
-				Target:    gorp.NewTarget("channel", idx.Key()),
-				Holder:    gorp.NewTarget("channel", data.Key()),
-				Reference: "index",
-			}))
 		})
 	})
 })

@@ -98,7 +98,7 @@ export interface BaseProps extends UseProps, Omit<Flex.BoxProps, "color"> {
 
 export const Base = ({
   aetherKey,
-  font,
+  look,
   className,
   visible,
   channelNamesHidden,
@@ -108,7 +108,6 @@ export const Base = ({
   channels,
   search: query,
   emptyContent = EMPTY_CONTENT,
-  color,
   telem,
   extraContextMenuItems,
   undoRedo,
@@ -121,7 +120,7 @@ export const Base = ({
 }: BaseProps): ReactElement | null => {
   const { state, setState, methods } = use({
     aetherKey,
-    font,
+    look,
     visible,
     channelNamesHidden,
     timestampsHidden,
@@ -129,7 +128,6 @@ export const Base = ({
     timeZone,
     channels,
     search: query,
-    color,
     telem,
     hold,
     onHold,
