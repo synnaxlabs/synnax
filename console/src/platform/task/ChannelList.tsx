@@ -17,12 +17,20 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Select } from "@synnaxlabs/lyra/select";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { array, deep } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, type UIEvent, useRef } from "react";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  type UIEvent,
+  useRef,
+} from "react";
 
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { ChannelReadsContext, useChannelReads } from "@/platform/task/channelReads";
 import { TareItem } from "@/platform/task/TareItem";
 import type { Channel } from "@/platform/task/types";
 import { useIsPreview } from "@/platform/task/useIsPreview";
@@ -119,10 +127,51 @@ const ContextMenu = <C extends Channel>({
 };
 
 /** Names the fields of the rows that show no help text, for the line under the list. */
-export type RowErrors<C extends Channel> = Pick<
+export interface RowErrors<C extends Channel> extends Pick<
   Form.RowsProps<C>,
   "rowName" | "fields"
->;
+> {
+  /**
+   * The fields that hold the channels that the rows name. Defaults to those of
+   * `Task.Views.CHANNEL_FIELDS`.
+   */
+  channelFields?: string[];
+}
+
+const CHANNEL_FIELDS = ["channel", "cmdChannel", "stateChannel"];
+
+interface RowsProps<C extends Channel> extends RowErrors<C>, PropsWithChildren {
+  path: deep.Path<C[]>;
+}
+
+/** Reads the channels of all rows with one request, and shows why it failed. */
+const Rows = <C extends Channel>({
+  path,
+  channelFields = CHANNEL_FIELDS,
+  ...rest
+}: RowsProps<C>): ReactElement => {
+  const bound = Form.useFieldValue(path).flatMap((entry) =>
+    channelFields.flatMap((field) => {
+      const channel = deep.get(entry, field);
+      return typeof channel === "number" && channel !== 0
+        ? [{ key: `${String(path)}.${entry.key}.${field}`, channel }]
+        : [];
+    }),
+  );
+  const reads = useChannelReads(bound.map(({ channel }) => channel));
+  const { unread, failure } = reads;
+  const statuses: Status.Crude[] =
+    failure == null
+      ? []
+      : bound
+          .filter(({ channel }) => unread.includes(channel))
+          .map(({ key }) => ({ key, variant: "error", message: failure }));
+  return (
+    <ChannelReadsContext value={reads}>
+      <Form.Rows<C> {...rest} path={path} statuses={statuses} />
+    </ChannelReadsContext>
+  );
+};
 
 export interface ChannelListItemProps extends List.ItemProps<string> {
   /** The item shows a tare button for a float channel. */
@@ -272,9 +321,9 @@ export const ChannelList = <C extends Channel>({
     rowErrors == null ? (
       list
     ) : (
-      <Form.Rows path={path} {...rowErrors}>
+      <Rows<C> path={path} {...rowErrors}>
         {list}
-      </Form.Rows>
+      </Rows>
     );
   if (columns == null) return content;
   return <List.Columns columns={columns}>{content}</List.Columns>;

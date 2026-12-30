@@ -11,6 +11,7 @@ export * from "@/platform/task/ChannelField";
 export * from "@/platform/task/ChannelList";
 export * from "@/platform/task/ChannelName";
 export * from "@/platform/task/ChannelNameField";
+export { useReadFailure } from "@/platform/task/channelReads";
 export * from "@/platform/task/ChannelSelectButton";
 export {
   useNewChannelCount,

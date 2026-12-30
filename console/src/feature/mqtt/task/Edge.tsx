@@ -236,6 +236,7 @@ const ROW_ERRORS: Task.RowErrors<EdgeTag> = {
     "command.channel": "command channel",
     "command.name": "command name",
   },
+  channelFields: ["command.channel"],
 };
 
 const Content = () => (

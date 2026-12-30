@@ -83,7 +83,8 @@
   after errors and have their own count ("1 more warning"). The line stays outside the
   scroll area, so it also names a channel that is out of view. No item moves. A list
   with a details form has the same line for the channel names. The details form shows
-  the text of every other error.
+  the text of every other error. The line also shows why the Console could not read a
+  channel of the list.
 - A record table that does not fit its pane scrolls sideways, and the headings scroll
   with it. Fields never shrink to fit: a cut value can read as another value.
 - An item of a record table can open a drawer under it for fields that need more room

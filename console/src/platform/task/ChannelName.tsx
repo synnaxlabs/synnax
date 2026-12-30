@@ -13,12 +13,13 @@ import { type channel, channel as clientChannel, impact } from "@synnaxlabs/clie
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Channel } from "@synnaxlabs/pluto";
+import { Access } from "@synnaxlabs/pluto";
 import { type deep, type optional, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
+import { useChannelRead } from "@/platform/task/channelReads";
 import { usePlannedChannelName } from "@/platform/task/channelSlots";
 import {
   type Anchor,
@@ -146,7 +147,8 @@ const Resolved = ({
 }: ResolvedProps) => {
   const canRename = Access.useUpdateGranted(clientChannel.TYPE_RESOURCE_ID);
   const plan = Impact.useDialog();
-  const result = Channel.useResultName({ key: channel });
+  const { result, failure } = useChannelRead(channel);
+  const messageID = Form.useRowMessageID(path);
   if (result.variant === "success") {
     const names = [result.data];
     const handleRename = canRename
@@ -166,16 +168,11 @@ const Resolved = ({
         {lead(<StateIcon state="missing" />, <Unresolved {...unresolved} color={8} />)}
       </Message>
     );
-  if (result.variant !== "error")
+  if (failure == null)
     return lead(icon, <Unresolved {...unresolved} status="loading" />);
-  return (
-    <Message
-      variant="error"
-      message="Failed to retrieve channel"
-      description={result.status.details.error.message}
-    >
-      {lead(icon, <Unresolved {...unresolved} status="error" />)}
-    </Message>
+  return lead(
+    icon,
+    <Unresolved {...unresolved} status="error" aria-describedby={messageID} />,
   );
 };
 
