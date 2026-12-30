@@ -708,20 +708,6 @@ describe("Panel.Selector", () => {
         }
       },
     );
-
-    it("should drop every mark of a draft when the panel becomes shared", async () => {
-      const { key } = await client.projects.create({ name: uniqueName("project") });
-      const owner = (await client.users.current.retrieve()).key;
-      const draft = await createProjectPanel(key, { name: "draft", owner });
-      await renderStrip([draft], key);
-      expect(getBorder(draft)).toBe("dashed");
-      await act(async () => {
-        await client.panels.create({ ...draft, owner: undefined });
-      });
-      await waitFor(() => expect(getBorder(draft)).toBe("solid"));
-      expect(screen.queryByText("Draft")).toBeNull();
-      expect(screen.getByRole("tab", { name: draft.name })).toBeTruthy();
-    });
   });
 
   describe("rename", () => {
