@@ -1692,12 +1692,12 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 			dir    = strconv.Itoa(int(key))
 			failed = make(chan error, 8)
 		)
+		disk := fstestutil.Intercept(mem)
+		refuseSync(disk, ".", dir)
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(
-				syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}},
-			),
+			cesium.WithFS(disk),
 			heldIdentity(mem),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 			cesium.WithLogFileSize(minLogFileSize),
