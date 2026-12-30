@@ -111,14 +111,6 @@ describe("LinePlot Slice", () => {
       });
       expect(docOf()?.control.clickMode).toBeNull();
     });
-
-    it("should switch to the new mode when a different mode is active", () => {
-      act(() => {
-        store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "measure" }));
-        store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "annotate" }));
-      });
-      expect(docOf()?.control.clickMode).toBe("annotate");
-    });
   });
 
   describe("setControlEnableTooltip", () => {

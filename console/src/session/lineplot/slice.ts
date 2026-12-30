@@ -37,7 +37,7 @@ const storedToolbarTabZ = z.preprocess(
 );
 const toolbarZ = z.object({ activeTab: storedToolbarTabZ.default("data") });
 
-export const clickModeZ = z.enum(["annotate", "measure"]);
+export const clickModeZ = z.enum(["measure"]);
 export type ClickMode = z.infer<typeof clickModeZ>;
 const controlZ = z.object({
   hold: z.boolean().default(false),
