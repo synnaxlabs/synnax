@@ -381,7 +381,7 @@ func (s *Service) readableChannels(
 	keys channel.Keys,
 ) ([]channel.Channel, error) {
 	var channels []channel.Channel
-	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.enforceRetrieve(ctx, snap, subject, keys); err != nil {
 			return err
 		}
@@ -389,8 +389,10 @@ func (s *Service) readableChannels(
 			Entries(&channels).
 			Where(channel.MatchKeys(keys...)).
 			Exec(ctx, snap)
-	})
-	return channels, err
+	}); err != nil {
+		return nil, err
+	}
+	return channels, nil
 }
 
 // untimedIn returns the distinct keys of untimed that keys holds.
