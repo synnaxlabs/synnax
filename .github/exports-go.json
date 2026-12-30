@@ -58,18 +58,6 @@
       "receiver": "Validator",
       "name": "MaxBytes",
       "caller": "validators that Oracle writes for a max_bytes rule (oracle/plugin/go/types)"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/auth",
-      "name": "ErrSessionRevoked",
-      "caller": "the TypeScript, Python, and C++ clients, which decode the type of the error"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/auth",
-      "name": "ErrPasswordChanged",
-      "caller": "the TypeScript, Python, and C++ clients, which decode the type of the error"
     }
   ]
 }
