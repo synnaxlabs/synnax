@@ -31,7 +31,6 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
-	"github.com/synnaxlabs/x/set"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -141,7 +140,9 @@ type Service struct {
 	}
 	visitors struct {
 		sync.Mutex
-		connected set.Set[visitor]
+		// ended holds a channel for each visitor that is connected, which closes when
+		// its connection ends.
+		ended map[visitor]chan struct{}
 	}
 }
 
@@ -162,7 +163,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		listener: conn.NewListener(cfg.Instrumentation),
 	}
 	s.peers.byKey = make(map[Key]*peer)
-	s.visitors.connected = make(set.Set[visitor])
+	s.visitors.ended = make(map[visitor]chan struct{})
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Link]{

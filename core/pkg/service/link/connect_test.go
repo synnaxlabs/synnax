@@ -1796,6 +1796,25 @@ var _ = Describe("Connections", func() {
 			))
 		})
 
+		It("Should wait for the last connection of a link to end", func(
+			ctx SpecContext,
+		) {
+			toB := a.keepAnswering(ctx)
+			key := b.dial(ctx, a, "Core A", true)
+			b.keep()
+			Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
+			accepted := make(chan error, 1)
+			go func() { accepted <- request(ctx) }()
+			Consistently(accepted).ShouldNot(Receive())
+			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return b.link.NewWriter(tx).Delete(ctx, key)
+			})).To(Succeed())
+			// This Core lets the user in, then finds that the request has no protocol.
+			Eventually(accepted).Should(Receive(
+				MatchError(ContainSubstring("upgrade: must be")),
+			))
+		})
+
 		It("Should refuse a second connection of one link", func(ctx SpecContext) {
 			toB := a.keepAnswering(ctx)
 			b.dial(ctx, a, "Core A", true)

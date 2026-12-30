@@ -50,6 +50,9 @@ const (
 	settleTime = 10 * time.Second
 	// openTimeout bounds each attempt to open a link.
 	openTimeout = 10 * time.Second
+	// leaveTimeout is how long a new connection waits for the last one of its user to
+	// end. A connection whose line was cut ends within a second.
+	leaveTimeout = 2 * time.Second
 	// serveParam is the query parameter of a connection over which the Core that dials
 	// serves its API.
 	serveParam = "serve"
@@ -419,11 +422,11 @@ func only(u user.Key) func(context.Context) context.Context {
 //
 // The other Core calls this one over the connection, unless the serve parameter is
 // true. This Core then calls the other one, which it allows only for a link that names
-// u. Accept returns a validation error while another connection of u lives that calls
-// the same way: with one key on two Cores, each would end the connection of the other.
-// It also returns one for calls to this Core over a connection without TLS, unless
-// ServiceConfig.PlaintextServed is true: this Core would close each of them. After
-// Leave, Accept only says on each connection that this Core shuts down.
+// u. Accept returns a validation error when another connection of u that calls the same
+// way does not end soon: with one key on two Cores, each would end the connection of
+// the other. It also returns one for calls to this Core over a connection without TLS,
+// unless ServiceConfig.PlaintextServed is true: this Core would close each of them.
+// After Leave, Accept only says on each connection that this Core shuts down.
 func (s *Service) Accept(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
@@ -441,7 +444,7 @@ func (s *Service) Accept(
 		// The last connection of u can still be on its way out.
 		return s.serve(w, r, u)
 	}
-	leave, ok := s.enter(visitor{user: u, isServed: isServed})
+	leave, ok := s.enter(r.Context(), visitor{user: u, isServed: isServed})
 	if !ok {
 		return errors.Wrap(
 			validate.ErrValidation, "another Core is connected as this user",
@@ -506,20 +509,41 @@ type visitor struct {
 	isServed bool
 }
 
-// enter returns false while v is connected. The caller must call leave when the
-// connection of v ends.
-func (s *Service) enter(v visitor) (leave func(), ok bool) {
+// enter waits for the last connection of v to end, because a Core can open the next one
+// before this Core hears of the end. It returns false when v stays connected. The
+// caller must call leave when the connection of v ends.
+func (s *Service) enter(ctx context.Context, v visitor) (leave func(), ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, leaveTimeout)
+	defer cancel()
+	for {
+		last, ended := s.tryEnter(v)
+		if last == nil {
+			return func() {
+				s.visitors.Lock()
+				defer s.visitors.Unlock()
+				delete(s.visitors.ended, v)
+				close(ended)
+			}, true
+		}
+		select {
+		case <-ctx.Done():
+			return nil, false
+		case <-last:
+		}
+	}
+}
+
+// tryEnter returns a channel that closes when the connection of v ends, or nil when v
+// was not connected. It is connected then, and the caller must close ended.
+func (s *Service) tryEnter(v visitor) (last <-chan struct{}, ended chan struct{}) {
 	s.visitors.Lock()
 	defer s.visitors.Unlock()
-	if s.visitors.connected.Contains(v) {
-		return nil, false
+	if last, ok := s.visitors.ended[v]; ok {
+		return last, nil
 	}
-	s.visitors.connected.Add(v)
-	return func() {
-		s.visitors.Lock()
-		defer s.visitors.Unlock()
-		s.visitors.connected.Remove(v)
-	}, true
+	ended = make(chan struct{})
+	s.visitors.ended[v] = ended
+	return nil, ended
 }
 
 // answering returns the peer of the link that u opens.
