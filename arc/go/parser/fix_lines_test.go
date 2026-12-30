@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/parser"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("FixLines", func() {
@@ -20,11 +21,9 @@ var _ = Describe("FixLines", func() {
 
 	DescribeTable("Should keep the items of a text with free lines",
 		func(source, want string) {
-			fixed, ok := parser.FixLines(source, free)
-			Expect(ok).To(BeTrue())
+			fixed := MustBeOK(parser.FixLines(source, free))
 			Expect(fixed).To(Equal(want))
-			again, ok := parser.FixLines(fixed)
-			Expect(ok).To(BeTrue())
+			again := MustBeOK(parser.FixLines(fixed))
 			Expect(again).To(Equal(fixed))
 		},
 		Entry("a text that needs no change", "a -> b\nc -> d\n", "a -> b\nc -> d\n"),
@@ -49,8 +48,7 @@ var _ = Describe("FixLines", func() {
 
 	It("Should keep a lone value of a function", func() {
 		const source = "func f(x f64) {\n    x * 2\n    y := 1 z := 2\n}"
-		fixed, ok := parser.FixLines(source, free)
-		Expect(ok).To(BeTrue())
+		fixed := MustBeOK(parser.FixLines(source, free))
 		Expect(fixed).
 			To(Equal("func f(x f64) {\n    x * 2\n    y := 1\n    z := 2\n}"))
 	})
@@ -64,8 +62,7 @@ var _ = Describe("FixLines", func() {
 
 	DescribeTable("Should fix the lines of a body",
 		func(body, want string) {
-			fixed, ok := parser.FixBodyLines(body, free)
-			Expect(ok).To(BeTrue())
+			fixed := MustBeOK(parser.FixBodyLines(body, free))
 			Expect(fixed).To(Equal(want))
 		},
 		Entry("two statements", "x := 1 return x", "x := 1\nreturn x"),
@@ -75,8 +72,7 @@ var _ = Describe("FixLines", func() {
 
 	DescribeTable("Should fix the lines of a block",
 		func(block, want string) {
-			fixed, ok := parser.FixBlockLines(block, free)
-			Expect(ok).To(BeTrue())
+			fixed := MustBeOK(parser.FixBlockLines(block, free))
 			Expect(fixed).To(Equal(want))
 		},
 		Entry("on one line", "{ x := 1 return x }", "{\n    x := 1\n    return x\n}"),
