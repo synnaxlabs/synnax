@@ -101,7 +101,7 @@ func outputsOf[C interface{ Base() BaseWriteChannel }](
 	return outputs
 }
 
-// disableReplaced calls taskversions.DisableReplaced for the stored write tasks.
+// disableReplaced calls DisableReplaced for the stored write tasks.
 func disableReplaced(
 	ctx context.Context,
 	tx gorp.Tx,
