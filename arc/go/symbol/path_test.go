@@ -142,7 +142,7 @@ var _ = Describe("Paths", func() {
 		ctx SpecContext,
 	) {
 		Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
-			To(MatchError("stand.pt_02 does not exist"))
+			To(MatchError("channel stand.pt_02 does not exist"))
 	})
 
 	It("Should keep the import hint for a module that is not imported", func(
@@ -738,7 +738,7 @@ var _ = Describe("Paths", func() {
 		) {
 			MustSucceed(resolve(ctx, parser.Name{Head: "valves", Tail: "limit"}))
 			Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
-				To(MatchError("stand.pt_02 does not exist"))
+				To(MatchError("channel stand.pt_02 does not exist"))
 			Expect(root.ResolvedChannels()).To(BeEmpty())
 		})
 
