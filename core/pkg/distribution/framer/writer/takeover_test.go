@@ -432,6 +432,7 @@ var _ = Describe("Channels that sessions take from each other", func() {
 					first, err = s.db.svc.Open(ctx, autoHourly(cfg))
 					return err
 				}, callLimit, time.Millisecond).Should(Succeed())
+				DeferCleanup(func() { Expect(first.Close()).To(Succeed()) })
 				Expect(first.Write(clockedFrame(first, keys, 2*i+1))).To(BeTrue())
 				operator := take(ctx, keys[0], 2*i+2)
 				Expect(first.Close()).To(Succeed())

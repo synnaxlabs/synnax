@@ -105,14 +105,12 @@ func (e *groupEntry) leave(m *groupMember) error {
 	return m.takeLost()
 }
 
-// membersOf returns the members of e with the control subject s that write one of keys.
-// The caller holds mu.
-func (e *groupEntry) membersOf(
-	s control.Subject,
-	keys []cesium.ChannelKey,
-) []*groupMember {
+// membersOf returns the members of e other than to that have the control subject s and
+// write a key of to. Another session with the subject of to can hold a key until its
+// open is refused. The caller holds mu.
+func (e *groupEntry) membersOf(s control.Subject, to *groupMember) []*groupMember {
 	return lo.Filter(e.members.Slice(), func(m *groupMember, _ int) bool {
-		return m.subject.Key == s.Key && sharesAny(m.keys, keys)
+		return m != to && m.subject.Key == s.Key && sharesAny(m.keys, to.keys)
 	})
 }
 
@@ -133,12 +131,12 @@ func (e *groupEntry) closeRefused(ctx context.Context, from *groupMember, err er
 // refusal of a write of to, hold. The holders are members of entries, the entries of
 // every group that holds a key of to. A holder of none of keys keeps its claims, since
 // the write leaves its keys out. It returns false when a holder is no member, such as a
-// writer that only persists, and the write keeps its refusal. It returns the ready
-// channel of a member whose writer did not open yet, and the channel of a write that
-// stored samples through the writer of a holder and did not relay them, so the caller
-// waits for it with no lock held and writes again. A holder that refuses closes, its
-// session then fails, and the next write of to claims its keys. The caller holds the
-// locks of entries.
+// writer that only persists, and the write keeps its refusal, or a session that left
+// since the refusal. It returns the ready channel of a member whose writer did not open
+// yet, and the channel of a write that stored samples through the writer of a holder
+// and did not relay them, so the caller waits for it with no lock held and writes
+// again. A holder that refuses closes, its session then fails, and the next write of to
+// claims its keys. The caller holds the locks of entries.
 func takeOver(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -159,11 +157,9 @@ func takeOver(
 		}
 		found := false
 		for _, e := range entries {
-			for _, from := range e.membersOf(s, to.keys) {
+			for _, from := range e.membersOf(s, to) {
 				found = true
-				// Another session with the subject of to can hold a key until its open
-				// is refused.
-				if from == to || !sharesAny(from.keys, keys) {
+				if !sharesAny(from.keys, keys) {
 					continue
 				}
 				if from.w == nil {
