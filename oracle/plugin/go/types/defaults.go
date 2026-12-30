@@ -124,6 +124,17 @@ func structDefaultFills(
 			continue
 		}
 		selector := prefix + "." + naming.GetFieldName(f)
+		if f.Optional && !typemap.Nilable(f.Type, data.table) {
+			if fill, ok := optionalComponentFill(
+				selector,
+				f.Type,
+				comp.Value,
+				data,
+			); ok {
+				fills = append(fills, fill)
+			}
+			continue
+		}
 		if comp.Value.Kind == resolution.ValueKindStruct {
 			if fill, ok := unionLiteralFill(selector, f.Type, comp.Value, data); ok {
 				fills = append(fills, fill)
@@ -144,6 +155,28 @@ func structDefaultFills(
 		}
 	}
 	return fills
+}
+
+// optionalComponentFill returns the fill that points the optional component selector
+// of a struct-literal default at a new value built from val. It returns ok=false when
+// val has no Go rendering.
+func optionalComponentFill(
+	selector string,
+	typeRef resolution.TypeRef,
+	val resolution.ExpressionValue,
+	data *templateData,
+) (defaultFillData, bool) {
+	goType := stripPointer(data.resolver.ResolveTypeRef(typeRef, data.ctx))
+	next := 1
+	lines, ok := literalAssignments("v0", typeRef, true, false, val, data, &next)
+	if !ok {
+		return defaultFillData{}, false
+	}
+	return defaultFillData{
+		GoName: selector,
+		Expr:   "v0",
+		Setup:  append([]string{"var v0 *" + goType}, lines...),
+	}, true
 }
 
 // overrideFills returns the fills of a field that restates an inherited field's
@@ -390,6 +423,9 @@ func literalAssignments(
 		setup, expr, ok := arrayLiteral(typeRef, v, data, next)
 		if !ok {
 			return nil, false
+		}
+		if optional && !typemap.Nilable(typeRef, data.table) {
+			expr = "&" + expr
 		}
 		return append(setup, selector+" = "+expr), true
 	case resolution.ValueKindIdent:

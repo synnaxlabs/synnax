@@ -49,11 +49,7 @@ interface FooterProps {
 const Footer = ({ label, onAdd }: FooterProps) => {
   const isPreview = useIsPreview();
   if (isPreview) return null;
-  return (
-    <Button.CreateListItem size="small" onClick={onAdd}>
-      {label}
-    </Button.CreateListItem>
-  );
+  return <Button.CreateListItem onClick={onAdd}>{label}</Button.CreateListItem>;
 };
 
 export interface UseAddProps<C extends Channel> {
