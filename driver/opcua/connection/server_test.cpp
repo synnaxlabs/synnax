@@ -134,6 +134,12 @@ TEST(FromServer, ReadNodeTimeout) {
     ASSERT_EQ(from_server(conn).read_node_timeout, x::telem::SECOND * 3);
 }
 
+/// @brief it should read a node for 20 seconds when the server names no timeout.
+TEST(FromServer, DefaultReadNodeTimeout) {
+    const srv::Connection conn{.endpoint = "opc.tcp://plc:4840"};
+    ASSERT_EQ(from_server(conn).read_node_timeout, x::telem::SECOND * 20);
+}
+
 /// @brief it should parse the stored server connection that a command sends.
 TEST(FromCommand, ServerConnection) {
     const auto password = x::uuid::create();

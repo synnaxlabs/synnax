@@ -1251,12 +1251,12 @@ func (f syncFaultFS) Remove(name string) error {
 
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
 // Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. Each
-// Sync first waits for the syncHold of hold. A Close while closes is set fails once and
-// clears closes, and so does a Sync of a write at offset 0 while headers is set. lose,
-// full, markSync, closes, headers, and hold may be nil. With marks set, a
-// Sync of marks alone fails only while markSync is set: the log writes a mark after it
-// acks a frame, so a spec that sets sync after a write would otherwise fail the mark of
-// that write, not the frame of the next one.
+// Sync, but not one of marks alone, first waits for the syncHold of hold. A Close while
+// closes is set fails once and clears closes, and so does a Sync of a write at offset 0
+// while headers is set. lose, full, markSync, closes, headers, and hold may be nil.
+// With marks set, a Sync of marks alone fails only while markSync is set: the log
+// writes a mark after it acks a frame, so a spec that sets sync after a write would
+// otherwise fail the mark of that write, not the frame of the next one.
 type syncFaultFile struct {
 	xfs.File
 	sync, markSync, lose, full, closes, headers *atomic.Bool
@@ -1276,7 +1276,7 @@ func (f *syncFaultFile) onlyMarks() bool {
 }
 
 func (f *syncFaultFile) Sync() error {
-	if f.hold != nil {
+	if f.hold != nil && !f.onlyMarks() {
 		if h := f.hold.Load(); h != nil {
 			h.wait()
 		}

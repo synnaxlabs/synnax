@@ -23,10 +23,17 @@ import { AccessDeniedError, InternalError } from "@/errors";
 import type { framer } from "@/framer";
 import { bindDerived, type DeriveParams } from "@/query/derived";
 import { list } from "@/query/list";
+import { mapNamed } from "@/query/named";
 import { isOffline } from "@/query/offline";
 import { space } from "@/query/space";
 import { createStreamer, type Listener, type Streamer } from "@/query/streamer";
-import { type Keyed, type ListenerSpec, Table, type TableParams } from "@/query/table";
+import {
+  isChange,
+  type Keyed,
+  type ListenerSpec,
+  Table,
+  type TableParams,
+} from "@/query/table";
 import type { Data, Params } from "@/query/types";
 
 export interface CacheParams {
@@ -98,6 +105,11 @@ export interface TableConfig<
 > extends Omit<TableParams<Key, Value>, "onError"> {
   /** Mirror listeners keeping this table current from stream channels. */
   listen?: Array<ListenerSpec<Key, Value>>;
+  /**
+   * Returns what the Core writes in place of a named reference to a record that it
+   * deletes. Omit it for records that no document refers to this way.
+   */
+  inline?: (deleted: Value) => record.Unknown;
 }
 
 interface RegisteredTable {
@@ -129,11 +141,14 @@ interface SpaceLifecycle {
 export class Cache {
   private readonly tables: RegisteredTable[] = [];
   private readonly reactions: Listener[] = [];
+  /** By table that inlines, returns what replaces a reference to a deleted record. */
+  private readonly inlines: Array<(key: record.Key) => record.Unknown | undefined> = [];
   private readonly spaces: SpaceLifecycle[] = [];
   private readonly detachers: destructor.Destructor[] = [];
   private readonly epochObserver = new observe.Observer<number>();
   private readonly downObserver = new observe.Observer<void>();
   private readonly missedObserver = new observe.Observer<void>();
+  private readonly recordObserver = new observe.Observer<record.Key>();
   private readonly params: CacheParams;
   private streamer: Streamer | null = null;
   private epochCount = 0;
@@ -177,9 +192,14 @@ export class Cache {
   ): Table<Key, Value> {
     if (this.streamer != null)
       throw new Error(`cannot create table ${config.name} after streaming has started`);
-    const { name, listen, ...params } = config;
+    const { name, listen, inline, ...params } = config;
     const table = new Table<Key, Value>({ ...params, name, onError: this.onError });
     this.register(table);
+    if (inline != null)
+      this.inlines.push((key) => {
+        const deleted = table.getTombstone(key as Key);
+        return deleted == null ? undefined : inline(deleted.corpse);
+      });
     this.tables.push({
       name,
       trim: (cap) => {
@@ -222,14 +242,32 @@ export class Cache {
     return table;
   }
 
-  /** Trims the cache after each write that grows the table past the cap. */
+  /**
+   * Replaces each named reference in value to a record that this cache saw deleted, as
+   * the Core does in every document when it deletes the record.
+   * @returns value itself when it holds no such reference, and a copy otherwise.
+   */
+  inlineDeleted<T>(value: T): T {
+    return mapNamed(value, (ref) => {
+      for (const inline of this.inlines) {
+        const inlined = inline(ref.key);
+        if (inlined != null) return inlined;
+      }
+      return ref;
+    });
+  }
+
+  /** Trims the cache after a write that grows the table past the cap, and tells the
+   *  subscribers of {@link onRecordChange}. */
   private register<Key extends record.Key, Value extends state.State>(
     table: Table<Key, Value>,
   ): void {
     const cap = this.params.recordCap ?? DEFAULT_RECORD_CAP;
     this.detachers.push(
-      table.subscribeBatch(() => {
+      table.subscribeBatch((events) => {
         if (table.size > cap) this.scheduleTrim();
+        for (const event of events)
+          if (isChange(event)) this.recordObserver.notify(event.key);
       }),
     );
   }
@@ -412,6 +450,15 @@ export class Cache {
   /** Subscribes to epoch changes. Returns a destructor that unsubscribes. */
   onEpoch(callback: (epoch: number) => void): destructor.Destructor {
     return this.epochObserver.onChange(callback);
+  }
+
+  /**
+   * Subscribes to the key of each record that changes in any table that
+   * {@link createTable} made. Returns a destructor that unsubscribes.
+   * @internal
+   */
+  onRecordChange(callback: (key: record.Key) => void): destructor.Destructor {
+    return this.recordObserver.onChange(callback);
   }
 
   /**

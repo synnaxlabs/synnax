@@ -40,8 +40,6 @@ describe("serverZ", () => {
       maskWriteSupported: false,
       delay: 0,
     });
-    expect(server.reads).toEqual([]);
-    expect(server.writes).toEqual([]);
   });
 
   it("should apply the defaults of an RTU connection", () => {
@@ -55,49 +53,6 @@ describe("serverZ", () => {
       stopBits: 1,
       unitId: 1,
     });
-  });
-
-  it("should parse the bindings", () => {
-    const server = modbus.server.serverZ.parse({
-      ...SERVER,
-      reads: [
-        {
-          location: {
-            table: "holding_register",
-            address: 5,
-            value: { type: "whole", dataType: "float32", wordsSwapped: true },
-          },
-          channel: 4,
-        },
-        {
-          location: {
-            table: "input_register",
-            address: 6,
-            value: { type: "bit", bit: 3 },
-          },
-          channel: 5,
-        },
-        {
-          location: {
-            table: "holding_register",
-            address: 7,
-            value: { type: "string", length: 8 },
-          },
-          channel: 6,
-        },
-      ],
-      writes: [{ location: { table: "coil", address: 1 }, channel: 7 }],
-    });
-    expect(server.reads.map(({ location }) => location)).toEqual([
-      {
-        table: "holding_register",
-        address: 5,
-        value: { type: "whole", dataType: "float32", wordsSwapped: true },
-      },
-      { table: "input_register", address: 6, value: { type: "bit", bit: 3 } },
-      { table: "holding_register", address: 7, value: { type: "string", length: 8 } },
-    ]);
-    expect(server.writes[0].location).toEqual({ table: "coil", address: 1 });
   });
 
   it("should parse the request counters of a status as numbers", () => {
@@ -131,67 +86,6 @@ describe("serverZ", () => {
     [
       "a timeout under a millisecond",
       { connection: { ...SERVER.connection, timeout: 1 } },
-    ],
-    [
-      "a read of an unknown table",
-      {
-        reads: [{ location: { table: "file_record", address: 0 }, channel: 2 }],
-      },
-    ],
-    [
-      "a write of bit 16",
-      {
-        writes: [
-          {
-            location: {
-              table: "holding_register",
-              address: 0,
-              value: { type: "bit", bit: 16 },
-            },
-            channel: 1,
-          },
-        ],
-      },
-    ],
-    [
-      "a string of no characters",
-      {
-        reads: [
-          {
-            location: {
-              table: "input_register",
-              address: 0,
-              value: { type: "string", length: 0 },
-            },
-            channel: 2,
-          },
-        ],
-      },
-    ],
-    [
-      "a write to a discrete input",
-      { writes: [{ location: { table: "discrete_input", address: 0 }, channel: 1 }] },
-    ],
-    [
-      "a write of a string",
-      {
-        writes: [
-          {
-            location: {
-              table: "holding_register",
-              address: 0,
-              value: { type: "string", length: 4 },
-            },
-            channel: 1,
-          },
-        ],
-      },
-    ],
-    [
-      "a holding register with no value",
-      {
-        writes: [{ location: { table: "holding_register", address: 0 }, channel: 1 }],
-      },
     ],
     [
       "an RTU unit of 248",

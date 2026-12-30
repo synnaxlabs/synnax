@@ -106,9 +106,9 @@ A plot gives the reason, the count, and the list of a schematic. "Why data is lo
 - Only a line that can still get samples can be lost: one on a live window, or on a
   running range. A plot of a past range shows no clock and no count.
 - A line is lost by its own pace: after three times the usual gap between its samples,
-  and never before 5 s. The usual gap is the second longest gap of its last 100 samples,
-  so one old outage does not count. A channel stores no rate. Rejected: a fixed 5 s,
-  which calls each slow channel lost between two samples.
+  and never before 30 s. The usual gap is the second longest gap of its last 100
+  samples, so one old outage does not count. A channel stores no rate. Rejected: one
+  fixed time, which calls each slower channel lost between two samples.
 - The count shows and hides with the controls. It stays while its list is open, and
   while the legend is hidden, because no clock shows then.
 - A line of the list fades the other lines to 25% and their legend entries to 40%. In

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -55,7 +56,7 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 				"Storage did not delete the data of channels %s. The Core tries again "+
 					"at its next start. %s",
 				strings.Join(keys, ", "),
-				err.Error(),
+				stringer.Sentence(err.Error()),
 			),
 			Time: telem.Now(),
 		})

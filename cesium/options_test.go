@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -111,8 +112,17 @@ var _ = Describe("Log delete reserve", func() {
 
 	It("Should fire SyncDue of a writer once its records pass 4 times a delete "+
 		"reserve that is set", func(ctx SpecContext) {
-		largest := &atomic.Int64{}
-		fs = largestLogWriteFS{FS: fs, largest: largest}
+		disk := fstestutil.Intercept(fs)
+		fs = disk
+		// largest is the length of the largest write of frames to a log file.
+		var largest atomic.Int64
+		disk.Add(logWrite, func(c *fstestutil.Call, next func() error) error {
+			// Only the owner of the log writes frames, one at a time.
+			if c.Offset >= log.FramesStart {
+				largest.Store(max(largest.Load(), int64(len(c.Data))))
+			}
+			return next()
+		})
 		db := MustSucceed(open(
 			ctx,
 			cesium.WithLogFileSize(512<<10),
@@ -162,41 +172,3 @@ var _ = Describe("Log delete reserve", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
-
-// largestLogWriteFS keeps in largest the length of the largest write of frames to a log
-// file.
-type largestLogWriteFS struct {
-	xfs.FS
-	largest *atomic.Int64
-}
-
-func (f largestLogWriteFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return sub, err
-	}
-	return largestLogWriteFS{FS: sub, largest: f.largest}, nil
-}
-
-func (f largestLogWriteFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") {
-		return file, err
-	}
-	return largestLogWrite{File: file, largest: f.largest}, nil
-}
-
-type largestLogWrite struct {
-	xfs.File
-	largest *atomic.Int64
-}
-
-func (f largestLogWrite) WriteAt(p []byte, off int64) (int, error) {
-	for n := int64(len(p)); off >= log.FramesStart; {
-		last := f.largest.Load()
-		if n <= last || f.largest.CompareAndSwap(last, n) {
-			break
-		}
-	}
-	return f.File.WriteAt(p, off)
-}

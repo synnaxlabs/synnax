@@ -26,6 +26,7 @@ import { FileBrowser } from "@/platform/file-browser";
 import {
   createFileRack,
   createListing,
+  type Entry,
   serveListings,
 } from "@/platform/file-browser/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
@@ -193,7 +194,7 @@ describe("FileBrowser.useModal", () => {
       await findEntry("secrets");
       fireEvent.click(findButton("Cancel"));
       await expect(result()).resolves.toBeNull();
-      const extra: FileBrowser.Entry = {
+      const extra: Entry = {
         name: "extra",
         path: "/extra",
         kind: "directory",
@@ -692,7 +693,7 @@ describe("FileBrowser.useModal", () => {
     });
 
     it("should open a typed Windows file in another case", async () => {
-      const file = (name: string): FileBrowser.Entry => ({
+      const file = (name: string): Entry => ({
         name,
         path: `C:\\certs\\${name}`,
         kind: "file",
@@ -713,7 +714,7 @@ describe("FileBrowser.useModal", () => {
       const listings = [...LISTINGS];
       await openBrowser(listings);
       await openEtc();
-      const added: FileBrowser.Entry = {
+      const added: Entry = {
         name: "new.crt",
         path: "/etc/new.crt",
         kind: "file",
@@ -1064,7 +1065,7 @@ describe("FileBrowser.useModal", () => {
       "should sort by %s, with ties in the order of their names",
       async (heading) => {
         const start = TimeStamp.now();
-        const file = (name: string, value: number): FileBrowser.Entry => ({
+        const file = (name: string, value: number): Entry => ({
           name,
           path: `/${name}`,
           kind: "file",

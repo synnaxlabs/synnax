@@ -10,8 +10,9 @@
 import { table } from "@synnaxlabs/client";
 import { direction, id, type location, math } from "@synnaxlabs/x";
 
+import { after } from "@/table/after";
 import { Cell } from "@/table/cells";
-import { setCellLine } from "@/table/format";
+import { lookOf, setCellLine } from "@/table/format";
 
 const SIZES: Record<direction.Direction, number> = {
   x: table.columnZ.parse({}).size,
@@ -42,16 +43,16 @@ export interface InsertOptions {
 export const clearCopy = (config: Cell.Config): Cell.Config =>
   Cell.clearChannelFacts(Cell.clearContent(config));
 
-const copyCell = (
-  { config, fillColor, borders, align }: table.Cell,
-  sides: readonly location.Outer[],
-): table.Cell => ({
+// A copy leaves out the mark of a merged cell, so a new row or column joins one only
+// when it goes inside it.
+const copyCell = (cell: table.Cell, sides: readonly location.Outer[]): table.Cell => ({
   key: id.create(),
-  config,
-  fillColor,
-  align,
+  config: cell.config,
+  ...lookOf(cell),
   borders: Object.fromEntries(
-    sides.flatMap((side) => (borders[side] == null ? [] : [[side, borders[side]]])),
+    sides.flatMap((side) =>
+      cell.borders[side] == null ? [] : [[side, cell.borders[side]]],
+    ),
   ),
 });
 
@@ -178,7 +179,7 @@ export const growTo = (t: table.Table, rows: number, columns: number): Growth =>
     rows > t.rows.length
       ? insert(t, "y", { count: rows - t.rows.length, clear: clearCopy })
       : [];
-  const taller = table.reduceAll(t, addedRows).next;
+  const taller = after(t, addedRows);
   const addedCols =
     columns > taller.columns.length
       ? insert(taller, "x", {
@@ -188,6 +189,6 @@ export const growTo = (t: table.Table, rows: number, columns: number): Growth =>
       : [];
   return {
     actions: [...addedRows, ...addedCols],
-    grown: table.reduceAll(taller, addedCols).next,
+    grown: after(taller, addedCols),
   };
 };

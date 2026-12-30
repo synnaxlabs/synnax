@@ -80,16 +80,21 @@ class ChannelSlot(BaseModel):
 
     Attributes:
         path: Is the path of the slot in the task, in the form of the path of a set
-            action: a segment into a list names the key of the entry. The path of a
-            validation error names the position of the entry instead.
-        name: Is the name of the channel that the next deploy creates for the slot.
-            Empty when the slot keeps its channel, or when the task skips it.
-        data_types: Are the data types that a channel of the slot may have.
+            action: a segment into a list names the key of the entry, or its position
+            when the entry has no key, such as a message of an ICD. The path of a
+            validation error always names the position.
+        name: Is the name of the channel that a deploy creates for the slot. A slot that
+            the task skips has the name that it gets once it is enabled. Empty when the
+            slot holds a channel, or when the name is not known yet.
+        data_type: Is the data type of the channel of the slot after the next deploy.
+            Absent when the slot then has no channel.
+        accepts: Holds the data types that a channel of the slot may have.
     """
 
     path: list[str] = Field(default_factory=list)
     name: str = ""
-    data_types: list[telem.DataType] = Field(default_factory=list)
+    data_type: telem.DataType | None = None
+    accepts: list[telem.DataType] = Field(default_factory=list)
 
 
 class KeyedConfig(BaseModel):

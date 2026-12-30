@@ -23,14 +23,14 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type Channel as PChannel, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { color, DataType, type TimeRange } from "@synnaxlabs/x";
+import { type Channel as PChannel, Ranger, Synnax } from "@synnaxlabs/pluto";
+import { DataType, type TimeRange } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { loadLoss, loadSource } from "@/platform/framer/deletion/data";
-import type { Edge } from "@/platform/framer/deletion/edges";
+import { MARKS } from "@/platform/framer/deletion/marks";
 import { Outcome } from "@/platform/framer/deletion/Outcome";
 import {
   type Time,
@@ -38,7 +38,9 @@ import {
   timeRangeOf,
   withTimeRange,
 } from "@/platform/framer/deletion/TimeFields";
-import { Timeline } from "@/platform/framer/deletion/Timeline";
+import type { Edge } from "@/platform/framer/time/edges";
+import { Timeline } from "@/platform/framer/time/Timeline";
+import { useDrawnRanges } from "@/platform/framer/time/useDrawnRanges";
 import { Modals } from "@/platform/modals";
 import { SavedData } from "@/platform/saved-data";
 
@@ -67,16 +69,6 @@ const startingKeys = (
   if (folders != null) return Channel.keysIn(root, folders);
   // A range holds no list of channels, so its data is that of every channel.
   return range == null ? NO_KEYS : Channel.keysOf(root);
-};
-
-const useDrawnRanges = (keys: ranger.Key[]): SavedData.DrawnRange[] => {
-  const ranges = Ranger.useResultMultiple({ keys }).data ?? [];
-  const resolve = Color.useResolve();
-  return ranges.map(({ key, name, timeRange, color: ref }) => {
-    const resolved = resolve(ref);
-    const hex = resolved == null ? undefined : color.hex(resolved);
-    return { key, name, timeRange, color: hex };
-  });
 };
 
 const DeleteData = ({
@@ -133,7 +125,7 @@ const DeleteData = ({
     taken == null || taken.size.isZero ? undefined : taken.size.toString("semantic");
 
   const held = source.value?.ranges ?? [];
-  const drawn = useDrawnRanges(held.map(({ key }) => key));
+  const drawn = useDrawnRanges(held.map(({ key }) => key)) ?? [];
 
   const handleDelete = (): void => {
     if (timeRange == null) return;
@@ -201,7 +193,8 @@ const DeleteData = ({
                 stored={saved.stored}
                 ranges={drawn}
                 sizes={new Map(held.map((r) => [r.key, r.size]))}
-                timeRange={valid ? timeRange : null}
+                timeRanges={valid ? [timeRange] : []}
+                marks={MARKS}
                 keepRanges={keepRanges}
                 setsEnd={time.kind === "before"}
                 focus={inRange ? range?.timeRange : undefined}

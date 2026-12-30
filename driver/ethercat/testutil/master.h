@@ -1187,6 +1187,14 @@ public:
         this->masters[key] = std::move(m);
     }
 
+    /// @brief removes a master from enumerate(). As with SOEM, create() still returns
+    /// it, and only its scan can fail.
+    void unlist(const std::string &key) {
+        std::erase_if(this->infos, [&key](const auto &info) {
+            return info.key == key;
+        });
+    }
+
     [[nodiscard]] std::vector<master::Info> enumerate() override { return this->infos; }
 
     [[nodiscard]] std::pair<std::shared_ptr<master::Master>, x::errors::Error>
