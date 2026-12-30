@@ -676,10 +676,12 @@ describe("useForm", () => {
   });
 
   describe("a save that the Core refuses at one value", () => {
-    const refusedSchema = z.object({
-      key: z.string(),
-      config: z.object({ displayName: z.string() }),
-    });
+    const refusedSchema = z
+      .object({ key: z.string(), config: z.object({ displayName: z.string() }) })
+      .refine(({ key, config }) => config.displayName !== key, {
+        path: ["config", "displayName"],
+        error: "Display name must not be the key",
+      });
     const refused = deep.path<z.infer<typeof refusedSchema>>();
 
     interface RefusedOptions {
@@ -693,6 +695,8 @@ describe("useForm", () => {
       { autoSave = false, held }: RefusedOptions = {},
     ) => {
       const entered = Promise.withResolvers<void>();
+      let refusal: Error | null = error;
+      let listenerReset!: (values: z.infer<typeof refusedSchema>) => void;
       const useForm = Flux.createForm<Params, typeof refusedSchema>({
         initialValues: { key: "", config: { displayName: "" } },
         schema: refusedSchema,
@@ -705,7 +709,11 @@ describe("useForm", () => {
         update: async () => {
           entered.resolve();
           await held;
-          throw error;
+          if (refusal != null) throw refusal;
+        },
+        mountListeners: ({ reset }) => {
+          listenerReset = reset;
+          return () => {};
         },
       });
       const { result, rerender } = await renderHookSuspended(
@@ -736,11 +744,41 @@ describe("useForm", () => {
           },
         };
       };
-      return { result, rerender, focused, save };
+      return {
+        result,
+        rerender,
+        focused,
+        save,
+        /** Sets the error of each later save. Null lets them pass. */
+        refuse: (next: Error | null) => {
+          refusal = next;
+        },
+        /** Resets the form as a change from another client does. */
+        remoteReset: (displayName: string, key: string = "1") =>
+          act(() => listenerReset({ key, config: { displayName } })),
+      };
     };
 
     const unique = () =>
       new PathError(["config", "display_name"], new ValidationError("must be unique"));
+
+    /** Renders a form that shows the refusals of two saves, each at its own value. */
+    const renderRefusedTwice = async () => {
+      const rendered = await renderRefused(unique());
+      const { result, refuse, save } = rendered;
+      act(() => {
+        result.current.form.addFocusHandler(refused.key, () => {});
+      });
+      expect(await save().settled()).toBe(false);
+      refuse(new PathError(["key"], new ValidationError("must exist")));
+      expect(await save().settled()).toBe(false);
+      return rendered;
+    };
+
+    const BOTH_REFUSALS = [
+      { key: "config.displayName", message: "Display name must be unique" },
+      { key: "key", message: "Key must exist" },
+    ];
 
     const expectToast = async (
       result: { current: { notifications: unknown[] } },
@@ -888,6 +926,117 @@ describe("useForm", () => {
         result.current.form.get(refused.config.displayName).status.variant,
       ).not.toBe("error");
       expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("should clear the error of each refused save when a save passes", async () => {
+      const { result, refuse, save } = await renderRefusedTwice();
+      expect(result.current.form.getStatuses()).toMatchObject(BOTH_REFUSALS);
+      refuse(null);
+      expect(await save().settled()).toBe(true);
+      expect(result.current.form.getStatuses()).toEqual([]);
+    });
+
+    describe("a remote reset after the refusal", () => {
+      const renderRefusedEdit = async () => {
+        const rendered = await renderRefused(unique());
+        const { result, save } = rendered;
+        act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+        expect(await save().settled()).toBe(false);
+        return {
+          ...rendered,
+          field: () => result.current.form.get(refused.config.displayName),
+        };
+      };
+
+      it("should keep the error of an edit that stays in the form", async () => {
+        const { field, remoteReset } = await renderRefusedEdit();
+        remoteReset("Oven");
+        expect(field()).toMatchObject({
+          value: "Kiln",
+          status: { variant: "error", message: "Display name must be unique" },
+        });
+      });
+
+      it("should keep the error of each refused save", async () => {
+        const { result, remoteReset } = await renderRefusedTwice();
+        remoteReset("Oven");
+        expect(result.current.form.getStatuses()).toMatchObject(BOTH_REFUSALS);
+      });
+
+      it("should clear the error of an edit that the reset brings", async () => {
+        const { field, remoteReset } = await renderRefusedEdit();
+        remoteReset("Kiln");
+        expect(field()).toMatchObject({
+          value: "Kiln",
+          status: { variant: "success" },
+        });
+      });
+
+      it("should not bring back an error that an edit cleared", async () => {
+        const { result, field, remoteReset } = await renderRefusedEdit();
+        act(() => result.current.form.set(refused.config.displayName, "Furnace"));
+        act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+        remoteReset("Oven");
+        expect(field()).toMatchObject({
+          value: "Kiln",
+          status: { variant: "success" },
+        });
+      });
+
+      it("should show an error that validation finds in place of the kept one", async () => {
+        const { field, remoteReset } = await renderRefusedEdit();
+        remoteReset("Oven", "Kiln");
+        expect(field().status.message).toBe("Display name must not be the key");
+      });
+
+      it("should clear the error of a value that the reset replaces", async () => {
+        const { result, save, remoteReset } = await renderRefused(unique());
+        expect(await save().settled()).toBe(false);
+        remoteReset("Furnace");
+        expect(result.current.form.get(refused.config.displayName)).toMatchObject({
+          value: "Furnace",
+          status: { variant: "success" },
+        });
+      });
+
+      it("should clear the error of an edit in an entry that the reset removes", async () => {
+        const listSchema = z.object({
+          channels: z.object({ key: z.string(), port: z.number().optional() }).array(),
+        });
+        const { channels } = deep.path<z.infer<typeof listSchema>>();
+        let listenerReset!: (values: z.infer<typeof listSchema>) => void;
+        const useForm = Flux.createForm<Params, typeof listSchema>({
+          initialValues: { channels: [] },
+          schema: listSchema,
+          name: "test",
+          retrieve: async () => ({ channels: [{ key: "a", port: 1 }] }),
+          update: async () => {
+            throw new PathError(
+              ["channels", "a", "port"],
+              new ValidationError("must be free"),
+            );
+          },
+          mountListeners: ({ reset }) => {
+            listenerReset = reset;
+            return () => {};
+          },
+        });
+        const { result } = await renderHookSuspended(
+          () => useForm({ query: { key: "1" } }),
+          { wrapper: Wrapper },
+        );
+        act(() => {
+          result.current.form.addFocusHandler(channels.a.port, () => {});
+          // deep.get reads an undefined value and a removed entry alike.
+          result.current.form.set(channels.a.port, undefined);
+        });
+        await act(async () => expect(await result.current.saveAsync()).toBe(false));
+        expect(result.current.form.getStatuses()).toMatchObject([
+          { key: "channels.a.port", message: "Port must be free" },
+        ]);
+        act(() => listenerReset({ channels: [] }));
+        expect(result.current.form.getStatuses()).toEqual([]);
+      });
     });
 
     it("should leave the field alone when an autosave is refused", async () => {
