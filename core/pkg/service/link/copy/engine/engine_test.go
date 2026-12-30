@@ -1246,11 +1246,29 @@ var _ = Describe("Engine", func() {
 			arriveOn(ctx, 0, point{10, 11}, point{14, 15}, point{18, 18})
 			arriveOn(ctx, 1, point{10, 11}, point{15, 16}, point{19, 19})
 			write(w, seconds(20, 27)...)
-			arriveOn(ctx, 0,
-				point{10, 11}, point{14, 15}, point{18, 19}, point{22, 23}, point{26, 26},
+			arriveOn(
+				ctx,
+				0,
+				point{
+					10,
+					11,
+				},
+				point{14, 15},
+				point{18, 19},
+				point{22, 23},
+				point{26, 26},
 			)
-			arriveOn(ctx, 1,
-				point{10, 11}, point{15, 16}, point{19, 20}, point{22, 23}, point{26, 26},
+			arriveOn(
+				ctx,
+				1,
+				point{
+					10,
+					11,
+				},
+				point{15, 16},
+				point{19, 20},
+				point{22, 23},
+				point{26, 26},
 			)
 		})
 
