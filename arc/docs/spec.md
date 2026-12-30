@@ -221,6 +221,12 @@ timeout = 1s * 2 // holds 2000
 timeout = 1s + 5 // holds 6000
 ```
 
+An integer that converts to a unit in which it does not fit its type wraps, as integer
+math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
+units uses the values before they wrap, and its arithmetic result wraps. A factor above
+the `i32` range, such as `min` to `ns`, converts an integer of 32 bits or less through a
+float, so the value stops at the limit of the type.
+
 A series converts as a number does, element by element, in a write and in a calculation.
 The result is a new series:
 
@@ -232,10 +238,10 @@ late := delays > 1500ms // [false, true]
 ```
 
 An integer that converts by a factor that is not whole, or to a larger unit, truncates
-toward zero with warning `W2002`. An element that does not fit its type wraps, in a
-write and before an operator uses it. A 64-bit element that converts by a factor that is
-not whole stops at the bounds of the type instead. A series of rates does not convert to
-a series of time spans (`E2001`).
+toward zero with warning `W2002`. An element that does not fit its type wraps, with each
+factor, in a write and before an operator uses it. A 64-bit element that converts by a
+factor that is not whole stops at the bounds of the type instead. A series of rates does
+not convert to a series of time spans (`E2001`).
 
 ## Variables
 
