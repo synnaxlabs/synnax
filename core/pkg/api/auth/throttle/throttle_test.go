@@ -202,23 +202,21 @@ var _ = Describe("Throttle", func() {
 		clock.Advance(time.Second)
 	})
 	Describe("Places", func() {
-		// start sends a correct password from the local network in the background. It
-		// returns the channel that closes when the check runs, and the one that gets
-		// its
-		// result.
+		// start sends a correct password from the local network in the background. ran
+		// closes when the check runs, and done gets its result.
 		start := func(
 			ctx context.Context,
 			username string,
-		) (<-chan struct{}, <-chan error) {
-			ran, done := make(chan struct{}), make(chan error, 1)
+		) (ran <-chan struct{}, done <-chan error) {
+			entered, result := make(chan struct{}), make(chan error, 1)
 			go func() {
 				defer GinkgoRecover()
-				done <- t.Check(from(ctx, local+":2"), username, func() error {
-					close(ran)
+				result <- t.Check(from(ctx, local+":2"), username, func() error {
+					close(entered)
 					return nil
 				})
 			}()
-			return ran, done
+			return entered, result
 		}
 		// drop sends a wrong password, and drops the request once the check ran.
 		drop := func(ctx context.Context, username, remote string) {
