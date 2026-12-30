@@ -603,6 +603,14 @@ describe("lineplot queries", () => {
       await waitFor(() => expect(result.current.name).toEqual("selector_renamed"));
     });
 
+    it("useProject returns the project of the plot", async () => {
+      const created = await createPlot();
+      const { result } = await loadAndUse(created.key, () =>
+        LinePlot.useProject({ key: created.key }),
+      );
+      expect(result.current).toBe(created.project);
+    });
+
     it("useTitle returns the title and updates after a setTitle dispatch", async () => {
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
