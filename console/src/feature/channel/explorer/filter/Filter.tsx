@@ -71,7 +71,7 @@ const GroupPicker = ({
 }: View.Filter.PickerProps<group.Key[]>): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client) => client.groups,
-    { name: "groups", query: { scope: "channel", order: { field: "name" } } },
+    { name: "folders", query: { scope: "channel", order: { field: "name" } } },
   );
   return (
     <Select.Frame<group.Key, group.Group | undefined>

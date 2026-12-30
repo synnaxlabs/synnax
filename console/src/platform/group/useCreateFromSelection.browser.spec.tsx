@@ -141,8 +141,9 @@ const createProgram = async (...names: string[]): Promise<arc.Arc> =>
   });
 
 /**
- * Renders the channels of container, each of which offers Move to new folder. A selection
- * of groups and channels offers the Console's menu for a selection of mixed types.
+ * Renders the channels of container, each of which offers Move to new folder. A
+ * selection of groups and channels offers the Console's menu for a selection of mixed
+ * types.
  */
 const renderChannels = async (container: group.Group): Promise<void> => {
   const { items, listRoot } = createScopeTree(container.key, {

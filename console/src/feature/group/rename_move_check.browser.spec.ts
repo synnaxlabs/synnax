@@ -189,7 +189,7 @@ const STALE = "These records changed. Check them again.";
 
 const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key));
 
-/** Opens the menu of folder, under parent, and presses Ungroup. */
+/** Opens the menu of folder, under parent, and presses Delete folder only. */
 const pressUngroup = async (folder: group.Group, parent: group.Group) => {
   const nodes: PTree.Node<string>[] = [
     { key: nodeKey(parent), children: [{ key: nodeKey(folder), children: undefined }] },

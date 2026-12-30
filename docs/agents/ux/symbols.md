@@ -927,8 +927,8 @@
 
 - The full set has 15 groups, in this order: General, Vessels, Valves, Pumps and
   compressors, Fittings, Flowmeters, Sensors, Safety, Heat exchangers, Mixers and
-  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. Custom
-  groups come after them.
+  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. The
+  folders that a user adds come after them.
 - A part goes in the group of what it is, whatever field uses it. A vacuum gauge is a
   sensor, a vacuum chamber and a gas bottle are vessels, a cryopump and a fan are pumps,
   and a vent stack is a safety part. A heater goes with the heat exchangers.

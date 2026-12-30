@@ -105,7 +105,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     super(cache, {
-      name: "folder",
+      name: "group",
       table: store,
       shortcut: shortcutZ,
       request: {
