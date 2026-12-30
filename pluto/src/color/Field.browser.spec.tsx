@@ -435,8 +435,8 @@ describe("Color.Field", () => {
         await waitFor(() => expect(document.activeElement).toBe(plusOf(name)));
       });
 
-      const escape = (placeholder: string): void => {
-        fireEvent.keyDown(screen.getByPlaceholderText(placeholder), {
+      const escape = (label: string): void => {
+        fireEvent.keyDown(screen.getByLabelText(label), {
           key: "Escape",
           code: "Escape",
         });
