@@ -162,6 +162,7 @@ const Causes = ({ causes, pinned, ref }: CausesProps): ReactElement => {
           {causes.length}
         </Count>
         <Dialog.Dialog
+          aria-label="Data problems"
           rounded="medium"
           className={CSS.BE("problems", "dialog")}
           {...dialog}

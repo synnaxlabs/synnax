@@ -15,7 +15,7 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Text } from "@synnaxlabs/lyra/text";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { location } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useId } from "react";
 
 import { CSS } from "@/platform/css";
 import { List, type Selects } from "@/platform/used-by/List";
@@ -80,6 +80,7 @@ export const Popover = ({
   icon,
 }: PopoverProps): ReactElement => {
   const { close, frame, trigger, dialog } = Dialog.useHoverOpen();
+  const titleID = useId();
   // A resource that both reads and writes the item counts once.
   const count = new Set(uses?.map(({ id }) => resource.idToString(id))).size;
   return (
@@ -96,13 +97,19 @@ export const Popover = ({
         </Count>
       )}
       <Dialog.Dialog
+        aria-labelledby={titleID}
         background={1}
         rounded="medium"
         className={CSS.BE("used-by", "popover")}
         {...dialog}
         onClick={stopPropagation}
       >
-        <Text.Text level="small" color={9} className={CSS.BE("used-by", "label")}>
+        <Text.Text
+          id={titleID}
+          level="small"
+          color={9}
+          className={CSS.BE("used-by", "label")}
+        >
           Used by
         </Text.Text>
         {uses != null && (

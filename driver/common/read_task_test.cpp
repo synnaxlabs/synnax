@@ -1154,12 +1154,20 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     x::breaker::Breaker cancel;
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
     const Input in{
-        .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::FLOAT32_T},
+        .ch =
+            {
+                .key = 1,
+                .name = "PT-1",
+                .data_type = x::telem::FLOAT32_T,
+                .unit = "psi",
+                .unit_key = 3,
+            },
         .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
         .raw_ch = synnax::channel::Channel{
             .key = 2,
             .name = "PT-1_raw",
             .data_type = x::telem::FLOAT64_T,
+            .unit = "V",
         },
     };
     const TaredTask tared({{.channel = 1, .offset = 6, .input = hash(in)}});
@@ -1186,6 +1194,13 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     EXPECT_EQ(factory->config.channels, (Keys{1, 2}));
     EXPECT_EQ(factory->config.time_groups, (std::vector<Keys>{{1, 2}}));
     EXPECT_EQ(factory->config.data_types.at(2), x::telem::FLOAT64_T);
+    EXPECT_EQ(
+        factory->config.units,
+        (synnax::framer::Units{
+            {1, {.key = 3, .text = "psi"}},
+            {2, {.key = 0, .text = "V"}},
+        })
+    );
     const auto &writes = *factory->writes;
     EXPECT_EQ(writes.at(0).at<float>(1, 0), 0);
     EXPECT_EQ(writes.at(0).at<double>(2, 0), 0.5);

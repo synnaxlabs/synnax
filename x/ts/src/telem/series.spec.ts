@@ -81,6 +81,47 @@ describe("Series", () => {
     });
   });
 
+  describe("unit", () => {
+    it("should default to no unit", () => {
+      const s = new Series(new Float32Array([1]));
+      expect(s.unitKey).toEqual(0);
+      expect(s.unit).toEqual("");
+      expect(s.targetUnit).toBeUndefined();
+    });
+
+    const UNITS = { unitKey: 5, unit: "V", targetUnit: "psi" };
+
+    it("should carry the unit into a derived series", () => {
+      const s = new Series({ data: new Float32Array([1, 2, 3]), ...UNITS });
+      const derived = [
+        new Series(s),
+        s.slice(1),
+        s.sub(1, 2),
+        s.convert(DataType.FLOAT64),
+        s.reAlign(3n),
+        new Series({ data: ["a", "b"], ...UNITS }).slice(1),
+      ];
+      derived.forEach((d) => expect(d).toMatchObject(UNITS));
+    });
+
+    it("should carry the unit into a compacted series", () => {
+      const s = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32, ...UNITS });
+      s.write(new Series({ data: new Float32Array([1, 2]) }));
+      const compacted = s.compact();
+      expect(compacted).not.toBe(s);
+      expect(compacted).toMatchObject(UNITS);
+    });
+
+    it("should carry the key of the unit through its crude form", () => {
+      const s = Series.z.parse({
+        dataType: "float32",
+        data: new Uint8Array(4),
+        unitKey: 7,
+      });
+      expect(s.unitKey).toEqual(7);
+    });
+  });
+
   describe("construction", () => {
     const CRUDE_SPEC: Array<[CrudeSeries, number]> = [
       [1, 1],
@@ -3300,6 +3341,46 @@ describe("MultiSeries", () => {
       expect(() => multiSeries.dataType).toThrow(
         "cannot widen string and float32 into one data type",
       );
+    });
+  });
+
+  describe("units", () => {
+    const inUnit = (unit: string, targetUnit?: string): Series =>
+      new Series({ data: new Float32Array([1, 2]), unit, targetUnit });
+
+    it("should return the one unit of the series", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit("psi")]);
+      expect(multi.unit).toEqual("psi");
+      expect(multi.data).toEqual(new Float32Array([1, 2, 1, 2]));
+    });
+
+    it("should have no unit when it holds no series", () => {
+      expect(new MultiSeries().unit).toEqual("");
+    });
+
+    it("should have no unit when a series has none", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit("")]);
+      expect(multi.unit).toEqual("");
+      expect(multi.data).toHaveLength(4);
+    });
+
+    it("should refuse to join the data of two units", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit(""), inUnit("V")]);
+      const message =
+        "cannot read samples in V and in psi as one array: read them in V, or read each series on its own";
+      expect(() => multi.data).toThrow(message);
+      expect(() => multi.unit).toThrow(message);
+    });
+
+    it("should refuse the data of one series that does not convert to the unit of the read", () => {
+      const multi = new MultiSeries([inUnit("V", "psi")]);
+      expect(() => multi.data).toThrow("cannot read samples in V and in psi");
+    });
+
+    it("should read single samples in two units", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit("V", "psi")]);
+      expect(multi.at(3)).toEqual(2);
+      expect(Array.from(multi)).toEqual([1, 2, 1, 2]);
     });
   });
 

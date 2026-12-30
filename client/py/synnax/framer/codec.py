@@ -32,6 +32,7 @@ _ALL_CHANNELS_PRESENT_FLAG_POS = 0
 
 _TIME_RANGE_SIZE = 16
 _U8 = struct.Struct("<B")
+_U16 = struct.Struct("<H")
 _U32 = struct.Struct("<I")
 _U64 = struct.Struct("<Q")
 _TIME_RANGE = struct.Struct("<QQ")
@@ -76,7 +77,8 @@ _CLOCKS_DECLARED = 1 << 3
 _RESERVED_EXTENSION_FLAGS = 0b1111_0100
 _TYPE_KIND = 1 << 0
 _CLOCK_KIND = 1 << 1
-_RESERVED_KINDS = 0b1111_1100
+_UNIT_KIND = 1 << 2
+_RESERVED_KINDS = 0b1111_1000
 # The next override ordinal that ends the chain.
 _NO_OVERRIDE = 0xFFFFFFFF
 # The largest sample count or byte size that a frame length field holds.
@@ -111,6 +113,8 @@ class _Agreement:
         self.data_types = data_types
         # The agreed clock of each requested key. Zero is no clock.
         self.clocks = [0] * len(keys)
+        # The agreed unit of each requested key. Zero is no unit.
+        self.units = [0] * len(keys)
         self.declared: list[channel.Key] = []
         # The ascending union of the requested and the declared keys.
         self.all = keys
@@ -135,6 +139,7 @@ class _Plan:
         self.codes: list[int] = []
         self.kinds: list[int] = []
         self.clocks = ag.clocks
+        self.units = ag.units
         self.declared = ag.declared
         self.all = ag.all
 
@@ -166,6 +171,10 @@ class _Reader:
 
     def uint8(self) -> int:
         return self.buf[self._advance(1)]
+
+    def uint16(self) -> int:
+        v: int = _U16.unpack_from(self.buf, self._advance(2))[0]
+        return v
 
     def uint32(self) -> int:
         v: int = _U32.unpack_from(self.buf, self._advance(4))[0]
@@ -256,13 +265,16 @@ class Codec:
         for _, ser, i in entries:
             if i < 0:
                 undeclared = True
-            elif ser.clock != ag.clocks[i] or _needs_type_override(
-                ag.data_types[i], ser.data_type
+            elif (
+                ser.clock != ag.clocks[i]
+                or ser.unit_key != ag.units[i]
+                or _needs_type_override(ag.data_types[i], ser.data_type)
             ):
                 overrides = True
         if overrides:
             plan.ext |= _OVERRIDES_PRESENT
             plan.clocks = list(ag.clocks)
+            plan.units = list(ag.units)
             for _, ser, i in entries:
                 kinds = 0
                 if i >= 0:
@@ -271,6 +283,9 @@ class Codec:
                     if ser.clock != plan.clocks[i]:
                         kinds |= _CLOCK_KIND
                         plan.clocks[i] = ser.clock
+                    if ser.unit_key != plan.units[i]:
+                        kinds |= _UNIT_KIND
+                        plan.units[i] = ser.unit_key
                 plan.kinds.append(kinds)
         if undeclared or len(ag.declared) > 0:
             in_frame = {k for k, _, i in entries if i < 0}
@@ -343,6 +358,7 @@ class Codec:
             if kinds:
                 size += 5 + (1 if kinds & _TYPE_KIND else 0)
                 size += 4 if kinds & _CLOCK_KIND else 0
+                size += 2 if kinds & _UNIT_KIND else 0
 
         buf = bytearray(size)
         off = start_offset
@@ -397,6 +413,8 @@ class Codec:
                     put(_U8, int(code_of(ser.data_type)))
                 if kinds & _CLOCK_KIND:
                     put(_U32, ser.clock)
+                if kinds & _UNIT_KIND:
+                    put(_U16, ser.unit_key)
                 put(_U32, next_override(i + 1))
             if not eq_len:
                 put(_U32, len(ser.data) if ser.data_type.is_variable else len(ser))
@@ -415,7 +433,8 @@ class Codec:
                 put(_U32, ser.alignment_multiple)
         ag = state.enc
         ag.types_declared = True
-        ag.clocks, ag.declared, ag.all = plan.clocks, plan.declared, plan.all
+        ag.clocks, ag.units = plan.clocks, plan.units
+        ag.declared, ag.all = plan.declared, plan.all
         return bytes(buf)
 
     def decode(self, data: bytes, *, offset: int = 0) -> FramePayload:
@@ -520,7 +539,7 @@ class Codec:
                 )
             return kinds
 
-        def agreement_of(key: channel.Key) -> tuple[DataType, int]:
+        def agreement_of(key: channel.Key) -> tuple[DataType, int, int]:
             nonlocal nxt
             i = state.index.get(key)
             if i is None:
@@ -531,7 +550,7 @@ class Codec:
                     raise ValidationError(
                         f"remote sent an override for declared clock {key}"
                     )
-                return DataType.TIMESTAMP, key
+                return DataType.TIMESTAMP, key, 0
             dt = ag.data_types[i]
             if ordinal == nxt:
                 kinds = read_kinds()
@@ -539,20 +558,22 @@ class Codec:
                     dt = r.data_type()
                 if kinds & _CLOCK_KIND:
                     ag.clocks[i] = r.uint32()
+                if kinds & _UNIT_KIND:
+                    ag.units[i] = r.uint16()
                 nxt = r.uint32()
                 if nxt != _NO_OVERRIDE and nxt <= ordinal:
                     raise ValidationError(
                         f"remote sent next override {nxt}, which is not after series "
                         f"{ordinal}"
                     )
-            return dt, ag.clocks[i]
+            return dt, ag.clocks[i], ag.units[i]
 
         keys: list[channel.Key] = []
         series: list[Series] = []
 
         def decode_series(key: channel.Key) -> None:
             nonlocal ordinal
-            dt, clock = agreement_of(key)
+            dt, clock, unit = agreement_of(key)
             ordinal += 1
             if eq_len and dt.is_variable:
                 raise ValidationError(
@@ -581,6 +602,7 @@ class Codec:
                     alignment=s_align,
                     alignment_multiple=multiple,
                     clock=clock,
+                    unit_key=unit,
                 )
             )
 

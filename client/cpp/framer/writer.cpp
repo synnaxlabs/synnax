@@ -130,6 +130,9 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     auto &types = *f->mutable_data_types();
     for (const auto &[key, dt]: this->data_types)
         types[key] = dt.name();
+    auto &units = *f->mutable_unit_keys();
+    for (const auto &[key, unit]: this->units)
+        units[key] = unit.key;
     f->set_skips_late(static_cast<bool>(this->on_late));
     return x::errors::NIL;
 }

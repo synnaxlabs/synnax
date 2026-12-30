@@ -166,7 +166,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 	var p legacyProperties
 	err := device.Decode(d, &p)
 	if err != nil {
-		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err)
 	}
 	next := m.server(d, p.Connection)
 	if next.Group, err = device.KeepGroup(
@@ -186,7 +186,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 		if discardErr := m.discard(ctx); discardErr != nil {
 			return discardErr
 		}
-		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err)
 	}
 	m.renames.Add(next.ResourceID(), d.Name, next.Name)
 	d.Name = next.Name

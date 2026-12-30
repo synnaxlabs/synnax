@@ -333,10 +333,6 @@ export const getInspector = (): HTMLElement =>
 export const getStateStrip = (): HTMLElement =>
   getEditorPart("console-symbol-editor__strip", "state strip");
 
-/** Returns the open paint dialog of the symbol editor. */
-export const getPaintDialog = (): HTMLElement =>
-  getEditorPart("console-symbol-editor__paint-dialog", "paint dialog");
-
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // The name of a list or tree item of the symbol editor also holds the labels of its

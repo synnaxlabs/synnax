@@ -376,7 +376,7 @@ describe("ChangeSource", () => {
     const second = await createRead(on, right, { AIN2: c });
     const { dialog, pickDevice, press } = await openDialog(a);
     await pickDevice(left.name, right.name);
-    await within(dialog).findByText("Several tasks use this device.");
+    await within(dialog).findByText("Several tasks use this device");
     fireEvent.click(within(dialog).getByText("Select task"));
     fireEvent.click(await screen.findByRole("option", { name: second.name }));
     await within(dialog).findByText(`Adds to the task ${second.name}.`);

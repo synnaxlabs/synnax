@@ -29,6 +29,7 @@ import {
   awaitTextEditingElement,
   commitTextEdit,
   findDialogTriggerByText,
+  getInputItem,
   getLabeledInput,
   pickOption,
 } from "@/testutil";
@@ -123,6 +124,9 @@ describe("MQTT Edge form", () => {
     await screen.findByLabelText(/^Group/);
     expect(screen.getByLabelText(/^Edge node/)).toBeTruthy();
     expect(getLabeledInput("Authority").value).toBe("0");
+    within(getInputItem("Authority")).getByText(
+      "The control authority of the writes that commands make",
+    );
     expect(screen.getByRole("button", { name: "Auto start" })).toBeTruthy();
   });
 

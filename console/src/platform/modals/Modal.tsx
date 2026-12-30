@@ -88,7 +88,7 @@ export const useUnsaved = (unsaved: () => boolean): void => {
 
 // The content draws its own surface, so a fallback in its place needs one too.
 const Fallback = (props: PErrors.FallbackProps): ReactElement => (
-  <Base.Frame>
+  <Base.Frame aria-label="Error">
     <Errors.Diagnostics {...props} />
   </Base.Frame>
 );
