@@ -21,6 +21,18 @@ const formSchema = z.object({
   note: z.string(),
 });
 
+const OnBlur = (): ReactElement => {
+  const { value, onChange } = Form.useField<string>("name");
+  return (
+    <Input.Text
+      aria-label="on blur"
+      value={value}
+      onChange={onChange}
+      onlyChangeOnBlur
+    />
+  );
+};
+
 const setup = (name = "") => {
   const onChange = vi.fn();
   let form!: Form.UseReturn<typeof formSchema>;
@@ -29,6 +41,7 @@ const setup = (name = "") => {
     return (
       <Form.Form<typeof formSchema> {...form}>
         <Form.TextField path="name" inputProps={{ "aria-label": "name" }} />
+        <OnBlur />
         <Form.TextField path="note" inputProps={{ "aria-label": "note" }} />
       </Form.Form>
     );
@@ -56,6 +69,16 @@ describe("a field that zod.trimmed marks", () => {
     type("name", "  Hot fire\t\u00A0");
     expect(input.value).toBe("  Hot fire\t\u00A0");
     act(() => input.blur());
+    expect(input.value).toBe("Hot fire");
+  });
+
+  it("should show the saved value of an input that sends its text on blur", () => {
+    const { form } = setup("Tank");
+    const input = screen.getByLabelText<HTMLInputElement>("on blur");
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "Hot fire " } });
+    act(() => input.blur());
+    expect(form().value().name).toBe("Hot fire");
     expect(input.value).toBe("Hot fire");
   });
 

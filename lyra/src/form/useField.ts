@@ -70,6 +70,11 @@ export const useField = (<I, O = I>(
   const drafting = state?.draft != null;
   useEffect(() => {
     if (!drafting) return;
+    // An input that sends its text on blur has already lost the focus.
+    if (document.activeElement === document.body) {
+      clearDraft(key);
+      return;
+    }
     const handleFocusOut = ({ target }: FocusEvent): void => {
       // A window that loses focus keeps its active element, and the user can type on.
       if (target !== document.activeElement) clearDraft(key);
