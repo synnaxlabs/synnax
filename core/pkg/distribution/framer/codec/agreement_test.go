@@ -160,10 +160,10 @@ var _ = Describe("Agreement", func() {
 			decoded := roundTrip(ctx, float32Codec(), float32Codec(), series...)
 			Expect(decoded).To(HaveLen(2))
 			Expect(decoded[0].Unit).To(BeZero())
-			Expect(telem.UnmarshalSeries[float32](decoded[0])).To(Equal([]float32{1}))
+			Expect(decoded[0].Unmarshal[float32]()).To(Equal([]float32{1}))
 			Expect(decoded[1].Unit).To(Equal(uint16(3)))
 			Expect(
-				telem.UnmarshalSeries[float32](decoded[1]),
+				decoded[1].Unmarshal[float32](),
 			).To(Equal([]float32{2, 3}))
 		})
 

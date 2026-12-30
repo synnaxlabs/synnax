@@ -442,12 +442,8 @@
     },
     {
       "name": "units",
-      "keys": [
-        1
-      ],
-      "data_types": [
-        "float32"
-      ],
+      "keys": [1],
+      "data_types": ["float32"],
       "frames": [
         {
           "name": "first frame of the state",

@@ -76,27 +76,29 @@ var _ = Describe("Units", func() {
 	}
 	open := func(ctx context.Context, s units.Selection) *iterator.Iterator {
 		GinkgoHelper()
-		return MustOpen(dist.Framer.OpenIterator(ctx, iterator.Config{
+		return MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
 			Keys:   channel.Keys{pt1},
 			Bounds: telem.TimeRangeMax,
 			Units:  s,
 		}))
 	}
-	// next returns the samples of pt1 that iter reads next, up to its last one.
-	next := func(iter *iterator.Iterator) []stretch {
+	// drain returns the samples of pt1 that iter reads next, up to its last one, and
+	// closes iter.
+	drain := func(iter *iterator.Iterator) []stretch {
 		GinkgoHelper()
 		Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 		var out []stretch
 		for _, s := range iter.Value().Get(pt1).Series {
 			out = append(out, stretch{unit: s.Unit, values: s.Unmarshal[float64]()})
 		}
+		Expect(iter.Close()).To(Succeed())
 		return out
 	}
 	read := func(ctx context.Context, s units.Selection) []stretch {
 		GinkgoHelper()
 		iter := open(ctx, s)
 		Expect(iter.SeekFirst()).To(BeTrue())
-		return next(iter)
+		return drain(iter)
 	}
 
 	BeforeEach(func(ctx SpecContext) {
@@ -155,7 +157,7 @@ var _ = Describe("Units", func() {
 			iter := open(ctx, units.Selection{})
 			give(ctx, bar, map[uint16]string{kPa: "Pa", bar: "bar"})
 			Expect(iter.SeekFirst()).To(BeTrue())
-			Expect(next(iter)).To(Equal([]stretch{
+			Expect(drain(iter)).To(Equal([]stretch{
 				{unit: bar, values: []float64{1, 2}},
 				{unit: bar, values: []float64{3, 4}},
 			}))
@@ -168,7 +170,7 @@ var _ = Describe("Units", func() {
 			give(ctx, pa, map[uint16]string{kPa: "kPa", bar: "bar", pa: "Pa"})
 			write(ctx, 30, 5e5)
 			Expect(iter.SeekGE(30 * telem.SecondTS)).To(BeTrue())
-			Expect(next(iter)).
+			Expect(drain(iter)).
 				To(Equal([]stretch{{unit: bar, values: []float64{5}}}))
 		})
 
