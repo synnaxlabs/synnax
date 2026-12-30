@@ -48,9 +48,7 @@ var _ = Describe("Writer", func() {
 	createStored := func(ctx SpecContext, dataType telem.DataType) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: dataType}
-		Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, mockNode.DB, channelSvc, &ch)
 		return ch
 	}
 
@@ -88,9 +86,7 @@ var _ = Describe("Writer", func() {
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
-		Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, mockNode.DB, channelSvc, &ch)
 		return ch
 	}
 
@@ -495,9 +491,7 @@ var _ = Describe("Writer", func() {
 			GinkgoHelper()
 			n, channels, writers := openServices(ctx)
 			data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
+			Create(ctx, n.DB, channels, &data)
 			w := MustSucceed(writers.Open(ctx, writer.Config{
 				ControlSubject:   testSubject,
 				Keys:             channel.Keys{data.Key()},
@@ -523,9 +517,7 @@ var _ = Describe("Writer", func() {
 					Name:     UniqueChannelName(),
 					DataType: telem.Int64T,
 				}
-				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channels.NewWriter(tx).Create(ctx, &free)
-				})).To(Succeed())
+				Create(ctx, n.DB, channels, &free)
 				w := MustSucceed(writers.Open(ctx, writer.Config{
 					ControlSubject:   testSubject,
 					Keys:             channel.Keys{free.Key()},
@@ -561,9 +553,7 @@ var _ = Describe("Writer", func() {
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
 			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &free)
-			})).To(Succeed())
+			Create(ctx, n.DB, channels, &free)
 			s, opened := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           channel.Keys{free.Key()},
@@ -579,16 +569,14 @@ var _ = Describe("Writer", func() {
 			in.Close()
 			Expect(sCtx.Wait()).To(Succeed())
 		})
-		It("Should end the domain of the clock that storage picked for a channel, "+
-			"so that late data lands", func(ctx SpecContext) {
+		DescribeTable("Should end the domain of the clock that storage picked for a "+
+			"channel, so that late data lands", func(ctx SpecContext, autoCommit bool) {
 			n, channels, writers := openServices(ctx)
 			free := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
 			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &free)
-			})).To(Succeed())
+			Create(ctx, n.DB, channels, &free)
 			// write writes a sample to free on clock at each of two seconds.
 			write := func(w *writer.Writer, clock channel.Key, first telem.TimeStamp) {
 				GinkgoHelper()
@@ -602,17 +590,18 @@ var _ = Describe("Writer", func() {
 				MustCommit(w)
 			}
 			w := MustSucceed(writers.Open(ctx, writer.Config{
-				ControlSubject: testSubject,
-				Keys:           channel.Keys{free.Key()},
-				Start:          10 * telem.SecondTS,
-				Sync:           new(true),
+				ControlSubject:   testSubject,
+				Keys:             channel.Keys{free.Key()},
+				Start:            10 * telem.SecondTS,
+				EnableAutoCommit: &autoCommit,
+				Sync:             new(true),
 			}))
 			clock := channel.Key(freeClock)
 			write(w, clock, 10)
 			Expect(w.EndDomain(channel.Keys{clock})).To(BeTrue())
 			write(w, clock, 20)
 			fill := MustSucceed(writers.Open(ctx, writer.Config{
-				ControlSubject: testSubject,
+				ControlSubject: control.Subject{Name: "late"},
 				Keys:           channel.Keys{free.Key()},
 				Start:          12 * telem.SecondTS,
 				Mode:           writer.ModePersistOnly,
@@ -628,7 +617,10 @@ var _ = Describe("Writer", func() {
 			)).Get(cesium.ChannelKey(free.Key()))
 			Expect(DataOf(stored)).
 				To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13, 20, 21).Data))
-		})
+		},
+			Entry("in a session that commits by itself", true),
+			Entry("in a session that commits on request", false),
+		)
 		It("Should return no clocks from NewTimedStream for a key with no channel",
 			func(ctx SpecContext) {
 				_, _, writers := openServices(ctx)
@@ -1128,9 +1120,7 @@ var _ = Describe("Writer", func() {
 					RawKey:   channel.FreeKey,
 					Virtual:  true,
 				}
-				Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &dataCh)
-				})).To(Succeed())
+				Create(ctx, mockNode.DB, channelSvc, &dataCh)
 				keys := channel.Keys{dataCh.Key()}
 
 				out := openStreamer(ctx, keys)
@@ -1183,9 +1173,7 @@ var _ = Describe("Writer", func() {
 				RawKey:   channel.FreeKey,
 				Virtual:  true,
 			}
-			Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &outCh)
-			})).To(Succeed())
+			Create(ctx, mockNode.DB, channelSvc, &outCh)
 			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           channel.Keys{outCh.Key()},

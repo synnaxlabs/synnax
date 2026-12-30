@@ -20,7 +20,6 @@
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/ir/ir.h"
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/node.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/testutil/testutil.h"
@@ -114,10 +113,7 @@ public:
     std::unique_ptr<runtime::node::Node> node;
 
     explicit Program(ir::IR ir): prog(std::move(ir)) {
-        auto [opened, open_err] = runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        );
+        auto [opened, open_err] = runtime::state::State::open(prog);
         if (open_err) throw std::runtime_error(open_err.message());
         this->state = std::move(opened);
         auto [ns, ns_err] = this->state->node("v");

@@ -19,8 +19,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -35,25 +33,21 @@ import (
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
 	var (
-		stat       *status.Service
-		rackSvc    *rack.Service
-		secrets    *secret.Service
-		certs      *certificate.Service
-		channelSvc *channel.Service
-		svc        *camera.Service
-		tx         gorp.Tx
-		ch         channel.Key
+		stat    *status.Service
+		rackSvc *rack.Service
+		secrets *secret.Service
+		certs   *certificate.Service
+		svc     *camera.Service
+		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServicesOn(ctx, db, 1)
-		groups := env.Group
 		stat = env.Status
 		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
@@ -75,24 +69,7 @@ var _ = Describe("Service", func() {
 			Certificate: certs,
 			Rack:        rackSvc,
 		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
 		tx = DeferClose(db.OpenTx())
-		// The camera checks only that the channel exists.
-		live := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.BytesT,
-			Virtual:  true,
-		}
-		Expect(channelSvc.NewWriter(tx).Create(ctx, &live)).To(Succeed())
-		ch = live.Key()
 		Expect(rackSvc.NewWriter(tx).Apply(
 			ctx,
 			rackSvc.EmbeddedKey,
@@ -113,17 +90,14 @@ var _ = Describe("Service", func() {
 		var c camera.Camera
 		c.SetDefaults()
 		c.Rack = rackSvc.EmbeddedKey
-		c.Name = "Test Stand Camera"
+		c.Name = "Test Stand Camera " + uuid.New().String()
 		c.Address = net.Address{Host: "camera.example.com"}
 		return c
-	}
-	read := func(path string) camera.Read {
-		return camera.Read{Key: uuid.New().String(), Path: path, Channel: ch}
 	}
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Camera password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -131,7 +105,7 @@ var _ = Describe("Service", func() {
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Camera password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     r,
 		}}
@@ -151,7 +125,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Camera CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -245,30 +219,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Channels", func() {
-		It("Should reject a binding to a missing channel", func(ctx SpecContext) {
-			c := newCamera()
-			c.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: 99999}}
-			Expect(svc.NewWriter(tx).Create(ctx, &c)).
-				To(MatchError(ContainSubstring("channel 99999 does not exist")))
-		})
-
-		It("Should keep a channel that a camera binds from being deleted", func(
-			ctx SpecContext,
-		) {
-			c := newCamera()
-			c.Reads = []camera.Read{read("/live")}
-			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"because rtsp_camera %s references it",
-					c.Key,
-				)),
-			))
-		})
-	})
-
 	Describe("Create", func() {
 		It("Should mint a key, store the camera, and write a pending status", func(
 			ctx SpecContext,
@@ -302,17 +252,6 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, c.Key).Name).To(Equal(c.Name))
 		})
 
-		It("Should store paths that differ only in their query", func(ctx SpecContext) {
-			c := newCamera()
-			c.Reads = []camera.Read{
-				read("/cam/realmonitor?channel=1&subtype=0"),
-				read("/cam/realmonitor?channel=1&subtype=1"),
-				read("/"),
-			}
-			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-			Expect(retrieve(ctx, c.Key)).To(Equal(c))
-		})
-
 		DescribeTable(
 			"Should reject an invalid camera",
 			func(ctx SpecContext, change func(*camera.Camera), path string) {
@@ -337,21 +276,6 @@ var _ = Describe("Service", func() {
 			Entry("no user name", func(c *camera.Camera) {
 				c.Auth.Variant = camera.UsernameAuth{}
 			}, "username"),
-			Entry("an empty path", func(c *camera.Camera) {
-				c.Reads = []camera.Read{read("")}
-			}, "path"),
-			Entry("a path with no leading slash", func(c *camera.Camera) {
-				c.Reads = []camera.Read{read("live")}
-			}, "path"),
-			Entry("a path with a space", func(c *camera.Camera) {
-				c.Reads = []camera.Read{read("/live 1")}
-			}, "path"),
-			Entry("a path with a line break", func(c *camera.Camera) {
-				c.Reads = []camera.Read{read("/live\r\nCSeq: 1")}
-			}, "path"),
-			Entry("a path that another read binds", func(c *camera.Camera) {
-				c.Reads = []camera.Read{read("/live"), read("/live")}
-			}, "reads.1"),
 		)
 
 		It("Should reject a rack that does not run RTSP", func(ctx SpecContext) {
@@ -435,7 +359,7 @@ var _ = Describe("Service", func() {
 			c.Transport = transport(new(uuid.New()), nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("transport.certificates")),
+				MatchError(ContainSubstring("transport.server_trust.certificate")),
 			))
 		})
 
@@ -549,11 +473,8 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, c.Key).Address.Port).To(BeNil())
 		})
 
-		It("Should write the connection and keep the bindings", func(
-			ctx SpecContext,
-		) {
+		It("Should write the connection", func(ctx SpecContext) {
 			c := newCamera()
-			c.Reads = []camera.Read{read("/live")}
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
@@ -564,19 +485,6 @@ var _ = Describe("Service", func() {
 			got := retrieve(ctx, c.Key)
 			Expect(got.Address.Host).To(Equal("camera2.example.com"))
 			Expect(got.Address.Port).To(HaveValue(Equal(uint16(8554))))
-			Expect(got.Reads).To(Equal(c.Reads))
-		})
-
-		It("Should write the bindings and keep the connection", func(
-			ctx SpecContext,
-		) {
-			c := create(ctx)
-			reads := []camera.Read{read("/live")}
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("reads", reads))).
-				To(Succeed())
-			got := retrieve(ctx, c.Key)
-			Expect(got.Address).To(Equal(c.Address))
-			Expect(got.Reads).To(Equal(reads))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
@@ -635,8 +543,6 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
 		})
 
-		// Each entry builds its action in the spec, after BeforeEach creates the
-		// channel that a read binds.
 		DescribeTable("Should reject an invalid write",
 			func(ctx SpecContext, act func() camera.Action, message string) {
 				c := create(ctx)
@@ -651,14 +557,6 @@ var _ = Describe("Service", func() {
 				func() camera.Action { return set("name", "") },
 				"name: required",
 			),
-			Entry("a path that another read binds", func() camera.Action {
-				return set("reads", []camera.Read{read("/live"), read("/live")})
-			}, "duplicates the read of /live"),
-			Entry("a key that another read has", func() camera.Action {
-				first, second := read("/live"), read("/sub")
-				second.Key = first.Key
-				return set("reads", []camera.Read{first, second})
-			}, "reads.1: duplicates the key"),
 		)
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
@@ -843,7 +741,6 @@ var _ = Describe("Service", func() {
 	)
 
 	Describe("Hash", func() {
-		const path = "/live"
 		set := func(field string, value any) camera.Action {
 			return camera.NewSetAction(
 				camera.SetPayload{Path: []string{field}, Value: value},
@@ -852,14 +749,13 @@ var _ = Describe("Service", func() {
 		hash := func(ctx context.Context, key *camera.Key) string {
 			GinkgoHelper()
 			h := content.NewHash()
-			Expect(svc.Hash(ctx, tx, &h, key, path)).To(Succeed())
+			Expect(svc.Hash(ctx, tx, &h, key)).To(Succeed())
 			return h.Sum()
 		}
-		// hashes returns the hashes of a camera that binds path before and after a.
+		// hashes returns the hashes of a camera before and after a.
 		hashes := func(ctx context.Context, a camera.Action) (before, after string) {
 			GinkgoHelper()
 			c := newCamera()
-			c.Reads = []camera.Read{{Key: "live", Path: path, Channel: ch}}
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			before = hash(ctx, &c.Key)
 			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, a)).To(Succeed())
@@ -871,7 +767,7 @@ var _ = Describe("Service", func() {
 				To(ConsistOf("rtsp_camera", "certificate", "secret"))
 		})
 
-		DescribeTable("Should change with an edit to the connection or the stream",
+		DescribeTable("Should change with an edit to the connection",
 			func(ctx SpecContext, a camera.Action) {
 				before, after := hashes(ctx, a)
 				Expect(after).ToNot(Equal(before))
@@ -880,19 +776,10 @@ var _ = Describe("Service", func() {
 			Entry("login", set("auth", camera.Auth{
 				Variant: camera.UsernameAuth{Username: "viewer"},
 			})),
-			Entry("binding of the stream", set("reads", []camera.Read{})),
 		)
 
 		It("Should keep with a rename", func(ctx SpecContext) {
 			before, after := hashes(ctx, set("name", "Pad Camera"))
-			Expect(after).To(Equal(before))
-		})
-
-		It("Should keep with the binding of another stream", func(ctx SpecContext) {
-			before, after := hashes(ctx, set("reads", []camera.Read{
-				{Key: "live", Path: path, Channel: ch},
-				{Key: "other", Path: "/other", Channel: ch},
-			}))
 			Expect(after).To(Equal(before))
 		})
 

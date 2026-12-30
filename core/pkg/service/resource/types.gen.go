@@ -107,6 +107,18 @@ const (
 	TypeRTSPCamera Type = versions.TypeRTSPCamera
 	// TypeVideo identifies a video view.
 	TypeVideo Type = versions.TypeVideo
+	// TypeLogixController identifies a Logix controller.
+	TypeLogixController Type = versions.TypeLogixController
+	// TypeCommit identifies the commit that a unit last applied.
+	TypeCommit Type = versions.TypeCommit
+	// TypeScale identifies a scale.
+	TypeScale Type = versions.TypeScale
+	// TypeGitRemote identifies the Git repository that the Core reads.
+	TypeGitRemote Type = versions.TypeGitRemote
+	// TypeRetentionRule identifies a retention rule.
+	TypeRetentionRule Type = versions.TypeRetentionRule
+	// TypeTextStyle identifies a text style.
+	TypeTextStyle Type = versions.TypeTextStyle
 )
 
 // ID is a unique identifier for a Resource. An example:

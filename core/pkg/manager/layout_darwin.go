@@ -14,7 +14,7 @@ package manager
 import "path/filepath"
 
 const (
-	bundle      = "Synnax Core.app"
+	bundle      = "Synnax Core Manager.app"
 	programPath = bundle + "/Contents/MacOS/synnax-manager"
 	versionPath = bundle + "/Contents/Resources/version"
 )

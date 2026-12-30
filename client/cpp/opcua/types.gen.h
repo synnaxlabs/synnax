@@ -19,6 +19,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/opcua/server/types.gen.h"
+#include "client/cpp/scale/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -46,8 +47,10 @@ struct BaseChannel {
     std::string node_id = "";
     /// @brief node_name is the browse name of the OPC UA node.
     std::string node_name = "";
-    /// @brief data_type is the data type of the Synnax channel.
-    ::x::telem::DataType data_type = ::x::telem::DataType("float32");
+    /// @brief data_type is the data type of the values of the node. Absent takes the
+    /// type of the channel that the entry holds, or float32 for a new channel. With a
+    /// scale, a new channel is a float64.
+    std::optional<::x::telem::DataType> data_type;
 
     static BaseChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -105,6 +108,11 @@ struct ReadChannel : public BaseChannel {
     /// @brief field is the path to a member of the node's structure value. Names join
     /// with '.', and '&' escapes the next character. Empty reads the whole value.
     std::string field = "";
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     static ReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

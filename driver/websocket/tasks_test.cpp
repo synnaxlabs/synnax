@@ -34,10 +34,10 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
-#include "driver/bus/holders.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -148,7 +148,7 @@ protected:
     Feed dev;
     std::shared_ptr<transport::Connections>
         connections = std::make_shared<transport::Connections>();
-    bus::ReadClaims claims{"WebSocket"};
+    common::ReadClaims claims{"WebSocket"};
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::unique_ptr<common::ReadTask> reader;

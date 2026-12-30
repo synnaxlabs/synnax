@@ -226,7 +226,7 @@ var _ = Describe("Undo", func() {
 			return errors.New("access is denied")
 		}
 		Expect(undo(ctx)).To(MatchError(And(
-			ContainSubstring("failed to remove the management tool: access is denied"),
+			ContainSubstring("failed to finish the undo: access is denied"),
 			ContainSubstring(errPort.Error()),
 		)))
 	})

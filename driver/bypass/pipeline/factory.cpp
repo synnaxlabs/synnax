@@ -59,13 +59,11 @@ ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
 }
 
 ReadTimes read_times(const std::shared_ptr<synnax::Synnax> &client) {
-    return
-        [client](
-            const std::uint32_t channel,
-            const x::telem::DataType &type,
-            const x::telem::TimeRange bounds,
-            const std::shared_ptr<freighter::Canceler> &canceler
-        ) { return spool::read_times(client->telem, channel, type, bounds, canceler); };
+    return [client](
+               const spool::ChannelBounds &bounds,
+               const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
+               const std::shared_ptr<freighter::Canceler> &canceler
+           ) { return spool::read_times(client->telem, bounds, types, canceler); };
 }
 
 std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(

@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -29,9 +30,11 @@ import (
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -39,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
@@ -88,6 +92,7 @@ var _ = Describe("Service", func() {
 		svc          *kafka.Service
 		tasks        *tasktestutil.Tasks
 		statuses     *status.Service
+		racks        *rack.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		// The suite's Core holds a kafka service and a task service of its own.
@@ -108,9 +113,10 @@ var _ = Describe("Service", func() {
 			DB:          db,
 			ImEx:        imex.NewService(),
 			Enumeration: enumerations,
+			Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 			DB:         db,
 			HostKey:    node.Identity.HostKey,
 			Status:     statuses,
@@ -241,7 +247,7 @@ var _ = Describe("Service", func() {
 		) {
 			ic := icd.ICD{Name: "Plant"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icds, &ic)
 			})).To(Succeed())
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"topics": []any{map[string]any{
@@ -350,7 +356,7 @@ var _ = Describe("Service", func() {
 			))
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m, stamped}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icds, &ic)
 			})).To(Succeed())
 			return format{
 				ic:      ic,
@@ -523,8 +529,10 @@ var _ = Describe("Service", func() {
 					icdRecord("a", f.ic, readMessage(f.m, binding(f.m, 1, f.value))),
 					icdRecord("b", f.ic, readMessage(f.m, binding(f.m, 1, f.value))),
 				}
-			}, "topics.0.records.1.messages.0.bindings.0.channel", "is also written by "+
-				"topics.0.records.0.messages.0.bindings.0.channel"),
+			}, "topics.0.records.1.messages.0.bindings.0.channel",
+				`field temp of message Status (topic "plant": record key "a") and `+
+					`field temp of message Status (topic "plant": record key "b") `+
+					"both use channel "),
 		)
 
 		Describe("A save after an ICD edit removes the message of a record", func() {
@@ -669,7 +677,7 @@ var _ = Describe("Service", func() {
 				}
 				BeforeEach(func(ctx SpecContext) {
 					created := []enumeration.Enumeration{{
-						Name: "Valve",
+						Name: uuid.New().String(),
 						Entries: []enumeration.Entry{
 							{Key: "closed", Value: 0, Name: "Closed"},
 							{Key: "open", Value: 1, Name: "Open"},
@@ -874,7 +882,7 @@ var _ = Describe("Service", func() {
 						Where(icd.MatchKeys(rec.ICD)).
 						Entry(&ic).
 						Exec(ctx, db)).To(Succeed())
-					Expect(ic.Name).To(Equal(kafka.ReadTaskType))
+					Expect(ic.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 					Expect(ic.Messages).To(HaveLen(1))
 					m := ic.Messages[0]
 					Expect(m.Name).To(Equal("pump"))
@@ -896,6 +904,7 @@ var _ = Describe("Service", func() {
 						Bindings: []icd.ReadBinding{
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
+						DisabledBindings: []icd.ReadBinding{},
 					}}))
 				},
 			)
@@ -924,7 +933,7 @@ var _ = Describe("Service", func() {
 					db,
 					enumerations,
 					jsonFields(ic.Messages[0])[1],
-					kafka.ReadTaskType+": level",
+					ic.Name+": level",
 					enumeration.Entry{Value: 1, Name: "LOW"},
 					enumeration.Entry{Value: 2, Name: "HIGH"},
 				)
@@ -988,7 +997,7 @@ var _ = Describe("Service", func() {
 				Virtual:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := icds.NewWriter(tx).Create(ctx, &ic); err != nil {
+				if err := icdtestutil.Create(ctx, tx, icds, &ic); err != nil {
 					return err
 				}
 				return channels.NewWriter(tx).Create(ctx, &value)
@@ -1011,7 +1020,7 @@ var _ = Describe("Service", func() {
 			ping := jsonMessage("Ping", nil)
 			pings := icd.ICD{Name: "Pings", Messages: []icd.Message{ping}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &pings)
+				return icdtestutil.Create(ctx, tx, icds, &pings)
 			})).To(Succeed())
 			key := MustSucceed(tasks.Create(ctx, svc.Write, config(kafka.WriteConfig{
 				Targets: []kafka.WriteTarget{writeTarget("plant", pings, ping)},
@@ -1047,7 +1056,7 @@ var _ = Describe("Service", func() {
 				)
 				pairs := icd.ICD{Name: "Pairs", Messages: []icd.Message{pair}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return icds.NewWriter(tx).Create(ctx, &pairs)
+					return icdtestutil.Create(ctx, tx, icds, &pairs)
 				})).To(Succeed())
 				missing := icd.WriteBinding{Variant: icd.ChannelWriteBinding{
 					Field:   fieldKey(pair, 1),
@@ -1152,7 +1161,7 @@ var _ = Describe("Service", func() {
 						Where(icd.MatchKeys(t.ICD)).
 						Entry(&created).
 						Exec(ctx, db)).To(Succeed())
-					Expect(created.Name).To(Equal(kafka.WriteTaskType))
+					Expect(created.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 					Expect(created.Messages).To(HaveLen(1))
 					m := created.Messages[0]
 					Expect(m.Name).To(Equal(value.Name))
@@ -1176,6 +1185,7 @@ var _ = Describe("Service", func() {
 								},
 							}},
 						},
+						DisabledBindings: []icd.WriteBinding{},
 					}))
 				},
 			)
@@ -1200,7 +1210,7 @@ var _ = Describe("Service", func() {
 					db,
 					enumerations,
 					jsonFields(created.Messages[0])[0],
-					kafka.WriteTaskType+": value",
+					created.Name+": value",
 					enumeration.Entry{Value: 1, Name: "OPEN"},
 					enumeration.Entry{Value: 0, Name: "SHUT"},
 				)
@@ -1423,5 +1433,139 @@ var _ = Describe("Service", func() {
 			ctx, svc.Scan.Version()-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
+
+	Describe("Points", func() {
+		var (
+			cl  kcluster.Cluster
+			ic  icd.ICD
+			m   icd.Message
+			chs []channel.Channel
+		)
+		BeforeEach(func(ctx SpecContext) {
+			m = jsonMessage("Reading", nil,
+				jsonField("level", "/level", icd.FloatJSONField{}),
+				jsonField("mode", "/mode", icd.StringJSONField{}),
+			)
+			ic = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
+			chs = lo.Times(2, func(int) channel.Channel {
+				return channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+					Virtual:  true,
+				}
+			})
+			r := rack.Rack{
+				Name:         "Kafka",
+				Integrations: []rack.Integration{kcluster.Integration},
+			}
+			cl = kcluster.Cluster{
+				Name:    "Plant",
+				Brokers: []net.Address{{Host: "127.0.0.1"}},
+			}
+			cl.SetDefaults()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := icds.NewWriter(tx).Create(ctx, &ic); err != nil {
+					return err
+				}
+				if err := channels.NewWriter(tx).CreateMany(ctx, &chs); err != nil {
+					return err
+				}
+				if err := racks.NewWriter(tx).Create(ctx, &r); err != nil {
+					return err
+				}
+				cl.Rack = r.Key
+				return svc.Clusters.NewWriter(tx).Create(ctx, &cl)
+			})).To(Succeed())
+		})
+
+		It("Should name a new channel after the cluster, the topic, and the record key",
+			func(ctx SpecContext) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": cl.Key,
+					"topics": []any{map[string]any{
+						"name": "press.line",
+						"records": []any{map[string]any{
+							"record_key": "left",
+							"icd":        ic.Key,
+							"messages": []any{
+								map[string]any{
+									"message": m.Key,
+									"bindings": []any{
+										map[string]any{"field": fieldKey(m, 0)},
+									},
+								},
+							},
+						}},
+					}},
+				}))
+				Expect(svc.Read.Slots(ctx, db, key)).To(
+					HaveExactElements(HaveField("Name", "Plant_press_line_left_level")),
+				)
+			})
+
+		It("Should return the topic that a read task reads each channel from", func(
+			ctx SpecContext,
+		) {
+			skipped := icdRecord("backup", ic, readMessage(m, binding(m, 0, chs[1])))
+			skipped["disabled"] = true
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": cl.Key,
+				"topics": []any{
+					map[string]any{
+						"key":  "a",
+						"name": "tank",
+						"records": []any{
+							icdRecord(
+								"main",
+								ic,
+								readMessage(m, binding(m, 0, chs[0])),
+							),
+							skipped,
+						},
+					},
+					map[string]any{
+						"key":  "b",
+						"name": "pump",
+						"records": []any{
+							icdRecord("", ic, readMessage(m, binding(m, 0, chs[1]))),
+						},
+					},
+				},
+			}))
+			id := kcluster.ResourceID(cl.Key)
+			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: chs[0].Key(), Device: id, Address: "tank"},
+				{Channel: chs[1].Key(), Device: id, Address: "tank", Disabled: true},
+				{Channel: chs[1].Key(), Device: id, Address: "pump"},
+			}))
+		})
+
+		It("Should return the topic that a write task writes each channel to, and "+
+			"nothing for a value", func(ctx SpecContext) {
+			mode := icd.WriteBinding{Variant: icd.ValueWriteBinding{
+				WriteBaseBinding: icd.WriteBaseBinding{Field: fieldKey(m, 1)},
+				Value: icd.WriteValue{
+					Variant: icd.StringWriteValue{Value: "auto"},
+				},
+			}}
+			skipped := writeTarget("valve", ic, m, command(m, 0, chs[1]), mode)
+			skipped.Disabled = true
+			key := MustSucceed(tasks.Create(ctx, svc.Write, toJSON(
+				kafka.WriteConfig{
+					Device: &cl.Key,
+					Targets: []kafka.WriteTarget{
+						writeTarget("pump", ic, m, command(m, 0, chs[0]), mode),
+						skipped,
+					},
+				},
+				json.OmitZeroStructFields(true),
+			)))
+			id := kcluster.ResourceID(cl.Key)
+			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: chs[0].Key(), Device: id, Address: "pump"},
+				{Channel: chs[1].Key(), Device: id, Address: "valve", Disabled: true},
+			}))
+		})
 	})
 })

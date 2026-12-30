@@ -97,8 +97,8 @@ var _ = Describe("Project folder upgrade", func() {
 			Expect(l.Project.NewRetrieve().Entries(&projects).Exec(ctx, n.DB)).
 				To(Succeed())
 			Expect(projects).To(ConsistOf(
-				project.Project{Key: p1.Key, Name: "Stand"},
-				project.Project{Key: p2.Key, Name: "Bench"},
+				project.Project{Key: p1.Key, Name: "Stand", Handle: "stand"},
+				project.Project{Key: p2.Key, Name: "Bench", Handle: "bench"},
 			))
 
 			By("Deleting the project folders and keeping every other group")

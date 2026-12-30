@@ -10,18 +10,11 @@
 package cluster
 
 import (
-	"context"
 	"fmt"
 	"net/netip"
-	"slices"
 	"strings"
 
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/synnax/pkg/service/tls"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -51,8 +44,7 @@ func NewBrokerKey(b net.Address) BrokerKey {
 	return k
 }
 
-// validateFields validates c and refuses a broker or read with the natural key of
-// another of its list.
+// validateFields validates c and refuses a broker with the natural key of another.
 func validateFields(c *Cluster) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -70,72 +62,5 @@ func validateFields(c *Cluster) error {
 		)
 		brokers.Add(k)
 	}
-	type read struct {
-		topic, recordKey, pointer string
-		keyed                     bool
-		message                   icd.MessageKey
-	}
-	reads := make(set.Set[read], len(c.Reads))
-	for i, r := range c.Reads {
-		k := read{topic: r.Topic, pointer: r.Pointer, message: r.Message}
-		if r.RecordKey != nil {
-			k.recordKey, k.keyed = *r.RecordKey, true
-		}
-		v.Ternaryf(
-			fmt.Sprintf("reads.%d", i),
-			reads.Contains(k),
-			"duplicates the read of %q from topic %s",
-			r.Pointer,
-			r.Topic,
-		)
-		reads.Add(k)
-	}
 	return v.Error()
-}
-
-// checkRack refuses a rack that does not run the Kafka integration.
-func (w Writer) checkRack(ctx context.Context, c Cluster) error {
-	var r rack.Rack
-	if err := w.racks.NewRetrieve().
-		Where(rack.MatchKeys(c.Rack)).
-		Entry(&r).
-		Exec(ctx, w.tx); errors.Is(err, query.ErrNotFound) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"rack: rack %d does not exist",
-			c.Rack,
-		)
-	} else if err != nil {
-		return err
-	}
-	if !slices.Contains(r.Integrations, Integration) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"rack: %s does not run the %s integration",
-			r.Name,
-			Integration,
-		)
-	}
-	return nil
-}
-
-// checkClientCertificate refuses a client certificate that is missing or holds no
-// private key.
-func (w Writer) checkClientCertificate(ctx context.Context, c Cluster) error {
-	t, ok := c.Transport.Variant.(TLSTransport)
-	if !ok {
-		return nil
-	}
-	err := tls.Validate(ctx, w.tx, w.certs, t.TLS)
-	if errors.Is(err, query.ErrNotFound) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"transport.client_certificate: certificate %s does not exist",
-			*t.ClientCertificate,
-		)
-	}
-	if !errors.Is(err, validate.ErrValidation) {
-		return err
-	}
-	return validate.PathedError(err, "transport")
 }

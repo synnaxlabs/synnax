@@ -39,11 +39,13 @@ type Label struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the unique identifier for this label.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the label in files, links, and scripts. It is unique in the Core.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// name is a human-readable name for the label.
-	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// color is the display color for visual identification of the label, a named color or
 	// a fixed color.
-	Color         *pb.Ref `protobuf:"bytes,3,opt,name=color,proto3" json:"color,omitempty"`
+	Color         *pb.Ref `protobuf:"bytes,4,opt,name=color,proto3" json:"color,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -85,6 +87,13 @@ func (x *Label) GetKey() string {
 	return ""
 }
 
+func (x *Label) GetHandle() string {
+	if x != nil {
+		return x.Handle
+	}
+	return ""
+}
+
 func (x *Label) GetName() string {
 	if x != nil {
 		return x.Name
@@ -103,11 +112,12 @@ var File_core_pkg_service_label_pb_label_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_label_pb_label_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/service/label/pb/label.proto\x12\x10service.label.pb\x1a%core/pkg/service/color/pb/color.proto\"Z\n" +
+	"%core/pkg/service/label/pb/label.proto\x12\x10service.label.pb\x1a%core/pkg/service/color/pb/color.proto\"r\n" +
 	"\x05Label\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12+\n" +
-	"\x05color\x18\x03 \x01(\v2\x15.service.color.pb.RefR\x05colorB\xb7\x01\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12+\n" +
+	"\x05color\x18\x04 \x01(\v2\x15.service.color.pb.RefR\x05colorB\xb7\x01\n" +
 	"\x14com.service.label.pbB\n" +
 	"LabelProtoP\x01Z1github.com/synnaxlabs/synnax/pkg/service/label/pb\xa2\x02\x03SLP\xaa\x02\x10Service.Label.Pb\xca\x02\x10Service\\Label\\Pb\xe2\x02\x1cService\\Label\\Pb\\GPBMetadata\xea\x02\x12Service::Label::Pbb\x06proto3"
 

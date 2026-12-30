@@ -23,9 +23,10 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
-	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/move"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
@@ -35,6 +36,17 @@ const (
 	name   = "Synnax Core"
 	system = "macOS"
 )
+
+// networksNote says what the setting networks does on Windows only.
+const networksNote = ""
+
+// firewallSetter returns nil. The firewall of macOS is off by default, and it lets in
+// signed programs by default.
+func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
+	return nil
+}
+
+const moveExample = `synnax service move "/Volumes/Data/Synnax Core"`
 
 func core() macos.Host { return macos.System() }
 
@@ -74,10 +86,15 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				StopTimeout: macos.ExitTimeout - 10*time.Second,
 				Starting:    func() error { return nil },
 				Ready: func(ctx context.Context) error {
-					return errors.Combine(core().Update(), tool().Update(ctx))
+					return errors.Combine(core().Configure(), tool().Update(ctx))
 				},
-				GoBack: findGoBack,
-				Resume: func(context.Context) error { return RequestResume() },
+				GoBack:   findGoBack,
+				Resume:   func(context.Context) error { return RequestResume() },
+				Describe: describeStatus,
+				Updater: updaterForClients(
+					core().RequestUpdate,
+					core().RequestResumeNow,
+				),
 			})
 		},
 	}, &cobra.Command{
@@ -94,19 +111,14 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 			}
 			return errors.Combine(core().Answer(conn, macos.Actions{
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
-				Stop: func(administrator string) error {
-					if err := launch.HoldAs(
-						installation.StateDir(),
-						administrator,
-						core(),
-					); err != nil {
+				Stop:      hold,
+				Restart:   func() error { return restart(c.Context(), io.Discard) },
+				Set: func(settings []string) error {
+					changes, err := setting.Parse(settings)
+					if err != nil {
 						return err
 					}
-					return Stop()
-				},
-				Restart: func() error { return restart(c.Context(), io.Discard) },
-				Set: func(setting, value string) error {
-					return changeSetting(c.Context(), io.Discard, setting, value)
+					return changeSettings(c.Context(), io.Discard, changes)
 				},
 			}), conn.Close())
 		},
@@ -119,8 +131,7 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) {
 	return goback.Find(
 		ctx,
-		installation.Installation{Binary: core().Binary()}.Old(),
-		data,
+		installation.Installation{Binary: core().Binary(), Data: data},
 		func(string) bool { return false },
 	)
 }
@@ -169,6 +180,9 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
+	if err := endMove(ctx); err != nil {
+		return err
+	}
 	return core().Uninstall(ctx, out, tool())
 }
 
@@ -181,10 +195,20 @@ func start() error {
 	return core().Start()
 }
 
+// requestRestart makes the control job restart the Core, and waits until it serves
+// again.
+func requestRestart(context.Context, io.Writer) error { return core().RequestRestart() }
+
 // RequestResume makes the control job install the update that waits, unless something
 // records. It needs root, and it does not wait for the update, which goes on when this
 // process ends.
 func RequestResume() error { return core().RequestResume() }
+
+// startMove starts the process that does the move that waits.
+func startMove() error { return core().Detach(moveArgs...) }
+
+// resumeMove does the move that waits, in the process of startMove.
+func resumeMove(ctx context.Context) error { return move.Run(ctx, moveConfig()) }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running. The Core starts again when the computer starts.
@@ -208,7 +232,11 @@ func status() (StatusInfo, error) {
 	if err != nil {
 		return StatusInfo{}, err
 	}
-	info := StatusInfo{Installed: installed, State: "Stopped", ConfigPath: ConfigPath()}
+	info := StatusInfo{
+		Installed:  installed,
+		State:      "Stopped",
+		configInfo: readConfigInfo(ConfigPath()),
+	}
 	// launchd has no supported way to ask for the process of a job, so the process that
 	// the Core wrote down counts while it runs.
 	live := false
@@ -223,7 +251,10 @@ func status() (StatusInfo, error) {
 		info.ProcessID = state.Process
 		info.State = phaseText(state.Phase)
 	}
-	if err = info.readFiles(core().StateDir()); err != nil {
+	if info.Copies, err = installation.FindCopies(StateDir()); err != nil {
+		return StatusInfo{}, err
+	}
+	if err = info.readState(core().StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
 	return info, nil

@@ -17,10 +17,10 @@ import { button } from "@/vis/button/aether";
 // Handlers are called directly on the typed `h.component`, and the writes they make are
 // asserted against the test sink.
 const setup = (mode?: button.Mode) => {
-  const sink = telemTest.sink<boolean>();
+  const sink = telemTest.sink<number>();
   const h = renderAether(button.Button, {
     state: button.buttonStateZ.parse({
-      sink: telemTest.booleanSinkSpec(sink),
+      sink: telemTest.numberSinkSpec(sink),
       ...(mode != null ? { mode } : {}),
     }),
   });
@@ -39,10 +39,10 @@ describe("button/aether/Button", () => {
   });
 
   describe("fire mode", () => {
-    it("should write true on mouse up", () => {
+    it("should write 1 on mouse up", () => {
       const { h, sink } = setup("fire");
       h.component.onMouseUp();
-      expect(sink.values).toEqual([true]);
+      expect(sink.values).toEqual([1]);
     });
 
     it("should do nothing on mouse down", () => {
@@ -51,51 +51,51 @@ describe("button/aether/Button", () => {
       expect(sink.values).toEqual([]);
     });
 
-    it("should write a single true across a full press", () => {
+    it("should write a single 1 across a full press", () => {
       const { h, sink } = setup("fire");
       h.component.onMouseDown();
       h.component.onMouseUp();
-      expect(sink.values).toEqual([true]);
+      expect(sink.values).toEqual([1]);
     });
   });
 
   describe("momentary mode", () => {
-    it("should write true on mouse down", () => {
+    it("should write 1 on mouse down", () => {
       const { h, sink } = setup("momentary");
       h.component.onMouseDown();
-      expect(sink.values).toEqual([true]);
+      expect(sink.values).toEqual([1]);
     });
 
-    it("should write false on mouse up", () => {
+    it("should write 0 on mouse up", () => {
       const { h, sink } = setup("momentary");
       h.component.onMouseUp();
-      expect(sink.values).toEqual([false]);
+      expect(sink.values).toEqual([0]);
     });
 
-    it("should write true then false across a full press", () => {
+    it("should write 1 then 0 across a full press", () => {
       const { h, sink } = setup("momentary");
       h.component.onMouseDown();
       h.component.onMouseUp();
-      expect(sink.values).toEqual([true, false]);
+      expect(sink.values).toEqual([1, 0]);
     });
   });
 
   describe("when a momentary press ends with no mouse up", () => {
-    it("should write false when the button is deleted", () => {
+    it("should write 0 when the button is deleted", () => {
       const { h, sink } = setup("momentary");
       h.component.onMouseDown();
       h.unmount();
-      expect(sink.values).toEqual([true, false]);
+      expect(sink.values).toEqual([1, 0]);
     });
 
-    it("should write false before it cleans up the sink", () => {
+    it("should write 0 before it cleans up the sink", () => {
       const { h, sink } = setup("momentary");
       const calls: string[] = [];
       vi.spyOn(sink, "set").mockImplementation((v) => calls.push(`set ${v}`));
       vi.spyOn(sink, "cleanup").mockImplementation(() => calls.push("cleanup"));
       h.component.onMouseDown();
       h.unmount();
-      expect(calls).toEqual(["set true", "set false", "cleanup"]);
+      expect(calls).toEqual(["set 1", "set 0", "cleanup"]);
     });
 
     it("should write nothing more when the press ended before the delete", () => {
@@ -103,7 +103,7 @@ describe("button/aether/Button", () => {
       h.component.onMouseDown();
       h.component.onMouseUp();
       h.unmount();
-      expect(sink.values).toEqual([true, false]);
+      expect(sink.values).toEqual([1, 0]);
     });
 
     it.each(["fire", "pulse"] as const)(
@@ -120,32 +120,32 @@ describe("button/aether/Button", () => {
 
   describe("when a button changes during a momentary press", () => {
     it.each(["fire", "pulse"] as const)(
-      "should write false on mouse up after a change to %s",
+      "should write 0 on mouse up after a change to %s",
       (mode) => {
         const { h, sink } = setup("momentary");
         h.component.onMouseDown();
         h.setState((p) => ({ ...p, mode }));
         h.component.onMouseUp();
-        expect(sink.values).toEqual([true, false]);
+        expect(sink.values).toEqual([1, 0]);
       },
     );
 
-    it("should write false to the sink that the press wrote true to", () => {
+    it("should write 0 to the sink that the press wrote 1 to", () => {
       const { h, sink } = setup("momentary");
-      const next = telemTest.sink<boolean>();
+      const next = telemTest.sink<number>();
       h.component.onMouseDown();
-      h.setState((p) => ({ ...p, sink: telemTest.booleanSinkSpec(next) }));
+      h.setState((p) => ({ ...p, sink: telemTest.numberSinkSpec(next) }));
       h.component.onMouseUp();
-      expect(sink.values).toEqual([true, false]);
+      expect(sink.values).toEqual([1, 0]);
       expect(next.values).toEqual([]);
     });
   });
 
   describe("pulse mode", () => {
-    it("should write true then false on mouse down", () => {
+    it("should write 1 then 0 on mouse down", () => {
       const { h, sink } = setup("pulse");
       h.component.onMouseDown();
-      expect(sink.values).toEqual([true, false]);
+      expect(sink.values).toEqual([1, 0]);
     });
 
     it("should do nothing on mouse up", () => {
@@ -162,7 +162,7 @@ describe("button/aether/Button", () => {
       expect(sink.values).toEqual([]);
       h.setState((p) => ({ ...p, mode: "momentary" }));
       h.component.onMouseDown();
-      expect(sink.values).toEqual([true]);
+      expect(sink.values).toEqual([1]);
     });
   });
 

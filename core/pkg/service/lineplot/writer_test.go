@@ -24,12 +24,12 @@ import (
 	v8 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v8"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/union"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -403,7 +403,7 @@ var _ = Describe("Writer", func() {
 	Describe("Apply of a project move", func() {
 		It("Should move the line plot into the project", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			dest := project.Project{Name: "destination"}
+			dest := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &dest)).To(Succeed())
 			v := defaults.Fill(lineplot.LinePlot{Project: &proj.Key, Name: "moved"})
 			Expect(svc.NewWriter(tx).Create(ctx, &v)).To(Succeed())
@@ -565,12 +565,15 @@ var _ = Describe("Writer", func() {
 				Expect(res.Name).To(Equal("renamed"))
 			})
 
-			It("Should apply SetTitleLevel", func(ctx SpecContext) {
+			It("Should apply SetTitleStyle and SetTitleColor", func(ctx SpecContext) {
 				plot := createPlot(ctx)
 				Expect(
 					dispatch(ctx, plot.Key, "d1", []lineplot.Action{
-						lineplot.NewSetTitleLevelAction(lineplot.SetTitleLevelPayload{
-							Level: text.LevelH2,
+						lineplot.NewSetTitleStyleAction(lineplot.SetTitleStylePayload{
+							TextStyle: texttestutil.Fixed(27, 600),
+						}),
+						lineplot.NewSetTitleColorAction(lineplot.SetTitleColorPayload{
+							TextColor: fixed("#ff0000"),
 						}),
 					}),
 				).To(Succeed())
@@ -582,7 +585,8 @@ var _ = Describe("Writer", func() {
 						Exec(ctx, db),
 				).
 					To(Succeed())
-				Expect(res.Title.Level).To(Equal(text.LevelH2))
+				Expect(res.Title.TextStyle).To(Equal(texttestutil.Fixed(27, 600)))
+				Expect(res.Title.TextColor).To(Equal(fixed("#ff0000")))
 			})
 
 			It("Should apply SetTitleVisible", func(ctx SpecContext) {
@@ -1880,7 +1884,7 @@ var _ = Describe("Range compare", func() {
 				// The dark value is the light value of the third series color, which
 				// no theme shows next to it.
 				custom := color.Named{
-					Name:  "Custom",
+					Name:  "Dark gray",
 					Light: xcolor.Color{R: 0x40, G: 0x40, B: 0x40, A: 255},
 					Dark:  &xcolor.Color{R: 0x45, G: 0xA7, B: 0x3A, A: 255},
 				}

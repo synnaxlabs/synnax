@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 )
 
 // laterTime is the time of an old sample that an order can hold after every other one.
@@ -146,7 +147,7 @@ func (m *timeOfModel) fault(kind string) {
 // open opens the DB on the disk of the order, and returns the function that closes it.
 func (m *timeOfModel) open(ctx context.Context) func() {
 	GinkgoHelper()
-	m.db = newTestDBOn(ctx, m.disk, newTestRelay(10_000), m.options...)
+	m.db = newTestDBOn(ctx, m.disk, newTestRelay(10_000), xtime.Real, m.options...)
 	stop := StartRun(m.db.Run)
 	return func() {
 		GinkgoHelper()
@@ -241,7 +242,7 @@ func framesAt(
 	var fr frame.Frame
 	for _, k := range keys {
 		key := channel.Key(k)
-		clock := w.Clocks[key]
+		clock := w.Clocks()[key]
 		if len(fr.Get(clock).Series) == 0 {
 			fr = fr.Append(clock, telem.NewSeriesV(times...))
 		}
@@ -961,7 +962,7 @@ func playOrder(ctx context.Context, o modelOrder, rng *rand.Rand) ([]string, []s
 		now:        9 * telem.SecondTS,
 	}
 	if o.failing {
-		m.disk = segmentSyncFS{FS: m.disk, failing: m.syncFails}
+		m.disk = &segmentSyncFaultFS{FS: m.disk, failing: m.syncFails}
 	}
 	if o.small {
 		m.options = append(m.options, cesium.WithFileSizeCap(

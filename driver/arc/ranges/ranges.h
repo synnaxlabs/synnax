@@ -10,7 +10,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -25,6 +24,7 @@
 #include "client/cpp/ranger/ranger.h"
 #include "x/cpp/color/color.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
@@ -36,6 +36,7 @@
 #include "arc/cpp/stl/strings/state.h"
 #include "arc/cpp/types/types.h"
 #include "driver/arc/reporter.h"
+#include "driver/arc/status/status.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::arc::ranges {
@@ -135,14 +136,13 @@ inline void refuse(
 inline std::string queue_create(
     ::driver::outbox::Outbox &outbox,
     const std::shared_ptr<Calls> &calls,
-    const std::string &name,
+    const std::string &raw_name,
     const std::string &parent,
     const std::string &color_hex,
     const x::telem::Timestamp start
 ) {
-    if (std::ranges::all_of(name, [](const unsigned char ch) {
-            return std::isspace(ch) != 0;
-        })) {
+    const std::string name(x::strings::trim_unicode(raw_name));
+    if (name.empty()) {
         refuse(outbox, calls, CREATE_FAILURE_MSG, "The range name is empty.");
         return "";
     }
@@ -224,25 +224,6 @@ inline bool uses_ranges(
     return std::ranges::any_of(imports, [](const auto &import) {
         return import.first == "ranges";
     });
-}
-
-/// @brief validates that the named param holds a string value.
-inline x::errors::Error validate_string(
-    const ::arc::types::Params &params,
-    const std::string &scope,
-    const std::string &name
-) {
-    const auto &p = params[name];
-    // A var-bound param takes its value from the variable at fire time, so the
-    // declared initial carries no contract.
-    if (p.type.kind == ::arc::types::Kind::VarRef) return x::errors::NIL;
-    const auto sv = ::arc::types::to_sample_value(p.value, p.type);
-    if (sv.has_value() && std::holds_alternative<std::string>(*sv))
-        return x::errors::NIL;
-    return x::errors::Error(
-        x::errors::VALIDATION,
-        scope + " inputs: " + name + " must be a string"
-    );
 }
 
 /// @brief Flow node for `ranges.create`. Queues an open range on every trigger and
@@ -405,8 +386,11 @@ public:
         if (!this->handles(cfg.node.type)) return {nullptr, x::errors::NOT_FOUND};
         if (cfg.node.type == "create") {
             for (const auto *name: {"name", "parent", "color"})
-                if (const auto
-                        err = validate_string(cfg.node.inputs, "ranges.create", name);
+                if (const auto err = status::validate_string(
+                        cfg.node.inputs,
+                        name,
+                        "ranges.create"
+                    );
                     err)
                     return {nullptr, err};
             return {
@@ -419,7 +403,9 @@ public:
                 x::errors::NIL
             };
         }
-        if (const auto err = validate_string(cfg.node.inputs, "ranges.end", "key"); err)
+        if (const auto
+                err = status::validate_string(cfg.node.inputs, "key", "ranges.end");
+            err)
             return {nullptr, err};
         return {
             std::make_unique<EndRange>(

@@ -16,20 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = v7.Key
 
-// FlexAlignment is a flex alignment for laid-out content.
-type FlexAlignment = v7.FlexAlignment
-
-const (
-	// FlexAlignmentStart aligns content to the start.
-	FlexAlignmentStart FlexAlignment = v7.FlexAlignmentStart
-	// FlexAlignmentCenter aligns content to the center.
-	FlexAlignmentCenter FlexAlignment = v7.FlexAlignmentCenter
-	// FlexAlignmentEnd aligns content to the end.
-	FlexAlignmentEnd FlexAlignment = v7.FlexAlignmentEnd
-	// FlexAlignmentStretch stretches content to fill the available space.
-	FlexAlignmentStretch FlexAlignment = v7.FlexAlignmentStretch
-)
-
 // CellConfig is the configuration of one cell. The variant selects which Pluto cell
 // component renders the cell.
 type CellConfig = v7.CellConfig
@@ -103,3 +89,35 @@ const (
 
 // Sparkline is a small plot of recent samples, which a readout cell draws.
 type Sparkline = v7.Sparkline
+
+// LineStyle is how a line is drawn.
+type LineStyle = v7.LineStyle
+
+const (
+	// LineStyleSolid draws an unbroken line.
+	LineStyleSolid LineStyle = v7.LineStyleSolid
+	// LineStyleDashed draws a dashed line.
+	LineStyleDashed LineStyle = v7.LineStyleDashed
+	// LineStyleDotted draws a dotted line.
+	LineStyleDotted LineStyle = v7.LineStyleDotted
+	// LineStyleNone draws no line, and hides the gridline.
+	LineStyleNone LineStyle = v7.LineStyleNone
+)
+
+// Line is a line on one edge of a cell.
+type Line = v7.Line
+
+// Borders are the lines on the edges of a cell.
+type Borders = v7.Borders
+
+// Gridlines is when a table shows the thin lines between its cells.
+type Gridlines = v7.Gridlines
+
+const (
+	// GridlinesAlways shows the gridlines at all times.
+	GridlinesAlways Gridlines = v7.GridlinesAlways
+	// GridlinesEditing shows the gridlines only while a person edits the table.
+	GridlinesEditing Gridlines = v7.GridlinesEditing
+	// GridlinesNever never shows the gridlines.
+	GridlinesNever Gridlines = v7.GridlinesNever
+)

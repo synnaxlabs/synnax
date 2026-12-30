@@ -75,19 +75,15 @@ var _ = Describe("Writer", func() {
 		}))
 		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
 		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:           node.DB,
-			Channel:      channels,
-			Framer:       node.Framer,
-			ErrorHandler: func(err error) { Fail(err.Error()) },
+			DB:      node.DB,
+			Channel: channels,
 		}))
 		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
 	})
 
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	createVirtual := func(ctx SpecContext, name string) channel.Channel {
@@ -738,7 +734,7 @@ var _ = Describe("Writer", func() {
 					ControlSubject: control.Subject{Name: "primary"},
 				}))
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[data.Key()], data.Key()},
+					channel.Keys{w.Clocks()[data.Key()], data.Key()},
 					[]telem.Series{
 						telem.NewSeriesV(stamps...),
 						telem.MakeSeries(telem.Float32T, len(stamps)),
@@ -1438,11 +1434,16 @@ var _ = Describe("Writer", func() {
 					Expression: "return first + 1",
 				}
 				Expect(create(ctx, &second)).To(Succeed())
+				third := calculation.Calculation{
+					Output:     createVirtual(ctx, "third").Key(),
+					Expression: "return second + 1",
+				}
+				Expect(create(ctx, &third)).To(Succeed())
 				edit := func(allowed func(resource.ID) bool) error {
 					return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						_, err := svc.NewWriter(tx).
 							WithAllowed(allowed).
-							Apply(ctx, first.Key, calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return second * 2"}))
+							Apply(ctx, first.Key, calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return third * 2"}))
 						return err
 					})
 				}
@@ -1459,7 +1460,7 @@ var _ = Describe("Writer", func() {
 					))
 				Expect(edit(func(resource.ID) bool { return true })).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("first -> second -> first")),
+					MatchError(ContainSubstring("first -> third -> second -> first")),
 				))
 			})
 

@@ -10,6 +10,7 @@
 package policy_test
 
 import (
+	"context"
 	"testing"
 	"uuid"
 
@@ -60,7 +61,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	creds := auth.Credentials{Username: "root", Password: "p"}
+	creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 	svc = MustOpenContext(layer.Open(
 		ctx,
 		node,
@@ -81,7 +82,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 })
 
 // createRole creates a role that is not built in.
-func createRole(ctx SpecContext) role.Role {
+func createRole(ctx context.Context) role.Role {
 	GinkgoHelper()
 	r := role.Role{Name: "role-" + uuid.New().String()}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

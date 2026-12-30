@@ -10,7 +10,6 @@
 package state
 
 import (
-	"cmp"
 	"iter"
 	"maps"
 	"math"
@@ -45,10 +44,10 @@ func (c *core) load(s *Snapshot) error {
 	}
 	for _, ch := range s.Channels {
 		cs := c.channel(ch.Key)
-		cs.partedLast = ch.PartedLast
+		cs.next.PartedLast = ch.PartedLast
 		if ch.Oldest != 0 {
-			cs.oldest, cs.newest, cs.parts = ch.Oldest, ch.Newest, c.headParts()
-			cs.partedSize = ch.PartedSize
+			cs.next.Oldest, cs.next.Newest, cs.next.Parts = ch.Oldest, ch.Newest, c.headParts()
+			cs.next.PartedSize = ch.PartedSize
 		}
 		for p := range ch.All() {
 			seg := *p
@@ -65,6 +64,8 @@ func (c *core) load(s *Snapshot) error {
 			return err
 		}
 	}
+	// The oldest segments wait longest.
+	slices.Sort(c.candidates.queue)
 	for _, cs := range c.channels {
 		cs.split()
 		cs.publish()
@@ -108,13 +109,19 @@ func (c *core) checkSegment(key uint32, seg Segment) error {
 	case seg.Version != 0 && seg.File != 0:
 		return refuse("segment %d of version %d names old file %d", seg.ID,
 			seg.Version, seg.File)
-	case (seg.Kept || seg.Version == progressionVersion) &&
-		(!seg.Sealed || seg.Clock != key):
-		return refuse("head names segment %d, kept or of version %d but no sealed "+
-			"clock segment", seg.ID, progressionVersion)
-	case seg.Kept && seg.Version == progressionVersion:
-		return refuse("head names segment %d, kept and of version %d", seg.ID,
-			progressionVersion)
+	case seg.Kept && (!seg.Sealed || encoded(seg.Version)):
+		return refuse("head names segment %d of version %d with the Kept mark, which "+
+			"only a sealed raw segment has", seg.ID, seg.Version)
+	case seg.Version == progressionVersion && (!seg.Sealed || seg.Clock != key):
+		return refuse("head names segment %d of version %d, which is no sealed clock "+
+			"segment", seg.ID, seg.Version)
+	case seg.Version == packedVersion && (!seg.Sealed || seg.variable()):
+		return refuse(
+			"head names segment %d of version %d, which is no sealed segment "+
+				"of a fixed-density type",
+			seg.ID,
+			seg.Version,
+		)
 	}
 	for _, p := range seg.Pointers.All() {
 		a := p.Alignment
@@ -154,24 +161,13 @@ func checkOffsets(id uint64, ptrs Pointers, length uint32) error {
 
 // checkApart checks that the pointers of ch lie apart in time, across its segments.
 func checkApart(ch *Channel) error {
-	var all []Pointer
-	for seg := range ch.All() {
-		for _, p := range seg.Pointers.All() {
-			all = append(all, p)
+	last := telem.TimeStampMin
+	for i, r := range ch.order {
+		if i > 0 && r.first <= last {
+			return refuse("key %d has pointers that overlap at %d", ch.Key, r.first)
 		}
-	}
-	slices.SortFunc(
-		all,
-		func(a, b Pointer) int { return cmp.Compare(a.First, b.First) },
-	)
-	for i := 1; i < len(all); i++ {
-		if all[i].First <= all[i-1].Last {
-			return refuse(
-				"key %d has pointers that overlap at %d",
-				ch.Key,
-				all[i].First,
-			)
-		}
+		_, p := ch.pointer(i)
+		last = p.Last
 	}
 	return nil
 }
@@ -243,17 +239,17 @@ func (c *core) snapshot() *Snapshot {
 			}
 			segs = append(segs, seg.durable())
 		}
-		if len(segs) > 0 || entry.oldest != 0 {
+		if len(segs) > 0 || entry.next.Oldest != 0 {
 			ch := NewChannel(k, segs...)
-			ch.PartedLast = entry.partedLast
+			ch.PartedLast = entry.next.PartedLast
 			s.Channels = append(s.Channels, ch)
 		}
 	}
 	s.Intents = slices.Sorted(maps.Keys(c.intents))
 	for _, k := range keys {
-		s.Kills = append(s.Kills, c.channels[k].kills...)
+		s.Kills = append(s.Kills, c.channels[k].next.Kills...)
 	}
 	s.Kills = append(s.Kills, c.dropKills...)
-	s.Candidates = slices.Sorted(maps.Keys(c.candidates))
+	s.Candidates = slices.Sorted(maps.Keys(c.candidates.byID))
 	return s
 }

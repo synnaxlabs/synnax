@@ -18,35 +18,10 @@ const LIQUID = "var(--pluto-gray-l4)";
 const BODY = "pluto-iso__body";
 const LEVEL = "pluto-iso__level";
 const DETAIL = "pluto--detail";
-const ACTIVE = "active";
-const VALUE = "value";
 
-/** ON is how strong the body of an active symbol fills: as an open valve does. */
-const ON = 0.4;
-
-const BODY_PART: schematic.symbol.Part = {
-  key: "body",
-  name: "Body",
-  selectors: [`.${BODY}`],
-};
-
-const SOLID_PART: schematic.symbol.Part = {
-  key: "solid",
-  name: "Solid",
-  selectors: [`.${Custom.SOLID}`],
-};
-
-const DETAIL_PART: schematic.symbol.Part = {
-  key: "detail",
-  name: "Detail",
-  selectors: [`.${DETAIL}`],
-};
-
-const SOLID_LOOK: schematic.symbol.Look = {
-  key: "solid",
-  part: "solid",
-  fill: Custom.NODE,
-};
+const BODY_PART = Sketch.part("body", "Body", BODY);
+const DETAIL_PART = Sketch.part("detail", "Detail", DETAIL);
+const SOLID_LOOK = Custom.createSolidLook(Custom.NODE);
 
 const SHAPE = /<(path|rect|circle|ellipse|polygon|polyline)\b([^>]*?)\s*(\/?)>/g;
 
@@ -99,7 +74,7 @@ const fill = (tag: string, attrs: string, end: string, shows: boolean): string =
   const ground = attrs.replace(/\sclass="[^"]*"/, "");
   return (
     `<${tag}${ground} fill="${Sketch.GROUND}" stroke="none" />` +
-    `<${tag}${classed} fill="none" fill-opacity="${ON}"${close}>`
+    `<${tag}${classed} fill="none" fill-opacity="${Sketch.ACTIVE_FILL}"${close}>`
   );
 };
 
@@ -136,11 +111,7 @@ export const createFills = (
   value: number,
   part: string = BODY_PART.key,
 ): schematic.symbol.Look[] => {
-  const when: schematic.symbol.Condition = {
-    type: "equals",
-    state: ACTIVE,
-    values: [value],
-  };
+  const when = Custom.whenActive(value);
   // Node paint sets nothing on a symbol with no color, so the ink under it shows.
   return [
     { key: `${part}_ink`, part, when, fill: { type: "theme", role: "key" } },
@@ -184,7 +155,7 @@ export const create = ({
     family,
     parts: [
       ...(shows ? [BODY_PART] : []),
-      ...(solid ? [SOLID_PART] : []),
+      ...(solid ? [Custom.SOLID_PART] : []),
       ...(markup.includes(DETAIL) ? [DETAIL_PART] : []),
       ...parts,
     ],
@@ -269,10 +240,6 @@ const vesselHandles = (v: Vessel): schematic.symbol.Handle[] => {
   ];
 };
 
-const LEVEL_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
 /**
  * @returns the spec of an ISO vessel. Its number state holds its level, and its liquid
  * fills gray up to it from the bottom, under an ink line at the surface. The line is a
@@ -293,15 +260,15 @@ export const createVessel = (v: Vessel): schematic.symbol.Spec => {
   return Custom.createBuiltin({
     svg,
     handles: vesselHandles(v),
-    parts: [SOLID_PART, { key: "level", name: "Level", selectors: [`.${LEVEL}`] }],
-    states: LEVEL_STATES,
+    parts: [Custom.SOLID_PART, Sketch.part("level", "Level", LEVEL)],
+    states: Custom.VALUE_STATES,
     looks: [
       Custom.NODE_STROKE_LOOK,
       SOLID_LOOK,
       {
         key: "level",
         part: "level",
-        motion: { type: "level", state: VALUE, side: "bottom" },
+        motion: { type: "level", state: Custom.VALUE, side: "bottom" },
       },
     ],
   });

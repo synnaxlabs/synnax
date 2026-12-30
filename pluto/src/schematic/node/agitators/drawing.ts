@@ -62,16 +62,8 @@ const CASING = "pluto-agitator__casing";
 /** ROTOR marks a mixer's rotor, lit while it runs. */
 const ROTOR = "pluto-agitator__rotor";
 
-const { round: n, polyline, part } = Sketch;
-const rad = (d: number): number => (d * Math.PI) / 180;
+const { round: n, polyline, part, rad, union } = Sketch;
 const TAU = 2 * Math.PI;
-
-const union = (a: Sketch.Box, b: Sketch.Box): Sketch.Box => ({
-  x0: Math.min(a.x0, b.x0),
-  x1: Math.max(a.x1, b.x1),
-  y0: Math.min(a.y0, b.y0),
-  y1: Math.max(a.y1, b.y1),
-});
 
 const boxOf = (pts: Point[], pad: number): Sketch.Box => ({
   x0: Math.min(...pts.map(([x]) => x)) - pad,
@@ -550,12 +542,6 @@ const centeredBlade = (kind: ImpellerName): boolean =>
 const adjustable = (kind: ImpellerName): boolean =>
   centeredBlade(kind) || kind === "anchor" || kind === "gate" || kind === "ribbon";
 
-export const hasBladeHeight = (kind: KindName): boolean => {
-  if (kind === "rotorStator") return false;
-  const { impellers } = MOUNTS[kind];
-  return impellers.length === 1 && adjustable(impellers[0].kind);
-};
-
 const hubsOf = (impellers: Impeller[], v: Vessel): HubPosition[] =>
   impellers.map(({ kind, at }) => {
     const k = KINDS[kind];
@@ -800,8 +786,6 @@ type MountName = keyof typeof MOUNTS;
 const SIZE = 1.1;
 /** CASE is the radius of a mixer's round casing. */
 const CASE = 17 * SIZE;
-/** CASING_FILL is how strong a running mixer fills its casing, as a pump does. */
-const CASING_FILL = 0.4;
 
 /** teeth are count spokes from radius r0 out to r1, the first along x. */
 const teeth = (count: number, r0: number, r1: number): string =>
@@ -831,7 +815,7 @@ const rotorStator = (width: Sketch.Width): Sketch.Sketch => {
     `stroke-linejoin="round" />`;
   const running =
     `<path class="${CASING}" d="${casing.outline}" ` +
-    `fill-opacity="${Sketch.overTint(CASING_FILL)}" ` +
+    `fill-opacity="${Sketch.overTint(Sketch.ACTIVE_FILL)}" ` +
     `stroke="none" />`;
   const r = (v: number): number => v * SIZE;
   const [left, right] = casing.ports;
@@ -858,25 +842,13 @@ const rotorStator = (width: Sketch.Width): Sketch.Sketch => {
   };
 };
 
-const RUNNING = Custom.whenActive(1);
-
-/**
- * looksOf returns the parts and looks of an agitator whose drawing is shapes. Its
- * flange takes the node's color, and its impeller is lit while it runs.
- */
-const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts = [part("solid", "Flange", Custom.SOLID)];
-  const looks: schematic.symbol.Look[] = [Custom.createSolidLook(Custom.NODE)];
-  if (shapes.includes(IMPELLER)) {
-    parts.push(part("impeller", "Impeller", IMPELLER));
-    looks.push({ key: "impeller", part: "impeller", when: RUNNING, fill: Custom.LIT });
-  }
-  if (shapes.includes(ARMS)) {
-    parts.push(part("arms", "Arms", ARMS));
-    looks.push({ key: "arms", part: "arms", when: RUNNING, stroke: Custom.LIT });
-  }
-  return { parts, looks };
-};
+/** ROLES holds an agitator's flange, in the node's color, and its impeller, lit while
+ * it runs. */
+const ROLES: readonly Sketch.Role[] = [
+  [Custom.SOLID, "solid", "Flange", { fill: Custom.NODE }],
+  [IMPELLER, "impeller", "Impeller", { when: Custom.whenActive(1), fill: Custom.LIT }],
+  [ARMS, "arms", "Arms", Sketch.LIT_WHILE_ON],
+];
 
 /** MIXER gives a mixer the parts and looks of a pump: walls in the color of its state,
  * and a casing that fills and a rotor that is lit while it runs. */
@@ -890,27 +862,12 @@ const MIXER: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
     Custom.STROKE_LOOK,
     Custom.createSolidLook(Custom.ENTRY),
     Custom.createFillLook(1, "casing"),
-    { key: "running", part: "rotor", when: RUNNING, stroke: Custom.LIT },
+    { key: "running", part: "rotor", ...Sketch.LIT_WHILE_ON },
   ],
 };
 
 /** KindName names a kind of agitator or mixer. */
 export type KindName = MountName | "rotorStator";
-
-/** round lays out a sketch whose box and handles round alike, so a handle on the edge
- * of the box stays on it. */
-const round = (s: Sketch.Sketch): Sketch.Layout =>
-  Sketch.layout({
-    ...s,
-    x0: n(s.x0),
-    x1: n(s.x1),
-    y0: n(s.y0),
-    y1: n(s.y1),
-    handles: (s.handles ?? []).map(([key, side, p]) => [key, side, [n(p[0]), n(p[1])]]),
-  });
-
-/** KEPT is how many drawings each agitator keeps. */
-const KEPT = 32;
 
 /** Box is the box that an agitator or a mixer keeps, in pixels, and where its handle
  * sits in that box, as a share of its size. */
@@ -931,7 +888,7 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
   const { width, height } = box.dimensions;
   const room = { width, depth: height * (1 - box.at.y) };
   const hubs = positions(MOUNTS[kind], room);
-  const drawn = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   const draw: Custom.Sized["draw"] = (tubes, scale = 1, config) => {
     const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
     const half = n(tube / (2 * scale));
@@ -943,27 +900,25 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
       lengths.spacing,
       lengths.blade?.height,
     ].join("/");
-    let spec = drawn.get(key);
-    if (spec == null) {
+    return cached(key, () => {
       const sketch = mount(hubs, half, lengths);
       const s = kind === "side" ? sideways(sketch) : sketch;
-      const looks = looksOf(s.shapes);
-      spec = Sketch.createBuiltin(round(s), { family: "pump", ...looks });
-      for (const old of drawn.keys()) {
-        if (drawn.size < KEPT) break;
-        drawn.delete(old);
-      }
-      drawn.set(key, spec);
-    }
-    return spec;
+      const laid = Sketch.layout(Sketch.snap(s));
+      const looks = Sketch.looksOf(laid.svg, ROLES);
+      return Sketch.createBuiltin(laid, { family: "pump", ...looks });
+    });
   };
+  const dimensions = (config?: schematic.SymbolNodeConfig) =>
+    grips(box, kind === "side", lengthsOf(hubs, config));
   return {
+    spec: draw(),
     frame: {
       dimensions: box.dimensions,
       anchor: box.at,
       mount: "4",
     },
     draw,
-    dimensions: (config) => grips(box, kind === "side", lengthsOf(hubs, config)),
+    settings: dimensions().map(({ key }) => key),
+    dimensions,
   };
 };

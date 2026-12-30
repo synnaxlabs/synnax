@@ -147,7 +147,7 @@ var _ = Describe("Arrival Time", func() {
 			Eventually(ctx, out.Outlet()).Should(Receive(&res))
 			write(w, keys, 3)
 			Eventually(ctx, out.Outlet()).Should(Receive(&res))
-			clock := w.Clocks[keys[0]]
+			clock := w.Clocks()[keys[0]]
 			times := res.Frame.Get(clock).Series
 			Expect(times).To(HaveLen(1))
 			Expect(times[0].Clock).To(Equal(cesium.ChannelKey(clock)))

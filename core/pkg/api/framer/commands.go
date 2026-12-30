@@ -12,11 +12,17 @@ package framer
 import (
 	"context"
 	"encoding/json/v2"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/file"
+	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -26,19 +32,29 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// probe is a scan task type whose commands can connect to a target that the command
-// arguments give, not a stored record.
+// probe is a scan task type whose commands can connect to a target, or send a request,
+// that the command arguments give, not a stored record.
 type probe struct {
 	// target is the type of the stored records that the task connects to.
 	target resource.Type
-	// fromArgs returns whether cmd connects to a target that its arguments give.
+	// fromArgs returns whether cmd connects to a target, or sends a request, that its
+	// arguments give.
 	fromArgs func(cmd task.Command) bool
 }
 
 // probes maps each scan task type to its probe.
 var probes = map[string]probe{
+	ethercat.ScanTaskType: {
+		target:   resource.TypeEtherCATMaster,
+		fromArgs: isType("test_interface"),
+	},
+	http.ScanTaskType: {target: resource.TypeHTTPServer, fromArgs: httpFromArgs},
 	kafka.ScanTaskType: {
 		target:   resource.TypeKafkaCluster,
+		fromArgs: isType("test_connection"),
+	},
+	logix.ScanTaskType: {
+		target:   resource.TypeLogixController,
 		fromArgs: isType("test_connection"),
 	},
 	modbus.ScanTaskType: {
@@ -48,12 +64,79 @@ var probes = map[string]probe{
 	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
 }
 
+// actsOn maps each task type to its commands that change, or read files from, something
+// that a record stands for: a device, or the Driver of a rack and its computer. Each
+// function returns the record. Create access on a target does not cover these commands.
+var actsOn = map[string]map[string]func(task.Task, task.Command) (resource.ID, error){
+	ethercat.ScanTaskType: {
+		"set_standalone":          slaveArg,
+		"disable_dewesoft_filter": rackOf,
+	},
+	file.BrowserTaskType: {"list": rackOf},
+	opcua.ScanTaskType:   {"regenerate_certificate": rackOf},
+}
+
+// slaveArg returns the EtherCAT slave that the "device" argument of cmd names.
+func slaveArg(_ task.Task, cmd task.Command) (resource.ID, error) {
+	device, _ := cmd.Args["device"].(string)
+	key, err := uuid.Parse(device)
+	if err != nil {
+		return resource.ID{}, errors.Wrapf(
+			validate.ErrValidation,
+			"%s names no EtherCAT device: %q",
+			cmd.Type,
+			device,
+		)
+	}
+	return slave.ResourceID(key), nil
+}
+
+// rackOf returns the rack of t, or the type of all racks when t is on none.
+func rackOf(t task.Task, _ task.Command) (resource.ID, error) {
+	if t.Rack == nil {
+		return resource.ID{Type: resource.TypeRack}, nil
+	}
+	return t.Rack.ResourceID(), nil
+}
+
+// ActsOn returns the record that a subject needs update access on to run cmd on t, and
+// false when cmd needs none. It returns a validation error when cmd does not name its
+// record.
+func ActsOn(t task.Task, cmd task.Command) (resource.ID, bool, error) {
+	record, ok := actsOn[t.Type][cmd.Type]
+	if !ok {
+		return resource.ID{}, false, nil
+	}
+	id, err := record(t, cmd)
+	return id, err == nil, err
+}
+
 func isType(t string) func(task.Command) bool {
 	return func(cmd task.Command) bool { return cmd.Type == t }
 }
 
-// anyFromArgs returns whether cmd connects to a target in its arguments for any probe.
-func anyFromArgs(cmd task.Command) bool {
+// hasGrant returns whether cmd carries a grant. The Driver runs the command of a grant
+// in place of the command that carries it, so a command with a grant can connect to any
+// server.
+func hasGrant(cmd task.Command) bool {
+	_, ok := cmd.Args["grant"]
+	return ok
+}
+
+// httpFromArgs returns whether an HTTP scan command sends a request that its arguments
+// give. A sample names a stored server, but its arguments give the method, path, and
+// body.
+func httpFromArgs(cmd task.Command) bool {
+	return hasGrant(cmd) || cmd.Type == "test_connection" || cmd.Type == "sample"
+}
+
+// mayNeedAccess returns whether cmd needs an access check on a task of some type.
+func mayNeedAccess(cmd task.Command) bool {
+	for _, cmds := range actsOn {
+		if _, ok := cmds[cmd.Type]; ok {
+			return true
+		}
+	}
 	for _, p := range probes {
 		if p.fromArgs(cmd) {
 			return true
@@ -64,10 +147,9 @@ func anyFromArgs(cmd task.Command) bool {
 
 // opcuaFromArgs returns whether an OPC UA scan command connects to the server in its
 // arguments. A browse or a read uses the stored server named by "device" when it has
-// one. The Driver runs the command of a grant in place of the command that carries it,
-// so a command with a grant can connect to any server.
+// one.
 func opcuaFromArgs(cmd task.Command) bool {
-	if _, ok := cmd.Args["grant"]; ok {
+	if hasGrant(cmd) {
 		return true
 	}
 	switch cmd.Type {
@@ -81,24 +163,25 @@ func opcuaFromArgs(cmd task.Command) bool {
 }
 
 // checkCommands returns an error wrapping access.ErrDenied when fr holds a command that
-// connects to a target in its arguments, and the subject may neither update the task
-// nor create records of the target type. Such a command whose task does not exist
-// needs update access on the task. A sample on the command channel that is not a
-// command is a validation error.
+// the subject may not send. A command that ActsOn covers needs update access on the
+// record that it returns. A command that connects to a target or sends a request that
+// its arguments give needs update access on the task or create access on the target
+// type. Either command needs update access on the task when the task does not exist. A
+// sample on the command channel that is not a command is a validation error.
 func (s *Service) checkCommands(
 	ctx context.Context,
 	subject resource.ID,
 	fr Frame,
 ) error {
-	cmds, err := s.argsCommands(fr)
+	cmds, err := s.checkedCommands(fr)
 	if err != nil || len(cmds) == 0 {
 		return err
 	}
-	return s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	return s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var allowed map[access.Action]func(resource.ID) bool
 		for _, cmd := range cmds {
 			var t task.Task
-			err := s.task.NewRetrieve().
+			err := s.cfg.Task.NewRetrieve().
 				Where(task.MatchKeys(cmd.Task)).
 				Entry(&t).
 				Exec(ctx, snap)
@@ -106,14 +189,25 @@ func (s *Service) checkCommands(
 				return err
 			}
 			found := err == nil
+			record, acts, err := ActsOn(t, cmd)
+			if err != nil {
+				return err
+			}
 			p, ok := probes[t.Type]
-			if found && (!ok || !p.fromArgs(cmd)) {
+			probing := ok && p.fromArgs(cmd)
+			if found && !acts && !probing {
 				continue
 			}
 			if allowed == nil {
 				if allowed, err = s.allowedActions(ctx, snap, subject); err != nil {
 					return err
 				}
+			}
+			if acts && !allowed[access.ActionUpdate](record) {
+				return access.Denied(subject, access.ActionUpdate, record)
+			}
+			if found && !probing {
+				continue
 			}
 			id := task.ResourceID(cmd.Task)
 			if allowed[access.ActionUpdate](id) ||
@@ -126,10 +220,9 @@ func (s *Service) checkCommands(
 	})
 }
 
-// argsCommands returns the commands in fr that may connect to a target in their
-// arguments. A sample on the command channel that is not a command is a validation
-// error.
-func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
+// checkedCommands returns the commands in fr that may need an access check. A sample on
+// the command channel that is not a command is a validation error.
+func (s *Service) checkedCommands(fr Frame) ([]task.Command, error) {
 	var cmds []task.Command
 	for key, sr := range fr.Entries() {
 		if key != s.commandChannel {
@@ -144,7 +237,7 @@ func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
 					err,
 				)
 			}
-			if anyFromArgs(cmd) {
+			if mayNeedAccess(cmd) {
 				cmds = append(cmds, cmd)
 			}
 		}
@@ -158,7 +251,7 @@ func (s *Service) allowedActions(
 	snap gorp.Snapshot,
 	subject resource.ID,
 ) (map[access.Action]func(resource.ID) bool, error) {
-	policies, err := s.access.NewEnforcer(snap).Policies(ctx, subject)
+	policies, err := s.cfg.RBAC.NewEnforcer(snap).Policies(ctx, subject)
 	if err != nil {
 		return nil, err
 	}

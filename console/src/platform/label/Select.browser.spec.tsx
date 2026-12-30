@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, type Synnax as Client } from "@synnaxlabs/client";
+import { label, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -39,7 +39,7 @@ const openAndSearch = async (term: string): Promise<void> => {
   });
 };
 
-const renderSelect = async (ui: ReactElement, as: Client = client) => {
+const renderSelect = async (ui: ReactElement, as: Synnax = client) => {
   const { wrapper } = await createConsoleWrapper({ client: as });
   // As in the Console, the policies load before the select can ask them.
   return await renderSuspended(
@@ -127,7 +127,7 @@ describe("Label.Select", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     const { rerender } = render(renderField([createdBefore.key]), { wrapper });
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
-    fireEvent.click(await screen.findByText("New label"));
+    fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
     fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },
@@ -156,7 +156,7 @@ describe("Label.Select", () => {
     );
     // A trigger that holds labels opens through its add button.
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
-    fireEvent.click(await screen.findByText("New label"));
+    fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
     fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },
@@ -194,6 +194,25 @@ describe("Label.Select", () => {
     expect(onChange.mock.calls[0][0]).toEqual([existing.key, created.key]);
   });
 
+  it("should show the Core's refusal of a taken name in the create modal", async () => {
+    const existing = await createTestLabel(client);
+    const onChange = vi.fn();
+    await renderSelect(<Label.SelectMultiple value={[]} onChange={onChange} />);
+    const name = createTestLabelName(client);
+    await openAndSearch(name);
+    fireEvent.click(await screen.findByText(`Create label "${name}"`));
+    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+      target: { value: existing.name },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(
+      await screen.findByText(`A label named ${existing.name} already exists`),
+    ).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("should hide the create option while the search matches a label name in any case", async () => {
     const existing = await createTestLabel(client, {
       name: uniqueName("label"),
@@ -215,7 +234,7 @@ describe("Label.Select permissions", () => {
 
   // A search that lists a label but names none shows the create option to a subject who
   // may create, so its absence proves the gate and not a list still in flight.
-  const renderPicker = async (as: Client): Promise<string> => {
+  const renderPicker = async (as: Synnax): Promise<string> => {
     const token = uniqueToken();
     const { name } = await createTestLabel(client, {
       name: `${token} listed`,
@@ -262,7 +281,7 @@ describe("Label.Select edit", () => {
 
   const renderAndSearch = async (
     listed: label.Label,
-    as: Client = client,
+    as: Synnax = client,
   ): Promise<ReturnType<typeof vi.fn>> => {
     const onChange = vi.fn();
     await renderSelect(<Label.SelectMultiple value={[]} onChange={onChange} />, as);

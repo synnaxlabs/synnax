@@ -34,7 +34,6 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -84,9 +83,10 @@ type Config struct {
 	// [OPTIONAL]
 	Authorities []control.Authority
 	// Start marks the start of the time range that the writer claims, which keeps late
-	// data and deletes of other callers out. When Start is zero, the writer claims no
-	// time until its first write, in every mode. If telemetry occupying a non-zero
-	// Start already exists for the provided keys, the writer fails to open.
+	// data of other callers out. The claim of a writer that only persists also keeps
+	// their deletes out. When Start is zero, the writer claims no time until its first
+	// write, in every mode. If telemetry occupying a non-zero Start already exists for
+	// the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
@@ -380,6 +380,27 @@ func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 	return release, err
 }
 
+// ClaimUnit claims key, a stored or leased virtual channel, for a change of its unit
+// and returns the function that releases the claim, which the caller calls once. While
+// the claim holds, a writer open on key waits. A writer that key has now would store
+// its next samples in the old unit, so ClaimUnit then fails with an error that wraps
+// validate.ErrValidation and names the writer.
+func (s *Service) ClaimUnit(key channel.Key) (release func(), err error) {
+	if release, err = s.claims.claim(channel.Keys{key}); err == nil {
+		return release, nil
+	}
+	holder := "a writer"
+	if subject, ok := s.claims.holder(key); ok {
+		holder = strconv.Quote(subject.Name)
+	}
+	return nil, errors.Wrapf(
+		validate.ErrValidation,
+		"cannot change the unit while %s has the channel open: stop it, change the "+
+			"unit, then start it again",
+		holder,
+	)
+}
+
 // NameHolder returns err with a refusal of a time range that a writer holds rewritten
 // to name that writer and the part of the time range it holds.
 func (s *Service) NameHolder(err error) error {
@@ -431,27 +452,7 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
-	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
-	seg.InFrom(req)
-	seg.OutTo(res)
-	seg.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.CancelOnFail(),
-		confluence.RecoverWithErrOnPanic(),
-	)
-	return &Writer{
-		Clocks:    picked,
-		cfg:       cfg,
-		requests:  req,
-		responses: res,
-		shutdown:  signal.NewHardShutdown(sCtx, cancel),
-	}, nil
+	return New(ctx, seg, cfg, picked, s.cfg.Instrumentation), nil
 }
 
 // PickedClocks maps each stored channel of a writer to the clock that storage picked
@@ -521,7 +522,7 @@ type streamParts struct {
 // the writer gates and writes.
 func (p streamParts) leasedChannels() leasedChannels {
 	return leasedChannels{
-		keys:     p.leased.Keys,
+		keys:     set.New(p.leased.Keys...),
 		channels: p.virtual,
 		aligner:  newAligner(p.leased.Keys, p.alignments),
 		release:  p.releaseLeased,
@@ -589,12 +590,12 @@ func (s *Service) openPipeline(
 	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), picked, nil
 }
 
-// holdLeased holds the channels of leased against a delete. The hold waits out a delete
-// claim, so it reads the records of the channels again once it holds them: a channel
-// that a delete removed fails as not found. It returns the function that releases the
-// hold.
+// holdLeased holds the channels of leased against a delete and a unit change. The hold
+// waits out a claim, so it reads the records of the channels again once it holds them:
+// a channel that a delete removed fails as not found. It returns the function that
+// releases the hold.
 func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error) {
-	release, err := s.claims.hold(ctx, leased.Keys)
+	release, err := s.claims.hold(ctx, hold{leased.ControlSubject, leased.Keys})
 	if err != nil {
 		return nil, err
 	}
@@ -684,18 +685,7 @@ func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error)
 	}
 	a := newAligner(keys, p.alignments)
 	a.kept = *p.cfg.Aligned
-	group := p.cfg.ControlSubject.Group
-	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
-}
-
-// withDataTypes sets the type of each channel of stored to the type that cfg.DataTypes
-// names for it, so that storage opens each key with the type that the writer writes.
-func withDataTypes(cfg Config, stored []channel.Channel) {
-	for i, ch := range stored {
-		if dt, ok := cfg.DataTypes[ch.Key()]; ok {
-			stored[i].DataType = dt
-		}
-	}
+	return s.newFree(p.cfg, a, g, release), nil
 }
 
 // newSegment connects the sequencer to routeSequencerTo and the receivers to the
@@ -732,18 +722,13 @@ func newSegment(
 	return seg
 }
 
-// sendWrite sends res to writes, and skips it once relayStopped closes, so a write
+// sendWrite sends res to the relay, and skips it once the relay stopped, so a write
 // never waits on a relay that stopped.
-func sendWrite(
-	ctx context.Context,
-	writes confluence.Inlet[relay.Response],
-	relayStopped <-chan struct{},
-	res relay.Response,
-) error {
+func (s *Service) sendWrite(ctx context.Context, res relay.Response) error {
 	select {
-	case writes.Inlet() <- res:
+	case s.cfg.Writes.Inlet() <- res:
 		return nil
-	case <-relayStopped:
+	case <-s.cfg.RelayStopped:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

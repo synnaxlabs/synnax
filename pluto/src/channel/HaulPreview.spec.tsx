@@ -21,44 +21,31 @@ const createPayload = (fields: Partial<channel.Payload> = {}): channel.Payload =
     ...fields,
   });
 
-const TIME = createPayload({
-  key: 1,
-  name: "time",
-  dataType: DataType.TIMESTAMP,
-});
-
 const factsOf = (container: HTMLElement): string | null | undefined =>
   container.querySelector(".lyra-haul-preview__facts")?.textContent;
 
 describe("Channel.HaulPreview", () => {
-  it("should show the name and the data type of a stored channel", () => {
-    const { container } = render(<Channel.HaulPreview channel={createPayload()} />);
+  it.each([
+    ["a stored channel", {}, "float64"],
+    ["a timestamp channel", { dataType: DataType.TIMESTAMP }, "Timestamp"],
+    ["a calculated channel", { virtual: true, calculated: true }, "float64·Calculated"],
+    [
+      "a virtual channel",
+      { virtual: true, dataType: DataType.FLOAT32 },
+      "float32·Virtual",
+    ],
+  ])("should show the name and the facts of %s", (_, fields, facts) => {
+    const { container } = render(
+      <Channel.HaulPreview channel={createPayload(fields)} />,
+    );
     expect(screen.getByText("pressure")).toBeDefined();
-    expect(factsOf(container)).toBe("float64");
-  });
-
-  it("should show the data type of a timestamp channel", () => {
-    const { container } = render(<Channel.HaulPreview channel={TIME} />);
-    expect(factsOf(container)).toBe("Timestamp");
-  });
-
-  it("should name a calculated channel as calculated", () => {
-    const calculated = createPayload({
-      virtual: true,
-      calculated: true,
-    });
-    const { container } = render(<Channel.HaulPreview channel={calculated} />);
-    expect(factsOf(container)).toBe("float64·Calculated");
-  });
-
-  it("should name a virtual channel as virtual", () => {
-    const virtual = createPayload({ virtual: true, dataType: DataType.FLOAT32 });
-    const { container } = render(<Channel.HaulPreview channel={virtual} />);
-    expect(factsOf(container)).toBe("float32·Virtual");
+    expect(factsOf(container)).toBe(facts);
   });
 
   it("should stack with a count when the drag carries many channels", () => {
-    const { container } = render(<Channel.HaulPreview channel={TIME} count={4} />);
+    const { container } = render(
+      <Channel.HaulPreview channel={createPayload()} count={4} />,
+    );
     expect(container.querySelector(".lyra-haul-preview__count")?.textContent).toBe("4");
   });
 });

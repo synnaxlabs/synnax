@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status, type Synnax as Client } from "@synnaxlabs/client";
+import { status, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { xy } from "@synnaxlabs/x";
@@ -38,7 +38,7 @@ const createStatus = async (message = "under test") =>
 const renderMenu = async (
   keys: status.Key[],
   favorites: status.Key[] = [],
-  as: Client = client,
+  as: Synnax = client,
 ): Promise<TestStore> => {
   const { wrapper, store } = await createConsoleWrapper({
     client: as,

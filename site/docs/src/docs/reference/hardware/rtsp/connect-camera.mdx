@@ -109,13 +109,12 @@ wrong logins. The read task shows a login that fails.
 
 ## Connection options
 
-| Field       | Default                 | Notes                                                                                                   |
-| ----------- | ----------------------- | ------------------------------------------------------------------------------------------------------- |
-| `address`   |                         | The host and port, with no scheme. An empty port is 554, or 322 with TLS.                               |
-| `rack`      |                         | The key of the rack that connects to the camera.                                                        |
-| `transport` | `{"type": "plaintext"}` | `rtsp://` in plain text, `rtsps://` over TLS.                                                           |
-| `auth`      | `{"type": "none"}`      | No login, or a `username` with an optional `password`, which is a secret key.                           |
-| `reads`     | `[]`                    | The channel of each stream. See [streams](/reference/hardware/rtsp/read-task#create-an-rtsp-read-task). |
+| Field       | Default                 | Notes                                                                         |
+| ----------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `address`   |                         | The host and port, with no scheme. An empty port is 554, or 322 with TLS.     |
+| `rack`      |                         | The key of the rack that connects to the camera.                              |
+| `transport` | `{"type": "plaintext"}` | `rtsp://` in plain text, `rtsps://` over TLS.                                 |
+| `auth`      | `{"type": "none"}`      | No login, or a `username` with an optional `password`, which is a secret key. |
 
 The Core reads video over the RTSP connection itself (TCP), so a firewall needs only the
 RTSP port open.

@@ -35,32 +35,19 @@ interface Reshaped {
 
 const STUB = Edge.Route.DEFAULT_OPTIONS.stub;
 
-// Each cut adds a point, so the scan steps over it.
-const cutAll = (from: xy.XY[]): xy.XY[] | null => {
+// reshapeCorners cuts each corner of a path that takes a 45° part, or squares each cut
+// one. It returns null when no corner changes.
+const reshapeCorners = (from: xy.XY[], cut: boolean): xy.XY[] | null => {
   let points = from;
-  let changed = false;
   for (let i = 1; i <= points.length - 2; i++) {
     const toggled = Edge.Pen.toggleCorner(points, i, STUB);
-    if (toggled == null || !toggled.cut) continue;
+    if (toggled?.cut !== cut) continue;
     points = toggled.points;
-    changed = true;
-    i++;
+    // A cut adds a point, so the scan steps over it. Squaring changes how many points
+    // the path has, so the scan starts again.
+    i = cut ? i + 1 : 0;
   }
-  return changed ? points : null;
-};
-
-// Squaring changes how many points a path has, so each one starts the scan again.
-const squareAll = (from: xy.XY[]): xy.XY[] | null => {
-  let points = from;
-  let changed = false;
-  for (let i = 1; i <= points.length - 2; i++) {
-    const toggled = Edge.Pen.toggleCorner(points, i, STUB);
-    if (toggled == null || toggled.cut) continue;
-    points = toggled.points;
-    changed = true;
-    i = 0;
-  }
-  return changed ? points : null;
+  return points === from ? null : points;
 };
 
 /**
@@ -99,18 +86,18 @@ export const LineItems = (): ReactElement | null => {
     target?.labelGroup != null && positions != null && pointed?.copy == null;
   const removable = copy != null && copy.index >= 0 && copy.copies > 1;
   const selected = new Set(keys);
-  const reshape = (all: (from: xy.XY[]) => xy.XY[] | null): Reshaped[] =>
+  const reshape = (cut: boolean): Reshaped[] =>
     one
       ? []
       : lines.get().flatMap((line) => {
           const config = selected.has(line.key) ? pipeOf(line.key) : undefined;
-          const points = config == null ? null : all(line.points);
+          const points = config == null ? null : reshapeCorners(line.points, cut);
           return config == null || points == null
             ? []
             : [{ key: line.key, config, bends: points.slice(1, -1) }];
         });
-  const cuts = reshape(cutAll);
-  const squares = reshape(squareAll);
+  const cuts = reshape(true);
+  const squares = reshape(false);
   const dispatchBends = (changes: Reshaped[]): void =>
     dispatch(
       changes.flatMap(({ key, config, bends }) =>

@@ -123,7 +123,7 @@ jobs:
       TEST_MATRIX:
         ${{ steps.set-outputs.outputs.CUSTOM_MATRIX ||
         steps.test-matrix.outputs.TEST_MATRIX }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -308,6 +308,87 @@ jobs:
       PAGERDUTY_API_KEY: ${{ secrets.PAGERDUTY_API_KEY }}
       PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # The Core image of the Console tests embeds no Driver, so there the Core itself runs
+  # the Arc programs of the sample project. This job runs that spec on a Core whose
+  # embedded Driver runs them.
+  sample-project:
+    name: Sample project with Driver (ubuntu)
+    needs: [setup, build]
+    if:
+      ${{ inputs.ubuntu && !cancelled() && needs.setup.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    env:
+      NODE_OPTIONS: "--max_old_space_size=4096"
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download Core artifact
+        uses: ./.github/actions/download-run-artifact
+        with:
+          name: synnax-core-linux
+          path: binaries
+          run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
+
+      - name: Set up the Core binary
+        run: |
+          mkdir -p "$HOME/synnax-binaries"
+          mv binaries/synnax-v* "$HOME/synnax-binaries/synnax"
+          chmod +x "$HOME/synnax-binaries/synnax"
+
+      - name: Start Core
+        timeout-minutes: 1
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        run: integration/scripts/start_core.sh
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Install browsers
+        uses: ./.github/actions/setup-browsers
+        timeout-minutes: 10
+        with:
+          package: console
+
+      - name: Test
+        timeout-minutes: 10
+        env:
+          SYNNAX_TEST_CACHE_KEY: ${{ github.run_id }}-${{ github.run_attempt }}-driver
+          SYNNAX_TEST_DRIVER: true
+        run: >-
+          pnpm test:console --log-order=stream --log-prefix=none -- --run --project
+          desktop-sample-chromium
+
+      - name: Collect the failure diagnostics
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/diagnostics"
+          cp "$HOME/synnax-data/synnax-core.log" "$RUNNER_TEMP/diagnostics/" || true
+          if [ -d console/.vitest/attachments ]; then
+            cp -R console/.vitest/attachments "$RUNNER_TEMP/diagnostics/attachments"
+          fi
+
+      - name: Upload the failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sample-project-diagnostics
+          path: ${{ runner.temp }}/diagnostics
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
 
   binary-checks:
     name: Binary checks (${{ matrix.display }})

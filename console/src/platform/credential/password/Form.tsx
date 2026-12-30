@@ -9,21 +9,65 @@
 
 import "@/platform/credential/password/Form.css";
 
-import { type auth, type resource, status } from "@synnaxlabs/client";
+import {
+  type auth,
+  InvalidCredentialsError,
+  RepeatedUsernameError,
+  type resource,
+  status,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Credential, User } from "@synnaxlabs/pluto";
+import { Access, Credential, Synnax, User } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Core } from "@/platform/core";
+import { findProblem, RULE } from "@/platform/credential/password/rule";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
 /** Receives the result of a change, or null once the user types again. */
 export type MessageHandler = (message: string | null) => void;
+
+interface FieldError {
+  /** The error that the field shows, if any. */
+  message: string | undefined;
+  setMessage: (message?: string) => void;
+  /** Shows the refusals that the field owns, and leaves the rest to a notification. */
+  showError: (error: unknown) => boolean;
+}
+
+const useFieldError = (
+  matches: (error: unknown) => boolean,
+  refusal: string,
+): FieldError => {
+  const [message, setMessage] = useState<string>();
+  const showError = (error: unknown): boolean => {
+    if (!matches(error)) return false;
+    setMessage(refusal);
+    return true;
+  };
+  return { message, setMessage, showError };
+};
+
+const useUsernameError = (): FieldError =>
+  useFieldError(
+    (error) => RepeatedUsernameError.matches(error),
+    "Username is already taken",
+  );
+
+interface PasswordHelpProps {
+  problem?: string;
+}
+
+const PasswordHelp = ({ problem }: PasswordHelpProps): ReactElement => (
+  <Input.HelpText variant={problem == null ? undefined : "error"}>
+    {problem ?? RULE}
+  </Input.HelpText>
+);
 
 interface CreateFormProps {
   subject: resource.ID;
@@ -38,15 +82,19 @@ const CreateForm = ({
 }: CreateFormProps): ReactElement => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const usernameError = useUsernameError();
   const create = Credential.Password.useCreate({
+    showError: usernameError.showError,
     afterSuccess: () => {
       onMessage("Successfully created password");
       onCreate();
     },
   });
+  const problem = findProblem(password);
   Modals.useBusy(create.variant === "loading");
   const handleUsername = (value: string) => {
     setUsername(value);
+    usernameError.setMessage();
     onMessage(null);
   };
   const handlePassword = (value: string) => {
@@ -55,13 +103,22 @@ const CreateForm = ({
   };
   return (
     <>
-      <Input.Item label="Username" required>
+      <Input.Item
+        label="Username"
+        required
+        padHelpText
+        helpText={usernameError.message}
+        status={usernameError.message == null ? undefined : "error"}
+      >
         <Input.Text value={username} onChange={handleUsername} full="x" />
       </Input.Item>
       <Flex.Box x wrap justify="end" align="end">
         <Input.Item
           label="Password"
           required
+          showHelpText={false}
+          helpText={problem}
+          status={problem == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
           <Input.Text value={password} onChange={handlePassword} type="password" />
@@ -70,12 +127,13 @@ const CreateForm = ({
           className={CSS.BE("credential", "action")}
           variant="filled"
           status={status.keepVariants(create.variant, "loading")}
-          disabled={username === "" || password === ""}
+          disabled={username === "" || password === "" || problem != null}
           onClick={() => create.update({ subject, username, password })}
         >
           Create password
         </Button.Button>
       </Flex.Box>
+      <PasswordHelp problem={problem} />
     </>
   );
 };
@@ -90,8 +148,10 @@ interface RenameFormProps {
 const RenameForm = ({ password, own, onMessage }: RenameFormProps): ReactElement => {
   const [saved, setSaved] = useState(password.username);
   const [username, setUsername] = useState(password.username);
+  const usernameError = useUsernameError();
   const setCoreUsername = Core.useSetUsername();
   const rename = Credential.Password.useRename({
+    showError: usernameError.showError,
     afterSuccess: () => {
       setSaved(username);
       if (own) setCoreUsername(username);
@@ -101,26 +161,33 @@ const RenameForm = ({ password, own, onMessage }: RenameFormProps): ReactElement
   Modals.useBusy(rename.variant === "loading");
   const handleUsername = (value: string) => {
     setUsername(value);
+    usernameError.setMessage();
     onMessage(null);
   };
   return (
-    <Flex.Box x wrap justify="end" align="end">
-      <Input.Item
-        label="Username"
-        required
-        className={CSS.BE("credential", "password")}
-      >
-        <Input.Text value={username} onChange={handleUsername} />
-      </Input.Item>
-      <Button.Button
-        className={CSS.BE("credential", "action")}
-        variant="filled"
-        status={status.keepVariants(rename.variant, "loading")}
-        disabled={username === "" || username === saved}
-        onClick={() => rename.update({ key: password.key, username })}
-      >
-        Set username
-      </Button.Button>
+    <Flex.Box y>
+      <Flex.Box x wrap justify="end" align="end">
+        <Input.Item
+          label="Username"
+          required
+          showHelpText={false}
+          helpText={usernameError.message}
+          status={usernameError.message == null ? undefined : "error"}
+          className={CSS.BE("credential", "password")}
+        >
+          <Input.Text value={username} onChange={handleUsername} />
+        </Input.Item>
+        <Button.Button
+          className={CSS.BE("credential", "action")}
+          variant="filled"
+          status={status.keepVariants(rename.variant, "loading")}
+          disabled={username === "" || username === saved}
+          onClick={() => rename.update({ key: password.key, username })}
+        >
+          Set username
+        </Button.Button>
+      </Flex.Box>
+      <Input.HelpText variant="error">{usernameError.message}</Input.HelpText>
     </Flex.Box>
   );
 };
@@ -141,7 +208,17 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
   const [currentPassword, setCurrentPassword] = useState("");
   const dispatch = Session.useDispatch();
   const core = Session.Core.useSelectSelected();
+  const client = Synnax.use();
+  // A login that fails during the change throws the same error, but ends the session.
+  const currentError = useFieldError(
+    (error) =>
+      own &&
+      InvalidCredentialsError.matches(error) &&
+      client?.auth.authenticated === true,
+    "Current password is wrong",
+  );
   const set = Credential.Password.useSet({
+    showError: currentError.showError,
     afterSuccess: () => {
       // a client built later from the record, as after a Core switch, logs in with it
       if (own && core != null && core.password !== "")
@@ -151,21 +228,33 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
       onMessage("Successfully changed password");
     },
   });
+  const problem = findProblem(password);
   Modals.useBusy(set.variant === "loading");
   const handleCurrentPassword = (value: string) => {
     setCurrentPassword(value);
+    currentError.setMessage();
     onMessage(null);
   };
   const handlePassword = (value: string) => {
     setPassword(value);
     onMessage(null);
   };
-  const handleSet = () =>
-    set.update(own ? { password, currentPassword } : { subject, password });
+  const handleSet = () => {
+    if (!own) return set.update({ subject, password });
+    if (currentPassword === "")
+      return currentError.setMessage("Current password is required");
+    set.update({ password, currentPassword });
+  };
   return (
     <Flex.Box y>
       {own && (
-        <Input.Item label="Current password" required>
+        <Input.Item
+          label="Current password"
+          required
+          padHelpText
+          helpText={currentError.message}
+          status={currentError.message == null ? undefined : "error"}
+        >
           <Input.Text
             value={currentPassword}
             onChange={handleCurrentPassword}
@@ -178,6 +267,9 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
         <Input.Item
           label="New password"
           required
+          showHelpText={false}
+          helpText={problem}
+          status={problem == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
           <Input.Text value={password} onChange={handlePassword} type="password" />
@@ -186,12 +278,13 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
           className={CSS.BE("credential", "action")}
           variant="filled"
           status={status.keepVariants(set.variant, "loading")}
-          disabled={password === ""}
+          disabled={password === "" || problem != null}
           onClick={handleSet}
         >
           Set password
         </Button.Button>
       </Flex.Box>
+      <PasswordHelp problem={problem} />
     </Flex.Box>
   );
 };

@@ -196,7 +196,13 @@ export const Provider = ({
         else found.update.close().catch(console.error);
       };
     },
-    [target?.endpoint, target?.version, target?.latestGranted, target?.cnsa2],
+    [
+      target?.endpoint,
+      target?.version,
+      target?.latestGranted,
+      target?.cnsa2,
+      target?.ca,
+    ],
   );
   const install = async (
     update: Update,

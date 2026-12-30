@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot } from "@synnaxlabs/client";
+import { type color, lineplot, type text } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Direction, LinePlot, Properties } from "@synnaxlabs/pluto";
-import type { closedBounds, text } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { Direction, LinePlot, Properties, Text } from "@synnaxlabs/pluto";
+import type { closedBounds } from "@synnaxlabs/x";
+import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -42,7 +42,17 @@ export interface LinePlotAxisControlsProps {
   axisKey: lineplot.AxisKey;
 }
 
+const DEFAULT_TICK_SPACING = lineplot.xAxisZ.shape.tickSpacing.parse(undefined);
+
 const AXES_BOUNDS_DRAG_SCALE = { x: 0.1, y: 0.1 };
+
+const tickSpacingBounds = ({ shape }: lineplot.XAxisZ | lineplot.YAxisZ) => ({
+  lower: shape.tickSpacing.unwrap().minValue ?? -Infinity,
+  upper: 200,
+});
+
+const X_TICK_SPACING_BOUNDS = tickSpacingBounds(lineplot.xAxisZ);
+const Y_TICK_SPACING_BOUNDS = tickSpacingBounds(lineplot.yAxisZ);
 
 type Edge = keyof closedBounds.ClosedBounds;
 
@@ -82,36 +92,60 @@ const setAutoEdge = (
   return { bounds, manualBounds: nextManual };
 };
 
+const EDGES: Edge[] = ["lower", "upper"];
+
+const LABELS: Record<Edge, string> = { lower: "Lower bound", upper: "Upper bound" };
+
+const REFUSALS: Record<Edge, string> = {
+  lower: "Lower bound must be below the upper bound",
+  upper: "Upper bound must be above the lower bound",
+};
+
 interface BoundInputProps {
+  edge: Edge;
   value: number;
   manual: boolean;
+  /** Whether the last value typed in the field was refused. */
+  refused: boolean;
   onChange: (value: number) => void;
   onAuto: () => void;
 }
 
 // An auto bound lives only in the plot, so the field shows no number while auto.
 const BoundInput = ({
+  edge,
   value,
   manual,
+  refused,
   onChange,
   onAuto,
 }: BoundInputProps): ReactElement => (
-  <Input.Numeric
-    value={manual ? value : undefined}
-    placeholder="Enter a value to override"
-    endContent={manual ? undefined : <Input.AutoBadge />}
-    onChange={onChange}
-    onClear={onAuto}
-    resetValue={0}
-    dragScale={AXES_BOUNDS_DRAG_SCALE}
+  <Input.Item
+    label={LABELS[edge]}
+    grow
+    status={refused ? "error" : undefined}
+    helpText={refused ? REFUSALS[edge] : undefined}
+    showHelpText={false}
   >
-    {manual && <Input.AutoButton onClick={onAuto} />}
-  </Input.Numeric>
+    <Input.Numeric
+      value={manual ? value : undefined}
+      placeholder="Enter a value to override"
+      endContent={manual ? undefined : <Input.AutoBadge />}
+      onChange={onChange}
+      onClear={onAuto}
+      resetValue={0}
+      dragScale={AXES_BOUNDS_DRAG_SCALE}
+    >
+      {manual && <Input.AutoButton onClick={onAuto} />}
+    </Input.Numeric>
+  </Input.Item>
 );
 
 const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const axis = LinePlot.useAxis({ axisKey });
+  const textColor = Theming.use().colors.text;
+  const [refused, setRefused] = useState<Edge | null>(null);
 
   const handleLabelChange: Input.Control<string>["onChange"] = (value) =>
     dispatch(lineplot.setAxisLabel({ key: axisKey, label: value }));
@@ -120,8 +154,8 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
     (edge: Edge): Input.Control<number>["onChange"] =>
     (value) => {
       const bounds = setManualEdge(axis, edge, value);
-      // A manual edge that passes the other manual edge is refused.
-      if (bounds == null) return;
+      if (bounds == null) return setRefused(edge);
+      setRefused(null);
       dispatch(
         lineplot.setAxisBounds({
           key: axisKey,
@@ -131,8 +165,10 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
       );
     };
 
-  const handleAutoBoundEnable = (edge: Edge) => (): void =>
+  const handleAutoBoundEnable = (edge: Edge) => (): void => {
+    setRefused(null);
     dispatch(lineplot.setAxisBounds({ key: axisKey, ...setAutoEdge(axis, edge) }));
+  };
 
   const handleLabelDirectionChange: Input.Control<"x" | "y">["onChange"] = (value) =>
     dispatch(lineplot.setAxisLabelDirection({ key: axisKey, labelDirection: value }));
@@ -140,33 +176,36 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
   const handleTickSpacingChange: Input.Control<number>["onChange"] = (value) =>
     dispatch(lineplot.setAxisTickSpacing({ key: axisKey, tickSpacing: value }));
 
-  const handleLabelLevelChange: Input.Control<text.Level>["onChange"] = (value) =>
-    dispatch(lineplot.setAxisLabelLevel({ key: axisKey, labelLevel: value }));
+  const handleLabelStyleChange = (labelStyle: text.Ref, color?: color.Ref): void =>
+    dispatch([
+      lineplot.setAxisLabelStyle({ key: axisKey, labelStyle }),
+      ...(color == null
+        ? []
+        : [lineplot.setAxisLabelColor({ key: axisKey, labelColor: color })]),
+    ]);
+
+  const handleLabelColorChange = (labelColor?: color.Ref): void =>
+    dispatch(lineplot.setAxisLabelColor({ key: axisKey, labelColor }));
 
   return (
     <Flex.Box y className={CSS.BE("line-plot", "toolbar", "axes")} gap="small">
       <Flex.Box x>
-        <Input.Item label="Lower bound" y grow>
+        {EDGES.map((edge) => (
           <BoundInput
-            value={axis.bounds?.lower ?? 0}
-            manual={axis.manualBounds.lower}
-            onChange={handleBoundChange("lower")}
-            onAuto={handleAutoBoundEnable("lower")}
+            key={edge}
+            edge={edge}
+            value={axis.bounds?.[edge] ?? 0}
+            manual={axis.manualBounds[edge]}
+            refused={refused === edge}
+            onChange={handleBoundChange(edge)}
+            onAuto={handleAutoBoundEnable(edge)}
           />
-        </Input.Item>
-        <Input.Item label="Upper bound" grow>
-          <BoundInput
-            value={axis.bounds?.upper ?? 0}
-            manual={axis.manualBounds.upper}
-            onChange={handleBoundChange("upper")}
-            onAuto={handleAutoBoundEnable("upper")}
-          />
-        </Input.Item>
+        ))}
         <Input.Item label="Tick spacing" grow>
           <Input.Numeric
-            resetValue={75}
+            resetValue={DEFAULT_TICK_SPACING}
             dragScale={AXES_BOUNDS_DRAG_SCALE}
-            bounds={{ lower: 1, upper: 200 }}
+            bounds={axisKey === "x1" ? X_TICK_SPACING_BOUNDS : Y_TICK_SPACING_BOUNDS}
             integer
             value={axis.tickSpacing}
             onChange={handleTickSpacingChange}
@@ -193,12 +232,14 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             />
           </Input.Item>
         )}
-        <Input.Item label="Label size">
-          <Select.Text.Level
-            value={axis.labelLevel}
-            onChange={handleLabelLevelChange}
-          />
-        </Input.Item>
+        <Text.LookFields
+          name="Label"
+          value={axis.labelStyle}
+          color={axis.labelColor}
+          fallback={textColor}
+          onChange={handleLabelStyleChange}
+          onColorChange={handleLabelColorChange}
+        />
       </Flex.Box>
     </Flex.Box>
   );

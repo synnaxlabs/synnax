@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status } from "@synnaxlabs/client";
+import { status, view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Flux } from "@synnaxlabs/pluto";
+import { Access, Flux, Status as PStatus } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import { useState } from "react";
 
@@ -29,17 +29,32 @@ const PROPERTIES: View.Filter.Properties<status.Where> = {
   variant: Status.Filter.VARIANT,
 };
 
+const ORDERS: Record<view.StatusSort, status.Order> = {
+  severity: { field: "variant", descending: false },
+  newest: { field: "time", descending: true },
+  oldest: { field: "time", descending: false },
+  name: { field: "name", descending: false },
+};
+
 export const Explorer: Panel.Content = () => (
   <View.Frame resourceType="status" icon="Status" tabType={TAB_TYPE}>
     <Internal />
   </View.Frame>
 );
 
+const DeselectDeleted = (): null => {
+  PStatus.useDeleteSynchronizer(View.useDeselect());
+  return null;
+};
+
 const Internal = () => {
   const [where, setWhere] = useState(View.useInitialView("status").where);
+  const [sort, setSort] = View.useField("status", "sort");
+  const { editable } = View.useContext();
+  const { term } = View.useSearch();
   const listProps = Flux.useList((client) => client.statuses, {
     name: "statuses",
-    query: { where },
+    query: { where, order: ORDERS[sort] },
   });
   const openCreate = Status.useCreateModal();
   const handleCreate = () => openCreate();
@@ -47,6 +62,14 @@ const Internal = () => {
   return (
     <View.Form type="status" {...listProps} onWhereChange={setWhere} itemHeight={40}>
       <View.Toolbar properties={PROPERTIES}>
+        {term === "" && (
+          <View.SortSelect
+            sorts={view.STATUS_SORTS}
+            value={sort}
+            onChange={setSort}
+            preview={!editable}
+          />
+        )}
         {hasCreatePermission && (
           <Button.Button
             variant="outlined"
@@ -60,6 +83,7 @@ const Internal = () => {
         )}
       </View.Toolbar>
       <View.Items contextMenu={List.contextMenu}>{item}</View.Items>
+      <DeselectDeleted />
     </View.Form>
   );
 };

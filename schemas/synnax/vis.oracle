@@ -69,12 +69,6 @@ ReadoutConfig struct extends NumericTelemConfig, StalenessConfig {
             the color from the theme.
         """
     }
-    fill_color  color.Ref?       {
-        @doc value """
-            is the fill behind the content, a named color or a fixed color. Absent
-            paints no fill.
-        """
-    }
 
     @doc value  """
         is a readout of a channel: a number, text, or the name of an enumeration entry.
@@ -151,7 +145,7 @@ ButtonMode enum {
 }
 
 StalenessConfig struct {
-    staleness_timeout telem.TimeSpan = 5s {
+    staleness_timeout telem.TimeSpan = 30s {
         @doc value "is the span after which the value is considered stale."
         @ts type   telem.NumericTimeSpan
     }

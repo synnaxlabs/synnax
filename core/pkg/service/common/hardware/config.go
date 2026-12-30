@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package hardware holds the configurations that the services of the records the Driver
-// connects to, such as CAN buses, serial ports, and Kafka clusters, open with.
+// connects to, such as CAN buses, serial ports, and Kafka clusters, open with, and the
+// checks that their writers share.
 package hardware
 
 import (
