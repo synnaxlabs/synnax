@@ -31,7 +31,13 @@ from synnax.secret import actions_gen, client as secret_client
 SECRET = "made-up-password"
 
 LOGIN = {"method": "password", "username": "ada", "password": SECRET}
-OIDC = {"provider": "p", "code": SECRET, "verifier": SECRET, "redirect_uri": "u"}
+OIDC = {
+    "provider": "p",
+    "code": SECRET,
+    "verifier": SECRET,
+    "nonce": SECRET,
+    "redirect_uri": "u",
+}
 STORED = {"source": "stored", "name": "n", "value": SECRET}
 PEM = {"source": "stored", "name": "n", "pem": "p", "private_key_pem": SECRET}
 REPLACE = {"type": "replace_value", "replace_value": {"value": SECRET}}

@@ -104,6 +104,7 @@ describe("Core.useConnParams", () => {
       provider: "idp",
       code: "code",
       verifier: "verifier",
+      nonce: "nonce",
       redirectUri: "https://example.com:9095/",
     };
     const { result } = await renderParams({ ...CORE, username: "", oidc });
@@ -255,6 +256,7 @@ describe("Core.useConnParams", () => {
       provider: "idp",
       code: "code",
       verifier: "verifier",
+      nonce: "nonce",
       redirectUri: "https://example.com:9095/",
     };
     const { result } = await renderParams({ ...CORE, oidc, cnsa2: true });

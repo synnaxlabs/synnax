@@ -1105,6 +1105,7 @@ _CREDENTIALS = sy.auth.OIDCCredentials(
     provider="idp",
     code="code",
     verifier="verifier",
+    nonce="nonce",
     redirect_uri="http://127.0.0.1:4242/callback",
 )
 
@@ -1138,6 +1139,7 @@ class TestOIDC:
                 "provider": "idp",
                 "code": "code",
                 "verifier": "verifier",
+                "nonce": "nonce",
                 "redirect_uri": "http://127.0.0.1:4242/callback",
             }
         }

@@ -27,9 +27,9 @@ describe("sensitive fields", () => {
     ],
     ["an API key", auth.proofZ, { method: "api_key", key: [VALUE] }],
     [
-      "an OpenID Connect code and verifier",
+      "an OpenID Connect code, verifier, and nonce",
       auth.proofZ,
-      { method: "oidc", code: VALUE, verifier: VALUE },
+      { method: "oidc", code: VALUE, verifier: VALUE, nonce: VALUE },
     ],
     [
       "a Kafka password",

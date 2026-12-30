@@ -1268,6 +1268,7 @@ describe("Auth login", () => {
           core: ALPHA.key,
           provider: "company-sso",
           verifier: "verifier",
+          nonce: "nonce",
           state: "s",
           redirectUri: "http://localhost:3000/",
         }),
