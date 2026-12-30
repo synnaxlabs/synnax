@@ -103,7 +103,9 @@ in a color picker has no "+".
 - A folder holds its modifier as a knockout. The project icon replaces its top dot with
   the modifier.
 - An explorer icon is a diagonal stack: a solid back copy at top right, cut 1.75 units
-  clear of the front copy at bottom left.
+  clear of the front copy at bottom left. The channel explorer is the exception, because
+  open waves cannot stack: a compass needle between one pair of signal waves, 23 units
+  wide. Rejected: a stack of waves, and the symbol in a magnifier or on cards.
 - An item that adds to a thing that exists uses the plain base icon ("Add to active
   plot").
 
