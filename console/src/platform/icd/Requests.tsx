@@ -189,6 +189,7 @@ const RequestRow = ({
           {(message == null || typed != null) && (
             <FormattedInput<icd.Payload>
               label={`${label} bytes`}
+              className={CSS.BE("request", "bytes")}
               showLabel={false}
               padHelpText={false}
               value={message?.payload}

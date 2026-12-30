@@ -16,14 +16,16 @@
 }
 
 /* The bytes fill the row, whatever the length of their error. */
-.console-request__row > .lyra-input__item {
+.console-request__bytes {
     flex: 1 1 0;
     min-width: 0;
 }
 
-/* A rate ends its row, so the rates of all requests line up. */
+/* A rate ends its row, so the rates of all requests line up. An error wraps in the
+   width of the rate. */
 .console-request__rate {
     flex: none;
+    width: min-content;
     margin-left: auto;
 }
 
@@ -31,9 +33,4 @@
 .console-request__rate-input {
     flex: none;
     width: 16rem;
-}
-
-/* An error wraps in the width of the rate. */
-.console-request__rate .lyra-input-help-text {
-    contain: inline-size;
 }

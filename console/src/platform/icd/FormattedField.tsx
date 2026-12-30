@@ -13,7 +13,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useId, useState } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -48,6 +48,7 @@ export interface FormattedInputProps<V> {
   /** The status of the value, shown while the text parses. */
   status?: Status.Crude;
   preview?: boolean;
+  className?: string;
   format: (value: V) => string;
   parse: (text: string) => Parsed<V>;
 }
@@ -68,6 +69,7 @@ export const FormattedInput = <V,>({
   optional = false,
   status,
   preview = false,
+  className,
   format,
   parse,
 }: FormattedInputProps<V>): ReactElement => {
@@ -80,14 +82,14 @@ export const FormattedInput = <V,>({
     else onChange(parsed.value);
   };
   const variant = refused == null ? status?.variant : "error";
+  const error = refused?.error ?? status?.message;
+  const errorID = useId();
   return (
     <Input.Item
       label={label}
       showLabel={showLabel}
-      padHelpText={padHelpText}
-      helpText={refused?.error ?? status?.message}
       status={variant}
-      className={CSS.B("icd-formatted-field")}
+      className={className}
     >
       <Input.Text
         aria-label={showLabel ? undefined : label}
@@ -101,7 +103,17 @@ export const FormattedInput = <V,>({
         onlyChangeOnBlur
         preview={preview}
         status={Status.removeVariants(variant, "success")}
+        aria-describedby={error ? errorID : undefined}
       />
+      {(padHelpText || error) && (
+        <Input.HelpText
+          id={errorID}
+          variant={variant}
+          className={CSS.BE("icd-formatted-field", "error")}
+        >
+          {error}
+        </Input.HelpText>
+      )}
     </Input.Item>
   );
 };
