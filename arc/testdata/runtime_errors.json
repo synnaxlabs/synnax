@@ -58,7 +58,7 @@
     },
     {
       "name": "a series argument that an expression computes",
-      "source": ["%x% -> count(s=[f64(100 / i64(%x%))]) -> %out%"],
+      "source": ["%x% -> count(s=f64(100 / i64(%x%)) * [1.0]) -> %out%"],
       "inputs": [[0], [5], [0]],
       "expected": [[], [5001], []]
     },
