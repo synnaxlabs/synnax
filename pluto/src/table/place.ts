@@ -36,8 +36,10 @@ export const place = (t: table.Table, copies: Copy[]): table.Action[] => {
       ...setCellMerge(row, cell, copy.merge),
     ];
   });
-  const isMerged = copies.some(({ merge }) => merge != null);
-  const merges = Merge.mergesOf(isMerged ? after(t, contents) : t);
+  const before = Merge.mergesOf(t);
+  const isMerged = before.size > 0 || copies.some(({ merge }) => merge != null);
+  // A copy can also split a merged cell, which then hides no line.
+  const merges = isMerged ? Merge.mergesOf(after(t, contents)) : before;
   const needs = copies.map(({ x, y, width }) =>
     Merge.needOf(merges, columns, rows[y].cells[x].key, { x, width }),
   );

@@ -135,6 +135,20 @@ describe("Borders", () => {
       expect(Borders.construct(rows, ON)).toEqual(Borders.construct(createRows(), ON));
     });
 
+    it("should hide the gridlines all round a merged cell with a fill", () => {
+      const merges = Merge.construct([
+        ["a1", "b1"].map((key, x) => ({ key, x, mark: "m", isEmpty: true })),
+      ]);
+      const rows = createRows({ a1: { fillColor: RED } });
+      const { x, y } = Borders.construct(rows, { ...ON, merges });
+      expect(x.map(isGrid)).toEqual([
+        [null, null],
+        [null, null],
+        [true, true],
+      ]);
+      expect(y.map((strokes) => strokes[0]?.grid ?? null)).toEqual([null, null, null]);
+    });
+
     it("should draw a set line beside a filled cell", () => {
       const rows = createRows({ a1: { fillColor: RED, borders: { bottom: SOLID } } });
       expect(Borders.construct(rows, ON).x[1][0]).toEqual({ ...SOLID, grid: false });

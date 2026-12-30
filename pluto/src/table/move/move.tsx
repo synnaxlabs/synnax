@@ -23,6 +23,7 @@ import {
 import { CSS } from "@/css";
 import { after } from "@/table/after";
 import { useDrag } from "@/table/drag";
+import { type CellFormat, formatOf } from "@/table/format";
 import { Frozen } from "@/table/frozen";
 import { Indicator } from "@/table/indicator";
 import { Merge } from "@/table/merge";
@@ -37,11 +38,11 @@ export interface Plan {
   to: number;
   /** The merged cells once the moved ones land, in a table that has any. */
   merges?: Merge.Merges;
-  /** The lines of each cell once the moved ones land, in a table with merged cells. */
-  lines?: ReadonlyMap<string, table.Cell["borders"]>;
+  /** The format of each cell once the moved ones land, in a table with merged cells. */
+  formats?: ReadonlyMap<string, CellFormat>;
 }
 
-/** Where a move lands, and the merged cells and the lines after it. */
+/** Where a move lands, and the merged cells and the formats after it. */
 export interface Landing extends Omit<Plan, "indices"> {}
 
 /** A move, and how far it slides each row or column to show where it lands. */
@@ -287,10 +288,10 @@ export const landingOf = (
     Merge.cuts(t, actionsOf(t, dir, { ...move, to }));
   const to = places.find((to) => !cuts(to)) ?? move.to;
   const next = after(t, Merge.settle(t, actionsOf(t, dir, { ...move, to })));
-  const lines = new Map(
-    next.rows.flatMap(({ cells }) => cells.map(({ key, borders }) => [key, borders])),
+  const formats = new Map(
+    formatOf(next).flatMap(({ cells }) => cells.map((cell) => [cell.key, cell])),
   );
-  return { to, merges: Merge.mergesOf(next), lines };
+  return { to, merges: Merge.mergesOf(next), formats };
 };
 
 export interface OverlayProps {
