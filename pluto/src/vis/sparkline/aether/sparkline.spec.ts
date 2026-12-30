@@ -264,6 +264,19 @@ describe("sparkline", () => {
       });
     });
 
+    it("should draw one line through points that come as two series", () => {
+      const values = Array.from({ length: 10 }, (_, i) => i);
+      const whole = layoutOf({ average: createPoints(values) }).line;
+      const average = createPoints(values);
+      const split = ({ series: [s] }: MultiSeries): MultiSeries =>
+        new MultiSeries([s.slice(0, 4), s.slice(4)]);
+      const { source } = average;
+      source.time = split(source.time ?? new MultiSeries());
+      const [range, points] = source.value().data;
+      source.setValue([range, split(points)]);
+      expect(layoutOf({ average }).line).toEqual(whole);
+    });
+
     it("should keep an average that rounds past its pair inside the band", () => {
       const average = createPoints([10.0001]);
       const extremes = createPoints([9, 10], [0, 0]);

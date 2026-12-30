@@ -61,6 +61,14 @@ describe("symbolNode/aether/SymbolNode", () => {
       expect(h.state.readings.active.value).toBeNull();
     });
 
+    it("should read a value whose unit does not convert as null", () => {
+      const { h, active } = setup();
+      active.setValue(1);
+      active.setShown({ unit: "°C", mismatched: true });
+      active.setValue(2);
+      expect(h.state.readings.active.value).toBeNull();
+    });
+
     it("should drop the reading of a source that the state removes", () => {
       const { h, active } = setup();
       h.setState((p) => ({

@@ -46,6 +46,7 @@ import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
 import { Coil } from "@/schematic/node/vessels/coil";
 import { Synnax } from "@/synnax";
+import { Unit } from "@/unit";
 import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
@@ -54,7 +55,32 @@ type Binding = schematic.StateBinding;
 
 const path = deep.path<schematic.SymbolNodeConfig>();
 
-const FormatFields = ({ binding, onChange }: NodeForm.BindingProps): ReactElement => (
+interface FormatFieldsProps extends NodeForm.BindingProps {
+  state: schematic.symbol.NumberState;
+}
+
+const UnitsField = ({ state, binding, onChange }: FormatFieldsProps): ReactElement => {
+  const range = binding.bounds ?? state.bounds;
+  const handleChange = ({ units, bounds }: Unit.Settings): void =>
+    onChange({
+      units: units === "" ? undefined : units,
+      // The symbol keeps the range of its drawing until a new unit converts it.
+      ...(bounds !== range && { bounds }),
+    });
+  return (
+    <Unit.Field
+      channel={Bind.channels([binding])[0] ?? 0}
+      settings={{ units: binding.units, bounds: range }}
+      onChange={handleChange}
+    />
+  );
+};
+
+const FormatFields = ({
+  state,
+  binding,
+  onChange,
+}: FormatFieldsProps): ReactElement => (
   <>
     <Input.Item label="Notation" padHelpText={false}>
       <Notation.Select
@@ -70,12 +96,7 @@ const FormatFields = ({ binding, onChange }: NodeForm.BindingProps): ReactElemen
         bounds={notation.PRECISION_BOUNDS}
       />
     </Input.Item>
-    <Input.Item label="Units" padHelpText={false}>
-      <Input.Text
-        value={binding.units ?? ""}
-        onChange={(units) => onChange({ units: units === "" ? undefined : units })}
-      />
-    </Input.Item>
+    <UnitsField state={state} binding={binding} onChange={onChange} />
   </>
 );
 
@@ -270,7 +291,9 @@ const StateSections = ({
     />
   );
   if (state.type === "number") {
-    const format = <FormatFields binding={binding} onChange={handleChange} />;
+    const format = (
+      <FormatFields state={state} binding={binding} onChange={handleChange} />
+    );
     if (named)
       return (
         <Base.Section title={state.name} actions={reset}>
@@ -440,7 +463,7 @@ const ReadoutSection = ({ state }: ReadoutSectionProps): ReactElement => {
         />
       </Input.Item>
       {state.type === "number" && (
-        <FormatFields binding={binding} onChange={handleChange} />
+        <FormatFields state={state} binding={binding} onChange={handleChange} />
       )}
     </Base.Section>
   );

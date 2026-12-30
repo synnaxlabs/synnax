@@ -23,6 +23,7 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Flow } from "@/schematic/flow";
+import { Readout } from "@/vis/readout";
 
 type Binding = schematic.StateBinding;
 
@@ -48,6 +49,12 @@ export const useBinding = (key: string): [Binding, BindingChange] => {
     set(path.states, upsert(states, { ...find(states), ...patch }));
   };
   return [binding, handleChange];
+};
+
+/** @returns the unit of the numbers that binding reads, or empty text for none. */
+export const useUnits = ({ source, units }: Binding): string => {
+  const channel = source?.type === "channel" ? (source.key ?? 0) : 0;
+  return Readout.useUnit(channel, units).unit;
 };
 
 export interface BindingProps {
@@ -176,12 +183,17 @@ export const EntrySelect = ({
 
 interface NominalFieldProps {
   value?: number;
+  units: string;
   onChange: (bounds: closedBounds.ClosedBounds) => void;
 }
 
 /** Only the upper bound sets the nominal rate. The unused lower bound must still be
  * smaller when the nominal rate is zero. */
-export const NominalField = ({ value, onChange }: NominalFieldProps): ReactElement => (
+export const NominalField = ({
+  value,
+  units,
+  onChange,
+}: NominalFieldProps): ReactElement => (
   <Input.Item label="Nominal" padHelpText={false}>
     <Input.Numeric
       className={CSS.BE("binding", "nominal")}
@@ -190,6 +202,7 @@ export const NominalField = ({ value, onChange }: NominalFieldProps): ReactEleme
       onChange={(upper) => onChange({ lower: upper === 0 ? -1 : 0, upper })}
       bounds={{ lower: 0, upper: Infinity }}
       tooltip="Rate at full speed. Zero stops motion."
+      endContent={units === "" ? undefined : units}
     />
   </Input.Item>
 );
@@ -221,6 +234,7 @@ interface MotionSourcesProps {
 export const MotionSources = ({ state }: MotionSourcesProps): ReactElement => {
   const [active, setActive] = useBinding(state.key);
   const [rate, setRate] = useBinding(Flow.RATE.key);
+  const units = useUnits(rate);
   const cls = CSS.BE("binding", "motion");
   return (
     <>
@@ -241,6 +255,7 @@ export const MotionSources = ({ state }: MotionSourcesProps): ReactElement => {
         <SourceField binding={rate} onChange={setRate} placeholder="Optional" />
         <NominalField
           value={rate.bounds?.upper ?? Flow.RATE.bounds.upper}
+          units={units}
           onChange={(bounds) => setRate({ bounds })}
         />
       </Form.Section>

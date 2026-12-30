@@ -303,6 +303,14 @@ describe("BandStrip", () => {
     expect(setup(value, state).draw()).toEqual({ fills: [] });
   });
 
+  it("should paint nothing, and report no limit, for a unit that does not convert", () => {
+    const { strip, source, draw } = setup(85);
+    source.setShown({ unit: "°C", mismatched: true });
+    source.setValue(150);
+    expect(draw()).toEqual({ fills: [] });
+    expect(strip.state.offNominal).toBe(false);
+  });
+
   it("should follow its source", () => {
     const { source, recorder, draw } = setup(85);
     recorder.clear();

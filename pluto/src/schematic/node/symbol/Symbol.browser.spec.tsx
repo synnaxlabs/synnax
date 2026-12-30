@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic, type Synnax } from "@synnaxlabs/client";
+import { DataType, schematic, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -197,20 +197,32 @@ const createAsk = async (client: Synnax, state: schematic.symbol.State) =>
     },
   });
 
-// renderAsk renders a node of symbol, whose state reads a local value of 0, and clicks
-// it. It returns the spy on its config changes and its button.
-const renderAsk = async (client: Synnax, symbol: schematic.symbol.Symbol) => {
+// renderAsk renders a node of symbol, whose state reads a local value of 0 unless
+// binding names another source, and clicks it. It returns the spy on its config changes
+// and its button.
+const renderAsk = async (
+  client: Synnax,
+  symbol: schematic.symbol.Symbol,
+  binding: Partial<schematic.StateBinding> = {},
+) => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: REGISTRY,
     renderContext: canvasTest.record(),
+    telemFactories: [TelemTest.createChannels().factory],
   });
   const onConfigChange = vi.fn();
   const { container } = await renderNode(
     Wrapper,
     {
       spec: { type: "custom", key: symbol.key },
-      states: [{ key: symbol.data.states[0].key, source: { type: "local", value: 0 } }],
+      states: [
+        {
+          key: symbol.data.states[0].key,
+          source: { type: "local", value: 0 },
+          ...binding,
+        },
+      ],
     },
     onConfigChange,
   );
@@ -623,6 +635,31 @@ describe("Symbol node", () => {
     await clickInPage(button);
     await expect.element(field).toHaveValue(null);
     await expect.element(set).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it.each([
+    ["converts", "bar"],
+    ["does not convert, which the command refuses", "°C"],
+  ])("should ask for a number in a unit that %s", async (_, units) => {
+    const client = createTestClient();
+    const { key } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      unit: "psi",
+    });
+    const symbol = await createAsk(client, {
+      type: "number",
+      key: "level",
+      name: "Level",
+      bounds: { lower: 0, upper: 100 },
+    });
+    await renderAsk(client, symbol, {
+      source: { type: "channel", key, command: key },
+      units,
+    });
+    await expect.element(page.getByRole("textbox")).toBeVisible();
+    await expect.element(page.getByText(units, { exact: true })).toBeVisible();
   });
 
   it("should give an enumeration state with no enumeration a number field", async () => {

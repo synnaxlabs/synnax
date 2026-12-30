@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { query, schematic } from "@synnaxlabs/client";
-import { Schematic, Synnax, Text } from "@synnaxlabs/pluto";
+import { Channel, Schematic, Synnax, Text } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/schematic/category";
 import { Session } from "@/session";
@@ -75,6 +75,7 @@ export const useClipboard = (): Clipboard => {
           const ch = client.channels.watch(key).getCached();
           return query.isLive(ch) ? ch.dataType : undefined;
         },
+        unitOf: (key) => Channel.cachedUnit(client, key),
         specOf: (key) => {
           const symbol = client.schematics.symbols.watch(key).getCached();
           return query.isLive(symbol) ? symbol.data : undefined;

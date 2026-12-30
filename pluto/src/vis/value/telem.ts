@@ -27,6 +27,11 @@ export interface SparklineSourceArgs {
   others?: channel.Key[];
   /** The span of time that the lines cover. */
   timeSpan: CrudeTimeSpan;
+  /**
+   * The unit that the lines draw in. A channel that has no unit draws its own numbers,
+   * and one whose unit does not convert draws nothing.
+   */
+  units?: string;
 }
 
 /** sparklineSources builds what the sparkline of a value channel reads. */
@@ -34,6 +39,7 @@ export const sparklineSources = ({
   channel = 0,
   others = [],
   timeSpan,
+  units,
 }: SparklineSourceArgs): Pick<
   sparkline.State,
   "average" | "extremes" | "others" | "timeSpan"
@@ -43,7 +49,8 @@ export const sparklineSources = ({
   const source = (
     channel: channel.Key,
     aggregation: Aggregation,
-  ): telem.SeriesSourceSpec => telem.channelPoints({ channel, window, aggregation });
+  ): telem.SeriesSourceSpec =>
+    telem.channelPoints({ channel, window, aggregation, units });
   return {
     average: source(channel, "average"),
     extremes: source(channel, "min_max"),
