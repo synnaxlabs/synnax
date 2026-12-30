@@ -215,8 +215,8 @@ These rules give names that are easy to find:
 - Use lowercase letters and underscores.
 - Put the system first, then the measurement: `ox_tank_pressure`, not
   `pressure_ox_tank`. Channels of one system then sort together.
-- Put the unit last when the channel has one: `ox_tank_pressure_psi`. Channels have no
-  unit field.
+- Put the unit last when the channel has one: `ox_tank_pressure_psi`. Give the channel
+  its [unit](/reference/channels/reference) too, so that Synnax can convert it.
 - Keep test and run facts out of names. Put them in [ranges](/reference/ranges) and
   their metadata.
 
@@ -350,8 +350,9 @@ No number changes.
 - **A wrong unit**: The correction covers every sample that the channel has in that
   unit.
 
-You cannot give a channel that has a unit another one for its new samples. When a sensor
-starts to send another unit, write its samples to another channel.
+You cannot give a channel that has a unit another one for its new samples. When a script
+writes samples in another unit of the same kind, name the unit in the
+[writer](/reference/client/write-data#writer-options), and each read converts them.
 
 ### What happens when I rename a channel?
 
