@@ -290,7 +290,7 @@ func (s *Service) CheckHolds(ctx context.Context) error {
 			switch {
 			case err == nil:
 				live.Add(e.Key)
-			case errors.Is(err, ErrPasswordChanged):
+			case errors.Is(err, errPasswordChanged):
 				changed = append(changed, e.Key)
 			case errors.Is(err, ErrInvalidToken):
 				stale = append(stale, e.Key)
@@ -338,7 +338,7 @@ func (s *Service) version(
 }
 
 // assertCurrent returns nil when the session holds the current version of its
-// credential in snap. It returns [ErrPasswordChanged] when the version is an older one,
+// credential in snap. It returns [errPasswordChanged] when the version is an older one,
 // as a new API key secret keeps its sessions through SetCredentialVersion, and
 // [ErrInvalidToken] when the method is off or the credential no longer logs in.
 func (s *Service) assertCurrent(
@@ -354,12 +354,12 @@ func (s *Service) assertCurrent(
 		return err
 	}
 	if session.CredentialVersion != v {
-		return ErrPasswordChanged
+		return errPasswordChanged
 	}
 	return nil
 }
 
-// endedErr returns why a session ended: [ErrSessionRevoked], [ErrPasswordChanged], or
+// endedErr returns why a session ended: [errSessionRevoked], [errPasswordChanged], or
 // [ErrInvalidToken] when the Core holds no reason or holder refuses the hash of its
 // secret.
 func (s *Service) endedErr(
@@ -382,9 +382,9 @@ func (s *Service) endedErr(
 	}
 	switch e.Reason {
 	case EndReasonRevoked:
-		return ErrSessionRevoked
+		return errSessionRevoked
 	case EndReasonPasswordChanged:
-		return ErrPasswordChanged
+		return errPasswordChanged
 	default:
 		return errors.Newf("session %s ended for an unknown reason %q", key, e.Reason)
 	}
@@ -499,13 +499,13 @@ func (s *Service) LogIn(
 
 // Authenticate returns the session a token belongs to and counts the request as
 // activity. It returns [ErrInvalidToken] when no session matches the token, or the
-// session's credential no longer logs in or its method is off, [ErrSessionRevoked] when
-// a person ended the session, [ErrPasswordChanged] when its password changed since
-// login, and [ErrExpiredToken] when the session has been idle for the idle timeout. It
-// deletes a session that it refuses. The Core forgets why a session ended after the
-// idle timeout. Authenticate reads two records under the shared read lock, so it waits
-// for a write that is in progress. It stores the SHA-384 hash in place of a SHA-256
-// hash from an earlier release.
+// session's credential no longer logs in or its method is off. The error says so when a
+// person ended the session or its password changed since login. It returns
+// [ErrExpiredToken] when the session has been idle for the idle timeout. It deletes a
+// session that it refuses. The Core forgets why a session ended after the idle timeout.
+// Authenticate reads two records under the shared read lock, so it waits for a write
+// that is in progress. It stores the SHA-384 hash in place of a SHA-256 hash from an
+// earlier release.
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error) {
 	key, secret, err := ParseToken(tokenPrefix, token)
 	if err != nil {
@@ -537,7 +537,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	}); err != nil {
 		return Session{}, err
 	}
-	if errors.Is(currentErr, ErrPasswordChanged) {
+	if errors.Is(currentErr, errPasswordChanged) {
 		if err := s.revoke(ctx, EndReasonPasswordChanged, key); err != nil {
 			return Session{}, err
 		}

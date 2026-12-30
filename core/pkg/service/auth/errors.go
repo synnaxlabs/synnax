@@ -35,12 +35,12 @@ var (
 	// ErrSessionEnded closes a stream whose session was revoked or timed out while the
 	// stream was open.
 	ErrSessionEnded = errors.Wrap(ErrInvalidToken, "session ended")
-	// ErrSessionRevoked is returned when a person ended the session of a token. A
+	// errSessionRevoked is returned when a person ended the session of a token. A
 	// client must not log in again with a password it holds.
-	ErrSessionRevoked = errors.Wrap(ErrInvalidToken, "session revoked")
-	// ErrPasswordChanged is returned when a session ended because the password that
+	errSessionRevoked = errors.Wrap(ErrInvalidToken, "session revoked")
+	// errPasswordChanged is returned when a session ended because the password that
 	// opened it changed.
-	ErrPasswordChanged = errors.Wrap(ErrInvalidToken, "password changed")
+	errPasswordChanged = errors.Wrap(ErrInvalidToken, "password changed")
 	// ErrAccessDenied is returned when a subject does not have permission to
 	// perform an action on a resource.
 	ErrAccessDenied = errors.Wrap(ErrAuth, "access denied")
@@ -82,10 +82,10 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 			Data: err.Error(),
 		}, true
 	}
-	if errors.CheapIs(err, ErrSessionRevoked) {
+	if errors.CheapIs(err, errSessionRevoked) {
 		return errors.Payload{Type: sessionRevokedType, Data: err.Error()}, true
 	}
-	if errors.CheapIs(err, ErrPasswordChanged) {
+	if errors.CheapIs(err, errPasswordChanged) {
 		return errors.Payload{Type: passwordChangedType, Data: err.Error()}, true
 	}
 	if errors.CheapIs(err, ErrInvalidToken) {
@@ -148,9 +148,9 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 	case invalidTokenType:
 		return wrap(ErrInvalidToken, p.Data), true
 	case sessionRevokedType:
-		return wrap(ErrSessionRevoked, p.Data), true
+		return wrap(errSessionRevoked, p.Data), true
 	case passwordChangedType:
-		return wrap(ErrPasswordChanged, p.Data), true
+		return wrap(errPasswordChanged, p.Data), true
 	case sessionEndedType:
 		return wrap(ErrSessionEnded, p.Data), true
 	case repeatedUsernameType:
