@@ -28,10 +28,11 @@ const constantKeyword = "const"
 var constantLangs = []string{"go", "ts"}
 
 // constantPrimitives are the primitives that a constant can hold. A 64-bit integer is
-// not one of them, because TypeScript has no number that holds all its values.
+// not one of them, because TypeScript has no number that holds all its values. Nor are
+// uint12 and uint20, which Go imports, because the file of a constant has no imports.
 var constantPrimitives = set.New(
 	"string", "bool", "float32", "float64",
-	"int8", "int16", "int32", "uint8", "uint12", "uint16", "uint20", "uint32",
+	"int8", "int16", "int32", "uint8", "uint16", "uint32",
 )
 
 func collectConstant(c *analysisCtx, def parser.IConstDefContext) {

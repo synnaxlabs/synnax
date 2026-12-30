@@ -189,6 +189,16 @@ Units const Unit[] = [{ factor = 1.0, kind = mass, symbol = "kg" }]
 			`constant "Counts" cannot hold int64`,
 		),
 		Entry(
+			"a uint12",
+			`Codes const uint12[] = [1]`,
+			`constant "Codes" cannot hold uint12`,
+		),
+		Entry(
+			"a struct with a uint20",
+			"Label struct {\n\tcode uint20\n}\nLabels const Label[] = []",
+			`constant "Labels" cannot hold uint20`,
+		),
+		Entry(
 			"a map",
 			"Table struct {\n\tnames map<string, string>\n}\n"+
 				`Tables const Table[] = []`,

@@ -35,10 +35,10 @@ var variants = strings.NewReplacer(
 )
 
 // Find returns the unit that text names, by its symbol, an alias, or its name. A text
-// of three or more characters matches in any case when only one unit fits. Its first m
-// or M must then be the first letter of the symbol, because it tells milli from mega,
-// unless the text is a name or is all in capitals. Find returns false for text that
-// names no unit, or that could name two, such as C.
+// of three or more characters matches in any case when only one unit fits. The first m
+// or M of a symbol must then have its own case, because it tells milli from mega,
+// unless the text is all in capitals. Find returns false for text that names no unit,
+// or that could name two, such as C.
 func Find(text string) (Unit, bool) {
 	text = variants.Replace(strings.TrimSpace(text))
 	if u, ok := index.exact[text]; ok {
@@ -50,7 +50,7 @@ func Find(text string) (Unit, bool) {
 		return Unit{}, false
 	}
 	if folded[0] == 'm' && text[0] != u.Symbol[0] &&
-		text != strings.ToUpper(text) && folded != strings.ToLower(u.Name) {
+		text != strings.ToUpper(text) && folded == strings.ToLower(u.Symbol) {
 		return Unit{}, false
 	}
 	return u, true

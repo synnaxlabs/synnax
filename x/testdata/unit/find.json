@@ -29,7 +29,14 @@
   { "name": "a milliohm in small letters", "text": "mohm", "symbol": "mΩ" },
   { "name": "a megohm", "text": "MOhm", "symbol": "MΩ" },
   { "name": "millibar in capitals", "text": "MBAR", "symbol": "mbar" },
-  { "name": "a word that starts with a capital M", "text": "Meters", "symbol": "m" },
+  { "name": "a name that starts with a capital M", "text": "Meters", "symbol": "m" },
+  {
+    "name": "a word that starts with a capital M",
+    "text": "Millivolt",
+    "symbol": "mV"
+  },
+  { "name": "a word in the singular", "text": "Minute", "symbol": "min" },
+  { "name": "a capital M for a unit in micro", "text": "Micron", "symbol": "µm" },
   { "name": "a difference of temperature", "text": "delta degF", "symbol": "Δ°F" },
   { "name": "empty text", "text": "", "symbol": null },
   { "name": "other text", "text": "counts of the bridge", "symbol": null },
