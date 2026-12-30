@@ -196,7 +196,8 @@ func DescribeNameMigration[K gorp.Key, E gorp.Entry[K]](
 			if expected == "" {
 				expected = kind + " " + gorp.FormatKey(e.GorpKey())[:8]
 			}
-			got := testutil.MustSucceed(gorp.WrapReader[K, E](tx).Get(ctx, e.GorpKey()))
+			reader := gorp.WrapReader[K, E](tx)
+			got := testutil.MustSucceed(reader.Get(ctx, e.GorpKey()))
 			gomega.Expect(nameOf(got)).To(gomega.Equal(expected))
 		},
 			ginkgo.Entry("only spaces", "  ", ""),
