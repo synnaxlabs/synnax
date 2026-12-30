@@ -79,7 +79,11 @@ describe("useListenForChanges", () => {
       s.name === name;
 
   it("should notify once for a new device, and not for a configured one", async () => {
-    const { statuses } = await renderListener(useListenForChanges, client);
+    const { statuses } = await renderListener(
+      useListenForChanges,
+      ADAPTER.useFound,
+      createTestClient(),
+    );
     const configured = await createTestDevice(driver);
     const old = await createTestDevice(driver);
     const device = await createConnected({ configured: false, rack: old.rack });
@@ -97,7 +101,11 @@ describe("useListenForChanges", () => {
     const old = await createTestDevice(driver);
     const device = await createConnected({ configured: false, rack: old.rack });
     const alone = await createConnected({ configured: false });
-    const { statuses } = await renderListener(useListenForChanges, client);
+    const { statuses } = await renderListener(
+      useListenForChanges,
+      ADAPTER.useFound,
+      createTestClient(),
+    );
     await waitFor(() => expect(statuses().filter(named(device))).toHaveLength(1));
     expect(statuses().filter(named(alone))).toEqual([]);
   });
