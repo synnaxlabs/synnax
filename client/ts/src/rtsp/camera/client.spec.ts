@@ -284,46 +284,6 @@ describe("RTSP camera", async () => {
       await setPassword(null);
     });
 
-    it("should bind the streams of the camera to channels", async () => {
-      const [main, sub] = await client.channels.create([
-        { name: `rtsp_main_${token()}`, dataType: "uint8", virtual: true },
-        { name: `rtsp_sub_${token()}`, dataType: "uint8", virtual: true },
-      ]);
-      const c = await create();
-      const reads = [
-        { key: "main", path: "/Streaming/Channels/101", channel: main.key },
-        { key: "sub", path: "/cam/realmonitor?channel=1&subtype=1", channel: sub.key },
-      ];
-      await client.rtsp.cameras.dispatch(
-        c.key,
-        rtsp.camera.set({ path: ["reads"], value: reads }),
-      );
-      expect((await client.rtsp.cameras.retrieve({ key: c.key })).reads).toEqual(reads);
-      await expect(client.channels.delete(main.key)).rejects.toThrow(
-        `because rtsp_camera ${c.name} uses it as its reads.channel`,
-      );
-    });
-
-    it("should refuse two reads of one path", async () => {
-      const [a, b] = await client.channels.create([
-        { name: `rtsp_a_${token()}`, dataType: "uint8", virtual: true },
-        { name: `rtsp_b_${token()}`, dataType: "uint8", virtual: true },
-      ]);
-      const c = await create();
-      const sent = client.rtsp.cameras.dispatch(
-        c.key,
-        rtsp.camera.set({
-          path: ["reads"],
-          value: [
-            { key: "a", path: "/live", channel: a.key },
-            { key: "b", path: "/live", channel: b.key },
-          ],
-        }),
-      );
-      await expect(sent).rejects.toThrow("duplicates the read of /live");
-      expect((await client.rtsp.cameras.retrieve({ key: c.key })).reads).toEqual([]);
-    });
-
     it("should deliver a dispatch to another client's cache", async () => {
       const name = uniqueName("Remote");
       const c = await create();

@@ -63,7 +63,10 @@ func readTree(
 	}
 	env, err = env.Keep(stored, links, func(l imex.Link, key string) (bool, error) {
 		name, err := recs.nameOf(l, key)
-		return name == imex.Name{}, err
+		if err != nil {
+			return false, err
+		}
+		return name == imex.Name{}, nil
 	}, channels.LinkWriter(ctx, snap, opts.Retrievable))
 	if err != nil {
 		return imex.Envelope{}, nil, err
@@ -193,7 +196,10 @@ func resolveLinks(
 			wrong = append(wrong, validate.PathedError(err, at...))
 			return name, true, nil
 		}
-		return imex.Name{Text: id.Key}, true, err
+		if err != nil {
+			return imex.Name{}, false, err
+		}
+		return imex.Name{Text: id.Key}, true, nil
 	})
 	if err = errors.Join(append(wrong, err)...); err != nil {
 		return imex.Envelope{}, err

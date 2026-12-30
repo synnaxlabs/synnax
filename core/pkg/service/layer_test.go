@@ -600,7 +600,6 @@ var _ = Describe("Layer", func() {
 					Serial:     470010001,
 					Connection: labjackdevice.ConnectionUSB,
 					Model:      labjackdevice.ModelT7,
-					Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
 				}
 				Expect(gorp.NewCreate[labjackdevice.Key, *labjackdevice.Device]().
 					Entry(&d).
@@ -1677,6 +1676,15 @@ var _ = Describe("Layer", func() {
 			Expect(open(ctx, node, "short")).To(Succeed())
 			Expect(open(ctx, node, "short")).To(Succeed())
 		})
+		It("Should open with a common password that is already stored", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			createLegacyUser(ctx, node, "root", "manchesterunited")
+			Expect(open(ctx, node, "manchesterunited")).To(Succeed())
+			Expect(open(ctx, node, "passwordpassword")).
+				To(MatchError(ContainSubstring("password: is too common")))
+		})
 		It("Should not open when a short password replaces the stored one", func(
 			ctx SpecContext,
 		) {
@@ -2089,6 +2097,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("RTSPCamera", resource.TypeRTSPCamera),
 		Entry("Scale", resource.TypeScale),
+		Entry("TextStyle", resource.TypeTextStyle),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
 		Entry("SerialPort", resource.TypeSerialPort),
@@ -2166,7 +2175,6 @@ var _ = Describe("Resource search", Ordered, func() {
 			Serial:     440010001,
 			Connection: labjackdevice.ConnectionEthernet,
 			Model:      labjackdevice.ModelT4,
-			Ports:      labjackdevice.Ports{Variant: labjackdevice.T4Ports{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[labjackdevice.Key, *labjackdevice.Device]().

@@ -26,7 +26,6 @@ const createDevice = async (identifier = "") => {
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
 };
 

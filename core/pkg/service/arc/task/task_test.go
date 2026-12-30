@@ -81,6 +81,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/tetratelabs/wazero/experimental"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -1332,6 +1333,55 @@ var _ = Describe("Task", func() {
 			stopRun()
 		})
 
+		It("Should close the WASM guest when a start panics", func(ctx SpecContext) {
+			in := createVirtualCh(ctx, "panic_in", telem.Float32T)
+			prog := arc.Text{Raw: fmt.Sprintf(`
+				func double(v f32) f32 {
+					return v * 2
+				}
+				%[1]s -> double(%[1]s)
+			`, in.Name)}
+			t := newTask(ctx, newFactoryWith(
+				func(
+					ctx context.Context,
+					key uuid.UUID,
+					_ rack.Key,
+				) (svcarc.AutomationArc, error) {
+					module, err := arc.CompileText(ctx, prog, symbol.NewRoot(
+						resolver.New(channelSvc, db, nil),
+						stl.NewSymbols(),
+					))
+					if err != nil {
+						return svcarc.AutomationArc{}, err
+					}
+					// A series has no density, so the creation of the node panics.
+					for _, f := range module.Functions {
+						if f.Key == "double" {
+							f.Outputs[0].Type = arctypes.Series(arctypes.F32())
+						}
+					}
+					return svcarc.AutomationArc{
+						Key:     key,
+						Name:    "test-arc",
+						Source:  svcarc.Source{Variant: svcarc.TextSource{Text: prog}},
+						Program: &module,
+					}, nil
+				},
+			))
+			var closed atomic.Int32
+			startCtx := experimental.WithCloseNotifier(
+				ctx,
+				experimental.CloseNotifyFunc(func(context.Context, uint32) {
+					closed.Add(1)
+				}),
+			)
+			Expect(func() {
+				Expect(t.Exec(startCtx, task.Command{Type: "start"})).To(Succeed())
+			}).To(Panic())
+			Expect(closed.Load()).To(BeNumerically(">", 0))
+			Expect(t.Stop(ctx)).To(Succeed())
+		})
+
 		It("Should support restart after stop", func(ctx SpecContext) {
 			Expect(arcTask.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 			Expect(arcTask.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
@@ -1423,6 +1473,20 @@ var _ = Describe("Task", func() {
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 				To(Succeed())
+			// The first writer in the process reserves its segments in the log and does
+			// not wait for it, so faults could fail that entry and the first write with
+			// it. The log keeps its order, so a later durable entry proves the reserve.
+			after := createStored(ctx, "after_open")
+			durable := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           []channel.Key{after.Key()},
+				ArrivalTimed:   new(true),
+			}))
+			Expect(durable.Write(frame.NewUnary(
+				after.Key(),
+				telem.NewSeriesV[uint8](1),
+			))).To(BeTrue())
+			Expect(durable.Close()).To(Succeed())
 			faultyFS.SetOptions(faults(out)...)
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -1474,18 +1538,29 @@ var _ = Describe("Task", func() {
 		)
 
 		// stopWithFaults starts a copy with faults, waits until the copy is stored, and
-		// stops the task, which syncs the writer. It returns the status of the stop and
-		// the channel that the task writes.
+		// stops the task, which syncs the writer. The writer streams the copy once it
+		// is stored. A read of storage can miss it, since a sync 1 s after the start
+		// also fails and takes it back. It returns the status of the stop and the
+		// channel that the task writes.
 		stopWithFaults := func(
 			ctx SpecContext,
 			faults func(out channel.Channel) []fstestutil.FaultyFSOption,
 		) (task.Status, channel.Channel) {
 			GinkgoHelper()
-			t, svcTask, out := startFailedWrite(ctx, copySrc, faults)
-			Eventually(func() []uint8 {
-				values, _ := readStored(ctx, out)
-				return values
-			}).Should(HaveLen(1))
+			var responses <-chan framer.StreamerResponse
+			t, svcTask, out := startFailedWrite(
+				ctx,
+				copySrc,
+				func(out channel.Channel) []fstestutil.FaultyFSOption {
+					var stop func()
+					responses, stop = openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+					DeferCleanup(stop)
+					return faults(out)
+				},
+			)
+			var res framer.StreamerResponse
+			Eventually(ctx, responses).Should(Receive(&res))
+			Expect(res.Frame.Get(out.Key()).Series).To(HaveLen(1))
 			Expect(t.Exec(ctx, task.Command{Type: "stop", Key: "cmd-stop"})).
 				To(Succeed())
 			stat := retrieve(ctx, svcTask)
@@ -7412,6 +7487,39 @@ START => main()
 				}).Should(Succeed())
 			},
 		)
+	})
+
+	It("Should run a program that uses a str series", func(ctx SpecContext) {
+		out := createVirtualCh(ctx, "str_series_out", telem.StringT)
+		responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+		DeferCleanup(stop)
+		prog := arc.Text{Raw: fmt.Sprintf(`
+			func unused(s series str) series str {
+				t series str $= []
+				t = s[1:]
+				t[0] += "x"
+				return t
+			}
+			func output() {
+				names := ["a", "b"] + "c"
+				names[0] = "d"
+				same := names != ["d", "d"]
+				r := f"{same[1]}"
+				for name := names {
+					r = r + " " + name
+				}
+				%s = r
+			}
+			interval(period=50ms) -> output()
+		`, out.Name)}
+		startText(ctx, prog, "test-str-series")
+		Eventually(func(g Gomega) {
+			var res framer.StreamerResponse
+			g.Expect(responses).To(Receive(&res))
+			g.Expect(res.Frame.Get(out.Key()).Series).To(HaveLen(1))
+			g.Expect(res.Frame.Get(out.Key()).Series[0].Unmarshal[string]()).
+				To(Equal([]string{"true d bc"}))
+		}).Should(Succeed())
 	})
 
 	Describe("Flows into a channel of another data type", func() {

@@ -52,9 +52,8 @@ const field = (
 
 /** @returns the fit of message to shape, as find gives it for one ICD. */
 const fitOf = (s: ICD.Reuse.Shape, m: icd.Message): ICD.Reuse.Fit | undefined =>
-  ICD.Reuse.find({ shapes: [s], stored: new Set() }, [
-    { key: uuid.create(), name: "ICD", messages: [m] },
-  ]).reading?.fits[0];
+  ICD.Reuse.find([s], [{ key: uuid.create(), name: "ICD", messages: [m] }]).reading
+    ?.fits[0];
 
 describe("Reuse", () => {
   describe("shapeOf", () => {
@@ -294,21 +293,10 @@ describe("Reuse", () => {
     const other = message([field("/pressure", "float")], undefined, "other");
 
     it("should list the messages that fit by fields held, most first", () => {
-      expect(
-        ICD.Reuse.fitsOf(shape([temp, rpm]), [one, other, both], new Set()),
-      ).toEqual([
+      expect(ICD.Reuse.fitsOf(shape([temp, rpm]), [one, other, both])).toEqual([
         { message: both, missing: [] },
         { message: one, missing: ["/rpm"] },
       ]);
-    });
-
-    it("should list a stored message before one that holds more fields", () => {
-      const fits = ICD.Reuse.fitsOf(
-        shape([temp, rpm]),
-        [both, one],
-        new Set([one.key]),
-      );
-      expect(fits.map(({ message }) => message.name)).toEqual(["one", "both"]);
     });
   });
 
@@ -316,10 +304,6 @@ describe("Reuse", () => {
     const temp = sampled("/temp", "float");
     const rpm = sampled("/rpm", "float");
     const plant = shape([temp, rpm]);
-    const source = (
-      shapes: ICD.Reuse.Shape[],
-      stored: icd.MessageKey[] = [],
-    ): ICD.Reuse.Source => ({ shapes, stored: new Set(stored) });
     const create = (...messages: icd.Message[]) =>
       icd.icdZ.parse({ name: "ICD", messages });
     const one = message([field("/temp", "float")]);
@@ -328,7 +312,7 @@ describe("Reuse", () => {
     it("should read the ICD whose message holds the most fields", () => {
       const a = create(one);
       const b = create(both);
-      expect(ICD.Reuse.find(source([plant]), [a, b])).toEqual({
+      expect(ICD.Reuse.find([plant], [a, b])).toEqual({
         reading: { icd: b.key, name: "ICD", fits: [{ message: both, missing: [] }] },
         candidates: [
           { icd: b.key, name: "ICD", fits: [[{ message: both, missing: [] }]] },
@@ -336,28 +320,17 @@ describe("Reuse", () => {
       });
     });
 
-    it("should read a stored message over one that holds more fields", () => {
-      const a = create(one);
-      const b = create(both);
-      const { reading } = ICD.Reuse.find(source([plant], [one.key]), [a, b]);
-      expect(reading).toEqual({
-        icd: a.key,
-        name: "ICD",
-        fits: [{ message: one, missing: ["/rpm"] }],
-      });
-    });
-
     it("should read the home ICD when two ICDs fit equally", () => {
       const a = create(both);
       const b = create(message([field("/temp", "float"), field("/rpm", "float")]));
-      expect(ICD.Reuse.find(source([plant]), [a, b], b.key).reading?.icd).toBe(b.key);
+      expect(ICD.Reuse.find([plant], [a, b], b.key).reading?.icd).toBe(b.key);
     });
 
     it("should read nothing when two ICDs fit equally and neither is home", () => {
       const a = create(both);
       const b = create(message([field("/temp", "float"), field("/rpm", "float")]));
       const c = create(one);
-      const { reading, candidates } = ICD.Reuse.find(source([plant]), [a, c, b]);
+      const { reading, candidates } = ICD.Reuse.find([plant], [a, c, b]);
       expect(reading).toBeUndefined();
       expect(candidates.map(({ icd }) => icd)).toEqual([a.key, b.key]);
     });
@@ -374,7 +347,7 @@ describe("Reuse", () => {
       });
       const a = create(both, twin, fault);
       const faults = shape([sampled("/fault", "string")], "/fault");
-      const result = ICD.Reuse.find(source([plant, faults]), [a, create(one)], a.key);
+      const result = ICD.Reuse.find([plant, faults], [a, create(one)], a.key);
       expect(result.reading?.fits).toEqual([
         undefined,
         { message: fault, missing: [] },
@@ -392,7 +365,7 @@ describe("Reuse", () => {
       });
       const a = create(temps);
       const fault = shape([sampled("/fault", "string")], "/fault");
-      const { reading } = ICD.Reuse.find(source([fault, shape([temp], "/temp")]), [a]);
+      const { reading } = ICD.Reuse.find([fault, shape([temp], "/temp")], [a]);
       expect(reading).toEqual({
         icd: a.key,
         name: "ICD",
@@ -402,7 +375,7 @@ describe("Reuse", () => {
 
     it("should give no candidates when no message fits", () => {
       const a = create(message([field("/pressure", "float")]));
-      expect(ICD.Reuse.find(source([plant]), [a])).toEqual({ candidates: [] });
+      expect(ICD.Reuse.find([plant], [a])).toEqual({ candidates: [] });
     });
   });
 });
