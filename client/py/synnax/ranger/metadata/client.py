@@ -77,7 +77,8 @@ class Client:
     def create(self, key: str | dict[str, Any], value: Any = None) -> None:
         """Creates pairs on the range. Change the value of a pair with set.
 
-        :raises ValidationError: If the range has a pair with one of the keys.
+        :raises PathError: If the range has a pair with one of the keys. The path is the
+            position of the pair and `key`.
         """
         items = {key: value} if isinstance(key, str) else key
         pairs = [Pair(range=self._rng_key, key=k, value=v) for k, v in items.items()]

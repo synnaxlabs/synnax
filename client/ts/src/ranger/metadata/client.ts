@@ -56,7 +56,8 @@ export class Client {
 
   /**
    * Creates pairs on the range. Change the value of a pair with set.
-   * @throws {ValidationError} if the range has a pair with one of the keys.
+   * @throws {PathError} if the range has a pair with one of the keys. The path is the
+   * position of the pair and `key`.
    */
   async create(key: string, value: string, opts?: query.WriteOptions): Promise<void>;
   async create(pairs: Record<string, string>, opts?: query.WriteOptions): Promise<void>;
