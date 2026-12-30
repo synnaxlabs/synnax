@@ -77,7 +77,17 @@ export const Select = ({
         inline && CSS.BM("unit-select", "inline"),
       )}
       triggerProps={
-        inline ? { variant: "shadow", hideCaret: true, ...triggerProps } : triggerProps
+        inline
+          ? {
+              variant: "shadow",
+              hideCaret: true,
+              ...triggerProps,
+              className: CSS.cls(
+                triggerProps?.className,
+                CSS.BE("unit-select", "inline-trigger"),
+              ),
+            }
+          : triggerProps
       }
       dialogProps={DIALOG_PROPS}
       footer={

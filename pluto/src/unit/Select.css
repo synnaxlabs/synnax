@@ -19,7 +19,7 @@
 }
 
 /* The negative margin gives the highlight room without moving the text. */
-.pluto-unit-select--inline .lyra-dialog__trigger {
+.pluto-unit-select__inline-trigger {
     block-size: auto;
     inline-size: auto;
     margin-inline: -0.75rem;
