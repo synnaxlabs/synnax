@@ -6,6 +6,7 @@ actiongraph
 actool
 addf
 addopts
+admindir
 advapi
 advfirewall
 adyen
@@ -179,6 +180,7 @@ chassispb
 checkpointer
 ches
 choco
+chrony
 chst
 cigps
 CISA
@@ -650,6 +652,7 @@ nethttp
 netsh
 networkidle
 newermt
+nicaiu
 nichassis
 nichassisversions
 nico
@@ -710,6 +713,7 @@ opcuatls
 opcuav
 operationlimits
 opfs
+opkg
 oracleparser
 orientable
 ossl
@@ -766,6 +770,7 @@ prefault
 prerendered
 prerenders
 pressurant
+procthrottlemin
 projectv
 projectversions
 prosys
@@ -1169,6 +1174,7 @@ websocketserver
 websocketserverversions
 welcomefinishpage
 werror
+windir
 wita
 wordlists
 wordmark
