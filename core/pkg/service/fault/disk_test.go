@@ -176,19 +176,57 @@ var _ = Describe("Disk statuses", func() {
 		Eventually(shown).WithArguments(ctx).Should(beFull(since))
 	})
 
-	It("Should keep the start of a low disk when it has fewer days left", func(
+	DescribeTable("Should keep the start of a fault that storage reports again", func(
 		ctx SpecContext,
+		key string,
+		first, second error,
+		text string,
 	) {
-		const key = "storage_fault/disk_low"
 		reporter.Bind(store.db, store.statuses)
-		reporter.Handle(storage.DiskLowError{Days: 5})
+		reporter.Handle(first)
 		Eventually(shown).WithArguments(ctx).Should(HaveKey(key))
 		began := shown(ctx)[key].Time
-		reporter.Handle(storage.DiskLowError{Days: 4})
+		reporter.Handle(second)
 		Eventually(shown).WithArguments(ctx).Should(HaveKeyWithValue(key, SatisfyAll(
-			HaveField("Description", ContainSubstring("about 4 days")),
+			HaveField("Description", ContainSubstring(text)),
 			HaveField("Time", began),
 		)))
+	},
+		Entry(
+			"when a low disk has fewer days left",
+			"storage_fault/disk_low",
+			storage.DiskLowError{Days: 5},
+			storage.DiskLowError{Days: 4},
+			"about 4 days",
+		),
+		Entry(
+			"when one more checkpoint fails",
+			"storage_fault/checkpoint",
+			errors.Wrap(cesium.ErrCheckpointFailed, "first"),
+			errors.Wrap(cesium.ErrCheckpointFailed, "second"),
+			"Second",
+		),
+		Entry(
+			"when a part still cannot be read",
+			"storage_fault/part/7",
+			cesium.PartError{ID: 7, Err: errors.New("first")},
+			cesium.PartError{ID: 7, Err: errors.New("second")},
+			"second",
+		),
+	)
+
+	It("Should take the time of the last event of a kind that does not last", func(
+		ctx SpecContext,
+	) {
+		const key = "storage_fault/log_sync"
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.Wrap(cesium.ErrLogSyncFailed, "first"))
+		Eventually(shown).WithArguments(ctx).Should(HaveKey(key))
+		first := shown(ctx)[key].Time
+		reporter.Handle(errors.Wrap(cesium.ErrLogSyncFailed, "second"))
+		Eventually(shown).WithArguments(ctx).Should(HaveKeyWithValue(key,
+			HaveField("Time", BeNumerically(">", first)),
+		))
 	})
 
 	It("Should keep the start of a condition that lasts through a restart", func(

@@ -268,17 +268,18 @@ func (r *Reporter) Run(ctx context.Context) error {
 	}
 }
 
-// keepStarts gives each condition in pending that shows already the time of its stored
-// status, so the time says since when the condition holds. Storage reports a condition
-// again at each open, and a low disk each time that it has fewer days left.
-// trackDiskFull keeps the start of a full disk, which can also move back.
+// keepStarts gives each lasting fault in pending that shows already the time of its
+// stored status, so the time says since when the fault lasts. Storage reports such a
+// fault again and again: at each open, at each log switch, or each time that a low disk
+// has fewer days left.
 func keepStarts(
 	ctx context.Context,
 	tx gorp.Tx,
 	pending map[string]status.Status[any],
 ) error {
 	keys := lo.Filter(lo.Keys(pending), func(key string, _ int) bool {
-		return isCondition(key) && key != diskFullKey
+		// trackDiskFull keeps the start of a full disk, which can also move back.
+		return key != diskFullKey && isLasting(key)
 	})
 	if len(keys) == 0 {
 		return nil
@@ -548,6 +549,14 @@ func isCondition(key string) bool {
 		key == diskFullKey ||
 		key == diskLowKey ||
 		strings.HasPrefix(key, metadataKey+"/")
+}
+
+// isLasting reports whether key is the status of a fault that storage reports again
+// while it lasts. Each other status is of one event, such as samples that storage lost.
+func isLasting(key string) bool {
+	return isCondition(key) ||
+		key == checkpointKey ||
+		strings.HasPrefix(key, partKey+"/")
 }
 
 // channelKey returns the key of the channel that Cesium names in err.
