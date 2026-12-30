@@ -12,8 +12,10 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { ReactElement } from "react";
 
-import { Panel } from "@/platform/panel";
-import { Session } from "@/session";
+import { Page } from "@/platform/page";
+
+/** The key of the section of the Library that shows scales. */
+export const LIBRARY_SECTION = "scales";
 
 export interface OpenInLibraryProps {
   scale: scale.Key;
@@ -21,15 +23,7 @@ export interface OpenInLibraryProps {
 
 /** Opens the Library at a scale, with its calibration sheet and its uses. */
 export const OpenInLibrary = ({ scale: item }: OpenInLibraryProps): ReactElement => {
-  const openTab = Panel.useOpenTab();
-  const dispatch = Session.useDispatch();
-  const handleClick = (): void => {
-    dispatch(Session.Nav.selectSection({ page: "library", section: "scales", item }));
-    openTab(
-      { variant: "view", type: "library" },
-      { singleton: true, draft: { name: "Library" } },
-    );
-  };
+  const handleClick = Page.useOpen("library", LIBRARY_SECTION, item);
   return (
     <Button.Button
       variant="text"

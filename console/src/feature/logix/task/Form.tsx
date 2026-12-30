@@ -9,7 +9,7 @@
 
 import "@/feature/logix/task/Task.css";
 
-import { channel, logix, query, type scale } from "@synnaxlabs/client";
+import { channel, logix, query } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -18,14 +18,9 @@ import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel as PChannel, Synnax, Telem } from "@synnaxlabs/pluto";
 import { DataType, deep } from "@synnaxlabs/x";
-import { createContext, type FC, type ReactElement, useContext, useState } from "react";
+import { type FC, type ReactElement, useState } from "react";
 
 import { Controller } from "@/feature/logix/controller";
-import {
-  getBoundChannel,
-  newChannelName,
-  planChannels,
-} from "@/feature/logix/task/configure";
 import type { Side } from "@/feature/logix/task/side";
 import { type Channel, tagKey } from "@/feature/logix/task/types";
 import { Device } from "@/platform/device";
@@ -77,43 +72,45 @@ const UNSUPPORTED_DATA_TYPES = DataType.ALL.filter(
 const TRIGGER_PROPS: Select.SingleTriggerProps = { variant: "shadow" };
 
 interface DataTypeFieldProps extends FieldProps {
-  /** The channel that the controller binds to the tag, or 0 for none. */
+  /** The channel of the entry, or 0 before deploying creates it. */
   channel: channel.Key;
+  /** Whether the entry has a scale. */
+  scaled: boolean;
 }
 
 /**
  * Picks the data type of the channel that deploying creates. Once the channel exists,
  * it shows the data type of the channel, and a pick changes the channel itself.
  */
-const DataTypeField = ({ path, channel: key }: DataTypeFieldProps): ReactElement => {
-  const field = Form.useField(path.dataType);
+const DataTypeField = ({
+  path,
+  channel: key,
+  scaled,
+}: DataTypeFieldProps): ReactElement => {
+  const stored = Form.useFieldValue(path.dataType, { optional: true });
+  const { set, mode } = Form.useContext();
   const bound = PChannel.useResultDataType(key === 0 ? null : { key }).data;
   const { update } = PChannel.useEdit();
   const canUpdate = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
   const handleChange = (picked: string) => {
     const dataType = logix.dataTypeZ.parse(picked);
     // A new tag gets a new channel, which takes the last pick.
-    field.onChange(dataType);
+    set(path.dataType, dataType);
     if (bound != null) update({ key, dataType });
   };
+  const created = scaled ? DataType.FLOAT64 : DataType.FLOAT32;
   return (
     <Telem.SelectDataType
-      value={bound?.toString() ?? field.value}
+      value={(bound ?? stored ?? created).toString()}
       onChange={handleChange}
       disabled={bound != null && !canUpdate}
-      preview={field.preview}
+      preview={mode === "preview"}
       hideDataTypes={UNSUPPORTED_DATA_TYPES}
       location="bottom"
       triggerProps={TRIGGER_PROPS}
     />
   );
 };
-
-/** The controller of the form, for each entry of its list. */
-const ControllerContext = createContext<logix.controller.Controller | null>(null);
-ControllerContext.displayName = "Logix.Task.ControllerContext";
-
-const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 const EMPTY_CONTENT = (
   <Empty.Action message="No channels in task. Drag a tag from the browser, or add a channel." />
@@ -129,8 +126,11 @@ export interface CreateFormParams<C extends Channel> {
   side: Side<C>;
   createChannel: (channels: C[], copy?: string) => C;
   tareable?: boolean;
-  /** @returns the path of a channel's scale. Absent for a task that takes no scales. */
-  getScalePath?: (channel: deep.Path<C>) => deep.Target<scale.Key | undefined>;
+  /**
+   * @returns where a channel keeps its scale and saves its raw readings. Absent for a
+   * task that takes no scales.
+   */
+  getScaling?: (channel: deep.Path<C>) => Scale.Paths;
 }
 
 /** @returns the channel list of a task, with a tag and a data type for each channel. */
@@ -139,42 +139,36 @@ export const createForm = <C extends Channel>({
   side,
   createChannel,
   tareable,
-  getScalePath,
+  getScaling,
 }: CreateFormParams<C>): FC => {
   const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
     const entry = path[itemKey];
     const fields = deep.widen<Channel>(entry);
     const channel = Form.useFieldValue<C>(entry);
-    const planned = Task.usePlannedName(channel.key);
-    const controller = useContext(ControllerContext);
-    const bound = controller == null ? 0 : getBoundChannel(controller, channel, side);
-    const name = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
+    const key = side.get(channel);
+    const { scale }: Scale.TypedInput = channel;
     const [open, setOpen] = useState(false);
-    const scalePath = Scale.shows(channel) ? getScalePath?.(entry) : undefined;
-    const { set } = Form.useContext();
-    // A new channel keeps the fraction of its scaled values. The user can pick another
-    // data type after.
-    const handleScaled = () => {
-      if (bound === 0) set(fields.dataType, "float64");
-    };
+    const paths = Scale.shows(channel) ? getScaling?.(entry) : undefined;
     const item = (
       <Task.Views.ListChannelItem
         {...rest}
         itemKey={itemKey}
         path={entry}
-        channel={side.get(channel)}
-        defaultName={planned ?? name}
+        cmdPath={side.commands ? side.path(entry) : undefined}
+        channel={key}
+        skipped={channel.disabled}
+        selectable
       >
         <List.Cell>
           <TagField path={fields} />
         </List.Cell>
         <List.Cell>
-          <DataTypeField path={fields} channel={bound} />
+          <DataTypeField path={fields} channel={key} scaled={scale != null} />
         </List.Cell>
-        {getScalePath != null && (
+        {getScaling != null && (
           <List.Cell>
-            {scalePath != null && (
-              <Scale.Toggle path={scalePath} open={open} onOpenChange={setOpen} />
+            {paths != null && (
+              <Scale.Toggle path={paths.path} open={open} onOpenChange={setOpen} />
             )}
           </List.Cell>
         )}
@@ -183,13 +177,14 @@ export const createForm = <C extends Channel>({
     return (
       <>
         {item}
-        {open && scalePath != null && (
+        {open && paths != null && (
           <Scale.Drawer
-            path={scalePath}
+            {...paths}
             channels={path}
-            channel={side.get(channel)}
-            defaultName={planned ?? name ?? ""}
-            onScaled={handleScaled}
+            channelPath={side.path(entry)}
+            tareable={tareable}
+            skipped={channel.disabled}
+            dataTypePath={key === 0 ? fields.dataType : undefined}
           />
         )}
       </>
@@ -200,11 +195,6 @@ export const createForm = <C extends Channel>({
   const Content = ({
     device: controller,
   }: Device.TaskFormContentProps<logix.controller.Controller>): ReactElement => {
-    const channels = Form.useFieldValue<C[]>(path);
-    const [plan] = Task.useChannelPlans(
-      [{ key: controller.key, bindings: controller[side.bindings], channels }],
-      (planner) => [planChannels(planner, controller, channels, side)],
-    );
     const ctx = Form.useContext();
     const client = Synnax.use();
     const { push } = Form.useFieldList(path);
@@ -221,7 +211,7 @@ export const createForm = <C extends Channel>({
     // The Synnax channel can have another data type than the task stores for it.
     const createCopy = (channels: C[], copy?: string): C => {
       const source = Task.channelToCopy(channels, copy);
-      const key = source == null ? 0 : getBoundChannel(controller, source, side);
+      const key = source == null ? 0 : side.get(source);
       const bound = key === 0 ? undefined : client?.channels.watch(key).getCached();
       const created = createChannel(channels, copy);
       if (!query.isLive(bound)) return created;
@@ -256,26 +246,21 @@ export const createForm = <C extends Channel>({
       canDrop,
       onDrop: handleDrop,
     });
-    const resolve = (c: C): Partial<C> | null =>
-      plan == null || c.disabled ? null : side.set(plan.channels.get(c.key) ?? 0);
     return (
-      <ControllerContext value={controller}>
-        <Task.PlannedNames value={plan?.creates ?? NO_NAMES}>
-          {!isPreview && <Controller.Browser controller={controller} />}
-          <Task.Views.List
-            path={path}
-            createChannel={createCopy}
-            contextMenuItems={Task.readChannelContextMenuItem}
-            tareable={tareable}
-            listItem={listItem}
-            resolve={resolve}
-            columns={getScalePath == null ? COLUMNS : SCALED_COLUMNS}
-            checkable
-            emptyContent={isPreview ? undefined : EMPTY_CONTENT}
-            {...(isPreview ? {} : dropProps)}
-          />
-        </Task.PlannedNames>
-      </ControllerContext>
+      <>
+        {!isPreview && <Controller.Browser controller={controller} />}
+        <Task.Views.List
+          path={path}
+          createChannel={createCopy}
+          contextMenuItems={Task.readChannelContextMenuItem}
+          tareable={tareable}
+          listItem={listItem}
+          columns={getScaling == null ? COLUMNS : SCALED_COLUMNS}
+          checkable
+          emptyContent={isPreview ? undefined : EMPTY_CONTENT}
+          {...(isPreview ? {} : dropProps)}
+        />
+      </>
     );
   };
   return Device.wrapTaskForm({

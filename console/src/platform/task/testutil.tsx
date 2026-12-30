@@ -32,7 +32,16 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Panel } from "@synnaxlabs/pluto";
 import { latestSample } from "@synnaxlabs/pluto/ether";
-import { caseconv, id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  caseconv,
+  DataType,
+  deep,
+  id,
+  sync,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -246,6 +255,7 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
   name: "Test Task",
   type: "test",
   configHash: "",
+  tares: [],
   status: createTaskStatus({
     variant: "disabled",
     message: "Task not deployed",
@@ -408,6 +418,46 @@ export const renderInTaskForm = async (
   return { ...result, form: formRef, tabKey };
 };
 
+interface PlanOptions {
+  key: task.Key;
+  /** The config that the answer is about. */
+  config: unknown;
+}
+
+const SLOT_ANSWERS = "slotAnswers";
+
+/**
+ * Gives client an answer of the Core with the planned name of each channel path.
+ * @returns the key of the task that the answer is about, for the values of its form.
+ */
+export const planChannelNames = (
+  client: Synnax,
+  names: [deep.Target<channel.Key>, string][],
+  { key = uuid.create(), config = {} }: Partial<PlanOptions> = {},
+): task.Key => {
+  const slots = names.map(([path, name]) => [
+    String(path),
+    {
+      path: String(path).split(deep.SEPARATOR),
+      name,
+      dataType: DataType.FLOAT32,
+      accepts: [DataType.FLOAT32],
+    },
+  ]);
+  client.tasks[SLOT_ANSWERS].set(key, {
+    key,
+    config,
+    slots: Object.fromEntries(slots),
+  });
+  return key;
+};
+
+/** Waits until the Core has named the channels of the task. */
+export const awaitChannelSlots = async (client: Synnax, key: task.Key): Promise<void> =>
+  await waitFor(() =>
+    expect(client.tasks.channelSlots.watch(key).getCached()).toBeTruthy(),
+  );
+
 export interface RenderInTaskFormWithClientOptions extends RenderInTaskFormOptions {
   client?: Synnax | null;
 }
@@ -448,6 +498,8 @@ export const renderInTaskFormWithClient = async (
     client,
     preloadedState,
     store,
+    telemetry: true,
+    additionalRegistry: latestSample.REGISTRY,
   });
   const panelKey = uuid.create();
   const tabKey = uuid.create();
@@ -622,7 +674,10 @@ export const preloadForms = async (forms: Forms): Promise<void> => {
  * it from the render helper of any spec that queries form fields.
  */
 export const awaitEditableForm = async (): Promise<void> => {
-  await screen.findByRole("textbox", { name: "Name" });
+  // The selected entry can have a Name field too, which comes after the task's.
+  await waitFor(() =>
+    expect(screen.getAllByRole("textbox", { name: "Name" })[0]).toBeEnabled(),
+  );
 };
 
 /**
@@ -756,7 +811,29 @@ export const selectFromDropdown = async (
   optionText: string,
   search?: string,
 ): Promise<void> => {
-  const trigger = await findDialogTriggerByText(triggerText);
+  await pickFrom(await findDialogTriggerByText(triggerText), optionText, search);
+};
+
+/** Picks an existing channel in the channel select that trigger opens. */
+export const pickChannel = async (trigger: HTMLElement, name: string): Promise<void> =>
+  await pickFrom(trigger, name, "Search channels...");
+
+/**
+ * @returns the trigger of the first select in the section of the details with the
+ * title, such as "Command channel".
+ */
+export const findSectionSelect = async (title: string): Promise<HTMLElement> => {
+  const heading = await screen.findByRole("heading", { name: title });
+  const section = heading.closest<HTMLElement>(".lyra-form-section");
+  if (section == null) throw new Error(`${title} is not the title of a section`);
+  return within(section).getAllByRole("button")[0];
+};
+
+const pickFrom = async (
+  trigger: HTMLElement,
+  optionText: string,
+  search?: string,
+): Promise<void> => {
   // Opening the list and searching it render parts that can suspend on a query.
   await act(async () => fireEvent.click(trigger));
   const dialog = await waitFor(() => {
@@ -812,8 +889,8 @@ export const awaitCommand = async (
 };
 
 /**
- * Runs the action, then resolves with the arguments of the tare command that it sends
- * to the task.
+ * Runs the action, then answers the tare command that it sends to the task as a Driver
+ * does, and resolves with the arguments of the command.
  */
 export const awaitTare = async (
   client: Synnax,
@@ -823,7 +900,14 @@ export const awaitTare = async (
   const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
   try {
     await action();
-    return (await awaitCommand(streamer, taskKey, "tare")).args;
+    const cmd = await awaitCommand(streamer, taskKey, "tare");
+    await client.statuses.set(
+      createTaskStatus({
+        owner: task.resourceID(taskKey),
+        details: { cmd: cmd.key, running: true },
+      }),
+    );
+    return cmd.args;
   } finally {
     streamer.close();
   }

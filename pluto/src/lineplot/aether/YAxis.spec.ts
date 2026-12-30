@@ -94,6 +94,9 @@ const xCtx = (
     viewport: box.DECIMAL,
     container: region,
     hold,
+    resets: 0,
+    open: null,
+    yFrame: 0,
     breaksHidden,
     openBreaks: [],
     region,
@@ -205,12 +208,17 @@ describe("YAxis", () => {
       viewport: box.DECIMAL,
       container: REGION,
       hold: false,
+      resets: 0,
+      open: null,
+      yFrame: 0,
       breaksHidden: false,
       openBreaks: [],
       region: REGION,
       canvases,
       pointer: null,
       coordinates: across({ lower: 0, upper: 50 }),
+      held: false,
+      wasHeld: false,
     });
 
     it("should lay out ticks only in a frame of the lower canvas", () => {
@@ -246,6 +254,18 @@ describe("YAxis", () => {
       expect(lower()?.label).toEqual(canvasTest.TEXT_HEIGHT + 9);
       m.loadFonts();
       expect(lower()?.label).toEqual(29);
+    });
+
+    it("should measure its label at the size and weight that the label draws in", () => {
+      const m = mount({
+        axis: { label: "Pressure", labelLook: { size: 27, weight: 600 } },
+      });
+      const dimensions = vi.spyOn(m.text, "dimensions");
+      m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(dimensions).toHaveBeenCalledWith(
+        "Pressure",
+        expect.stringMatching(/^ ?600 27(\.0)?px /),
+      );
     });
 
     it("should lay out each y axis on its x axis, and only the lines that draw", () => {
@@ -561,6 +581,32 @@ describe("YAxis", () => {
         upper: 3,
       });
     });
+
+    const MANUAL = { lower: 200, upper: 200 };
+    const past = (axis: Record<string, unknown>) =>
+      mount({ axis: { bounds: MANUAL, ...axis } }).axis.bounds(
+        false,
+        across(bounds.INFINITE),
+      );
+
+    it("should start at a manual lower bound above the data", () => {
+      expect(past({ manualBounds: { lower: true } })).toEqual({
+        lower: 200,
+        upper: 299,
+      });
+    });
+
+    it("should end at a manual upper bound below the data", () => {
+      expect(
+        past({ bounds: { lower: -50, upper: -50 }, manualBounds: { upper: true } }),
+      ).toEqual({ lower: -149, upper: -50 });
+    });
+
+    it("should keep a span when a manual bound equals the far end of the data", () => {
+      expect(
+        past({ bounds: { lower: 100, upper: 100 }, manualBounds: { lower: true } }),
+      ).toEqual({ lower: 100, upper: 199 });
+    });
   });
 
   describe("xBounds", () => {
@@ -658,6 +704,16 @@ describe("XAxis", () => {
       expect(x.bounds(false)).toEqual({ lower: 0, upper: 50 });
     });
 
+    it("should keep the span of the data from a manual bound past it", () => {
+      const lines = { y1: [{ x: { lower: 0, upper: 10 } }] };
+      const later = { lower: 50, upper: 50 };
+      const lower = { bounds: later, manualBounds: { lower: true } };
+      expect(mount(lines, lower).bounds(false)).toEqual({ lower: 50, upper: 60 });
+      const earlier = { lower: -50, upper: -50 };
+      const upper = { bounds: earlier, manualBounds: { upper: true } };
+      expect(mount(lines, upper).bounds(false)).toEqual({ lower: -60, upper: -50 });
+    });
+
     it("should end every rolling line at the newest edge across y axes", () => {
       const x = mount({
         y1: [{ x: { lower: 0, upper: 30 }, edge: "rolling" }],
@@ -730,6 +786,9 @@ describe("XAxis", () => {
       hold: false,
       breaksHidden: false,
       viewport: box.DECIMAL,
+      resets: 0,
+      open: null,
+      yFrame: 0,
       openBreaks,
     });
     const segmentBounds = (x: lineplot.XAxis) =>
@@ -923,6 +982,9 @@ describe("XAxis", () => {
       hold: false,
       breaksHidden: false,
       viewport: box.DECIMAL,
+      resets: 0,
+      open: null,
+      yFrame: 0,
       openBreaks,
     });
     const view = (lower: number, upper: number): box.Box =>

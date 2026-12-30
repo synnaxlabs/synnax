@@ -454,9 +454,6 @@ func (rp *repairer) stampsOf(edge state.Ref) *stampSource {
 	return r
 }
 
-// stampDensity is the number of bytes of each stamp of a clock.
-const stampDensity = int64(telem.Bit64)
-
 // stampSource reads the stamps of n samples of a clock from the sample of index from
 // in a domain, which the pointers refs of the clock hold, in checked blocks.
 type stampSource struct {
@@ -498,7 +495,7 @@ func (r *stampSource) at(i int) (telem.TimeStamp, error) {
 			return 0, err
 		}
 		a := telem.NewAlignment(q.Pointer.Alignment.DomainIndex(), index)
-		off, ok := src.offset(q.Pointer, a, stampDensity)
+		off, ok := src.offset(q.Pointer, a, segment.StampSize)
 		if !ok {
 			break
 		}

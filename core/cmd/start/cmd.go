@@ -302,6 +302,12 @@ func GetCoreConfigFromViper(
 			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
 		)
 	}
+	// The config file of a service has no line for the default.
+	if viper.IsSet(FlagBackgroundDiskRate) {
+		cfg.backgroundDiskRate = new(
+			telem.Size(viper.GetInt64(FlagBackgroundDiskRate)) * telem.Megabyte,
+		)
+	}
 	return defaultCoreConfig().Override(cfg), nil
 }
 
@@ -333,13 +339,15 @@ func configFromFlags(ins alamos.Instrumentation) CoreConfig {
 			Username: viper.GetString(FlagUsername),
 			Password: viper.GetString(FlagPassword),
 		},
-		noDriver:             new(viper.GetBool(FlagNoDriver)),
-		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
-		readsChecked:         new(viper.GetBool(FlagCheckReads)),
-		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
-		disabledIntegrations: viper.GetStringSlice(FlagDisableIntegrations),
-		authMethods:          authMethodsFromViper(),
-		keyExchange:          security.KeyExchange(viper.GetString(flagKeyExchange)),
+		noDriver:               new(viper.GetBool(FlagNoDriver)),
+		updateBackupDisabled:   new(viper.GetBool(FlagNoUpdateBackup)),
+		secretsKeyResetAllowed: viper.GetBool(FlagResetSecretsKey),
+		readsChecked:           new(viper.GetBool(FlagCheckReads)),
+		compressionDisabled:    new(viper.GetBool(FlagNoCompression)),
+		enabledIntegrations:    viper.GetStringSlice(FlagEnableIntegrations),
+		disabledIntegrations:   viper.GetStringSlice(FlagDisableIntegrations),
+		authMethods:            authMethodsFromViper(),
+		keyExchange:            security.KeyExchange(viper.GetString(flagKeyExchange)),
 	}
 }
 

@@ -62,6 +62,35 @@ func OpenSSH(
 	key Key,
 	d Dialer,
 ) (*Session, error) {
+	p, err := openSSH(ctx, repository, key, d, transport.UploadPackServiceName)
+	if err != nil {
+		return nil, err
+	}
+	return newSession(ctx, p)
+}
+
+// OpenSSHPush is OpenSSH for a push.
+func OpenSSHPush(
+	ctx context.Context,
+	repository *url.URL,
+	key Key,
+	d Dialer,
+) (*PushSession, error) {
+	p, err := openSSH(ctx, repository, key, d, transport.ReceivePackServiceName)
+	if err != nil {
+		return nil, err
+	}
+	return newPushSession(ctx, p)
+}
+
+// openSSH starts the command service on the repository.
+func openSSH(
+	ctx context.Context,
+	repository *url.URL,
+	key Key,
+	d Dialer,
+	service string,
+) (*sshProtocol, error) {
 	hostKey, err := ParseHostKey(key.Host)
 	if err != nil {
 		return nil, validate.PathedError(err, "host_key")
@@ -81,16 +110,18 @@ func OpenSSH(
 	}
 	p := &sshProtocol{conn: c}
 	p.release = context.AfterFunc(ctx, p.end)
-	if err := p.start(address, repository, signer, hostKey); err != nil {
+	command := service + " " + quote(repository.Path)
+	user := repository.User.Username()
+	if err := p.start(address, user, command, signer, hostKey); err != nil {
 		return nil, errors.Combine(explain(ctx, err), p.Close())
 	}
-	return newSession(ctx, p)
+	return p, nil
 }
 
-// sshProtocol runs git-upload-pack on the host over one SSH connection.
+// sshProtocol runs a command of Git on the host over one SSH connection.
 type sshProtocol struct {
 	conn    *conn
-	stdin   io.WriteCloser
+	stdin   *input
 	stdout  io.Reader
 	stderr  io.Reader
 	release func() bool
@@ -98,18 +129,20 @@ type sshProtocol struct {
 	err     error
 }
 
-var _ protocol = (*sshProtocol)(nil)
+var (
+	_ protocol = (*sshProtocol)(nil)
+	_ receiver = (*sshProtocol)(nil)
+)
 
-// start logs in and starts the command on the host.
+// start logs in as user and starts command on the host.
 func (p *sshProtocol) start(
-	address string,
-	repository *url.URL,
+	address, user, command string,
 	signer ssh.Signer,
 	hostKey ssh.PublicKey,
 ) error {
 	trusted := false
 	sc, channels, requests, err := ssh.NewClientConn(p.conn, address, &ssh.ClientConfig{
-		User:              repository.User.Username(),
+		User:              user,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		HostKeyAlgorithms: hostKeyAlgorithms(hostKey),
 		HostKeyCallback: func(_ string, _ net.Addr, got ssh.PublicKey) error {
@@ -130,9 +163,11 @@ func (p *sshProtocol) start(
 	if err != nil {
 		return p.conn.cause(err)
 	}
-	if p.stdin, err = session.StdinPipe(); err != nil {
+	stdin, err := session.StdinPipe()
+	if err != nil {
 		return err
 	}
+	p.stdin = &input{WriteCloser: stdin}
 	stdout, err := session.StdoutPipe()
 	if err != nil {
 		return err
@@ -141,11 +176,30 @@ func (p *sshProtocol) start(
 	if p.stderr, err = session.StderrPipe(); err != nil {
 		return err
 	}
-	command := transport.UploadPackServiceName + " " + quote(repository.Path)
 	if err := session.Start(command); err != nil {
 		return p.conn.cause(err)
 	}
 	return nil
+}
+
+// input is what the command reads. The host can end the command before it reads all of
+// that, and then says why in its answer.
+type input struct {
+	io.WriteCloser
+	// ended reports whether a write came after the end of the command.
+	ended bool
+}
+
+func (i *input) Write(b []byte) (int, error) {
+	n, err := i.WriteCloser.Write(b)
+	i.ended = i.ended || errors.Is(err, io.EOF)
+	return n, err
+}
+
+func (i *input) Close() error {
+	err := i.WriteCloser.Close()
+	i.ended = i.ended || errors.Is(err, io.EOF)
+	return err
 }
 
 // output is what the command prints. It ends with the cause of a failed connection.
@@ -176,7 +230,7 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// AdvertisedReferencesContext implements protocol.
+// AdvertisedReferencesContext implements protocol and receiver.
 func (p *sshProtocol) AdvertisedReferencesContext(
 	context.Context,
 ) (*packp.AdvRefs, error) {
@@ -185,7 +239,7 @@ func (p *sshProtocol) AdvertisedReferencesContext(
 	if errors.Is(err, packp.ErrEmptyInput) {
 		return nil, p.refusal()
 	}
-	if errors.Is(err, packp.ErrEmptyAdvRefs) || (err == nil && refs.IsEmpty()) {
+	if errors.Is(err, packp.ErrEmptyAdvRefs) {
 		return nil, transport.ErrEmptyRemoteRepository
 	}
 	if err != nil {
@@ -213,14 +267,29 @@ func (p *sshProtocol) UploadPack(
 	_ context.Context,
 	req *packp.UploadPackRequest,
 ) (*packp.UploadPackResponse, error) {
-	if err := p.request(req); err != nil {
+	res := packp.NewUploadPackResponse(req)
+	err := p.request(req)
+	if err == nil || p.stdin.ended {
+		if refused := res.Decode(io.NopCloser(p.stdout)); refused != nil {
+			return nil, refused
+		}
+	}
+	if err != nil {
 		return nil, p.conn.cause(err)
 	}
-	res := packp.NewUploadPackResponse(req)
-	if err := res.Decode(io.NopCloser(p.stdout)); err != nil {
-		return nil, err
-	}
 	return res, nil
+}
+
+func (p *sshProtocol) receivePack(
+	_ context.Context,
+	write func(io.Writer) error,
+	read func(io.Reader) error,
+) error {
+	err := errors.Combine(write(p.stdin), p.stdin.Close())
+	if err != nil && !p.stdin.ended {
+		return p.conn.cause(err)
+	}
+	return read(io.LimitReader(p.stdout, maxAnswer))
 }
 
 // request sends req to the command. The errors of go-git hold no cause.
@@ -246,7 +315,7 @@ func (p *sshProtocol) end() {
 	})
 }
 
-// Close implements protocol.
+// Close implements protocol and receiver.
 func (p *sshProtocol) Close() error {
 	p.release()
 	p.end()

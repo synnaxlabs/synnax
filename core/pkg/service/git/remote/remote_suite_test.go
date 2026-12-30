@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -150,6 +151,17 @@ func (e *env) secret(ctx context.Context, value string) secret.Key {
 		return e.secrets.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s.Base().Key
+}
+
+// createRack stores a rack under key.
+func (e *env) createRack(ctx context.Context, key rack.Key) {
+	GinkgoHelper()
+	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
+		DB:   e.db,
+		Name: "rack",
+	}))
+	r := rack.Rack{Key: key, Name: "Stand 3"}
+	Expect(racks.NewCreate().Entry(&r).Exec(ctx, e.db)).To(Succeed())
 }
 
 // trust stores the certificate of s and returns TLS settings that trust only it.

@@ -197,8 +197,10 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		return nil, err
 	}
 	closers := make(xio.MultiCloser, 0, 4)
+	// A panic leaves err nil, so opened tells the defers what to close.
+	opened := false
 	defer func() {
-		if err != nil {
+		if !opened {
 			err = errors.Join(err, closers.Close())
 		}
 	}()
@@ -208,10 +210,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	}
 	drt.startReading = timer.Now()
 	authorities := buildAuthorities(t.prog.Program.Authorities, drt.writeKeys)
-	drt.blocked, err = t.openBlocked(ctx, deps, drt.writeKeys, authorities, &closers)
-	if err != nil {
-		return nil, err
-	}
+	drt.blocked = t.openBlocked(deps, drt.writeKeys, authorities, &closers)
 	pipeline := plumber.New()
 	ticker, err := t.newTicker(drt)
 	if err != nil {
@@ -227,7 +226,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 	)
 	defer func() {
-		if err != nil {
+		if !opened {
 			err = errors.Join(err, signal.NewHardShutdown(sCtx, cancel).Close())
 		}
 	}()
@@ -246,7 +245,8 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	// writer stops after the runtime has ended.
 	stopRuntime := signal.NewGracefulShutdown(sCtx, cancel)
 	closers = append(closers, stopRuntime, in.closeSignal, statuses)
-	t.closer, closers = closers, nil
+	t.closer = closers
+	opened = true
 	return func() {
 		if drt.blocked != nil {
 			drt.blocked.start()
@@ -395,7 +395,12 @@ func (t *impl) newHosts(
 	); err != nil {
 		return hosts{}, err
 	}
-	if _, err = series.NewHost(ctx, wasmRT, drt.state.series); err != nil {
+	if _, err = series.NewHost(
+		ctx,
+		wasmRT,
+		drt.state.series,
+		drt.state.strings,
+	); err != nil {
 		return hosts{}, err
 	}
 	if h.strings, err = strings.NewHost(

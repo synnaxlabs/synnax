@@ -15,13 +15,10 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
-	"regexp"
 	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
-	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -29,14 +26,9 @@ import (
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	net "github.com/synnaxlabs/x/net/versions/v0"
-	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
-
-var validatePattern0 = regexp.MustCompile("^([a-zA-Z0-9_-][a-zA-Z0-9._-]{0,248}|[.][a-zA-Z0-9_-][a-zA-Z0-9._-]{0,247}|[.][.][a-zA-Z0-9._-]{1,247})$")
-
-var validatePattern1 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
 // Key uniquely identifies a Kafka cluster.
 type Key = uuid.UUID
@@ -399,39 +391,6 @@ func (u Auth) Validate() error {
 	return v.Error()
 }
 
-// Read binds a value in the records of a topic to a channel.
-type Read struct {
-	// Topic is the topic to consume.
-	Topic string `json:"topic" msgpack:"topic"`
-	// RecordKey is the Kafka key of the records read here, never empty. Absent reads
-	// each record of the topic whose key no other read of the topic names, keyless
-	// records included.
-	RecordKey *string `json:"record_key,omitzero" msgpack:"record_key,omitempty"`
-	// Message is the ICD message that the values of the records hold.
-	Message icd.MessageKey `json:"message" msgpack:"message"`
-	// Pointer is the JSON Pointer to the value in the message.
-	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
-	// Channel is the channel that holds the samples of the value.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Read) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("topic", r.Topic)
-	if r.Topic != "" {
-		v.Ternary("topic", !validatePattern0.MatchString(string(r.Topic)), "Topic must be 1 to 249 letters, digits, '.', '_', or '-', and not '.' or '..'")
-	}
-	if r.RecordKey != nil {
-		v.NotEmptyString("record_key", *r.RecordKey)
-	}
-	v.NonZero("message", r.Message)
-	v.Ternary("pointer", !validatePattern1.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
-	v.NonZero("channel", r.Channel)
-	return v.Error()
-}
-
 // StatusDetails identifies the cluster and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the cluster belongs to.
@@ -460,8 +419,6 @@ type Cluster struct {
 	Transport Transport `json:"transport" msgpack:"transport"`
 	// Auth is the authentication that the brokers require.
 	Auth Auth `json:"auth" msgpack:"auth"`
-	// Reads bind the values that read tasks consume to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
 	// Status is the current connection status of the cluster.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the cluster sits in, if any.
@@ -506,8 +463,5 @@ func (c Cluster) Validate() error {
 	}
 	v.Exec(func() error { return validate.PathedError(c.Transport.Validate(), "transport") })
 	v.Exec(func() error { return validate.PathedError(c.Auth.Validate(), "auth") })
-	for i := range c.Reads {
-		v.Exec(func() error { return validate.PathedError(c.Reads[i].Validate(), "reads", strconv.Itoa(i)) })
-	}
 	return v.Error()
 }

@@ -26,7 +26,8 @@ Auth union on type {
         }
 
         @doc value """
-            reads a repository on GitHub or GitHub Enterprise Server as a GitHub App.
+            reaches a repository on GitHub or GitHub Enterprise Server as a GitHub App.
+            The Core asks for a token that can write only for a push.
         """
     }
     gitlab_token extends tls.TLS {
@@ -36,8 +37,8 @@ Auth union on type {
         }
 
         @doc value """
-            reads a repository on GitLab with an access token. The Core warns before the
-            token expires.
+            reaches a repository on GitLab with an access token. The Core warns before
+            the token expires.
         """
     }
     token extends tls.TLS {
@@ -50,7 +51,7 @@ Auth union on type {
             @validate required
         }
 
-        @doc value "reads a repository over HTTPS with a user name and a token."
+        @doc value "reaches a repository over HTTPS with a user name and a token."
     }
     ssh {
         private_key secret.Key {
@@ -65,10 +66,13 @@ Auth union on type {
             @validate required
         }
 
-        @doc value "reads a repository over SSH with a key."
+        @doc value "reaches a repository over SSH with a key."
     }
 
-    @doc value  "is how the Core proves to the host that it may read the repository."
+    @doc value  """
+        is how the Core proves to the host that it may read the repository, and write it
+        for a push.
+    """
     @go marshal
 }
 
@@ -94,7 +98,7 @@ Remote struct {
         """
     }
     auth   Auth   {
-        @doc value "is how the Core proves that it may read the repository."
+        @doc value "is how the Core proves that it may reach the repository."
     }
 
     @doc value     """

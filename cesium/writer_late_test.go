@@ -83,6 +83,7 @@ var _ = Describe("Writer that skips late samples", func() {
 			matchLate := func(stamp, last telem.TimeStamp) OmegaMatcher {
 				return SatisfyAll(
 					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix("channel <%d>: ", data)),
 					WithTransform(func(err error) cesium.LateError {
 						late, _ := errors.AsType[cesium.LateError](err)
 						return late

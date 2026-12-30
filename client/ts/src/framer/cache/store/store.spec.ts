@@ -21,7 +21,6 @@ import { describe, expect, it } from "vitest";
 import { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { alignmentOf } from "@/framer/cache/testutil";
 import { UnexpectedError } from "@/index";
@@ -370,6 +369,35 @@ describe("Store", () => {
       expect(store.expired(block)).toBe(false);
       clock.advance(TimeSpan.minutes(1));
       expect(store.expired(block)).toBe(true);
+    });
+  });
+
+  describe("late samples", () => {
+    const { start, end } = BLOCK;
+
+    it("should keep the newest end of the tiles read, up to now", () => {
+      const store = new cacheStore.Store({ now: () => end });
+      expect(store.tiledTo(1)).toEqual(TimeStamp.MIN);
+      store.setTiled(1, end);
+      store.setTiled(1, start);
+      store.setTiled(1, end.add(TimeSpan.seconds(1)));
+      expect(store.tiledTo(1)).toEqual(end);
+      expect(store.tiledTo(2)).toEqual(TimeStamp.MIN);
+    });
+
+    it("should drop only the open tiles of the channel in the span", () => {
+      const store = new cacheStore.Store();
+      const next = new TimeRange(end, end.add(TimeSpan.minutes(1)));
+      store.set("late", createBlock({ range: BLOCK }));
+      store.set("sealed", createBlock({ range: BLOCK, sealed: true }));
+      store.set("after", createBlock({ range: next }));
+      store.set("other", createBlock({ range: BLOCK, channel: 2 }));
+      const raw = store.raw(1, 100);
+      store.outdate(1, new TimeRange(start, start.add(TimeSpan.seconds(1))));
+      expect(store.get("late")).toBeUndefined();
+      for (const key of ["sealed", "after", "other"])
+        expect(store.get(key)).toBeDefined();
+      expect(store.findRaw(1, 100)).toBe(raw);
     });
   });
 
@@ -953,13 +981,13 @@ describe("Store", () => {
     });
 
     it("should keep a calculation's left blocks until the commit point passes them", () => {
-      const clock = new ManualClock(BLOCK.end.add(TimeSpan.milliseconds(500)));
+      const clock = new ManualClock(BLOCK.end.add(TimeSpan.seconds(5)));
       const store = createStore({ now: clock.now });
       stream(store, 100, 0, [1, 2]);
       stream(store, 101, 0, [0.25]);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
-      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
+      clock.advance(store.commitMargin(calc.key));
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
     });
@@ -985,13 +1013,11 @@ describe("Store", () => {
         dataType: DataType.FLOAT32,
       });
       store.setChannel(data);
-      expect(cacheReader.COMMIT_MARGIN).toEqual(TimeSpan.seconds(1));
-      expect(cacheReader.CALCULATION_COMMIT_MARGIN).toEqual(TimeSpan.seconds(5.5));
       for (const key of [index.key, data.key])
-        expect(store.commitMargin(key)).toEqual(cacheReader.COMMIT_MARGIN);
+        expect(store.commitMargin(key)).toEqual(TimeSpan.seconds(1));
       // The last key is the clock of a calculation.
       for (const key of [calc.key, calc.key - channel.MIN_KEY])
-        expect(store.commitMargin(key)).toEqual(cacheReader.CALCULATION_COMMIT_MARGIN);
+        expect(store.commitMargin(key)).toEqual(TimeSpan.seconds(5.5));
     });
 
     it("should give a calculation's blocks to history after the stream stops", () => {

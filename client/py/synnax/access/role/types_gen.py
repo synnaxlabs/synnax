@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from synnax.resource import ID
-from x import filter
+from x import filter, handle as handle_
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -46,6 +46,7 @@ class Role(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this role.
+        handle: Names the role in files, links, and scripts. It is unique in the Core.
         name: Is a human-readable name for the role (e.g., 'Administrator', 'Engineer').
         description: Is an optional description explaining what permissions the role
             provides.
@@ -53,6 +54,9 @@ class Role(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     name: str = Field(min_length=1)
     description: str = ""
     internal: bool = False
@@ -70,6 +74,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         internal: Selects by internal.
     """
@@ -80,6 +85,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     internal: filter.Bool | None = None
 
@@ -93,6 +99,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "internal": filter.BoolInput,
     },

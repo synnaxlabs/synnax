@@ -23,8 +23,8 @@ import { useDue } from "@/scale/due";
 import { fits } from "@/scale/fits";
 import { Units } from "@/scale/Units";
 
-const InputUnitContext = createContext("");
-InputUnitContext.displayName = "Scale.InputUnitContext";
+const RawUnitContext = createContext("");
+RawUnitContext.displayName = "Scale.RawUnitContext";
 
 const ListItem = ({
   itemKey,
@@ -32,7 +32,7 @@ const ListItem = ({
 }: List.ItemRenderProps<scale.Key>): ReactElement | null => {
   const item = List.useItem<scale.Key, scale.Scale>(itemKey);
   const due = useDue(item);
-  const inputUnit = use(InputUnitContext);
+  const rawUnit = use(RawUnitContext);
   if (item == null) return null;
   return (
     <Select.Item itemKey={itemKey} {...rest} align="center" aria-label={item.name}>
@@ -41,7 +41,7 @@ const ListItem = ({
         el="span"
         overflow="fade"
         grow
-        color={fits(item, inputUnit) ? undefined : 8}
+        color={fits(item, rawUnit) ? undefined : 8}
       >
         {item.name}
       </Text.Text>
@@ -67,11 +67,11 @@ export interface SelectSingleProps extends Omit<
    * The unit of the input that the scale is for, or empty when nobody knows it. A scale
    * that takes another unit shows dimmed.
    */
-  inputUnit?: string;
+  rawUnit?: string;
 }
 
 export const SelectSingle = ({
-  inputUnit = "",
+  rawUnit = "",
   ...rest
 }: SelectSingleProps): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
@@ -79,7 +79,7 @@ export const SelectSingle = ({
     { name: "scales", query: { order: { field: "name" } } },
   );
   return (
-    <InputUnitContext value={inputUnit}>
+    <RawUnitContext value={rawUnit}>
       <Select.Single<scale.Key, scale.Scale | undefined>
         getItem={getItem}
         onFetchMore={more}
@@ -97,6 +97,6 @@ export const SelectSingle = ({
       >
         {listItemRenderProp}
       </Select.Single>
-    </InputUnitContext>
+    </RawUnitContext>
   );
 };

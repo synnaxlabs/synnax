@@ -11,17 +11,22 @@ package setting
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/auto"
 	certfile "github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -30,6 +35,7 @@ const (
 	keyAddress       = "address"
 	keyLoopback      = "loopback"
 	keyPlainLoopback = "plain-loopback"
+	keyNetworks      = "networks"
 	keyCert          = "cert"
 	keySource        = "source"
 )
@@ -46,26 +52,89 @@ func Encrypt(data []byte) ([]byte, error) {
 	if err = f.encrypt(); err != nil {
 		return nil, err
 	}
-	if err = f.restrict(); err != nil {
+	if err = f.limit(noNetworks); err != nil {
 		return nil, err
 	}
 	return f.bytes()
 }
 
-func setPort(port uint16) func(context.Context, *file) (string, error) {
-	return func(ctx context.Context, f *file) (string, error) {
+// WithData returns the config data of a Core, changed so that the Core keeps its data
+// in the folder dir.
+func WithData(data []byte, dir string) ([]byte, error) {
+	f, err := parse(data)
+	if err != nil {
+		return nil, err
+	}
+	setValue(f.root(), start.FlagData, dir, "!!str")
+	return f.bytes()
+}
+
+// Read returns the settings in the config file at path. They have no listener when a
+// person has to change that in the file: the file has several listeners, or several
+// networks for one.
+func Read(path string) (installation.Settings, error) {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return installation.Settings{}, err
+	}
+	f, err := parse(data)
+	if err != nil {
+		return installation.Settings{}, err
+	}
+	noDriver, err := isSet(f.root(), start.FlagNoDriver)
+	if err != nil {
+		return installation.Settings{}, err
+	}
+	s := installation.Settings{Driver: !noDriver}
+	if s.Verbose, err = isSet(f.root(), instrumentation.FlagVerbose); err != nil {
+		return installation.Settings{}, err
+	}
+	if node := find(f.root(), start.FlagDiskReserve); node != nil {
+		// The Core also takes a number in quotes, which YAML reads as text.
+		megabytes, err := strconv.ParseInt(node.Value, 0, 64)
+		if err != nil {
+			return installation.Settings{}, errors.Wrapf(
+				err, "%s is not a number", start.FlagDiskReserve,
+			)
+		}
+		s.DiskReserve = new(telem.Size(megabytes) * telem.Megabyte)
+	}
+	listener, err := f.listenerSettings()
+	if errors.Is(err, errSeveral) {
+		return s, nil
+	}
+	if err != nil {
+		return installation.Settings{}, err
+	}
+	s.Listener = &listener
+	return s, nil
+}
+
+func (f *file) listenerSettings() (s installation.ListenerSettings, err error) {
+	l, err := f.listener()
+	if err != nil {
+		return s, err
+	}
+	insecure, err := isSet(f.root(), start.FlagInsecure)
+	if err != nil {
+		return s, err
+	}
+	s.Port, s.Encrypted = *l.Address.Port, !insecure
+	s.Networks, err = l.networks()
+	return s, err
+}
+
+// editor makes a change in the file, and returns the value that the setting had.
+type editor = func(*file) (string, error)
+
+func setPort(port uint16) editor {
+	return func(f *file) (string, error) {
 		l, err := f.listener()
 		if err != nil {
 			return "", err
 		}
 		before := *l.Address.Port
-		if before == port {
-			return format(before), nil
-		}
 		l.Address.Port = &port
-		if err = l.CheckPort(ctx); err != nil {
-			return "", err
-		}
 		l.address.Value = net.HostPort(l.Address, 0)
 		return format(before), nil
 	}
@@ -73,8 +142,8 @@ func setPort(port uint16) func(context.Context, *file) (string, error) {
 
 func format(port uint16) string { return strconv.Itoa(int(port)) }
 
-func setEncryption(isOn bool) func(context.Context, *file) (string, error) {
-	return func(_ context.Context, f *file) (string, error) {
+func setEncryption(isOn bool) editor {
+	return func(f *file) (string, error) {
 		if _, err := f.listener(); err != nil {
 			return "", err
 		}
@@ -90,22 +159,59 @@ func setEncryption(isOn bool) func(context.Context, *file) (string, error) {
 	}
 }
 
-func setOtherComputers(isOn bool) func(context.Context, *file) (string, error) {
-	return func(_ context.Context, f *file) (string, error) {
+func setNetworks(value string) editor {
+	return func(f *file) (string, error) {
 		l, err := f.listener()
-		if err != nil || l.Loopback != isOn {
-			return switchValue(!l.Loopback), err
+		if err != nil {
+			return "", err
 		}
-		if !isOn {
-			return on, f.restrict()
+		before, err := l.networks()
+		if err != nil || before == value {
+			return before, err
 		}
-		remove(l.item, keyLoopback)
-		return off, nil
+		return before, f.limit(value)
 	}
 }
 
-func setConsoleUpdates(isOn bool) func(context.Context, *file) (string, error) {
-	return func(_ context.Context, f *file) (string, error) {
+// setNumber gives key the number value, or takes it out for defaultNumber.
+func setNumber(key, value string) editor {
+	return func(f *file) (string, error) {
+		before := defaultNumber
+		if node := find(f.root(), key); node != nil {
+			before = node.Value
+		}
+		if value == defaultNumber {
+			remove(f.root(), key)
+		} else if before != value {
+			setValue(f.root(), key, value, "!!int")
+		}
+		return before, nil
+	}
+}
+
+// setInverted turns the setting on when the boolean key of the file is false.
+func setInverted(key string, isOn bool) editor {
+	return func(f *file) (string, error) {
+		wasOff, err := isSet(f.root(), key)
+		if err == nil && wasOff == isOn {
+			set(f.root(), key, !isOn)
+		}
+		return switchValue(!wasOff), err
+	}
+}
+
+func setVerbose(isOn bool) editor {
+	return func(f *file) (string, error) {
+		wasOn, err := isSet(f.root(), instrumentation.FlagVerbose)
+		if err == nil && wasOn != isOn {
+			set(f.root(), instrumentation.FlagVerbose, isOn)
+		}
+		return switchValue(wasOn), err
+	}
+}
+
+func setConsoleUpdates(isOn bool) editor {
+	return func(f *file) (string, error) {
 		// The Core counts a value that is not a boolean as off, also one that YAML
 		// converts to a boolean, such as yes.
 		value := find(f.root(), consoleUpdatesName)
@@ -155,6 +261,19 @@ func (f *file) bytes() ([]byte, error) {
 	return data, nil
 }
 
+// checkPort returns an error when the listener in the file cannot open its port.
+func (f *file) checkPort(ctx context.Context) error {
+	l, err := f.listener()
+	if err != nil {
+		return err
+	}
+	return l.CheckPort(ctx)
+}
+
+// errSeveral marks the error for a file with several listeners, or several networks for
+// one listener.
+var errSeveral = errors.New("only a change of the file can say which one counts")
+
 // listenerNode is the listener in a config file, with its nodes.
 type listenerNode struct {
 	server.Listener
@@ -169,10 +288,10 @@ func (f *file) listener() (l listenerNode, err error) {
 	l.address = find(f.root(), listener.FlagListen)
 	if l.address != nil && l.address.Kind == yaml.SequenceNode {
 		if len(l.address.Content) != 1 {
-			return listenerNode{}, errors.Newf(
+			return listenerNode{}, errors.Mark(errors.Newf(
 				"the file has %d listeners. Change them in the file",
 				len(l.address.Content),
-			)
+			), errSeveral)
 		}
 		l.item = l.address.Content[0]
 		if l.Loopback, err = isSet(l.item, keyLoopback); err != nil {
@@ -192,6 +311,35 @@ func (f *file) listener() (l listenerNode, err error) {
 	return l, nil
 }
 
+// networks returns the value of the setting networks.
+func (l listenerNode) networks() (string, error) {
+	if l.Loopback {
+		return noNetworks, nil
+	}
+	if l.item == nil {
+		return allNetworks, nil
+	}
+	list := find(l.item, keyNetworks)
+	if list == nil {
+		return allNetworks, nil
+	}
+	var values []string
+	if err := list.Decode(&values); err != nil {
+		return "", err
+	}
+	if len(values) != 1 {
+		return "", errors.Mark(errors.Newf(
+			"the file has %d networks. Change them in the file",
+			len(values),
+		), errSeveral)
+	}
+	network, err := listener.ParseNetwork(values[0])
+	if err != nil {
+		return "", err
+	}
+	return network.String(), nil
+}
+
 // encrypt makes the Core serve TLS with a certificate that it makes, and also without
 // TLS to programs on this computer. A listener that has a certificate keeps it.
 func (f *file) encrypt() error {
@@ -209,8 +357,8 @@ func (f *file) encrypt() error {
 	return nil
 }
 
-// restrict lets only programs on this computer connect.
-func (f *file) restrict() error {
+// limit makes the listener fit the value networks of the setting networks.
+func (f *file) limit(networks string) error {
 	makes, err := isSet(f.root(), cmdcert.FlagAutoCert)
 	if err != nil {
 		return err
@@ -228,7 +376,18 @@ func (f *file) restrict() error {
 	if err != nil {
 		return err
 	}
-	set(item, keyLoopback, true)
+	remove(item, keyNetworks)
+	if networks == noNetworks {
+		set(item, keyLoopback, true)
+		return nil
+	}
+	remove(item, keyLoopback)
+	if networks != allNetworks {
+		item.Content = append(item.Content, text(keyNetworks), &yaml.Node{
+			Kind:    yaml.SequenceNode,
+			Content: []*yaml.Node{text(networks)},
+		})
+	}
 	return nil
 }
 
@@ -276,12 +435,17 @@ func text(value string) *yaml.Node {
 
 // set sets the boolean key in the mapping node.
 func set(node *yaml.Node, key string, value bool) {
+	setValue(node, key, strconv.FormatBool(value), "!!bool")
+}
+
+// setValue sets the value with the given YAML tag of key in the mapping node.
+func setValue(node *yaml.Node, key, value, tag string) {
 	if old := find(node, key); old != nil {
-		old.SetString(strconv.FormatBool(value))
-		old.Tag, old.Style = "!!bool", 0
+		old.SetString(value)
+		old.Tag, old.Style = tag, 0
 		return
 	}
-	node.Content = append(node.Content, text(key), text(strconv.FormatBool(value)))
+	node.Content = append(node.Content, text(key), text(value))
 }
 
 // remove removes key from the mapping node.

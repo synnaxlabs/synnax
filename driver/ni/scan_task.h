@@ -76,7 +76,7 @@ class Scanner final : public common::Scanner {
     /// @brief reads the hardware of the device unless its stored record holds complete
     /// hardware. A failed read leaves the hardware absent, and an incomplete read keeps
     /// what it read. The next scan reads both again.
-    void read_hardware(Device &dev);
+    void read_hardware(daqmx::SugaredAPI &dmx, Device &dev);
 
     /// @brief loads the library, then opens the session and the device filter.
     x::errors::Error open();
@@ -106,6 +106,8 @@ public:
 
     /// @brief finds the NI hardware and saves it as the chassis and devices of the
     /// rack.
+    /// @returns PARTIAL_SCAN_ERROR, after it saves the devices, when the NI-DAQmx
+    /// library does not load. Read and write tasks cannot start without it.
     x::errors::Error scan(const common::ScannerContext &ctx) override;
 
     void on_signal(

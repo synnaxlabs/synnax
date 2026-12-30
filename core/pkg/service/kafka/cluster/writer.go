@@ -93,10 +93,10 @@ func (w Writer) setStatus(ctx context.Context, c Cluster) error {
 // Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A cluster with a nil key gets a new one. It returns a
 // validation error when a cluster is stored under the key of c, when its name is taken,
-// when c is invalid, has no brokers, holds a duplicate broker or read, or names a rack
-// that does not run Kafka, a client certificate with no private key, or a file
-// certificate or secret of another rack. After the transaction commits, Create
-// broadcasts a create action that carries the stored cluster.
+// when c is invalid, has no brokers, holds a duplicate broker, or names a rack that
+// does not run Kafka, a client certificate with no private key, or a file certificate
+// or secret of another rack. After the transaction commits, Create broadcasts a create
+// action that carries the stored cluster.
 func (w Writer) Create(ctx context.Context, c *Cluster) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()

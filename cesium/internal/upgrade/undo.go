@@ -11,6 +11,7 @@ package upgrade
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -100,9 +101,12 @@ func RestoreMeta(
 	if err != nil {
 		return err
 	}
-	if err = finishIntents(fs, lo.Reject(in.live(), func(key channel.Key, _ int) bool {
-		return kept.Contains(key)
-	})); err != nil {
+	if err = finishIntents(
+		fs,
+		lo.Reject(in.keys.Slice(), func(key channel.Key, _ int) bool {
+			return kept.Contains(key)
+		}),
+	); err != nil {
 		return err
 	}
 	live, err := names.ListDirs(fs)
@@ -129,7 +133,7 @@ func RestoreMeta(
 	}
 	for _, key := range unknown {
 		dir := names.Dir(key)
-		if err = fs.Rename(dir, path.Join(orphans, dir)); err != nil {
+		if err = xfs.Replace(fs, dir, path.Join(orphans, dir)); err != nil {
 			return err
 		}
 	}
@@ -155,7 +159,7 @@ func UndoPointerLog(fs xfs.FS, progress func(done, total int)) (string, error) {
 	}
 	suffix := undoneSuffixOf(u.id)
 	if err = u.each(fs, func(name string) error {
-		return fs.Rename(name, name+suffix)
+		return xfs.Replace(fs, name, name+suffix)
 	}, progress); err != nil {
 		return "", err
 	}
@@ -175,7 +179,9 @@ func RemoveConversion(fs xfs.FS, id uint64, opts ...UndoOption) (bool, error) {
 			return false, err
 		}
 	}
-	err = u.each(fs, fs.Remove, undoProgress(opts))
+	err = u.each(fs, func(name string) error {
+		return xfs.Remove(fs, name)
+	}, undoProgress(opts))
 	return err == nil, err
 }
 
@@ -367,10 +373,8 @@ func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 	for _, named := range ids {
 		found.Add(named...)
 	}
-	sorted := found.Slice()
-	slices.Sort(sorted)
 	return lo.Map(
-		sorted,
+		slices.Sorted(maps.Keys(found)),
 		func(id uint64, _ int) string { return undoneSuffixOf(id) },
 	), nil
 }
@@ -461,7 +465,7 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[channel.Key], error) {
 	codec := recovery.NewMetaCodec()
 	kept := set.New[channel.Key]()
 	for _, key := range keys {
-		if in.has(key) {
+		if in.keys.Contains(key) {
 			continue
 		}
 		dir, err := fs.Sub(names.Dir(key))
@@ -472,7 +476,7 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[channel.Key], error) {
 		if err != nil {
 			return nil, err
 		}
-		if idx != 0 && in.has(idx) {
+		if idx != 0 && in.keys.Contains(idx) {
 			kept.Add(idx)
 		}
 	}
@@ -515,17 +519,17 @@ func removeChannelDir(fs xfs.FS, name string) error {
 		if e.Name() == meta.File {
 			continue
 		}
-		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
+		if err = xfs.Remove(fs, path.Join(name, e.Name())); err != nil {
 			return err
 		}
 	}
-	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
+	if err = xfs.Remove(fs, path.Join(name, meta.File)); err != nil {
 		return err
 	}
 	if undone {
 		return fs.SyncDir(name)
 	}
-	return fs.Remove(name)
+	return xfs.Remove(fs, name)
 }
 
 // finishIntents removes the directory of each key in keys that fs holds, then syncs the

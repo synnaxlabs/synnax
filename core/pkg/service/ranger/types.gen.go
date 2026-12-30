@@ -75,9 +75,14 @@ type WindowRef = versions.WindowRef
 // AttachWarningType is the "type" value that selects a variant of AttachWarning.
 type AttachWarningType string
 
-// NoCommitAttachWarningType means that a unit has applied no commit, so the range does
-// not record it.
-const NoCommitAttachWarningType AttachWarningType = "no_commit"
+const (
+	// NoCommitAttachWarningType means that a unit has applied no commit, so the range
+	// does not record it.
+	NoCommitAttachWarningType AttachWarningType = "no_commit"
+	// CommitMissingAttachWarningType means that the range records the commit of a unit,
+	// but the Core does not hold it, so nobody can open that version from the range.
+	CommitMissingAttachWarningType AttachWarningType = "commit_missing"
+)
 
 // AttachWarningVariant is implemented by every AttachWarning variant.
 type AttachWarningVariant interface {
@@ -93,7 +98,20 @@ type NoCommitAttachWarning struct {
 
 func (NoCommitAttachWarning) isAttachWarningVariant() {}
 
-// AttachWarning is a part of the configuration that an attach could not record.
+// CommitMissingAttachWarning means that the range records the commit of a unit, but the
+// Core does not hold it, so nobody can open that version from the range.
+type CommitMissingAttachWarning struct {
+	// Project is the project that is the unit. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Hash is the hash of the commit.
+	Hash string `json:"hash" msgpack:"hash"`
+	// Reason says why the Core could not fetch the commit and what to do now.
+	Reason string `json:"reason" msgpack:"reason"`
+}
+
+func (CommitMissingAttachWarning) isAttachWarningVariant() {}
+
+// AttachWarning is a part of the configuration that an attach could not record or keep.
 type AttachWarning struct {
 	Variant AttachWarningVariant
 }
@@ -108,6 +126,11 @@ func (u AttachWarning) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type AttachWarningType `json:"type"`
 			NoCommitAttachWarning
 		}{Type: NoCommitAttachWarningType, NoCommitAttachWarning: v})
+	case CommitMissingAttachWarning:
+		return json.MarshalEncode(enc, struct {
+			Type AttachWarningType `json:"type"`
+			CommitMissingAttachWarning
+		}{Type: CommitMissingAttachWarningType, CommitMissingAttachWarning: v})
 	default:
 		return errors.Newf("AttachWarning: unknown variant %T", v)
 	}
@@ -142,6 +165,15 @@ func (u *AttachWarning) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.NoCommitAttachWarning
+	case CommitMissingAttachWarningType:
+		var v struct {
+			Type AttachWarningType `json:"type"`
+			CommitMissingAttachWarning
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.CommitMissingAttachWarning
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -157,6 +189,8 @@ func (u AttachWarning) Type() AttachWarningType {
 	switch u.Variant.(type) {
 	case NoCommitAttachWarning:
 		return NoCommitAttachWarningType
+	case CommitMissingAttachWarning:
+		return CommitMissingAttachWarningType
 	}
 	return ""
 }

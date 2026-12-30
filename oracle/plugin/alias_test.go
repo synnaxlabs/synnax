@@ -161,7 +161,7 @@ Panel struct {
 	door    Gate
 	doors   Gate[]
 	valves  Valve[]
-	labeled Labeled = { label = "x" }
+	labeled Labeled = { label = "x", hidden = false }
 	edge    Edge
 	edges   Edge[]
 	backup  Edge?

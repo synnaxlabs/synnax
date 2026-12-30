@@ -190,6 +190,22 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("DiskSpace", func() {
+		It("Should return the space that the storage layer tells", func() {
+			space := framer.DiskSpace{Size: 100, Free: 40, Reserve: 5}
+			svc := MustSucceed(framer.OpenService(framer.ServiceConfig{
+				TS:        store.TS,
+				DiskSpace: func() (framer.DiskSpace, bool) { return space, true },
+			}))
+			Expect(MustBeOK(svc.DiskSpace())).To(Equal(space))
+		})
+
+		It("Should know no disk by default", func() {
+			_, ok := svc.DiskSpace()
+			Expect(ok).To(BeFalse())
+		})
+	})
+
 	Describe("Stored samples", func() {
 		var (
 			used, empty = channel.NewKey(1, 1), channel.NewKey(1, 2)
@@ -402,6 +418,30 @@ var _ = Describe("Service", func() {
 					Eventually(opened).Should(Receive(BeNil()))
 				},
 			)
+		})
+
+		Describe("ClaimUnit", func() {
+			It("Should refuse a claim on a channel that a writer has open", func(
+				ctx SpecContext,
+			) {
+				v := channel.NewKey(1, 4)
+				svc.SetChannelResolver(records{v: {
+					RawKey:   v,
+					Virtual:  true,
+					DataType: telem.Float64T,
+				}})
+				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+					ControlSubject: low,
+					Keys:           channel.Keys{v},
+					Start:          10 * telem.SecondTS,
+				}))
+				Expect(svc.ClaimUnit(v)).Error().To(MatchError(ContainSubstring(
+					`cannot change the unit while "Low" has the channel open`,
+				)))
+				Expect(w.Close()).To(Succeed())
+				release := MustSucceed(svc.ClaimUnit(v))
+				release()
+			})
 		})
 
 		Describe("DeleteTimeRange", func() {

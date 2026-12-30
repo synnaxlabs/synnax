@@ -73,7 +73,7 @@ ReadChannel union on type extends BaseReadChannel {
         @doc value "reads a single bit from a discrete input."
     }
     holding_register extends RegisterValue {
-        scale scale.Key? {
+        scale scale.Key?         {
             @doc value     """
                 is the key of the scale that turns the reading into the value of the
                 channel, if any.
@@ -81,17 +81,23 @@ ReadChannel union on type extends BaseReadChannel {
             @ref kind      use
             @ref on_delete restrict
         }
+        raw   scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
+        }
 
         @doc value "reads a typed value from one or more holding registers."
     }
     input_register extends RegisterValue {
-        scale scale.Key? {
+        scale scale.Key?         {
             @doc value     """
                 is the key of the scale that turns the reading into the value of the
                 channel, if any.
             """
             @ref kind      use
             @ref on_delete restrict
+        }
+        raw   scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
         }
 
         @doc value "reads a typed value from one or more input registers."

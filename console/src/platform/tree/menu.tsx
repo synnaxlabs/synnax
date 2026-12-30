@@ -23,6 +23,7 @@ import type { Item } from "@/platform/tree/item";
 import { Store } from "@/platform/tree/store";
 import type {
   ContextMenuProps,
+  GetResource,
   RootContextMenuProps,
   TreeState,
 } from "@/platform/tree/types";
@@ -106,25 +107,49 @@ export const useMenu = ({
     // elements.
     const keys =
       rightClickedButNotSelected != null ? [rightClickedButNotSelected] : chosen;
-    const ids = keys.map((key) => resource.parseID(key));
+    const ids = Store.parseKeys(keys);
     // A selected node's own children do not count, since an action on the node carries
     // them along. Flat search results show both at the same depth.
     const contained = store.getContained(keys);
-    const top = Tree.getAllNodesOfMinDepth(
-      Tree.filterShape(state.shape, (key) => keys.includes(key) && !contained.has(key)),
+    const { keys: top } = Tree.filterShape(
+      state.shape,
+      (key) => keys.includes(key) && !contained.has(key),
     );
+    const ancestors = top.map((key) => store.getAncestors(key));
     const parents = unique.by(
-      top.map((key) => store.getAncestors(key)[0]),
+      ancestors.map(([parent]) => parent),
       (id) => resource.idToString(id),
     );
+    const ancestorKeys = ancestors.map((list) => new Set(resource.idToString(list)));
+    // The top is empty when each selected resource was deleted while the menu is open.
+    const ancestorID =
+      ancestors[0]?.find((id) =>
+        ancestorKeys.every((keys) => keys.has(resource.idToString(id))),
+      ) ?? root;
+    // A record that shows under several parents counts once, at its first node.
+    const topNodes = unique.by(top, (key) => resource.idToString(Store.parseKey(key)));
+    // A record can show under several parents, so its ID gives the clicked node.
+    const nodes = new Map(
+      keys.map((key) => [resource.idToString(Store.parseKey(key)), key]),
+    );
+    const nodeOf = (id: resource.ID | string): string => {
+      const key = Store.toKey(id);
+      return nodes.get(key) ?? key;
+    };
+    const getResource = ((id: resource.ID | string | (resource.ID | string)[]) =>
+      Array.isArray(id)
+        ? state.getResource(id.map(nodeOf))
+        : state.getResource(nodeOf(id))) as GetResource;
     const props: ContextMenuProps = {
       selection: {
         rootID: root,
         parentID: parents.length === 1 ? parents[0] : null,
+        ancestorID,
         ids,
-        top: top.map((key) => resource.parseID(key)),
+        top: topNodes.map(Store.parseKey),
+        topAncestors: topNodes.map((key) => store.getAncestors(key)),
       },
-      state,
+      state: { ...state, getResource },
       client,
       store: session,
       openTab,

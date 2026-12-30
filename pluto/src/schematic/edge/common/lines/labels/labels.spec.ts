@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest";
 
 import { Labels } from "@/schematic/edge/common/lines/labels";
 
+const lookOf = (size: number): Labels.Label["look"] => ({ size, weight: 400 });
+
 const line = (
   key: string,
   points: xy.XY[],
@@ -29,7 +31,11 @@ const line = (
   label:
     text == null
       ? undefined
-      : { text, size, positions: positions.map((along) => ({ along, below: false })) },
+      : {
+          text,
+          look: lookOf(size),
+          positions: positions.map((along) => ({ along, below: false })),
+        },
 });
 
 const run = (
@@ -59,7 +65,7 @@ describe("Labels.place", () => {
           [
             {
               text: "N2",
-              size: 10,
+              look: lookOf(10),
               at: { x: 100, y: 88 },
               angle: 0,
               along: 0.5,
@@ -83,7 +89,7 @@ describe("Labels.place", () => {
     const [label] = Labels.place([line("a", flat, "N2", { size: 20 })], []).labels.get(
       "a",
     )!;
-    expect(label.size).toEqual(20);
+    expect(label.look.size).toEqual(20);
     expect(label.at).toEqual({ x: 100, y: 86 });
   });
 
@@ -157,7 +163,11 @@ describe("Labels.place", () => {
     it("should write a copy below its line when a person put it there", () => {
       const labeled: Labels.Labeled = {
         ...line("a", ACROSS),
-        label: { text: "N2", size: 10, positions: [{ along: 0.5, below: true }] },
+        label: {
+          text: "N2",
+          look: lookOf(10),
+          positions: [{ along: 0.5, below: true }],
+        },
       };
       const [label] = Labels.place([labeled], []).labels.get("a")!;
       expect(label.at).toEqual({ x: 100, y: 120 });
@@ -304,7 +314,7 @@ describe("Labels.areaOf", () => {
   const areaOf = (angle: number) =>
     Labels.areaOf({
       text: "N2",
-      size: 10,
+      look: lookOf(10),
       at: { x: 100, y: 88 },
       angle,
       along: 0.5,
@@ -317,7 +327,7 @@ describe("Labels.areaOf", () => {
   it("should center the text on its spot, above the baseline", () => {
     const { left, right, top, bottom } = areaOf(0);
     expect((left + right) / 2).toBeCloseTo(100);
-    expect(right - left).toBeCloseTo(Labels.spanOf({ text: "N2", size: 10 }));
+    expect(right - left).toBeCloseTo(Labels.spanOf({ text: "N2", look: lookOf(10) }));
     expect(top).toBeLessThan(88);
     expect(bottom).toBeGreaterThanOrEqual(88);
     expect(88 - top).toBeGreaterThan(bottom - 88);
