@@ -619,7 +619,9 @@ func bindCompareOps[T any](
 }
 
 // bindScale registers the product of an integer series and an f64 factor. Each element
-// truncates toward zero and stops at the bounds of T, as a scalar does.
+// truncates toward zero. One that does not fit wraps, or stops at the bounds of a
+// 64-bit
+// type.
 func bindScale[T numeric](
 	builder wazero.HostModuleBuilder,
 	s *ProgramState,
@@ -632,8 +634,22 @@ func bindScale[T numeric](
 				return 0
 			}
 			data := make([]byte, 0, len(ser.Data))
-			for _, v := range unsafe.CastSlice[byte, T](ser.Data) {
-				data, _ = telem.AppendSaturated(data, ser.DataType, float64(v)*factor)
+			if ser.DataType.Density() == telem.Bit64 {
+				for _, v := range unsafe.CastSlice[byte, T](ser.Data) {
+					data, _ = telem.AppendSaturated(
+						data, ser.DataType, float64(v)*factor,
+					)
+				}
+				return s.Store(telem.Series{DataType: ser.DataType, Data: data})
+			}
+			data = data[:len(ser.Data)]
+			out := unsafe.CastSlice[byte, T](data)
+			wide := make([]byte, 0, telem.Bit64)
+			for i, v := range unsafe.CastSlice[byte, T](ser.Data) {
+				wide, _ = telem.AppendSaturated(
+					wide[:0], telem.Int64T, float64(v)*factor,
+				)
+				out[i] = T(telem.ByteOrder.Uint64(wide))
 			}
 			return s.Store(telem.Series{DataType: ser.DataType, Data: data})
 		}).Export("scale_" + suffix)

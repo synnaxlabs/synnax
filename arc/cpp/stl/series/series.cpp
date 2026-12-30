@@ -195,8 +195,8 @@ void bind_arithmetic(
 }
 
 /// @brief registers the product of a series of the integer type T and an f64 factor.
-/// Each sample truncates toward zero and stops at the bounds of T, as a scalar does. A
-/// missing series gives handle 0.
+/// Each sample truncates toward zero. One that does not fit wraps, or stops at the
+/// bounds of a 64-bit type. A missing series gives handle 0.
 template<typename T>
 void bind_scale(
     wasmtime::Linker &linker,
@@ -214,9 +214,20 @@ void bind_scale(
                 for (size_t i = 0; i < scaled.size(); i++)
                     scaled[i] = static_cast<double>(s->at<T>(static_cast<int>(i))) *
                                 factor;
-                return ss->store(
-                    x::telem::saturate(x::telem::Series(scaled), s->data_type()).first
+                auto wide = x::telem::saturate(
+                    x::telem::Series(scaled),
+                    sizeof(T) == sizeof(int64_t) ? s->data_type() : x::telem::INT64_T
                 );
+                if constexpr (sizeof(T) == sizeof(int64_t))
+                    return ss->store(std::move(wide.first));
+                else {
+                    std::vector<T> out(s->size());
+                    for (size_t i = 0; i < out.size(); i++)
+                        out[i] = static_cast<T>(
+                            wide.first.template at<int64_t>(static_cast<int>(i))
+                        );
+                    return ss->store(x::telem::Series(out));
+                }
             }
         )
         .unwrap();

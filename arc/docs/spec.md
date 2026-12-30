@@ -232,10 +232,10 @@ late := delays > 1500ms // [false, true]
 ```
 
 An integer that converts by a factor that is not whole, or to a larger unit, truncates
-toward zero with warning `W2002`. A whole factor wraps an element that it takes past its
-range, in a write and before an operator uses it. For a type narrower than 64 bits, only
-a factor in the `i32` range does this. Any other factor stops at the bounds of the type.
-A series of rates does not convert to a series of time spans (`E2001`).
+toward zero with warning `W2002`. An element that does not fit its type wraps, in a
+write and before an operator uses it. A 64-bit element that converts by a factor that is
+not whole stops at the bounds of the type instead. A series of rates does not convert to
+a series of time spans (`E2001`).
 
 ## Variables
 
@@ -695,6 +695,9 @@ An output routing entry's case body is a sink, a full flow statement, or a stage
 sequence with no name. The routed output feeds a sink or a func at the head of a flow,
 and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
 entry.
+
+A node of a flow cannot give a series. A func that returns a series runs only in the
+body of another func.
 
 ### Simple pipelines
 

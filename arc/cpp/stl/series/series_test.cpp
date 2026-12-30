@@ -952,15 +952,20 @@ TEST(SeriesModule, ScaleTruncatesTowardZero) {
     expect_scaled<uint64_t>("u64", {3, 0}, 1.5, {4, 0});
 }
 
-/// @brief it should stop a product out of range at the nearest bound of the type.
-TEST(SeriesModule, ScaleStopsAtTheBounds) {
-    expect_scaled<int8_t>("i8", {1, -1}, 1e30, {INT8_MAX, INT8_MIN});
-    expect_scaled<int16_t>("i16", {1, -1}, 1e30, {INT16_MAX, INT16_MIN});
-    expect_scaled<int32_t>("i32", {1, -1}, 1e30, {INT32_MAX, INT32_MIN});
+/// @brief it should wrap a product that does not fit a type narrower than 64 bits.
+TEST(SeriesModule, ScaleWrapsNarrowTypes) {
+    expect_scaled<int8_t>("i8", {100, -100}, 6.9, {-78, 78});
+    expect_scaled<int16_t>("i16", {5, -5}, 6894.8, {-31062, 31062});
+    expect_scaled<int32_t>("i32", {3, -3}, 1e9 + 0.5, {-1294967295, 1294967295});
+    expect_scaled<uint8_t>("u8", {100}, 6.9, {178});
+    expect_scaled<uint16_t>("u16", {10}, 6894.8, {3412});
+    expect_scaled<uint32_t>("u32", {5}, 1e9 + 0.5, {705032706});
+}
+
+/// @brief it should stop a product that does not fit a 64-bit type at the nearest
+/// bound.
+TEST(SeriesModule, ScaleStopsAtTheBoundsOf64Bits) {
     expect_scaled<int64_t>("i64", {1, -1}, 1e30, {INT64_MAX, INT64_MIN});
-    expect_scaled<uint8_t>("u8", {1}, 1e30, {UINT8_MAX});
-    expect_scaled<uint16_t>("u16", {1}, 1e30, {UINT16_MAX});
-    expect_scaled<uint32_t>("u32", {1}, 1e30, {UINT32_MAX});
     expect_scaled<uint64_t>("u64", {1}, 1e30, {UINT64_MAX});
 }
 

@@ -280,8 +280,8 @@ func compileBody(
 			ctx.Writer.WriteUnreachable()
 		}
 	case parser.IExpressionContext:
-		t, err := expression.CompileWrite(ctx.Child(body), results)
-		if err == nil && types.WriteConverts(t.Unwrap().Unit, results.Unwrap().Unit) {
+		t, err := expression.Compile(ctx.Child(body))
+		if err == nil && types.WriteConverts(t.Unit, results.Unit) {
 			err = expression.EmitCast(ctx, t, results)
 		}
 		if err != nil {

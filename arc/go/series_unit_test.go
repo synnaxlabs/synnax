@@ -10,13 +10,11 @@
 package arc_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Units of a series", func() {
@@ -213,14 +211,10 @@ var _ = Describe("Units of a series", func() {
 			"u64", "18446744073709551615", "psi", "Pa", 18446744073709551615.0),
 		Entry("i32 by a whole factor", "i32", "3", "s", "ms", 3000.0),
 		Entry("i32 that wraps", "i32", "3000000", "s", "ms", -1294967296.0),
-		Entry("i32 by a factor past i32", "i32", "-1", "min", "ns", -2147483648.0),
 		Entry("i32 by a divisor past i32", "i32", "2147483647", "ns", "min", 0.0),
-		Entry("u32 by a factor past i32", "u32", "1", "min", "ns", 4294967295.0),
 		Entry("i16 by a divisor past i16", "i16", "32767", "us", "s", 0.0),
-		Entry("i16 by a factor that is not whole", "i16", "5", "psi", "Pa", 32767.0),
 		Entry("i8 by a divisor past i8", "i8", "-128", "ms", "s", 0.0),
 		Entry("u8 by a divisor of 256 or more", "u8", "255", "ms", "s", 0.0),
-		Entry("u8 by a factor that is not whole", "u8", "5", "psi", "Pa", 255.0),
 		Entry("u16 by a whole factor", "u16", "2", "s", "ms", 2000.0),
 		Entry("f64 to a smaller unit", "f64", "1.5", "s", "ms", 1500.0),
 		Entry("f64 to a larger unit", "f64", "1500.0", "ms", "s", 1.5),
@@ -229,30 +223,34 @@ var _ = Describe("Units of a series", func() {
 		Entry("f64 psi", "f64", "1.0", "psi", "kPa", 6.894757293168362),
 	)
 
-	// A narrow series holds its elements in their own type, so a product wraps.
-	It("Should wrap a narrow element that a whole factor overflows", func(
-		ctx SpecContext,
-	) {
-		expectI64(ctx, "b series i8 min := [3min]\ns series i8 s := b\n"+
-			"return i64(s[0])", 180-256)
-	})
-
-	// No runtime can run a flow node that outputs a series yet, so this checks the
-	// program and not a value.
-	It("Should give a series argument of a flow the unit of its input", func(
-		ctx SpecContext,
-	) {
-		program := compileWithModules(ctx, `
-		func second(a series i64 ms) {v i64} i64 {
-			return i64(a[1])
-		}
-		x -> second(a=[1s, 2s] * 2) -> out`, nil, channelSymbols(map[string]channelDef{
-			"x":   {types.I64(), 100},
-			"out": {types.I64(), 200},
-		}))
-		argument := MustBeOK(lo.Find(program.Functions, func(f ir.Function) bool {
-			return len(f.Outputs) == 1 && f.Outputs[0].Type.Kind == types.KindSeries
-		}))
-		Expect(argument.Outputs[0].Type.String()).To(Equal("series i64 ms"))
-	})
+	DescribeTable("Should convert an integer element of 32 bits or less",
+		func(ctx SpecContext, elem string, value int, from, to string, expected int) {
+			expectI64(ctx, fmt.Sprintf(
+				"b series %s %s := [%d]\ns series %s %s := b\nreturn i64(s[0])",
+				elem, from, value, elem, to,
+			), expected)
+		},
+		Entry(nil, "i8", 3, "min", "s", -76),
+		Entry(nil, "i8", -3, "min", "s", 76),
+		Entry(nil, "i8", 3, "min", "ns", 0),
+		Entry(nil, "i16", 3, "min", "ns", 2048),
+		Entry(nil, "i16", -3, "min", "ns", -2048),
+		Entry(nil, "i32", 3, "min", "ns", -388626432),
+		Entry(nil, "i32", -3, "min", "ns", 388626432),
+		Entry(nil, "i32", 2147483647, "h", "ns", -817405952),
+		Entry(nil, "i32", 2000000, "h", "ns", 1322254336),
+		Entry(nil, "i32", 100000, "min", "ms", 1705032704),
+		Entry(nil, "i32", 1, "GPa", "pPa", -559939584),
+		Entry(nil, "i32", 2147483647, "ns", "s", 2),
+		Entry(nil, "u32", 4000000000, "um", "km", 4),
+		Entry(nil, "u32", 3600000000, "us", "h", 1),
+		Entry(nil, "u8", 3, "min", "ns", 0),
+		Entry(nil, "u16", 3, "min", "ns", 2048),
+		Entry(nil, "u32", 3, "min", "ns", 3906340864),
+		Entry(nil, "i8", 100, "psi", "kPa", -79),
+		Entry(nil, "i8", -100, "psi", "kPa", 79),
+		Entry(nil, "u8", 100, "psi", "kPa", 177),
+		Entry(nil, "i16", 5, "psi", "Pa", -31063),
+		Entry(nil, "u16", 10, "psi", "Pa", 3411),
+	)
 })

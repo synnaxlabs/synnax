@@ -139,6 +139,15 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 		op = "/"
 	}
 	if t.Kind == types.KindSeries {
+		if !exact {
+			up, down := types.UnitFactor(elem.Unit, to), types.UnitFactor(to, elem.Unit)
+			if up == math.Trunc(up) {
+				// The low 32 bits of a factor give the low 32 bits of each product.
+				factor, exact = math.Mod(up, 1<<32), true
+			} else if down == math.Trunc(down) {
+				factor, op, divide, exact = down, "/", true, true
+			}
+		}
 		// The divisor of a series has the type of its elements. A narrow type cannot
 		// hold each divisor.
 		if !exact ||
@@ -174,7 +183,7 @@ func writeConst(w *wasm.Writer, t types.Type, v float64) {
 	case t.Is64Bit():
 		w.WriteI64Const(int64(v))
 	default:
-		w.WriteI32Const(int32(v))
+		w.WriteI32Const(int32(int64(v)))
 	}
 }
 
