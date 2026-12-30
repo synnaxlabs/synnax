@@ -39,6 +39,7 @@ import {
   CORE,
   EVERY_SAMPLE,
   keyOf,
+  MAX_EVERY,
   nameChoice,
   NAMES,
   reductionOf,
@@ -69,12 +70,21 @@ const keepFocus = (e: MouseEvent): void => e.preventDefault();
 const FOLLOW = "follow";
 const EXCLUDED = "none";
 const OFFERED = [1, 10, 100, 1000];
-const MAX_EVERY = 2 ** 32 - 1;
 
-const AGGREGATION_LABELS: Record<Aggregation, string> = {
-  decimate: "First sample",
-  average: "Average",
-  min_max: "Min/max",
+const AGGREGATIONS: Record<Aggregation, ReactElement> = {
+  decimate: <>First sample</>,
+  average: (
+    <>
+      <Icon.Wave.Sine />
+      Average
+    </>
+  ),
+  min_max: (
+    <>
+      <Icon.Waveform />
+      Min/max
+    </>
+  ),
 };
 
 interface Choices {
@@ -115,15 +125,15 @@ const ChoiceSelect = ({
   const [visible, setVisible] = useState(false);
   const { every, aggregation: held } = choice === "none" ? EVERY_SAMPLE : choice;
   // A choice of every sample has no groups, so what stands for one waits for a number.
-  const [next, setNext] = useState<Aggregation | null>(null);
-  const aggregation = next ?? held;
+  const [waiting, setWaiting] = useState<Aggregation | null>(null);
+  const aggregation = waiting ?? held;
   const aggregations = aggregationsOf(channel);
   // A pick closes the select, which blurs the number: the pick wins over a typed one.
   const picked = useRef(false);
   const handleVisibleChange = (arg: state.SetArg<boolean>): void => {
     const next = state.resolve(arg, visible);
     if (next) picked.current = false;
-    else setNext(null);
+    else setWaiting(null);
     setVisible(next);
   };
   let value = choice === "none" ? EXCLUDED : String(every);
@@ -133,7 +143,7 @@ const ChoiceSelect = ({
     if (next === FOLLOW) onChange(null);
     else if (next === EXCLUDED) onChange(EXCLUDED);
     else onChange(reductionOf(Number(next), aggregation));
-    setNext(null);
+    setWaiting(null);
   };
   const handleNumber = (every: number): void => {
     if (picked.current) return;
@@ -141,7 +151,7 @@ const ChoiceSelect = ({
     handleVisibleChange(false);
   };
   const handleAggregation = (next: Aggregation): void => {
-    if (every === 1) setNext(next);
+    if (every === 1) setWaiting(next);
     else onChange(reductionOf(every, next));
   };
   const offered =
@@ -182,7 +192,7 @@ const ChoiceSelect = ({
             >
               {aggregations.map((key) => (
                 <Select.Item key={key} itemKey={key} onMouseDown={keepFocus}>
-                  {AGGREGATION_LABELS[key]}
+                  {AGGREGATIONS[key]}
                 </Select.Item>
               ))}
             </Select.Buttons>

@@ -350,10 +350,10 @@ func (t TimeZone) IsValid() bool {
 	}
 }
 
-// Aggregation selects how a limited read collapses each group of samples into points.
-// min_max keeps the lowest and highest sample of each group in the order they occurred,
-// average keeps the mean of each group, and decimate keeps the first sample of each
-// group.
+// Aggregation selects what stands for each group of samples in a limited read or in a
+// copy. min_max keeps the lowest and highest sample of each group in the order they
+// occurred, average keeps the mean of each group, and decimate keeps the first sample
+// of each group.
 type Aggregation string
 
 const (

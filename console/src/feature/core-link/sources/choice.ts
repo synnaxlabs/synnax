@@ -23,6 +23,9 @@ export interface Reduction {
 /** What a copy takes of a channel: a reduction of its samples, or nothing. */
 export type Choice = Reduction | "none";
 
+/** The most samples that a group can have. */
+export const MAX_EVERY = 2 ** 32 - 1;
+
 export const EVERY_SAMPLE: Reduction = { every: 1, aggregation: "decimate" };
 
 /** What stands for a group, before "of" and the number of its samples. */
@@ -59,7 +62,8 @@ export const aggregationsOf = (channel?: channel.Channel): Aggregation[] => {
 export const reductionOf = (every: number, aggregation: Aggregation): Reduction => {
   if (every === 1) return EVERY_SAMPLE;
   if (aggregation !== "min_max") return { every, aggregation };
-  return { every: Math.max(4, every + (every % 2)), aggregation };
+  const even = Math.min(every + (every % 2), MAX_EVERY - 1);
+  return { every: Math.max(4, even), aggregation };
 };
 
 /** The key of the line that stands for the whole Core. */

@@ -243,6 +243,40 @@ describe("Sources.Field", () => {
     ]);
   });
 
+  it("should give a line that follows another its own choice of averages", async () => {
+    const { channels } = await createFixture();
+    const [{ key, name }] = channels;
+    const all: link.copy.Source = { ...EVERYTHING, every: 10 };
+    await renderField([all]);
+    search(name);
+    fireEvent.click(await findChoice(name));
+    await userEvent.click(await screen.findByRole("button", { name: "Average" }));
+    await expectSources([
+      all,
+      {
+        item: { type: "channel", channel: key },
+        every: 10,
+        aggregation: "average",
+        excluded: false,
+      },
+    ]);
+  });
+
+  it("should drop averages that wait for a number once the choices close", async () => {
+    const { channels } = await createFixture();
+    const [{ name }] = channels;
+    await renderField([EVERYTHING]);
+    search(name);
+    fireEvent.click(await findChoice(name));
+    await userEvent.click(await screen.findByRole("button", { name: "Average" }));
+    await screen.findByRole("option", { name: "Average of 10" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+    fireEvent.click(await findChoice(name));
+    await screen.findByRole("option", { name: "1 of 10" });
+    await expectSources([EVERYTHING]);
+  });
+
   it("should offer to remove the choice of something that is gone", async () => {
     const { channels } = await createFixture();
     const gone: link.copy.Source = {

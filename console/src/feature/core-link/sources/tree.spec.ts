@@ -286,6 +286,7 @@ describe("Sources", () => {
       [2, "min_max", { every: 4, aggregation: "min_max" }],
       [5, "min_max", { every: 6, aggregation: "min_max" }],
       [10, "min_max", { every: 10, aggregation: "min_max" }],
+      [2 ** 32 - 1, "min_max", { every: 2 ** 32 - 2, aggregation: "min_max" }],
     ])("should take groups of %i with %s", (every, aggregation, expected) => {
       expect(Sources.reductionOf(every, aggregation)).toEqual(expected);
     });
