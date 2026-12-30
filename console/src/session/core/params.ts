@@ -110,7 +110,8 @@ const fileParts = ({
   return [
     { text: `The Console cannot ${step} ` },
     { text: path, code: true },
-    { text: `: ${causeOf(error)}.` },
+    // a long path takes whole lines, so no punctuation follows it
+    { text: ` because of this error: ${causeOf(error)}.` },
   ];
 };
 

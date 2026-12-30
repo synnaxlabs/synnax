@@ -161,7 +161,7 @@ describe("useProxyReason", () => {
           START,
           { text: "The Console cannot write to " },
           { text: path, code: true },
-          { text: ": Access is denied." },
+          { text: " because of this error: Access is denied." },
           END,
         ]);
       },
@@ -176,7 +176,8 @@ describe("useProxyReason", () => {
       };
       expect(Core.proxyStatusOf({ cnsa2: true })?.description).toEqual(
         "The Console's CNSA 2.0 proxy did not start. The Console cannot write to " +
-          `${path}: Access is denied. Restart the Console after you fix it.`,
+          `${path} because of this error: Access is denied. Restart the Console ` +
+          "after you fix it.",
       );
     });
   });
