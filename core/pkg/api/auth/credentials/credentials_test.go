@@ -221,6 +221,32 @@ var _ = Describe("Reset", func() {
 			return credentials.ResetRequest{User: uuid.New(), Password: newPassword}
 		}, query.ErrNotFound, "user"),
 	)
+	It("Should let a caller with update and delete reset every credential", func(
+		ctx SpecContext,
+	) {
+		theirs := account(uuid.New().String())
+		verified := MustSucceed(oidcSvc.Verify(ctx, theirs.proof()))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if _, _, err := inviteSvc.NewWriter(tx).Create(ctx, bob.Key); err != nil {
+				return err
+			}
+			_, err := oidcSvc.NewWriter(tx).Create(ctx, bob.Key, verified)
+			return err
+		})).To(Succeed())
+		key := services.CreateKey(ctx, bob.ResourceID())
+		_, token := MustSucceed2(openSession(ctx, keyProof(key)))
+		eve := services.CreateUser(ctx, "eve-"+uuid.New().String(), oldPassword)
+		services.Grant(ctx, eve.Key, access.ActionUpdate, bob.ResourceID())
+		services.Grant(ctx, eve.Key, access.ActionDelete, bob.ResourceID())
+		MustSucceed(reset(as(ctx, eve), credentials.ResetRequest{
+			User: bob.Key, Password: newPassword,
+		}))
+		Expect(authSvc.Authenticate(ctx, token)).Error().
+			To(HaveWireType("sy.auth.invalid_token.session_revoked"))
+		Expect(openSession(ctx, passwordProof(bob.Name, oldPassword))).Error().
+			To(MatchError(auth.ErrInvalidCredentials))
+		MustSucceed2(openSession(ctx, passwordProof(bob.Name, newPassword)))
+	})
 	DescribeTable("Should refuse a caller that holds only",
 		func(ctx SpecContext, action access.Action) {
 			eve := services.CreateUser(ctx, "eve-"+uuid.New().String(), oldPassword)
