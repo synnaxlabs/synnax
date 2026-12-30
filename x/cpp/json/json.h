@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -65,6 +66,53 @@ using nlohmann::json;
           "'; expected end of input"})
         if (what.ends_with(expected)) return reason.append(expected.substr(1));
     return reason;
+}
+
+/// @brief the most containers inside one another that parse_shallow takes.
+inline constexpr std::size_t MAX_NESTING = 256;
+
+/// @returns whether JSON text nests deeper than MAX_NESTING.
+[[nodiscard]] inline bool nests_too_deep(const std::string_view text) {
+    std::size_t depth = 0;
+    bool quoted = false;
+    for (std::size_t i = 0; i < text.size(); i++) {
+        const char c = text[i];
+        if (quoted) {
+            if (c == '\\')
+                i++;
+            else if (c == '"')
+                quoted = false;
+        } else if (c == '"')
+            quoted = true;
+        else if (c == '[' || c == '{') {
+            if (++depth > MAX_NESTING) return true;
+        } else if ((c == ']' || c == '}') && depth > 0)
+            depth--;
+    }
+    return false;
+}
+
+/// @brief parses text from outside the cluster, such as the reply of a device. The
+/// copy, comparison, and dump of a value recurse once per level, so the limit on
+/// nesting bounds the stack that they use.
+/// @param text the text to parse.
+/// @returns the value, or VALIDATION when text is not JSON or nests deeper than
+/// MAX_NESTING. The error does not quote the text, which can hold a secret.
+[[nodiscard]] inline std::pair<json, errors::Error>
+parse_shallow(const std::string_view text) {
+    if (nests_too_deep(text))
+        return {
+            {},
+            errors::Error(
+                errors::VALIDATION,
+                "nests deeper than " + std::to_string(MAX_NESTING) + " levels"
+            )
+        };
+    try {
+        return {json::parse(text), errors::NIL};
+    } catch (const json::exception &e) {
+        return {{}, errors::Error(errors::VALIDATION, describe_parse_error(e))};
+    }
 }
 
 /// @brief writes JSON as text that keeps every string exact.

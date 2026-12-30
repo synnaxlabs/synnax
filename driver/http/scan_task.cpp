@@ -71,13 +71,10 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
     for (const auto &token: parsed.tokens)
         ptr.push_back(token);
     const auto value = expected_value(*expected);
-    x::json::json body;
-    try {
-        body = x::json::json::parse(resp.body);
-    } catch (const x::json::json::exception &e) {
-        return "The response body is not valid JSON: " +
-               x::json::describe_parse_error(e) + ".";
-    }
+    const auto [body, body_err] = x::json::parse_shallow(resp.body);
+    if (body_err)
+        return "The health check cannot read the response body as JSON: " +
+               body_err.data() + ".";
     auto missing = "The response body has no value at '" + pointer + "'.";
     try {
         // contains throws when an array index token overflows size_t.
