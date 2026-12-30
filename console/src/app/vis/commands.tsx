@@ -22,6 +22,7 @@ const CreateCommand = Command.create({
   useOnSelect: Selector.useOpenTab,
   useVisible: useSelectorVisible,
   keys: ["Mod+T"],
+  job: "Tabs",
 });
 
 export const COMMANDS = [CreateCommand];

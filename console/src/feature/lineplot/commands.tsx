@@ -31,6 +31,7 @@ const HoldCommand = Command.create({
   aliases: ["hold", "freeze", "stop"],
   icon: <Icon.Pause />,
   keys: ["H"],
+  job: "View",
 });
 
 const FirstPointCommand = Command.create({
@@ -39,6 +40,7 @@ const FirstPointCommand = Command.create({
   aliases: ["ruler", "delta"],
   icon: <Icon.Rule />,
   keys: ["1"],
+  job: "View",
 });
 
 const SecondPointCommand = Command.create({
@@ -47,6 +49,7 @@ const SecondPointCommand = Command.create({
   aliases: ["ruler", "delta"],
   icon: <Icon.Rule />,
   keys: ["2"],
+  job: "View",
 });
 
 export const COMMANDS = [

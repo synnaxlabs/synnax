@@ -29,6 +29,7 @@ const PauseCommand = Command.create({
   aliases: ["stop", "resume", "hold"],
   icon: <Icon.Pause />,
   keys: ["H"],
+  job: "View",
 });
 
 const StepBackCommand = Command.create({
@@ -37,6 +38,7 @@ const StepBackCommand = Command.create({
   aliases: ["previous"],
   icon: <Icon.StepBack />,
   keys: ["ArrowLeft"],
+  job: "View",
 });
 
 const StepForwardCommand = Command.create({
@@ -45,6 +47,7 @@ const StepForwardCommand = Command.create({
   aliases: ["next"],
   icon: <Icon.StepForward />,
   keys: ["ArrowRight"],
+  job: "View",
 });
 
 export const COMMANDS = [

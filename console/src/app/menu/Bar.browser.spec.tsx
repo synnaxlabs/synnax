@@ -95,7 +95,7 @@ const Provides = ({ command, handler }: { command: string; handler: () => void }
 };
 
 const ZoomToFit = ({ handler = () => {} }: { handler?: () => void }): ReactElement => (
-  <Shortcut.Area active name="Schematic">
+  <Shortcut.Area active>
     <Provides command={Diagram.ZOOM_COMMANDS.fit} handler={handler} />
   </Shortcut.Area>
 );

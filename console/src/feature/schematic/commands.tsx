@@ -34,36 +34,42 @@ export const ARRANGE_COMMANDS = {
     name: "Align left",
     icon: <Icon.Align.Left />,
     keys: ["Alt+A"],
+    job: "Arrange",
   }),
   alignCenter: Command.create({
     key: "schematic_align_center",
     name: "Align center",
     icon: <Icon.Align.XCenter />,
     keys: ["Alt+H"],
+    job: "Arrange",
   }),
   alignRight: Command.create({
     key: "schematic_align_right",
     name: "Align right",
     icon: <Icon.Align.Right />,
     keys: ["Alt+D"],
+    job: "Arrange",
   }),
   alignTop: Command.create({
     key: "schematic_align_top",
     name: "Align top",
     icon: <Icon.Align.Top />,
     keys: ["Alt+W"],
+    job: "Arrange",
   }),
   alignMiddle: Command.create({
     key: "schematic_align_middle",
     name: "Align middle",
     icon: <Icon.Align.YCenter />,
     keys: ["Alt+V"],
+    job: "Arrange",
   }),
   alignBottom: Command.create({
     key: "schematic_align_bottom",
     name: "Align bottom",
     icon: <Icon.Align.Bottom />,
     keys: ["Alt+S"],
+    job: "Arrange",
   }),
   spaceAcross: Command.create({
     key: "schematic_space_across",
@@ -71,6 +77,7 @@ export const ARRANGE_COMMANDS = {
     aliases: ["distribute", "horizontal"],
     icon: <Icon.Distribute.X />,
     keys: ["Alt+Shift+H"],
+    job: "Arrange",
   }),
   spaceDown: Command.create({
     key: "schematic_space_down",
@@ -78,18 +85,21 @@ export const ARRANGE_COMMANDS = {
     aliases: ["distribute", "vertical"],
     icon: <Icon.Distribute.Y />,
     keys: ["Alt+Shift+V"],
+    job: "Arrange",
   }),
   rotateRight: Command.create({
     key: "schematic_rotate_right",
     name: "Rotate right",
     icon: <Icon.RotateGroup.CW />,
     keys: ["R"],
+    job: "Arrange",
   }),
   rotateLeft: Command.create({
     key: "schematic_rotate_left",
     name: "Rotate left",
     icon: <Icon.RotateGroup.CCW />,
     keys: ["Shift+R"],
+    job: "Arrange",
   }),
   flipHorizontal: Command.create({
     key: "schematic_flip_horizontal",
@@ -97,6 +107,7 @@ export const ARRANGE_COMMANDS = {
     aliases: ["mirror"],
     icon: <Icon.Flip.Horizontal />,
     keys: ["Shift+H"],
+    job: "Arrange",
   }),
   flipVertical: Command.create({
     key: "schematic_flip_vertical",
@@ -104,6 +115,7 @@ export const ARRANGE_COMMANDS = {
     aliases: ["mirror"],
     icon: <Icon.Flip.Vertical />,
     keys: ["Shift+V"],
+    job: "Arrange",
   }),
   bringToFront: Command.create({
     key: "schematic_bring_to_front",
@@ -111,6 +123,7 @@ export const ARRANGE_COMMANDS = {
     aliases: ["layer", "order"],
     icon: <Icon.Order.Front />,
     keys: ["]"],
+    job: "Order",
   }),
   bringForward: Command.create({
     key: "schematic_bring_forward",
@@ -118,6 +131,7 @@ export const ARRANGE_COMMANDS = {
     aliases: ["layer", "order"],
     icon: <Icon.Order.Forward />,
     keys: ["Alt+]"],
+    job: "Order",
   }),
   sendBackward: Command.create({
     key: "schematic_send_backward",
@@ -125,6 +139,7 @@ export const ARRANGE_COMMANDS = {
     aliases: ["layer", "order"],
     icon: <Icon.Order.Backward />,
     keys: ["Alt+["],
+    job: "Order",
   }),
   sendToBack: Command.create({
     key: "schematic_send_to_back",
@@ -132,6 +147,7 @@ export const ARRANGE_COMMANDS = {
     aliases: ["layer", "order"],
     icon: <Icon.Order.Back />,
     keys: ["["],
+    job: "Order",
   }),
 };
 
@@ -150,6 +166,7 @@ export const PROPERTIES_COMMANDS = {
     aliases: ["style", "format"],
     icon: <Icon.Copy />,
     keys: ["Mod+Alt+C"],
+    job: "Edit",
   }),
   paste: Command.create({
     key: "schematic_paste_properties",
@@ -157,6 +174,7 @@ export const PROPERTIES_COMMANDS = {
     aliases: ["style", "format"],
     icon: <Icon.Paste />,
     keys: ["Mod+Alt+V"],
+    job: "Edit",
   }),
 };
 
@@ -170,6 +188,7 @@ export const CANVAS_COMMANDS = [
     name: "Select all",
     icon: <Icon.Selection />,
     keys: ["Mod+A"],
+    job: "Selection",
   }),
   Command.create({
     key: Diagram.SELECT_KIND_COMMAND,
@@ -177,6 +196,7 @@ export const CANVAS_COMMANDS = [
     aliases: ["similar", "type"],
     icon: <Icon.Selection />,
     keys: ["Mod+Alt+A"],
+    job: "Selection",
   }),
   Command.create({
     key: Diagram.CLEAR_SELECTION_COMMAND,
@@ -184,6 +204,7 @@ export const CANVAS_COMMANDS = [
     aliases: ["deselect", "unselect"],
     icon: <Icon.ClearSelection />,
     keys: ["Escape"],
+    job: "Selection",
   }),
   Command.create({
     key: Diagram.DUPLICATE_COMMAND,
@@ -191,6 +212,7 @@ export const CANVAS_COMMANDS = [
     aliases: ["copy", "clone"],
     icon: <Icon.Copy />,
     keys: ["Mod+D"],
+    job: "Edit",
   }),
   Command.create({
     key: Diagram.DELETE_COMMAND,
@@ -198,6 +220,7 @@ export const CANVAS_COMMANDS = [
     aliases: ["remove", "erase"],
     icon: <Icon.Delete />,
     keys: ["Backspace", "Delete"],
+    job: "Edit",
   }),
   Command.create({
     key: Diagram.GROUP_COMMAND,
@@ -205,6 +228,7 @@ export const CANVAS_COMMANDS = [
     aliases: ["combine"],
     icon: <Icon.Group />,
     keys: ["Mod+G"],
+    job: "Selection",
   }),
   Command.create({
     key: Diagram.UNGROUP_COMMAND,
@@ -212,6 +236,7 @@ export const CANVAS_COMMANDS = [
     aliases: ["split"],
     icon: <Icon.Ungroup />,
     keys: ["Mod+Shift+G"],
+    job: "Selection",
   }),
   Command.create({
     key: Diagram.TOGGLE_LOCK_COMMAND,
@@ -219,6 +244,7 @@ export const CANVAS_COMMANDS = [
     aliases: ["toggle", "freeze"],
     icon: <Icon.Lock />,
     keys: ["Mod+Shift+L"],
+    job: "Selection",
   }),
   Command.create({
     key: Diagram.TOGGLE_SNAP_COMMAND,
@@ -226,6 +252,7 @@ export const CANVAS_COMMANDS = [
     aliases: ["toggle", "grid"],
     icon: <Icon.Snap />,
     keys: ["Mod+'"],
+    job: "View",
   }),
   Command.create({
     key: Diagram.ZOOM_COMMANDS.in,
@@ -233,12 +260,14 @@ export const CANVAS_COMMANDS = [
     icon: <Icon.ZoomIn />,
     // Plus is Shift with =, as a browser zooms.
     keys: ["Mod+=", "Mod+Plus"],
+    job: "View",
   }),
   Command.create({
     key: Diagram.ZOOM_COMMANDS.out,
     name: "Zoom out",
     icon: <Icon.ZoomOut />,
     keys: ["Mod+-", "Mod+Shift+-"],
+    job: "View",
   }),
   Command.create({
     key: Diagram.ZOOM_COMMANDS.fit,
@@ -246,12 +275,14 @@ export const CANVAS_COMMANDS = [
     aliases: ["center", "show all"],
     icon: <Icon.Expand />,
     keys: ["Shift+1"],
+    job: "View",
   }),
   Command.create({
     key: Diagram.ZOOM_COMMANDS.selection,
     name: "Zoom to selection",
     icon: <Icon.ZoomToSelection />,
     keys: ["Shift+2"],
+    job: "View",
   }),
   Command.create({
     key: Diagram.ZOOM_COMMANDS.actual,
@@ -259,6 +290,7 @@ export const CANVAS_COMMANDS = [
     aliases: ["actual size", "reset"],
     icon: <Icon.Zoom />,
     keys: ["Shift+0"],
+    job: "View",
   }),
 ];
 

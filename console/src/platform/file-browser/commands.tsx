@@ -62,5 +62,6 @@ export const COMMANDS = [
     aliases: ["toggle", "dotfiles"],
     icon: <Icon.Hidden />,
     keys: ["Mod+Shift+."],
+    job: "View",
   }),
 ];

@@ -52,6 +52,7 @@ const CloseCommand = Command.create({
   useOnKey: useHoldToClose,
   useVisible: useIsTauri,
   keys: ["Mod+W"],
+  job: "Tabs",
 });
 
 export const COMMANDS = [CloseCommand];
