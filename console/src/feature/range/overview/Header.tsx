@@ -165,7 +165,7 @@ const More = (props: MoreProps): ReactElement => (
     >
       <Icon.KebabMenu />
     </Dialog.Trigger>
-    <Menu.Dialog>
+    <Menu.Dialog aria-label="Range actions">
       <MoreMenu {...props} />
     </Menu.Dialog>
   </Dialog.Frame>
@@ -213,7 +213,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
   const typescript = Range.typescriptCode(rangeKey);
   const handleDownload = (): void =>
     openDownload({
-      timeRanges: [range.timeRange],
+      ranges: [rangeKey],
       name,
       channels: [],
       icon: <Icon.Range />,

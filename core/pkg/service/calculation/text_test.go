@@ -67,9 +67,7 @@ var _ = Describe("Text holder", func() {
 	})
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, channels, &ch)
 		return ch
 	}
 	createData := func(ctx SpecContext) channel.Channel {

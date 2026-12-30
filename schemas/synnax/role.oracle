@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @go output "core/pkg/service/access/rbac/role"
@@ -23,7 +24,14 @@ Role struct {
         @doc value "is the unique identifier for this role."
         @key
     }
-    name        string {
+    handle      handle.Handle = "" {
+        @doc value     """
+            names the role in files, links, and scripts. It is unique in the Core.
+        """
+        @index sibling
+        @search
+    }
+    name        string        {
         @doc value         """
             is a human-readable name for the role (e.g., 'Administrator', 'Engineer').
         """
@@ -76,6 +84,7 @@ Role struct {
 
 Where filter Role {
     key
+    handle
     name
     internal
 

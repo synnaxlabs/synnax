@@ -10,11 +10,7 @@
 package cesium_test
 
 import (
-	"path"
 	"strconv"
-	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,72 +19,25 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// removeGateFS refuses each Remove under the directory in refuse, and holds each Remove
-// under the directory in hold until it receives from release or release closes.
-type removeGateFS struct {
-	xfs.FS
-	dir           string
-	refuse, hold  *atomic.Pointer[string]
-	held, release chan struct{}
-}
-
-func underDir(name string, dir *string) bool {
-	return dir != nil && (name == *dir || strings.HasPrefix(name, *dir+"/"))
-}
-
-func (f *removeGateFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	c := *f
-	c.FS, c.dir = sub, path.Join(f.dir, name)
-	return &c, nil
-}
-
-func (f *removeGateFS) Remove(name string) error {
-	full := path.Join(f.dir, name)
-	if underDir(full, f.refuse.Load()) {
-		return errRemoveRefused
-	}
-	if underDir(full, f.hold.Load()) {
-		select {
-		case f.held <- struct{}{}:
-		default:
-		}
-		<-f.release
-	}
-	return f.FS.Remove(name)
-}
-
 var _ = Describe("WaitRemoved check of a key in removal", func() {
 	var (
-		fs      *removeGateFS
-		db      *cesium.DB
-		errs    chan error
-		release func()
+		disk *fstestutil.Interceptor
+		db   *cesium.DB
+		errs chan error
 	)
 	BeforeEach(func(ctx SpecContext) {
-		fs = &removeGateFS{
-			FS:      xfs.NewMem(),
-			refuse:  &atomic.Pointer[string]{},
-			hold:    &atomic.Pointer[string]{},
-			held:    make(chan struct{}, 1),
-			release: make(chan struct{}),
-		}
-		errs = make(chan error, 10)
+		disk, errs = fstestutil.Intercept(xfs.NewMem()), make(chan error, 10)
 		db = DeferCloseContext(openDBOnFS(
 			ctx,
-			fs,
+			disk,
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		StartRun(db.Run)
-		release = sync.OnceFunc(func() { close(fs.release) })
-		DeferCleanup(func() { release() })
 	})
 	// writeIndexes commits one sample to each of keys, each an index of its own.
 	writeIndexes := func(ctx SpecContext, keys ...cesium.ChannelKey) {
@@ -112,7 +61,7 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 	// one of its segments is in flight, and the directory then goes after that unlink.
 	expectGone := func(dir string) {
 		GinkgoHelper()
-		Eventually(func() (bool, error) { return fs.Exists(dir) }).Should(BeFalse())
+		Eventually(func() (bool, error) { return disk.Exists(dir) }).Should(BeFalse())
 	}
 
 	It("Should not end the wait on the failed removal of another key", func(
@@ -120,16 +69,16 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 	) {
 		failing, other := GenerateChannelKey(), GenerateChannelKey()
 		writeIndexes(ctx, failing, other)
-		failingDir, otherDir := strconv.Itoa(int(failing)), strconv.Itoa(int(other))
-		fs.refuse.Store(&failingDir)
+		otherDir := strconv.Itoa(int(other))
+		failEach(disk, removesIn(failing), errRemoveRefused)
 		Expect(db.Delete([]cesium.ChannelKey{failing})).To(Succeed())
 		Eventually(errs).Should(Receive(MatchError(errRemoveRefused)))
-		fs.hold.Store(&otherDir)
+		held := disk.Hold(removesIn(other))
 		Expect(db.Delete([]cesium.ChannelKey{other})).To(Succeed())
-		Eventually(fs.held).Should(Receive())
+		Eventually(held.Held).Should(BeClosed())
 		waited := wait(ctx, other)
 		Consistently(waited, 100*time.Millisecond).ShouldNot(Receive())
-		release()
+		held.Release()
 		Eventually(waited).Should(Receive(BeNil()))
 		expectGone(otherDir)
 	})
@@ -140,17 +89,17 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		Expect(first).To(BeNumerically("<", later))
 		writeIndexes(ctx, first, later)
 		firstDir, laterDir := strconv.Itoa(int(first)), strconv.Itoa(int(later))
-		fs.hold.Store(&firstDir)
+		firstHeld := disk.Hold(removesIn(first))
 		Expect(db.Delete([]cesium.ChannelKey{first, later})).To(Succeed())
-		Eventually(fs.held).Should(Receive())
+		Eventually(firstHeld.Held).Should(BeClosed())
 		waited := wait(ctx, first)
 		Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
-		fs.hold.Store(&laterDir)
-		fs.release <- struct{}{}
-		Eventually(fs.held).Should(Receive())
+		laterHeld := disk.Hold(removesIn(later))
+		firstHeld.Release()
+		Eventually(laterHeld.Held).Should(BeClosed())
 		Eventually(waited).Should(Receive(BeNil()))
 		expectGone(firstDir)
-		release()
+		laterHeld.Release()
 		Eventually(wait(ctx, later)).Should(Receive(BeNil()))
 		expectGone(laterDir)
 	})

@@ -1336,6 +1336,44 @@ compute_until_joined(Calculator &calculator, const double start, std::uint64_t &
     return {};
 }
 
+/// @brief returns a read that gives no samples and err.
+Calculator::ReadStored failed_read(const x::errors::Error &err) {
+    return [err](
+               const ::arc::stl::channels::Digest &,
+               x::telem::Timestamp,
+               x::telem::Timestamp,
+               size_t
+           ) { return std::pair{x::telem::Frame(), err}; };
+}
+
+/// @brief returns a read that waits for delay, then gives the stored sample 7 of B at
+/// 1 s.
+Calculator::ReadStored late_read(const std::chrono::milliseconds delay) {
+    return [delay](
+               const ::arc::stl::channels::Digest &,
+               x::telem::Timestamp,
+               x::telem::Timestamp,
+               size_t
+           ) {
+        std::this_thread::sleep_for(delay);
+        return std::pair{b_stored({7}, {1}), x::errors::NIL};
+    };
+}
+
+/// @brief computes empty frames until one gives JOINED or 5 s pass, as a read of stored
+/// samples lands on its own thread.
+/// @returns the last frame it computed.
+x::telem::Frame compute_until_woken(Calculator &calculator) {
+    const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
+    x::telem::Frame woken;
+    while (joined_of(woken).empty() && Calculator::now() < end) {
+        woken = x::telem::Frame();
+        calculator.compute(woken);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return woken;
+}
+
 /// @brief returns the stored samples of B at 2 to 18 s, valued as their seconds.
 x::telem::Frame b_history() {
     std::vector<double> values;
@@ -1565,10 +1603,7 @@ TEST(CalculatorJoinTest, HoldsAStoredSampleOfTheFutureFromItsStampOn) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) { return std::pair{b_stored({5, 6}, {10, 3600}), x::errors::NIL}; }
+        read_of(b_stored({5, 6}, {10, 3600}))
     );
     std::uint64_t align = 0;
     EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{5});
@@ -1816,15 +1851,7 @@ TEST(CalculatorJoinTest, SendsOneWarningForAChannelReadForItsSamplesAndItsStamps
     auto calculator = load_joined(
         {both_calculation(false)},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) {
-            return std::pair{
-                x::telem::Frame(),
-                x::errors::Error(x::errors::UNEXPECTED, "the Core is away.")
-            };
-        }
+        failed_read(x::errors::Error(x::errors::UNEXPECTED, "the Core is away."))
     );
     for (int i = 0; i < 5000; i++) {
         auto frame = a_frame({1}, {1 + i * 0.001}, i);
@@ -1887,15 +1914,7 @@ TEST(CalculatorJoinTest, SendsOneWarningForAFailedRead) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) {
-            return std::pair{
-                x::telem::Frame(),
-                x::errors::Error(x::errors::UNEXPECTED, "the Core is away.")
-            };
-        }
+        failed_read(x::errors::Error(x::errors::UNEXPECTED, "the Core is away."))
     );
     std::uint64_t align = 0;
     for (int i = 0; i < 5000; i++) {
@@ -1926,15 +1945,9 @@ TEST(CalculatorJoinTest, ShowsWhyAMissingInputDidNotLoad) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) {
-            return std::pair{
-                x::telem::Frame(),
-                x::errors::Error(freighter::ERR_TYPE_UNREACHABLE, "The Core is away.")
-            };
-        }
+        failed_read(
+            x::errors::Error(freighter::ERR_TYPE_UNREACHABLE, "The Core is away.")
+        )
     );
     std::uint64_t align = 0;
     for (int i = 0; i < 1000 && heard->missing.empty(); i++) {
@@ -1965,10 +1978,7 @@ TEST(CalculatorJoinTest, ShowsNoFailedReadForAnInputWithNoHistory) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) { return std::pair{x::telem::Frame(), x::errors::UNSUPPORTED}; }
+        failed_read(x::errors::UNSUPPORTED)
     );
     std::uint64_t align = 0;
     for (int i = 0; i < 1000 && heard->missing.empty(); i++) {
@@ -2388,10 +2398,7 @@ TEST(CalculatorJoinTest, JoinsAnArrivalTimedInputWithNoRead) {
     auto calculator = load_joined(
         {join_calculation(V, true)},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) { return std::pair{x::telem::Frame(), x::errors::NIL}; }
+        read_of(x::telem::Frame())
     );
     auto frame = a_frame({1, 2}, {9, 10}, 0);
     x::telem::Series v(std::vector{4.0});
@@ -2410,24 +2417,12 @@ TEST(CalculatorJoinTest, SendsNoTimeForAPrimaryWithNoTime) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            return std::pair{b_stored({7}, {1}), x::errors::NIL};
-        }
+        late_read(std::chrono::milliseconds(20))
     );
     x::telem::Frame first(A, x::telem::Series(std::vector<double>{5}));
     calculator.compute(first);
     ASSERT_TRUE(joined_of(first).empty());
-    const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
-    x::telem::Frame woken;
-    while (joined_of(woken).empty() && Calculator::now() < end) {
-        woken = x::telem::Frame();
-        calculator.compute(woken);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    const auto woken = compute_until_woken(calculator);
     EXPECT_EQ(joined_of(woken), std::vector<double>{7});
     EXPECT_EQ(woken.times, nullptr);
     EXPECT_EQ(woken.groups, nullptr);
@@ -2447,13 +2442,7 @@ TEST(CalculatorJoinTest, GroupsALateOutputOfAGroupedPrimary) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            return std::pair{b_stored({7}, {1}), x::errors::NIL};
-        }
+        late_read(std::chrono::milliseconds(20))
     );
     x::telem::Frame first(A, x::telem::Series(std::vector<double>{5}));
     first.writer = 9;
@@ -2461,13 +2450,7 @@ TEST(CalculatorJoinTest, GroupsALateOutputOfAGroupedPrimary) {
     first.emplace_time(3, x::telem::Series(std::vector{x::telem::Timestamp(secs(10))}));
     calculator.compute(first);
     ASSERT_TRUE(joined_of(first).empty());
-    const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
-    x::telem::Frame woken;
-    while (joined_of(woken).empty() && Calculator::now() < end) {
-        woken = x::telem::Frame();
-        calculator.compute(woken);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    const auto woken = compute_until_woken(calculator);
     EXPECT_EQ(joined_of(woken), std::vector<double>{7});
     ASSERT_EQ(woken.size(), 1U);
     ASSERT_NE(woken.groups, nullptr);
@@ -2500,13 +2483,7 @@ TEST(CalculatorJoinTest, GroupsEachLateOutputOfAGroupedPrimary) {
     auto calculator = load_joined(
         {join_calculation(B), calculation(JOINED, NEGATED, "neg")},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            return std::pair{b_stored({7}, {1}), x::errors::NIL};
-        }
+        late_read(std::chrono::milliseconds(50))
     );
     const std::vector<std::vector<std::int64_t>> stamps{
         {secs(10)},
@@ -2524,13 +2501,7 @@ TEST(CalculatorJoinTest, GroupsEachLateOutputOfAGroupedPrimary) {
         calculator.compute(frame);
         ASSERT_TRUE(joined_of(frame).empty());
     }
-    const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
-    x::telem::Frame woken;
-    while (joined_of(woken).empty() && Calculator::now() < end) {
-        woken = x::telem::Frame();
-        calculator.compute(woken);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    const auto woken = compute_until_woken(calculator);
     EXPECT_EQ(joined_of(woken), std::vector<double>({7, 7, 7}));
     for (const auto key: {JOINED, NEGATED}) {
         SCOPED_TRACE(key);
@@ -2597,10 +2568,7 @@ TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     auto calculator = load_joined(
         {calculation(A, JOINED, "neg")},
         heard,
-        [](const ::arc::stl::channels::Digest &,
-           x::telem::Timestamp,
-           x::telem::Timestamp,
-           size_t) { return std::pair{x::telem::Frame(), x::errors::NIL}; }
+        read_of(x::telem::Frame())
     );
     auto frame = a_frame({1, 2}, {9, 10}, 0);
     calculator.compute(frame);

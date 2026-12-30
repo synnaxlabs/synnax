@@ -14,7 +14,6 @@ import type { Bus } from "@/platform/bus";
 
 /** What the bus task forms need from the TCP server module. */
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof Server.useConfigured>> = {
-  channels: Server.CHANNELS,
   use: Server.useConfigured,
   resourceID: tcp.server.resourceID,
   useConnectModal: Server.useConnectModal,

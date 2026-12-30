@@ -76,21 +76,19 @@ type BaseChannel struct {
 	// Program:<name>.<tag> for a program tag. Members follow a dot, array indexes go in
 	// brackets, and a bit number comes last, as in Flags.4.
 	Tag string `json:"tag" msgpack:"tag"`
-	// DataType is the data type of the channel that a deploy creates for the tag. A
-	// channel that exists keeps its own.
-	DataType DataType `json:"data_type" msgpack:"data_type"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (b *BaseChannel) SetDefaults() {
-	b.DataType = DataTypeFloat32
+	// DataType is the data type of the values of the entry. Absent takes the type of
+	// the channel that the entry holds, or float32 for a new channel. With a scale, a
+	// new channel is a float64.
+	DataType *DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BaseChannel) Validate() error {
 	v := validate.New()
-	v.Ternaryf("data_type", !b.DataType.IsValid(), "invalid data_type: %v", b.DataType)
+	if b.DataType != nil {
+		v.Ternaryf("data_type", !b.DataType.IsValid(), "invalid data_type: %v", *b.DataType)
+	}
 	return v.Error()
 }
 
@@ -106,30 +104,6 @@ type ReadChannel struct {
 	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
-// SetDefaults sets every field that has a schema default to that default.
-func (r *ReadChannel) SetDefaults() {
-	r.BaseChannel.SetDefaults()
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (r *ReadChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain ReadChannel
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (r *ReadChannel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain ReadChannel
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return dec.Decode((*plain)(r))
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadChannel) Validate() error {
@@ -143,30 +117,6 @@ type WriteChannel struct {
 	BaseChannel
 	// CmdChannel is the Synnax channel commands are read from.
 	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (w *WriteChannel) SetDefaults() {
-	w.BaseChannel.SetDefaults()
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (w *WriteChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain WriteChannel
-	if reflect.ValueOf(*w).IsZero() {
-		w.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(w))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (w *WriteChannel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain WriteChannel
-	if reflect.ValueOf(*w).IsZero() {
-		w.SetDefaults()
-	}
-	return dec.Decode((*plain)(w))
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -12,6 +12,7 @@ import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -19,6 +20,7 @@ import { Color } from "@/color";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import type { FormProps } from "@/schematic/node/spec";
+import { Text } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Readout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
@@ -41,16 +43,13 @@ const TelemForm = (): ReactElement => {
   );
 };
 
-const TextColorField = (): ReactElement => {
+const TextFields = (): ReactElement => {
+  const t = Theming.use();
   const fill = Color.useResolve()(
     Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined,
   );
   return (
-    <Form.ColorField
-      path={path.textColor}
-      label="Text"
-      fallback={(t) => theme.textOn(t, t.colors.gray.l11, fill)}
-    />
+    <Text.FormFields path={path} fallback={theme.textOn(t, t.colors.gray.l11, fill)} />
   );
 };
 
@@ -87,11 +86,12 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">
         <Base.Sections x>
+          <Base.Section title="Text">
+            <TextFields />
+          </Base.Section>
           <Base.Section title="Appearance">
             <Form.ColorField path={path.strokeColor} label="Stroke" />
             <Form.FillField />
-            <TextColorField />
-            <Form.LevelSizeField />
             <WidthField />
           </Base.Section>
         </Base.Sections>

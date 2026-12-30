@@ -22,7 +22,6 @@ import * as z from "zod";
 import type { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
-import { bandStrip } from "@/vis/bandStrip/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
@@ -459,7 +458,7 @@ export class Sparkline {
       return {
         from: band.threshold,
         to: next?.threshold ?? Infinity,
-        isOpen: i === 0 && bandStrip.isOpenBelow(sorted),
+        isOpen: i === 0 && color.isOpenBelow(sorted),
         fill: fillOf(band.color),
         next: smooth && next != null ? fillOf(next.color) : undefined,
       };

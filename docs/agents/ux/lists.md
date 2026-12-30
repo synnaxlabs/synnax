@@ -21,6 +21,14 @@
 - A caret at the end of a bar opens or closes a group of items, such as a palette
   (`Header.Group`). The History list of the docs releases page is the one exception.
 
+## Create button under a list
+
+- A button pinned under a list in a page, such as "Add channel", matches a one-line item
+  of the list: 33 px, with 13 px text and the inset of the items
+  (`Button.CreateListItem` at its default size). It keeps that height under taller
+  items, such as messages. It is small under a list of small items, such as the folders
+  of the symbol library, and at the foot of a dialog (`menus.md`).
+
 ## Group headings
 
 - A list that groups its items, such as the palettes on the Colors page or the groups of
@@ -83,17 +91,19 @@
   wider than the dashed ring, because a faint fill looks smaller. Each state but the
   first has a tooltip that says what deploying does, below the name at its left edge.
   The name never takes a state color.
-- A channel that deploying will create shows the name deploying gives it, from the
-  function that deploy uses. "No channel" in gray is only for a channel whose name
-  cannot be known yet.
+- A channel that deploying will create shows its typed name, or else the name that the
+  Core plans for it. "New channel" in gray is only for a channel whose name nobody knows
+  yet, such as before the first answer of the Core. The form opens without that answer,
+  and one answer names all lines at once, with no change of layout.
 - A typed channel name that deploying will number, because another channel holds it,
   keeps its text. The field's help text gives the name that deploying uses: "Saves as
   pressure_2". A free typed name shows no help text.
 - A channel that deploying skips, such as a disabled one, shows no `Icon.New`. In a
   list, its tooltip says that deploying skips it.
-- A missing channel shows the name deploying will use, and a rename edits that name. Its
-  data type unlocks too, because deploying creates a new channel.
-- A channel name input shows the same state icons at its start. An item in a group tree
+- A missing channel shows the name deploying will use, or "No channel" in gray when
+  nobody knows it, and a rename edits that name. Its data type unlocks too, because
+  deploying creates a new channel.
+- A channel name input shows the same state icons at its start. An item in a folder tree
   shows them at its end, before its switch, so the pointers keep one left edge. Neither
   shows an icon or a tooltip for a skipped channel: the tree strikes through the item or
-  its group.
+  its folder.

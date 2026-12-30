@@ -15,6 +15,7 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/general/offPageReference/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Text } from "@/text";
 
 export const Symbol = ({
   name,
@@ -23,6 +24,7 @@ export const Symbol = ({
   config: { label, orientation, fillColor, page, doubleClickNavigationDisabled },
 }: NodeProps<schematic.OffPageReferenceNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
+  const look = Text.useLook(label.textStyle, label.textColor);
   return (
     <Primitive.OffPageReference
       className={Grid.DRAG_HANDLE_CLASS}
@@ -30,7 +32,7 @@ export const Symbol = ({
         Label.writeText(label, text, { onChange: onConfigChange, onNameChange })
       }
       label={label.text || name}
-      level={label.level}
+      look={look}
       orientation={orientation}
       fillColor={resolve(fillColor)}
       linked={page.key.length > 0}
@@ -42,13 +44,15 @@ export const Symbol = ({
 
 /** Renders the symbol in the symbol list, with its colors resolved for the theme. */
 export const Preview = ({
-  label: _,
+  label: { textStyle, textColor },
   fillColor,
   ...rest
 }: schematic.OffPageReferenceNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
+  const look = Text.useLook(textStyle, textColor);
   return (
     <Primitive.OffPageReference
+      look={look}
       label="Off page"
       {...rest}
       fillColor={resolve(fillColor)}

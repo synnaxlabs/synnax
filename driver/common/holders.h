@@ -87,6 +87,10 @@ class OutputClaims {
 public:
     /// @brief Output is an output of a device.
     struct Output {
+        /// @brief serial identifies the device in the integration.
+        std::string serial;
+        /// @brief device is the name of the device in errors.
+        std::string device;
         /// @brief key identifies the output on its device, whatever name a config
         /// gives it.
         std::string key;
@@ -94,17 +98,12 @@ public:
         std::string name;
     };
 
-    /// @brief claims outputs for task until the claims are destroyed. It claims all of
-    /// them or none. A task can claim an output that it holds again.
-    /// @param serial identifies the device in the integration.
-    /// @param device the name of the device in errors.
+    /// @brief claims outputs, of any number of devices, for task until the claims are
+    /// destroyed. It claims all of them or none. A task can claim an output that it
+    /// holds again.
     /// @returns CONFIGURATION_ERROR naming the output, the device, and the task that
     /// holds the output.
-    std::pair<std::vector<std::unique_ptr<Holders::Claim>>, x::errors::Error> claim(
-        const synnax::task::Task &task,
-        const std::string &serial,
-        const std::string &device,
-        const std::vector<Output> &outputs
-    );
+    std::pair<std::vector<std::unique_ptr<Holders::Claim>>, x::errors::Error>
+    claim(const synnax::task::Task &task, const std::vector<Output> &outputs);
 };
 }

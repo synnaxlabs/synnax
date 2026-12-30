@@ -91,7 +91,7 @@ describe("Form.EnumerationField", () => {
     };
 
     const createName = (term: string): string =>
-      term === "" ? "New enumeration" : `Create enumeration "${term}"`;
+      term === "" ? "Create enumeration" : `Create enumeration "${term}"`;
 
     const openCreate = async (
       c: ReturnType<typeof renderStates>,

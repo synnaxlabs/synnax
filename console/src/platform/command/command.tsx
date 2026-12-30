@@ -12,6 +12,7 @@ import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { List } from "@synnaxlabs/lyra/list";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
+import { search } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -25,6 +26,8 @@ export interface Command extends FC<CommandProps> {
   icon: Icon.ReactElement;
   /** The keys that run the command, such as "Mod+Shift+P". */
   keys: string[];
+  /** Other words that find the command in the palette. */
+  aliases: string[];
   /**
    * Whether the palette lists the command. A command that an area provides is visible
    * only while an active area provides it.
@@ -49,34 +52,78 @@ export interface ListItemProps extends Omit<Palette.ListItemProps, "children"> {
   name: string;
   onSelect: () => void;
   icon: Icon.ReactElement;
+  aliases: string[];
   endContent?: ReactElement;
 }
+
+// The alias that explains a match the name alone does not: the one with the most of the
+// words that the name lacks.
+const matchAlias = (
+  name: string,
+  aliases: string[],
+  term: string,
+): string | undefined => {
+  const missing = search
+    .words(term, "")
+    .map(({ index, length }) => term.slice(index, index + length))
+    .filter((word) => !search.matches(name, word, { typos: false }));
+  let best: string | undefined;
+  let most = 0;
+  for (const alias of aliases) {
+    const count = missing.filter((word) => search.matches(alias, word)).length;
+    if (count <= most) continue;
+    best = alias;
+    most = count;
+  }
+  return best;
+};
 
 const ListItem = ({
   name,
   icon,
+  aliases,
   onSelect,
   endContent,
   itemKey,
   ...props
-}: ListItemProps): ReactElement => (
-  <Palette.ListItem
-    justify="between"
-    align="center"
-    onSelect={onSelect}
-    itemKey={itemKey}
-    data-command-key={itemKey}
-    {...props}
-  >
-    <Text.Text gap="medium">
-      <span className={CSS.BE("palette", "icon")}>{icon}</span>
-      {name}
-    </Text.Text>
-    {endContent != null && <Flex.Box x>{endContent}</Flex.Box>}
-  </Palette.ListItem>
-);
+}: ListItemProps): ReactElement => {
+  const term = Palette.useTerm();
+  const alias = term == null ? undefined : matchAlias(name, aliases, term);
+  return (
+    <Palette.ListItem
+      justify="between"
+      align="center"
+      onSelect={onSelect}
+      itemKey={itemKey}
+      data-command-key={itemKey}
+      {...props}
+    >
+      <Text.Text gap="medium">
+        <span className={CSS.BE("palette", "icon")}>{icon}</span>
+        {name}
+        {alias != null && (
+          <Text.Text el="span" level="small" color={9}>
+            {alias}
+          </Text.Text>
+        )}
+      </Text.Text>
+      {endContent != null && <Flex.Box x>{endContent}</Flex.Box>}
+    </Palette.ListItem>
+  );
+};
+
+/**
+ * @returns the texts that a search for the command reads: its name, then its aliases.
+ * It leaves out the key, since a match on it would show no reason.
+ */
+export const searchTexts = ({
+  commandName,
+  aliases,
+}: Command): [name: string, ...aliases: string[]] => [commandName, ...aliases];
 
 const NO_KEYS: string[] = [];
+
+const NO_ALIASES: string[] = [];
 
 const NO_RESERVED: string[] = [];
 
@@ -162,6 +209,11 @@ export interface CreateParams {
   useVisible?: () => boolean;
   /** The keys that run the command, such as "Mod+Shift+P". */
   keys?: string[];
+  /**
+   * Up to three other words that a person may type to find the command, such as
+   * "preferences" for "Open settings". Leave out the words of the name.
+   */
+  aliases?: string[];
 }
 
 export const create = ({
@@ -172,6 +224,7 @@ export const create = ({
   useOnKey,
   useVisible = useAlwaysVisible,
   keys = NO_KEYS,
+  aliases = NO_ALIASES,
 }: CreateParams): Command => {
   const useRun = (): (() => void) => {
     const { run } = Shortcut.useContext();
@@ -193,6 +246,7 @@ export const create = ({
         {...listProps}
         name={name}
         icon={icon}
+        aliases={aliases}
         onSelect={onSelect}
         endContent={
           binding != null && (runs == null || runs === key) ? (
@@ -206,6 +260,7 @@ export const create = ({
   Cmd.commandName = name;
   Cmd.icon = icon;
   Cmd.keys = keys;
+  Cmd.aliases = aliases;
   if (useOnSelect == null) {
     const useAvailable = (): boolean => {
       const visible = useVisible();

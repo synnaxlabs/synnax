@@ -82,14 +82,12 @@ const formAuthZ = z.discriminatedUnion("type", [
 
 /**
  * The form values of a camera. A new camera has an empty key, and a username auth with
- * no password has an empty password. `removedReads` holds the keys of the streams that
- * a save removes, so a save never removes a stream that another client just added.
+ * no password has an empty password.
  */
 export const formSchema = rtsp.camera.cameraZ.extend({
   key: z.union([rtsp.camera.keyZ, z.literal("")]),
   rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   auth: formAuthZ,
-  removedReads: z.array(z.string()),
 });
 
 export type FormValues = z.infer<typeof formSchema>;
@@ -111,8 +109,6 @@ export const ZERO_FORM_VALUES: FormValues = {
   address: { host: "" },
   transport: rtsp.camera.cameraZ.shape.transport.parse(undefined),
   auth: { type: "none" },
-  reads: [],
-  removedReads: [],
 };
 
 type Stored = Omit<rtsp.camera.Camera, "key" | "status">;
@@ -120,16 +116,9 @@ type Stored = Omit<rtsp.camera.Camera, "key" | "status">;
 const toForm = ({ auth, ...rest }: rtsp.camera.Camera): FormValues => ({
   ...rest,
   auth: auth.type === "username" ? { ...auth, password: auth.password ?? "" } : auth,
-  removedReads: [],
 });
 
-const fromForm = ({
-  key: _,
-  status: __,
-  removedReads: ___,
-  auth,
-  ...rest
-}: FormValues): Stored => {
+const fromForm = ({ key: _, status: __, auth, ...rest }: FormValues): Stored => {
   if (auth.type === "none") return { ...rest, auth };
   const { password, ...username } = auth;
   return { ...rest, auth: password === "" ? username : { ...username, password } };
@@ -137,8 +126,7 @@ const fromForm = ({
 
 /**
  * The form of an RTSP camera. Saving a new camera creates it. Saving a stored one
- * dispatches a set action for each field that changed, and a remove action for each
- * removed stream.
+ * dispatches a set action for each field that changed.
  */
 export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   name: RESOURCE_NAME,
@@ -172,7 +160,6 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
     }
     const edits: rtsp.camera.Action[] = [
       ...actions.diffFields(formSchema, base, data, EDITABLE_FIELDS),
-      ...values.removedReads.map((key) => rtsp.camera.remove({ path: ["reads"], key })),
     ];
     if (edits.length > 0) await client.rtsp.cameras.dispatch(key, edits);
   },

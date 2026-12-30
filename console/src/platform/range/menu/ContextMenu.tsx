@@ -101,7 +101,7 @@ export const ContextMenu = ({
   const handleDownload = () => {
     if (onDownload != null) return onDownload(ranges);
     openDownload({
-      timeRanges: ranges.map((r) => r.timeRange),
+      ranges: ranges.map((r) => r.key),
       name: single?.name ?? `${ranges.length} ranges`,
       channels: [],
       icon: <Icon.Range />,

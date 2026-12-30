@@ -38,6 +38,7 @@ class UnaryClient(Transport, Protocol):
         :returns: the response returned by the server.
         :raises Unreachable: when the provided target cannot be reached
         :raises Timeout: when the target sends no response within the timeout.
+        :raises ReceiveOverflow: when the response is larger than the client reads.
         :raises Exception: any error returned by the server.
         """
         ...

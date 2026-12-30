@@ -334,3 +334,9 @@ func (s *BaseOracleParserListener) EnterFilterBody(ctx *FilterBodyContext) {}
 
 // ExitFilterBody is called when production filterBody is exited.
 func (s *BaseOracleParserListener) ExitFilterBody(ctx *FilterBodyContext) {}
+
+// EnterConstDef is called when production constDef is entered.
+func (s *BaseOracleParserListener) EnterConstDef(ctx *ConstDefContext) {}
+
+// ExitConstDef is called when production constDef is exited.
+func (s *BaseOracleParserListener) ExitConstDef(ctx *ConstDefContext) {}

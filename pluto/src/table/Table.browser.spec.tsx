@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
-import { table as aetherTable } from "@/table/aether";
+import { table } from "@/table/aether";
 import { Indicator } from "@/table/indicator";
 import { ValueFactory } from "@/table/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
@@ -29,13 +29,10 @@ const client = createTestClient();
 const COLUMN_COUNT = 30;
 const COLUMN_SIZE = 72;
 
-// The canvas x of the first column in view at a scroll offset. The row indicators take
-// the space before the first column.
-const firstX = (scroll: number): number => {
-  const x = Indicator.SIZE - scroll;
-  const hidden = Math.max(0, Math.floor(-x / COLUMN_SIZE));
-  return x + hidden * COLUMN_SIZE;
-};
+// The canvas x of the first column that starts after the row numbers at a scroll
+// offset. The numbers stay in view, and cover the value of the column before it.
+const firstX = (scroll: number): number =>
+  Indicator.SIZE - scroll + Math.ceil(scroll / COLUMN_SIZE) * COLUMN_SIZE;
 
 interface TabProps {
   tableKey: string;
@@ -63,7 +60,7 @@ describe("Table in a tab", () => {
     const wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: {
-        ...aetherTable.REGISTRY,
+        ...table.REGISTRY,
         ...value.REGISTRY,
         ...bandStrip.REGISTRY,
         ...setpoint.REGISTRY,
@@ -82,7 +79,7 @@ describe("Table in a tab", () => {
           size: 36,
           cells: Array.from({ length: COLUMN_COUNT }, (_, i) => ({
             key: `c${i}`,
-            config: { variant: "readout" as const, level: "h5" as const },
+            config: { variant: "readout" as const },
           })),
         },
       ],

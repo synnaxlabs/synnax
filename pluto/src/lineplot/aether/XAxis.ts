@@ -29,6 +29,11 @@ import {
   type Trace,
 } from "@/lineplot/aether/coordinates";
 import type { Strip } from "@/lineplot/aether/frame";
+import {
+  hold as holdView,
+  type PersistedView,
+  xValuesOf,
+} from "@/lineplot/aether/persistedView";
 import { next, type View } from "@/lineplot/aether/view";
 import { YAxis, type YAxisLayout } from "@/lineplot/aether/YAxis";
 import { range } from "@/lineplot/range/aether";
@@ -88,7 +93,7 @@ const BREAK_HIT_DISTANCE = axis.BREAK_WIDTH / 2 + 2;
 /** The plot state that sets the coordinates of an x axis. */
 export type CoordinatesProps = Pick<
   AxisProps,
-  "hold" | "viewport" | "resets" | "breaksHidden" | "openBreaks"
+  "hold" | "viewport" | "resets" | "open" | "yFrame" | "breaksHidden" | "openBreaks"
 >;
 
 /** What an x axis draws in a frame. */
@@ -161,7 +166,12 @@ export class XAxis
       segmentSnapshot,
       view,
     };
-    const yCtx = { ...ctx, coordinates };
+    const yCtx = {
+      ...ctx,
+      coordinates,
+      held: isHeld(view, ctx.hold),
+      wasHeld: isHeld(this.internal.view, ctx.hold),
+    };
     this.yAxes.forEach((element) => {
       try {
         const y = element.layout(yCtx);
@@ -259,15 +269,23 @@ export class XAxis
   }
 
   /**
-   * @returns the box across the current home view that holds the same values as the
-   * viewport of props. The two differ once live data moves past a zoomed view.
+   * @returns the viewport of props for a later mount: its times and values when the
+   * view keeps them, as in a pause, or else its position across the current home view.
    */
-  homeViewport(props: CoordinatesProps): box.Box {
+  persistedView(props: CoordinatesProps): PersistedView {
     const { viewport, hold } = props;
     const { view, traces } = this.iCoordinates(props);
-    if (view == null || view.motion === "home") return viewport;
+    if (view == null || view.motion === "home") return positionOf(viewport);
+    if (isHeld(view, hold)) {
+      const y = this.yAxes.flatMap((el) => {
+        const values = el.heldValues(props);
+        return values == null ? [] : [[el.axisKey, values] as const];
+      });
+      const held = holdView(this.state.type, view.values, Object.fromEntries(y));
+      if (held != null) return held;
+    }
     const [pieces] = this.iSegments(hold, () => traces, view.collapsed);
-    return remap(view.coordinates, place(pieces, props), viewport, true);
+    return positionOf(remap(view.coordinates, place(pieces, props), viewport, true));
   }
 
   /**
@@ -345,6 +363,7 @@ export class XAxis
     hold,
     viewport,
     resets,
+    open,
     breaksHidden,
     openBreaks,
   }: CoordinatesProps): {
@@ -369,7 +388,11 @@ export class XAxis
       return new Coordinates(segments, viewport, s, gaps, extent);
     };
     const prev = this.internal.view;
-    const newest = newestSample(traces) ?? prev?.newest;
+    const openValues = xValuesOf(type, open);
+    let newest = newestSample(traces) ?? prev?.newest;
+    // An axis with no live data has a view only to show the times it opens on.
+    if (openValues != null && (prev == null || prev.opening === true))
+      newest = newestSample(traces) ?? pieces[pieces.length - 1].upper;
     const view =
       newest == null
         ? undefined
@@ -381,6 +404,8 @@ export class XAxis
             openBreaks,
             collapsed,
             hold,
+            openValues,
+            loading: traces.length === 0 || traces.some((t) => t.loading),
             create,
           });
     return {
@@ -461,6 +486,19 @@ export class XAxis
     );
   }
 }
+
+// isHeld returns whether a view keeps its times and values. A pause keeps those of any
+// zoomed view.
+const isHeld = (view: View | undefined, hold: boolean): boolean =>
+  view != null && (view.motion === "stay" || (hold && view.motion !== "home"));
+
+/** @returns the positions of a viewport. */
+export const positionOf = (viewport: box.Box): PersistedView => ({
+  variant: "position",
+  x: box.xBounds(viewport),
+  // A box drawn from its top has its y bounds the other way around.
+  y: bounds.construct(box.yBounds(viewport)),
+});
 
 // place returns coordinates with no spans that place pieces across extent.
 const place = (

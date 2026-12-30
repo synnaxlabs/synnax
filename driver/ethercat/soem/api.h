@@ -45,6 +45,10 @@ public:
     /// errors::INTERFACE_ERROR when the socket fails to open for another reason.
     virtual x::errors::Error check_socket(const char *ifname) = 0;
 
+    /// @brief returns false when this computer has no network interface ifname, and
+    /// true when it has one or the interfaces cannot be read.
+    virtual bool interface_exists(const char *ifname) = 0;
+
     /// @brief returns true when the DewesoftX "EthercatDAQ Filter" is bound to the
     /// adapter of ifname. The filter drops EtherCAT replies. Always false outside
     /// Windows.
@@ -219,6 +223,8 @@ class ProdAPI final : public API {
 
 public:
     x::errors::Error check_socket(const char *ifname) override;
+
+    bool interface_exists(const char *ifname) override;
 
     bool dewesoft_filter_bound(const char *ifname) override;
 

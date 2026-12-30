@@ -21,12 +21,28 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // BaseChannel carries the fields every OPC UA channel shares.
-type BaseChannel = v2.BaseChannel
+type BaseChannel struct {
+	// Key uniquely identifies the channel within the task.
+	Key string `json:"key" msgpack:"key"`
+	// Name is the human-readable channel name.
+	Name string `json:"name" msgpack:"name"`
+	// Disabled is true when the channel is excluded from the task.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// NodeID is the OPC UA node ID the channel is bound to.
+	NodeID string `json:"node_id" msgpack:"node_id"`
+	// NodeName is the browse name of the OPC UA node.
+	NodeName string `json:"node_name" msgpack:"node_name"`
+	// DataType is the data type of the values of the node. Absent takes the type of the
+	// channel that the entry holds, or float32 for a new channel. With a scale, a new
+	// channel is a float64.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+}
 
 // ReadChannel is a single OPC UA node the task reads from.
 type ReadChannel struct {
@@ -43,30 +59,6 @@ type ReadChannel struct {
 	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
-// SetDefaults sets every field that has a schema default to that default.
-func (r *ReadChannel) SetDefaults() {
-	r.BaseChannel.SetDefaults()
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (r *ReadChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain ReadChannel
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (r *ReadChannel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain ReadChannel
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return dec.Decode((*plain)(r))
-}
-
 // TimeNode is the OPC UA node that gives the time of each read of a task.
 type TimeNode struct {
 	// NodeID is the OPC UA node ID of the node that gives the time.
@@ -79,7 +71,11 @@ type TimeNode struct {
 }
 
 // WriteChannel is a single OPC UA node the task drives.
-type WriteChannel = v2.WriteChannel
+type WriteChannel struct {
+	BaseChannel
+	// CmdChannel is the Synnax channel commands are read from.
+	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
+}
 
 // Sampling selects how a read task samples its nodes.
 type Sampling = v2.Sampling

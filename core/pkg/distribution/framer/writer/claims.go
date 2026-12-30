@@ -11,24 +11,55 @@ package writer
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/unit"
 )
 
 // claims counts the writers that hold each stored or leased virtual channel and holds
-// the delete claims on them. It is safe for concurrent use.
+// the claims on them of deletes and unit changes. It is safe for concurrent use.
 type claims struct {
 	// writers counts the writers that hold each channel.
-	writers  map[channel.Key]int
-	deleting map[channel.Key]*deleteClaims
-	mu       sync.Mutex
+	writers map[channel.Key]int
+	// holds are the holds that writers counts.
+	holds   set.Set[*hold]
+	claimed map[channel.Key]*channelClaims
+	mu      sync.Mutex
 }
 
-// deleteClaims are the delete claims on one channel.
-type deleteClaims struct {
+// hold is what one writer holds.
+type hold struct {
+	subject control.Subject
+	keys    channel.Keys
+	// units holds the channels of keys whose unit the writer names.
+	units set.Set[channel.Key]
+}
+
+// holdOf returns what a writer with cfg holds.
+func holdOf(cfg Config) hold {
+	h := hold{subject: cfg.ControlSubject, keys: cfg.Keys}
+	if n := len(cfg.Units) + len(cfg.UnitKeys); n > 0 {
+		h.units = make(set.Set[channel.Key], n)
+	}
+	for k, text := range cfg.Units {
+		if unit.Normalize(text) != "" {
+			h.units.Add(k)
+		}
+	}
+	for k := range cfg.UnitKeys {
+		h.units.Add(k)
+	}
+	return h
+}
+
+// channelClaims are the claims on one channel.
+type channelClaims struct {
 	// released closes when the last claim releases.
 	released chan struct{}
 	count    int
@@ -36,19 +67,20 @@ type deleteClaims struct {
 
 func newClaims() *claims {
 	return &claims{
-		writers:  make(map[channel.Key]int),
-		deleting: make(map[channel.Key]*deleteClaims),
+		writers: make(map[channel.Key]int),
+		holds:   make(set.Set[*hold]),
+		claimed: make(map[channel.Key]*channelClaims),
 	}
 }
 
-// hold records a writer on keys and returns the function that releases it, which the
-// caller calls once. It waits while a delete claims one of keys, and returns the error
-// of ctx when ctx ends first.
-func (c *claims) hold(ctx context.Context, keys channel.Keys) (func(), error) {
+// hold records h and returns the function that releases it, which the caller calls
+// once. It waits while a claim holds one of the keys of h, and returns the error of ctx
+// when ctx ends first.
+func (c *claims) hold(ctx context.Context, h hold) (func(), error) {
 	for {
-		released := c.tryHold(keys)
+		released := c.tryHold(&h)
 		if released == nil {
-			return c.releaser(keys), nil
+			return c.releaser(&h), nil
 		}
 		select {
 		case <-released:
@@ -58,27 +90,29 @@ func (c *claims) hold(ctx context.Context, keys channel.Keys) (func(), error) {
 	}
 }
 
-// tryHold records a writer on keys and returns nil, or records nothing and returns the
-// channel that closes when a claim on one of keys releases.
-func (c *claims) tryHold(keys channel.Keys) <-chan struct{} {
+// tryHold records h and returns nil, or records nothing and returns the channel that
+// closes when a claim on one of the keys of h releases.
+func (c *claims) tryHold(h *hold) <-chan struct{} {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, k := range keys {
-		if d, ok := c.deleting[k]; ok {
+	for _, k := range h.keys {
+		if d, ok := c.claimed[k]; ok {
 			return d.released
 		}
 	}
-	for _, k := range keys {
+	for _, k := range h.keys {
 		c.writers[k]++
 	}
+	c.holds.Add(h)
 	return nil
 }
 
-func (c *claims) releaser(keys channel.Keys) func() {
+func (c *claims) releaser(h *hold) func() {
 	return func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		for _, k := range keys {
+		c.holds.Remove(h)
+		for _, k := range h.keys {
 			if c.writers[k]--; c.writers[k] == 0 {
 				delete(c.writers, k)
 			}
@@ -86,9 +120,9 @@ func (c *claims) releaser(keys channel.Keys) func() {
 	}
 }
 
-// claim claims keys for a delete and returns the function that releases the claim,
-// which the caller calls once. It fails with an error that wraps cesium.ErrOpen when a
-// writer holds one of keys.
+// claim claims keys and returns the function that releases the claim, which the caller
+// calls once. It fails with an error that wraps cesium.ErrOpen when a writer holds one
+// of keys.
 func (c *claims) claim(keys channel.Keys) (func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -101,11 +135,31 @@ func (c *claims) claim(keys channel.Keys) (func(), error) {
 			)}
 		}
 	}
+	return c.add(keys), nil
+}
+
+// claimUnit claims key as claim does, for a change of its unit. A writer that names the
+// unit of key does not stand in the way. When another writer holds key, claimUnit
+// claims nothing and returns a nil function and the subject of that writer.
+func (c *claims) claimUnit(key channel.Key) (func(), control.Subject) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for h := range c.holds {
+		if slices.Contains(h.keys, key) && !h.units.Contains(key) {
+			return nil, h.subject
+		}
+	}
+	return c.add(channel.Keys{key}), control.Subject{}
+}
+
+// add claims keys and returns the function that releases the claim. The caller holds
+// c.mu.
+func (c *claims) add(keys channel.Keys) func() {
 	for _, k := range keys {
-		d, ok := c.deleting[k]
+		d, ok := c.claimed[k]
 		if !ok {
-			d = &deleteClaims{released: make(chan struct{})}
-			c.deleting[k] = d
+			d = &channelClaims{released: make(chan struct{})}
+			c.claimed[k] = d
 		}
 		d.count++
 	}
@@ -113,11 +167,11 @@ func (c *claims) claim(keys channel.Keys) (func(), error) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		for _, k := range keys {
-			d := c.deleting[k]
+			d := c.claimed[k]
 			if d.count--; d.count == 0 {
-				delete(c.deleting, k)
+				delete(c.claimed, k)
 				close(d.released)
 			}
 		}
-	}, nil
+	}
 }

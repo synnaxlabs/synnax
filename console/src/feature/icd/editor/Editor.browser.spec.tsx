@@ -1793,7 +1793,9 @@ describe("ICD editor", () => {
       await renderEditor(ic);
       await openOptions(1);
       await openPicker();
-      fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+      fireEvent.click(
+        await screen.findByRole("option", { name: "Create enumeration" }),
+      );
       const input = await screen.findByLabelText<HTMLInputElement>("Enumeration name");
       expect(input.value).toBe(name);
       fireEvent.click(findLastButton("Create"));
@@ -2120,7 +2122,8 @@ describe("ICD editor", () => {
     const ic = await createICD([createJSONMessage([createJSONField("Temp", "/temp")])]);
     await renderEditor(ic);
     await openOptions(1);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    const dialog = await screen.findByRole("dialog", { name: "Field options" });
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "Optional" }));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({ default: 0 }),
     );

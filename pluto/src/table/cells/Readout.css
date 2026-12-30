@@ -11,9 +11,9 @@
 
 .pluto-table__cell--readout {
     display: flex;
-    padding: 0 1rem var(--pluto-table-bar-room, 0);
+    padding: max(0px, var(--pluto-table-shift)) 1.5rem
+        max(0px, -1 * var(--pluto-table-shift));
     align-items: center;
-    justify-content: center;
 
     & > * {
         min-width: 0;
@@ -24,7 +24,9 @@
 .pluto-table__units {
     position: absolute;
     padding-left: 1rem;
-    white-space: nowrap;
+
+    /* The canvas leaves room for each space in the units too. */
+    white-space: pre;
 }
 
 /* The readout sizes it, to match the fill that the canvas draws over it. */

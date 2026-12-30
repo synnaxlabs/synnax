@@ -25,6 +25,7 @@ import (
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
@@ -238,7 +239,8 @@ func retrieveICD(ctx context.Context, key icd.Key) icd.ICD {
 
 var _ = Describe("ICDMigration", func() {
 	var (
-		svc *http.Service
+		svc     *http.Service
+		devices *device.Service
 		// names holds the task names that the lookup returns.
 		names map[uuid.UUID]string
 		// asked holds the keys of each lookup call.
@@ -254,6 +256,9 @@ var _ = Describe("ICDMigration", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = openService(ctx)
+		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			DB: db, Status: statusSvc,
+		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -324,7 +329,7 @@ var _ = Describe("ICDMigration", func() {
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.ICDMigration(lookup, split).Run(ctx, tx, ins)
+			return svc.ICDMigration(lookup, split, devices).Run(ctx, tx, ins)
 		})
 	}
 	read := func(ctx SpecContext, key uuid.UUID) http.ReadConfig {
@@ -551,7 +556,8 @@ var _ = Describe("ICDMigration", func() {
 
 var _ = Describe("WriteICDMigration", func() {
 	var (
-		svc *http.Service
+		svc     *http.Service
+		devices *device.Service
 		// names holds the task names that the lookup returns.
 		names map[uuid.UUID]string
 		// asked holds the keys of each lookup call.
@@ -563,6 +569,9 @@ var _ = Describe("WriteICDMigration", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = openService(ctx)
+		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			DB: db, Status: statusSvc,
+		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -610,7 +619,7 @@ var _ = Describe("WriteICDMigration", func() {
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.WriteICDMigration(lookup).Run(ctx, tx, ins)
+			return svc.WriteICDMigration(lookup, devices).Run(ctx, tx, ins)
 		})
 	}
 	read := func(ctx SpecContext, key uuid.UUID) http.WriteConfig {

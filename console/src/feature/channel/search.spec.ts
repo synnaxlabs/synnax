@@ -120,7 +120,7 @@ describe("channel/search pane", () => {
   it("should log a virtual channel with no expression", async () => {
     await renderChannelPane(await createChannel({ virtual: true }));
     expect(await screen.findByText("Log")).toBeTruthy();
-    expect(screen.getByText("New log")).toBeTruthy();
+    expect(screen.getByText("Create log")).toBeTruthy();
   });
 
   it("should offer a new video view for a video channel, even with a log in focus", async () => {
@@ -131,7 +131,7 @@ describe("channel/search pane", () => {
     const store = await renderChannelPane(ch);
     await focusLog(store);
     expect(await screen.findByText("Video")).toBeTruthy();
-    expect(screen.getByText("New video")).toBeTruthy();
+    expect(screen.getByText("Create video")).toBeTruthy();
     expect(screen.queryByText("Add to log")).toBeNull();
   });
 
