@@ -46,6 +46,7 @@ import (
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -740,6 +741,113 @@ var _ = Describe("Service", func() {
 			Entry("a v2 export", v2.Version),
 			Entry("a current export", versions.Latest),
 		)
+
+		Describe("Output ports", func() {
+			prepare := func(ctx SpecContext, model, kind, port string) error {
+				_, err := svc.Write.Prepare(
+					ctx,
+					db,
+					uuid.New(),
+					"",
+					msgpack.EncodedJSON{
+						"device": legacy.TypedKey(legacyKeys[model]).String(),
+						"channels": []any{map[string]any{
+							"key": "out", "type": kind, "port": port,
+						}},
+					},
+				)
+				return err
+			}
+
+			DescribeTable("Should accept an output of the model", func(
+				ctx SpecContext, model, kind, port string,
+			) {
+				Expect(prepare(ctx, model, kind, port)).To(Succeed())
+			},
+				Entry("T4 DAC1", "T4", "analog", "DAC1"),
+				Entry("T4 FIO4", "T4", "digital", "FIO4"),
+				Entry("T4 DIO19", "T4", "digital", "DIO19"),
+				Entry("T7 FIO0", "T7", "digital", "FIO0"),
+				Entry("T7 MIO2", "T7", "digital", "MIO2"),
+				Entry("T7 DIO22", "T7", "digital", "DIO22"),
+				Entry("T8 EIO7", "T8", "digital", "EIO7"),
+				Entry("T8 CIO3", "T8", "digital", "CIO3"),
+				Entry("a port in lower case", "T7", "analog", "dac0"),
+			)
+
+			DescribeTable(
+				"Should refuse a port that is not an output of the model",
+				func(
+					ctx SpecContext, model, kind, port, message string,
+				) {
+					Expect(prepare(ctx, model, kind, port)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("channels.0.port: "+message)),
+					))
+				},
+				Entry("an input", "T7", "analog", "AIN0",
+					`"AIN0" is not an analog output of a T7`),
+				Entry("a digital line of an analog channel", "T7", "analog", "DIO4",
+					`"DIO4" is not an analog output of a T7`),
+				Entry("an analog output of a digital channel", "T7", "digital", "DAC0",
+					`"DAC0" is not a digital output of a T7`),
+				Entry("an analog input line of a T4", "T4", "digital", "DIO3",
+					`"DIO3" is not a digital output of a T4`),
+				Entry("a line that a T8 does not have", "T8", "digital", "MIO0",
+					`"MIO0" is not a digital output of a T8`),
+				Entry("another register", "T8", "analog", "STREAM_ENABLE",
+					`"STREAM_ENABLE" is not an analog output of a T8`),
+			)
+
+			It("Should accept any port while the task has no device", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(
+					svc.Write.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+						"channels": []any{map[string]any{
+							"key": "out", "type": "digital", "port": "MIO0",
+						}},
+					}),
+				)
+			})
+
+			It("Should keep a port that the stored config already has", func(
+				ctx SpecContext,
+			) {
+				output := func(port string) map[string]any {
+					return map[string]any{"key": port, "type": "analog", "port": port}
+				}
+				setConfig := func(path string, value any) []patch.Cursor {
+					GinkgoHelper()
+					return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+						Path: []string{"config", path}, Value: value,
+					})).Next()}
+				}
+				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"device": dev.Key.String(), "channels": []any{output("DAC0")},
+				}))
+				var stored labjack.WriteConfig
+				Expect(gorp.NewRetrieve[uuid.UUID, *labjack.WriteConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.WriteConfig](key)).
+					Entry(&stored).Exec(ctx, db)).To(Succeed())
+				base := stored.Channels[0].Base()
+				base.Port = "TDAC0"
+				stored.Channels[0].SetBase(base)
+				entry := &stored
+				Expect(gorp.NewCreate[uuid.UUID, *labjack.WriteConfig]().
+					Entry(&entry).Exec(ctx, db)).To(Succeed())
+				By("Saving another field")
+				MustSucceed2(
+					svc.Write.Edit(ctx, db, key, "", setConfig("state_rate", 5)),
+				)
+				By("Refusing another such port")
+				Expect(svc.Write.Edit(ctx, db, key, "", setConfig("channels", []any{
+					output("TDAC1"),
+				}))).Error().To(MatchError(ContainSubstring(
+					`"TDAC1" is not an analog output of a T7`,
+				)))
+			})
+		})
 
 		DescribeTable("Should import the outputs that share a command", func(
 			ctx SpecContext, version imex.Version, disabled bool, reports int,

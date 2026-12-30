@@ -211,6 +211,23 @@ Select a different port for one of the channels, or disable one of them.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={'"MIO0" is not a digital output of a T8'}>
+<Problem.Cause>
+
+The port is not one that the model of the device can write to. An analog channel takes
+`DAC0` or `DAC1`. A digital channel takes the lines `DIO4` to `DIO19` on a T4, `DIO0` to
+`DIO22` on a T7, and `DIO0` to `DIO19` on a T8, or their `FIO`, `EIO`, `CIO`, and `MIO`
+names.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select a port of the model. A task from an earlier release keeps the port that it has,
+but a new task cannot use it.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"The task 'Valves' controls DIO4 on 'T7-8422'. Stop that task first."}>
 <Problem.Cause>
 

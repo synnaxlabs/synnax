@@ -369,6 +369,7 @@ func (s *Service) writeServiceConfig(
 				c.Channels[i].SetBase(b)
 			},
 		),
+		ResolveEntry:  s.resolveWrite,
 		ValidateEntry: (*WriteConfig).Validate,
 	}
 }
