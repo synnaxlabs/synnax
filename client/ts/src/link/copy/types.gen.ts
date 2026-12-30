@@ -188,6 +188,11 @@ const detailsZSchema = z.object({
    * task does not copy them.
    */
   deleted: channel.keyZ.array().default(() => []),
+  /**
+   * lost are the channels on this Core that the other Core lost when it was rebuilt
+   * from a backup, and whose copy the task has not made again.
+   */
+  lost: channel.keyZ.array().default(() => []),
   /** deletes holds the deletes that the other Core has not made, oldest first. */
   deletes: spanZ.array().default(() => []),
 });

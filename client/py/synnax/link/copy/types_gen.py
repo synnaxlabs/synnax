@@ -149,6 +149,8 @@ class Details(BaseModel):
             before the copy, from a cut, from a slow line, and those written late.
         deleted: Are the channels on this Core whose copy was deleted on the other Core.
             The task does not copy them.
+        lost: Are the channels on this Core that the other Core lost when it was rebuilt
+            from a backup, and whose copy the task has not made again.
         deletes: Holds the deletes that the other Core has not made, oldest first.
     """
 
@@ -160,6 +162,9 @@ class Details(BaseModel):
     projects: list[ProjectPair] = Field(default_factory=list)
     fills: list[Span] = Field(default_factory=list)
     deleted: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    lost: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
     deletes: list[Span] = Field(default_factory=list)

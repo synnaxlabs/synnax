@@ -199,6 +199,12 @@ Details struct {
             task does not copy them.
         """
     }
+    lost      channel.Key[]   {
+        @doc value """
+            are the channels on this Core that the other Core lost when it was rebuilt
+            from a backup, and whose copy the task has not made again.
+        """
+    }
     deletes   Span[]          {
         @doc value "holds the deletes that the other Core has not made, oldest first."
     }

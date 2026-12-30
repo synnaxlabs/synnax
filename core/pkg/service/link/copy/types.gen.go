@@ -102,6 +102,9 @@ type Details struct {
 	// Deleted are the channels on this Core whose copy was deleted on the other Core.
 	// The task does not copy them.
 	Deleted []channel.Key `json:"deleted" msgpack:"deleted"`
+	// Lost are the channels on this Core that the other Core lost when it was rebuilt
+	// from a backup, and whose copy the task has not made again.
+	Lost []channel.Key `json:"lost" msgpack:"lost"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
 }

@@ -146,6 +146,7 @@ describe("Copy form", () => {
           projects,
           fills: [],
           deleted: [],
+          lost: [],
           deletes: [],
         },
       }),

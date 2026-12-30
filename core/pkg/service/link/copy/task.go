@@ -306,7 +306,7 @@ func (t *copyTask) prepare(
 		return target{}, err
 	}
 	unknown := to.progress.know(p.here, p.stored, held)
-	p.paired = to.progress.pairs(held)
+	p.paired = to.progress.pairs()
 	if err = there.plan(ctx, p, held, unknown); err != nil {
 		return target{}, err
 	}
@@ -319,7 +319,7 @@ func (t *copyTask) prepare(
 	made := set.New(lo.Map(p.channels, func(ch thereChannel, _ int) channel.Key {
 		return ch.Origin.Channel
 	})...)
-	to.progress.begin(held, p.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
+	to.progress.begin(p.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
 		return lo.HasKey(held.copies, c.Key()) || made.Contains(c.Key())
 	}))
 	to.placement, p.layout = p, nil

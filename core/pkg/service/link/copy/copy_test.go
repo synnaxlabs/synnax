@@ -426,6 +426,52 @@ var _ = Describe("Copy", func() {
 		here.arrive(ctx, other, keys, 1, 2)
 	})
 
+	It("Should hold back a lost channel until a rebuilt Core takes it again", func(
+		ctx SpecContext,
+	) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		backup := other.Backup(ctx)
+		keys := here.channels(ctx, nil, "p_01", "p_02")
+		here.store(ctx, keys, 1, 2)
+		t := here.newTask(ctx, "Copy", wholeCore(through))
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 2)
+		stop()
+		proxy.Cut()
+		other = testutil.ServeRebuilt(ctx, "Lab", backup)
+		held := newChannel(ctx, other, channel.Channel{Name: "p_01"})
+		proxy.LeadTo(other)
+		proxy.Restore()
+		isHeldBack := ContainElement(SatisfyAll(
+			HaveField("Channel", keys[0]),
+			HaveField("TimeRange.Start", telem.TimeStamp(0)),
+		))
+		stop = here.start(ctx, t)
+		here.arrive(ctx, other, keys[1:], 1, 2)
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(20 * time.Second).
+			Should(HaveField("Message", "1 path is not free on Lab"))
+		Expect(here.factory.Unsent(ctx)).To(isHeldBack)
+		stop()
+
+		By("Holding it back also after a restart of this Core")
+		here.reopen(ctx)
+		Expect(here.factory.Unsent(ctx)).To(isHeldBack)
+		here.store(ctx, keys, 3)
+		stop = here.start(ctx, t)
+		here.arrive(ctx, other, keys[1:], 1, 2, 3)
+		Expect(here.factory.Unsent(ctx)).To(isHeldBack)
+		stop()
+
+		By("Copying it once its path is free")
+		deleteChannel(ctx, other, held)
+		DeferCleanup(here.start(ctx, t))
+		here.arrive(ctx, other, keys, 1, 2, 3)
+		Eventually(here.factory.Unsent).WithArguments(ctx).
+			WithTimeout(20 * time.Second).
+			ShouldNot(isHeldBack)
+	})
+
 	It("Should send ranges to a rebuilt Core that gets no channel", func(
 		ctx SpecContext,
 	) {

@@ -192,7 +192,10 @@ func (t *there) holdings(ctx context.Context, store string) (holdings, error) {
 		return holdings{}, err
 	}
 	l, err := t.layout(ctx)
-	return holdings{store: store, copies: copies, layout: l}, err
+	if err != nil {
+		return holdings{}, err
+	}
+	return holdings{store: store, copies: copies, layout: l}, nil
 }
 
 // siblings returns the channels in the folders with keys in and those in no folder.
