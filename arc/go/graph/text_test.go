@@ -197,51 +197,6 @@ var _ = Describe("ToText", func() {
 			),
 			"ok -> select() -> { true: armed, true: alarm }\n",
 		),
-		Entry("a comparison that one edge feeds, as a call of a declared function",
-			flow(
-				[]graph.Edge{
-					edge("a", "output", "b", "a"),
-					edge("b", "output", "c", "output"),
-					edge("c", "true", "d", "input"),
-				},
-				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
-				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 10.5}},
-				nodeSpec{key: "c", typ: "select"},
-				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
-			),
-			"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n"+
-				"sensor -> gt_f32(b=10.5) -> select() -> armed\n",
-		),
-		Entry("a float param too large for an integer literal",
-			flow(
-				[]graph.Edge{
-					edge("a", "output", "b", "a"),
-					edge("b", "output", "c", "output"),
-					edge("c", "true", "d", "input"),
-				},
-				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
-				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e21}},
-				nodeSpec{key: "c", typ: "select"},
-				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
-			),
-			"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n"+
-				"sensor -> gt_f32(b=1000000000000000000000.0) -> select() -> armed\n",
-		),
-		Entry("a float param too large for a signed integer literal",
-			flow(
-				[]graph.Edge{
-					edge("a", "output", "b", "a"),
-					edge("b", "output", "c", "output"),
-					edge("c", "true", "d", "input"),
-				},
-				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
-				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e19}},
-				nodeSpec{key: "c", typ: "select"},
-				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
-			),
-			"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n"+
-				"sensor -> gt_f32(b=10000000000000000000.0) -> select() -> armed\n",
-		),
 		Entry("a function of the graph",
 			func() graph.Graph {
 				g := flow(
@@ -339,6 +294,58 @@ var _ = Describe("ToText", func() {
 				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
 			),
 			"",
+		),
+	)
+
+	DescribeTable("Should call a function that it declares for a comparison",
+		func(ctx SpecContext, g graph.Graph, text string) {
+			Expect(toText(ctx, g, textRoot())).To(Equal(text))
+			MustSucceed(arc.CompileText(ctx, arc.Text{Raw: text}, textRoot()))
+		},
+		Entry("a comparison that one edge feeds, as a call of a declared function",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 10.5}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n"+
+				"sensor -> gt_f32(b=10.5) -> select() -> armed\n",
+		),
+		Entry("a float param too large for a signed integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e19}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n"+
+				"sensor -> gt_f32(b=10000000000000000000.0) -> select() -> armed\n",
+		),
+		Entry("a float param too large for an integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e21}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n"+
+				"sensor -> gt_f32(b=1000000000000000000000.0) -> select() -> armed\n",
 		),
 	)
 

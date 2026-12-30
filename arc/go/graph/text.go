@@ -10,6 +10,7 @@
 package graph
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -100,9 +101,14 @@ type textNode struct {
 	sym    *symbol.Symbol
 	// name is the name that instantiates the function in text.
 	name string
-	in   []Edge
-	out  []Edge
+	// compares is the comparison that the function name in text does, or empty.
+	compares string
+	in       []Edge
+	out      []Edge
 }
+
+// title returns the name of the function of n for a message.
+func (n *textNode) title() string { return cmp.Or(n.compares, n.name) }
 
 type textWriter struct {
 	ctx context.Context
@@ -270,7 +276,7 @@ func (w *textWriter) declareComparisons() {
 				w.functions, op.Declaration(n.name, names[call], p.Type),
 			)
 		}
-		n.name = names[call]
+		n.compares, n.name = n.name, names[call]
 	}
 }
 
@@ -489,14 +495,14 @@ func (w *textWriter) checkEdges() {
 	for _, key := range w.order() {
 		n := w.nodes[key]
 		if len(n.in) > 1 {
-			w.failf("edges feed %d params of node %s (%s)", len(n.in), n.key, n.name)
+			w.failf("edges feed %d params of node %s (%s)", len(n.in), n.key, n.title())
 			continue
 		}
 		if len(n.in) == 1 && n.sym.Trigger.Target != "" &&
 			n.in[0].Target.Param != n.sym.Trigger.Target {
 			w.failf(
 				"an edge feeds param %s of node %s (%s), not its trigger",
-				n.in[0].Target.Param, n.key, n.name,
+				n.in[0].Target.Param, n.key, n.title(),
 			)
 		}
 	}
@@ -522,7 +528,7 @@ func (w *textWriter) writeFlows() {
 		}
 		if len(n.out) == 0 {
 			if !inert(n.name) {
-				w.failf("node %s (%s) has no edges", n.key, n.name)
+				w.failf("node %s (%s) has no edges", n.key, n.title())
 			}
 			written.Add(key)
 			continue
@@ -590,7 +596,11 @@ func (w *textWriter) downstream(
 		return w.edge(n.out[0], written, inTable)
 	}
 	if inTable {
-		w.failf("node %s (%s) needs a routing table in a routing table", n.key, n.name)
+		w.failf(
+			"node %s (%s) needs a routing table in a routing table",
+			n.key,
+			n.title(),
+		)
 		return "", false
 	}
 	entries := make([]string, len(n.out))
@@ -622,7 +632,7 @@ func (w *textWriter) target(
 ) (string, bool) {
 	n := w.nodes[e.Target.Node]
 	if e.Kind == ir.EdgeKindConditional {
-		w.failf("a conditional edge enters node %s (%s)", n.key, n.name)
+		w.failf("a conditional edge enters node %s (%s)", n.key, n.title())
 		return "", false
 	}
 	written.Add(n.key)
@@ -638,7 +648,7 @@ func (w *textWriter) target(
 		}
 		head, ok = w.channel(n, "channel")
 	case "on", "constant":
-		w.failf("an edge enters node %s (%s)", n.key, n.name)
+		w.failf("an edge enters node %s (%s)", n.key, n.title())
 		return "", false
 	default:
 		head, ok = w.call(n)
@@ -654,7 +664,7 @@ func (w *textWriter) target(
 // that no edge feeds.
 func (w *textWriter) call(n *textNode) (string, bool) {
 	if !callable(n.name) {
-		w.failf("node %s (%s) names a function that text cannot call", n.key, n.name)
+		w.failf("node %s (%s) names a function that text cannot call", n.key, n.title())
 		return "", false
 	}
 	var args []string
@@ -672,7 +682,12 @@ func (w *textWriter) call(n *textNode) (string, bool) {
 		if p.Type.Kind == types.KindChan {
 			text, ok = w.channel(n, p.Name)
 		} else if text, ok = literal(v, p.Type); !ok {
-			w.failf("param %s of node %s (%s) has no text form", p.Name, n.key, n.name)
+			w.failf(
+				"param %s of node %s (%s) has no text form",
+				p.Name,
+				n.key,
+				n.title(),
+			)
 		}
 		if !ok {
 			return "", false
@@ -706,7 +721,12 @@ func token(s string) int {
 func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 	k, ok := ChannelKey(n.inputs[param])
 	if !ok {
-		w.failf("param %s of node %s (%s) is not a channel key", param, n.key, n.name)
+		w.failf(
+			"param %s of node %s (%s) is not a channel key",
+			param,
+			n.key,
+			n.title(),
+		)
 		return "", false
 	}
 	ch, err := w.root.ResolveChannelKey(w.ctx, k)
@@ -717,7 +737,7 @@ func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 	if !w.names(ch.Name, k) {
 		w.failf(
 			"the name %s of the channel of node %s (%s) does not resolve to it",
-			ch.Name, n.key, n.name,
+			ch.Name, n.key, n.title(),
 		)
 		return "", false
 	}

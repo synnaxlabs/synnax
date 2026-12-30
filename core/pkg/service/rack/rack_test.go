@@ -1190,9 +1190,9 @@ var _ = Describe("Rack", Ordered, func() {
 				driver := MustSucceed(
 					svc.RetrieveOrCreateEmbedded(ctx, name+" Embedded Driver"),
 				)
-				Expect(svc.IsCore(ctx, nil, core.Key)).To(BeTrue())
-				Expect(svc.IsCore(ctx, nil, driver.Key)).To(BeFalse())
-				Expect(svc.IsCore(ctx, nil, rack.NewKey(99, 1))).To(BeFalse())
+				Expect(svc.IsCore(ctx, db, core.Key)).To(BeTrue())
+				Expect(svc.IsCore(ctx, db, driver.Key)).To(BeFalse())
+				Expect(svc.IsCore(ctx, db, rack.NewKey(99, 1))).To(BeFalse())
 			})
 		It(
 			"Should apply the actions to an existing embedded rack",

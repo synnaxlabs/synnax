@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
@@ -38,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtypes "github.com/synnaxlabs/x/types"
 )
 
 // storeGraphArc stores, as a v0.62 Core left it, an Arc that holds g, with a task of
@@ -259,14 +261,15 @@ var _ = Describe("Graph upgrade", func() {
 	})
 
 	Describe("A comparison that the Driver could not run", func() {
-		// place opens n once, which makes the rack of the Core, and puts the task with
-		// key on that rack, or on the rack of a Driver.
+		// place puts the task with key on the rack of the Core, or on that of a Driver.
 		place := func(ctx context.Context, key task.Key, onCore bool) {
 			GinkgoHelper()
-			racks := MustSucceed(gorp.OpenTable(
-				ctx, gorp.TableConfig[rack.Key, *rack.Rack]{DB: n.DB},
-			))
-			defer func() { Expect(racks.Close()).To(Succeed()) }()
+			markChainApplied(
+				ctx,
+				n.DB,
+				xtypes.Name[rack.Rack](),
+				rackversions.NewMigrations(rackversions.MigrationsConfig{}),
+			)
 			r := rack.Rack{
 				Key:      rack.NewKey(n.Identity.HostKey, 7),
 				Name:     "Test stand",

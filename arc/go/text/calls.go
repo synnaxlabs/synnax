@@ -12,10 +12,12 @@ package text
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/ir"
@@ -23,6 +25,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/op"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -86,6 +89,9 @@ func (c *callReplacer) EnterFunction(fn *parser.FunctionContext) {
 		return
 	}
 	if op.IsComparison(sym.Name) {
+		if c.undefined(fn) {
+			return
+		}
 		typ := flow.CallInputType(c.ctx, fn, sym, ir.LHSInputParam)
 		if typ.IsNumeric() && typ.Kind != types.KindVariable {
 			c.replace(start, start, c.declare(sym.Name, typ))
@@ -107,6 +113,30 @@ func (c *callReplacer) EnterFunction(fn *parser.FunctionContext) {
 			return
 		}
 	}
+}
+
+// undefined reports whether the flow of fn reads a name that nothing declares. The type
+// of fn is then only a guess from its arguments.
+func (c *callReplacer) undefined(fn *parser.FunctionContext) bool {
+	var stmt antlr.ParserRuleContext = fn
+	for {
+		if _, ok := stmt.(parser.IFlowStatementContext); ok {
+			break
+		}
+		parent, ok := stmt.GetParent().(antlr.ParserRuleContext)
+		if !ok {
+			return false
+		}
+		stmt = parent
+	}
+	first, last := stmt.GetStart().GetLine()-1, stmt.GetStop().GetLine()-1
+	return slices.ContainsFunc(
+		c.ctx.Diagnostics.Errors(),
+		func(d diagnostics.Diagnostic) bool {
+			line := int(d.Range.Start.Line)
+			return d.Code == codes.SymbolUndefined.Code && first <= line && line <= last
+		},
+	)
 }
 
 func (c *callReplacer) replace(first, last antlr.Token, text string) {
