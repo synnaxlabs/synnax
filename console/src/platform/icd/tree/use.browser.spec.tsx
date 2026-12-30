@@ -84,7 +84,7 @@ const Sources: FC = () => {
           type="button"
           onClick={() => setNewMessage(entries[0].key, format)}
         >
-          New {format} message
+          Create {format} message
         </button>
       ))}
     </>
