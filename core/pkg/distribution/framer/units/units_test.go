@@ -253,6 +253,16 @@ var _ = Describe("Units", func() {
 			),
 		)
 
+		It("Should leave a series of a channel that it does not have", func(
+			ctx SpecContext,
+		) {
+			r := newRecords(channelWith(1, map[uint16]string{0: "bar", 1: "psi"}))
+			reader := open(ctx, r, units.Selection{}, pt2)
+			in := frame.NewUnary(pt1, seriesIn(0, 2.5))
+			Expect(MustSucceed(reader.Convert(ctx, in))).To(Equal(in))
+			Expect(r.resolved[pt1]).To(BeZero())
+		})
+
 		It("Should give a series with no numbers the unit of the reader", func(
 			ctx SpecContext,
 		) {
@@ -289,6 +299,105 @@ var _ = Describe("Units", func() {
 			Expect(fr.SeriesSlice()).To(Equal(
 				[]telem.Series{seriesIn(0, 1000), seriesIn(1, 7)},
 			))
+		})
+
+		Describe("ConvertStrict", func() {
+			mixed := channelWith(1, map[uint16]string{0: "V", 1: "psi", 2: "psia"})
+
+			It("Should leave out only the series that do not convert", func(
+				ctx SpecContext,
+			) {
+				reader := open(ctx, newRecords(mixed), units.Selection{}, pt1, pt2)
+				in := frame.NewMulti(
+					channel.Keys{pt1, pt2, pt1, pt1, pt1},
+					[]telem.Series{
+						seriesIn(0, 2.5),
+						seriesIn(0, 7),
+						seriesIn(1, 30),
+						seriesIn(0, 2.6),
+						seriesIn(2, 14.7),
+					},
+				)
+				kept, errs, err := reader.ConvertStrict(ctx, in)
+				Expect(err).To(Succeed())
+				Expect(kept).To(Equal(frame.NewMulti(
+					channel.Keys{pt2, pt1},
+					[]telem.Series{seriesIn(0, 7), seriesIn(1, 30)},
+				)))
+				Expect(errs).To(Equal([]units.MixedError{
+					{Key: pt1, Name: "pt_1", From: "V", To: "psi"},
+					{Key: pt1, Name: "pt_1", From: "psia", To: "psi"},
+				}))
+				Expect(in.Count()).To(Equal(5))
+			})
+
+			It("Should convert the series that do", func(ctx SpecContext) {
+				r := newRecords(channelWith(1, map[uint16]string{0: "kPa", 1: "Pa"}))
+				reader := open(ctx, r, units.Selection{}, pt1)
+				kept, errs, err := reader.ConvertStrict(
+					ctx, frame.NewUnary(pt1, seriesIn(0, 2.5)),
+				)
+				Expect(err).To(Succeed())
+				Expect(kept).To(Equal(frame.NewUnary(pt1, seriesIn(1, 2500))))
+				Expect(errs).To(BeEmpty())
+			})
+
+			DescribeTable("Should keep a series",
+				func(
+					ctx SpecContext,
+					ch channel.Channel,
+					s units.Selection,
+					in telem.Series,
+				) {
+					reader := open(ctx, newRecords(ch), s, pt1)
+					kept, errs, err := reader.ConvertStrict(
+						ctx, frame.NewUnary(pt1, in),
+					)
+					Expect(err).To(Succeed())
+					Expect(kept).To(Equal(frame.NewUnary(pt1, in)))
+					Expect(errs).To(BeEmpty())
+				},
+				Entry("with no unit",
+					channelWith(1, map[uint16]string{1: "psi"}),
+					units.Selection{},
+					seriesIn(0, 2.5),
+				),
+				Entry("for a reader with no unit",
+					channelWith(0, map[uint16]string{1: "psi"}),
+					units.Selection{},
+					seriesIn(1, 2.5),
+				),
+				Entry("whose lost unit can be one of two",
+					channelWith(1, map[uint16]string{0: "V", 1: "psi"}),
+					units.Selection{},
+					seriesIn(telem.UnknownUnit, 2.5),
+				),
+				Entry("for a reader of the stored samples",
+					channelWith(1, map[uint16]string{0: "V", 1: "psi"}),
+					units.Selection{Stored: true},
+					seriesIn(0, 2.5),
+				),
+			)
+
+			It("Should return the error of the resolver", func(ctx SpecContext) {
+				r := newRecords(channelWith(1, map[uint16]string{0: "V", 1: "psi"}))
+				reader := open(ctx, r, units.Selection{}, pt1)
+				r.err = errResolve
+				fr, errs, err := reader.ConvertStrict(
+					ctx, frame.NewUnary(pt1, seriesIn(5, 2.5)),
+				)
+				Expect(err).To(MatchError(errResolve))
+				Expect(fr).To(BeZero())
+				Expect(errs).To(BeEmpty())
+			})
+
+			It("Should name the channel and both units", func() {
+				Expect(units.MixedError{
+					Key: pt1, Name: "pt_1", From: "V", To: "psi",
+				}).To(MatchError(
+					"channel pt_1 (1) has samples in V, which do not convert to psi",
+				))
+			})
 		})
 
 		Describe("A unit that the channel gets later", func() {

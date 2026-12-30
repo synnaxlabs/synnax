@@ -222,6 +222,9 @@ type ReadRequest struct {
 	// in fewer series, and their alignments are not those of a live stream or of
 	// another read, so the reader never joins by them. CSV and TDMS reads ignore it.
 	Contiguous bool `json:"contiguous"`
+	// Units is the unit that the read gives each channel in. A channel that it does not
+	// name comes in the unit that it has now.
+	Units framer.UnitSelection `json:"units"`
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom. It adds the time range in bounds,
@@ -301,6 +304,11 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 	}); err != nil {
 		return ReadResponse{}, err
 	}
+	// The read opens many iterators, and a channel can get another unit between two.
+	units, err := s.cfg.Framer.FixUnits(ctx, req.Units, req.Keys)
+	if err != nil {
+		return ReadResponse{}, err
+	}
 	return ReadResponse{
 		Channels:    channels,
 		UntimedKeys: req.UntimedKeys,
@@ -322,6 +330,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 				Reduction:   req.Reduction,
 				ChunkSize:   int64(max(req.Latest, req.Earliest)),
 				Contiguous:  contiguous,
+				Units:       units,
 			})
 		},
 		StoredTypes: func(
@@ -560,6 +569,10 @@ func (s *Service) openIterator(
 	}); err != nil {
 		return nil, err
 	}
+	units, err := s.cfg.Framer.FixUnits(ctx, req.Units, req.Keys)
+	if err != nil {
+		return nil, err
+	}
 	iter, err := s.cfg.Framer.NewStreamIterator(ctx, framer.IteratorConfig{
 		Bounds:      req.Bounds,
 		Keys:        req.Keys,
@@ -567,6 +580,7 @@ func (s *Service) openIterator(
 		ChunkSize:   req.ChunkSize,
 		Reduction:   req.Reduction,
 		Contiguous:  req.Contiguous,
+		Units:       units,
 	})
 	if err != nil {
 		return nil, err
@@ -574,6 +588,7 @@ func (s *Service) openIterator(
 	if err := stream.Send(IteratorResponse{
 		Variant: framer.IteratorResponseVariantAck,
 		Ack:     true,
+		Units:   units,
 	}); err != nil {
 		return nil, errors.Combine(err, release(iter))
 	}
@@ -729,6 +744,10 @@ type WriterConfig struct {
 	// DataTypes names the data type that the writer writes for a channel of Keys, by
 	// key. A channel with no entry takes its data type at the open.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
+	// Units names the unit of the samples that the writer writes to a channel of Keys,
+	// by key. A channel with no entry takes the unit that it has at the open. The units
+	// of a channel get an entry for a new unit, and the unit of the channel stays.
+	Units map[channel.Key]string `json:"units"`
 	// SkipsLate keeps the writer open when the time of a write does not fit. The write
 	// then leaves out the samples that do not fit, and stores and streams the rest. It
 	// also stores and does not stream each sample that is more than 1 s older than the
@@ -1018,6 +1037,7 @@ func (c WriterConfig) framerConfig(subject resource.ID) framer.WriterConfig {
 		TimeOf:                   c.TimeOf,
 		ArrivalTimed:             new(c.ArrivalTimed),
 		DataTypes:                c.DataTypes,
+		Units:                    c.Units,
 		SkipsLate:                new(c.SkipsLate),
 	}
 }

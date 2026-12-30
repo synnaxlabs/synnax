@@ -20,7 +20,9 @@ import (
 )
 
 type (
-	Frame         = frame.Frame
+	Frame = frame.Frame
+
+	UnitReader    = units.Reader
 	UnitSelection = units.Selection
 
 	Iterator                = iterator.Iterator

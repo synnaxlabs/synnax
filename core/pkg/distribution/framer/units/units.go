@@ -14,6 +14,7 @@ package units
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -110,7 +111,12 @@ func (r *Reader) Set(s Selection, channels map[channel.Key]channel.Channel) erro
 }
 
 func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
-	src := &source{units: ch.Units, key: ch.Unit, text: ch.Units[ch.Unit]}
+	src := &source{
+		name:  ch.Name,
+		units: ch.Units,
+		text:  ch.Units[ch.Unit],
+		key:   ch.Unit,
+	}
 	if text, ok := s.Texts[key]; ok {
 		src.text = unit.Normalize(text)
 		if src.key, ok = ch.FindUnit(text); !ok {
@@ -189,8 +195,9 @@ func (r *Reader) Selection() Selection {
 
 // Convert returns fr with each series in the unit of the reader, and that unit in its
 // Unit. A series that does not convert, such as one in volts for a reader in psi,
-// comes back as it is, with its own unit. So does one with no unit, or for a reader
-// with none. Convert does not change fr, whose series other readers can hold.
+// comes back as it is, with its own unit. So does one with no unit, one for a reader
+// with none, and one of a channel that the reader does not have. Convert does not
+// change fr, whose series other readers can hold.
 func (r *Reader) Convert(ctx context.Context, fr frame.Frame) (frame.Frame, error) {
 	if !r.differs(fr) {
 		return fr, nil
@@ -198,7 +205,7 @@ func (r *Reader) Convert(ctx context.Context, fr frame.Frame) (frame.Frame, erro
 	fr = frame.Alloc(fr.Count()).Extend(fr)
 	for i, key := range fr.RawKeys() {
 		s := fr.RawSeriesAt(i)
-		if s.Unit == r.keys[key] {
+		if !r.differsFrom(key, s.Unit) {
 			continue
 		}
 		s, err := r.convert(ctx, key, s)
@@ -208,6 +215,69 @@ func (r *Reader) Convert(ctx context.Context, fr frame.Frame) (frame.Frame, erro
 		fr.SetRawSeriesAt(i, s)
 	}
 	return fr, nil
+}
+
+// MixedError reports samples of a channel in a unit that does not convert to the unit
+// of their reader, such as samples in volts for a reader in psi.
+type MixedError struct {
+	// Name is the name of the channel when the reader got it.
+	Name string
+	// From is the unit of the samples.
+	From string
+	// To is the unit of the reader.
+	To string
+	// Key is the key of the channel.
+	Key channel.Key
+}
+
+// Error implements error.
+func (e MixedError) Error() string {
+	return fmt.Sprintf(
+		"channel %s (%d) has samples in %s, which do not convert to %s",
+		e.Name, e.Key, e.From, e.To,
+	)
+}
+
+// ConvertStrict returns fr as Convert does, without the series in a known unit that
+// does not convert to the reader's, and a MixedError for each such unit of a channel.
+func (r *Reader) ConvertStrict(
+	ctx context.Context,
+	fr frame.Frame,
+) (frame.Frame, []MixedError, error) {
+	fr, err := r.Convert(ctx, fr)
+	if err != nil {
+		return frame.Frame{}, nil, err
+	}
+	if !r.differs(fr) {
+		return fr, nil, nil
+	}
+	var (
+		kept  = frame.Alloc(fr.Count())
+		mixed []MixedError
+	)
+	for key, s := range fr.Entries() {
+		from := r.mixedUnit(key, s)
+		if from == "" {
+			kept = kept.Append(key, s)
+			continue
+		}
+		src := r.channels[key]
+		e := MixedError{Key: key, Name: src.name, From: from, To: src.text}
+		if !slices.Contains(mixed, e) {
+			mixed = append(mixed, e)
+		}
+	}
+	return kept, mixed, nil
+}
+
+// mixedUnit returns the unit of s, a series of the channel with key that Convert
+// returned, when it is known and not the known unit of the reader, or empty text.
+func (r *Reader) mixedUnit(key channel.Key, s telem.Series) string {
+	src := r.channels[key]
+	if !r.differsFrom(key, s.Unit) || src == nil || src.text == "" {
+		return ""
+	}
+	return src.textOf(s.Unit)
 }
 
 // differs reports whether a series of fr is in another unit than the reader's.
@@ -221,11 +291,20 @@ func (r *Reader) differs(fr frame.Frame) bool {
 		if series[i].Unit == 0 && len(r.keys) == 0 {
 			continue
 		}
-		if series[i].Unit != r.keys[key] && !fr.ShouldExcludeRaw(i) {
+		if r.differsFrom(key, series[i].Unit) && !fr.ShouldExcludeRaw(i) {
 			return true
 		}
 	}
 	return false
+}
+
+// differsFrom reports whether the reader has the channel with key in another unit.
+func (r *Reader) differsFrom(key channel.Key, unit uint16) bool {
+	if unit == r.keys[key] {
+		return false
+	}
+	_, ok := r.channels[key]
+	return ok
 }
 
 func (r *Reader) convert(
@@ -271,11 +350,12 @@ type source struct {
 	// units holds the text of each unit, as it was when the reader got the channel or
 	// when a series brought the unit. A later label changes none of them.
 	units map[uint16]string
+	// steps holds what to do with a series, by its unit.
+	steps map[uint16]step
+	name  string
 	// text and key are the unit of the reader.
 	text string
 	key  uint16
-	// steps holds what to do with a series, by its unit.
-	steps map[uint16]step
 }
 
 // step turns a series in one unit into the unit of the reader.
@@ -306,11 +386,16 @@ func (s *source) add(units map[uint16]string) {
 	s.units = merged
 }
 
-func (s *source) newStep(from uint16) step {
-	text := s.units[from]
-	if from == telem.UnknownUnit {
-		text = s.only()
+// textOf returns the text of the unit with key, or empty text when it is not known.
+func (s *source) textOf(key uint16) string {
+	if key == telem.UnknownUnit {
+		return s.only()
 	}
+	return s.units[key]
+}
+
+func (s *source) newStep(from uint16) step {
+	text := s.textOf(from)
 	if text == "" || s.text == "" {
 		return step{}
 	}

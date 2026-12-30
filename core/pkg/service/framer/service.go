@@ -57,6 +57,7 @@ type (
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
+	UnitSelection           = framer.UnitSelection
 	Usage                   = framer.Usage
 	// ControlState is the control state of a channel: the subject that controls it, and
 	// the authority of the subject.
@@ -279,6 +280,23 @@ func (s *Service) LatestClockGroups(
 	keys channel.Keys,
 ) ([]channel.Keys, error) {
 	return s.cfg.Framer.LatestClockGroups(ctx, keys)
+}
+
+// FixUnits returns a selection that names the unit of each of keys: the one that
+// selection names, or the one that the channel has now. Readers that open with it at
+// different times give the same numbers. It returns an error wrapping
+// validate.ErrValidation when selection is not valid, or names a unit that a channel
+// does not have.
+func (s *Service) FixUnits(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (UnitSelection, error) {
+	r, err := s.cfg.Framer.NewUnitReader(ctx, selection, keys)
+	if err != nil {
+		return UnitSelection{}, err
+	}
+	return r.Selection(), nil
 }
 
 // NewStreamer opens a Streamer that delivers live writes to the channels in cfg as they
