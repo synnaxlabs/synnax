@@ -23,6 +23,7 @@ import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
 import { defaultPlace, FLEX, middleOf, SIDE } from "@/table/cells/place";
 import { Problems, type ProblemsProps } from "@/table/cells/Problems";
+import { useShownText } from "@/table/cells/shownText";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
@@ -347,6 +348,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     enumeration,
     stalenessTimeout,
   });
+  useShownText(cellKey, entry == null ? undefined : Options.optionName(entry));
   const hasBar = states.some((s) => s.color != null);
   const stateStyle = {
     [STATE]: color.hex(entry?.color),

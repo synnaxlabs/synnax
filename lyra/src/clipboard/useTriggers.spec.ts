@@ -57,13 +57,15 @@ describe("clipboard.useTriggers", () => {
 
   const use = (
     container: { current: HTMLElement | null } | undefined = { current: el },
+    props: Pick<clipboard.UseTriggersProps, "takesText" | "onBlocked"> = {},
   ) =>
-    renderHook(() => clipboard.useTriggers({ mime: MIME, container })).result.current;
+    renderHook(() => clipboard.useTriggers({ mime: MIME, container, ...props })).result
+      .current;
 
-  const pasted = (): string[] => {
+  const pasted = (type: string = MIME): string[] => {
     const seen: string[] = [];
     el.addEventListener("paste", (e) =>
-      seen.push((e as unknown as ClipboardEventStub).clipboardData.getData(MIME)),
+      seen.push((e as unknown as ClipboardEventStub).clipboardData.getData(type)),
     );
     return seen;
   };
@@ -127,5 +129,80 @@ describe("clipboard.useTriggers", () => {
     remember("cells");
     paste();
     expect(seen).toEqual([]);
+  });
+
+  describe("text of another program", () => {
+    const TEXT = "text/plain";
+    const readText = vi.fn<() => Promise<string>>();
+
+    beforeEach(() => {
+      readText.mockReset();
+      execCommand.mockReturnValue(false);
+      vi.stubGlobal("navigator", { clipboard: { readText } });
+    });
+
+    const setup = () => {
+      const onBlocked = vi.fn();
+      const triggers = use({ current: el }, { takesText: true, onBlocked });
+      return { ...triggers, onBlocked, payloads: pasted(), texts: pasted(TEXT) };
+    };
+
+    it("should paste the last copy while its text is on the clipboard", async () => {
+      readText.mockResolvedValue("1\t2");
+      const { paste, remember, payloads, onBlocked } = setup();
+      remember("cells", "1\t2");
+      paste();
+      await vi.waitFor(() => expect(payloads).toEqual(["cells"]));
+      expect(onBlocked).not.toHaveBeenCalled();
+    });
+
+    it("should paste a text that something else copied after it", async () => {
+      readText.mockResolvedValue("PT-101");
+      const { paste, remember, payloads, texts } = setup();
+      remember("cells", "1\t2");
+      paste();
+      await vi.waitFor(() => expect(texts).toEqual(["PT-101"]));
+      expect(payloads).toEqual([""]);
+    });
+
+    it("should paste the last copy when the browser refuses to read", async () => {
+      readText.mockRejectedValue(new DOMException("denied", "NotAllowedError"));
+      const { paste, remember, payloads, onBlocked } = setup();
+      remember("cells", "1\t2");
+      paste();
+      await vi.waitFor(() => expect(payloads).toEqual(["cells"]));
+      expect(onBlocked).not.toHaveBeenCalled();
+    });
+
+    it("should say so when it can read nothing and copied nothing", async () => {
+      readText.mockRejectedValue(new DOMException("denied", "NotAllowedError"));
+      const { paste, payloads, onBlocked } = setup();
+      paste();
+      await vi.waitFor(() => expect(onBlocked).toHaveBeenCalledOnce());
+      expect(payloads).toEqual([]);
+    });
+
+    it("should paste the last copy on a page with no clipboard to read", async () => {
+      vi.stubGlobal("navigator", {});
+      const { paste, remember, payloads } = setup();
+      remember("cells", "1\t2");
+      paste();
+      await vi.waitFor(() => expect(payloads).toEqual(["cells"]));
+    });
+
+    it("should not read when the browser pastes itself", () => {
+      execCommand.mockReturnValue(true);
+      setup().paste();
+      expect(readText).not.toHaveBeenCalled();
+    });
+
+    it("should not read for a handler that takes no text", () => {
+      const { paste, remember } = use();
+      const payloads = pasted();
+      remember("cells", "1\t2");
+      paste();
+      expect(payloads).toEqual(["cells"]);
+      expect(readText).not.toHaveBeenCalled();
+    });
   });
 });

@@ -31,6 +31,10 @@ import type { Frozen } from "@/table/frozen";
 import { Canvas } from "@/vis/canvas";
 
 type State = z.infer<typeof table.Table.stateZ>;
+type Methods = Aether.UseLifecycleReturn<
+  typeof table.Table.stateZ,
+  typeof table.Table.methodsZ
+>["methods"];
 
 /**
  * The space in px between the cells and each of these edges of the container. It is
@@ -72,6 +76,8 @@ export interface UseSurfaceReturn {
   scrolled: Frozen.Stays;
   scroll: ScrollSource;
   send: Aether.UseLifecycleReturn<typeof table.Table.stateZ>["setState"];
+  /** Asks the worker for the values that cells draw, by the key of the cell. */
+  requestTexts: Methods["texts"];
   /** Goes on the element that scrolls the table. */
   onScroll: UIEventHandler<HTMLElement>;
   /** Goes on the table, which holds its place until the press ends. */
@@ -92,9 +98,10 @@ export const useSurface = ({
   inset,
   onFreeSpaceChange,
 }: UseSurfaceProps): UseSurfaceReturn => {
-  const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
+  const { path, setState, methods, subscribe, getSnapshot } = Aether.useLifecycle({
     type: table.Table.TYPE,
     schema: table.Table.stateZ,
+    methods: table.Table.methodsZ,
     initialState: { region: box.ZERO, visible, rows, columns },
   });
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);
@@ -156,6 +163,7 @@ export const useSurface = ({
     scroll: { subscribe, get: () => getSnapshot().scroll },
     scrolled,
     send: setState,
+    requestTexts: methods.texts,
     onScroll: ({ currentTarget: { scrollLeft, scrollTop } }) =>
       setState((s) => ({ ...s, scroll: { x: scrollLeft, y: scrollTop } })),
     onPointerDown: handlePointerDown,

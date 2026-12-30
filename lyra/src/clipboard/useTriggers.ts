@@ -15,6 +15,14 @@ export interface UseTriggersProps {
   mime: string;
   /** The element whose clipboard events do the work. */
   container?: RefObject<HTMLElement | null>;
+  /**
+   * Whether the paste handler also takes plain text, which another program can copy.
+   * Where the browser refuses to fire a paste, `paste` then reads the text of the
+   * clipboard, and the browser can ask the person to allow it. Defaults to false.
+   */
+  takesText?: boolean;
+  /** Called when `paste` can read no text and has no earlier copy to paste. */
+  onBlocked?: () => void;
 }
 
 /** Return value of {@link useTriggers}. */
@@ -23,10 +31,29 @@ export interface UseTriggersReturn {
   /** Fires a copy event during which `isCutting` is true. */
   cut: () => void;
   paste: () => void;
-  /** Keeps the payload that a copy event wrote, for a later paste. */
-  remember: (payload: string) => void;
+  /** Keeps the payload and the text that a copy event wrote, for a later paste. */
+  remember: (payload: string, text?: string) => void;
   /** @returns whether the copy event in progress comes from `cut`. */
   isCutting: () => boolean;
+}
+
+const TEXT = "text/plain";
+
+// The text of the clipboard, or null when the browser does not give it. A page on plain
+// http has no clipboard to read.
+const readText = async (): Promise<string | null> => {
+  const { clipboard }: { clipboard?: Clipboard } = navigator;
+  if (clipboard == null) return null;
+  try {
+    return await clipboard.readText();
+  } catch {
+    return null;
+  }
+};
+
+interface Copied {
+  payload: string;
+  text?: string;
 }
 
 // Raises a flag for one call, also when the call throws.
@@ -47,9 +74,11 @@ const withFlag = (flag: RefObject<boolean>, call: () => void): void => {
 export const useTriggers = ({
   mime,
   container,
+  takesText = false,
+  onBlocked,
 }: UseTriggersProps): UseTriggersReturn => {
   const cuttingRef = useRef(false);
-  const payloadRef = useRef<string | null>(null);
+  const copiedRef = useRef<Copied | null>(null);
 
   const exec = (command: "copy" | "paste"): boolean => {
     const el = container?.current;
@@ -68,26 +97,38 @@ export const useTriggers = ({
   // Native cut events only fire in editable DOM, so cut copies, then removes.
   const cut = (): void => withFlag(cuttingRef, () => exec("copy"));
 
-  const paste = (): void => {
-    // Chromium refuses execCommand("paste"). Replay the last copied payload as a
-    // synthetic event so it flows through the normal handler.
-    if (exec("paste")) return;
-    const el = container?.current;
-    const payload = payloadRef.current;
-    if (el == null || payload == null) return;
+  // Chromium refuses execCommand("paste"). A synthetic event flows through the normal
+  // handler.
+  const fire = (type: string, content: string): void => {
     const data = new DataTransfer();
-    data.setData(mime, payload);
-    el.dispatchEvent(
+    data.setData(type, content);
+    container?.current?.dispatchEvent(
       new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
     );
+  };
+
+  const pasteText = async (): Promise<void> => {
+    const text = await readText();
+    const copied = copiedRef.current;
+    // A web page can read only the text, so the same text means that the last copy is
+    // still on the clipboard.
+    if (text != null && text !== copied?.text) fire(TEXT, text);
+    else if (copied != null) fire(mime, copied.payload);
+    else onBlocked?.();
+  };
+
+  const paste = (): void => {
+    if (container?.current == null || exec("paste")) return;
+    if (takesText) void pasteText();
+    else if (copiedRef.current != null) fire(mime, copiedRef.current.payload);
   };
 
   return {
     copy: () => void exec("copy"),
     cut,
     paste,
-    remember: (payload) => {
-      payloadRef.current = payload;
+    remember: (payload, text) => {
+      copiedRef.current = { payload, text };
     },
     isCutting: () => cuttingRef.current,
   };

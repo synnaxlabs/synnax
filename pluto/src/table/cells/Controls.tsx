@@ -32,6 +32,7 @@ import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
 import { useEditable } from "@/table/cells/editable";
 import { Problems } from "@/table/cells/Problems";
+import { useShownText } from "@/table/cells/shownText";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
 import { control } from "@/telem/control/aether";
@@ -250,6 +251,7 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
     stalenessTimeout,
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
+  useShownText(cellKey, state?.name);
   const channel = commandChannel.toString();
   const lastSent = Command.useLastSent({ reported: { [channel]: value }, lost });
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
@@ -377,15 +379,17 @@ const NumberState = (props: NumberStateProps): ReactElement => {
 export const Setpoint = (
   props: VariantProps<table.SetpointCellConfig>,
 ): ReactElement => {
-  const { units, level, onClickDelay } = props;
+  const { cellKey, units, level, onClickDelay } = props;
   const resolve = Color.useResolve();
   const { deleted, disabled, value, send } = useSettable("setpoint", props);
+  const hasState = showsState(props, MIN_WIDTHS.setpoint);
+  useShownText(cellKey, hasState ? undefined : value?.toString());
   return (
     <Frame
       {...props}
       variant="setpoint"
       deleted={deleted}
-      state={showsState(props, MIN_WIDTHS.setpoint) && <NumberState {...props} />}
+      state={hasState && <NumberState {...props} />}
     >
       <Command.NumberField
         value={value}
@@ -422,6 +426,7 @@ const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement 
     enumeration,
     stalenessTimeout,
   });
+  useShownText(cellKey, entry == null ? undefined : Options.optionName(entry));
   return (
     <>
       <State box={b}>
@@ -455,19 +460,25 @@ const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement 
  * last commanded state, and the state that the device reports shows beside it.
  */
 export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
-  const { enumeration, onClickDelay } = props;
+  const { cellKey, enumeration, onClickDelay } = props;
   const resolve = Color.useResolve();
   const { states: options } = Options.use(enumeration);
   const { deleted, disabled, value, send } = useSettable("select", props);
+  const sent = options.find((o) => o.value === value);
+  const hasState = showsState(props, MIN_WIDTHS.select);
+  useShownText(
+    cellKey,
+    hasState || sent == null ? undefined : Options.optionName(sent),
+  );
   return (
     <Frame
       {...props}
       variant="select"
       deleted={deleted}
-      state={showsState(props, MIN_WIDTHS.select) && <OptionState {...props} />}
+      state={hasState && <OptionState {...props} />}
     >
       <Command.SelectField
-        value={options.find((o) => o.value === value)?.key ?? null}
+        value={sent?.key ?? null}
         options={options}
         onSend={send}
         fillColor={resolve(props.fillColor)}
