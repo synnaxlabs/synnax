@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"io"
 	"math/rand/v2"
 	"os"
@@ -28,6 +29,33 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// openRunning opens a DB on fs with a pointer log of the smallest size and a fixed
+// random source, and runs it until the spec ends.
+func openRunning(ctx context.Context, fs xfs.FS, opts ...cesium.Option) *cesium.DB {
+	GinkgoHelper()
+	db := MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
+		cesium.WithFS(fs), heldIdentity(fs),
+		cesium.WithRandom(rand.NewPCG(1, 2)),
+		cesium.WithLogFileSize(minLogFileSize),
+	}, opts...)...))
+	StartRun(db.Run)
+	return db
+}
+
+// commitThree commits the stamps 10 to 12 seconds to idx and the values 1 to 3 to
+// data.
+func commitThree(ctx context.Context, db *cesium.DB, idx, data cesium.ChannelKey) {
+	GinkgoHelper()
+	Expect(commitOn(
+		ctx, db, idx, 10*telem.SecondTS,
+		testutil.Types(withIndex(idx, data, telem.Int64T)...),
+		telem.MultiFrame([]cesium.ChannelKey{idx, data}, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[int64](1, 2, 3),
+		}),
+	)).To(Succeed())
+}
 
 // segmentFile returns the name in fs of the one segment file of key.
 func segmentFile(fs xfs.FS, key cesium.ChannelKey) string {
@@ -64,25 +92,9 @@ var _ = Describe("Checked reads on the pointer log", func() {
 	It("Should refuse a read of a block whose bytes changed on disk, and name its key",
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
-			db := MustOpenContext(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithReadsChecked(),
-				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-			StartRun(db.Run)
+			db := openRunning(ctx, fs, cesium.WithReadsChecked())
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			keys := []cesium.ChannelKey{idx, data}
-			chs := withIndex(idx, data, telem.Int64T)
-			Expect(commitOn(
-				ctx, db, idx, 10*telem.SecondTS, testutil.Types(chs...),
-				telem.MultiFrame(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11, 12),
-					telem.NewSeriesV[int64](1, 2, 3),
-				}),
-			)).To(Succeed())
+			commitThree(ctx, db, idx, data)
 			Expect(
 				MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series,
 			).
@@ -153,15 +165,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			"and delete nothing",
 		func(ctx SpecContext, variable bool) {
 			fs := xfs.NewMem()
-			db := MustOpenContext(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithReadsChecked(),
-				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-			StartRun(db.Run)
+			db := openRunning(ctx, fs, cesium.WithReadsChecked())
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
 			dt, series := telem.Int64T, telem.NewSeriesV[int64](1, 2, 3, 4)
@@ -201,24 +205,9 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 	It("Should refuse the read as corrupt, name the file, and read other keys on",
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
-			db := MustOpenContext(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-			StartRun(db.Run)
+			db := openRunning(ctx, fs)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			keys := []cesium.ChannelKey{idx, data}
-			chs := withIndex(idx, data, telem.Int64T)
-			Expect(commitOn(
-				ctx, db, idx, 10*telem.SecondTS, testutil.Types(chs...),
-				telem.MultiFrame(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11, 12),
-					telem.NewSeriesV[int64](1, 2, 3),
-				}),
-			)).To(Succeed())
+			commitThree(ctx, db, idx, data)
 			name := segmentFile(fs, data)
 			Expect(fs.Remove(name)).To(Succeed())
 			Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(

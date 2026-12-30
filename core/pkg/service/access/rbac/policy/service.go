@@ -29,8 +29,17 @@ import (
 )
 
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
-	DB      *gorp.DB
+	// DB is the database that stores the policies.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Signals publishes changes to the policies.
+	//
+	// [OPTIONAL]
 	Signals *signals.Provider
 	// Role holds the roles that policies belong to. Writers that do not allow internal
 	// writes read it to refuse changes to the policies of built-in roles.

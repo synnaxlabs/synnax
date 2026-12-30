@@ -9,9 +9,10 @@
 
 import { Text } from "@synnaxlabs/lyra/text";
 import { type color, compare, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { type LineSpec, useContext } from "@/lineplot/Frame";
+import { EntryProblem, EntryReason } from "@/lineplot/Problems";
 import { axis } from "@/vis/axis";
 import { Legend as Base } from "@/vis/legend";
 
@@ -24,6 +25,7 @@ type LineHandlers = Pick<
 export interface LegendRange {
   key: string;
   name: string;
+  /** The color of each line of the range. With none, each line shows its own color. */
   color?: color.Crude;
   /** The time that the range draws at zero. A range with none does not draw. */
   zero?: TimeStamp;
@@ -45,25 +47,30 @@ export interface LegendProps extends Omit<
   hiddenRanges?: Set<string>;
   onRangeVisibleChange?: Base.EntriesProps["onVisibleChange"];
   onRangeColorChange?: (key: string, color: color.Color) => void;
+  /** Returns whether the entry of the key fades. */
+  isFaded?: (key: string) => boolean;
   /** Called with the key of the line or range the pointer is on, or null. */
   onHoverChange?: Base.EntriesProps["onHoverChange"];
 }
 
-const groupLines = (lines: LineSpec[]): Base.GroupData[] => {
-  const groupInfo: Record<string, LineSpec[]> = {};
-  for (const line of lines) {
-    const group = groupInfo[line.legendGroup];
-    if (group != null) group.push(line);
-    else groupInfo[line.legendGroup] = [line];
-  }
-  const groups = Object.entries(groupInfo).map(([key, data]) => ({
-    key,
-    name: key,
-    data,
-  }));
-  groups.sort(compare.by((g) => g.name));
-  return groups;
-};
+type IsFaded = LegendProps["isFaded"];
+
+const problemProps = (
+  key: string,
+  isFaded: IsFaded,
+): Pick<Base.EntryData, "end" | "faded"> => ({
+  end: <EntryProblem entryKey={key} />,
+  faded: isFaded?.(key),
+});
+
+const groupLines = (lines: LineSpec[], isFaded: IsFaded): Base.GroupData[] =>
+  [...Map.groupBy(lines, (l) => l.legendGroup)]
+    .map(([key, data]) => ({
+      key,
+      name: key,
+      data: data.map((l) => ({ ...l, ...problemProps(l.key, isFaded) })),
+    }))
+    .sort(compare.by((g) => g.name));
 
 const ABSOLUTE_ONLY = "Shows in absolute time only";
 
@@ -85,6 +92,7 @@ const groupRanges = (
   ranges: LegendRange[],
   lines: LineSpec[],
   hidden: Set<string> | undefined,
+  isFaded: IsFaded,
 ): Base.GroupData[] => {
   const axisNamed = new Set(lines.map((l) => l.axis)).size > 1;
   return ranges.map(({ key, name, color, zero, start }) => ({
@@ -96,10 +104,12 @@ const groupRanges = (
     note: zero == null ? ABSOLUTE_ONLY : undefined,
     data: lines
       .filter((l) => l.legendGroup === key)
-      .map(({ key, label, visible, axis }) => ({
+      .map(({ key, label, visible, axis, color: lineColor }) => ({
         key,
         label,
         visible,
+        color: color == null ? lineColor : undefined,
+        ...problemProps(key, isFaded),
         start:
           !axisNamed || axis == null ? undefined : (
             <Text.Text level="small" color={9} weight={500}>
@@ -118,32 +128,44 @@ export const Legend = ({
   hiddenRanges,
   onRangeVisibleChange,
   onRangeColorChange,
+  isFaded,
   onHoverChange,
   ...rest
 }: LegendProps): ReactElement => {
   const { lines } = useContext("LinePlot.Legend");
+  const [element, setElement] = useState<HTMLElement | null>(null);
   const handlers: LineHandlers = {
     onColorChange: onLineColorChange,
     onLabelChange: onLineLabelChange,
     onVisibleChange: onLineVisibleChange,
     onHoverChange,
   };
+  const reason = element != null && <EntryReason legend={element} />;
   if (ranges != null)
     return (
-      <Base.Grouped
-        data={groupRanges(ranges, lines, hiddenRanges)}
-        onVisibleChange={onLineVisibleChange}
-        onLabelChange={onLineLabelChange}
-        onGroupVisibleChange={onRangeVisibleChange}
-        onGroupColorChange={onRangeColorChange}
-        onHoverChange={onHoverChange}
-        nested
-        {...rest}
-      />
+      <>
+        <Base.Grouped
+          ref={setElement}
+          data={groupRanges(ranges, lines, hiddenRanges, isFaded)}
+          {...handlers}
+          onGroupVisibleChange={onRangeVisibleChange}
+          onGroupColorChange={onRangeColorChange}
+          nested
+          {...rest}
+        />
+        {reason}
+      </>
     );
-  const groups = groupLines(lines);
-  if (groups.length === 1)
-    return <Base.Simple data={groups[0].data} {...handlers} {...rest} />;
-  return <Base.Grouped data={groups} {...handlers} {...rest} />;
+  const groups = groupLines(lines, isFaded);
+  return (
+    <>
+      {groups.length === 1 ? (
+        <Base.Simple ref={setElement} data={groups[0].data} {...handlers} {...rest} />
+      ) : (
+        <Base.Grouped ref={setElement} data={groups} {...handlers} {...rest} />
+      )}
+      {reason}
+    </>
+  );
 };
 Legend.displayName = "LinePlot.Legend";

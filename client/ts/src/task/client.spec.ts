@@ -144,6 +144,7 @@ describe("task.Client", () => {
         config,
         configHash: "",
         internal: false,
+        tares: [],
       });
 
     it("should fill schema defaults on an untyped task", async () => {
@@ -217,6 +218,7 @@ describe("Task", () => {
       type: "x",
       config: { a: 1 },
       configHash: "h",
+      tares: [{ channel: 7, offset: 0.4, input: "in", time: new TimeStamp(1) }],
       internal: false,
       status: undefined,
     };
@@ -243,6 +245,7 @@ describe("Task", () => {
           type: "x",
           config: {},
           configHash: "",
+          tares: [],
           internal: false,
         },
         undefined,

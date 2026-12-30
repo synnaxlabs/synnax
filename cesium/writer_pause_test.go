@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -404,6 +405,25 @@ var _ = Describe("Pause moves", func() {
 				mustCommit(ctx, w)
 				Expect(all(ctx, d1)).To(ContainElement(at))
 				Expect(w.Close(ctx)).To(Succeed())
+			})
+
+			It("Should keep the unit of a key that moves to a clock of its own", func(
+				ctx SpecContext,
+			) {
+				w := open(ctx, cesium.WriterConfig{
+					Units: map[cesium.ChannelKey]uint16{d1: 7},
+				}, d1, d2)
+				step(ctx, w, d1, d2)
+				fr := pause(ctx, w, 64, keys(d1), d2)
+				Expect(clockOf(fr, d1)).ToNot(Equal(clockOf(fr, d2)))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				for key, unit := range map[cesium.ChannelKey]uint16{d1: 7, d2: 0} {
+					Expect(read(ctx, telem.TimeRangeMax, key).Series).To(And(
+						Not(BeEmpty()),
+						HaveEach(HaveField("Unit", unit)),
+					))
+				}
 			})
 
 			It("Should still fail a frame that lacks a key of a group that is not "+
@@ -859,6 +879,37 @@ var _ = Describe("Pause moves", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 			})
 
+			It("Should go on with a moved key in a writer of two groups", func(
+				ctx SpecContext,
+			) {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types: chTypes,
+					Groups: []cesium.Group{
+						{Keys: keys(d1, d2), Adaptive: true},
+						{Keys: keys(d3), Adaptive: true},
+					},
+					Start: next * telem.SecondTS,
+				}))
+				declared, clock3 := w.Clocks()[0], w.Clocks()[1]
+				step(ctx, w, d1, d2)
+				moved := clockOf(pause(ctx, w, 64, keys(d1), d2), d1)
+				Expect(moved).ToNot(BeElementOf(declared, clock3))
+				from := next
+				fr := step(ctx, w, d1, d2)
+				Expect(clockOf(fr, d1)).To(Equal(moved))
+				Expect(clockOf(fr, d2)).To(Equal(declared))
+				fr = mustWrite(ctx, w, frameAt(clock3, next, d3))
+				Expect(clockOf(fr, d3)).To(Equal(clock3))
+				Expect(clockOf(step(ctx, w, d1), d1)).To(Equal(moved))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				after := (from * telem.SecondTS).Range(telem.TimeStampMax)
+				Expect(values(ctx, after, d1)).
+					To(Equal([]int64{int64(from), int64(from) + 1}))
+				Expect(values(ctx, after, d2)).To(Equal([]int64{int64(from)}))
+				Expect(values(ctx, after, d3)).To(Equal([]int64{int64(from) + 1}))
+			})
+
 			It("Should move two keys that pause apart to two clocks", func(
 				ctx SpecContext,
 			) {
@@ -981,6 +1032,86 @@ var _ = Describe("Pause moves", func() {
 			Expect(cut).To(BeFalse())
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 1))
+		})
+
+		It(
+			"Should ask skip once for each key in a Write, and again in the next Commit "+
+				"and the next Write",
+			func(ctx SpecContext) {
+				w := open(ctx, cesium.WriterConfig{}, d1, d2)
+				declared := w.Clocks()[0]
+				step(ctx, w, d1, d2)
+				pause(ctx, w, 64, keys(d1), d2)
+				mustCommit(ctx, w)
+				var asked, held []cesium.ChannelKey
+				skip := func(k cesium.ChannelKey) bool {
+					asked = append(asked, k)
+					return slices.Contains(held, k)
+				}
+				fr, cut := writeSkip(ctx, w, skip, d1, d2)
+				Expect(cut).To(BeFalse())
+				Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+				Expect(asked).To(ConsistOf(declared, d1, d2))
+				asked, held = nil, keys(d1)
+				_, cut = MustSucceed2(w.Commit(ctx, skip))
+				Expect(cut).To(BeTrue())
+				Expect(asked).To(ContainElements(declared, d1, d2))
+				Expect(all(ctx, d1)).To(HaveLen(1 + 64))
+				Expect(all(ctx, d2)).To(HaveLen(1 + 64*2 + 1))
+				asked, held = nil, keys(d2)
+				fr, cut = writeSkip(ctx, w, skip, d1, d2)
+				Expect(cut).To(BeTrue())
+				Expect(fr.Get(d2).Series).To(BeEmpty())
+				Expect(asked).To(ConsistOf(declared, d1, d2))
+				held = nil
+				fr, cut = writeSkip(ctx, w, skip, d1, d2)
+				Expect(cut).To(BeFalse())
+				Expect(fr.Get(d2).Series).To(HaveLen(1))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 3))
+				Expect(all(ctx, d2)).To(HaveLen(1 + 64*2 + 2))
+			},
+		)
+
+		It("Should ask skip again at the commit of a Write that commits", func(
+			ctx SpecContext,
+		) {
+			w := open(ctx, cesium.WriterConfig{EnableAutoCommit: new(true)}, d1, d2)
+			declared := w.Clocks()[0]
+			var asked []cesium.ChannelKey
+			_, cut := writeSkip(ctx, w, func(k cesium.ChannelKey) bool {
+				asked = append(asked, k)
+				return false
+			}, d1, d2)
+			Expect(cut).To(BeFalse())
+			Expect(asked).To(ConsistOf(declared, d1, d2, declared, d1, d2))
+			Expect(w.Close(ctx)).To(Succeed())
+		})
+
+		It("Should not give each record of a commit room for every key", func(
+			ctx SpecContext,
+		) {
+			many := make([]cesium.ChannelKey, 1000)
+			for i := range many {
+				many[i] = GenerateChannelKey()
+				chTypes[many[i]] = telem.Int64T
+			}
+			w := open(ctx, cesium.WriterConfig{}, many...)
+			for _, key := range many {
+				step(ctx, w, key)
+			}
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			mustCommit(ctx, w)
+			runtime.ReadMemStats(&after)
+			// A slot takes 16 bytes, and each key is alone in its record.
+			room := uint64(len(many) * len(many) * 16)
+			Expect(after.TotalAlloc - before.TotalAlloc).
+				To(BeNumerically("<", room/2))
+			Expect(all(ctx, many[0])).To(Equal([]int64{10}))
+			Expect(all(ctx, many[len(many)-1])).To(HaveLen(1))
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 
 		It("Should end the domain of the declared clock and of the clock of a move at "+
@@ -1595,6 +1726,63 @@ var _ = Describe("Pause moves", func() {
 			}
 			Expect(handled.list()).To(BeEmpty())
 		}, SpecTimeout(time.Minute))
+
+		It("Should make no sample of a moved key durable before those that it left "+
+			"behind", func(ctx SpecContext) {
+			calls := fstestutil.Intercept(disk)
+			fs = calls
+			start(ctx)
+			create()
+			w := open(ctx, cesium.WriterConfig{}, d1, d2, d3)
+			step(ctx, w, d1, d2, d3)
+			// d1 moves twice, first with d3, so it leaves samples in two groups.
+			fr := pause(ctx, w, 64, keys(d1, d3), d2)
+			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+			Expect(clockOf(fr, d3)).To(Equal(firstLeased + 1))
+			pause(ctx, w, 63, keys(d1), d2, d3)
+			step(ctx, w, d2, d3)
+			mustCommit(ctx, w)
+			left := all(ctx, d1)
+			moved := clockOf(step(ctx, w, d1, d2, d3), d1)
+			Expect(moved).To(Equal(firstLeased + 2))
+			mustCommit(ctx, w)
+			var (
+				once  sync.Once
+				image *fault.FS
+				begun = make(chan struct{})
+			)
+			// The syncs of the groups that d1 left give that of its last one time to go
+			// first.
+			for _, key := range keys(d2, d3) {
+				calls.Add(
+					syncsIn(key),
+					func(_ *fstestutil.Call, next func() error) error {
+						select {
+						case <-begun:
+						case <-time.After(200 * time.Millisecond):
+						}
+						return next()
+					},
+				)
+			}
+			calls.Add(
+				syncsIn(moved),
+				func(_ *fstestutil.Call, next func() error) error {
+					defer GinkgoRecover()
+					once.Do(func() {
+						image = MustSucceed(disk.Crash(fault.CrashConfig{}))
+						close(begun)
+					})
+					return next()
+				},
+			)
+			Expect(w.Sync(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(image).ToNot(BeNil())
+			fs = image
+			start(ctx)
+			Expect(all(ctx, d1)).To(Equal(left))
+		})
 
 		It("Should lose at open the directory of a move that a crash left before the "+
 			"log named a segment in it", func(ctx SpecContext) {

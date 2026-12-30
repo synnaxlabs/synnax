@@ -29,6 +29,7 @@ import {
   setField,
   typeText,
 } from "@/platform/icd/testutil";
+import { createScale, pickScale } from "@/platform/scale/testutil";
 import { Task } from "@/platform/task";
 import {
   awaitEditableForm,
@@ -322,7 +323,7 @@ describe("ICD.Entries", () => {
   it("should make an entry read a new message of another format", async () => {
     const { key, device } = await renderEntries();
     const item = await addEntry(device);
-    await pickNewMessage("Message 1", "New text message");
+    await pickNewMessage("Message 1", "Create text message");
     await within(item).findByText("TEXT");
     await waitFor(async () => {
       const [entry] = await retrieveEntries(key);
@@ -396,9 +397,9 @@ describe("ICD.Entries", () => {
     fireEvent.click(await findDialogTriggerByText("Message 1"));
     const dialogs = await screen.findAllByRole("dialog");
     const dialog = within(dialogs[dialogs.length - 1]);
-    await dialog.findByRole("option", { name: "New binary message" });
-    expect(dialog.queryByRole("option", { name: "New text message" })).toBeNull();
-    expect(dialog.queryByRole("option", { name: "New JSON message" })).toBeNull();
+    await dialog.findByRole("option", { name: "Create binary message" });
+    expect(dialog.queryByRole("option", { name: "Create text message" })).toBeNull();
+    expect(dialog.queryByRole("option", { name: "Create JSON message" })).toBeNull();
   });
 
   it("should offer every format to an entry when the other entries are off", async () => {
@@ -413,7 +414,7 @@ describe("ICD.Entries", () => {
     fireEvent.click(await findDialogTriggerByText("Message 1"));
     const dialogs = await screen.findAllByRole("dialog");
     await within(dialogs[dialogs.length - 1]).findByRole("option", {
-      name: "New text message",
+      name: "Create text message",
     });
   });
 
@@ -481,6 +482,63 @@ describe("ICD.Entries", () => {
     await renderEntries({ device, entries: [clearBindings(entry)], stored });
     // The mark shows until the plan finds the stored channel.
     await waitFor(() => expect(newMark("temperature")).toBeNull());
+  });
+
+  it("should read a number field through a scale", async () => {
+    const payload = icd.textPayloadZ.parse({
+      format: "text",
+      fields: [
+        icd.delimitedTextFieldZ.parse({
+          name: "pressure",
+          encoding: "delimited",
+          units: "bar",
+        }),
+      ],
+    });
+    const s = await createScale(client, { rawUnit: "bar" });
+    const { key } = await renderEntries({
+      entries: [await createEntry(client, payload)],
+    });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
+    await pickScale(s.name);
+    await waitFor(async () => {
+      const [entry] = await retrieveEntries(key);
+      expect(entry.messages[0].bindings[0].scale).toBe(s.key);
+    });
+  });
+
+  it("should warn that a scale takes another unit than the field", async () => {
+    const payload = icd.textPayloadZ.parse({
+      format: "text",
+      fields: [
+        icd.delimitedTextFieldZ.parse({
+          name: "pressure",
+          encoding: "delimited",
+          units: "bar",
+        }),
+      ],
+    });
+    const s = await createScale(client, { rawUnit: "V" });
+    const entry = await createEntry(client, payload);
+    entry.messages[0].bindings[0].scale = s.key;
+    await renderEntries({ entries: [entry] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
+    await screen.findByText(`${s.name} takes V, but this signal is in bar`);
+  });
+
+  it("should offer no scale for a text field", async () => {
+    const payload = icd.jsonPayloadZ.parse({
+      format: "json",
+      fields: [
+        icd.jsonFieldZ.parse({ name: "note", pointer: "/note", type: "string" }),
+        icd.jsonFieldZ.parse({ name: "level", pointer: "/level", type: "float" }),
+      ],
+    });
+    await renderEntries({ entries: [await createEntry(client, payload)] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    await screen.findByText("Scaling");
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^note/ }));
+    await waitFor(() => expect(screen.queryByText("Scaling")).toBeNull());
   });
 
   it("should offer no add in a preview", async () => {

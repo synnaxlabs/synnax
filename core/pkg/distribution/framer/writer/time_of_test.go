@@ -624,17 +624,25 @@ var _ = Describe("Data at the stamps of a source", func() {
 			expectSeconds(ctx, s.db.DB, keyB, seconds)
 		},
 		Entry(
-			"through the shared writer, at each commit",
+			"a source that streams, at each commit",
 			writer.ModePersistStream,
 			false,
 		),
-		Entry("through its own writer, at each commit", writer.ModePersistOnly, false),
 		Entry(
-			"through the shared writer, at the close",
+			"a source that only persists, at each commit",
+			writer.ModePersistOnly,
+			false,
+		),
+		Entry(
+			"a source that streams, at the close",
 			writer.ModePersistStream,
 			true,
 		),
-		Entry("through its own writer, at the close", writer.ModePersistOnly, true),
+		Entry(
+			"a source that only persists, at the close",
+			writer.ModePersistOnly,
+			true,
+		),
 	)
 
 	DescribeTable(
@@ -754,11 +762,12 @@ var _ = Describe("Data at the stamps of a source", func() {
 	)
 })
 
-// commitWaits reports whether a commit of a session waits in storage for the stamps of
-// its source.
+// commitWaits reports whether a commit of a session waits for the close of the writer
+// of its source, whose error it then returns. A close that fails before this wait
+// leaves the commit only the loss of the stamps.
 func commitWaits() bool {
 	return countStacks(func(stack string) bool {
 		return strings.Contains(stack, ".(*session).commit(") &&
-			strings.Contains(stack, ".(*logWriter).waitStamps(")
+			strings.Contains(stack, ".(*Writer).SyncClock(")
 	}) > 0
 }

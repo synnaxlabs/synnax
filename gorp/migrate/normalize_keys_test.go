@@ -93,8 +93,24 @@ var _ = Describe("NormalizeKeys", func() {
 			GinkgoHelper()
 			SetPreV54Row(ctx, kvs, "entryV1", e.ID, e)
 		}
-		normalizeEntryKeys := func() gorp.Migration {
-			return migrate.NormalizeKeys[int32, entryV1]("entryV1")
+		migrateEntries := func(ctx context.Context) {
+			GinkgoHelper()
+			table := MustSucceed(
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
+					DB: db,
+					Migrations: []gorp.Migration{
+						migrate.NormalizeKeys[int32, entryV1]("entryV1"),
+					},
+				}),
+			)
+			Expect(table.Close()).To(Succeed())
+		}
+		retrieveEntries := func(ctx context.Context) []*entryV1 {
+			GinkgoHelper()
+			var res []*entryV1
+			Expect(gorp.NewRetrieve[int32, *entryV1]().
+				Entries(&res).Exec(ctx, db)).To(Succeed())
+			return res
 		}
 
 		It(
@@ -102,13 +118,7 @@ var _ = Describe("NormalizeKeys", func() {
 			func(ctx SpecContext) {
 				writeOldFormatEntry(ctx, &entryV1{ID: 42, Data: "old format"})
 
-				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
-						DB:         db,
-						Migrations: []gorp.Migration{normalizeEntryKeys()},
-					}),
-				)
-				Expect(table.Close()).To(Succeed())
+				migrateEntries(ctx)
 
 				var res *entryV1
 				Expect(gorp.NewRetrieve[int32, *entryV1]().
@@ -129,13 +139,7 @@ var _ = Describe("NormalizeKeys", func() {
 				Expect(iter.Valid()).To(BeTrue())
 				Expect(iter.Close()).To(Succeed())
 
-				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
-						DB:         db,
-						Migrations: []gorp.Migration{normalizeEntryKeys()},
-					}),
-				)
-				Expect(table.Close()).To(Succeed())
+				migrateEntries(ctx)
 
 				iter = MustSucceed(kvs.OpenIterator(kv.IterPrefix(oldPrefix)))
 				iter.First()
@@ -151,17 +155,9 @@ var _ = Describe("NormalizeKeys", func() {
 					writeOldFormatEntry(ctx, &entryV1{ID: int32(i), Data: "old"})
 				}
 
-				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
-						DB:         db,
-						Migrations: []gorp.Migration{normalizeEntryKeys()},
-					}),
-				)
-				Expect(table.Close()).To(Succeed())
+				migrateEntries(ctx)
 
-				var res []*entryV1
-				Expect(gorp.NewRetrieve[int32, *entryV1]().
-					Entries(&res).Exec(ctx, db)).To(Succeed())
+				res := retrieveEntries(ctx)
 				Expect(res).To(HaveLen(5))
 			},
 		)
@@ -174,17 +170,9 @@ var _ = Describe("NormalizeKeys", func() {
 					gorp.NewCreate[int32, *entryV1]().Entry(e).Exec(ctx, db),
 				).To(Succeed())
 
-				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
-						DB:         db,
-						Migrations: []gorp.Migration{normalizeEntryKeys()},
-					}),
-				)
-				Expect(table.Close()).To(Succeed())
+				migrateEntries(ctx)
 
-				var res []*entryV1
-				Expect(gorp.NewRetrieve[int32, *entryV1]().
-					Entries(&res).Exec(ctx, db)).To(Succeed())
+				res := retrieveEntries(ctx)
 				Expect(res).To(HaveLen(1))
 				Expect(res[0]).To(Equal(e))
 			},
@@ -202,17 +190,9 @@ var _ = Describe("NormalizeKeys", func() {
 					map[string]string{"data": "keyless"},
 				)
 
-				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
-						DB:         db,
-						Migrations: []gorp.Migration{normalizeEntryKeys()},
-					}),
-				)
-				Expect(table.Close()).To(Succeed())
+				migrateEntries(ctx)
 
-				var res []*entryV1
-				Expect(gorp.NewRetrieve[int32, *entryV1]().
-					Entries(&res).Exec(ctx, db)).To(Succeed())
+				res := retrieveEntries(ctx)
 				Expect(res).To(ConsistOf(
 					&entryV1{ID: 0, Data: "keyless"},
 					&entryV1{ID: 5, Data: "keyed"},
@@ -229,13 +209,7 @@ var _ = Describe("NormalizeKeys", func() {
 				Expect(gorp.NewCreate[int32, *entryV1]().
 					Entry(newEntry).Exec(ctx, db)).To(Succeed())
 
-				table := MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
-						DB:         db,
-						Migrations: []gorp.Migration{normalizeEntryKeys()},
-					}),
-				)
-				Expect(table.Close()).To(Succeed())
+				migrateEntries(ctx)
 
 				var res []*entryV1
 				Expect(gorp.NewRetrieve[int32, *entryV1]().

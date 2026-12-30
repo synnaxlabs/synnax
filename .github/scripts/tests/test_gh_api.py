@@ -118,15 +118,23 @@ class TestGhAPI:
         assert error not in result.stderr
         assert len(gh.calls()) == 2
 
-    @pytest.mark.parametrize(
-        "error",
-        [
-            "gh: Workflow does not have 'workflow_dispatch' trigger (HTTP 422)",
-            "gh: Validation Failed (HTTP 422): input is over 500 characters",
-        ],
-    )
-    def test_fails_a_client_error_at_once(self, gh: FakeGH, error: str) -> None:
+    @pytest.mark.parametrize(("failures", "code"), [(1, 0), (5, 1)])
+    def test_retries_a_false_missing_trigger(
+        self, gh: FakeGH, failures: int, code: int
+    ) -> None:
+        """Should retry a missing dispatch trigger, and exit with gh's code when it
+        lasts."""
+        error = "gh: Workflow does not have 'workflow_dispatch' trigger (HTTP 422)"
+        gh.serve("api */dispatches")
+        gh.fail("api */dispatches", error, times=failures)
+        result = run(gh, "repos/a/b/actions/workflows/c.yaml/dispatches", "-X", "POST")
+        assert result.returncode == code
+        assert (error in result.stderr) == (code != 0)
+        assert len(gh.calls()) == min(failures + 1, 5)
+
+    def test_fails_a_client_error_at_once(self, gh: FakeGH) -> None:
         """Should not retry a 4xx, even one whose text holds 500."""
+        error = "gh: Validation Failed (HTTP 422): input is over 500 characters"
         gh.serve("api */dispatches")
         gh.fail("api */dispatches", error)
         result = run(gh, "repos/a/b/actions/workflows/c.yaml/dispatches", "-X", "POST")
@@ -147,6 +155,20 @@ class TestCount:
             RUNNER_TEMP=str(tmp_path),
             GH_API_RETRY_DELAY="0",
         )
+
+    def test_retries_a_false_missing_trigger(self, tmp_path: Path) -> None:
+        """Should retry a missing dispatch trigger that has the status 422."""
+        seen = tmp_path / "seen"
+        script = (
+            f"if [ -e '{seen}' ]; then {self.page(900, 'ok')}; exit; fi\n"
+            f"touch '{seen}'\n"
+            "printf 'HTTP/2.0 422 Unprocessable Entity\\n\\r\\n{}\\n'\n"
+            "echo \"gh: Workflow does not have 'workflow_dispatch' trigger"
+            ' (HTTP 422)" >&2\nexit 1'
+        )
+        result = execute(self.fake(tmp_path, script), "repos/a/b/dispatches")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "ok\n"
 
     @staticmethod
     def page(left: int, body: str) -> str:

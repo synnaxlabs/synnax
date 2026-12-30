@@ -21,7 +21,7 @@ import {
 } from "@/feature/sift/environment/queries";
 import { INTEGRATION, MAKE } from "@/feature/sift/environment/scan";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
@@ -66,17 +66,17 @@ const APIKeyField = (): ReactElement => {
   );
 };
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION,
   name: "Sift",
   initialValues: ZERO_FORM_VALUES,
 });
 
-export const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+export const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Logo.Sift />}
       header={HEADER}
@@ -87,20 +87,20 @@ export const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
       <Form.Section title="Connection">
         <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
         <APIKeyField />
-        <PlatformDevice.RackField integration={INTEGRATION} />
+        <Device.RackField integration={INTEGRATION} />
       </Form.Section>
       <Form.Section title="Security">
         <TransportFields />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION);
 
 const HEADER = ["Sift environment", "Connect"];
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION,
   name: "Sift",
   title: "Sift",

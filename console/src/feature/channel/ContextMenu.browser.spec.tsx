@@ -29,6 +29,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Channel } from "@/feature/channel";
 import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Panel } from "@/platform/panel";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
@@ -60,7 +61,13 @@ describe("Channel.ContextMenu", () => {
     );
     fireEvent.click(await screen.findByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: ch.key }));
-    for (const item of ["Move to folder", "Copy", "Download data", "Delete"])
+    for (const item of [
+      "Move to folder",
+      "Copy",
+      "Download data",
+      "Delete data",
+      "Delete",
+    ])
       expect(screen.getByText(item)).toBeTruthy();
   });
 
@@ -469,8 +476,8 @@ describe("Channel.ContextMenu", () => {
     });
   });
 
-  describe("Download data", () => {
-    it("should offer the channels that hold samples", async () => {
+  describe.each(["Download data", "Retention rule", "Delete data"])("%s", (item) => {
+    it("should be there for the channels that hold samples", async () => {
       const [stored, live] = await Promise.all([
         newStoredChannel(client),
         createVirtualChannel(client),
@@ -483,7 +490,77 @@ describe("Channel.ContextMenu", () => {
         { client },
       );
       await waitFor(() => expect(screen.getAllByText("Copy")).toHaveLength(2));
-      expect(screen.getAllByText("Download data")).toHaveLength(1);
+      expect(screen.getAllByText(item)).toHaveLength(1);
+    });
+  });
+
+  describe("Download data", () => {
+    it("should open the dialog on the channels that a file can hold", async () => {
+      const [a, b, video, live] = await Promise.all([
+        newStoredChannel(client),
+        newStoredChannel(client),
+        newStoredChannel(client, DataType.VIDEO),
+        createVirtualChannel(client),
+      ]);
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[a.key, video.key, live.key, b.key]} />,
+        { client },
+      );
+      fireEvent.click(await screen.findByText("Download data"));
+      await findDownloadDialog();
+      expect(await screen.findByText("2 selected")).toBeTruthy();
+    });
+  });
+
+  describe("Retention rule", () => {
+    it("should open the rule of the channel", async () => {
+      const ch = await newStoredChannel(client);
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
+      fireEvent.click(await screen.findByText("Retention rule"));
+      expect(await screen.findByText("Applies to 1 channel.")).toBeTruthy();
+    });
+
+    it("should leave the item out for a user who cannot see the rules", async () => {
+      const ch = await newStoredChannel(client);
+      const subject = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+        delete: [channel.TYPE_RESOURCE_ID],
+      });
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
+        client: subject,
+      });
+      expect(await screen.findByText("Delete")).toBeTruthy();
+      expect(screen.queryByText("Retention rule")).toBeNull();
+    });
+  });
+
+  describe("Delete data", () => {
+    it("should open the dialog on the channels that hold samples", async () => {
+      const [a, b, live] = await Promise.all([
+        newStoredChannel(client),
+        newStoredChannel(client),
+        createVirtualChannel(client),
+      ]);
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[a.key, live.key, b.key]} />,
+        { client },
+      );
+      fireEvent.click(await screen.findByText("Delete data"));
+      expect(await screen.findByText("2 selected")).toBeTruthy();
+    });
+
+    it("should leave the item out for a user who may only delete channels", async () => {
+      const ch = await newStoredChannel(client);
+      const grants = {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+        delete: [channel.TYPE_RESOURCE_ID],
+      };
+      const subject = await createTestClientWithGrants(client, grants);
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
+        client: subject,
+      });
+      expect(await screen.findByText("Delete")).toBeTruthy();
+      expect(screen.queryByText("Delete data")).toBeNull();
     });
   });
 

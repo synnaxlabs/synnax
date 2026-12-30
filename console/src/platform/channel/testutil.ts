@@ -9,6 +9,7 @@
 
 import type { channel, Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen } from "@testing-library/react";
 
 /** Creates a calculated channel that holds a constant. */
 export const createTestCalculatedChannel = async (
@@ -19,6 +20,18 @@ export const createTestCalculatedChannel = async (
     expression: "return 1",
   });
   return await client.channels.retrieve(output);
+};
+
+/** Searches the open chooser for the text. */
+export const searchChooser = async (term: string): Promise<void> => {
+  const input = await screen.findByPlaceholderText("Search channels...");
+  fireEvent.change(input, { target: { value: term } });
+};
+
+/** Searches the open chooser for the channel with the name, and checks it. */
+export const chooseChannel = async (name: string): Promise<void> => {
+  await searchChooser(name);
+  fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${name}` }));
 };
 
 /**

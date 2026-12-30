@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { renderHook } from "@testing-library/react";
+import { render, renderHook } from "@testing-library/react";
+import { ReactFlowProvider } from "@xyflow/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -25,6 +26,45 @@ const Wrapper = createSynnaxWrapper({
 });
 
 const LIVE: Control.Readback = { stale: false, received: true };
+
+describe("Control.Field", () => {
+  const Field = (readback: Partial<Control.Readback>): ReactElement => {
+    const props = {
+      nodeKey: "node",
+      name: "SP-1",
+      selected: false,
+      onNameChange: () => {},
+      onConfigChange: () => {},
+      config: schematic.inputNodeConfigZ.parse({ variant: "input", stateChannel: 8 }),
+    };
+    const { guard, disabled, ...field } = Control.useField(props, {
+      ...LIVE,
+      ...readback,
+    });
+    return (
+      <Control.Field {...props} {...field}>
+        <div />
+      </Control.Field>
+    );
+  };
+
+  it.each<[string, Partial<Control.Readback>, string[]]>([
+    ["a fresh reading", {}, []],
+    ["a stale reading", { stale: true }, ["Stale"]],
+    ["a state channel that has sent nothing", { received: false }, ["Unknown"]],
+    ["a value that it has no name for", { unmatched: true }, ["Unknown"]],
+  ])("should show the badges of %s", (_, readback, badges) => {
+    const { queryAllByRole } = render(
+      <Wrapper>
+        <ReactFlowProvider>
+          <Field {...readback} />
+        </ReactFlowProvider>
+      </Wrapper>,
+    );
+    const shown = queryAllByRole("img", { name: /Stale|Unknown/ });
+    expect(shown.map((el) => el.getAttribute("aria-label"))).toEqual(badges);
+  });
+});
 
 describe("Control.useField", () => {
   fakeRest();
@@ -81,6 +121,7 @@ describe("Control.useField", () => {
     ["fade a fresh reading", {}, true],
     ["keep a stale reading", { stale: true }, false],
     ["keep a field that waits for its first sample", { received: false }, false],
+    ["keep a value that it has no name for", { unmatched: true }, false],
     ["keep a reading that is off nominal", { offNominal: true }, false],
   ])("should %s under the active lens", async (_, readback, faded) => {
     const { faded: result } = await renderField(

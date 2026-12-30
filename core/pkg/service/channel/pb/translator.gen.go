@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
@@ -98,58 +99,6 @@ func ChannelsFromPB(pbs []*Channel) ([]channel.Channel, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = ChannelFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CommandStatePairToPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairToPB(r channel.CommandStatePair) (*CommandStatePair, error) {
-	pb := &CommandStatePair{
-		Command: uint32(r.Command),
-	}
-	if r.State != nil {
-		v := uint32(*r.State)
-		pb.State = &v
-	}
-	return pb, nil
-}
-
-// CommandStatePairFromPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairFromPB(pb *CommandStatePair) (channel.CommandStatePair, error) {
-	var r channel.CommandStatePair
-	if pb == nil {
-		return r, nil
-	}
-	r.Command = channel.Key(pb.Command)
-	if pb.State != nil {
-		v := channel.Key(*pb.State)
-		r.State = &v
-	}
-	return r, nil
-}
-
-// CommandStatePairsToPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsToPB(rs []channel.CommandStatePair) ([]*CommandStatePair, error) {
-	result := make([]*CommandStatePair, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = CommandStatePairToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CommandStatePairsFromPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsFromPB(pbs []*CommandStatePair) ([]channel.CommandStatePair, error) {
-	result := make([]channel.CommandStatePair, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = CommandStatePairFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -482,6 +431,13 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	if r.Projects != nil {
 		pb.Projects = &ProjectKeyList{Values: lo.Map(r.Projects, func(u project.Key, _ int) string { return uuid.UUID(u).String() })}
 	}
+	if r.Devices != nil {
+		vals, err := resourcepb.IDSToPB(r.Devices)
+		if err != nil {
+			return nil, err
+		}
+		pb.Devices = &ResourceIdList{Values: vals}
+	}
 	return pb, nil
 }
 
@@ -620,6 +576,13 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 			return channel.Where{}, err
 		}
 		r.Projects = xpb.ListValues(vals)
+	}
+	if pb.Devices != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Devices.Values)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Devices = xpb.ListValues(vals)
 	}
 	return r, nil
 }

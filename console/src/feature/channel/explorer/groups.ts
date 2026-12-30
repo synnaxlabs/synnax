@@ -47,7 +47,7 @@ export interface Heading {
   /** The folder, device, or task of the group. A group of the rest has none. */
   id?: resource.ID;
   /** The lines of the group, those of a closed group included. */
-  lines: Line["key"][];
+  lines: Line[];
   open: boolean;
 }
 
@@ -264,7 +264,7 @@ export const arrange = (
     .flatMap(({ group: { key, name, id, project: holder }, lines }) => {
       const open = searching || !closed.has(key);
       if (grouping === "device" && id != null) lines.sort(ADDRESS_ORDER);
-      const heading: Heading = { key, name, id, lines: lines.map((l) => l.key), open };
+      const heading: Heading = { key, name, id, lines, open };
       if ((named.get(name) ?? 0) > 1) heading.project = holder;
       if (!open) return [heading];
       return [heading, ...lines];

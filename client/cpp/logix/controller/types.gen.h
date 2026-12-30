@@ -17,7 +17,6 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
@@ -38,16 +37,12 @@ class RetrieveResponse;
 
 namespace service::logix_controller::pb {
 class Controller;
-class Read;
 class StatusDetails;
 class Where;
-class Write;
 }
 
 namespace synnax::logix::controller {
 
-struct Read;
-struct Write;
 struct StatusDetails;
 struct Where;
 struct Cursor;
@@ -59,46 +54,6 @@ struct RetrieveResponse;
 constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
-
-/// @brief Read binds a tag to the channel that holds its samples.
-struct Read {
-    /// @brief key is the channel key as a string, which keys the binding in the list.
-    std::string key;
-    /// @brief tag is the name of the tag as Studio 5000 shows it, such as
-    /// Program:Main.Pump.Speed or Temps[3].
-    std::string tag;
-    /// @brief channel is the channel that holds the samples of the tag.
-    ::synnax::channel::Key channel = 0;
-
-    static Read parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::logix_controller::pb::Read;
-    [[nodiscard]] std::pair<::service::logix_controller::pb::Read, x::errors::Error>
-    to_proto() const;
-    static std::pair<Read, x::errors::Error>
-    from_proto(const ::service::logix_controller::pb::Read &pb);
-};
-
-/// @brief Write binds a tag to the channel that commands it.
-struct Write {
-    /// @brief key is the channel key as a string, which keys the binding in the list.
-    std::string key;
-    /// @brief tag is the name of the tag as Studio 5000 shows it, such as
-    /// Program:Main.Pump.Speed or Temps[3].
-    std::string tag;
-    /// @brief channel is the channel that commands the tag.
-    ::synnax::channel::Key channel = 0;
-
-    static Write parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::logix_controller::pb::Write;
-    [[nodiscard]] std::pair<::service::logix_controller::pb::Write, x::errors::Error>
-    to_proto() const;
-    static std::pair<Write, x::errors::Error>
-    from_proto(const ::service::logix_controller::pb::Write &pb);
-};
 
 /// @brief StatusDetails identifies the controller and rack that a status pertains to.
 struct StatusDetails {
@@ -281,10 +236,6 @@ struct Controller {
     /// @brief path is the CIP path from the address to the controller, as pairs of a
     /// port and an address. 1,0 is the backplane and slot 0.
     std::string path = "1,0";
-    /// @brief reads bind the tags that read tasks sample to channels.
-    std::vector<Read> reads = {};
-    /// @brief writes bind the tags that write tasks command to channels.
-    std::vector<Write> writes = {};
     /// @brief status is the current connection status of the controller.
     std::optional<Status> status;
 

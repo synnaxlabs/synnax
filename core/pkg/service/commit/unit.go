@@ -15,17 +15,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 )
 
-// coreWide is the key of the commit of the Core-wide part.
-var coreWide = uuid.MustParse("3bb8c321-c753-4109-971a-f6dc58e70fac")
+// global is the key of the commit of the Global tier.
+var global = uuid.MustParse("3bb8c321-c753-4109-971a-f6dc58e70fac")
 
 // keyOf returns the key of the commit of a unit, so each unit has at most one.
 func keyOf(p *project.Key) Key {
 	if p == nil {
-		return coreWide
+		return global
 	}
 	return *p
 }
 
-// MatchUnit returns a filter for the commit of a unit: the project p, or the Core-wide
-// part when p is nil. A unit that has applied nothing has none.
+// MatchUnit returns a filter for the commit of a unit: the project p, or the Global
+// tier when p is nil. A unit that has applied nothing has none.
 func MatchUnit(p *project.Key) Filter { return MatchKeys(keyOf(p)) }

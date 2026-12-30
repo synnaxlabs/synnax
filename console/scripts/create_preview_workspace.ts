@@ -29,7 +29,7 @@ import {
   table,
   user,
 } from "@synnaxlabs/client";
-import { dynamicWindow, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { dynamicWindow, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { KEYS as SAMPLE } from "../src/feature/project/sample.ts";
 import { parse } from "./coreURL.ts";
@@ -113,7 +113,8 @@ const createLog = (key: string, name: string, ch: Channels): log.New => ({
 
 const textCell = (key: string, value: string): table.Cell => ({
   key,
-  config: table.textCellConfigZ.parse({ variant: "text", value, align: "start" }),
+  config: table.textCellConfigZ.parse({ variant: "text", value }),
+  align: location.CENTER_LEFT,
   borders: {},
 });
 
@@ -469,7 +470,7 @@ const USERS = [
   { username: "operator", name: "Olga Operator", role: "Operator" },
   { username: "viewer", name: "Vic Viewer", role: "Viewer" },
 ];
-const PASSWORD = process.env.SYNNAX_PASSWORD ?? "seldon";
+const PASSWORD = process.env.SYNNAX_PASSWORD ?? "synnax-test-password";
 
 const createUsers = async (client: Synnax): Promise<void> => {
   const roles = await client.access.roles.retrieve({});

@@ -10,10 +10,13 @@
 package cesium_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
+	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -630,6 +633,50 @@ var _ = Describe("The end of a clock with no channel", func() {
 			gone(clock)
 		})
 
+		DescribeTable("Should keep a clock that it empties while a writer of several "+
+			"groups holds it, and leave no file of it when no sample came",
+			func(ctx SpecContext, goesOn bool) {
+				emptied := wrote(ctx, seconds(10, 11), d1)
+				kept := wrote(ctx, seconds(10, 11), d2)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Groups: []cesium.Group{
+						{Keys: []cesium.ChannelKey{d1}},
+						{Keys: []cesium.ChannelKey{d2}},
+					},
+					Types: map[cesium.ChannelKey]telem.DataType{
+						d1: telem.Int64T,
+						d2: telem.Int64T,
+					},
+					Start: 20 * telem.SecondTS,
+				}))
+				Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{emptied, kept}))
+				deleteRange(ctx, telem.NewRangeSeconds(0, 20), d1)
+				Expect(values(ctx, d1)).To(BeEmpty())
+				Expect(isClock(emptied)).To(BeTrue())
+				want := []int64{}
+				if goesOn {
+					mustWrite(ctx, w, frame(emptied, seconds(20, 21), d1))
+					want = []int64{20, 21}
+				}
+				mustWrite(ctx, w, frame(kept, seconds(20, 21), d2))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				if !goesOn {
+					Eventually(func() []int64 { return segmentSizes(fs, emptied) }).
+						Should(BeEmpty())
+				}
+				for range 2 {
+					Expect(isClock(emptied)).To(Equal(goesOn))
+					Expect(values(ctx, d1)).To(Equal(want))
+					Expect(values(ctx, d2)).To(Equal([]int64{10, 11, 20, 21}))
+					shut(ctx)
+					start(ctx)
+				}
+			},
+			Entry("with no later sample on that clock", false),
+			Entry("with later samples on that clock", true),
+		)
+
 		Describe("With its log write held", func() {
 			var hold *holdFS
 			BeforeEach(func() {
@@ -676,7 +723,10 @@ var _ = Describe("The end of a clock with no channel", func() {
 		})
 
 		Describe("With a small log entry", func() {
+			var held *heldReadFS
 			BeforeEach(func() {
+				held = &heldReadFS{FS: fs, state: &heldReadState{}}
+				fs = held
 				opts = []cesium.Option{
 					cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				}
@@ -705,6 +755,87 @@ var _ = Describe("The end of a clock with no channel", func() {
 				Expect(values(ctx, d1)).To(BeEmpty())
 				Expect(values(ctx, d2)).To(HaveLen(n))
 				Expect(sizeOf(clock)).To(Equal(before / 2))
+			})
+
+			It("Should remove a clock that the first entry ends while a later entry "+
+				"of the call is in flight", func(ctx SpecContext) {
+				// As in the spec above, the free parts of clock need more than one
+				// entry. d3 alone uses ended, so the first entry ends it.
+				n := log.Tombstones(log.EntryLimitAt(log.MinDeleteReserve)) + 100
+				all := make([]telem.TimeStamp, 2*n)
+				for i := range all {
+					all[i] = telem.TimeStamp(i) + 1
+				}
+				clock := wrote(ctx, all, d1, d2)
+				for i := range n {
+					Expect(db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{d2},
+						nil,
+						telem.NewRangeSeconds(2*i+2, 2*i+3),
+					)).To(Succeed())
+				}
+				d3, y1, y2 := GenerateChannelKey(), GenerateChannelKey(),
+					GenerateChannelKey()
+				types := testutil.Types(
+					testutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					testutil.Channel{Key: d3, Index: idx, DataType: telem.Int64T},
+					testutil.Channel{Key: y1, Index: idx, DataType: telem.Int64T},
+					testutil.Channel{Key: y2, Index: idx, DataType: telem.Int64T},
+				)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Groups: []cesium.Group{{Keys: []cesium.ChannelKey{d3}}},
+					Types:  types,
+					Start:  telem.SecondTS,
+				}))
+				ended := w.Clocks()[0]
+				Expect(ended).ToNot(Equal(clock))
+				mustWrite(ctx, w, frame(ended, seconds(1, 2), d3))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{idx, y1, y2},
+					Clock:    idx,
+					Types:    types,
+					Start:    telem.SecondTS,
+				}))
+				mustWrite(ctx, w, frame(idx, seconds(1, 2), y1, y2))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				// The first entry holds the intent of ended. A later entry reads the
+				// stamps of clock, and two channel deletes run while it waits: the
+				// removal pass of the first takes ended, and the second starts once
+				// that pass ends. The marker is the log record of the intent of ended.
+				held.hold(
+					channelKeyToPath(clock),
+					binary.LittleEndian.AppendUint32(
+						[]byte{10, 0, 0, 0, 8, 0, 0, 0},
+						ended,
+					),
+					func() {
+						for _, key := range []cesium.ChannelKey{y1, y2} {
+							deleteKeys(db, key)
+						}
+					},
+				)
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{d1, d3},
+					[]cesium.ChannelKey{clock, ended},
+					telem.NewRangeSeconds(0, 2*n+1),
+				)).To(Succeed())
+				Expect(held.state.ran.Load()).To(BeTrue())
+				Expect(values(ctx, d1)).To(BeEmpty())
+				Expect(values(ctx, d3)).To(BeEmpty())
+				gone(ended)
+				removed, cancel := context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+				Expect(db.WaitRemoved(removed, []cesium.ChannelKey{ended})).
+					To(Succeed())
 			})
 
 			It(
@@ -836,3 +967,90 @@ var _ = Describe("Clocks", func() {
 			To(MatchError(cesium.ErrDBClosed))
 	})
 })
+
+// heldReadFS runs a hook once, in the first read of a segment file in a directory
+// after a log write that holds a marker.
+type heldReadFS struct {
+	xfs.FS
+	dir   string
+	state *heldReadState
+}
+
+type heldReadState struct {
+	mu     sync.Mutex
+	dir    string
+	marker []byte
+	run    func()
+	armed  atomic.Bool
+	once   sync.Once
+	ran    atomic.Bool
+}
+
+// hold runs run in the first read of a segment file in dir after a log write that
+// holds marker.
+func (f *heldReadFS) hold(dir string, marker []byte, run func()) {
+	f.state.mu.Lock()
+	defer f.state.mu.Unlock()
+	f.state.dir, f.state.marker, f.state.run = dir, marker, run
+}
+
+func (f *heldReadFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return &heldReadFS{FS: sub, dir: path.Join(f.dir, name), state: f.state}, nil
+}
+
+func (f *heldReadFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return file, err
+	}
+	switch {
+	case strings.HasSuffix(name, ".log"):
+		return heldLogFile{File: file, state: f.state}, nil
+	case strings.HasSuffix(name, ".seg"):
+		return heldSegFile{
+			File:  file,
+			dir:   path.Dir(path.Join(f.dir, name)),
+			state: f.state,
+		}, nil
+	}
+	return file, nil
+}
+
+type heldLogFile struct {
+	xfs.File
+	state *heldReadState
+}
+
+func (f heldLogFile) WriteAt(p []byte, off int64) (int, error) {
+	n, err := f.File.WriteAt(p, off)
+	f.state.mu.Lock()
+	marker := f.state.marker
+	f.state.mu.Unlock()
+	if marker != nil && bytes.Contains(p, marker) {
+		f.state.armed.Store(true)
+	}
+	return n, err
+}
+
+type heldSegFile struct {
+	xfs.File
+	dir   string
+	state *heldReadState
+}
+
+func (f heldSegFile) ReadAt(p []byte, off int64) (int, error) {
+	f.state.mu.Lock()
+	dir, run := f.state.dir, f.state.run
+	f.state.mu.Unlock()
+	if run != nil && dir == f.dir && f.state.armed.Load() {
+		f.state.once.Do(func() {
+			run()
+			f.state.ran.Store(true)
+		})
+	}
+	return f.File.ReadAt(p, off)
+}

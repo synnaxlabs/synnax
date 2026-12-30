@@ -500,7 +500,7 @@ type streamParts struct {
 // the writer gates and writes.
 func (p streamParts) leasedChannels() leasedChannels {
 	return leasedChannels{
-		keys:     p.leased.Keys,
+		keys:     set.New(p.leased.Keys...),
 		channels: p.virtual,
 		aligner:  newAligner(p.leased.Keys, p.alignments),
 		release:  p.releaseLeased,
@@ -663,18 +663,7 @@ func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error)
 	}
 	a := newAligner(keys, p.alignments)
 	a.kept = *p.cfg.Aligned
-	group := p.cfg.ControlSubject.Group
-	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
-}
-
-// withDataTypes sets the type of each channel of stored to the type that cfg.DataTypes
-// names for it, so that storage opens each key with the type that the writer writes.
-func withDataTypes(cfg Config, stored []channel.Channel) {
-	for i, ch := range stored {
-		if dt, ok := cfg.DataTypes[ch.Key()]; ok {
-			stored[i].DataType = dt
-		}
-	}
+	return s.newFree(p.cfg, a, g, release), nil
 }
 
 // newSegment connects the sequencer to routeSequencerTo and the receivers to the
@@ -711,18 +700,13 @@ func newSegment(
 	return seg
 }
 
-// sendWrite sends res to writes, and skips it once relayStopped closes, so a write
+// sendWrite sends res to the relay, and skips it once the relay stopped, so a write
 // never waits on a relay that stopped.
-func sendWrite(
-	ctx context.Context,
-	writes confluence.Inlet[relay.Response],
-	relayStopped <-chan struct{},
-	res relay.Response,
-) error {
+func (s *Service) sendWrite(ctx context.Context, res relay.Response) error {
 	select {
-	case writes.Inlet() <- res:
+	case s.cfg.Writes.Inlet() <- res:
 		return nil
-	case <-relayStopped:
+	case <-s.cfg.RelayStopped:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

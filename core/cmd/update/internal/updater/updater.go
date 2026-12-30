@@ -16,18 +16,13 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
 // Config is the Core that an Updater changes, and how it reaches the service.
@@ -86,30 +81,13 @@ type Updater struct{ cfg Config }
 // New returns an Updater for the Core of cfg.
 func New(cfg Config) Updater { return Updater{cfg: cfg} }
 
-// lockFile keeps two updaters apart. It is in the folder of the service, beside the
-// state folder.
-const lockFile = "update.lock"
-
 // lock keeps every other change of the Core out until the caller closes the result. It
 // does nothing for a service with no state folder.
 func (u Updater) lock() (io.Closer, error) {
 	if u.cfg.StateDir == "" {
 		return io.NopCloser(nil), nil
 	}
-	path := filepath.Join(filepath.Dir(u.cfg.StateDir), lockFile)
-	// Only the owner can open the file, because a user who can open it can lock it.
-	f, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_WRONLY, 0o600)
-	if err == nil {
-		err = errors.Combine(f.Close(), xfs.OwnByAdmins(path))
-	}
-	var held io.Closer
-	if err == nil {
-		held, err = vfs.Default.Lock(path)
-	}
-	if errors.Is(err, fs.ErrPermission) {
-		return nil, err
-	}
-	return held, errors.Wrap(err, "another update or undo is in progress")
+	return installation.Lock(u.cfg.StateDir)
 }
 
 // change is one update or undo in progress.

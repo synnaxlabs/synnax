@@ -13,7 +13,7 @@ import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { xy } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import { type ComponentPropsWithRef, type ReactElement, useRef, useState } from "react";
 
 import { Aether } from "@/aether";
@@ -32,10 +32,13 @@ import {
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
 import { SCROLL_CLASS } from "@/table/drag";
+import { useDrawn } from "@/table/drawn";
 import { Drop } from "@/table/drop";
 import { useCanEditText, useEdits } from "@/table/edits";
 import { Fill } from "@/table/fill";
-import type { RowFormat } from "@/table/format";
+import { useFreeze } from "@/table/freeze";
+import { Frozen } from "@/table/frozen";
+import { HoverReason } from "@/table/HoverReason";
 import { Indicator } from "@/table/indicator";
 import { coverageOf, findCellPosition } from "@/table/layout";
 import { Menu } from "@/table/menu";
@@ -52,13 +55,17 @@ import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
 import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
-import { transform } from "@/table/shift";
-import { type Sized, type Sizes, sizesOf, totalOf } from "@/table/sizing";
-import { useSurface, type UseSurfaceProps } from "@/table/surface";
+import { type Sized, type Sizes, totalOf } from "@/table/sizing";
+import { useShown, useSurface, type UseSurfaceProps } from "@/table/surface";
 
-// useSizes is a hook because the compiler caches a hook's result, which keeps the rows
-// from rendering on each change of the selection.
-const useSizes = (rows: Sized[], columns: Sized[]): Sizes => sizesOf({ rows, columns });
+// These are hooks because the compiler caches a hook's result. Each axis keeps its own,
+// so a row that changes size renders no other row.
+const useSizesOf = (items: Sized[]): number[] => items.map(({ size }) => size);
+const useSizes = (rows: Sized[], columns: Sized[]): Sizes => {
+  const x = useSizesOf(columns);
+  const y = useSizesOf(rows);
+  return { x, y };
+};
 
 interface EditTextHandlerProps extends Pick<Shortcut.HandlerProps, "onRun"> {
   selected: string[];
@@ -76,7 +83,7 @@ const EditTextHandler = ({
 export interface TableProps
   extends
     Omit<ComponentPropsWithRef<"div">, "onCopy" | "onPaste" | "onContextMenu">,
-    Pick<UseSurfaceProps, "visible"> {
+    Pick<UseSurfaceProps, "visible" | "onFreeSpaceChange"> {
   /** The keys of the selected cells. The caller owns the selection. */
   selected?: string[];
   /** Receives the cells that a person selects, for the caller to store. */
@@ -128,6 +135,7 @@ export const Table = ({
   onChangeVariant,
   confirmLosses,
   visible,
+  onFreeSpaceChange,
   className,
   ...rest
 }: TableProps): ReactElement => {
@@ -141,6 +149,27 @@ export const Table = ({
   const inset = showIndicators ? Indicator.SIZE : 0;
   const sizes = useSizes(rows, columns);
   const total = totalOf(sizes);
+  const {
+    path,
+    canvasRef,
+    view,
+    offset,
+    scroll,
+    scrolled,
+    send,
+    onScroll,
+    onPointerDown,
+  } = useSurface({
+    visible,
+    rows,
+    columns,
+    centered,
+    size: total,
+    inset,
+    onFreeSpaceChange,
+  });
+  const { count: frozenCount } = useFreeze();
+  const frozen = Frozen.use({ sizes, count: frozenCount, view, inset });
   // The caller can still hold cells that are gone. An undo brings them back selected,
   // unless the person clears the selection first.
   const present = new Set(rows.flatMap(({ cells }) => cells));
@@ -152,6 +181,7 @@ export const Table = ({
     rows,
     columns,
     inset,
+    frozen,
     selected,
     editable,
     ref: tableElRef,
@@ -168,6 +198,7 @@ export const Table = ({
     columns,
     selected: whole,
     ref: tableElRef,
+    frozen: frozen.size,
     onSelect: selection.select,
   });
   const { move: movedRows } = moves.rows;
@@ -177,6 +208,7 @@ export const Table = ({
     rows,
     columns,
     inset,
+    frozen: frozen.size,
     selected,
     enabled: editable,
     ref: tableElRef,
@@ -199,46 +231,34 @@ export const Table = ({
     container: tableElRef,
   });
 
-  // Each call needs options of its own. The compiler ties calls that share an object to
-  // each other, and every row would render again for each new selection.
-  const strokesOf = (rows: RowFormat[]): Borders.Strokes =>
-    Borders.construct(rows, {
-      gridlines: gridlines === "always" || (gridlines === "editing" && editable),
-      indicators: showIndicators,
-    });
-  const strokes = strokesOf(formats);
-  const bottomInsets = Borders.bottomInsets(strokes);
-  const corners = Borders.corners(strokes, {
+  const drawn = useDrawn({
+    sizes,
+    formats,
+    frozen,
+    count: frozenCount,
+    view,
+    inset,
+    scrolled,
+    gridlines: gridlines === "always" || (gridlines === "editing" && editable),
     indicators: showIndicators,
     radius: border.radius.small * base,
+    movedRows,
+    movedColumns,
   });
-  // The lines take the order that a move previews, as its cells do.
-  const drawnSizes = {
-    x: Move.arrange(sizes.x, movedColumns),
-    y: Move.arrange(sizes.y, movedRows),
-  };
-  const drawnFormats = isMoving
-    ? Move.arrange(formats, movedRows).map((row) => ({
-        ...row,
-        cells: Move.arrange(row.cells, movedColumns),
-      }))
-    : formats;
-  const drawnStrokes = isMoving ? strokesOf(drawnFormats) : strokes;
-
+  const { corners, lefts, tops, covered } = drawn;
+  // Each part shows the selection, and only a frozen one ends it at its edge.
+  const outline = Borders.outline(drawn.formats, selected);
+  const isCovering = covered.x != null || covered.y != null;
+  const frozenOutline = isCovering
+    ? Borders.outline(drawn.formats, selected, covered)
+    : outline;
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
   const hidden = Move.displaced(rows, movedRows?.shifts, movedColumns?.shifts);
-  const { path, canvasRef, offset, onScroll, onPointerDown } = useSurface({
-    visible,
-    rows,
-    columns,
-    hidden,
-    centered,
-    size: total,
-    inset,
-  });
-  const origin = xy.translate(offset, { x: inset, y: inset });
-  const frameStyle = { transform: transform(offset) };
+  useShown({ send, hidden, frozen: drawn.frozen.size });
+  const previewAt = { offset, inset, frozen, scroll };
+  // Not a transform, which a sticky element does not count.
+  const frameStyle = { marginLeft: offset.x, marginTop: offset.y };
 
   const filling = fill.extent?.count === 0 ? null : fill.extent;
   const previewing = filling != null || drop.hover != null;
@@ -310,6 +330,7 @@ export const Table = ({
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
+      {!editable && <HoverReason tableRef={tableElRef} />}
       {editable && (
         <>
           <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
@@ -358,7 +379,12 @@ export const Table = ({
           <LyraMenu.ContextMenu menu={renderMenu} {...contextMenu}>
             <table
               ref={tableElRef}
-              className={CSS.cls(CSS.B("table"), contextMenu.className)}
+              className={CSS.cls(
+                CSS.B("table"),
+                scrolled.x && CSS.BM("table", "scrolled-x"),
+                scrolled.y && CSS.BM("table", "scrolled-y"),
+                contextMenu.className,
+              )}
               style={total}
               onCopy={onCopy}
               onCut={onCut}
@@ -387,6 +413,7 @@ export const Table = ({
                           onFit={resize.fitColumn}
                           onMovePress={editable ? moves.columns.press : undefined}
                           shifts={movedColumns?.shifts}
+                          lefts={lefts}
                         />
                       )}
                       {rows.map((row, rowIndex) => (
@@ -394,20 +421,21 @@ export const Table = ({
                           key={row.key}
                           index={rowIndex}
                           itemKey={row.key}
-                          cells={row.cells}
                           columns={columns}
                           size={row.size}
                           selected={touched.rows.includes(rowIndex)}
                           editable={editable}
                           last={rowIndex === rows.length - 1}
                           corners={corners}
-                          bottomInsets={bottomInsets[rowIndex]}
+                          bottomInsets={drawn.bottomInsets[rowIndex]}
                           showIndicator={showIndicators}
                           onSelect={handleRowSelect}
                           onResizeStart={resize.startRow}
                           onMovePress={editable ? moves.rows.press : undefined}
                           shift={movedRows?.shifts[rowIndex]}
                           colShifts={movedColumns?.shifts}
+                          top={tops?.[rowIndex]}
+                          lefts={lefts}
                         />
                       ))}
                     </Selection.Context>
@@ -416,44 +444,57 @@ export const Table = ({
               </tbody>
             </table>
           </LyraMenu.ContextMenu>
-          <Borders.Overlay
-            strokes={drawnStrokes}
-            corners={corners}
-            sizes={drawnSizes}
-            inset={inset}
-          />
-          {selected.length > 0 && (
-            <Borders.Overlay
-              className={CSS.BM("table-borders", "selection")}
-              strokes={Borders.outline(drawnFormats, selected)}
-              corners={corners}
-              sizes={drawnSizes}
+          {Frozen.partsOf(drawn.frozen).map((stays) => (
+            <Frozen.Part
+              key={`${stays.x}-${stays.y}`}
+              stays={stays}
+              frozen={drawn.frozen}
+              total={total}
               inset={inset}
-            />
-          )}
-          {fill.block != null && !isMoving && (
-            <Fill.Handle
-              block={fill.block}
-              sizes={sizes}
-              inset={inset}
-              onPointerDown={fill.press}
-            />
-          )}
-          {drop.droppable && (
-            <Drop.Overlay
-              rows={rows}
-              targets={drop.targets}
-              sizes={sizes}
-              corners={corners}
-              inset={inset}
-            />
-          )}
+              over={
+                fill.block != null &&
+                !isMoving &&
+                deep.equal(Frozen.staysOf(drawn.frozen, fill.block.end), stays) && (
+                  <Fill.Handle
+                    block={fill.block}
+                    sizes={sizes}
+                    onPointerDown={fill.press}
+                  />
+                )
+              }
+            >
+              <Borders.Overlay
+                strokes={drawn.strokes}
+                corners={corners}
+                sizes={drawn.sizes}
+                frozen={drawn.frozen.count}
+              />
+              {selected.length > 0 && (
+                <Borders.Overlay
+                  className={CSS.BM("table-borders", "selection")}
+                  strokes={stays.x || stays.y ? frozenOutline : outline}
+                  corners={corners}
+                  sizes={drawn.sizes}
+                  frozen={drawn.frozen.count}
+                />
+              )}
+              {drop.droppable && (
+                <Drop.Overlay
+                  rows={rows}
+                  targets={drop.targets}
+                  sizes={sizes}
+                  corners={corners}
+                />
+              )}
+            </Frozen.Part>
+          ))}
           {movedRows != null && (
             <Move.Overlay
               direction="y"
               move={movedRows}
               sizes={sizes.y}
               span={total.width}
+              places={tops}
             />
           )}
           {movedColumns != null && (
@@ -462,6 +503,7 @@ export const Table = ({
               move={movedColumns}
               sizes={sizes.x}
               span={total.height}
+              places={lefts}
             />
           )}
           {editable && (
@@ -480,10 +522,10 @@ export const Table = ({
           )}
         </div>
         {filling != null && (
-          <Fill.Preview extent={filling} selected={selected} origin={origin} />
+          <Fill.Preview extent={filling} selected={selected} at={previewAt} />
         )}
         {drop.hover != null && (
-          <Drop.Preview {...drop.hover} selected={selected} origin={origin} />
+          <Drop.Preview {...drop.hover} selected={selected} at={previewAt} />
         )}
       </div>
     </div>

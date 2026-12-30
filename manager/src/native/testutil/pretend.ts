@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { installation } from "@synnaxlabs/client";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { Core } from "@/core";
 import type { Bridge } from "@/native/bridge";
@@ -22,8 +22,32 @@ const AUTHORITY: installation.Authority = {
   expires: TimeStamp.now().add(TimeSpan.days(20 * 365)),
 };
 
+/** What a Core reports that every network can reach without encryption. */
+export const PRETEND_SETTINGS: installation.Settings = {
+  listener: { port: 9090, networks: "all", encrypted: false },
+  driver: true,
+  verbose: false,
+};
+
+/** The networks of the pretend computer. */
+export const PRETEND_NETWORKS: Core.Network[] = [
+  { name: "Ethernet", address: "192.168.1.20", network: "192.168.1.0/24" },
+  { name: "Wi-Fi", address: "10.0.4.17", network: "10.0.4.0/22" },
+];
+
+const PRETEND_DISK: installation.Disk = {
+  telemetry: Size.gigabytes(48),
+  free: Size.gigabytes(212),
+  size: Size.gigabytes(500),
+  reserve: Size.gigabytes(1),
+};
+
 /** What a new Core reports, which encrypts and serves only its own computer. */
 export const PRETEND_ENCRYPTED: Partial<installation.State> = {
+  settings: {
+    ...PRETEND_SETTINGS,
+    listener: { port: 9090, networks: "none", encrypted: true },
+  },
   addresses: [
     {
       host: "localhost",
@@ -38,6 +62,10 @@ export const PRETEND_ENCRYPTED: Partial<installation.State> = {
 
 /** What an encrypted Core reports that lets other computers connect. */
 export const PRETEND_SHARED: Partial<installation.State> = {
+  settings: {
+    ...PRETEND_SETTINGS,
+    listener: { port: 9090, networks: "all", encrypted: true },
+  },
   addresses: [
     {
       host: "localhost",
@@ -92,6 +120,7 @@ const STATES: Record<Core.Condition, Partial<installation.State>> = {
   starting: { phase: "starting", step: "services", addresses: [], activities: [] },
   stopping: { phase: "stopping", activities: [] },
   updating: { phase: "stopped", addresses: [], activities: [] },
+  moving: { phase: "stopped", addresses: [], activities: [] },
   held: { phase: "stopped", addresses: [], activities: [] },
   stopped: { phase: "stopped", addresses: [], activities: [] },
   crashed: { activities: [], updated: ago(TimeSpan.minutes(18)) },
@@ -129,6 +158,23 @@ export const pretendUpdate = (
   ...overrides,
 });
 
+const DATA = "/Library/Application Support/synnax-core/data";
+
+/** @returns a move of the data to another disk, changed by overrides. */
+export const pretendMove = (
+  overrides: Partial<installation.Move> = {},
+): installation.Move => ({
+  from: DATA,
+  to: "/Volumes/Data/Synnax Core",
+  phase: "copying",
+  copied: Size.gigabytes(12),
+  total: Size.gigabytes(48),
+  process: 512,
+  started: ago(TimeSpan.minutes(3)),
+  updated: TimeStamp.now(),
+  ...overrides,
+});
+
 /** The undo of an update to the version of the pretend Core. */
 export const PRETEND_GO_BACK: installation.GoBack = {
   version: "0.62.1",
@@ -142,7 +188,6 @@ export const pretendSnapshot = (
   condition: Core.Condition = "running",
   { state, snapshot }: PretendOptions = {},
 ): Core.Snapshot => ({
-  host: "test-cell-2",
   condition,
   iconHidden: false,
   fileVault: false,
@@ -151,6 +196,10 @@ export const pretendSnapshot = (
       ? { user: "ana", created: ago(TimeSpan.minutes(47)), startType: "automatic" }
       : undefined,
   update: condition === "updating" ? pretendUpdate() : undefined,
+  move:
+    condition === "moving"
+      ? pretendMove({ phase: "switching", copied: Size.gigabytes(48) })
+      : undefined,
   state: {
     version: "0.63.0",
     phase: "running",
@@ -171,7 +220,9 @@ export const pretendSnapshot = (
     activities: RECORDINGS,
     diskFull: false,
     consoleUpdates: false,
-    data: "/Library/Application Support/synnax-core/data",
+    data: DATA,
+    settings: PRETEND_SETTINGS,
+    disk: PRETEND_DISK,
     ...STATES[condition],
     ...state,
   },
@@ -193,8 +244,14 @@ export const pretend = (
   check: () => {},
   checkRelease: () => {},
   chooseFile: () => {},
+  chooseFolder: () => {},
   dismissUpdate: () => {},
+  dismissMove: () => {},
   saveCertificate: () => {},
+  readNetworks: async () => PRETEND_NETWORKS,
+  showData: () => {},
+  showOldData: () => {},
+  showSettings: () => {},
   openConsole: () => {},
   openWindow: () => {},
   closePanel: () => {},
@@ -206,6 +263,9 @@ export const pretend = (
 
 const LONG_ERROR =
   "failed to open the engine: open /Library/Application Support/synnax-core/data/kv/000123.sst: too many open files: raise the limit of open files for the service, then start the Core again";
+
+const CONFIG_ERROR =
+  'failed to read the config: listeners.0.port: "909O" is not a number';
 
 const SCENES: Record<string, () => Core.Snapshot> = {
   idle: () => pretendSnapshot("running", { state: { activities: [] } }),
@@ -240,7 +300,26 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     pretendSnapshot("running", { state: { ...PRETEND_EXPIRING, activities: [] } }),
   clock_behind: () =>
     pretendSnapshot("running", { state: { ...PRETEND_FUTURE, activities: [] } }),
-  disk_full: () => pretendSnapshot("running", { state: { diskFull: true } }),
+  config_invalid: () =>
+    pretendSnapshot("failed", {
+      state: {
+        step: "config",
+        settings: undefined,
+        disk: undefined,
+        cause: { type: "config_invalid", message: CONFIG_ERROR },
+      },
+    }),
+  many_networks: () =>
+    pretendSnapshot("running", {
+      state: { settings: { driver: true, verbose: false }, activities: [] },
+    }),
+  disk_full: () =>
+    pretendSnapshot("running", {
+      state: {
+        diskFull: true,
+        disk: { ...PRETEND_DISK, free: Size.megabytes(900) },
+      },
+    }),
   other: () =>
     pretendSnapshot("failed", {
       state: { step: "data", cause: { type: "other", message: LONG_ERROR } },
@@ -342,6 +421,50 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         goBack: { ...PRETEND_GO_BACK, losesTelemetry: true, removesTool: true },
       },
     }),
+  data_missing: () =>
+    pretendSnapshot("failed", {
+      state: {
+        step: "data",
+        disk: undefined,
+        cause: {
+          type: "data_missing",
+          message: `the data folder ${DATA} is not there`,
+        },
+      },
+    }),
+  move: () =>
+    pretendSnapshot("running", { snapshot: { folder: "/Volumes/Data/Synnax Core" } }),
+  move_idle: () =>
+    pretendSnapshot("running", {
+      state: { activities: [] },
+      snapshot: { folder: "/Volumes/Data/Synnax Core" },
+    }),
+  move_copying: () => pretendSnapshot("running", { snapshot: { move: pretendMove() } }),
+  move_done: () =>
+    pretendSnapshot("running", {
+      state: { data: "/Volumes/Data/Synnax Core" },
+      snapshot: { move: pretendMove({ phase: "done", copied: Size.gigabytes(48) }) },
+    }),
+  move_failed: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        move: pretendMove({
+          phase: "failed",
+          error:
+            "write /Volumes/Data/Synnax Core/cesium/1048580/0.domain: input/output error",
+        }),
+      },
+    }),
+  move_refused: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        request: {
+          change: { type: "move" },
+          error:
+            "other accounts can move the folder /Volumes/Data. Choose a folder that only administrators can change",
+        },
+      },
+    }),
   going_back: () =>
     pretendSnapshot("updating", {
       snapshot: { update: pretendUpdate({ to: "0.62.1", undo: true }) },
@@ -349,13 +472,20 @@ const SCENES: Record<string, () => Core.Snapshot> = {
 };
 
 /** @returns the snapshot with the paths and the names of programs that Windows has. */
-const toWindows = ({ state, ...rest }: Core.Snapshot): Core.Snapshot => {
+const toWindows = ({ state, move, ...other }: Core.Snapshot): Core.Snapshot => {
+  const from = "C:\\ProgramData\\Synnax\\data";
+  const to = "D:\\Synnax Core";
+  const rest: Core.Snapshot = {
+    ...other,
+    ...(other.folder != null && { folder: to }),
+    ...(move != null && { move: { ...move, from, to } }),
+  };
   if (state == null) return rest;
   const cause =
     state.cause?.type === "port_in_use"
       ? { ...state.cause, program: "nginx.exe" }
       : state.cause;
-  const data = "C:\\ProgramData\\Synnax\\data";
+  const data = state.data === DATA ? from : to;
   return { ...rest, state: { ...state, data, cause } };
 };
 

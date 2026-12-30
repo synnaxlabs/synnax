@@ -94,6 +94,7 @@ export const Controls = ({
         {canEdit && <Diagram.Controls.ToggleEdit disabled={isAcquired} />}
         <Vis.ControlToggle />
       </Flex.Box>
+      <Vis.Problems pinned />
     </Vis.Controls>
   );
 };

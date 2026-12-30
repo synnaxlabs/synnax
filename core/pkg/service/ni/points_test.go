@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -50,6 +51,7 @@ var _ = Describe("Points", func() {
 		svc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: env.Status,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB})),
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     node.DB,
@@ -117,6 +119,43 @@ var _ = Describe("Points", func() {
 			func() config.Store { return svc.DigitalRead },
 			map[string]any{"port": 0, "line": 7},
 			"port0/line7",
+		),
+	)
+
+	DescribeTable("Should return the port of the raw readings of a channel",
+		func(
+			ctx SpecContext,
+			store func() config.Store,
+			ch map[string]any,
+			address string,
+		) {
+			ch["device"], ch["channel"] = dev.Key, channels[0]
+			ch["raw"] = map[string]any{"channel": channels[1]}
+			key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+				"channels": []any{ch},
+			}))
+			Expect(store().Points(ctx, node.DB, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: devID, Address: address},
+				{Channel: channels[1], Device: devID, Address: address},
+			}))
+		},
+		Entry(
+			"analog input",
+			func() config.Store { return svc.AnalogRead },
+			map[string]any{"type": "ai_voltage", "port": 3},
+			"ai3",
+		),
+		Entry(
+			"built-in temperature sensor",
+			func() config.Store { return svc.AnalogRead },
+			map[string]any{"type": "ai_temp_builtin"},
+			"",
+		),
+		Entry(
+			"counter input",
+			func() config.Store { return svc.CounterRead },
+			map[string]any{"type": "ci_frequency", "port": 1},
+			"ctr1",
 		),
 	)
 

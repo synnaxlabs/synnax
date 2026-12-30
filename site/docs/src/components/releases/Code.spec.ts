@@ -12,13 +12,13 @@
 import type { ComponentProps } from "astro/types";
 import { describe, expect, it } from "vitest";
 
-import { Releases as Components } from "@/components/releases";
+import { Releases } from "@/components/releases";
 import { RELEASES, renderWithReleases } from "@/testutil/releases";
 
 const render = async (
-  props: Omit<ComponentProps<typeof Components.Code>, "lang">,
+  props: Omit<ComponentProps<typeof Releases.Code>, "lang">,
 ): Promise<string> =>
-  await renderWithReleases(Components.Code, RELEASES, { lang: "text", ...props });
+  await renderWithReleases(Releases.Code, RELEASES, { lang: "text", ...props });
 
 describe("Code", () => {
   it("should build the code from the documented and previous releases", async () => {

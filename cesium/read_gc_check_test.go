@@ -46,14 +46,7 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 					)
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					types := testutil.Types(
-						testutil.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)
+					types := testutil.Types(withIndex(idx, a, telem.Int64T)...)
 					// write writes the seconds from first to last as one domain, each
 					// with its second as its value.
 					write := func(first, last int64) {
@@ -84,12 +77,7 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 					}))
 					DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 					read := func() []int64 {
-						series := iter.Value().Get(a)
-						out := make([]int64, 0, series.Len())
-						for _, s := range series.Series {
-							out = append(out, s.Unmarshal[int64]()...)
-						}
-						return out
+						return int64s(iter.Value(), a)
 					}
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())

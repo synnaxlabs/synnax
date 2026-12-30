@@ -1222,6 +1222,24 @@ var _ = Describe("Channel loops", func() {
 			))
 		})
 
+		It("Should fail the import of a module whose stage loops through a module it "+
+			"imports", func(ctx SpecContext) {
+			modules["m"] = `export doubled := a * 2`
+			modules["n"] = program(
+				`import m`,
+				``,
+				`export stage s() {`,
+				`    m.doubled -> a`,
+				`}`,
+			)
+			diag := analyze(ctx, program(`import n`, ``, `true => n.s()`))
+			Expect(diag).To(HaveLen(1), diag.String())
+			Expect(diag[0].Code).To(Equal(codes.ImportFailed.Code))
+			Expect(diag[0].Message).To(ContainSubstring(
+				`module "n" does not compile: 4:4 ` + message("'a' -> 'a'"),
+			))
+		})
+
 		It("Should report the loop of a module that is analyzed alone",
 			func(ctx SpecContext) {
 				parsed := MustSucceed(text.Parse(text.Text{Raw: program(

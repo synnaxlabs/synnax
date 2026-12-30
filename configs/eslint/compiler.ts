@@ -17,7 +17,7 @@ import {
   type NodePath,
   type PluginItem,
   type PluginObj,
-  types as t,
+  types,
   type Visitor,
 } from "@babel/core";
 
@@ -62,17 +62,17 @@ const GLOBAL_SYMBOL: PluginObj = {
               arguments: [key],
             } = call.node;
             if (
-              !t.isMemberExpression(callee) ||
-              !t.isIdentifier(callee.object, { name: "Symbol" }) ||
-              !t.isIdentifier(callee.property, { name: "for" }) ||
-              !t.isStringLiteral(key) ||
+              !types.isMemberExpression(callee) ||
+              !types.isIdentifier(callee.object, { name: "Symbol" }) ||
+              !types.isIdentifier(callee.property, { name: "for" }) ||
+              !types.isStringLiteral(key) ||
               !SENTINEL.test(key.value) ||
               !call.scope.hasBinding("Symbol", true)
             )
               return;
-            callee.object = t.memberExpression(
-              t.identifier("globalThis"),
-              t.identifier("Symbol"),
+            callee.object = types.memberExpression(
+              types.identifier("globalThis"),
+              types.identifier("Symbol"),
             );
           },
         }),
@@ -112,7 +112,7 @@ const isReact = (binding: Binding): boolean => {
 };
 
 const renameUse = (
-  program: NodePath<t.Program>,
+  program: NodePath<types.Program>,
   from: string,
   to: string,
   visitor: Visitor = {},
@@ -121,7 +121,9 @@ const renameUse = (
     const binding = scoped.scope.getOwnBinding(from);
     if (binding != null && !isReact(binding)) scoped.scope.rename(from, to);
   };
-  const renameProperty = <M extends t.MemberExpression | t.OptionalMemberExpression>(
+  const renameProperty = <
+    M extends types.MemberExpression | types.OptionalMemberExpression,
+  >(
     member: NodePath<M>,
   ) => {
     const { object, property, computed } = member.node;
@@ -131,7 +133,7 @@ const renameUse = (
     property.name = to;
   };
   // The compiler types a destructured binding by its key, not by its own name.
-  const renameKey = (property: NodePath<t.ObjectProperty>) => {
+  const renameKey = (property: NodePath<types.ObjectProperty>) => {
     const { key, value, computed } = property.node;
     if (computed || key.type !== "Identifier" || key.name !== from) return;
     if (!property.parentPath.isObjectPattern()) return;
@@ -171,33 +173,38 @@ const MARK_BARE_USE: PluginObj = {
 const HOOK = /^use[A-Z0-9]/;
 const DIRECTIVES = new Set(["use memo", "use no memo", "use forget", "use no forget"]);
 
-const functionName = (fn: NodePath<t.Function>): string | null => {
+const functionName = (fn: NodePath<types.Function>): string | null => {
   if (fn.isFunctionDeclaration()) return fn.node.id?.name ?? null;
   const { parent } = fn;
-  let id: t.Node | null = null;
-  if (t.isVariableDeclarator(parent) && parent.init === fn.node) id = parent.id;
-  else if (t.isAssignmentExpression(parent) && parent.right === fn.node)
+  let id: types.Node | null = null;
+  if (types.isVariableDeclarator(parent) && parent.init === fn.node) id = parent.id;
+  else if (types.isAssignmentExpression(parent) && parent.right === fn.node)
     id = parent.left;
-  else if (t.isObjectProperty(parent) && parent.value === fn.node && !parent.computed)
+  else if (
+    types.isObjectProperty(parent) &&
+    parent.value === fn.node &&
+    !parent.computed
+  )
     id = parent.key;
-  if (t.isMemberExpression(id) && !id.computed) id = id.property;
-  return t.isIdentifier(id) ? id.name : null;
+  if (types.isMemberExpression(id) && !id.computed) id = id.property;
+  return types.isIdentifier(id) ? id.name : null;
 };
 
-const hasDirective = (directives: t.Directive[]): boolean =>
+const hasDirective = (directives: types.Directive[]): boolean =>
   directives.some((d) => DIRECTIVES.has(d.value.value));
 
 const MEMO_APIS = new Set(["memo", "forwardRef"]);
 
-const isMemoCallback = (fn: NodePath<t.Function>): boolean => {
+const isMemoCallback = (fn: NodePath<types.Function>): boolean => {
   const { parent } = fn;
-  if (!t.isCallExpression(parent) || parent.arguments[0] !== fn.node) return false;
+  if (!types.isCallExpression(parent) || parent.arguments[0] !== fn.node) return false;
   const { callee } = parent;
   const api =
-    t.isMemberExpression(callee) && t.isIdentifier(callee.object, { name: "React" })
+    types.isMemberExpression(callee) &&
+    types.isIdentifier(callee.object, { name: "React" })
       ? callee.property
       : callee;
-  return t.isIdentifier(api) && MEMO_APIS.has(api.name);
+  return types.isIdentifier(api) && MEMO_APIS.has(api.name);
 };
 
 /**
@@ -216,10 +223,13 @@ const COMPILE_HOOKS_AND_MEMOS: PluginObj = {
           const name = functionName(fn);
           if ((name == null || !HOOK.test(name)) && !isMemoCallback(fn)) return;
           fn.skip();
-          const directive = t.directive(t.directiveLiteral("use memo"));
+          const directive = types.directive(types.directiveLiteral("use memo"));
           const { body } = fn.node;
-          if (!t.isBlockStatement(body))
-            fn.node.body = t.blockStatement([t.returnStatement(body)], [directive]);
+          if (!types.isBlockStatement(body))
+            fn.node.body = types.blockStatement(
+              [types.returnStatement(body)],
+              [directive],
+            );
           else if (!hasDirective(body.directives)) body.directives.unshift(directive);
         },
       });

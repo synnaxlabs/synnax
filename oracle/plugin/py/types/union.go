@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
+	"github.com/synnaxlabs/oracle/domain/sensitive"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin/py/keywords"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -102,6 +103,11 @@ func processVariant(
 		Doc:       doc.Get(v.Domains),
 	}
 	inherited, declared := resolver.VariantBases(form, v, "py", table)
+	hides := sensitive.InRef(v.Type, table) || sensitive.InFields(declared, table)
+	parents := inherited
+	if !v.Inline {
+		parents = append(slices.Clone(inherited), v.Type)
+	}
 	for _, ext := range inherited {
 		if parent, ok := ext.Resolve(table); ok {
 			vd.Parents = append(
@@ -113,11 +119,11 @@ func processVariant(
 	if payload, ok := v.Type.Resolve(table); ok {
 		if v.Inline {
 			pform := resolution.MustForm[resolution.StructForm](payload)
-			parents := resolution.InheritedFields(
-				append(slices.Clone(form.Extends), pform.Extends...), table,
+			bases := resolution.InheritedFields(
+				slices.Concat(form.Extends, pform.Extends), table,
 			)
-			for _, f := range append(slices.Clone(declared), pform.Fields...) {
-				if pf, ok := parents[f.Name]; ok {
+			for _, f := range slices.Concat(declared, pform.Fields) {
+				if pf, ok := bases[f.Name]; ok {
 					f = resolution.MergeOverrideField(pf, f)
 				}
 				vd.Fields = append(vd.Fields,
@@ -140,6 +146,9 @@ func processVariant(
 	vd.ModelConfig = modelConfig(hasAlias, false, protected)
 	if vd.ModelConfig != "" {
 		data.imports.addPydantic("ConfigDict")
+	}
+	if hides && !inheritsSensitive(parents, table) {
+		vd.Parents = slices.Insert(vd.Parents, 0, data.imports.addSensitiveModel())
 	}
 	if len(vd.Parents) == 0 {
 		data.imports.addPydantic("BaseModel")

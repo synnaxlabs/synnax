@@ -47,6 +47,7 @@ var _ = It("Check: the move drops an OPC UA device whose rack is gone", func(
 		Certificate: e.certs,
 		Legacy:      e.devices,
 		Channel:     e.channels,
+		Scale:       e.scales,
 	}))
 	Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 	Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())

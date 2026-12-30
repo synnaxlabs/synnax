@@ -106,7 +106,7 @@ Function ServiceOptionsPage
     ${NSD_CreateText} 0 58u 100% 12u "$DataDir"
     Pop $DataDirText
 
-    ${NSD_CreateLabel} 0 78u 100% 48u "As a service, Synnax works in the background and comes with the Synnax Core window, where you start, stop, and update it. You find the window in the Start menu and at the right end of the taskbar."
+    ${NSD_CreateLabel} 0 78u 100% 48u "As a service, Synnax works in the background and comes with Synnax Core Manager, where you start, stop, and update it. You find it in the Start menu and at the right end of the taskbar."
 
     nsDialogs::Show
 FunctionEnd
@@ -116,6 +116,104 @@ Function ServiceOptionsPageLeave
     ${NSD_GetState} $AutoStartCheckbox $ServiceAutoStart
     ${NSD_GetText} $DataDirText $DataDir
 FunctionEnd
+
+; Stops and removes the Synnax service, if there is one, and deletes the Core. A macro,
+; because the uninstaller cannot call a function of the installer.
+!macro RemoveCore
+    ; The folder of the program of the service, or "" when there is no service. The
+    ; service manager quotes a path with spaces.
+    ReadRegStr $2 HKLM "SYSTEM\CurrentControlSet\Services\SynnaxCore" "ImagePath"
+    StrCpy $3 $2 1
+    ${If} $3 == '"'
+        StrCpy $2 $2 "" 1
+        StrCpy $2 $2 -1
+    ${EndIf}
+    ${GetParent} $2 $2
+
+    DetailPrint "Stopping the Synnax service..."
+    ; A Core that did not stop keeps its file in use, so the delete below fails.
+    nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
+    Pop $0
+    Pop $1
+    ; $0 is "error" when Windows cannot start the Core program.
+    ${If} $0 == "error"
+    ${AndIf} $2 == $INSTDIR
+        nsExec::ExecToStack '"$SYSDIR\sc.exe" stop SynnaxCore'
+        Pop $0
+        Pop $1
+    ${EndIf}
+
+    DetailPrint "Removing the Synnax service..."
+    nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
+    Pop $3
+    Pop $1
+    ${If} $3 != "error"
+        DetailPrint "$1"
+        ${If} $3 != 0
+            ; The Core and its uninstaller stay, so a person can uninstall again.
+            ${If} ${FileExists} "${TOOL}"
+            ${OrIf} ${FileExists} "$INSTDIR\Manager.new\*.*"
+                MessageBox MB_ICONSTOP "Synnax is still on this computer.$\r$\n$\r$\n$1" /SD IDOK
+                SetErrorLevel 2
+                Abort
+            ${EndIf}
+        ${EndIf}
+    ${EndIf}
+
+    ; The Core cannot remove the service when Windows cannot start the Core, because
+    ; another program holds the file for a moment or the file is damaged. A service of a
+    ; Core in another folder stays.
+    ${If} $2 == ""
+    ${OrIf} $2 == $INSTDIR
+        nsExec::ExecToStack '"$SYSDIR\sc.exe" delete SynnaxCore'
+        Pop $0
+        Pop $1
+        ; 1060: there is no service. 1072: Windows already removes it.
+        ${If} $0 != 0
+        ${AndIf} $0 != 1060
+        ${AndIf} $0 != 1072
+            DetailPrint "$1"
+            MessageBox MB_ICONSTOP "Windows did not remove the Synnax service. The details list the cause." /SD IDOK
+            Abort
+        ${EndIf}
+
+        ${If} $3 == "error"
+            ; A power cut during a move of the data leaves its service.
+            nsExec::ExecToStack '"$SYSDIR\sc.exe" delete SynnaxCoreMove'
+            Pop $0
+            Pop $1
+            ; The rules that `synnax service set networks all` adds.
+            nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (private and domain networks)" dir=in'
+            Pop $0
+            Pop $1
+            nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (public networks, same subnet)" dir=in'
+            Pop $0
+            Pop $1
+            ; The tool takes itself off the Start menu and the list of programs that
+            ; start at a login.
+            nsExec::ExecToStack /TIMEOUT=30000 '"${TOOL}" unregister "${TOOL}"'
+            Pop $0
+            Pop $1
+            DetailPrint "$1"
+        ${EndIf}
+    ${EndIf}
+
+    ; Windows can hold the file for a moment after its last process exits.
+    DetailPrint "Removing the Synnax Core..."
+    StrCpy $0 0
+    ${Do}
+        Delete "$INSTDIR\synnax-server.exe"
+        ${IfNot} ${FileExists} "$INSTDIR\synnax-server.exe"
+            ${ExitDo}
+        ${EndIf}
+        ${If} $0 >= 30000
+            MessageBox MB_ICONSTOP "$INSTDIR\synnax-server.exe is in use. Close the programs that use it, then try again." /SD IDOK
+            Abort
+        ${EndIf}
+        Sleep 250
+        IntOp $0 $0 + 250
+    ${Loop}
+!macroend
 
 ; The version of WebView2 for all users, which Windows 11 has and Windows 10 can lack.
 ; This installer is a 32-bit program, so Windows reads the key from WOW6432Node.
@@ -151,19 +249,6 @@ Function .onInstSuccess
         Exec '"$WINDIR\explorer.exe" "${TOOL}"'
     ${EndIf}
 FunctionEnd
-
-; Deletes the Core. Windows can hold the file for a moment after the Core stops, so this
-; tries again for 10 seconds.
-!macro DeleteCore
-    ${For} $0 1 20
-        ClearErrors
-        Delete "$INSTDIR\synnax-server.exe"
-        ${IfNot} ${Errors}
-            ${Break}
-        ${EndIf}
-        Sleep 500
-    ${Next}
-!macroend
 
 Section "MainSection" SEC01
     DetailPrint "Resolved INSTALL DIR: $INSTDIR"
@@ -236,13 +321,7 @@ Section "MainSection" SEC01
             SetErrorLevel 2
         ${EndIf}
     ${Else}
-        DetailPrint "Checking for existing service..."
-        nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
-        Pop $0
-        nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
-        Pop $0
-
-        !insertmacro DeleteCore
+        !insertmacro RemoveCore
 
         SetOutPath "$INSTDIR"
         File /oname=synnax-server.exe "synnax-server.exe"
@@ -309,7 +388,7 @@ Section "MainSection" SEC01
         ; After an update from a Core with no tool, the new Core adds it once it serves.
         ${For} $0 1 20
             ${If} ${FileExists} "${TOOL}"
-                StrCpy $FinishText "$FinishText Click Finish to open the Synnax Core window. It shows the state of the Core and what to do next."
+                StrCpy $FinishText "$FinishText Click Finish to open Synnax Core Manager. It shows the state of the Core and what to do next."
                 ${Break}
             ${EndIf}
             Sleep 1000
@@ -318,53 +397,7 @@ Section "MainSection" SEC01
 SectionEnd
 
 Section "Uninstall"
-    DetailPrint "Stopping Synnax service..."
-    nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
-    Pop $0
-    Pop $1
-    ; $0 is "error" when Windows cannot start the Core program.
-    ${If} $0 == "error"
-        nsExec::ExecToStack '"$SYSDIR\sc.exe" stop SynnaxCore'
-        Pop $0
-        Pop $1
-        ; Unlike the stop of the Core, sc.exe does not wait until the service stops.
-        Sleep 10000
-    ${EndIf}
-
-    DetailPrint "Uninstalling Synnax service..."
-    nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
-    Pop $0
-    Pop $1
-    DetailPrint "$1"
-    ${If} $0 == "error"
-        ; Another program can hold the Core for a moment, or the file is damaged. Without
-        ; this, the service stays and has no program.
-        nsExec::ExecToStack '"$SYSDIR\sc.exe" delete SynnaxCore'
-        Pop $0
-        Pop $1
-        DetailPrint "$1"
-        ; The rules that `synnax service set other-computers on` adds.
-        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (private and domain networks)" dir=in'
-        Pop $0
-        Pop $1
-        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (public networks, same subnet)" dir=in'
-        Pop $0
-        Pop $1
-        ; The tool takes itself off the Start menu and the list of programs that start at
-        ; a login.
-        nsExec::ExecToStack /TIMEOUT=30000 '"${TOOL}" unregister "${TOOL}"'
-        Pop $0
-        Pop $1
-        DetailPrint "$1"
-    ${ElseIf} $0 != 0
-        ; The Core and this uninstaller stay, so a person can uninstall again.
-        ${If} ${FileExists} "${TOOL}"
-        ${OrIf} ${FileExists} "$INSTDIR\Manager.new\*.*"
-            MessageBox MB_ICONSTOP "Synnax is still on this computer.$\r$\n$\r$\n$1" /SD IDOK
-            SetErrorLevel 2
-            Abort
-        ${EndIf}
-    ${EndIf}
+    !insertmacro RemoveCore
 
     DetailPrint "Removing $INSTDIR from system PATH..."
     EnVar::SetHKLM
@@ -374,7 +407,6 @@ Section "Uninstall"
     DetailPrint "Note: $INSTDIR was not in system PATH, nothing to remove."
     DetailPrint "EnVar::DeleteValue (system PATH) returned: $0"
 
-    !insertmacro DeleteCore
     Delete "$INSTDIR\synnax-server.exe.old"
     Delete "$INSTDIR\synnax-server.exe.new"
     Delete "$INSTDIR\synnax-server.exe.waiting"

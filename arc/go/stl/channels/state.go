@@ -567,14 +567,25 @@ func (ps *ProgramState) ClearReads() {
 		stale = ps.settle(key, b) || stale
 	}
 	if stale {
-		clear(ps.awaited)
-		for _, b := range ps.waiting {
-			for _, ser := range b.Series[:b.waits] {
-				ps.await(ser)
-			}
-		}
+		ps.awaitAgain()
 	}
 	ps.brought = false
+	ps.trimClocks()
+}
+
+// awaitAgain finds again the oldest alignment that waits on each clock.
+func (ps *ProgramState) awaitAgain() {
+	clear(ps.awaited)
+	for _, b := range ps.waiting {
+		for _, ser := range b.Series[:b.waits] {
+			ps.await(ser)
+		}
+	}
+}
+
+// trimClocks keeps the newest series of each clock of timed and the runs that a series
+// waits for, and drops each clock that nothing uses.
+func (ps *ProgramState) trimClocks() {
 	for _, t := range ps.timed {
 		from, awaited := ps.awaited[t.clock]
 		_, named := ps.digests[t.clock]
@@ -630,19 +641,10 @@ func (ps *ProgramState) settle(key uint32, b *buffer) bool {
 		}
 	}
 	b.times = newest
-	// The newest series never counts against a limit.
-	bytes := 0
-	for _, ser := range b.Series[start:max(start, n-1)] {
-		bytes += len(ser.Data)
-	}
-	ps.waitBytes += bytes - b.waitBytes
-	for start < n-1 && (n-1-start > maxWaits || ps.waitBytes > maxWaitBytes) {
-		size := len(b.Series[start].Data)
-		bytes, ps.waitBytes = bytes-size, ps.waitBytes-size
-		start++
-		skipped = true
-	}
-	b.waitBytes, b.waits, b.ready = bytes, n-start, 0
+	kept := ps.limitWaits(b, start)
+	skipped = skipped || kept > start
+	start = kept
+	b.waits, b.ready = n-start, 0
 	if skipped && named && !b.skipped {
 		b.skipped = true
 		ps.skips = append(ps.skips, Skip{Key: key, Name: d.Name})
@@ -655,6 +657,24 @@ func (ps *ProgramState) settle(key uint32, b *buffer) bool {
 	}
 	b.keepLast(max(1, n-start))
 	return start > 0 && old > 0
+}
+
+// limitWaits returns the index of the first series of b, at or after start, that can
+// wait within the limits on the count and the bytes of the series that wait, and counts
+// the bytes of those that do. The newest series never counts against a limit.
+func (ps *ProgramState) limitWaits(b *buffer, start int) int {
+	last, bytes := len(b.Series)-1, 0
+	for _, ser := range b.Series[start:max(start, last)] {
+		bytes += len(ser.Data)
+	}
+	ps.waitBytes += bytes - b.waitBytes
+	for start < last && (last-start > maxWaits || ps.waitBytes > maxWaitBytes) {
+		size := len(b.Series[start].Data)
+		bytes, ps.waitBytes = bytes-size, ps.waitBytes-size
+		start++
+	}
+	b.waitBytes = bytes
+	return start
 }
 
 // await records that ser waits for its times.
@@ -696,16 +716,12 @@ func (b *buffer) keepLast(n int) {
 	if drop <= 0 {
 		return
 	}
-	copy(b.Series, b.Series[drop:])
-	clear(b.Series[n:])
-	b.Series = b.Series[:n]
+	b.Series = slices.Delete(b.Series, 0, drop)
 	if cap(b.Series) > max(clearReadsReallocThreshold, 2*n) {
 		b.Series = slices.Clone(b.Series)
 	}
 	if b.arrival != nil {
-		copy(b.arrival, b.arrival[drop:])
-		clear(b.arrival[n:])
-		b.arrival = b.arrival[:n]
+		b.arrival = slices.Delete(b.arrival, 0, drop)
 		if cap(b.arrival) > max(clearReadsReallocThreshold, 2*n) {
 			b.arrival = slices.Clone(b.arrival)
 		}

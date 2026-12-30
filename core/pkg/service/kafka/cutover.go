@@ -157,12 +157,7 @@ func (m *move) run(ctx context.Context) error {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		if dErr := m.svc.cfg.Certificate.NewWriter(m.tx).
-			Delete(ctx, m.certs...); dErr != nil {
-			return dErr
-		}
-		if dErr := m.svc.cfg.Secret.NewWriter(m.tx).
-			Delete(ctx, m.secrets...); dErr != nil {
+		if dErr := m.deleteCredentials(ctx); dErr != nil {
 			return dErr
 		}
 		return m.dropDevice(ctx, err)
@@ -184,6 +179,15 @@ func (m *move) run(ctx context.Context) error {
 	return device.CarryStatus[cluster.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	)
+}
+
+// deleteCredentials deletes the certificates and the secrets that m created.
+func (m *move) deleteCredentials(ctx context.Context) error {
+	if err := m.svc.cfg.Certificate.NewWriter(m.tx).
+		Delete(ctx, m.certs...); err != nil {
+		return err
+	}
+	return m.svc.cfg.Secret.NewWriter(m.tx).Delete(ctx, m.secrets...)
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {

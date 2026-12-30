@@ -103,6 +103,7 @@ func (s Services) NewBinder() *bind.Service {
 		DB:                s.DB,
 		RBAC:              s.RBAC,
 		Held:              apiauth.HeldTables(),
+		Credentials:       apiauth.CredentialTables(),
 	}))
 }
 
@@ -121,7 +122,7 @@ func (s Services) CreateUser(ctx context.Context, username, pwd string) user.Use
 			ctx,
 			u.ResourceID(),
 			username,
-			testutil.MustSucceed(s.Password.Hash(pwd)),
+			testutil.MustSucceed(s.Password.Hash(ctx, pwd)),
 		)
 	})).To(gomega.Succeed())
 	return u

@@ -32,7 +32,7 @@ type Report struct {
 	Revived []Revived
 	// BadFrames holds each bad frame of the logs that a valid frame or a later log
 	// follows, in log order. A root with none, no bad part, no bad file, and no buried
-	// segment opens.
+	// segment opens, unless Refused is true.
 	BadFrames []BadFrame
 	// BadParts holds each part of the head that does not read, or each part file of a
 	// root whose heads and logs are lost, in order of identity. The repair writes the
@@ -61,6 +61,10 @@ type Report struct {
 	// Unrecovered holds each segment file that the repair cannot place, which it
 	// renames <S>.seg.unrecovered unless an earlier repair did.
 	Unrecovered []RepairFile
+	// LostUnits holds, in order of key, each channel with samples in a segment that the
+	// repair places by its checksums, which do not cover its unit. Those samples get
+	// telem.UnknownUnit, also when they had no unit.
+	LostUnits []channel.Key
 	// Unnamed lists the old data files that no segment names after repair, by key
 	// and file number. Their paths are relative to the root. Each file stays in place.
 	Unnamed []string
@@ -76,10 +80,14 @@ type Report struct {
 	// Lost holds the records of the bad frames, as far as they decode. A repair never
 	// applies them.
 	Lost []RepairRecord
-	// Skipped holds each record of a valid frame after a bad frame that breaks a rule,
-	// which the repair skips. Reason names the rule. A repair skips only the channels
-	// of a Commit that break a rule, unless the rule covers the whole Commit. Unplaced
-	// lists the samples that it skips.
+	// Refused is true when a Seal with no damage before it breaks a rule: no bad frame,
+	// no bad part, and a head that passes its checks. The root does not open, and the
+	// repair skips each such Seal.
+	Refused bool
+	// Skipped holds each record of a valid frame that breaks a rule, which the repair
+	// skips. Reason names the rule. A repair skips only the channels of a Commit that
+	// break a rule, unless the rule covers the whole Commit. Unplaced lists the samples
+	// that it skips.
 	Skipped []RepairRecord
 	// Repaired is true when the repair committed.
 	Repaired bool
@@ -90,7 +98,7 @@ type Report struct {
 // needed reports whether the root of r needs a repair to open.
 func (r *Report) needed() bool {
 	return len(r.BadFiles) > 0 || len(r.BadFrames) > 0 || len(r.BadParts) > 0 ||
-		len(r.Buried) > 0
+		len(r.Buried) > 0 || r.Refused
 }
 
 // sort sorts each list of r.

@@ -108,7 +108,7 @@ class TestServerClient:
         server = new_websocket_server(rack)
         server.auth = auth.BearerAuth(token=uuid4())
         with pytest.raises(
-            sy.ValidationError, match=r"auth: secret \S+ does not exist"
+            sy.ValidationError, match=r"auth\.token: secret \S+ does not exist"
         ):
             client.websocket.servers.create(server)
 

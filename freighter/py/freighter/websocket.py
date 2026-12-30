@@ -339,7 +339,7 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
             except TimeoutError:
                 if caller_first:
                     raise
-                # Windows can end a timed wait before its timeout.
+                # More waits are left, or Windows ended this one before its timeout.
                 if self._liveness.grace() > 0:
                     continue
                 raise self._fail(self._liveness.unreachable()) from None
@@ -546,6 +546,9 @@ class SyncWebsocketStream(Stream[RQ, RS]):
     @override
     def close(self) -> None:
         """Implements the Stream protocol."""
+        if self._server_closed is None:
+            self._server_closed = EOF()
+        self._internal.close_socket()
         self._connection.close()
 
     def _close_server(self, exc_pld: ExceptionPayload | None) -> Exception:
@@ -598,7 +601,7 @@ class SyncWebsocketStream(Stream[RQ, RS]):
             except TimeoutError:
                 if caller_first:
                     raise
-                # Windows can end a timed wait before its timeout.
+                # More waits are left, or Windows ended this one before its timeout.
                 if self._liveness.grace() > 0:
                     continue
                 raise self._fail(self._liveness.unreachable()) from None

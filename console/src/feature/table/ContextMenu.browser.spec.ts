@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uniqueName } from "@synnaxlabs/x/testutil";
-
 import { Table } from "@/feature/table";
 import { describeContextMenu } from "@/platform/vis/testutil";
 
@@ -16,7 +14,7 @@ describeContextMenu({
   namespace: "Table",
   noun: "table",
   ContextMenu: Table.ContextMenu,
-  create: async (client, project) =>
-    await client.tables.create({ project, name: uniqueName("table") }),
+  create: async (client, project, name) =>
+    await client.tables.create({ project, name }),
   retrieve: async (client, key) => await client.tables.retrieve(key),
 });

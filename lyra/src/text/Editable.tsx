@@ -17,7 +17,7 @@ import {
   useState,
 } from "react";
 
-import { CSS as PCSS } from "@/css";
+import { CSS } from "@/css";
 import { useCombinedRefs } from "@/hooks";
 import type { Input } from "@/input";
 import { paintHighlight } from "@/text/highlight";
@@ -43,8 +43,8 @@ export type EditableProps = Omit<TextProps<"p">, "children" | "onChange"> &
   };
 
 const NOMINAL_EXIT_KEYS = ["Escape", "Enter"];
-const BASE_CLASS = PCSS.BM("text", "editable");
-const TEXT_CLASS = PCSS.B("text");
+const BASE_CLASS = CSS.BM("text", "editable");
+const TEXT_CLASS = CSS.B("text");
 const MAX_EDIT_RETRIES = 10;
 const RENAMED_EVENT_NAME = "renamed";
 const ESCAPED_EVENT_NAME = "escaped";
@@ -351,10 +351,10 @@ export const Editable = ({
   return (
     <Text
       ref={combinedRef}
-      className={PCSS.cls(
+      className={CSS.cls(
         className,
-        PCSS.BM("text", "editable"),
-        outline && PCSS.M("outline"),
+        CSS.BM("text", "editable"),
+        outline && CSS.M("outline"),
       )}
       onBlur={() => {
         setEditable(false);

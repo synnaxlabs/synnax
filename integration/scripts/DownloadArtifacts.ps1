@@ -93,7 +93,7 @@ function Get-Artifact([string]$Pattern, [string]$Directory) {
     }
 }
 
-Get-Artifact "synnax-core*windows" binaries
+Get-Artifact "synnax-core-windows" binaries
 # A download with a pattern makes one folder per artifact.
 $core = @(Get-Item .\binaries\synnax-core*\synnax-v*.exe -ErrorAction SilentlyContinue)
 if ($core.Count -eq 0) {
