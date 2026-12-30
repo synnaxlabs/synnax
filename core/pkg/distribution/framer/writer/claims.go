@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/unit"
 )
 
 // claims counts the writers that hold each stored or leased virtual channel and holds
@@ -36,6 +37,23 @@ type claims struct {
 type hold struct {
 	subject control.Subject
 	keys    channel.Keys
+	// units holds the channels of keys whose unit the writer names.
+	units set.Set[channel.Key]
+}
+
+// holdOf returns what a writer with cfg holds.
+func holdOf(cfg Config) hold {
+	h := hold{subject: cfg.ControlSubject, keys: cfg.Keys}
+	for k, text := range cfg.Units {
+		if unit.Normalize(text) == "" {
+			continue
+		}
+		if h.units == nil {
+			h.units = make(set.Set[channel.Key], len(cfg.Units))
+		}
+		h.units.Add(k)
+	}
+	return h
 }
 
 // channelClaims are the claims on one channel.
@@ -100,18 +118,6 @@ func (c *claims) releaser(h *hold) func() {
 	}
 }
 
-// holder returns the subject of a writer that holds key, and false when none does.
-func (c *claims) holder(key channel.Key) (control.Subject, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for h := range c.holds {
-		if slices.Contains(h.keys, key) {
-			return h.subject, true
-		}
-	}
-	return control.Subject{}, false
-}
-
 // claim claims keys and returns the function that releases the claim, which the caller
 // calls once. It fails with an error that wraps cesium.ErrOpen when a writer holds one
 // of keys.
@@ -127,6 +133,26 @@ func (c *claims) claim(keys channel.Keys) (func(), error) {
 			)}
 		}
 	}
+	return c.add(keys), nil
+}
+
+// claimUnit claims key as claim does, for a change of its unit. A writer that names the
+// unit of key does not stand in the way. When another writer holds key, claimUnit
+// claims nothing and returns a nil function and the subject of that writer.
+func (c *claims) claimUnit(key channel.Key) (func(), control.Subject) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for h := range c.holds {
+		if slices.Contains(h.keys, key) && !h.units.Contains(key) {
+			return nil, h.subject
+		}
+	}
+	return c.add(channel.Keys{key}), control.Subject{}
+}
+
+// add claims keys and returns the function that releases the claim. The caller holds
+// c.mu.
+func (c *claims) add(keys channel.Keys) func() {
 	for _, k := range keys {
 		d, ok := c.claimed[k]
 		if !ok {
@@ -145,5 +171,5 @@ func (c *claims) claim(keys channel.Keys) (func(), error) {
 				close(d.released)
 			}
 		}
-	}, nil
+	}
 }

@@ -595,7 +595,7 @@ var _ = Describe("Channel", func() {
 			})
 
 			It(
-				"Should keep the time range and clock of a batch trimmed at entry",
+				"Should keep the time range, clock, and unit of a batch trimmed at entry",
 				func(ctx SpecContext) {
 					source := createSource(10, types.F32())
 					source.Reset(rnode.Context{Context: ctx, Now: 101 * telem.SecondTS})
@@ -606,6 +606,7 @@ var _ = Describe("Channel", func() {
 					data := telem.NewSeriesV[float32](1.5, 2.5, 3.5)
 					data.TimeRange = tr
 					data.Clock = 11
+					data.Unit = 3
 					stamps := telem.NewSeriesSecondsTSV(100, 101, 102)
 					stamps.TimeRange = tr
 					stamps.Clock = 11
@@ -624,6 +625,7 @@ var _ = Describe("Channel", func() {
 					Expect(out.TimeRange).To(Equal(tr))
 					Expect(nodeState.OutputTime(0).TimeRange).To(Equal(tr))
 					Expect(out.Clock).To(Equal(uint32(11)))
+					Expect(out.Unit).To(Equal(uint16(3)))
 					Expect(nodeState.OutputTime(0).Clock).To(Equal(uint32(11)))
 				},
 			)

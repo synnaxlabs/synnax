@@ -51,6 +51,7 @@ type vectorSeries struct {
 	DecodedDataType telem.DataType `json:"decoded_data_type"`
 	Data            string         `json:"data"`
 	Clock           uint32         `json:"clock"`
+	Unit            uint16         `json:"unit_key"`
 	// TimeRange holds the start and end of the series in nanoseconds.
 	TimeRange [2]int64 `json:"time_range"`
 	Alignment uint64   `json:"alignment"`
@@ -62,6 +63,7 @@ func (s vectorSeries) series(dt telem.DataType) telem.Series {
 		DataType: dt,
 		Data:     MustSucceed(hex.DecodeString(s.Data)),
 		Clock:    s.Clock,
+		Unit:     s.Unit,
 		TimeRange: telem.TimeRange{
 			Start: telem.TimeStamp(s.TimeRange[0]),
 			End:   telem.TimeStamp(s.TimeRange[1]),

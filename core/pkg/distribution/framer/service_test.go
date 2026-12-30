@@ -55,6 +55,7 @@ var _ = Describe("Service", func() {
 		))
 		store.TS.SetRecordedClocks(nil)
 		svc = MustSucceed(framer.OpenService(framer.ServiceConfig{TS: store.TS}))
+		svc.SetChannelResolver(records{})
 	})
 	stream := func(
 		ctx SpecContext,
@@ -418,6 +419,48 @@ var _ = Describe("Service", func() {
 					Eventually(opened).Should(Receive(BeNil()))
 				},
 			)
+		})
+
+		Describe("NewUnitReader", func() {
+			v := channel.NewKey(1, 5)
+			BeforeEach(func() {
+				svc.SetChannelResolver(records{v: {
+					RawKey:   v,
+					Name:     "pt_1",
+					Virtual:  true,
+					DataType: telem.Float64T,
+					Unit:     1,
+					Units:    map[uint16]string{1: "psi", 2: "bar"},
+				}})
+			})
+
+			It("Should convert samples into the unit of their channel", func(
+				ctx SpecContext,
+			) {
+				r := MustSucceed(svc.NewUnitReader(
+					ctx,
+					framer.UnitSelection{},
+					channel.Keys{v},
+				))
+				s := telem.NewSeriesV(1.0)
+				s.Unit = 2
+				converted := MustSucceed(r.Convert(ctx, frame.NewUnary(v, s))).Get(v)
+				Expect(converted.Series[0].Unit).To(Equal(uint16(1)))
+				Expect(converted.Series[0].Unmarshal[float64]()).
+					To(HaveExactElements(BeNumerically("~", 14.503773773, 1e-9)))
+			})
+
+			It("Should refuse a unit that the channel does not have", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.NewUnitReader(
+					ctx,
+					framer.UnitSelection{Keys: map[channel.Key]uint16{v: 9}},
+					channel.Keys{v},
+				)).Error().To(MatchError(ContainSubstring(
+					`channel "pt_1" has no unit 9`,
+				)))
+			})
 		})
 
 		Describe("ClaimUnit", func() {

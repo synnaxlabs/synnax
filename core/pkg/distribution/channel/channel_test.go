@@ -165,4 +165,21 @@ var _ = Describe("Channel", func() {
 			false,
 		),
 	)
+
+	DescribeTable("FindUnit",
+		func(unit uint16, text string, key uint16, found bool) {
+			c := channel.Channel{
+				Unit:  unit,
+				Units: map[uint16]string{0: "bar", 1: "psi", 2: "bar", 3: "V", 4: ""},
+			}
+			got, ok := c.FindUnit(text)
+			Expect(ok).To(Equal(found))
+			Expect(got).To(Equal(key))
+		},
+		Entry("the unit of new samples", uint16(0), "bar", uint16(0), true),
+		Entry("the highest key of an older unit", uint16(3), "bar", uint16(2), true),
+		Entry("another way to write the unit", uint16(3), " PSI ", uint16(1), true),
+		Entry("a unit that it never had", uint16(3), "kPa", uint16(0), false),
+		Entry("no text", uint16(4), " ", uint16(0), false),
+	)
 })

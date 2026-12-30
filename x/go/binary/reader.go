@@ -42,6 +42,14 @@ func (r *Reader) Uint8() (uint8, error) {
 	return r.buf[0], nil
 }
 
+// Uint16 reads a Uint16 from the reader.
+func (r *Reader) Uint16() (uint16, error) {
+	if _, err := io.ReadFull(r.r, r.buf[:2]); err != nil {
+		return 0, err
+	}
+	return r.byteOrder.Uint16(r.buf[:2]), nil
+}
+
 // Uint32 reads a Uint32 from the reader.
 func (r *Reader) Uint32() (uint32, error) {
 	if _, err := io.ReadFull(r.r, r.buf[:4]); err != nil {
