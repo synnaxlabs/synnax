@@ -37,6 +37,7 @@ export interface ListProps<C extends Channel>
       | "emptyContent"
       | "addLabel"
       | "tareable"
+      | "rowErrors"
       | keyof Haul.UseDropTargetReturn
     >,
     Required<Pick<ChannelListProps<C>, "createChannel">> {
@@ -59,12 +60,20 @@ export interface ListProps<C extends Channel>
   map?: Component.RenderProp<PortsProps<C>>;
 }
 
+/** The fields that every `ListChannelItem` shows. */
+const CHANNEL_FIELDS = {
+  channel: "channel",
+  cmdChannel: "command channel",
+  stateChannel: "state channel",
+};
+
 export const List = <C extends Channel>({
   columns,
   channelColumns = LIST_CHANNEL_COLUMNS,
   ports,
   map,
   header,
+  rowErrors,
   ...rest
 }: ListProps<C>) => {
   const [selected, setSelected] = useState<string[]>([]);
@@ -72,6 +81,12 @@ export const List = <C extends Channel>({
   const list = (
     <ChannelList<C>
       {...rest}
+      rowErrors={
+        rowErrors && {
+          ...rowErrors,
+          fields: { ...rowErrors.fields, ...CHANNEL_FIELDS },
+        }
+      }
       header={
         map != null ? (
           <>

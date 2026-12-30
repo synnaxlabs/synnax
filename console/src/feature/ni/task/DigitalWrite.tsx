@@ -19,7 +19,7 @@ import { Device } from "@/feature/ni/device";
 import { Channel } from "@/feature/ni/task/channel";
 import { checkDevices } from "@/feature/ni/task/checkDevices";
 import { digitalHardwareZ } from "@/feature/ni/task/checks";
-import { LINE_COLUMNS, LineCells } from "@/feature/ni/task/PortLine";
+import { LINE_COLUMNS, LINE_ERRORS, LineCells } from "@/feature/ni/task/PortLine";
 import { digitalOutputName } from "@/feature/ni/task/ports";
 import { LinesView } from "@/feature/ni/task/PortsView";
 import {
@@ -86,6 +86,7 @@ const Form: FC = () => {
       }
       listItem={listItem}
       columns={LINE_COLUMNS}
+      rowErrors={LINE_ERRORS}
       channelColumns={Task.Views.LIST_WRITE_CHANNEL_COLUMNS}
       checkable
       contextMenuItems={Task.writeChannelContextMenuItems}

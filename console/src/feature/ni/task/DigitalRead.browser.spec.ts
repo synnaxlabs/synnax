@@ -329,8 +329,11 @@ describe("DigitalRead conflicts", () => {
     );
     const [line] = await screen.findAllByLabelText("Line");
     await waitFor(() => expect(line.getAttribute("aria-invalid")).toBe("true"));
-    fireEvent.pointerOver(line, { pointerType: "mouse" });
-    expect(await screen.findByText("Another channel uses port0/line2")).toBeTruthy();
+    const text = await screen.findByText(
+      "port0/line2: Another channel uses port0/line2",
+      { ignore: "[hidden]" },
+    );
+    expect(line.getAttribute("aria-describedby")).toBe(text.id);
   });
 });
 

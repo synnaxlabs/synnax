@@ -20,6 +20,7 @@ import type { FC, ReactElement } from "react";
 
 import { Component } from "@/component";
 import { CSS } from "@/css";
+import { useRowMessageID } from "@/form/Rows";
 import { useField, type UseFieldOptions, type UseFieldReturn } from "@/form/useField";
 import { useStatusDisplay } from "@/form/useStatusDisplay";
 import { Input } from "@/input";
@@ -74,6 +75,7 @@ export const Field = <I = string | number, O = I>({
   // A hidden field may bind a path its config lacks.
   const field = useField<I, O>(path, { onChange, optional: !visible });
   useStatusDisplay(field != null && visible ? path : null);
+  const messageID = useRowMessageID(path);
   const markable = emptiable ?? children == null;
   if (field == null || !visible) return null;
   const key = String(path);
@@ -86,6 +88,7 @@ export const Field = <I = string | number, O = I>({
     <Input.Item
       padHelpText={padHelpText}
       helpText={primitive.isNonZero(message) ? message : helpText}
+      messageID={messageID}
       status={field.status.variant}
       label={label}
       required={markable && field.required && field.preview !== true}

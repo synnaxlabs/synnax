@@ -14,6 +14,7 @@ import type { ReactElement } from "react";
 
 import { Device } from "@/feature/ni/device";
 import type { DigitalChannel } from "@/feature/ni/task/types";
+import type { Task } from "@/platform/task";
 
 /** The device, port, and line columns of a digital task's record table. */
 export const LINE_COLUMNS: List.Column[] = [
@@ -21,6 +22,12 @@ export const LINE_COLUMNS: List.Column[] = [
   { name: "Port", width: "18rem", field: true },
   { name: "Line", width: "18rem", field: true },
 ];
+
+/** Names the fields of {@link LineCells}, as the ports of the device are named. */
+export const LINE_ERRORS: Task.RowErrors<DigitalChannel> = {
+  rowName: ({ port, line }) => `port${port}/line${line}`,
+  fields: { device: "device", port: "", line: "" },
+};
 
 interface NumberCellProps {
   path: deep.Target<number>;
