@@ -833,8 +833,9 @@ start_b => b_run
   parameter it can only be read.
 - In a struct variable, a value field takes a value such as `limit = base * 2`. In a
   function, a value that reads a channel, such as `limit = a_pt`, reads it one time. In
-  each other place, a value field cannot follow a channel, also not with a new value.
-  For that, declare a `chan` field.
+  each other place, a value that `=` gives to the field cannot read a channel, first or
+  new. A flow such as `a_pt * 2 -> t.limit` can write the field, once for each sample.
+  For a field that follows a channel, declare a `chan` field.
 - A struct value gives each field one time, by name, and its `{` touches the struct
   name. It is the whole value of a `:=` variable or the argument for a struct parameter.
 - A function, a stage, and a sequence can take a struct parameter, such as `t tank` or

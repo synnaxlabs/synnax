@@ -73,10 +73,10 @@ func RejectChannelValue(diags *diagnostics.Diagnostics, value context.FieldValue
 	)))
 }
 
-// checkValue reports expr, a value for the value field of the struct decl, when it is a
+// CheckValue reports expr, a value for the value field of the struct decl, when it is a
 // channel outside a function. There, a value field cannot follow a channel, and a
 // post-pass finds each other value that reads one.
-func checkValue[T antlr.ParserRuleContext](
+func CheckValue[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	decl *symbol.Symbol,
 	field types.Param,
@@ -108,7 +108,7 @@ func CheckFieldValue[T antlr.ParserRuleContext](
 ) bool {
 	expr := field.Value.Expression()
 	if field.Param.Type.Kind != types.KindChan {
-		return checkValue(ctx, decl, field.Param, expr)
+		return CheckValue(ctx, decl, field.Param, expr)
 	}
 	if n := parser.ExpressionName(expr); n.Head != "" {
 		ref, err := ctx.Scope.ResolveName(ctx, n)
