@@ -76,7 +76,7 @@ jobs:
       # separate flag keeps this upload from replacing the carried coverage of core.
       - name: Upload coverage
         if: runner.os != 'macOS'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:

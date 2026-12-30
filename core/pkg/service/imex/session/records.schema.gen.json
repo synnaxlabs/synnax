@@ -6302,7 +6302,7 @@
         "timestamp_precision": {
           "description": "timestamp_precision is the precision of displayed timestamps (0-9).",
           "type": "integer",
-          "default": 0,
+          "default": 3,
           "minimum": 0,
           "maximum": 9
         },
@@ -17935,11 +17935,6 @@
           "description": "enumeration is the enumeration whose entries name the values of the channel. Absent shows the number.",
           "type": "string"
         },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the displayed content.",
-          "default": "h5"
-        },
         "notation": {
           "$ref": "#/$defs/notation.Notation",
           "description": "notation is the numeric notation used to format the value.",
@@ -17979,6 +17974,10 @@
         "text_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "text_color is the color of the content, a named color or a fixed color. Absent takes the color from the theme."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the displayed content."
         },
         "units": {
           "description": "units is the unit suffix shown after a number.",
@@ -18165,14 +18164,13 @@
       "description": "text is the configuration for static text cells.",
       "type": "object",
       "properties": {
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the cell text.",
-          "default": "h5"
-        },
         "text_color": {
           "$ref": "#/$defs/color.Ref",
-          "description": "text_color is the color of the cell text, a named color or a fixed color. When absent the theme picks the color."
+          "description": "text_color is the color of the cell text, a named color or a fixed color. Absent uses the color of the text style, or else the text color of the theme."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the cell text."
         },
         "value": {
           "description": "value is the text content of the cell.",
@@ -18181,13 +18179,6 @@
         },
         "variant": {
           "const": "text"
-        },
-        "weight": {
-          "description": "weight is the font weight of the cell text.",
-          "type": "number",
-          "default": 400,
-          "minimum": 1,
-          "maximum": 1000
         }
       },
       "required": [

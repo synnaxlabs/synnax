@@ -1403,6 +1403,30 @@ TEST(SeriesFromBytes, Variable) {
     ASSERT_EQ(s.strings(), (std::vector<std::string>{"hi", "x"}));
 }
 
+/// @brief it should keep only the samples before one whose length passes the end.
+TEST(SeriesFromBytes, VariableKeepsWholeSamples) {
+    const std::vector<std::uint8_t> bytes = {2, 0, 0, 0, 'h', 'i', 9, 0, 0, 0, 'x'};
+    const auto s = Series::from_bytes(STRING_T, bytes.size(), bytes);
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.byte_size(), 6);
+    ASSERT_EQ(s.strings(), std::vector<std::string>{"hi"});
+    std::vector<std::string_view> views;
+    s.view_samples(views);
+    ASSERT_EQ(views, std::vector<std::string_view>{"hi"});
+    ASSERT_EQ(s.at<std::string>(0), "hi");
+}
+
+/// @brief it should keep only the samples of a message before one whose length passes
+/// the end.
+TEST(SeriesFromProto, VariableKeepsWholeSamples) {
+    auto pb = Series(std::vector<std::string>{"hi", "x"}).to_proto();
+    (*pb.mutable_data())[6] = 9;
+    const auto s = ASSERT_NIL_P(Series::from_proto(pb));
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.byte_size(), 6);
+    ASSERT_EQ(s.strings(), std::vector<std::string>{"hi"});
+}
+
 /// @brief it should build a boolean series from samples packed one to a bit, lowest bit
 /// first.
 TEST(SeriesFromBytes, PackedBoolean) {
@@ -3166,6 +3190,27 @@ TEST(SeriesTest, ClockKeptByDerivedSeries) {
     Series assigned(FLOAT32_T, 1);
     assigned = std::move(moved);
     ASSERT_EQ(assigned.clock, 5);
+}
+
+/// @brief it should carry the unit through copies, moves, and the proto form.
+TEST(SeriesTest, UnitKeptByDerivedSeries) {
+    Series s(std::vector<float>{1, 2, 3});
+    ASSERT_EQ(s.unit_key, 0);
+    s.unit_key = 5;
+    ASSERT_EQ(s.deep_copy().unit_key, 5);
+    ASSERT_EQ(s.shallow_copy().unit_key, 5);
+    ASSERT_EQ(s.last().unit_key, 5);
+    Series dst(FLOAT32_T, 3);
+    dst.copy_from(s);
+    ASSERT_EQ(dst.unit_key, 5);
+    const auto pb = s.to_proto();
+    ASSERT_EQ(pb.unit_key(), 5);
+    ASSERT_EQ(ASSERT_NIL_P(Series::from_proto(pb)).unit_key, 5);
+    Series moved = std::move(dst);
+    ASSERT_EQ(moved.unit_key, 5);
+    Series assigned(FLOAT32_T, 1);
+    assigned = std::move(moved);
+    ASSERT_EQ(assigned.unit_key, 5);
 }
 
 /// @brief it should carry the alignment multiple through copies, moves, and the proto
