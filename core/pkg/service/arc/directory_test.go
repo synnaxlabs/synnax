@@ -86,16 +86,16 @@ var _ = Describe("Directories", func() {
 	Describe("Root", func() {
 		It("Should reject renaming the root", func(ctx SpecContext) {
 			Expect(w.RenameDirectory(ctx, root, "Automations")).
-				To(MatchError(ContainSubstring("root Arcs directory cannot be changed")))
+				To(MatchError(ContainSubstring("root Arcs folder cannot be changed")))
 		})
 		It("Should reject moving the root", func(ctx SpecContext) {
 			lib := createDirectory(ctx, "lib", root)
 			Expect(w.Move(ctx, root, lib.Key, directory.ResourceID(root))).
-				To(MatchError(ContainSubstring("root Arcs directory cannot be moved")))
+				To(MatchError(ContainSubstring("root Arcs folder cannot be moved")))
 		})
 		It("Should reject deleting the root", func(ctx SpecContext) {
 			Expect(w.DeleteDirectory(ctx, root)).
-				To(MatchError(ContainSubstring("root Arcs directory cannot be deleted")))
+				To(MatchError(ContainSubstring("root Arcs folder cannot be deleted")))
 		})
 	})
 
