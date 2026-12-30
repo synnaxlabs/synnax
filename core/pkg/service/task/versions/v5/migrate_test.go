@@ -118,8 +118,10 @@ var _ = Describe("NewNameMigration", func() {
 		ctx SpecContext,
 	) {
 		t := v5.Task{Key: uuid.New(), Name: " Weather ", Type: "http_read"}
+		// The owner table is not open, so the status skips reference checks.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+			return statuses.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
+				Key:     "stored",
 				Owner:   new(owner(t.Key)),
 				Name:    t.Name,
 				Variant: status.VariantDisabled,
