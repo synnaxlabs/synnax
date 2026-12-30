@@ -312,6 +312,9 @@ type Rights struct {
 	shipped []resource.ID
 }
 
+// Subject returns the subject that holds the rights.
+func (r Rights) Subject() resource.ID { return r.subject }
+
 // Policies returns the policies of the subject's role.
 func (r Rights) Policies() []policy.Policy { return r.policies }
 
@@ -337,14 +340,18 @@ func (e *Enforcer) Rights(ctx context.Context, subject resource.ID) (Rights, err
 	if err != nil {
 		return Rights{}, err
 	}
-	r := Rights{subject: subject, shipped: e.svc.cfg.Shipped}
+	var policies []policy.Policy
 	if err := e.svc.Policy.NewRetrieve().
 		Where(policy.MatchRoles(roles...)).
-		Entries(&r.policies).
+		Entries(&policies).
 		Exec(ctx, e.snap); err != nil {
 		return Rights{}, err
 	}
-	return r, nil
+	return Rights{
+		subject:  subject,
+		policies: policies,
+		shipped:  e.svc.cfg.Shipped,
+	}, nil
 }
 
 // Enforcer decides access from the policies of a subject's role. A subject can always

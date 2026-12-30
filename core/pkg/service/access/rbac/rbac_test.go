@@ -647,11 +647,13 @@ var _ = Describe("Service", func() {
 				})
 			}
 
-			It("Should hold the policies of the subject's role", func(
+			It("Should hold the subject and the policies of its role", func(
 				ctx SpecContext,
 			) {
 				held := retrieveOf(channel1)
-				policies := rightsOf(ctx, held).Policies()
+				rights := rightsOf(ctx, held)
+				Expect(rights.Subject()).To(Equal(subject))
+				policies := rights.Policies()
 				Expect(policies).To(HaveLen(1))
 				Expect(policies[0].Key).To(Equal(held.Key))
 			})

@@ -55,7 +55,6 @@ func Keys[K any](set *filter.Set[K], id func(K) resource.ID) []resource.ID {
 type Snapshot struct {
 	gorp.Snapshot
 	service *Service
-	subject resource.ID
 	// granted reports whether the subject can retrieve a record.
 	granted func(resource.ID) bool
 	rights  rbac.Rights
@@ -89,7 +88,7 @@ func (s Snapshot) Visible(ids []resource.ID) []resource.ID {
 // Enforce returns an error that wraps access.ErrDenied and names the first of ids that
 // the subject of the request cannot retrieve.
 func (s Snapshot) Enforce(ids ...resource.ID) error {
-	return deny(s.subject, s.Allowed, ids)
+	return deny(s.rights.Subject(), s.Allowed, ids)
 }
 
 // deny returns an error that wraps access.ErrDenied and names the first of ids that
@@ -141,7 +140,6 @@ func Read[RQ, RS freighter.Payload](
 			rs := Snapshot{
 				Snapshot: snap,
 				service:  s,
-				subject:  subject,
 				granted:  rights.Allowed(access.ActionRetrieve),
 				rights:   rights,
 			}
