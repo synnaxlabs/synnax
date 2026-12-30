@@ -292,9 +292,11 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		timeKey uint32
 		groups  []stlchannels.Group
 		closers closers
+		// A panic leaves err nil, so done tells the defer what to close.
+		done bool
 	)
 	defer func() {
-		if err != nil {
+		if !done {
 			cfg.TimeKeys.free(timeKey)
 			err = errors.Join(err, closers.close(ctx))
 		}
@@ -331,7 +333,7 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		join:      js,
 	}
 	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(c.keepError))
-	closers = nil
+	done = true
 	return c, nil
 }
 
@@ -556,7 +558,7 @@ func openGuest(
 	if err != nil {
 		return nil, runtime.Budget{}, err
 	}
-	if _, err = series.NewHost(ctx, hostRT, cs.series); err != nil {
+	if _, err = series.NewHost(ctx, hostRT, cs.series, cs.strings); err != nil {
 		return nil, runtime.Budget{}, err
 	}
 	stringsMod, err := stlstrings.NewHost(ctx, hostRT, cs.strings, nil)

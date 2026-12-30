@@ -42,7 +42,6 @@ def _create_task(
                 serial=random.randint(1, 2**32 - 1),
                 connection=sy.labjack.device.CONNECTION_USB,
                 model=sy.labjack.device.MODEL_T7,
-                ports=sy.labjack.device.T7Ports(),
             )
         ).key,
         channels=[channel],

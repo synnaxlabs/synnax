@@ -22,6 +22,8 @@ func (t *Task) Patch(c patch.Cursor) error {
 		return patch.Value(&t.Name, c.Next())
 	case "project":
 		return patch.OptionalValue(&t.Project, c.Next())
+	case "channel_group":
+		return patch.OptionalValue(&t.ChannelGroup, c.Next())
 	default:
 		return c.UnknownField()
 	}

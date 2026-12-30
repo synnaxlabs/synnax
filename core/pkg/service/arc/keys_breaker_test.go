@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -296,9 +297,7 @@ export sequence s() { stage a { 1.0 -> kb_mseq } }
 	It("Should hold the channels of an automation's sequence and of the module "+
 		"functions it calls", func(ctx SpecContext) {
 		trig := channel.Channel{Name: "kb_trig", Virtual: true, DataType: telem.Uint8T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &trig)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &trig)
 		fn := newChannel(ctx, "kb_fn")
 		seqOut := newChannel(ctx, "kb_seq_out")
 		m := newModule(

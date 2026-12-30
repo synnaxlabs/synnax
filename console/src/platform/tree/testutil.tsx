@@ -918,7 +918,7 @@ export const describeResourceItem = <R extends { key: string; name: string }>(
         parentID: rack.resourceID(rackKey),
         items: cfg.items,
       });
-      expect(await screen.findByText("Group selection")).toBeTruthy();
+      expect(await screen.findByText("Move to new folder")).toBeTruthy();
     });
 
     const grouping = cfg.group;

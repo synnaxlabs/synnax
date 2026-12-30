@@ -17,7 +17,7 @@ interface HardwareProps {
   /** Returns to the view that opened the form. */
   onBack?: () => void;
   /** Runs after the form opens a new read or write task for the device. */
-  onTaskCreated?: () => void;
+  onTaskCreated: () => void;
 }
 
 const useNoCreate = (): undefined => undefined;
@@ -43,14 +43,14 @@ const createConfigure = ({
         onBack={onBack}
         onCreateReadTask={(key) => {
           createRead({ deviceKey: key });
-          onTaskCreated?.();
+          onTaskCreated();
         }}
         onCreateWriteTask={
           createWrite == null
             ? undefined
             : (key) => {
                 createWrite({ deviceKey: key });
-                onTaskCreated?.();
+                onTaskCreated();
               }
         }
       />

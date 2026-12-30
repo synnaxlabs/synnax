@@ -20,7 +20,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -663,14 +662,11 @@ var _ = Describe("Meta backup", func() {
 				})
 				Expect(kept).ToNot(BeEmpty())
 				errs := make(chan error, 10)
+				disk := fstestutil.Intercept(fs)
+				refuseSync(disk, dir, seg)
 				db := openDBOnFS(
 					ctx,
-					syncRefuseFS{
-						FS:      fs,
-						target:  seg,
-						synced:  dir,
-						removed: &atomic.Bool{},
-					},
+					disk,
 					cesium.WithErrorHandler(func(err error) { errs <- err }),
 				)
 				stop := StartRun(db.Run)

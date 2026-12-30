@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot } from "@synnaxlabs/client";
+import { type color, lineplot, type text } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Direction, LinePlot, Properties } from "@synnaxlabs/pluto";
-import type { closedBounds, text } from "@synnaxlabs/x";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { Direction, LinePlot, Properties, Text } from "@synnaxlabs/pluto";
+import type { closedBounds } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -42,7 +42,17 @@ export interface LinePlotAxisControlsProps {
   axisKey: lineplot.AxisKey;
 }
 
+const DEFAULT_TICK_SPACING = lineplot.xAxisZ.shape.tickSpacing.parse(undefined);
+
 const AXES_BOUNDS_DRAG_SCALE = { x: 0.1, y: 0.1 };
+
+const tickSpacingBounds = ({ shape }: lineplot.XAxisZ | lineplot.YAxisZ) => ({
+  lower: shape.tickSpacing.unwrap().minValue ?? -Infinity,
+  upper: 200,
+});
+
+const X_TICK_SPACING_BOUNDS = tickSpacingBounds(lineplot.xAxisZ);
+const Y_TICK_SPACING_BOUNDS = tickSpacingBounds(lineplot.yAxisZ);
 
 type Edge = keyof closedBounds.ClosedBounds;
 
@@ -134,6 +144,7 @@ const BoundInput = ({
 const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const axis = LinePlot.useAxis({ axisKey });
+  const textColor = Theming.use().colors.text;
   const [refused, setRefused] = useState<Edge | null>(null);
 
   const handleLabelChange: Input.Control<string>["onChange"] = (value) =>
@@ -165,8 +176,16 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
   const handleTickSpacingChange: Input.Control<number>["onChange"] = (value) =>
     dispatch(lineplot.setAxisTickSpacing({ key: axisKey, tickSpacing: value }));
 
-  const handleLabelLevelChange: Input.Control<text.Level>["onChange"] = (value) =>
-    dispatch(lineplot.setAxisLabelLevel({ key: axisKey, labelLevel: value }));
+  const handleLabelStyleChange = (labelStyle: text.Ref, color?: color.Ref): void =>
+    dispatch([
+      lineplot.setAxisLabelStyle({ key: axisKey, labelStyle }),
+      ...(color == null
+        ? []
+        : [lineplot.setAxisLabelColor({ key: axisKey, labelColor: color })]),
+    ]);
+
+  const handleLabelColorChange = (labelColor?: color.Ref): void =>
+    dispatch(lineplot.setAxisLabelColor({ key: axisKey, labelColor }));
 
   return (
     <Flex.Box y className={CSS.BE("line-plot", "toolbar", "axes")} gap="small">
@@ -184,9 +203,9 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
         ))}
         <Input.Item label="Tick spacing" grow>
           <Input.Numeric
-            resetValue={75}
+            resetValue={DEFAULT_TICK_SPACING}
             dragScale={AXES_BOUNDS_DRAG_SCALE}
-            bounds={{ lower: 1, upper: 200 }}
+            bounds={axisKey === "x1" ? X_TICK_SPACING_BOUNDS : Y_TICK_SPACING_BOUNDS}
             integer
             value={axis.tickSpacing}
             onChange={handleTickSpacingChange}
@@ -213,12 +232,14 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             />
           </Input.Item>
         )}
-        <Input.Item label="Label size">
-          <Select.Text.Level
-            value={axis.labelLevel}
-            onChange={handleLabelLevelChange}
-          />
-        </Input.Item>
+        <Text.LookFields
+          name="Label"
+          value={axis.labelStyle}
+          color={axis.labelColor}
+          fallback={textColor}
+          onChange={handleLabelStyleChange}
+          onColorChange={handleLabelColorChange}
+        />
       </Flex.Box>
     </Flex.Box>
   );

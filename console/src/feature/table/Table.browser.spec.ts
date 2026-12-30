@@ -152,6 +152,91 @@ describe("Table channel drop", () => {
   });
 });
 
+describe("Table paste of a list of channel names", () => {
+  // Pastes the names of two channels on the first cell, as a spreadsheet writes them.
+  const pasteOnFirstCell = async () => {
+    const channels = await client.channels.create(
+      ["a", "b"].map((name) => ({
+        name: `paste_${name}_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      })),
+    );
+    const { key, store } = await renderTable(inPointer(Content), {
+      table: createCellGrid(),
+      preloadedState: (key) => createPreloadedState(key),
+      additionalRegistry: {
+        ...POINTER_REGISTRY,
+        ...createControlRegistry(),
+        ...STUB_REGISTRY,
+      },
+    });
+    const cell = await screen.findByText("Cell A");
+    fireEvent.mouseDown(cell);
+    fireEvent.mouseUp(cell);
+    fireEvent.click(cell);
+    const state = () => documentIn(store.getState()[Session.Table.SLICE_NAME], key);
+    await waitFor(() => expect(state()?.selectedCells).toEqual(["a"]));
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", channels.map(({ name }) => name).join("\r\n"));
+    const init = { clipboardData, bubbles: true, cancelable: true };
+    cell.dispatchEvent(new ClipboardEvent("paste", init));
+    await screen.findByText("Paste 2 channels?");
+    const config = async () => configOf(await client.tables.retrieve(key), "a");
+    return { key, channels, config };
+  };
+
+  it("says what the channels replace, and puts them in", async () => {
+    const { channels, config } = await pasteOnFirstCell();
+    expect(screen.getByText("Cell A1 loses its text.")).toBeDefined();
+    fireEvent.click(findLastButton("Channels"));
+    await waitFor(async () =>
+      expect(await config()).toMatchObject({
+        variant: "readout",
+        channel: channels[0].key,
+      }),
+    );
+  });
+
+  it("asks again when what the channels replace changes during the question", async () => {
+    const { key, channels, config } = await pasteOnFirstCell();
+    const empty = table.cellConfigZ.parse({ variant: "text" });
+    await client.tables.dispatch(
+      key,
+      table.setCell({ cell: { key: "a", config: empty } }),
+    );
+    await waitFor(() => expect(screen.queryByText("Cell A")).toBeNull());
+    fireEvent.click(findLastButton("Channels"));
+    await waitFor(() =>
+      expect(screen.queryByText("Cell A1 loses its text.")).toBeNull(),
+    );
+    await screen.findByText("Paste 2 channels?");
+    expect(await config()).toMatchObject({ variant: "text" });
+    fireEvent.click(findLastButton("Channels"));
+    await waitFor(async () =>
+      expect(await config()).toMatchObject({ channel: channels[0].key }),
+    );
+  });
+
+  it("keeps the names as text", async () => {
+    const { channels, config } = await pasteOnFirstCell();
+    fireEvent.click(findLastButton("Text"));
+    await waitFor(async () =>
+      expect(await config()).toMatchObject({
+        variant: "text",
+        value: channels[0].name,
+      }),
+    );
+  });
+
+  it("changes nothing when the user cancels", async () => {
+    const { config } = await pasteOnFirstCell();
+    fireEvent.click(findLastButton("Cancel"));
+    await waitFor(() => expect(screen.queryByText("Paste 2 channels?")).toBeNull());
+    expect(await config()).toMatchObject({ value: "Cell A" });
+  });
+});
+
 describe("Table control menu", () => {
   const openMenu = async (grants: Grants): Promise<void> => {
     await renderTable(inPointer(Content), {

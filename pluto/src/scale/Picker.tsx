@@ -9,7 +9,6 @@
 
 import { scale } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { ReactElement } from "react";
 
@@ -41,7 +40,6 @@ export const Picker = ({
   const canCreate = Access.useCreateGranted(scale.TYPE_RESOURCE_ID);
   const footer = (
     <>
-      <Menu.Divider />
       {canCreate && (
         // The fields of the new scale show under the picker, so the options close.
         <Select.CreateItem<scale.Key, scale.Scale>

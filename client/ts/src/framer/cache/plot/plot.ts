@@ -15,6 +15,7 @@ import {
   errors,
   MultiSeries,
   resolveWindow,
+  scheduler,
   type Series,
   sync,
   TimeRange,
@@ -56,7 +57,14 @@ export interface Props {
   now: () => TimeStamp;
   /** Retry behavior for failed reads. */
   breaker?: breaker.Config;
+  /**
+   * The shortest time between two reads of a tile for samples that arrive late.
+   * @default TimeSpan.seconds(1)
+   */
+  lateInterval?: TimeSpan;
 }
+
+const DEFAULT_LATE_INTERVAL = TimeSpan.seconds(1);
 
 interface Memo {
   snapshot: Snapshot;
@@ -174,6 +182,9 @@ export class Plot {
   // the tiles to the samples past them, or draw a view that holds no sample.
   private readonly before: Neighbor;
   private readonly after: Neighbor;
+  // late spans the streamed samples that the tiles can miss.
+  private late: TimeRange | null = null;
+  private readonly readLate: scheduler.ThrottledFn<[]>;
 
   constructor(
     private readonly props: Props,
@@ -199,6 +210,10 @@ export class Plot {
     const neighbor = { ...hooks, key };
     this.before = new Neighbor({ ...neighbor, read: props.readLatest, newest: true });
     this.after = new Neighbor({ ...neighbor, read: props.readEarliest, newest: false });
+    this.readLate = scheduler.throttle(
+      () => this.outdate(),
+      props.lateInterval ?? DEFAULT_LATE_INTERVAL,
+    );
     this.stopInvalidations = props.store.onInvalidate((ch, tr) => {
       if (ch != null && ch !== this.key) return;
       this.tiles.invalidate(tr);
@@ -447,6 +462,7 @@ export class Plot {
     this.closed = true;
     this.notifier.notify();
     this.stopInvalidations();
+    this.readLate.cancel();
     this.before.close();
     this.after.close();
     this.props.store.repin(this.pins, new Set());
@@ -570,8 +586,10 @@ export class Plot {
       return;
     }
     if (this.live != null) return this.endLive();
-    const demand = this.props.streamer.demand([this.key], (frame) => {
-      if (!frame.has(this.key)) return;
+    const demand = this.props.streamer.demand([this.key], (frame, timeOf) => {
+      const series = frame.get(this.key);
+      if (series == null) return;
+      this.recordLate(series, timeOf);
       // A waiting join holds the frame, which adds to the held samples drawn.
       if (!this.props.joins.joined(this.key)) this.memo = null;
       else if (this.memo != null) this.memo.grown = true;
@@ -580,6 +598,45 @@ export class Plot {
     demand.onStatusChange(() => this.notify());
     const leave = this.join(this.props.store.clock(this.key));
     this.live = { demand, leave, abort: new AbortController() };
+  }
+
+  // Records the streamed samples where tiles draw, or where one was read. A writer on
+  // time sends none.
+  private recordLate(series: Series[], timeOf: join.TimeOf): void {
+    const tiledTo = this.props.store.tiledTo(this.key);
+    for (const s of series) {
+      let { timeRange } = s;
+      if (timeRange.isZero) {
+        const time = s.length === 0 ? undefined : timeOf(s);
+        if (time == null) continue;
+        ({ timeRange } = block.withStamps(s, time));
+      }
+      const { start } = timeRange;
+      if (!start.before(this.boundary) && !start.before(tiledTo)) continue;
+      this.late = this.late == null ? timeRange : TimeRange.merge(this.late, timeRange);
+      this.readLate();
+    }
+  }
+
+  // Reads the tiles that miss late samples again, and moves the end to the samples.
+  private outdate(): void {
+    const { late, newest } = this;
+    if (late == null) return;
+    this.late = null;
+    this.props.tiles.outdate(this.key, late);
+    this.before.outdate(late);
+    this.after.outdate(late);
+    if (this.tiles.outdate(late)) {
+      this.late = late;
+      this.readLate();
+    }
+    if (newest.end !== undefined) {
+      const home = this.home();
+      const end = TimeStamp.min(late.end, home.end);
+      if (this.dynamic || end.after(home.start))
+        newest.end = TimeStamp.max(newest.end ?? end, end);
+    }
+    this.changed();
   }
 
   private endLive(): void {
@@ -606,8 +663,9 @@ export class Plot {
   // rawFrom is where raw samples start. A dynamic window no wider than two raw blocks
   // draws only raw samples, from the edge of its level's tile before its start. Other
   // windows draw them from the raw block edge before the commit point, or from the end
-  // of a static window once the end commits. Raw samples never start before the floor
-  // of the store.
+  // of a static window once the end commits. They keep the block before that edge while
+  // it holds the newest sample, since a tile would miss the samples of a writer that
+  // trails the commit point. Raw samples never start before the floor of the store.
   private rawFrom(home: TimeRange): TimeStamp {
     const committed = this.props.store.commitPoint(this.key);
     if (!this.dynamic && !home.end.after(committed)) return home.end;
@@ -618,10 +676,9 @@ export class Plot {
         grid.tileRange({ level, tile: grid.tileAt(home.start, level) }).start,
         floor,
       );
-    const edge = grid.tileRange({
-      level: block.RAW_LEVEL,
-      tile: block.rawTile(committed),
-    }).start;
+    let tile = block.rawTile(committed);
+    if (this.props.store.newestBlock(this.key) === tile - 1) tile--;
+    const edge = grid.tileRange({ level: block.RAW_LEVEL, tile }).start;
     return TimeStamp.max(home.start, edge, floor);
   }
 

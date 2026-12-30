@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import type { xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
@@ -20,8 +19,7 @@ import { sizesOf } from "@/table/sizing";
 export interface PreviewProps extends Pick<PlanOptions, "target" | "selected"> {
   /** The channels in the drag. */
   channels: channel.Key[];
-  /** Where the cells start in the space that holds the table. */
-  origin: xy.XY;
+  at: Base.At;
 }
 
 /** Draws each cell as a drop of the channels here makes it, new rows included. */
@@ -29,7 +27,7 @@ export const Preview = ({
   channels: keys,
   target,
   selected,
-  origin,
+  at,
 }: PreviewProps): ReactElement | null => {
   const { data } = Channel.useResultMultiple({ where: { key: { in: keys } } });
   const current = useCurrent();
@@ -46,7 +44,7 @@ export const Preview = ({
     <Base.Cells
       cells={cells.map(({ x, y, label }) => ({ x, y, labels: [{ text: label }] }))}
       sizes={sizes}
-      origin={origin}
+      at={at}
     />
   );
 };
