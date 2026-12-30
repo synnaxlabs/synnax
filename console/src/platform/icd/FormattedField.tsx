@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/icd/FormattedField.css";
+
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
+
+import { CSS } from "@/platform/css";
 
 /** What the text of a field holds: a value, or a sentence on why it holds none. */
 export type Parsed<V> = { value: V } | { error: string };
@@ -83,6 +87,7 @@ export const FormattedInput = <V,>({
       padHelpText={padHelpText}
       helpText={refused?.error ?? status?.message}
       status={variant}
+      className={CSS.B("icd-formatted-field")}
     >
       <Input.Text
         aria-label={showLabel ? undefined : label}
