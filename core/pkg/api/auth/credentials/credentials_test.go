@@ -183,7 +183,7 @@ var _ = Describe("Reset", func() {
 			bob = createSSOUser(ctx)
 			req := credentials.ResetRequest{User: bob.Key}
 			hash := prepared(ctx, req)
-			theirs := MustSucceed(services.Password.Hash(oldPassword))
+			theirs := MustSucceed(services.Password.Hash(ctx, oldPassword))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return services.Password.NewWriter(tx).
 					Set(ctx, bob.ResourceID(), bob.Name, theirs)
