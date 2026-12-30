@@ -251,7 +251,7 @@ class TestAPIKeyRenewerRetry:
         due = _RetrieveResponse(keys=[_key(sy.Timestamp.now())])
         rotated = _APIKeyRotateResponse(token="new", key=_key(sy.Timestamp.MAX))
         auth = self._run(
-            [_RetrieveResponse(), due, rotated, rotated, rotated],
+            [_RetrieveResponse(), due, rotated],
             [None, None, sy.Unreachable(message="gone"), Busy("busy"), None],
             save=lambda _: None,
         )

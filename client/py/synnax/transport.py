@@ -55,6 +55,9 @@ _PING_INTERVAL = 30
 _PING_TIMEOUT = 180
 # The shortest keep-alive interval that the Core accepts.
 _MIN_KEEP_ALIVE = TimeSpan.SECOND
+# The caller, the connectivity check, and the API key renewal can send at once. urllib3
+# logs a warning for each connection past this number.
+_POOL_SIZE = 3
 # The first OpenSSL release that offers the hybrid X25519MLKEM768 key exchange group.
 _MIN_POST_QUANTUM_OPENSSL = (3, 5)
 # The first Python release that can choose the key exchange groups of a context.
@@ -443,6 +446,7 @@ class Transport:
             ssl_context=ssl_context,
             timeout=Timeout(connect=open_timeout.seconds, read=read_timeout.seconds),
             retries=_ConnectRetry(total=max_retries, sleep=sleep),
+            maxsize=_POOL_SIZE,
         )
         self.unary = _ReplayingUnaryClient(http, replayable, max_retries, sleep)
         self.file_transport = http
