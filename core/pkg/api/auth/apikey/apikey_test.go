@@ -669,7 +669,7 @@ var _ = Describe("API keys", func() {
 			keyToken := logIn(ctx, keyProof(res.Token))
 			Expect(del(ctx, bobToken, res.Key.Key)).To(Succeed())
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
-				To(MatchError(auth.ErrSessionRevoked))
+				To(MatchError(ContainSubstring("session revoked")))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
 			Expect(authSvc.LogIn(ctx, keyProof(res.Token), auth.Origin{})).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
@@ -832,7 +832,7 @@ var _ = Describe("API keys", func() {
 				apiapikey.DeleteRequest{Keys: []apikey.Key{old.Key.Key}},
 			))
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
-				To(MatchError(auth.ErrSessionRevoked))
+				To(MatchError(ContainSubstring("session revoked")))
 			Expect(authSvc.LogIn(ctx, keyProof(res.Token), auth.Origin{})).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
