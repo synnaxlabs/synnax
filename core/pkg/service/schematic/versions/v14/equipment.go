@@ -17,7 +17,6 @@ import (
 	"strings"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -347,19 +346,16 @@ func retrieveEnumeration(
 
 // dropUndrawnLooks gives each stored symbol with no commands its symbol.DrawnLooks.
 func dropUndrawnLooks(ctx context.Context, tx gorp.Tx) error {
-	var syms []symbol.Symbol
-	if err := gorp.BindValues(gorp.NewRetrieve[symbol.Key, *symbol.Symbol](), &syms).
-		Exec(ctx, tx); err != nil {
-		return err
-	}
-	static := make([]symbol.Symbol, 0, len(syms))
-	for _, sym := range syms {
-		if len(sym.Data.Commands) == 0 {
+	return gorp.NewUpdate[symbol.Key, *symbol.Symbol]().
+		Where(gorp.Match[symbol.Key, *symbol.Symbol](func(
+			_ gorp.Context, sym *symbol.Symbol,
+		) (bool, error) {
+			return len(sym.Data.Commands) == 0, nil
+		})).
+		Change(func(_ gorp.Context, sym *symbol.Symbol) *symbol.Symbol {
 			sym.Data.Looks = symbol.DrawnLooks(sym.Data)
-			static = append(static, sym)
-		}
-	}
-	return gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entries(new(lo.ToSlicePtr(static))).
+			return sym
+		}).
 		Exec(ctx, tx)
 }
 
