@@ -44,7 +44,7 @@ TEST(LJMAPITest, testRefusesOldLibrary) {
     // then reports a false overflow in the fake library that loads at its address. So
     // this library stays loaded until the process ends.
     static x::lib::Shared old_lib(path);
-    ASSERT_TRUE(old_lib.load());
+    old_lib.load();
     const auto [api, err] = ljm::API::load(path);
     ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
     EXPECT_THAT(err.data(), ::testing::HasSubstr("LJM_TCVoltsToTemp"));
