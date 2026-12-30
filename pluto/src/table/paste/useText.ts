@@ -12,7 +12,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { strings, unique } from "@synnaxlabs/x";
 
 import { Synnax } from "@/synnax";
-import type { ConfirmLosses, Loss } from "@/table/change";
+import type { ChooseList, ConfirmLosses } from "@/table/change";
 import { Drop } from "@/table/drop";
 import { describeMissing, findByName } from "@/table/names";
 import {
@@ -36,20 +36,6 @@ type Planner = (
   block: TextCell[],
   options: ListPlanOptions,
 ) => Plan | null;
-
-/** A pasted list in which each line names one channel. */
-export interface NameList {
-  /** How many channels it names. */
-  count: number;
-  /** @returns the content that cells lose when the list goes in as channels. */
-  read: () => Loss[];
-}
-
-/**
- * Asks whether a pasted list of names goes in as channels or as text.
- * @returns the answer, or null when the person cancels the paste.
- */
-export type ChooseList = (list: NameList) => Promise<"channels" | "text" | null>;
 
 export interface UseTextParams extends KeyParams {
   /** Asks before a pasted name removes content. Without it, the content goes. */

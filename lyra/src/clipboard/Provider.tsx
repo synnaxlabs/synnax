@@ -13,6 +13,7 @@ import { context } from "@/context";
 
 /** What a copy event wrote. */
 export interface Copied {
+  mime: string;
   payload: string;
   text?: string;
 }
@@ -20,14 +21,21 @@ export interface Copied {
 /** The last copy of each kind of content, by its MIME type. */
 export interface Copies {
   get: (mime: string) => Copied | undefined;
-  set: (mime: string, copied: Copied) => void;
+  /** @returns the newest copy of any kind that wrote the text. */
+  find: (text: string) => Copied | undefined;
+  add: (copied: Copied) => void;
 }
 
 export const createCopies = (): Copies => {
   const copies = new Map<string, Copied>();
   return {
     get: (mime) => copies.get(mime),
-    set: (mime, copied) => void copies.set(mime, copied),
+    find: (text) => [...copies.values()].reverse().find((c) => c.text === text),
+    add: (copied) => {
+      // A map keeps the place of a key that it holds, so the newest goes in again.
+      copies.delete(copied.mime);
+      copies.set(copied.mime, copied);
+    },
   };
 };
 

@@ -9,7 +9,7 @@
 
 import { type RefObject, useRef, useState } from "react";
 
-import { createCopies, useCopies } from "@/clipboard/Provider";
+import { type Copied, createCopies, useCopies } from "@/clipboard/Provider";
 
 /** Props for {@link useTriggers}. */
 export interface UseTriggersProps {
@@ -20,7 +20,9 @@ export interface UseTriggersProps {
   /**
    * Whether the paste handler also takes plain text, which another program can copy.
    * Where the browser refuses to fire a paste, `paste` then reads the text of the
-   * clipboard, and the browser can ask the person to allow it. Defaults to false.
+   * clipboard, and the browser can ask the person to allow it. The event that it fires
+   * holds the payload of the copy that wrote the text, of any MIME type. Defaults to
+   * false.
    */
   takesText?: boolean;
   /** Called when `paste` can read no text and has no earlier copy to paste. */
@@ -98,9 +100,10 @@ export const useTriggers = ({
 
   // Chromium refuses execCommand("paste"). A synthetic event flows through the normal
   // handler.
-  const fire = (type: string, content: string): void => {
+  const fire = ({ mime, payload, text }: Partial<Copied>): void => {
     const data = new DataTransfer();
-    data.setData(type, content);
+    if (mime != null && payload != null) data.setData(mime, payload);
+    if (text != null) data.setData(TEXT, text);
     container?.current?.dispatchEvent(
       new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
     );
@@ -108,11 +111,10 @@ export const useTriggers = ({
 
   const pasteText = async (): Promise<void> => {
     const text = await readText();
-    const copied = copies.get(mime);
-    // A web page can read only the text, so the same text means that the last copy is
-    // still on the clipboard.
-    if (text != null && text !== copied?.text) fire(TEXT, text);
-    else if (copied != null) fire(mime, copied.payload);
+    // A web page can read only the text, so the same text means that the copy which
+    // wrote it is still on the clipboard. It can be a copy of another kind.
+    const copied = text == null ? copies.get(mime) : (copies.find(text) ?? { text });
+    if (copied != null) fire(copied);
     else onBlocked?.();
   };
 
@@ -123,14 +125,14 @@ export const useTriggers = ({
       return;
     }
     const copied = copies.get(mime);
-    if (copied != null) fire(mime, copied.payload);
+    if (copied != null) fire(copied);
   };
 
   return {
     copy: () => void exec("copy"),
     cut,
     paste,
-    remember: (payload, text) => copies.set(mime, { payload, text }),
+    remember: (payload, text) => copies.add({ mime, payload, text }),
     isCutting: () => cuttingRef.current,
   };
 };

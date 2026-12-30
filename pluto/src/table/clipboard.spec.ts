@@ -44,6 +44,9 @@ const makeClipboardEvent = (
         data[type] = value;
       },
       getData: (type: string) => data[type] ?? "",
+      get types() {
+        return Object.keys(data);
+      },
     },
     _data: data,
   } as unknown as ClipboardEvent<HTMLElement> & {
@@ -174,6 +177,18 @@ describe("table clipboard", () => {
       const ev = makeClipboardEvent();
       act(() => result.current.clipboard.onCopy(ev));
       expect(ev._data["text/plain"]).toEqual("12.50\t\nE\tF");
+    });
+
+    it("warns when it writes a cell before the table has read its value", async () => {
+      const result = await renderClipboard(["a", "b"], {
+        textOf: (key) => (key === "b" ? "12.50" : null),
+      });
+      const e = makeClipboardEvent();
+      act(() => result.current.clipboard.onCopy(e));
+      expect(e._data["text/plain"]).toBe("\t12.50");
+      expect(result.current.notifications.statuses).toMatchObject([
+        { variant: "warning", message: "Some values were not copied" },
+      ]);
     });
 
     it("leaves a cell between them empty when it was not copied", async () => {
@@ -704,6 +719,15 @@ describe("table clipboard", () => {
       await waitFor(() =>
         expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("own")),
       );
+    });
+
+    it("ignores the text that describes a copied schematic", async () => {
+      const schematic = { "web application/synnax-schematic+json": "{}" };
+      const { result, ev } = await pasteText({ ...schematic, [TEXT]: "2 nodes" }, [
+        "d",
+      ]);
+      expect(ev.defaultPrevented).toBe(false);
+      expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("D"));
     });
 
     it("sets the channel of a readout by its name", async () => {

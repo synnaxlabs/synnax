@@ -199,6 +199,47 @@ describe("clipboard.useTriggers", () => {
       expect(payloads).toEqual([""]);
     });
 
+    describe("with a copy of another kind", () => {
+      const OTHER = "web application/other";
+
+      const setupKinds = () => {
+        const { result } = renderHook(
+          () => ({
+            cells: clipboard.useTriggers({
+              mime: MIME,
+              container: { current: el },
+              takesText: true,
+            }),
+            nodes: clipboard.useTriggers({ mime: OTHER }),
+          }),
+          { wrapper: clipboard.Provider },
+        );
+        const seen = { cells: pasted(), nodes: pasted(OTHER), texts: pasted(TEXT) };
+        return { ...result.current, seen };
+      };
+
+      it("should give the payload of the copy that wrote the text", async () => {
+        readText.mockResolvedValue("2 nodes");
+        const { cells, nodes, seen } = setupKinds();
+        cells.remember("cells", "1\t2");
+        nodes.remember("nodes", "2 nodes");
+        cells.paste();
+        await vi.waitFor(() => expect(seen.texts).toEqual(["2 nodes"]));
+        expect(seen).toMatchObject({ cells: [""], nodes: ["nodes"] });
+      });
+
+      it("should give the newest of two copies with the same text", async () => {
+        readText.mockResolvedValue("1");
+        const { cells, nodes, seen } = setupKinds();
+        cells.remember("old", "1");
+        nodes.remember("nodes", "1");
+        cells.remember("new", "1");
+        cells.paste();
+        await vi.waitFor(() => expect(seen.cells).toEqual(["new"]));
+        expect(seen.nodes).toEqual([""]);
+      });
+    });
+
     it("should paste the last copy when the browser refuses to read", async () => {
       readText.mockRejectedValue(new DOMException("denied", "NotAllowedError"));
       const { paste, remember, payloads, onBlocked } = setup();

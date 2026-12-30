@@ -26,7 +26,8 @@ import { Scope } from "@/table/scope";
 
 // The "web " prefix is required: Chrome silently drops custom MIME types from
 // the clipboard without it.
-const MIME = "web application/synnax-table+json";
+const MIME_PREFIX = "web application/synnax-";
+const MIME = `${MIME_PREFIX}table+json`;
 const VERSION = 3;
 const TEXT = "text/plain";
 
@@ -40,10 +41,11 @@ interface Payload {
 export interface UseClipboardParams extends Paste.UseTextParams {
   selected: string[];
   /**
-   * @returns the value that a cell shows, for a cell whose config holds none. A copy
-   * gives it to other programs. Without it, these cells are empty there.
+   * @returns the value that a cell shows, for a cell whose config holds none, or null
+   * until the table has read it. A copy gives it to other programs. Without it, these
+   * cells are empty there.
    */
-  textOf?: (cellKey: string) => string;
+  textOf?: (cellKey: string) => string | null;
   /** Receives the cells that a cut copied, to erase them. Without it, a cut copies. */
   onCut?: (cells: string[]) => void;
   /** The element whose clipboard events do the work. */
@@ -147,14 +149,20 @@ const useClipboardBase = ({
     }));
     const payload: Payload = { version: VERSION, cells };
     const json = JSON.stringify(payload);
-    const text = blockTextOf(
-      cells,
-      (i) => Cell.textOf(cells[i].config) ?? textOf?.(keys[i]) ?? "",
+    const texts = cells.map(
+      ({ config }, i) => Cell.textOf(config) ?? (textOf == null ? "" : textOf(keys[i])),
     );
+    const text = blockTextOf(cells, (i) => texts[i] ?? "");
     e.preventDefault();
     e.clipboardData.setData(MIME, json);
     e.clipboardData.setData(TEXT, text);
     remember(json, text);
+    if (texts.includes(null))
+      addStatus({
+        variant: "warning",
+        message: "Some values were not copied",
+        description: "The table had not read them yet. Copy the cells again.",
+      });
     return keys;
   };
 
@@ -174,6 +182,8 @@ const useClipboardBase = ({
     if (isInputOrContentEditable(e)) return;
     const raw = e.clipboardData.getData(MIME);
     if (raw === "") {
+      // The text of a copied schematic only describes it.
+      if (e.clipboardData.types.some((type) => type.startsWith(MIME_PREFIX))) return;
       const text = e.clipboardData.getData(TEXT);
       if (text === "") return;
       e.preventDefault();

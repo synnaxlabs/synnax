@@ -183,7 +183,7 @@ describe("Table paste of a list of channel names", () => {
     cell.dispatchEvent(new ClipboardEvent("paste", init));
     await screen.findByText("Paste 2 channels?");
     const config = async () => configOf(await client.tables.retrieve(key), "a");
-    return { channels, config };
+    return { key, channels, config };
   };
 
   it("says what the channels replace, and puts them in", async () => {
@@ -195,6 +195,26 @@ describe("Table paste of a list of channel names", () => {
         variant: "readout",
         channel: channels[0].key,
       }),
+    );
+  });
+
+  it("asks again when what the channels replace changes during the question", async () => {
+    const { key, channels, config } = await pasteOnFirstCell();
+    const empty = table.cellConfigZ.parse({ variant: "text" });
+    await client.tables.dispatch(
+      key,
+      table.setCell({ cell: { key: "a", config: empty } }),
+    );
+    await waitFor(() => expect(screen.queryByText("Cell A")).toBeNull());
+    fireEvent.click(findLastButton("Channels"));
+    await waitFor(() =>
+      expect(screen.queryByText("Cell A1 loses its text.")).toBeNull(),
+    );
+    await screen.findByText("Paste 2 channels?");
+    expect(await config()).toMatchObject({ variant: "text" });
+    fireEvent.click(findLastButton("Channels"));
+    await waitFor(async () =>
+      expect(await config()).toMatchObject({ channel: channels[0].key }),
     );
   });
 
