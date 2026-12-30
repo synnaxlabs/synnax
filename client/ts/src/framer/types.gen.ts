@@ -59,6 +59,26 @@ export interface HistoryChangeZ extends HistoryChangeZSchema {}
  */
 export const historyChangeZ: HistoryChangeZ = historyChangeZSchema;
 export interface HistoryChange extends z.infer<typeof historyChangeZ> {}
+const unitSelectionZSchema = z.object({
+  /** stored is true to get each sample in the unit that it was recorded in. */
+  stored: z.boolean().default(false),
+  /** texts are the units of channels as text, such as psi. */
+  texts: z.record(channel.keyZ, z.string()).default(() => ({})),
+  /**
+   * keys are the units of channels as keys of the units of each channel. A reader that
+   * opens again names the keys that it got, so a new unit or a new label of a channel
+   * does not change its numbers.
+   */
+  keys: z.record(channel.keyZ, channel.unitKeyZ).default(() => ({})),
+});
+type UnitSelectionZSchema = typeof unitSelectionZSchema;
+export interface UnitSelectionZ extends UnitSelectionZSchema {}
+/**
+ * UnitSelection names the unit that a reader gets each channel in. A channel that it
+ * does not name comes in the unit that the channel has when the reader opens.
+ */
+export const unitSelectionZ: UnitSelectionZ = unitSelectionZSchema;
+export interface UnitSelection extends z.infer<typeof unitSelectionZ> {}
 const deleteRequestZSchema = z.object({
   /** keys are the keys of the channels to delete samples from. */
   keys: channel.keyZ.array().default(() => []),
