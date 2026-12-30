@@ -17,7 +17,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { NotFoundError, UnexpectedError } from "@/errors";
 import { join } from "@/framer/cache/join";
 import { reader } from "@/framer/cache/reader";
@@ -184,11 +184,27 @@ export class Feed {
     });
     // A history change, or a stream that can miss one, also outdates the recordings.
     this.store.onInvalidate((ch, tr) => this.recordings.store.invalidate(ch, tr));
+    let dropped = false;
     this.openStreamer = async (config, { onReopen, onDrop, onMissed, signal }) => {
       const streamer = new HardenedStreamer(
-        openStreamer,
+        async (cfg) => {
+          // The cache can miss the new unit of a channel that changed in an outage.
+          if (dropped) {
+            const lookups = channel.lookups(channel.paramsZ.parse(cfg.channels));
+            await retrieveChannels(lookups, { refresh: true });
+          }
+          return await openStreamer(cfg);
+        },
         { ...config, onMissed },
-        { breaker, onReopen, onDrop, onRetry },
+        {
+          breaker,
+          onReopen,
+          onDrop: (error) => {
+            dropped = true;
+            onDrop(error);
+          },
+          onRetry,
+        },
       );
       signal.addEventListener("abort", () => streamer.close());
       await streamer.start();

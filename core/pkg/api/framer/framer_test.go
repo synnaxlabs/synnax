@@ -2026,7 +2026,7 @@ var _ = Describe("Framer", func() {
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchKeys(data.Key())).
 				Entry(&res).
-				Exec(ctx, nil)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			Expect(res.Units).To(Equal(map[channel.UnitKey]string{1: "psi"}))
 			Expect(res.Unit).To(Equal(channel.UnlabeledUnit))
 		})

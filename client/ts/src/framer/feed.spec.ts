@@ -1125,6 +1125,26 @@ describe("Feed", () => {
       await expect.poll(() => handler.mock.calls.length, POLL).toBeGreaterThan(0);
     });
 
+    it("should read its channels again before it streams them after a reconnect", async () => {
+      const core = createCore();
+      const lookup = vi.fn(core.retrieveChannels);
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const { key } = core.data[0];
+      const sub = direct.subscribe(raw([key], dynamicWindow(TimeSpan.minutes(1))));
+      try {
+        await streaming(core);
+        const refreshed = (): boolean =>
+          lookup.mock.calls.some(
+            ([keys, options]) => keys.includes(key) && options?.refresh === true,
+          );
+        expect(refreshed()).toBe(false);
+        core.restart();
+        await expect.poll(refreshed, POLL).toBe(true);
+      } finally {
+        sub.close();
+      }
+    });
+
     it("should report changes once a failed lookup of their channel lands", async () => {
       const core = createCore();
       let reachable = false;
