@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package text exposes text styles to clients of the Core API. Clients also retrieve
-// the
-// text styles that the Core ships through it.
+// the text styles that the Core ships through it.
 package text
 
 import (
@@ -115,8 +114,8 @@ func (s *Service) Replay() bind.Replay[CreateResponse, text.Key] {
 }
 
 // Create creates the text styles. It returns a validation error when a text style is
-// not
-// valid, a text style with its key exists, or another one has its name in its project.
+// not valid, a text style with its key exists, or another one has its name in its
+// project.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -202,8 +201,7 @@ type DeleteRequest struct {
 }
 
 // Delete deletes the text styles. A key that matches no text style is ignored. It
-// returns
-// a validation error for a built-in text style, and then deletes none of them.
+// returns a validation error for a built-in text style, and then deletes none of them.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,

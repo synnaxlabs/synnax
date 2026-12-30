@@ -39,8 +39,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db  *gorp.DB
 	svc *service.Layer
-	// create, del, dispatch, and retrieve run their routes as the API layer
-	// binds them.
+	// create, del, dispatch, and retrieve run their routes as the API layer binds them.
 	create freighter.UnaryHandler[
 		apitext.CreateRequest,
 		apitext.CreateResponse,
