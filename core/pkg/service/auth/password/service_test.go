@@ -1297,11 +1297,12 @@ var _ = Describe("Rehash", func() {
 			WeakHashes: new(true),
 		}))
 		createHash(ctx, db, alice, name, old)
+		// the login can hold the only hash slot while change runs
+		changed := hash(ctx, svc, "changed-password")
 		changing.change = func() {
 			defer GinkgoRecover()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).
-					SetHash(ctx, alice, hash(ctx, svc, "changed-password"))
+				return svc.NewWriter(tx).SetHash(ctx, alice, changed)
 			})).To(Succeed())
 		}
 		MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
