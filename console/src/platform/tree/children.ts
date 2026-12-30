@@ -144,3 +144,36 @@ export const placeIn = (
   key: Store.createPlacedKey(parent, res.id),
   place,
 });
+
+/** Returns the source with the keys of its resources on a linked Core. */
+export const fromCore = (core: string, source: Source): Source => {
+  const resources = new WeakMap<Resource, Resource>();
+  const windows = new WeakMap<Window, Window>();
+  const convert = (r: Resource): Resource => {
+    let converted = resources.get(r);
+    if (converted == null) {
+      converted = { ...r, key: Store.createCoreKey(core, r.key) };
+      resources.set(r, converted);
+    }
+    return converted;
+  };
+  const convertWindow = (w: Window): Window => {
+    let converted = windows.get(w);
+    if (converted == null) {
+      converted = { ...w, resources: w.resources.map(convert) };
+      windows.set(w, converted);
+    }
+    return converted;
+  };
+  return {
+    retrieve: async () => convertWindow(await source.retrieve()),
+    more: source.more,
+    retrieveAll: async () => (await source.retrieveAll()).map(convert),
+    getCached: () => {
+      const cached = source.getCached();
+      return cached == null ? undefined : convertWindow(cached);
+    },
+    onChange: (handler) =>
+      source.onChange((w) => handler(w == null ? undefined : convertWindow(w))),
+  };
+};

@@ -392,3 +392,36 @@ export const LinkedProvider = ({
     </WindowContext>
   );
 };
+
+export interface PageProviderProps extends PropsWithChildren {
+  client: Synnax;
+}
+
+/**
+ * Gives its children the client of another Core on the page only, for parts that read
+ * records and draw no telemetry. A {@link LinkedProvider} also reaches the worker.
+ */
+export const PageProvider = ({ client, children }: PageProviderProps): ReactElement => {
+  const window = useWindow();
+  return (
+    <WindowContext value={window}>
+      <ClientContext value={client}>{children}</ClientContext>
+    </WindowContext>
+  );
+};
+
+/** Returns the client of each linked Core, by the key of its link. */
+export const useLinked = (links: link.Key[]): ReadonlyMap<link.Key, Synnax> => {
+  const pool = usePoolContext();
+  const keys = useMemoDeepEqual(links);
+  const [clients, setClients] = useState<ReadonlyMap<link.Key, Synnax>>(new Map());
+  useEffect(() => {
+    if (pool == null) return;
+    setClients(new Map(keys.map((key) => [key, pool.acquire(key)])));
+    return () => {
+      setClients(new Map());
+      keys.forEach((key) => pool.release(key));
+    };
+  }, [pool, keys]);
+  return clients;
+};

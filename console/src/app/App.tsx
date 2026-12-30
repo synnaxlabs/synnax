@@ -66,15 +66,17 @@ export const App = ({ workerURL, invite }: AppProps): ReactElement => (
                   <Errors.OverlayWithStore>
                     <FileBrowser.Provider>
                       <CoreScope.ScopeContext value={CoreLink.Scope}>
-                        <Panel.Context>
-                          <Tree.Context>
-                            <Task.Context>
-                              <Vis.Canvas>
-                                <Window.Window />
-                              </Vis.Canvas>
-                            </Task.Context>
-                          </Tree.Context>
-                        </Panel.Context>
+                        <CoreLink.Partners>
+                          <Panel.Context>
+                            <Tree.Context>
+                              <Task.Context>
+                                <Vis.Canvas>
+                                  <Window.Window />
+                                </Vis.Canvas>
+                              </Task.Context>
+                            </Tree.Context>
+                          </Panel.Context>
+                        </CoreLink.Partners>
                       </CoreScope.ScopeContext>
                     </FileBrowser.Provider>
                   </Errors.OverlayWithStore>

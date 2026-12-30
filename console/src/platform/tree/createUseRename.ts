@@ -19,7 +19,11 @@ export interface CreateUseRenameParams<K extends record.Key> {
   useUpdate: Flux.UseUpdate<record.KeyedNamed<K>>;
   resourceID: (key: K) => resource.ID;
   convertKey: (key: string) => K;
+  /** Returns a function that runs with the new name before the rename goes out. */
+  useBefore?: () => (id: resource.ID, name: string) => Promise<void>;
 }
+
+const useNothing = () => async () => {};
 
 /**
  * Returns a hook that renames a resource in place: the tree item's name turns editable,
@@ -29,14 +33,17 @@ export const createUseRename = <K extends record.Key>({
   useUpdate,
   resourceID,
   convertKey,
+  useBefore = useNothing,
 }: CreateUseRenameParams<K>): (() => (resource: Resource) => void) => {
   const useRename = () => {
+    const before = useBefore();
     const { update } = useUpdate({
       beforeUpdate: async ({ data }: Flux.BeforeUpdateParams<record.KeyedNamed<K>>) => {
         const [name, renamed] = await Text.asyncEdit(
           List.itemNameID(resource.idToString(resourceID(data.key))),
         );
         if (!renamed) return false;
+        await before(resourceID(data.key), name);
         return { ...data, name };
       },
     });

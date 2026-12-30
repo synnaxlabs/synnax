@@ -28,9 +28,12 @@ const { useResult } = Flux.createRetrieve<typeof LINKS, link.Link[]>({
   onWindow: true,
 });
 
+/** Returns the links of the Core of the window, or null while they load. */
+export const useLinks = (): link.Link[] | null => useResult(LINKS).data ?? null;
+
 /** Points its children at a linked Core, by the cluster key of that Core. */
 export const Scope: CoreScope.Scope = ({ core, children }): ReactElement | null => {
-  const { data: links } = useResult(LINKS);
+  const links = useLinks();
   if (links == null) return null;
   const link = links.find(({ status }) => status?.details.cluster === core);
   if (link == null)

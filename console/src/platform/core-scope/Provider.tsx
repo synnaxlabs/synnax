@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { project, Synnax as Client } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
-import { Panel } from "@synnaxlabs/pluto";
+import { Panel, Synnax } from "@synnaxlabs/pluto";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 
 export interface ScopeProps extends PropsWithChildren {
@@ -57,4 +58,37 @@ export const Provider = ({ core, children }: ProviderProps): ReactElement => {
 /** Points its children at the Core that has the resource of the current tab. */
 export const Tab = ({ children }: PropsWithChildren): ReactElement => (
   <Provider core={Panel.useTabCore()}>{children}</Provider>
+);
+
+/** A project of a linked Core that shows as one with the selected project. */
+export interface Partner {
+  /** The cluster key of the Core. */
+  core: string;
+  client: Client;
+  project: project.Key;
+}
+
+const [PartnersContext, usePartnersContext] = context.create<Partner[]>({
+  defaultValue: [],
+  displayName: "CoreScope.PartnersContext",
+});
+
+export { PartnersContext };
+
+/** Returns the projects of linked Cores that show as one with the selected project. */
+export const usePartners = (): Partner[] => usePartnersContext();
+
+export interface PageProps extends PropsWithChildren {
+  core: string;
+  client: Client;
+}
+
+/**
+ * Points its children at a Core on the page only. For rows and menus, which read
+ * records and draw no telemetry.
+ */
+export const Page = ({ core, client, children }: PageProps): ReactElement => (
+  <Synnax.PageProvider client={client}>
+    <KeyContext value={core}>{children}</KeyContext>
+  </Synnax.PageProvider>
 );

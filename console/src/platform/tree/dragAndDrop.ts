@@ -21,6 +21,7 @@ import type { GetResource } from "@/platform/tree/types";
 
 export interface UseDragAndDropProps {
   client: Synnax;
+  partners: { core: string; client: Synnax; root: resource.ID }[];
   store: Store.Store;
   root: resource.ID;
   resolveItem: (type: resource.Type) => Item;
@@ -50,6 +51,7 @@ export interface DragAndDrop {
 /** Drags the selection, or the item alone when it is not selected, between items. */
 export const useDragAndDrop = ({
   client,
+  partners,
   store,
   root,
   resolveItem,
@@ -64,6 +66,32 @@ export const useDragAndDrop = ({
   const resolveColorRef = useSyncedRef(Color.useResolve());
 
   const rootKey = resource.idToString(root);
+
+  const atCore = (core: string | null) =>
+    core == null ? { client, root } : partners.find((p) => p.core === core);
+
+  const byCore = (keys: string[]) => Map.groupBy(keys, Store.coreOf);
+
+  // Returns the folder of the node on the Core, and makes its path there when it is
+  // missing. An item moves on the Core that has it.
+  const ensurePart = async (
+    key: string,
+    core: string | null,
+  ): Promise<resource.ID | undefined> => {
+    const existing = store.partOn(key, core);
+    if (existing != null || key === rootKey) return existing;
+    const at = atCore(core);
+    const node = store.get(key);
+    if (at == null || node?.id.type !== "group") return undefined;
+    const parent = await ensurePart(store.getParent(key) ?? rootKey, core);
+    if (parent == null) return undefined;
+    const { key: made } = await at.client.groups.create({
+      name: node.name,
+      scope: root.type,
+      parent,
+    });
+    return { type: "group", key: made };
+  };
 
   // Returns null when the drop moves nothing, moves an item into itself, breaks a rule
   // of the destination's item, or lacks the permission to move.
@@ -87,18 +115,27 @@ export const useDragAndDrop = ({
     if (haulMoved.length === 0 || haulMoved.some(({ key }) => above.has(key)))
       return null;
     const moved = haulMoved.map(({ key }) => ({
-      id: resource.parseID(key),
+      id: Store.parseKey(key),
       name: store.get(key)?.name ?? key,
       ancestors: store.getAncestors(key),
     }));
-    if (moved.every(({ ancestors }) => resource.idToString(ancestors[0]) === key))
+    // Each item has the IDs of its own Core above it, so the nodes tell where it sits.
+    if (haulMoved.every((item) => (store.getParent(item.key) ?? rootKey) === key))
       return null;
     const move = { source, items, root, destination, ancestors, moved };
     if (!item.canDrop(move)) return null;
     // A drop re-parents the dragged items, so the grant is read on them and not on the
     // destination.
-    const id = dropped.map((item) => resource.parseID(item.key));
-    return Access.updateGranted({ client, id }) ? move : null;
+    const granted = [...byCore(dropped.map((item) => item.key))].every(
+      ([core, keys]) => {
+        const at = atCore(core);
+        return (
+          at != null &&
+          Access.updateGranted({ client: at.client, id: keys.map(Store.parseKey) })
+        );
+      },
+    );
+    return granted ? move : null;
   };
 
   const canDrop = (key: string, dragging: Haul.DraggingState): boolean =>
@@ -112,8 +149,25 @@ export const useDragAndDrop = ({
     const move = resolveMove(key, props);
     if (move == null || drop == null) return [];
     const { destination, ancestors, moved } = move;
-    const keys = moved.map(({ id }) => resource.idToString(id));
+    const keys = Tree.filterHaulItems(props.items)
+      .map((item) => item.key)
+      .filter((k) => moved.some(({ id }) => resource.idsEqual(id, Store.parseKey(k))));
     contract(...keys);
+    const linked = keys.some((k) => Store.coreOf(k) != null);
+    if (linked || store.partOn(key, null) == null) {
+      handleError(async () => {
+        for (const [core, items] of byCore(keys)) {
+          const at = atCore(core);
+          const id = await ensurePart(key, core);
+          if (at == null || id == null)
+            throw new Error("The folder does not exist on the Core that has the item.");
+          await at.client.batch.send(
+            at.client.groups.moveRequests(items.map(Store.parseKey), id),
+          );
+        }
+      }, "Failed to move resources");
+      return keys.map(Tree.createHaulItem);
+    }
     handleError(
       async () =>
         await drop({
@@ -134,7 +188,9 @@ export const useDragAndDrop = ({
       selectedRef.current.includes(key) ? selectedRef.current : [key],
     );
     const items = getResource(dragged).flatMap((res) => [
-      Tree.createHaulItem(resource.idToString(res.id)),
+      Tree.createHaulItem(
+        Store.coreOf(res.key) == null ? resource.idToString(res.id) : res.key,
+      ),
       ...resolveItem(res.id.type).haulItems(res, client),
     ]);
     const pressed = getResource(key);
