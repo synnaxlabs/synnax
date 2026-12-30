@@ -156,6 +156,25 @@ var _ = Describe("Units", func() {
 		})
 	})
 
+	DescribeTable("Should make a module that gives a name to a channel ignore its unit",
+		func(ctx SpecContext, declaration, name string) {
+			ch := late(ctx, "au_named")
+			module := create(ctx, arc.TypeModule, "au_names", declaration)
+			importer := create(ctx, arc.TypeAutomation, "au_reads_name",
+				"import au_names\n\nau_names."+name+" > 50bar -> au_out")
+			used(ctx, module, ch.Key())
+			used(ctx, importer, ch.Key())
+			before := MustSucceed(svc.CompileProgram(ctx, importer)).Program.WASM
+			label(ctx, &ch, "psi")
+			adopt(ctx, first(ch), nil)
+			Expect(MustSucceed(svc.CompileProgram(ctx, importer)).Program.WASM).
+				To(Equal(before))
+		},
+		Entry("on its own", "export limit := au_named", "limit"),
+		Entry("in a struct", "export struct tank { pt chan f64 bar, }\n"+
+			"export ox := tank{pt = au_named}", "ox.pt"),
+	)
+
 	Describe("AdoptUnits", func() {
 		var (
 			key arc.Key
