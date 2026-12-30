@@ -12,8 +12,8 @@
   (4 rem) above the other fields.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
-  that creates an item, a text button that imports the item instead (Import group in
-  Create group, Import symbol in the editor of a new symbol). A dialog that deletes for
+  that creates an item, a text button that imports the item instead (Import folder in
+  Create folder, Import symbol in the editor of a new symbol). A dialog that deletes for
   good says "This cannot be undone." there. Under a body, the footer lines up with the
   content edge of the body: a leading summary starts on it, with its description under
   its message, not centered, and the last button ends on it.

@@ -68,11 +68,11 @@
 - A search action in a resource toolbar header turns the title into a field. The search
   glyph sits where the title icon was, and the term starts at the title text.
 - While the field is open, the header holds a toggle that shows the results in their
-  groups, and a close button. Esc or the close button ends the search, and the tree
+  folders, and a close button. Esc or the close button ends the search, and the tree
   comes back as it was.
-- In the flat layout, each match shows the name of its group at gray step 8. The part of
-  each word that the term matches takes the primary color: its start for a prefix, and
-  the whole word for a match within one edit.
+- In the flat layout, each match shows the name of its folder at gray step 8. The part
+  of each word that the term matches takes the primary color: its start for a prefix,
+  and the whole word for a match within one edit.
 - At most 100 matches show. A closing line says when more exist.
 
 ## Ranges toolbar
@@ -118,14 +118,14 @@
 ## Visualizations toolbar
 
 - The toolbar lists the open project only, never every project. It holds the project's
-  groups, then its visualizations in no group. It never lists panels: the panel strip
+  folders, then its visualizations in no folder. It never lists panels: the panel strip
   does.
 - Its "+" opens a picker of visualizations only, "Create visualization".
-- A drop on empty space moves the visualizations out of their groups, to the top of the
+- A drop on empty space moves the visualizations out of their folders, to the top of the
   project. "Move to project" in a visualization's menu moves it to another project.
 - Projects are created, switched, renamed, and deleted in the project selector, not in
   this toolbar.
-- "By kind" sections (schematics, plots, logs) were rejected: the user's groups order
+- "By kind" sections (schematics, plots, logs) were rejected: the user's folders order
   the list.
 
 ## Search palette

@@ -668,7 +668,7 @@ describe("Schematic toolbar Symbols", () => {
 
   it("duplicates a built-in symbol into a group it creates", async () => {
     await renderSymbolsToolbar();
-    fireEvent.click(within(await openDuplicateTo()).getByText("Create group…"));
+    fireEvent.click(within(await openDuplicateTo()).getByText("Create folder…"));
     const input = await screen.findByPlaceholderText<HTMLInputElement>("Name");
     const name = uniqueName("dup_grp");
     fireEvent.change(input, { target: { value: name } });
@@ -719,9 +719,9 @@ describe("Schematic toolbar Symbols", () => {
     expect(screen.queryByText("Duplicate to")).toBeNull();
   });
 
-  it("should create a symbol group through Create group and select it", async () => {
+  it("should create a symbol group through Create folder and select it", async () => {
     const { key, store } = await renderSymbolsToolbar();
-    fireEvent.click(await screen.findByText("Create group"));
+    fireEvent.click(await screen.findByText("Create folder"));
     const input = await screen.findByPlaceholderText<HTMLInputElement>("Name");
     const name = uniqueName("new_grp");
     fireEvent.change(input, { target: { value: name } });
@@ -746,11 +746,11 @@ describe("Schematic toolbar Symbols", () => {
     ).toBe(created.key);
   });
 
-  it("should offer an import of a group in the Create group dialog", async () => {
+  it("should offer an import of a group in the Create folder dialog", async () => {
     await renderSymbolsToolbar();
-    fireEvent.click(await screen.findByText("Create group"));
+    fireEvent.click(await screen.findByText("Create folder"));
     await screen.findByPlaceholderText("Name");
-    fireEvent.click(screen.getByRole("button", { name: "Import group" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import folder" }));
     expect(await screen.findByText(GROUP_IMPORT_PROMPT)).toBeDefined();
     expect(screen.queryByPlaceholderText("Name")).toBeNull();
   });
@@ -1058,7 +1058,7 @@ describe("schematic/toolbar/Symbols permissions", () => {
     // read after the grid settles.
     expect(await screen.findByText("No symbols found")).toBeDefined();
     expect(screen.queryByText("Create symbol")).toBeNull();
-    expect(screen.queryByText("Create group")).toBeNull();
+    expect(screen.queryByText("Create folder")).toBeNull();
   });
 
   it("should withhold symbol and group rename from an editor who cannot update them", async () => {
@@ -1084,7 +1084,7 @@ describe("schematic/toolbar/Symbols permissions", () => {
     });
     const { grp } = await createRemoteSymbolGroup([]);
     await renderSymbolsToolbar(editor);
-    expect(await screen.findByText("Create group")).toBeDefined();
+    expect(await screen.findByText("Create folder")).toBeDefined();
     fireEvent.click(await screen.findByText(grp.name));
     expect(await screen.findByText("Create symbol")).toBeDefined();
   });
@@ -1097,7 +1097,7 @@ describe("schematic/toolbar/Symbols permissions", () => {
     expect(screen.queryByText("Duplicate to")).toBeNull();
   });
 
-  it("should withhold Create group from an editor who cannot add groups", async () => {
+  it("should withhold Create folder from an editor who cannot add groups", async () => {
     await renderSymbolsToolbar(
       await createEditor({ create: [schematicClient.symbol.TYPE_RESOURCE_ID] }),
     );
@@ -1105,7 +1105,7 @@ describe("schematic/toolbar/Symbols permissions", () => {
     fireEvent.contextMenu(await screen.findByText("Ball"));
     fireEvent.click(await screen.findByText("Duplicate to"));
     await screen.findByLabelText("Duplicate to");
-    expect(screen.queryByText("Create group…")).toBeNull();
+    expect(screen.queryByText("Create folder…")).toBeNull();
   });
 
   const openSymbolMenu = async (as: Synnax) => {

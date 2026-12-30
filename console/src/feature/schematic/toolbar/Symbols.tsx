@@ -357,7 +357,7 @@ export const Symbols = ({
     handleError(async () => {
       const created = await createGroup({ offerImport: true });
       if (created != null) handleSelect(created);
-    }, "Failed to create group");
+    }, "Failed to create folder");
   let list: ReactElement;
   if (searching)
     list = (
@@ -406,7 +406,7 @@ export const Symbols = ({
               className={CSS.BE("schematic", "symbols", "groups-create")}
               onClick={handleCreateGroup}
             >
-              Create group
+              Create folder
             </Button.CreateListItem>
           )}
         </Flex.Box>

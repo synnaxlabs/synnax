@@ -62,7 +62,7 @@ const renderScopeTree = async () => {
 const createAtRoot = async () => {
   const fixture = await renderScopeTree();
   await openTreeRootContextMenu();
-  fireEvent.click(await screen.findByText("Create group"));
+  fireEvent.click(await screen.findByText("Create folder"));
   return { ...fixture, editable: await awaitTextEditingElement() };
 };
 
@@ -110,7 +110,7 @@ describe("useCreateEmpty", () => {
     });
     await screen.findByText(existing.name);
     await openTreeRootContextMenu();
-    fireEvent.click(await screen.findByText("Create group"));
+    fireEvent.click(await screen.findByText("Create folder"));
     const editable = await awaitTextEditingElement();
     const name = uniqueName("grp");
     await act(async () => {
