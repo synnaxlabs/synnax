@@ -194,6 +194,19 @@ var _ = Describe("NewClashMigration", func() {
 		Expect(folders[first]).To(Equal("pressure"))
 	})
 
+	It("Should not give a trimmed folder its spaces back beside a channel", func(
+		ctx SpecContext,
+	) {
+		channels, folders := migrate(
+			ctx,
+			append([]gorp.Migration{v1.FolderNameRuleMigration}, clash...),
+			[]v1.Channel{channel(1, "Rigs", nil)},
+			folder(first, "Rigs ", nil),
+		)
+		Expect(channels[1]).To(Equal("Rigs"))
+		Expect(folders[first]).To(Equal("Rigs_2"))
+	})
+
 	It("Should rename a top-level channel that holds the name of the metrics folder",
 		func(ctx SpecContext) {
 			channels, folders := migrate(

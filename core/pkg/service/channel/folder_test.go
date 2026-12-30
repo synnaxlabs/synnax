@@ -29,7 +29,6 @@ var _ = Describe("CheckFolderName", func() {
 		},
 		Entry("dashes and capitals", "PT-FU-01"),
 		Entry("an inner space", "Stand A"),
-		Entry("spaces around a name", " pt "),
 		Entry("digits only", "2024"),
 		Entry("letters of other scripts", "圧力 \u00E9"),
 		Entry("a symbol with no variation selector", "💧"),
@@ -43,6 +42,8 @@ var _ = Describe("CheckFolderName", func() {
 				To(MatchError(validate.ErrValidation))
 		},
 		Entry("spaces only", "   "),
+		Entry("a space at the start", " pt"),
+		Entry("a space at the end", "pt "),
 		Entry("the separator", "a.b"),
 		Entry("a lone separator", "."),
 		Entry("a control character (Cc)", "a\x00b"),

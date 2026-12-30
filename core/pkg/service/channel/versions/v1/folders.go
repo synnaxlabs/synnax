@@ -23,14 +23,15 @@ import (
 )
 
 // FolderNameRuleMigration renames each stored channel folder whose name a path cannot
-// hold, or whose name in NFC an earlier folder in the same parent holds, and stages
-// each rename (StageRename). Names in NFC come first, then the rest, each by key, which
-// is a random order for v4 UUIDs. A new name is the old one with each '.' as '_' and
-// each invalid byte as U+FFFD, in NFC, or "folder" when that is empty, with the first
-// suffix (_2, _3) that no other folder in the same parent holds. It writes each name
-// that it keeps in NFC, with no staged rename. It leaves each top-level MetricsFolder
-// to the clash pass, which knows the one that the Core uses, and each folder of another
-// scope as it is. It runs after the step of the group table that sets each parent.
+// hold, whose name starts or ends with whitespace, or whose name in NFC an earlier
+// folder in the same parent holds, and stages each rename (StageRename). Names in NFC
+// come first, then the rest, each by key, which is a random order for v4 UUIDs. A new
+// name is the old one with each '.' as '_' and each invalid byte as U+FFFD, in NFC,
+// with no whitespace at its ends, or "folder" when that is empty, with the first suffix
+// (_2, _3) that no other folder in the same parent holds. It writes each name that it
+// keeps in NFC, with no staged rename. It leaves each top-level MetricsFolder to the
+// clash pass, which knows the one that the Core uses, and each folder of another scope
+// as it is. It runs after the step of the group table that sets each parent.
 var FolderNameRuleMigration = migrate.New("v63_folder_name_rule", migrateFolderNameRule)
 
 // folderSibling is a name in a parent, or at the top when parent is zero.

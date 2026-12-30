@@ -40,24 +40,20 @@ func isPathSegment(s string) bool {
 	return true
 }
 
-// checkSegment returns a validation error when a path cannot hold name, the name of a
-// channel or a folder. It leaves an empty name to its caller.
-func checkSegment(name string) error {
-	if name == "" || isPathSegment(name) {
+// checkName returns a validation error when a channel or a folder cannot take name: a
+// path cannot hold it, or it starts or ends with a space. It leaves an empty name to
+// its caller.
+func checkName(name string) error {
+	if name == "" {
 		return nil
 	}
-	return validate.Errorf(
-		"'%s' must hold a visible character, and no '.' or invisible character", name,
-	)
-}
-
-// checkName returns a validation error when a channel cannot take name: a path cannot
-// hold it, or it starts or ends with a space. It leaves an empty name to its caller.
-func checkName(name string) error {
-	if err := checkSegment(name); err != nil {
-		return err
+	if !isPathSegment(name) {
+		return validate.Errorf(
+			"'%s' must hold a visible character, and no '.' or invisible character",
+			name,
+		)
 	}
-	// checkSegment refuses every other whitespace character.
+	// isPathSegment refuses every other whitespace character.
 	if strings.HasPrefix(name, " ") || strings.HasSuffix(name, " ") {
 		return validate.Errorf("'%s' must not start or end with a space", name)
 	}

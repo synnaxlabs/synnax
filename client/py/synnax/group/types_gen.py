@@ -54,7 +54,7 @@ class Group(BaseModel):
     """
 
     key: Key
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     scope: resource.Type
     parent: resource.ID | None = None
 
@@ -125,7 +125,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class RetrieveResponse(BaseModel):

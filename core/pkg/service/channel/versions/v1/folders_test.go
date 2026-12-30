@@ -71,7 +71,7 @@ var _ = Describe("FolderNameRuleMigration", func() {
 		return names
 	}
 
-	DescribeTable("Should rewrite a name that a path cannot hold and stage it",
+	DescribeTable("Should rewrite a name that breaks the rule and stage it",
 		func(ctx SpecContext, name, expected string, reason v1.Reason) {
 			Expect(migrate(ctx, folder(first, name, nil))[first]).To(Equal(expected))
 			Expect(MustSucceed(v1.StagedRenames(db))).To(ConsistOf(
@@ -87,6 +87,11 @@ var _ = Describe("FolderNameRuleMigration", func() {
 			v1.ReasonInvalidBytes,
 		),
 		Entry("an empty name", "", "folder", v1.ReasonEmpty),
+		Entry("spaces alone", "  ", "folder", v1.ReasonEmpty),
+		Entry("a no-break space alone", "\u00A0", "folder", v1.ReasonEmpty),
+		Entry("a space at the start", " Stand A", "Stand A", v1.ReasonOuterSpace),
+		Entry("a tab at the end", "Stand A\t", "Stand A", v1.ReasonOuterSpace),
+		Entry("spaces and a separator", " Stand.A ", "Stand_A", v1.ReasonSeparator),
 	)
 
 	DescribeTable("Should keep a name that breaks the rule but not a path",
@@ -95,7 +100,7 @@ var _ = Describe("FolderNameRuleMigration", func() {
 			Expect(MustSucceed(v1.StagedRenames(db))).To(BeEmpty())
 		},
 		Entry("a zero-width space", "Stand\u200BA"),
-		Entry("a no-break space alone", "\u00A0"),
+		Entry("a tab inside", "Stand\tA"),
 	)
 
 	It("Should write a kept name in NFC with no staged rename", func(ctx SpecContext) {
@@ -174,6 +179,31 @@ var _ = Describe("FolderNameRuleMigration", func() {
 			)
 			Expect(names[first]).To(Equal("Stand_A"))
 			Expect(names[second]).To(Equal("Stand_A_2"))
+		})
+
+	It("Should number a trimmed name that a sibling with a higher key holds",
+		func(ctx SpecContext) {
+			parent := groupID(third)
+			names := migrate(
+				ctx,
+				folder(first, "Stand A ", nil),
+				folder(second, "Stand A", nil),
+				folder(third, "Rigs", nil),
+				folder(uuid.New(), "Stand A_2", &parent),
+			)
+			Expect(names[first]).To(Equal("Stand A_2"))
+			Expect(names[second]).To(Equal("Stand A"))
+		})
+
+	It("Should leave a trimmed metrics folder beside the one of the Core",
+		func(ctx SpecContext) {
+			names := migrate(
+				ctx,
+				folder(first, " "+v1.MetricsFolder, nil),
+				folder(second, v1.MetricsFolder, nil),
+			)
+			Expect(names[first]).To(Equal(v1.MetricsFolder + "_2"))
+			Expect(names[second]).To(Equal(v1.MetricsFolder))
 		})
 
 	It("Should rename a channel folder's '.' and leave a device folder's",

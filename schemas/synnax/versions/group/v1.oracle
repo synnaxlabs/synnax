@@ -12,8 +12,9 @@ import "schemas/synnax/versions/resource/v0"
 Key = v0.Key
 
 Group struct extends v0.Group {
-    name   {
-        @validate required
+    name   resource.Name {
+        @doc value           "is a human-readable name for the group."
+        @validate min_length 1
     }
     scope  resource.Type {
         @doc value """

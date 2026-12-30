@@ -24,7 +24,7 @@ Group struct {
         @doc value "is the unique identifier for this group."
         @key
     }
-    name   string        {
+    name   resource.Name {
         @doc value    "is a human-readable name for the group."
         @filter
         @index sorted

@@ -57,7 +57,7 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 			}
 			continue
 		}
-		base := sanitizeChannelName(c.Name)
+		base := sanitizeName(c.Name)
 		if base == "" {
 			base = "channel_" + c.Key().String()
 		}
@@ -68,7 +68,7 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 			tx,
 			c.ResourceID(),
 			c.Name,
-			channelRenameReason(c.Name),
+			renameReason(c.Name),
 		); err != nil {
 			return err
 		}
@@ -106,7 +106,7 @@ func markMoves(channels []Channel) ([]bool, set.Set[string]) {
 		taken   = make(set.Set[string], len(channels))
 	)
 	for i, c := range channels {
-		if !c.Internal && (needsRename(c.Name) || hasOuterSpace(c.Name)) {
+		if !c.Internal && needsRename(c.Name) {
 			moves[i] = true
 			continue
 		}

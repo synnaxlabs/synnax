@@ -70,9 +70,7 @@ var _ = Describe("Folder rule", func() {
 			})).To(Succeed())
 		},
 		Entry("a zero-width space", "Stand\u200BA"),
-		Entry("a no-break space alone", "\u00A0"),
 		Entry("a tab", "Stand\tA"),
-		Entry("spaces alone", "   "),
 	)
 
 	It("Should rename a stored channel folder to the kept name that it holds",
