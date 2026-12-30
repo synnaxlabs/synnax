@@ -3910,7 +3910,6 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "getrandom 0.4.4",
- "hmac",
  "http-body-util",
  "hyper",
  "hyper-util",

@@ -76,11 +76,10 @@ pub struct Module {
 /// is missing or damaged. Several processes can call it at once. Program is the path of
 /// a program that calls [`run_setup_command`].
 pub fn setup(dir: &Path, program: &Path) -> io::Result<Module> {
-    if FILES.is_empty() {
-        return Err(io::Error::other(
-            "the Console has no OpenSSL FIPS module for this system",
-        ));
-    }
+    let (library, _) = FILES
+        .first()
+        .ok_or("the Console has no OpenSSL FIPS module for this system")
+        .map_err(io::Error::other)?;
     // OpenSSL finds a provider by its file name, so the folder has the hash.
     let dir = std::path::absolute(dir)?.join(format!("openssl-fips-{ID}"));
     fs::create_dir_all(&dir)?;
@@ -91,7 +90,7 @@ pub fn setup(dir: &Path, program: &Path) -> io::Result<Module> {
     write(&empty, b"")?;
     let config = dir.join("fipsmodule.cnf");
     if !configured(&config) {
-        install(&dir, &empty, &config, program)?;
+        install(&dir, library, &empty, &config, program)?;
     }
     Ok(Module { dir, config })
 }
@@ -125,11 +124,17 @@ fn configured(config: &Path) -> bool {
     fs::read_to_string(config).is_ok_and(|text| text.contains(CHECKSUM))
 }
 
-fn install(dir: &Path, empty: &Path, config: &Path, program: &Path) -> io::Result<()> {
+fn install(
+    dir: &Path,
+    library: &str,
+    empty: &Path,
+    config: &Path,
+    program: &Path,
+) -> io::Result<()> {
     let tmp = temporary(config);
     let output = Command::new(program)
         .args(["openssl", "fipsinstall", "-pedantic", "-module"])
-        .arg(format!("./{}", FILES[0].0))
+        .arg(format!("./{library}"))
         .arg("-out")
         .arg(tmp.file_name().unwrap_or_default())
         // Windows looks for the libraries that the module needs in the working
@@ -141,14 +146,18 @@ fn install(dir: &Path, empty: &Path, config: &Path, program: &Path) -> io::Resul
         .env_remove("OPENSSL_WIN32_UTF8")
         .stdin(Stdio::null())
         .output()?;
-    let result = if output.status.success() {
-        fs::rename(&tmp, config)
-    } else {
+    let result = if !output.status.success() {
         Err(io::Error::other(format!(
             "the setup of the FIPS module failed, {}: {}",
             output.status,
             String::from_utf8_lossy(&output.stderr).trim()
         )))
+    } else if !configured(&tmp) {
+        Err(io::Error::other(
+            "the setup of the FIPS module wrote another checksum than the pinned one",
+        ))
+    } else {
+        fs::rename(&tmp, config)
     };
     result.or_else(|e| {
         let _ = fs::remove_file(&tmp);
