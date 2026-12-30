@@ -173,6 +173,17 @@ describe("Tooltip", () => {
     expect(texts(recorder).some((t) => t.endsWith("more"))).toBe(false);
   });
 
+  it("should show each value with the units of its line", () => {
+    const { recorder, component } = mount();
+    const results = [{ ...found("a", 1), units: "bar" }, found("b", 2)];
+    frame(component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => results,
+      region: REGION,
+    });
+    expect(texts(recorder)).toEqual(expect.arrayContaining(["1 bar", "2"]));
+  });
+
   it("should end with the count of lines that do not fit in the plot", () => {
     const { recorder, component } = mount();
     const results = Array.from({ length: 12 }, (_, i) => found(`line-${i}`, i));

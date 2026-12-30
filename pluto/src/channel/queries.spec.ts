@@ -370,6 +370,40 @@ describe("queries", () => {
     });
   });
 
+  describe("unit", () => {
+    const createIn = (dataType: DataType, unit: string) =>
+      client.channels.create({ name: id.create(), dataType, virtual: true, unit });
+
+    const unitOf = async (key: number) => {
+      const { result } = renderHook(() => Channel.useResultUnit({ key }), { wrapper });
+      await waitFor(() => expect(result.current.variant).toBe("success"));
+      return result.current.data;
+    };
+
+    it("should follow a change of the unit", async () => {
+      const { key } = await createIn(DataType.FLOAT32, "");
+      const { result } = renderHook(() => Channel.useResultUnit({ key }), { wrapper });
+      await waitFor(() => expect(result.current.data).toBe(""));
+      await act(async () => {
+        await client.channels.dispatch(key, channel.setUnit({ unit: "psi" }));
+      });
+      await waitFor(() => expect(result.current.data).toBe("psi"));
+      expect(Channel.cachedUnit(client, key)).toBe("psi");
+    });
+
+    it("should be empty for a channel that holds no numbers", async () => {
+      const { key } = await createIn(DataType.STRING, "psi");
+      expect(await unitOf(key)).toBe("");
+      expect(Channel.cachedUnit(client, key)).toBe("");
+    });
+
+    it("should be empty for a channel that the client does not hold", async () => {
+      const other = createTestClient();
+      const { key } = await createIn(DataType.FLOAT32, "psi");
+      expect(Channel.cachedUnit(other, key)).toBe("");
+    });
+  });
+
   describe("useResultKind", () => {
     it("should read the icon and flags of a channel and keep them across a rename", async () => {
       const ch = await newVirtualChannel(client);

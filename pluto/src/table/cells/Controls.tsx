@@ -413,12 +413,13 @@ export const Setpoint = (
   const [fillColor] = Color.useValues([props.fillColor]);
   // The field, its last command, the command it sends, and the number that the device
   // reports are all in this unit.
-  const { unit: units } = Readout.useUnit(commandChannel, props.units);
+  const { unit: units, conversion } = Readout.useUnit(commandChannel, props.units);
   const { deleted, disabled, value, send } = useSettable("setpoint", {
     ...props,
     units,
   });
   const hasState = showsState(props, MIN_WIDTHS.setpoint);
+  const isNarrow = box.width(props.box) < MIN_WIDTHS.setpoint;
   return (
     <Frame
       {...props}
@@ -430,7 +431,8 @@ export const Setpoint = (
       <Command.NumberField
         value={value}
         onSend={send}
-        units={box.width(props.box) < MIN_WIDTHS.setpoint ? undefined : units}
+        // Without its units, a converted number reads as one in the unit of the channel.
+        units={isNarrow && conversion == null ? undefined : units}
         fillColor={fillColor}
         size={Component.TEXT_LEVEL_SIZES[level]}
         level={level}

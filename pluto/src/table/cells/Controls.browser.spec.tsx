@@ -483,6 +483,20 @@ describe("Cell.Setpoint", () => {
     expect(narrow.container.querySelector(".pluto-table__control-state")).toBeNull();
     expect(narrow.queryByText("psi")).toBeNull();
   });
+
+  it("should keep the units in a narrow cell that converts its number", async () => {
+    const { key } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      unit: "psi",
+    });
+    const s = await setup(
+      { variant: "setpoint", commandChannel: key, units: "bar" },
+      { client, width: Cell.MIN_WIDTHS.setpoint - 1 },
+    );
+    await expect.poll(() => s.queryByText("bar")).not.toBeNull();
+  });
 });
 
 describe("Cell.Select", () => {
