@@ -598,7 +598,7 @@ func bundleLog(name string) []byte {
 	}))
 }
 
-func bundlePanel(name string, paths ...string) []byte {
+func bundlePanel(paths ...string) []byte {
 	GinkgoHelper()
 	tabs := make([]any, len(paths))
 	for i, p := range paths {
@@ -609,7 +609,7 @@ func bundlePanel(name string, paths ...string) []byte {
 	return MustSucceed(json.Marshal(map[string]any{
 		"version": 0,
 		"type":    "panel",
-		"name":    name,
+		"name":    "Controls",
 		"root":    map[string]any{"variant": "leaf", "tabs": tabs},
 	}))
 }
@@ -917,7 +917,7 @@ var _ = Describe("Import", func() {
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":      bundleManifest("Paneled"),
 			"Deck/Pressure.json": bundleLog("Pressure"),
-			"Deck/Controls.json": bundlePanel("Controls", "Deck/Pressure.json"),
+			"Deck/Controls.json": bundlePanel("Deck/Pressure.json"),
 		})
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(2))
@@ -934,7 +934,7 @@ var _ = Describe("Import", func() {
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":        bundleManifest("Paneled"),
 			"Pressure.json":        bundleLog("Pressure"),
-			"Panels/Controls.json": bundlePanel("Controls", "Pressure.json"),
+			"Panels/Controls.json": bundlePanel("Pressure.json"),
 		})
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(2))
@@ -1109,7 +1109,7 @@ var _ = Describe("Import", func() {
 		files := zip.Files{
 			"manifest.json": bundleManifest("Twice"),
 			"Metrics.json":  bundleLog("Metrics"),
-			"Controls.json": bundlePanel("Controls", "Metrics.json", "Metrics.json"),
+			"Controls.json": bundlePanel("Metrics.json", "Metrics.json"),
 		}
 		Expect(importFiles(ctx, files, "Fallback.zip")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -1124,7 +1124,7 @@ var _ = Describe("Import", func() {
 	) {
 		files := zip.Files{
 			"manifest.json": bundleManifest("Dangling"),
-			"Controls.json": bundlePanel("Controls", "Missing.json"),
+			"Controls.json": bundlePanel("Missing.json"),
 		}
 		Expect(importFiles(ctx, files, "Fallback.zip")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
