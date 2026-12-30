@@ -171,7 +171,7 @@ count is the same for a username that does not exist.
 Each check first takes a place: one of 4 for its username and address, and one of 16 for
 its address. A wrong password keeps its places until its delay ends, also when the
 client drops the request, so a client gains nothing when it does not wait. A correct one
-frees them at once. A check that finds no free place waits up to 4 seconds, and then
+frees them at once. A check that finds no free place waits up to 2.5 seconds, and then
 runs without one, so nobody can lock a person out. API keys, session tokens, and
 provider logins use no places and have no delay.
 

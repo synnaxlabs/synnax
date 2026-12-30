@@ -245,16 +245,16 @@ var _ = Describe("Throttle", func() {
 			ctx SpecContext,
 		) {
 			fill(ctx)
-			clock.Advance(time.Second)
+			clock.Advance(2 * time.Second)
 			ran, done := start(ctx, "alice", local+":2", nil)
 			Eventually(clock.Pending).Should(Equal(5))
-			clock.Advance(3*time.Second - 1)
+			clock.Advance(2*time.Second - 1)
 			Expect(ran).ToNot(BeClosed())
 			clock.Advance(1)
 			Eventually(ran).Should(BeClosed())
 			Eventually(done).Should(Receive(Succeed()))
 		})
-		It("Should run a check that waited 4 seconds for a place", func(
+		It("Should run a check that waited 2.5 seconds for a place", func(
 			ctx SpecContext,
 		) {
 			block := make(chan struct{})
@@ -274,7 +274,7 @@ var _ = Describe("Throttle", func() {
 			}
 			ran, done := start(ctx, "alice", local+":2", nil)
 			Eventually(clock.Pending).Should(Equal(1))
-			clock.Advance(4*time.Second - 1)
+			clock.Advance(2500*time.Millisecond - 1)
 			Expect(ran).ToNot(BeClosed())
 			clock.Advance(1)
 			Eventually(done).Should(Receive(Succeed()))

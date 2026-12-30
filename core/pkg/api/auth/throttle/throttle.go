@@ -44,6 +44,9 @@ const (
 	// maxDelay stays under the 5 second read timeout of the Python client, which sends
 	// a request that times out again.
 	maxDelay = 4 * time.Second
+	// maxWait is the longest wait for a place. With the 2 seconds that a check can wait
+	// for a hash slot, it also stays under that timeout.
+	maxWait = 2500 * time.Millisecond
 	// memory is how long a failure counts after the last one.
 	memory = 15 * time.Minute
 )
@@ -55,9 +58,9 @@ type Config struct {
 	// [OPTIONAL] - Defaults to the system clock.
 	Clock xtime.Clock
 	// Counters is the length of each table that the Throttle keeps: the failures and
-	// the places of usernames, and those of networks. Two names that hash to one entry
-	// share
-	// it.
+	// the
+	// places of usernames, and those of networks. Two names that hash to one entry
+	// share it.
 	//
 	// [OPTIONAL] - Defaults to 8192, which takes 1 MiB in total.
 	Counters int
@@ -137,10 +140,9 @@ func New(cfgs ...Config) (*Throttle, error) {
 
 // Check runs check, a check of the password of username, and returns its error. First
 // it takes a place of the username on the remote network of ctx, and one of the
-// network.
-// With no free place, Check waits for one for up to 4 seconds since the call, and then
-// runs check without it, so a correct password always gets its answer. It returns the
-// error of ctx, and runs no check, when ctx ends in that wait.
+// network. With no free place, Check waits for one for up to 2.5 seconds since the
+// call, and then runs check without it, so a correct password always gets its answer.
+// It returns the error of ctx, and runs no check, when ctx ends in that wait.
 //
 // When the error is [auth.ErrInvalidCredentials], Check waits until the delay that the
 // failures earned has passed since the call, or until ctx ends. The places stay taken
@@ -155,7 +157,7 @@ func (t *Throttle) Check(
 	// a name that the fold refuses matches only itself
 	username = cmp.Or(password.FoldUsername(username), username)
 	network, known := networkOf(string(ctx.Remote))
-	leave, err := t.enter(ctx, username, network, known, start.Add(maxDelay))
+	leave, err := t.enter(ctx, username, network, known, start.Add(maxWait))
 	if err != nil {
 		return err
 	}
