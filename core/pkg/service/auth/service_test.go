@@ -1023,7 +1023,7 @@ var _ = Describe("Service", func() {
 				bob, bobName := subject(), uuid.New().String()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return pw.NewWriter(tx).
-						Set(ctx, bob, bobName, hash(pw, "synnax-password"))
+						Set(ctx, bob, bobName, hash(ctx, pw, "synnax-password"))
 				})).To(Succeed())
 				_, bobToken := MustSucceed2(
 					svc.LogIn(ctx, proof(bobName, "synnax-password")),
