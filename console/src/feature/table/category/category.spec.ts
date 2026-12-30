@@ -55,15 +55,13 @@ describe("Category", () => {
     it("should paste the look of text and keep the words", () => {
       const source = create("text", {
         value: "Tank",
-        level: "h3",
-        weight: 700,
+        textStyle: { type: "fixed", size: 21, weight: 700 },
         textColor: RED,
       });
       const target = create("text", { value: "Valve" });
       expect(paste(source, target, ["style"])).toMatchObject({
         value: "Valve",
-        level: "h3",
-        weight: 700,
+        textStyle: { type: "fixed", size: 21, weight: 700 },
         textColor: RED,
       });
     });

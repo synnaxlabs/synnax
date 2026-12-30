@@ -189,11 +189,22 @@ and there is no fixed set of looks.
   the one beside it, but not the line between the two. At an edge of the table it takes
   the outer line. The line after the only row or column stays, as that one is the
   header.
-- Text set to **Auto** turns light or dark to suit the fill behind it, as on a schematic
-  readout. A picked color never changes, except a number that would not be readable.
+- Text set to **Auto** takes the color of its text style. With none in the style either,
+  it turns light or dark to suit the fill behind it, as on a schematic readout. A picked
+  color never changes, except a number that would not be readable.
 - The format controls sit in the component toolbar, as on a schematic. With no cell
   selected, it shows the settings of the table.
 - A selection shows as one outline round the cells with a light tint over them.
+
+## Text
+
+- A text starts on the Label text style and a readout on Readout. A change of type moves
+  a cell on the style that its old type starts with to the one of the new type. Any
+  other style or size stays.
+- Bold (Ctrl+B) sets the weight of a cell alone, so it takes the cell off its style. The
+  size and the color stay as they were.
+- A setpoint has a size step, not a text style. With several cells selected, it has its
+  own Setpoint section.
 
 ## Alignment
 
