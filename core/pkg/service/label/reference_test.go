@@ -75,7 +75,9 @@ var _ = Describe("Color references", func() {
 			Entries(&res).
 			Exec(ctx, db)).To(Succeed())
 		Expect(res).To(ConsistOf(
-			label.Label{Key: fault.Key, Name: "Fault", Color: fixed("#ff0000")},
+			label.Label{
+				Key: fault.Key, Handle: "fault", Name: "Fault", Color: fixed("#ff0000"),
+			},
 			nominal,
 		))
 		seen := rec.Snapshot()
