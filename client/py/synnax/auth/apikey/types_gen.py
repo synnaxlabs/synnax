@@ -58,15 +58,15 @@ class APIKey(BaseModel):
         key: Is the unique identifier for this API key.
         subject: Is the user or rack the key logs in as.
         name: Is a label that tells the subject's keys apart.
-        expires: Is when the key stops logging in. TimeStamp max means never.
         created: Is when the key's current secret was created.
+        expires: Is when the key stops logging in. TimeStamp max means never.
     """
 
     key: Key = Field(default_factory=uuid4)
     subject: resource.ID
     name: resource.Name = Field(min_length=1)
-    expires: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     created: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    expires: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
     @_override
     def __hash__(self) -> int:

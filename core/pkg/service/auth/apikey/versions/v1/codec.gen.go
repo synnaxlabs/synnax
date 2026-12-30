@@ -27,12 +27,12 @@ func (apik APIKey) EncodeOrc(w *orc.Writer) error {
 		w.WriteWithLen(apik.Hash)
 	}
 	w.String(apik.Name)
+	w.Int64(int64(apik.Created))
 	w.Int64(int64(apik.Expires))
 	w.Bool(apik.PreviousHash != nil)
 	if apik.PreviousHash != nil {
 		w.WriteWithLen(apik.PreviousHash)
 	}
-	w.Int64(int64(apik.Created))
 	return nil
 }
 
@@ -65,6 +65,13 @@ func (apik *APIKey) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
+		apik.Created = telem.TimeStamp(rawV)
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
 		apik.Expires = telem.TimeStamp(rawV)
 	}
 	{
@@ -78,13 +85,6 @@ func (apik *APIKey) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 		}
-	}
-	{
-		rawV, err := r.Int64()
-		if err != nil {
-			return err
-		}
-		apik.Created = telem.TimeStamp(rawV)
 	}
 	return nil
 }

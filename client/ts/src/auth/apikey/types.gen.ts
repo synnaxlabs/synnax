@@ -83,10 +83,10 @@ const apiKeyZSchema = z.object({
   subject: resource.idZ,
   /** name is a label that tells the subject's keys apart. */
   name: resource.nameZ.min(1, "Name is required"),
-  /** expires is when the key stops logging in. TimeStamp max means never. */
-  expires: telem.timeStampZ,
   /** created is when the key's current secret was created. */
   created: telem.timeStampZ,
+  /** expires is when the key stops logging in. TimeStamp max means never. */
+  expires: telem.timeStampZ,
 });
 type APIKeyZSchema = typeof apiKeyZSchema;
 export interface APIKeyZ extends APIKeyZSchema {}

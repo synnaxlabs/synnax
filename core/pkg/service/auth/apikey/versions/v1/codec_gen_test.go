@@ -42,18 +42,18 @@ var _ = Describe("Codec", func() {
 				Subject:      resource.ID{Type: resource.Type("arc"), Key: "test_4"},
 				Hash:         []byte{5, 6, 7},
 				Name:         "test_6",
-				Expires:      telem.TimeStamp(8),
-				PreviousHash: []byte{8, 9, 10},
-				Created:      telem.TimeStamp(10),
+				Created:      telem.TimeStamp(8),
+				Expires:      telem.TimeStamp(9),
+				PreviousHash: []byte{9, 10, 11},
 			}),
 			Entry("zero values", v1.APIKey{
 				Key:          uuid.Nil(),
 				Subject:      resource.ID{Type: resource.Type(""), Key: ""},
 				Hash:         nil,
 				Name:         "",
+				Created:      telem.TimeStamp(0),
 				Expires:      telem.TimeStamp(0),
 				PreviousHash: nil,
-				Created:      telem.TimeStamp(0),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -69,9 +69,9 @@ func BenchmarkEncodeDecodeAPIKey(b *testing.B) {
 		Subject:      resource.ID{Type: resource.Type("arc"), Key: "test_4"},
 		Hash:         []byte{5, 6, 7},
 		Name:         "test_6",
-		Expires:      telem.TimeStamp(8),
-		PreviousHash: []byte{8, 9, 10},
-		Created:      telem.TimeStamp(10),
+		Created:      telem.TimeStamp(8),
+		Expires:      telem.TimeStamp(9),
+		PreviousHash: []byte{9, 10, 11},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -95,9 +95,9 @@ func FuzzDecodeAPIKey(f *testing.F) {
 			Subject:      resource.ID{Type: resource.Type("arc"), Key: "test_4"},
 			Hash:         []byte{5, 6, 7},
 			Name:         "test_6",
-			Expires:      telem.TimeStamp(8),
-			PreviousHash: []byte{8, 9, 10},
-			Created:      telem.TimeStamp(10),
+			Created:      telem.TimeStamp(8),
+			Expires:      telem.TimeStamp(9),
+			PreviousHash: []byte{9, 10, 11},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -111,9 +111,9 @@ func FuzzDecodeAPIKey(f *testing.F) {
 			Subject:      resource.ID{Type: resource.Type(""), Key: ""},
 			Hash:         nil,
 			Name:         "",
+			Created:      telem.TimeStamp(0),
 			Expires:      telem.TimeStamp(0),
 			PreviousHash: nil,
-			Created:      telem.TimeStamp(0),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

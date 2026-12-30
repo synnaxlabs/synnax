@@ -24,8 +24,8 @@ inline APIKey APIKey::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .subject = parser.field<::synnax::resource::ID>("subject"),
         .name = parser.field<::synnax::resource::Name>("name"),
-        .expires = parser.field<::x::telem::Timestamp>("expires"),
         .created = parser.field<::x::telem::Timestamp>("created"),
+        .expires = parser.field<::x::telem::Timestamp>("expires"),
     };
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
@@ -37,8 +37,8 @@ inline x::json::json APIKey::to_json() const {
     j["key"] = this->key.to_json();
     j["subject"] = this->subject.to_json();
     j["name"] = this->name;
-    j["expires"] = this->expires.nanoseconds();
     j["created"] = this->created.nanoseconds();
+    j["expires"] = this->expires.nanoseconds();
     return j;
 }
 
