@@ -10,17 +10,10 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
 /// Pins the module for the Driver and the Console.
 const PINS: &str = "../../vendor/openssl_fips.bzl";
-
-/// The public key of the integrity check of the module, `FIPS_KEY_STRING` in OpenSSL.
-const INTEGRITY_KEY: [u8; 32] = [
-    0xf4, 0x55, 0x66, 0x50, 0xac, 0x31, 0xd3, 0x54, 0x61, 0x61, 0x0b, 0xac, 0x4e, 0xd8, 0x1b, 0x1a,
-    0x18, 0x1b, 0x2d, 0x8a, 0x43, 0xea, 0x28, 0x54, 0xcb, 0xae, 0x22, 0xca, 0x74, 0x56, 0x08, 0x13,
-];
 
 fn main() {
     fips_module();
@@ -51,7 +44,8 @@ fn fips_module() {
         let url = format!(
             "https://github.com/synnaxlabs/synnax/releases/download/openssl-fips/v{version}/openssl-fips-v{version}-{os}.tar.gz"
         );
-        let sha256 = quoted(&pins, &format!("\"{os}\": "));
+        let sha256 = pin(&pins, "SHA256", &os);
+        checksum = pin(&pins, "MODULE_MAC", &os).to_string();
         openssl_src::unpack(&openssl_src::fetch(&url, sha256), &dir);
     }
     for name in names {
@@ -59,9 +53,6 @@ fn fips_module() {
         let bytes = fs::read(&path).unwrap_or_else(|e| panic!("cannot read {path:?}: {e}"));
         files += &format!("({name:?}, include_bytes!({path:?})),");
         hash.update(&bytes);
-        if name.starts_with("fips.") {
-            checksum = integrity(&bytes);
-        }
     }
     let id: String = hash.finalize()[..8]
         .iter()
@@ -75,23 +66,19 @@ fn fips_module() {
     fs::write(dir.join("module.rs"), code).expect("OUT_DIR is writable");
 }
 
+/// Returns the value for the system in the dictionary of the pins.
+fn pin<'a>(pins: &'a str, dictionary: &str, os: &str) -> &'a str {
+    let (_, entries) = pins
+        .split_once(&format!("{dictionary} = {{"))
+        .unwrap_or_else(|| panic!("{PINS} has no {dictionary}"));
+    quoted(entries, &format!("\"{os}\": "))
+}
+
 /// Returns the quoted text that follows key.
 fn quoted<'a>(text: &'a str, key: &str) -> &'a str {
     text.split_once(key)
         .and_then(|(_, rest)| rest.split('"').nth(1))
         .unwrap_or_else(|| panic!("{PINS} has no {key}"))
-}
-
-/// Returns the checksum that the setup writes for the module.
-fn integrity(module: &[u8]) -> String {
-    let mut mac = Hmac::<Sha256>::new_from_slice(&INTEGRITY_KEY).expect("HMAC takes any key");
-    mac.update(module);
-    mac.finalize()
-        .into_bytes()
-        .iter()
-        .map(|b| format!("{b:02X}"))
-        .collect::<Vec<_>>()
-        .join(":")
 }
 
 fn find(dir: &Path, name: &str) -> Option<PathBuf> {

@@ -249,7 +249,7 @@ which does not run in FIPS mode.
   Console runs that command as a second process into its app data folder when the
   checksum does not match. A module in the bundle would not work on macOS, because the
   bundler signs each library again, which changes the frozen file. The proxy starts
-  before the single-instance check (`console/src-tauri/src/main.rs:45`), so two Console
+  before the single-instance check (`console/src-tauri/src/main.rs:48`), so two Console
   processes can run the setup at once: as in the Driver, a folder name holds a hash of
   the module, and each file is written under a temporary name and renamed. Like the
   Driver, the Console links its own OpenSSL 3.5 statically, loads the provider from its
