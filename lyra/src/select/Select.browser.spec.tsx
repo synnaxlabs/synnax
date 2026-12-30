@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
-import { Fragment, type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import {
   afterEach,
   assert,
@@ -164,7 +164,7 @@ const FOOTER_HEIGHT = 100;
 const KEYS = Array.from({ length: 30 }, (_, i) => `key-${i}`);
 
 const renderFooter = async (
-  footer: ReactNode = <div id="footer" style={{ height: FOOTER_HEIGHT }} />,
+  footer: ReactNode = <div style={{ height: FOOTER_HEIGHT }} />,
 ): Promise<HTMLElement> => {
   const { getByText } = await renderThemed(
     <Shortcut.Provider>
@@ -189,6 +189,17 @@ const renderFooter = async (
   await expect.element(dialog).toBeVisible();
   await placed(dialog.element());
   return document.querySelector(".lyra-select__body") as HTMLElement;
+};
+
+// An option can leave the footer while the dialog is open, as Select.CreateItem does.
+const LeavingButton = (): ReactNode => {
+  const [shown, setShown] = useState(true);
+  if (!shown) return null;
+  return (
+    <Button.CreateListItem size="small" onClick={() => setShown(false)}>
+      Create key
+    </Button.CreateListItem>
+  );
 };
 
 const MANY_KEYS = Array.from({ length: 60 }, (_, i) => `key-${i}`);
@@ -1440,13 +1451,18 @@ describe("Select", () => {
       );
     });
 
-    it.each([
-      ["a hint", <Text.Text key="hint">Or type a time</Text.Text>],
-      ["nothing", <Fragment key="empty">{null}</Fragment>],
-    ])("should draw no divider above %s", async (_, footer) => {
-      const body = await renderFooter(footer);
+    it("should draw no divider above a hint", async () => {
+      const body = await renderFooter(<Text.Text>Or type a time</Text.Text>);
       const line = body.querySelector(".lyra-select__divider") as Element;
       expect(computed(line, "display")).toBe("none");
+    });
+
+    it("should hide its divider once nothing is left under it", async () => {
+      const body = await renderFooter(<LeavingButton />);
+      const line = body.querySelector(".lyra-select__divider") as Element;
+      expect(computed(line, "display")).not.toBe("none");
+      await userEvent.click(page.getByRole("button", { name: "Create key" }));
+      await expect.poll(() => computed(line, "display")).toBe("none");
     });
   });
 

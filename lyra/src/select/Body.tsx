@@ -34,7 +34,8 @@ export interface BodyProps<K extends record.Key>
   resourceName: string;
   /**
    * Pinned below the scrollable list. A fixed {@link Item} in it is a pinned option,
-   * which the search never hides. A divider separates options and buttons from the list.
+   * which the search never hides. A divider sets options and buttons apart from the
+   * list.
    */
   footer?: ReactNode;
   /** Fixed {@link Item}s listed above the data. */

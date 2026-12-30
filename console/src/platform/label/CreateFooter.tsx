@@ -19,8 +19,8 @@ export interface CreateFooterProps {
 }
 
 /**
- * The create option of a label select. It opens the create modal with the search text as
- * the name, so the user picks the color.
+ * The create option of a label select. It opens the create modal with the search text
+ * as the name, so the user picks the color.
  */
 export const CreateFooter = ({ onCreate }: CreateFooterProps): ReactElement => {
   const openCreate = useCreateModal();
