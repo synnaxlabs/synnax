@@ -19,8 +19,9 @@
 - A caret that opens or closes a part in place sits left of the title, before the icon:
   folders, ranges, group headings, the boxes of a record page, and a line such as "Raw
   payload". The caret of a select stays at the right end, because it opens a menu.
-- It is one caret everywhere (`Caret.Disclosure`): bold, one size, gray l9. It points
-  right while closed and down while open.
+- The Console and the Core management tool use one caret (`Caret.Disclosure`): bold, one
+  size, gray l9. It points right while closed and down while open. The sites keep their
+  own carets.
 
 ## Items and headings that open
 
