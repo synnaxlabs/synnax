@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -40,8 +41,14 @@ func (*Service) Format(string) imex.Format {
 		Type:       resource.TypeChannel,
 		Version:    versions.Latest,
 		Definition: versions.Definition,
-		Links:      versions.Links,
-		List:       "channels",
+		Absent:     []string{"unit", "units"},
+		Added: map[string]*jsonschema.Schema{"unit": {
+			Description: "unit is the unit of new samples and of reads, such as psi. " +
+				"Empty means no unit.",
+			Types: jsonschema.Types{jsonschema.TypeString},
+		}},
+		Links: versions.Links,
+		List:  "channels",
 		Part: &imex.Part{
 			Field:  "calculation",
 			Type:   resource.TypeCalculation,
