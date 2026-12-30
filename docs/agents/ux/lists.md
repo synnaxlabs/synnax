@@ -53,6 +53,8 @@
   certificate shows when it is valid.
 - The lists of Settings and the Library share `Collection.Table`: search and a filled
   create button above, headings, checkable items, and a right-click menu.
+- The Users and API keys lists show a "More" button (`Collection.MenuButton`) at the end
+  of each item. It opens the same menu as a right click, and Tab reaches it.
 - Create in place when every field you set is a column, such as a label or a secret. The
   create item opens at the top with check and X buttons, and Enter and Esc. It stays
   open and empty after each create, and the new item fades in under it.

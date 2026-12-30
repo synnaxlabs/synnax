@@ -23,6 +23,7 @@ import {
   createContext,
   Fragment,
   type KeyboardEvent,
+  type MouseEvent,
   type PropsWithChildren,
   type ReactElement,
   type ReactNode,
@@ -138,6 +139,51 @@ export const useItemClass = (key: record.Key): string =>
     CSS.BE("collection-table", "item"),
     use(FreshContext).has(key) && CSS.BE("collection-table", "fresh"),
   );
+
+const OpenMenuContext = createContext<Menu.ContextMenuOpen | null>(null);
+OpenMenuContext.displayName = "Collection.OpenMenu";
+
+/** The last column of a {@link Table} whose items show a {@link MenuButton}. */
+export const MENU_COLUMN: List.Column = { width: "4rem" };
+
+export interface MenuButtonProps {
+  /** The name of the item, which tells the buttons of a list apart. */
+  name: string;
+}
+
+/**
+ * Opens the context menu of its item in a {@link Table}, for a user with no right click
+ * and for the keyboard. Throws outside a table.
+ */
+export const MenuButton = ({ name }: MenuButtonProps): ReactElement => {
+  const open = use(OpenMenuContext);
+  if (open == null)
+    throw new Error("Collection.MenuButton must be inside a Collection.Table");
+  const handleClick = (e: MouseEvent<HTMLElement>): void => {
+    // The Enter key sends a click with no position, so the menu opens at the button.
+    const { left, bottom } = e.currentTarget.getBoundingClientRect();
+    open({
+      clientX: left,
+      clientY: bottom,
+      target: e.currentTarget,
+      preventDefault: () => e.preventDefault(),
+      stopPropagation: () => e.stopPropagation(),
+    });
+  };
+  return (
+    <Button.Button
+      variant="text"
+      size="small"
+      textColor={9}
+      tooltip="More"
+      aria-label={`More actions for ${name}`}
+      aria-haspopup="menu"
+      onClick={handleClick}
+    >
+      <Icon.KebabMenu />
+    </Button.Button>
+  );
+};
 
 /** Lays out the fields of a new item on the columns of its {@link Table}. */
 export const CreateFrame = ({ children }: PropsWithChildren): ReactElement => (
@@ -333,35 +379,37 @@ export const Table = <K extends record.Key, E extends record.Keyed<K>>({
                     </div>
                   </div>
                 )}
-                <FreshContext value={freshSet}>
-                  <List.Scroll onContextMenu={menuProps.open}>
-                    <List.Items<K>
-                      emptyContent={
-                        query?.variant === "error" ? (
-                          <Status.Summary
-                            center
-                            status={query}
-                            className={CSS.BE("collection-table", "empty")}
-                          />
-                        ) : (
-                          answered &&
-                          creating == null && (
+                <OpenMenuContext value={menuProps.open}>
+                  <FreshContext value={freshSet}>
+                    <List.Scroll onContextMenu={menuProps.open}>
+                      <List.Items<K>
+                        emptyContent={
+                          query?.variant === "error" ? (
                             <Status.Summary
                               center
-                              variant="disabled"
-                              hideIcon
+                              status={query}
                               className={CSS.BE("collection-table", "empty")}
-                            >
-                              No {noun}
-                            </Status.Summary>
+                            />
+                          ) : (
+                            answered &&
+                            creating == null && (
+                              <Status.Summary
+                                center
+                                variant="disabled"
+                                hideIcon
+                                className={CSS.BE("collection-table", "empty")}
+                              >
+                                No {noun}
+                              </Status.Summary>
+                            )
                           )
-                        )
-                      }
-                    >
-                      {children}
-                    </List.Items>
-                  </List.Scroll>
-                </FreshContext>
+                        }
+                      >
+                        {children}
+                      </List.Items>
+                    </List.Scroll>
+                  </FreshContext>
+                </OpenMenuContext>
               </List.Columns>
             </div>
           </div>

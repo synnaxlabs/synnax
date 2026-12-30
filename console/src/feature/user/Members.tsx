@@ -29,6 +29,7 @@ import { User as PlatformUser } from "@/platform/user";
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
   { name: "Role", width: "30rem", field: true },
+  Collection.MENU_COLUMN,
 ];
 
 const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
@@ -75,6 +76,9 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
             triggerProps={{ variant: "shadow" }}
             disabled={!canUpdate || !canSetRole || locked || item.rootUser}
           />
+        </List.Cell>
+        <List.Cell>
+          <Collection.MenuButton name={item.name} />
         </List.Cell>
       </List.Cells>
     </Select.Item>

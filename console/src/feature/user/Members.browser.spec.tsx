@@ -27,6 +27,7 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { User } from "@/feature/user";
 import { Modals } from "@/platform/modals";
@@ -220,6 +221,27 @@ describe("User.Members", () => {
     await search(u.name);
     await openContextMenu(u.name);
     await confirmDelete();
+    await expect.poll(async () => await deleted(u.key)).toBe(true);
+  });
+
+  it("should delete a user with only the keyboard", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    const more = await screen.findByRole("button", {
+      name: `More actions for ${u.name}`,
+    });
+    screen.getByPlaceholderText("Search users").focus();
+    // the create button, the checkbox, the role, and the menu button
+    for (let i = 0; i < 6 && document.activeElement !== more; i++)
+      await act(async () => await userEvent.keyboard("{Tab}"));
+    expect(document.activeElement).toBe(more);
+    await act(async () => await userEvent.keyboard("{Enter}"));
+    // typing in an open menu filters its items, and Enter picks the first match
+    await screen.findByText("Delete");
+    await act(async () => await userEvent.keyboard("delete{Enter}"));
+    await screen.findByText(`Are you sure you want to delete ${u.name}?`);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await expect.poll(async () => await deleted(u.key)).toBe(true);
   });
 
