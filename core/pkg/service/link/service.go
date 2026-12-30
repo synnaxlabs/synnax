@@ -80,7 +80,8 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	PlaintextServed *bool
-	// Clock tells the time between two tries to connect.
+	// Clock tells the time between two tries to connect, and how long a new connection
+	// waits for the last one of its user to end.
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
 	Clock xtime.Clock
@@ -140,9 +141,9 @@ type Service struct {
 	}
 	visitors struct {
 		sync.Mutex
-		// ended holds a channel for each visitor that is connected, which closes when
-		// its connection ends.
-		ended map[visitor]chan struct{}
+		// connected holds a channel for each visitor that is connected, which closes
+		// when its connection ends.
+		connected map[visitor]chan struct{}
 	}
 }
 
@@ -163,7 +164,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		listener: conn.NewListener(cfg.Instrumentation),
 	}
 	s.peers.byKey = make(map[Key]*peer)
-	s.visitors.ended = make(map[visitor]chan struct{})
+	s.visitors.connected = make(map[visitor]chan struct{})
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Link]{

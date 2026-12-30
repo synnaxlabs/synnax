@@ -1787,6 +1787,17 @@ var _ = Describe("Connections", func() {
 			)
 			return a.link.Accept(httptest.NewRecorder(), req, a.user)
 		}
+		// waitToEnter makes a request that waits for the last connection to end.
+		waitToEnter := func(ctx context.Context) <-chan error {
+			GinkgoHelper()
+			accepted := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				accepted <- request(ctx)
+			}()
+			Eventually(a.clock.Deadlines).Should(HaveLen(1))
+			return accepted
+		}
 
 		It("Should refuse a user that no link answers", func(ctx SpecContext) {
 			a.keep()
@@ -1803,12 +1814,8 @@ var _ = Describe("Connections", func() {
 			key := b.dial(ctx, a, "Core A", true)
 			b.keep()
 			Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
-			accepted := make(chan error, 1)
-			go func() { accepted <- request(ctx) }()
-			Consistently(accepted).ShouldNot(Receive())
-			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return b.link.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
+			accepted := waitToEnter(ctx)
+			b.remove(ctx, key)
 			// This Core lets the user in, then finds that the request has no protocol.
 			Eventually(accepted).Should(Receive(
 				MatchError(ContainSubstring("upgrade: must be")),
@@ -1820,10 +1827,12 @@ var _ = Describe("Connections", func() {
 			b.dial(ctx, a, "Core A", true)
 			b.keep()
 			Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
-			Expect(request(ctx)).To(SatisfyAll(
+			accepted := waitToEnter(ctx)
+			a.clock.Advance(2 * time.Second)
+			Eventually(accepted).Should(Receive(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("another Core is connected as this user")),
-			))
+			)))
 			Expect(a.statusOf(ctx, toB)).To(beConnected())
 		})
 	})

@@ -513,15 +513,22 @@ type visitor struct {
 // before this Core hears of the end. It returns false when v stays connected. The
 // caller must call leave when the connection of v ends.
 func (s *Service) enter(ctx context.Context, v visitor) (leave func(), ok bool) {
-	ctx, cancel := context.WithTimeout(ctx, leaveTimeout)
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	defer s.cfg.Clock.RunAt(s.cfg.Clock.Now().Add(leaveTimeout), cancel).Stop()
+	ended := make(chan struct{})
 	for {
-		last, ended := s.tryEnter(v)
-		if last == nil {
+		s.visitors.Lock()
+		last, isConnected := s.visitors.connected[v]
+		if !isConnected {
+			s.visitors.connected[v] = ended
+		}
+		s.visitors.Unlock()
+		if !isConnected {
 			return func() {
 				s.visitors.Lock()
 				defer s.visitors.Unlock()
-				delete(s.visitors.ended, v)
+				delete(s.visitors.connected, v)
 				close(ended)
 			}, true
 		}
@@ -531,19 +538,6 @@ func (s *Service) enter(ctx context.Context, v visitor) (leave func(), ok bool) 
 		case <-last:
 		}
 	}
-}
-
-// tryEnter returns a channel that closes when the connection of v ends, or nil when v
-// was not connected. It is connected then, and the caller must close ended.
-func (s *Service) tryEnter(v visitor) (last <-chan struct{}, ended chan struct{}) {
-	s.visitors.Lock()
-	defer s.visitors.Unlock()
-	if last, ok := s.visitors.ended[v]; ok {
-		return last, nil
-	}
-	ended = make(chan struct{})
-	s.visitors.ended[v] = ended
-	return nil, ended
 }
 
 // answering returns the peer of the link that u opens.
