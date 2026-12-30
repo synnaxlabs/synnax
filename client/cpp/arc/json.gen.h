@@ -44,6 +44,10 @@ inline Base Base::parse(x::json::Parser parser) {
             "writes",
             std::vector<::synnax::channel::Key>{}
         ),
+        .units = parser.field<std::vector<::synnax::channel::UnitUse>>(
+            "units",
+            std::vector<::synnax::channel::UnitUse>{}
+        ),
     };
 }
 
@@ -55,6 +59,7 @@ inline x::json::json Base::to_json() const {
     if (this->directory.has_value()) j["directory"] = this->directory->to_json();
     j["reads"] = this->reads;
     j["writes"] = this->writes;
+    j["units"] = x::json::to_array(this->units);
     return j;
 }
 

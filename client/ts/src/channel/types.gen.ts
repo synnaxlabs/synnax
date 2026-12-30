@@ -44,6 +44,17 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
+const unitUseZSchema = z.object({
+  /** channel is the channel. */
+  channel: keyZ,
+  /** unit is the unit, as its key in the units of the channel. */
+  unit: unitKeyZ,
+});
+type UnitUseZSchema = typeof unitUseZSchema;
+export interface UnitUseZ extends UnitUseZSchema {}
+/** UnitUse is the unit that a program reads and writes a channel in. */
+export const unitUseZ: UnitUseZ = unitUseZSchema;
+export interface UnitUse extends z.infer<typeof unitUseZ> {}
 const pointZSchema = z.object({
   /**
    * device is the device. Absent when the task names none, or when the caller cannot

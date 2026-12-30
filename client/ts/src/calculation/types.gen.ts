@@ -155,6 +155,11 @@ const calculationZSchema = z.object({
    * bare name that reads a channel in a folder of reads.
    */
   reads: channel.keyZ.array().default(() => []),
+  /**
+   * units are the units that the numbers of the expression are in, at most one for each
+   * channel. A channel of reads with none here has no unit in the expression.
+   */
+  units: channel.unitUseZ.array().default(() => []),
   /** status is the status of the calculation, joined on retrieve. */
   status: statusZ.optional(),
 });

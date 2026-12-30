@@ -149,6 +149,9 @@ class Calculation(BaseModel):
         reads: Are the channels that the expression reads, as its last compile that
             succeeded found them, or as the upgrade from v0.62 set them. A compile
             refuses a bare name that reads a channel in a folder of reads.
+        units: Are the units that the numbers of the expression are in, at most one for
+            each channel. A channel of reads with none here has no unit in the
+            expression.
         status: Is the status of the calculation, joined on retrieve.
     """
 
@@ -160,6 +163,7 @@ class Calculation(BaseModel):
     reads: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
+    units: list[channel.UnitUse] = Field(default_factory=list)
     status: Status | None = None
 
     @_override

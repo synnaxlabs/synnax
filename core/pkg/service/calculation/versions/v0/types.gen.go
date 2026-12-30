@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -270,6 +270,9 @@ type Calculation struct {
 	// succeeded found them, or as the upgrade from v0.62 set them. A compile refuses a
 	// bare name that reads a channel in a folder of reads.
 	Reads []channel.Key `json:"reads" msgpack:"reads"`
+	// Units are the units that the numbers of the expression are in, at most one for
+	// each channel. A channel of reads with none here has no unit in the expression.
+	Units []channel.UnitUse `json:"units" msgpack:"units"`
 	// Status is the status of the calculation, joined on retrieve.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 }

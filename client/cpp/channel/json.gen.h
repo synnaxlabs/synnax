@@ -24,6 +24,20 @@
 
 namespace synnax::channel {
 
+inline UnitUse UnitUse::parse(x::json::Parser parser) {
+    return UnitUse{
+        .channel = parser.field<Key>("channel"),
+        .unit = parser.field<UnitKey>("unit"),
+    };
+}
+
+inline x::json::json UnitUse::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["channel"] = this->channel;
+    j["unit"] = this->unit;
+    return j;
+}
+
 inline Channel Channel::parse(x::json::Parser parser) {
     Channel result{
         .key = parser.field<Key>("key", Key(0)),

@@ -191,6 +191,11 @@ const baseZSchema = z.object({
    * each node config holds its own.
    */
   writes: channel.keyZ.array().default(() => []),
+  /**
+   * units are the units that the numbers of the Arc are in, at most one for each
+   * channel. A channel of reads or writes with none here has no unit in the Arc.
+   */
+  units: channel.unitUseZ.array().default(() => []),
   /** project is the project that holds the Arc. Absent when the Arc is global. */
   project: project.keyZ.optional(),
 });

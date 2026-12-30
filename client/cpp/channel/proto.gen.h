@@ -183,6 +183,26 @@ string_set_from_proto(const ::service::channel::pb::StringSet &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::channel::pb::UnitUse, x::errors::Error>
+UnitUse::to_proto() const {
+    ::service::channel::pb::UnitUse pb;
+    pb.set_channel(this->channel);
+    pb.set_unit(this->unit);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<UnitUse, x::errors::Error>
+UnitUse::from_proto(const ::service::channel::pb::UnitUse &pb) {
+    UnitUse cpp;
+    cpp.channel = pb.channel();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit());
+        if (err) return {{}, err};
+        cpp.unit = v;
+    }
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::api::channel::pb::Channel, x::errors::Error>
 Channel::to_proto() const {
     ::api::channel::pb::Channel pb;

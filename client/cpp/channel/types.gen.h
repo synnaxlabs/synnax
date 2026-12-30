@@ -37,12 +37,14 @@ class RetrieveResponse;
 }
 
 namespace service::channel::pb {
+class UnitUse;
 class Where;
 }
 
 namespace synnax::channel {
 
 struct Where;
+struct UnitUse;
 struct Channel;
 struct Cursor;
 struct Order;
@@ -118,6 +120,23 @@ struct Where {
     to_proto() const;
     static std::pair<Where, x::errors::Error>
     from_proto(const ::service::channel::pb::Where &pb);
+};
+
+/// @brief UnitUse is the unit that a program reads and writes a channel in.
+struct UnitUse {
+    /// @brief channel is the channel.
+    Key channel = 0;
+    /// @brief unit is the unit, as its key in the units of the channel.
+    UnitKey unit = 0;
+
+    static UnitUse parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::channel::pb::UnitUse;
+    [[nodiscard]] std::pair<::service::channel::pb::UnitUse, x::errors::Error>
+    to_proto() const;
+    static std::pair<UnitUse, x::errors::Error>
+    from_proto(const ::service::channel::pb::UnitUse &pb);
 };
 
 /// @brief Channel is a logical collection of samples emitted by or representing values

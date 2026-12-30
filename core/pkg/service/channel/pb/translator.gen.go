@@ -27,6 +27,56 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// UnitUseToPB converts UnitUse to UnitUse.
+func UnitUseToPB(r channel.UnitUse) (*UnitUse, error) {
+	pb := &UnitUse{
+		Channel: uint32(r.Channel),
+		Unit:    uint32(r.Unit),
+	}
+	return pb, nil
+}
+
+// UnitUseFromPB converts UnitUse to UnitUse.
+func UnitUseFromPB(pb *UnitUse) (channel.UnitUse, error) {
+	var r channel.UnitUse
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Unit, err = xpb.Narrow[channel.UnitKey](pb.Unit)
+	if err != nil {
+		return channel.UnitUse{}, err
+	}
+	r.Channel = channel.Key(pb.Channel)
+	return r, nil
+}
+
+// UnitUsesToPB converts a slice of UnitUse to UnitUse.
+func UnitUsesToPB(rs []channel.UnitUse) ([]*UnitUse, error) {
+	result := make([]*UnitUse, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = UnitUseToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// UnitUsesFromPB converts a slice of UnitUse to UnitUse.
+func UnitUsesFromPB(pbs []*UnitUse) ([]channel.UnitUse, error) {
+	result := make([]channel.UnitUse, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = UnitUseFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // ChannelToPB converts Channel to Channel.
 func ChannelToPB(r channel.Channel) (*Channel, error) {
 	pb := &Channel{

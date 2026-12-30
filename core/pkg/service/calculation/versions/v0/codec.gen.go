@@ -12,7 +12,7 @@
 package v0
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -43,6 +43,15 @@ func (c Calculation) EncodeOrc(w *orc.Writer) error {
 		w.Uint32(uint32(len(c.Reads)))
 		for i := range c.Reads {
 			w.Uint32(uint32(c.Reads[i]))
+		}
+	}
+	w.Bool(c.Units != nil)
+	if c.Units != nil {
+		w.Uint32(uint32(len(c.Units)))
+		for i := range c.Units {
+			if err := c.Units[i].EncodeOrc(w); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -117,6 +126,24 @@ func (c *Calculation) DecodeOrc(r *orc.Reader) error {
 						return err
 					}
 					c.Reads[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Units = make([]channel.UnitUse, n)
+			for i := range c.Units {
+				if err = c.Units[i].DecodeOrc(r); err != nil {
+					return err
 				}
 			}
 		}
