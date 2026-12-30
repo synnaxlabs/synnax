@@ -75,8 +75,8 @@ class SetUnitAction(BaseModel):
 
 
 class LabelUnitPayload(BaseModel):
-    """Corrects the text of a unit of the channel. No sample changes. Empty text means no
-    unit.
+    """Corrects the text of a unit of the channel. No sample changes. Empty text means
+    no unit.
 
     ``key`` is a key of ``Channel.units``. Key 0 is for the samples from before the
     channel had a unit.
