@@ -47,6 +47,15 @@ import (
 // Positions maps each channel to the time before which every sample of it was sent.
 type Positions map[channel.Key]telem.TimeStamp
 
+// lower moves each position in positions back to its own in p, if that is earlier.
+func (p Positions) lower(positions Positions) {
+	for key, ts := range p {
+		if pos, ok := positions[key]; ok {
+			positions[key] = min(pos, ts)
+		}
+	}
+}
+
 // Checkpoint reports what Sift confirmed.
 type Checkpoint struct {
 	// Positions holds, for each data channel, the time before which Sift confirmed

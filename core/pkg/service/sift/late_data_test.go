@@ -116,6 +116,14 @@ var _ = Describe("Late data", func() {
 		Expect(w.Close()).To(Succeed())
 	}
 
+	// remove deletes the samples of ch from one time to before another.
+	remove := func(ctx context.Context, from, to int) {
+		GinkgoHelper()
+		Expect(framerSvc.DeleteTimeRange(
+			ctx, channel.Keys{ch.Key()}, at(from).Range(at(to)),
+		)).To(Succeed())
+	}
+
 	values := func() []any {
 		points := server.Points("stand", ch.Name)
 		vs := make([]any, len(points))
@@ -433,6 +441,89 @@ var _ = Describe("Late data", func() {
 		)).To(Succeed())
 		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
 		Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+	})
+
+	It("Should send samples that an import stores in place of the newest", func(
+		ctx SpecContext,
+	) {
+		Expect(startLive(ctx).Close()).To(Succeed())
+		expectOnce(10.0, 11.0)
+		remove(ctx, 10, 12)
+		store(ctx, 8, 9)
+		expectOnce(8.0, 9.0, 10.0, 11.0)
+	})
+
+	DescribeTable("Should send samples that an import stores after a delete while the "+
+		"task is stopped",
+		func(ctx SpecContext, reopen bool) {
+			live := startLive(ctx)
+			put(live, 20)
+			Expect(live.Close()).To(Succeed())
+			expectOnce(10.0, 11.0, 20.0)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			remove(ctx, 20, 21)
+			store(ctx, 15)
+			if reopen {
+				Expect(f.Close()).To(Succeed())
+				f = openFactory(factoryConfig())
+			}
+			start(ctx)
+			expectOnce(10.0, 11.0, 15.0, 20.0)
+		},
+		Entry("in one Core", false),
+		Entry("and the Core restarts", true),
+	)
+
+	It("Should save the end that a delete left as the position of a stopped task",
+		func(ctx SpecContext) {
+			Expect(startLive(ctx).Close()).To(Succeed())
+			expectOnce(10.0, 11.0)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			remove(ctx, 11, 12)
+			store(ctx, 12)
+			Eventually(progressOf).WithArguments(ctx).WithTimeout(5 * time.Second).
+				Should(HaveField("Details.Positions", HaveExactElements(
+					sift.Position{Channel: ch.Key(), Time: at(10) + 1},
+				)))
+		})
+
+	It("Should send nothing from before its first start after a delete of all samples",
+		func(ctx SpecContext) {
+			Expect(startLive(ctx).Close()).To(Succeed())
+			expectOnce(10.0, 11.0)
+			remove(ctx, 10, 12)
+			store(ctx, -3_600_000)
+			store(ctx, 8)
+			expectOnce(8.0, 10.0, 11.0)
+		})
+
+	It("Should keep its position after a delete of samples in the middle",
+		func(ctx SpecContext) {
+			live := startLive(ctx)
+			put(live, 12, 13)
+			expectOnce(10.0, 11.0, 12.0, 13.0)
+			remove(ctx, 11, 12)
+			put(live, 14)
+			expectOnce(10.0, 11.0, 12.0, 13.0, 14.0)
+			Eventually(progressOf).WithArguments(ctx).Should(HaveField(
+				"Details.Positions",
+				HaveExactElements(sift.Position{Channel: ch.Key(), Time: at(14) + 1}),
+			))
+		})
+
+	It("Should send an import and the live samples that follow it", func(
+		ctx SpecContext,
+	) {
+		Expect(startLive(ctx).Close()).To(Succeed())
+		expectOnce(10.0, 11.0)
+		remove(ctx, 10, 12)
+		store(ctx, 8, 9)
+		live := openWriter(ctx, 20, framer.WriterModePersistStream, ch.Key())
+		put(live, 20, 21)
+		Expect(live.Close()).To(Succeed())
+		// The live samples go out twice when they stream before the reader moves back.
+		Eventually(values).WithTimeout(5 * time.Second).
+			Should(ConsistOf(8.0, 9.0, 10.0, 11.0, 20.0, 21.0))
 	})
 
 	It("Should leave out a channel whose late data has a type that Sift cannot take",
