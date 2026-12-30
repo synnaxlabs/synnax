@@ -20,7 +20,13 @@ var _ = DescribeNameMigration(
 	v11.NameMigration,
 	"Line plot",
 	func(name string) *v11.LinePlot {
-		return &v11.LinePlot{Key: uuid.New(), Name: name}
+		return &v11.LinePlot{
+			Key:  uuid.New(),
+			Name: name,
+			Axes: v11.Axes{
+				X1: v11.XAxis{Kind: v11.XAxisKind{Variant: v11.ValueXAxisKind{}}},
+			},
+		}
 	},
 	func(e *v11.LinePlot) string { return e.Name },
 )
