@@ -51,17 +51,21 @@ jobs:
         run: |
           mkdir -p "$BINARY_DIR"
           7z e -y "-o$BINARY_DIR" "$RUNNER_TEMP"/stable/*-setup.exe synnax-console.exe
-          cat > "$RUNNER_TEMP/new.json" <<'JSON'
-          {"version": "0.200.0", "bundle": {"createUpdaterArtifacts": false}}
-          JSON
-          cd console
-          pnpm exec tauri bundle --bundles nsis,msi --no-sign --config \
-            "$RUNNER_TEMP/new.json"
-          mkdir "$RUNNER_TEMP/new"
-          cp ../"$BINARY_DIR"/bundle/{nsis/*.exe,msi/*.msi} "$RUNNER_TEMP/new"
+          bundle() {
+            jq -n --arg version "$2" \
+              '{$version, bundle: {createUpdaterArtifacts: false}}' \
+              > "$RUNNER_TEMP/config.json"
+            (cd console && pnpm exec tauri bundle --bundles "$3" --no-sign --config \
+              "$RUNNER_TEMP/config.json")
+            mkdir "$RUNNER_TEMP/$1"
+            mv "$BINARY_DIR"/bundle/*/*.{exe,msi} "$RUNNER_TEMP/$1"
+          }
+          shopt -s nullglob
+          bundle new 0.200.0 nsis,msi
+          bundle later 0.200.1 msi
 
       - name: Test the installers
         shell: powershell
         run: >-
           .github/scripts/test_console_installer.ps1 -Stable "$env:RUNNER_TEMP\stable"
-          -New "$env:RUNNER_TEMP\new"
+          -New "$env:RUNNER_TEMP\new" -Later "$env:RUNNER_TEMP\later"

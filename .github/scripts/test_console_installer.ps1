@@ -12,15 +12,18 @@
 # Consoles, a dead shortcut, or a Console in another folder.
 #
 # Run it in an administrator Windows PowerShell, on a throwaway computer that never had
-# a Console. Each folder holds one *-setup.exe and one *.msi.
+# a Console. Each folder holds one *-setup.exe and one *.msi. $Later needs only an
+# *.msi, with a higher version than the one in $New.
 #
-#   test_console_installer.ps1 -Stable C:\stable -New C:\new
+#   test_console_installer.ps1 -Stable C:\stable -New C:\new -Later C:\later
 
 param(
     [Parameter(Mandatory)]
     [string]$Stable,
     [Parameter(Mandatory)]
-    [string]$New
+    [string]$New,
+    [Parameter(Mandatory)]
+    [string]$Later
 )
 
 $ErrorActionPreference = "Stop"
@@ -106,6 +109,22 @@ function Assert-Console([string]$folder, [bool]$desktop = $true) {
     }
     Assert (-not (Test-Path "$folder\Uninstall Synnax.lnk")) "an old shortcut is left"
     Assert (Test-Path "$data\marker") "the data is gone"
+}
+
+# Makes a shortcut with the old name to another program, as Core 0.40 to 0.43 did.
+function New-OtherShortcut([string]$folder) {
+    $link = $shell.CreateShortcut("$folder\Synnax.lnk")
+    $link.TargetPath = "$env:windir\notepad.exe"
+    $link.Save()
+}
+
+# Fails unless the shortcut is still there and still opens the other program.
+function Remove-OtherShortcut([string]$folder) {
+    $path = "$folder\Synnax.lnk"
+    Assert (Test-Path $path) "the shortcut of the other program is gone"
+    Assert ($shell.CreateShortcut($path).TargetPath -like "*\notepad.exe") `
+        "the shortcut of the other program changed"
+    Remove-Item $path
 }
 
 function Uninstall-Consoles {
@@ -196,15 +215,9 @@ Test-Check "A setup file with another folder moves the Console" {
 
 Test-Check "The shortcut of another program stays" {
     Install-Setup $Stable "/S"
-    # Core 0.40 to 0.43 made a shortcut with this name.
-    $path = "$($desktops[0])\Synnax.lnk"
-    $link = $shell.CreateShortcut($path)
-    $link.TargetPath = "$env:windir\notepad.exe"
-    $link.Save()
+    New-OtherShortcut $desktops[0]
     Install-Setup $New $update
-    Assert ($shell.CreateShortcut($path).TargetPath -like "*\notepad.exe") `
-        "the shortcut changed"
-    Remove-Item $path
+    Remove-OtherShortcut $desktops[0]
     Assert-Console $default $false
 }
 
@@ -233,6 +246,15 @@ Test-Check "An MSI makes no desktop shortcut that a person deleted" {
     Get-Shortcuts $desktops | Remove-Item
     Install-Msi $New
     Assert-Console $machineDefault $false
+}
+
+Test-Check "A later MSI leaves the shortcut of another program" {
+    Install-Msi $New
+    Get-Shortcuts $desktops | Remove-Item
+    New-OtherShortcut $desktops[1]
+    Install-Msi $Later
+    Remove-OtherShortcut $desktops[1]
+    Assert-Console "$env:ProgramFiles\$name" $false
 }
 
 Test-Check "A setup file replaces the old MSI" {

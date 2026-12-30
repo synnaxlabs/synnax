@@ -2,8 +2,20 @@
 <!-- The Console was "Synnax" up to 0.62, and the template of Tauri finds the folder and
      the shortcuts of an old install by its name. -->
 <!-- cspell:words DESKTOPSHORTCUTEXISTS HKMU OLDDESKTOPSHORTCUT OLDINSTALLDIR -->
+<!-- cspell:words OLDNAMEDETECTED -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
+    <!-- WIX_UPGRADE_DETECTED is also true for an install with the new name. A "Synnax"
+         shortcut then belongs to another program. -->
+    <Upgrade Id="0B34E031-4C5B-5EC5-9E73-89E725BA745F">
+      <UpgradeVersion
+                Minimum="0.0.0"
+                Maximum="0.63.0"
+                OnlyDetect="yes"
+                Property="OLDNAMEDETECTED"
+            />
+    </Upgrade>
+
     <!-- The last match wins: the folder of an MSI, else the folder of a setup file. -->
     <Property Id="OLDINSTALLDIR">
       <RegistrySearch
@@ -38,7 +50,7 @@
             Value="[OLDDESKTOPSHORTCUT]"
             After="AppSearch"
             Sequence="first"
-        >OLDDESKTOPSHORTCUT</SetProperty>
+        >OLDDESKTOPSHORTCUT AND OLDNAMEDETECTED</SetProperty>
 
     <!-- The MSI of 0.62 leaves its shortcuts in an upgrade. -->
     <DirectoryRef Id="PerMachineProgramMenuFolder">
@@ -46,7 +58,7 @@
     </DirectoryRef>
     <DirectoryRef Id="INSTALLDIR">
       <Component Id="OldShortcuts" Guid="*">
-        <Condition>WIX_UPGRADE_DETECTED</Condition>
+        <Condition>OLDNAMEDETECTED</Condition>
         <RegistryValue
                     Root="HKMU"
                     Key="Software\synnaxlabs\Synnax Console"

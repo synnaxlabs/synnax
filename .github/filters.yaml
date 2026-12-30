@@ -664,6 +664,7 @@ console_installer:
   - console/src-tauri/icons/**
   - console/src-tauri/tauri*.json
   - console/src-tauri/windows/**
+  - pnpm-lock.yaml
   - pnpm-workspace.yaml
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
