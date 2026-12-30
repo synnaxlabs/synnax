@@ -25,6 +25,9 @@ import (
 // takes the square of it.
 const findAtOnce = 128
 
+// errNoTimes says that a read gave samples without those of their clock.
+var errNoTimes = errors.New("some samples came without their times")
+
 // start is the first sample of a group.
 type start struct {
 	at telem.TimeStamp
@@ -85,9 +88,12 @@ func (s *groupSender) findSome(
 		fr := it.Value()
 		for _, key := range keys {
 			for _, d := range fr.Get(key).Series {
-				stamps, ok := fr.Get(channel.Key(d.Clock)).Within(d.AlignmentBounds())
-				if !ok || d.Len() == 0 {
+				if d.Len() == 0 {
 					continue
+				}
+				stamps, ok := fr.Get(channel.Key(d.Clock)).Within(d.AlignmentBounds())
+				if !ok {
+					return false, errNoTimes
 				}
 				st := start{at: stamps.ValueAt[telem.TimeStamp](0)}
 				if n := int(d.Len()); last {
@@ -182,7 +188,7 @@ func (s *groupSender) someParts(
 				first := max(in, bounds.Lower)
 				stamps, ok := fr.Get(channel.Key(d.Clock)).Within(bounds)
 				if !ok {
-					return nil, errors.New("some samples came without their times")
+					return nil, errNoTimes
 				}
 				p := found[key]
 				if !read {

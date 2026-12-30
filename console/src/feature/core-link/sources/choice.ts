@@ -28,8 +28,8 @@ export const MAX_EVERY = 2 ** 32 - 1;
 
 export const EVERY_SAMPLE: Reduction = { every: 1, aggregation: "decimate" };
 
-/** What stands for a group, before "of" and the number of its samples. */
-export const NAMES: Record<Aggregation, string> = {
+// What stands for a group, before "of" and the number of its samples.
+const NAMES: Record<Aggregation, string> = {
   decimate: "1",
   average: "Average",
   min_max: "Min/max",

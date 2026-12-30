@@ -15,7 +15,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"slices"
 	"sync"
 	"time"
 
@@ -220,29 +219,15 @@ type State struct {
 // Engine copies samples to another Core.
 type Engine struct {
 	cfg Config
-	// copies holds the copies of the attempt that works, without those that hold values
-	// of groups, and keys their channels here.
-	copies map[channel.Key]writer.Copy
-	keys   channel.Keys
-	mu     sync.Mutex
-	// state is what State returns. mu guards it, and each field up to waiting.
+	// mu guards the fields below.
+	mu sync.Mutex
+	// state is what State returns.
 	state State
 	// taken holds the late spans that no sender of the attempt took yet.
 	taken []late.Taken
 	// uncounted is how many senders of the attempt have not found each sample from
 	// before its start.
 	uncounted int
-	// holds is, for each channel, the time for which the live writer keeps the late
-	// spans off the copy. That writer holds none of a channel that is not in holds.
-	holds map[channel.Key]writer.Hold
-	// waiting is, for each channel, the end of the late spans that holds kept back.
-	waiting map[channel.Key]telem.TimeStamp
-	// parts keeps a delete out of the time in which a part of a late span goes out,
-	// which could bring back what the delete removes.
-	parts sync.Mutex
-	// deleting closes when a delete waits for parts, which ends the part early. parts
-	// guards it.
-	deleting chan struct{}
 }
 
 // New returns an Engine that copies nothing until Run.
@@ -252,9 +237,7 @@ func New(cfgs ...Config) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		cfg:      cfg,
-		state:    State{Positions: maps.Clone(cfg.Positions)},
-		deleting: make(chan struct{}),
+		cfg: cfg, state: State{Positions: maps.Clone(cfg.Positions)},
 	}, nil
 }
 
@@ -295,28 +278,6 @@ func (e *Engine) counted() {
 	})
 }
 
-// hold notes that the live writer keeps the late spans of keys off the time of h.
-func (e *Engine) hold(keys channel.Keys, h writer.Hold) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for _, key := range keys {
-		e.holds[key] = h
-	}
-}
-
-// held returns whether late spans wait for a time that no answer to the live writer
-// frees.
-func (e *Engine) held() bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for key, end := range e.waiting {
-		if h, ok := e.holds[key]; ok && h.Next < end {
-			return true
-		}
-	}
-	return false
-}
-
 // Run copies samples until ctx ends, and starts again after each failure. It returns
 // ErrRefused when to start again cannot help.
 func (e *Engine) Run(ctx context.Context) error {
@@ -355,13 +316,10 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	var groups map[setting]map[channel.Key]writer.Copy
-	e.copies, groups = split(copies)
-	e.keys = slices.Sorted(maps.Keys(e.copies))
+	samples, groups := bySetting(copies)
 	e.cfg.Fills.Restart()
 	e.cfg.Deletes.keep(set.New(lo.Keys(copies)...))
-	e.holds = make(map[channel.Key]writer.Hold, len(e.keys))
-	e.waiting, e.taken, e.uncounted = nil, nil, len(groups)
+	e.taken, e.uncounted = nil, len(groups)
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),
 	)
@@ -380,15 +338,17 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 			signal.WithKey(key),
 		)
 	}
-	if len(e.keys) > 0 {
+	if len(samples) > 0 {
+		p := newPlain(samples)
 		e.uncounted++
-		if err := e.openStreamer(sCtx, frames); err != nil {
+		if err := e.openStreamer(sCtx, p.keys, frames); err != nil {
 			cancel()
 			return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
 		}
-		start("live", &liveSender{Engine: e, frames: frames})
+		start("live", &liveSender{Engine: e, plain: p, frames: frames})
 		start("late", &lateSender{
 			Engine: e,
+			plain:  p,
 			owed:   e.owed(),
 			frames: frames,
 			window: Window{Span: telem.Second, Min: telem.Millisecond},
@@ -403,16 +363,16 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	return sCtx.Wait()
 }
 
-// split returns the copies that hold samples, and the others by what they hold.
-func split(copies map[channel.Key]Copy) (
-	plain map[channel.Key]writer.Copy,
+// bySetting returns the copies that hold samples, and the others by what they hold.
+func bySetting(copies map[channel.Key]Copy) (
+	samples map[channel.Key]writer.Copy,
 	groups map[setting]map[channel.Key]writer.Copy,
 ) {
-	plain = make(map[channel.Key]writer.Copy, len(copies))
+	samples = make(map[channel.Key]writer.Copy, len(copies))
 	groups = make(map[setting]map[channel.Key]writer.Copy)
 	for key, c := range copies {
 		if c.Every == 1 || c.Aggregation == telem.AggregationDecimate {
-			plain[key] = c.Copy
+			samples[key] = c.Copy
 			continue
 		}
 		with := setting{aggregation: c.Aggregation, size: c.Every}
@@ -422,7 +382,7 @@ func split(copies map[channel.Key]Copy) (
 		c.Every = 1
 		groups[with][key] = c.Copy
 	}
-	return plain, groups
+	return samples, groups
 }
 
 func (e *Engine) owed() owed {

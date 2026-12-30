@@ -11,7 +11,6 @@ package engine
 
 import (
 	"context"
-	"io"
 	"maps"
 	"sync"
 	"time"
@@ -21,8 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
-	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
-	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -85,7 +82,7 @@ func (s *groupSender) replace(
 	if err != nil {
 		return false, err
 	}
-	if err = s.clear(ctx, batches); err != nil {
+	if err = s.deleteValues(ctx, batches); err != nil {
 		return false, err
 	}
 	whole, err = s.makeAgain(ctx, batches)
@@ -103,7 +100,7 @@ func (s *groupSender) replace(
 // Core has no more, such as after its cleanup rules, so the copies keep them, and what
 // came late in their time stays out.
 func (s *groupSender) apart(ctx context.Context, batches []batch) ([]batch, error) {
-	if err := s.clear(ctx, batches); err != nil {
+	if err := s.deleteValues(ctx, batches); err != nil {
 		return nil, err
 	}
 	var (
@@ -236,58 +233,28 @@ func (s *groupSender) makeAgain(
 		all = all.Union(b.held[0]).Union(b.held[len(b.held)-1])
 		keys = append(keys, b.keys...)
 	}
-	keys = lo.Uniq(keys)
-	clocks, err := s.cfg.Framer.ClockGroups(ctx, keys, all)
-	if err != nil {
-		return false, err
-	}
-	whole = true
-	w, err := s.open(ctx, framer.WriterModePersistOnly, keys, clocks,
-		func(res writer.Response, _ []late.Fill) {
-			whole = false
-			// The spans stay as they are, so there is nothing to add.
-			s.onRefuse(res, nil)
+	return s.writeLate(ctx, s.copies, lo.Uniq(keys), all,
+		func([]late.Fill) { s.works() },
+		func(w *lateWriter) error {
+			for _, b := range batches {
+				// The copies can hold values between those of two batches.
+				w.Break()
+				if err := s.values(ctx, b, func(points framer.Frame) error {
+					return w.Write(ctx, points)
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	)
-	if err != nil {
-		return false, err
-	}
-	defer func() {
-		err = errors.Combine(errors.Skip(err, io.EOF), w.Close())
-		if errors.Is(err, storage.ErrDiskFull) {
-			// The new values still stream there, so the attempt goes on.
-			s.onRefuse(writer.Response{Unsaved: true}, nil)
-			whole, err = false, nil
-		}
-	}()
-	committed := time.Now()
-	for _, b := range batches {
-		// The copies can hold values between those of two batches.
-		w.Break()
-		if err = s.values(ctx, b, func(points framer.Frame) error {
-			if err := w.Write(ctx, points); err != nil {
-				return err
-			}
-			if err := w.TakeAnswers(); err != nil {
-				return err
-			}
-			if time.Since(committed) < s.cfg.CommitInterval.Duration() {
-				return nil
-			}
-			committed = time.Now()
-			return w.Commit()
-		}); err != nil {
-			return false, err
-		}
-	}
-	return whole, nil
 }
 
 // deleteThere makes d, a delete here, on the other Core. The groups that d cut then get
 // the values of what is left of them, and of what came in the time of d since.
 func (s *groupSender) deleteThere(ctx context.Context, d Delete) error {
 	if !s.cfg.KeepsDeleted {
-		if err := s.free(d.Channels, d.TimeRange.End); err != nil {
+		if err := s.closeBefore(d.Channels, d.TimeRange.End); err != nil {
 			return err
 		}
 		if err := s.cfg.Remote.DeleteTimeRange(
@@ -310,7 +277,7 @@ func (s *groupSender) deleteThere(ctx context.Context, d Delete) error {
 		return s.back(key, sent) < sent
 	})
 	// The writer writes no value older than its last one.
-	if err := s.free(cut, telem.TimeStampMax); err != nil {
+	if err := s.closeBefore(cut, telem.TimeStampMax); err != nil {
 		return err
 	}
 	for _, key := range cut {

@@ -154,10 +154,9 @@ func (s *groupSender) step(ctx, wCtx context.Context) (bool, error) {
 	if err := s.settle(); err != nil {
 		return false, err
 	}
-	if d, ok := s.cfg.Deletes.first(lo.Reject(
-		s.keys,
-		func(key channel.Key, _ int) bool { return s.waits.Contains(key) },
-	)); ok {
+	if d, ok := s.cfg.Deletes.first(func(key channel.Key) bool {
+		return lo.HasKey(s.copies, key) && !s.waits.Contains(key)
+	}); ok {
 		return true, s.split(d.Channels, func(keys channel.Keys) error {
 			return s.deleteThere(ctx, Delete{Channels: keys, TimeRange: d.TimeRange})
 		})
@@ -286,7 +285,7 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 		return lo.HasKey(found, key) && s.heads[key].unsure
 	})
 	if err = s.split(unsure, func(keys channel.Keys) error {
-		return s.clear(ctx, only(batches, keys))
+		return s.deleteValues(ctx, only(batches, keys))
 	}); err != nil {
 		return err
 	}
@@ -393,11 +392,12 @@ func (s *groupSender) batches(
 	return batches, nil
 }
 
-// clear deletes the values in batches from the copies, but not those of times for which
-// this Core has no samples, as it cannot make them again.
-func (s *groupSender) clear(ctx context.Context, batches []batch) error {
+// deleteValues deletes the values in batches from the copies, but not those of times
+// for
+// which this Core has no samples, as it cannot make them again.
+func (s *groupSender) deleteValues(ctx context.Context, batches []batch) error {
 	for _, b := range batches {
-		if err := s.free(b.keys, b.held[len(b.held)-1].End); err != nil {
+		if err := s.closeBefore(b.keys, b.held[len(b.held)-1].End); err != nil {
 			return err
 		}
 	}
@@ -414,9 +414,9 @@ func (s *groupSender) clear(ctx context.Context, batches []batch) error {
 	return deletes.Wait()
 }
 
-// free closes the writer when it wrote a value of keys from before end, as the other
-// Core keeps the newest values of a writer from a delete.
-func (s *groupSender) free(keys channel.Keys, end telem.TimeStamp) error {
+// closeBefore closes the writer when it wrote a value of keys from before end, as the
+// other Core keeps the newest values of a writer from a delete.
+func (s *groupSender) closeBefore(keys channel.Keys, end telem.TimeStamp) error {
 	if lo.SomeBy(keys, func(key channel.Key) bool {
 		wrote, ok := s.wrote[key]
 		return ok && wrote < end
@@ -477,16 +477,9 @@ func (s *groupSender) writeNew(
 	batches []batch,
 ) (err error) {
 	if s.writer == nil {
-		clocks, err := s.cfg.Framer.LatestClockGroups(ctx, s.keys)
-		if err != nil {
+		if err = s.open(ctx, wCtx); err != nil {
 			return err
 		}
-		if s.writer, err = s.open(
-			wCtx, framer.WriterModePersistStream, s.keys, clocks, s.onRefuse,
-		); err != nil {
-			return err
-		}
-		s.wrote = make(map[channel.Key]telem.TimeStamp)
 	}
 	for _, b := range batches {
 		for _, key := range b.keys {
@@ -513,26 +506,27 @@ func (s *groupSender) writeNew(
 	return err
 }
 
-// open opens a writer for values of keys, which clocks holds with those that share a
-// clock.
-func (s *groupSender) open(
-	ctx context.Context,
-	mode framer.WriterMode,
-	keys channel.Keys,
-	clocks []channel.Keys,
-	onRefuse func(writer.Response, []late.Fill),
-) (*writer.Writer, error) {
-	cfg := s.writerConfig(mode, s.copies, clocks)
+// open opens the writer.
+func (s *groupSender) open(ctx, wCtx context.Context) error {
+	clocks, err := s.cfg.Framer.LatestClockGroups(ctx, s.keys)
+	if err != nil {
+		return err
+	}
+	cfg := s.writerConfig(framer.WriterModePersistStream, s.copies, clocks)
 	// The values of a channel go out in time order, so the writer leaves none out. The
 	// time before a value that does not follow the last one holds no samples.
 	cfg.OnSkip = func([]late.Fill) {}
 	cfg.OnHold = func(channel.Keys, writer.Hold) {}
 	cfg.OnStore = func([]late.Fill) { s.works() }
-	cfg.OnRefuse = onRefuse
-	return writer.Open(ctx, cfg, lo.SliceToMap(
-		keys,
+	w, err := writer.Open(wCtx, cfg, lo.SliceToMap(
+		s.keys,
 		func(key channel.Key) (channel.Key, telem.TimeStamp) { return key, 0 },
 	))
+	if err != nil {
+		return err
+	}
+	s.writer, s.wrote = w, make(map[channel.Key]telem.TimeStamp)
+	return nil
 }
 
 // close stores the values of the writer, and frees their time on the other Core.

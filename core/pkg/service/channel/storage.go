@@ -96,9 +96,8 @@ func (s *Service) TimesWithData(
 }
 
 // End returns a time that no stored sample of the channel key comes at or after, or
-// zero
-// for a channel with none. Storage reports samples from before it that it gets later as
-// a change of the history of the channel, and others not.
+// zero for a channel with none. Storage reports samples from before it that it gets
+// later as a change of the history of the channel, and others not.
 func (s *Service) End(key Key) telem.TimeStamp {
 	return s.cfg.TS.End(cesium.ChannelKey(key))
 }

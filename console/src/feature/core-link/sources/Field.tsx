@@ -41,7 +41,6 @@ import {
   keyOf,
   MAX_EVERY,
   nameChoice,
-  NAMES,
   reductionOf,
   setChoice,
 } from "@/feature/core-link/sources/choice";
@@ -70,9 +69,15 @@ const keepFocus = (e: MouseEvent): void => e.preventDefault();
 const FOLLOW = "follow";
 const EXCLUDED = "none";
 const OFFERED = [1, 10, 100, 1000];
+const GROUP_SIZE = "Samples per group";
 
 const AGGREGATIONS: Record<Aggregation, ReactElement> = {
-  decimate: <>First sample</>,
+  decimate: (
+    <>
+      <Icon.Downsample />
+      First sample
+    </>
+  ),
   average: (
     <>
       <Icon.Wave.Sine />
@@ -158,7 +163,6 @@ const ChoiceSelect = ({
     choice === "none" || OFFERED.includes(every) || !isOwn
       ? OFFERED
       : [...OFFERED, every].toSorted((a, b) => a - b);
-  const label = `${NAMES[aggregation]} of`;
   return (
     <Select.Simple<string>
       resourceName="choice"
@@ -197,10 +201,10 @@ const ChoiceSelect = ({
               ))}
             </Select.Buttons>
           )}
-          <Input.Item x grow label={label} padHelpText={false} align="center">
+          <Input.Item x grow label={GROUP_SIZE} padHelpText={false} align="center">
             <Input.Numeric
               size="small"
-              aria-label={label}
+              aria-label={GROUP_SIZE}
               value={every}
               onChange={handleNumber}
               bounds={{ lower: 1, upper: MAX_EVERY }}

@@ -1371,6 +1371,11 @@ var _ = Describe("Copy", func() {
 			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return here.Channel.NewWriter(tx).Create(ctx, &text)
 			})).To(Succeed())
+			w := MustSucceed(here.openWriter(ctx, channel.Keys{text.Key()}))
+			MustSucceed(w.Write(framer.Frame{}.
+				Append(w.Clocks()[text.Key()], telem.NewSeriesSecondsTSV(1, 2, 3)).
+				Append(text.Key(), telem.NewSeriesV("idle", "fill", "fire"))))
+			Expect(w.Close()).To(Succeed())
 			cfg := everything()
 			cfg.Sources[0].Every = 2
 			cfg.Sources[0].Aggregation = telem.AggregationAverage
@@ -1378,6 +1383,10 @@ var _ = Describe("Copy", func() {
 			Eventually(here.copyOf).WithArguments(ctx, other, text.Key()).
 				WithTimeout(20 * time.Second).
 				Should(HaveField("Reduced", false))
+			held := MustSucceed(here.copyOf(ctx, other, text.Key()))
+			Eventually(func() []string {
+				return other.StoredAs[string](ctx, held.Key())
+			}).WithTimeout(20 * time.Second).Should(Equal([]string{"idle", "fire"}))
 		})
 
 		DescribeTable(

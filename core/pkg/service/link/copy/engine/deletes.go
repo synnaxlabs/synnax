@@ -34,16 +34,16 @@ type Deletes struct {
 	mu   sync.Mutex
 	keys set.Set[channel.Key]
 	list []Delete
-	// owed holds what list holds of each channel.
-	owed map[channel.Key]owedDeletes
+	// byChannel holds what list holds of each channel.
+	byChannel map[channel.Key]channelDeletes
 	// count is how many times Add took a delete.
 	count uint64
 	// added holds a value after an Add that no Engine has seen.
 	added chan struct{}
 }
 
-// owedDeletes is the deletes of a channel.
-type owedDeletes struct {
+// channelDeletes is the deletes of a channel.
+type channelDeletes struct {
 	// count is how many there are.
 	count int
 	// end is the lowest end that Add got with them.
@@ -53,8 +53,8 @@ type owedDeletes struct {
 // NewDeletes returns Deletes that hold nothing and track no channel.
 func NewDeletes() *Deletes {
 	return &Deletes{
-		owed:  make(map[channel.Key]owedDeletes),
-		added: make(chan struct{}, 1),
+		byChannel: make(map[channel.Key]channelDeletes),
+		added:     make(chan struct{}, 1),
 	}
 }
 
@@ -90,13 +90,13 @@ func (d *Deletes) drop(keys set.Set[channel.Key]) {
 	d.clean()
 }
 
-// forget takes one delete of the channel with key out of owed. d.mu must be held.
+// forget takes one delete of the channel with key out of byChannel. d.mu must be held.
 func (d *Deletes) forget(key channel.Key) {
-	owed := d.owed[key]
-	if owed.count--; owed.count > 0 {
-		d.owed[key] = owed
+	own := d.byChannel[key]
+	if own.count--; own.count > 0 {
+		d.byChannel[key] = own
 	} else {
-		delete(d.owed, key)
+		delete(d.byChannel, key)
 	}
 }
 
@@ -119,18 +119,18 @@ func (d *Deletes) Add(key channel.Key, tr telem.TimeRange, end telem.TimeStamp) 
 	if !d.keys.Contains(key) {
 		return false
 	}
-	owed := d.owed[key]
-	if owed.count == 0 || end < owed.end {
-		owed.end = end
+	own := d.byChannel[key]
+	if own.count == 0 || end < own.end {
+		own.end = end
 	}
 	if last := len(d.list) - 1; last < 0 || d.list[last].TimeRange != tr {
 		d.list = append(d.list, Delete{Channels: channel.Keys{key}, TimeRange: tr})
-		owed.count++
+		own.count++
 	} else if !slices.Contains(d.list[last].Channels, key) {
 		d.list[last].Channels = append(d.list[last].Channels, key)
-		owed.count++
+		own.count++
 	}
-	d.owed[key] = owed
+	d.byChannel[key] = own
 	d.count++
 	d.signal()
 	return true
@@ -179,9 +179,10 @@ func (d *Deletes) All() []Delete {
 func (d *Deletes) Ends() map[channel.Key]telem.TimeStamp {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return lo.MapValues(d.owed, func(owed owedDeletes, _ channel.Key) telem.TimeStamp {
-		return owed.end
-	})
+	return lo.MapValues(
+		d.byChannel,
+		func(own channelDeletes, _ channel.Key) telem.TimeStamp { return own.end },
+	)
 }
 
 // back returns the position of the channel with key once its deletes are made, which is
@@ -189,19 +190,21 @@ func (d *Deletes) Ends() map[channel.Key]telem.TimeStamp {
 func (d *Deletes) back(key channel.Key, pos telem.TimeStamp) telem.TimeStamp {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if owed, ok := d.owed[key]; ok {
-		return min(pos, owed.end)
+	if own, ok := d.byChannel[key]; ok {
+		return min(pos, own.end)
 	}
 	return pos
 }
 
-// first returns the part for keys of the oldest delete that has one, and false when
-// there is none.
-func (d *Deletes) first(keys channel.Keys) (Delete, bool) {
+// first returns the oldest delete of a channel that owns accepts, with only such
+// channels, and false when there is none.
+func (d *Deletes) first(owns func(channel.Key) bool) (Delete, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, del := range d.list {
-		if own := lo.Intersect(del.Channels, keys); len(own) > 0 {
+		if own := lo.Filter(del.Channels, func(key channel.Key, _ int) bool {
+			return owns(key)
+		}); len(own) > 0 {
 			return Delete{Channels: own, TimeRange: del.TimeRange}, true
 		}
 	}

@@ -12,7 +12,6 @@ package engine
 import (
 	"cmp"
 	"context"
-	"io"
 	"maps"
 	"slices"
 	"time"
@@ -22,8 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
-	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
-	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -45,12 +42,11 @@ const (
 // waits.
 type lateSender struct {
 	*Engine
+	*plain
 	owed
 	frames *queue
 	// window is the length of the next part.
 	window Window
-	// committed is the time of the last commit inside a part.
-	committed time.Time
 }
 
 // run sends late spans until ctx ends or a call fails.
@@ -82,7 +78,7 @@ func (s *lateSender) run(ctx context.Context) error {
 // to send, or when the other Core did not take the part.
 func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	var (
-		free = s.free()
+		free = s.free(s.spans)
 		end  telem.TimeStamp
 	)
 	for _, ranges := range free {
@@ -136,27 +132,6 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// free returns the times still to send of each span that the live writer does not hold,
-// and notes the others as waiting.
-func (s *lateSender) free() [][]telem.TimeRange {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.waiting = make(map[channel.Key]telem.TimeStamp)
-	free := make([][]telem.TimeRange, len(s.spans))
-	for i, sp := range s.spans {
-		held := telem.TimeStampMax
-		if h, ok := s.holds[sp.Channel]; ok {
-			held = h.From
-		}
-		free[i] = within(sp.ranges, telem.TimeRange{End: held})
-		if n := len(sp.ranges); n > 0 && sp.ranges[n-1].End > held {
-			end := sp.ranges[n-1].End
-			s.waiting[sp.Channel] = max(s.waiting[sp.Channel], end)
-		}
-	}
-	return free
-}
-
 // write writes the samples of reads, which lie in part, with one writer, and takes what
 // the other Core stored out of the spans. It returns false when that is not all.
 func (s *lateSender) write(
@@ -164,54 +139,18 @@ func (s *lateSender) write(
 	part telem.TimeRange,
 	reads map[telem.TimeRange]channel.Keys,
 ) (whole bool, err error) {
-	from := make(map[channel.Key]telem.TimeStamp)
-	for _, keys := range reads {
-		for _, key := range keys {
-			from[key] = part.Start
+	keys := lo.Uniq(slices.Concat(lo.Values(reads)...))
+	return s.writeLate(ctx, s.copies, keys, part, s.onStore, func(w *lateWriter) error {
+		for _, tr := range slices.SortedFunc(
+			maps.Keys(reads),
+			func(a, b telem.TimeRange) int { return cmp.Compare(a.Start, b.Start) },
+		) {
+			if err := s.read(ctx, w, reads[tr], tr); err != nil {
+				return err
+			}
 		}
-	}
-	keys := channel.Keys(slices.Sorted(maps.Keys(from)))
-	groups, err := s.cfg.Framer.ClockGroups(ctx, keys, part)
-	if err != nil {
-		return false, err
-	}
-	whole = true
-	cfg := s.writerConfig(framer.WriterModePersistOnly, s.copies, groups)
-	// The time before a sample that does not follow the last one holds no samples. The
-	// writer leaves no sample out as older than one that it wrote: the reads of a
-	// channel do not overlap, and go out in time order.
-	cfg.OnSkip = func([]late.Fill) {}
-	cfg.OnStore = s.onStore
-	cfg.OnHold = func(channel.Keys, writer.Hold) {}
-	cfg.OnRefuse = func(res writer.Response, _ []late.Fill) {
-		whole = false
-		// The spans stay as they are, so there is nothing to add.
-		s.onRefuse(res, nil)
-	}
-	w, err := writer.Open(ctx, cfg, from)
-	if err != nil {
-		return false, err
-	}
-	defer func() {
-		if errors.Is(err, errDeleting) {
-			whole, err = false, nil
-		}
-		err = errors.Combine(errors.Skip(err, io.EOF), w.Close())
-		if errors.Is(err, storage.ErrDiskFull) {
-			// The live samples still stream there, so the attempt goes on.
-			s.onRefuse(writer.Response{Unsaved: true}, nil)
-			whole, err = false, nil
-		}
-	}()
-	for _, tr := range slices.SortedFunc(
-		maps.Keys(reads),
-		func(a, b telem.TimeRange) int { return cmp.Compare(a.Start, b.Start) },
-	) {
-		if err := s.read(ctx, w, reads[tr], tr); err != nil {
-			return false, err
-		}
-	}
-	return whole, nil
+		return nil
+	})
 }
 
 // onStore takes fills, which the other Core stores, out of the spans.
@@ -230,13 +169,10 @@ func (s *lateSender) onStore(fills []late.Fill) {
 	}
 }
 
-// errDeleting ends a part early when a delete waits.
-var errDeleting = errors.New("a delete waits for the part to end")
-
 // read writes the samples of keys in tr with w.
 func (s *lateSender) read(
 	ctx context.Context,
-	w *writer.Writer,
+	w *lateWriter,
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) (err error) {
@@ -254,23 +190,8 @@ func (s *lateSender) read(
 		if err := w.Write(ctx, it.Value()); err != nil {
 			return err
 		}
-		if err := s.maybeCommit(w); err != nil {
-			return err
-		}
 	}
 	return it.Error()
-}
-
-// maybeCommit commits w once a commit is due, and takes the answers so far.
-func (s *lateSender) maybeCommit(w *writer.Writer) error {
-	if err := w.TakeAnswers(); err != nil {
-		return err
-	}
-	if time.Since(s.committed) < s.cfg.CommitInterval.Duration() {
-		return nil
-	}
-	s.committed = time.Now()
-	return w.Commit()
 }
 
 // ask takes out of each span in part the times for which the other Core holds samples.

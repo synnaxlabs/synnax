@@ -115,6 +115,8 @@ linters:
           deny:
             - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
               desc: only the copy task sends copies
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/reduce"
+              desc: only the copy task sends copies
             - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
               desc: only the copy task sends copies
             - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"

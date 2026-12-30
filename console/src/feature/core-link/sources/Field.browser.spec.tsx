@@ -168,7 +168,10 @@ describe("Sources.Field", () => {
     await renderField([EVERYTHING]);
     search(name);
     fireEvent.click(await findChoice(name));
-    await userEvent.fill(await screen.findByRole("textbox", { name: "1 of" }), "50");
+    await userEvent.fill(
+      await screen.findByRole("textbox", { name: "Samples per group" }),
+      "50",
+    );
     await userEvent.click(await screen.findByRole("option", { name: "1 of 10" }));
     await expectSources([
       EVERYTHING,
@@ -187,7 +190,7 @@ describe("Sources.Field", () => {
     await renderField([EVERYTHING]);
     search(name);
     fireEvent.click(await findChoice(name));
-    const input = await screen.findByRole("textbox", { name: "1 of" });
+    const input = await screen.findByRole("textbox", { name: "Samples per group" });
     fireEvent.change(input, { target: { value: "25" } });
     fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
     fireEvent.blur(input);

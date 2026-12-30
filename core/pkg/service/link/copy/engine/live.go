@@ -36,6 +36,7 @@ const joinWithin = 30 * telem.Second
 // liveSender sends the live samples of an Engine, and makes its deletes.
 type liveSender struct {
 	*Engine
+	*plain
 	frames *queue
 	writer *writer.Writer
 	// stored holds, for each channel, the end of what this Core stored at the last
@@ -181,7 +182,7 @@ func (s *liveSender) close() error {
 // sample of its channels, so it closes the writer first, once that wrote the samples
 // from before the deletes.
 func (s *liveSender) deleteThere(ctx, wCtx context.Context) error {
-	if _, ok := s.cfg.Deletes.first(s.keys); !ok {
+	if _, ok := s.cfg.Deletes.first(s.owns); !ok {
 		return nil
 	}
 	for range s.frames.len() {
@@ -213,7 +214,7 @@ func (s *liveSender) makeDeletes(
 	defer s.parts.Unlock()
 	s.deleting = make(chan struct{})
 	for {
-		d, ok := s.cfg.Deletes.first(s.keys)
+		d, ok := s.cfg.Deletes.first(s.owns)
 		if !ok {
 			return nil
 		}
