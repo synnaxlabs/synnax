@@ -515,14 +515,13 @@ describe("problems of a table", () => {
         enumeration,
       },
     };
-    const explained = await setup(cells, { size: 180 });
-    // The table names a cell in a cause only after the cell started its reads.
-    await expect.poll(() => explained.causes()[0]?.parts, TIMEOUT).toHaveLength(5);
-    const read = explained.read.toSorted();
-    expect(read.length).toBeGreaterThan(5);
     const plain = await setup(cells, { explains: false, size: 180 });
-    await expect.poll(() => plain.read.toSorted(), TIMEOUT).toEqual(read);
-    expect(explained.read).toHaveLength(read.length);
+    const explained = await setup(cells, { size: 180 });
+    // The causes name a cell only after it started its reads. The plain table mounted
+    // before, so its reads are complete too.
+    await expect.poll(() => explained.causes()[0]?.parts, TIMEOUT).toHaveLength(5);
+    expect(plain.read.length).toBeGreaterThan(5);
+    expect(explained.read.toSorted()).toEqual(plain.read.toSorted());
   });
 
   it("should say nothing about a cell out of view whose data arrives", async () => {
