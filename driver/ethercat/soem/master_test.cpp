@@ -1019,7 +1019,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) 
     EXPECT_EQ(
         slaves[0].status.pdo_discovery_error,
         "SOEM cannot map this module because sync manager 2 has fixed PDOs and the "
-        "other sync managers have assigned PDOs. Use IgH for this module"
+        "other sync managers have assigned PDOs. Use IgH for this module."
     );
     EXPECT_TRUE(this->mock->eeprom_held.empty());
 }
@@ -2570,7 +2570,7 @@ TEST_F(SOEMMasterTest, ReceiveBlamesTheUSBAdapterOnlyWhileFramesComeBack) {
         late.data(),
         "process data receive failed. Ethernet 2 is a USB adapter, which can hold "
         "frames back. Use a PCIe or onboard Ethernet adapter, or lower the rate of the "
-        "fastest task on the network"
+        "fastest task on the network."
     );
     this->skip(x::telem::MILLISECOND);
     this->mock->send_return = 0;
