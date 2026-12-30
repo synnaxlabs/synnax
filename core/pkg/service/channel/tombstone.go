@@ -453,8 +453,8 @@ func (w Writer) heal(
 }
 
 // healUnits runs the UnitsLabeled hook of the Service for each deleted channel of dead
-// that had no unit, with the unit of the one of channels at its path. It leaves
-// the holders that keep accepts.
+// that had no unit, with the unit of the one of channels at its path. It leaves the
+// holders that keep accepts.
 func (w Writer) healUnits(
 	ctx context.Context,
 	channels []Channel,

@@ -26,8 +26,7 @@ import (
 // its unit where the text on the symbol would change a number or a command, as
 // vis.AdoptUnits says. A schematic that keep accepts does not change, and nil keep
 // accepts none. AdoptUnits checks nothing else in a schematic, so one that an older
-// rule
-// allowed still changes.
+// rule allowed still changes.
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,

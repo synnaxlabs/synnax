@@ -215,8 +215,7 @@ var _ = Describe("Units", func() {
 
 	DescribeTableSubtree("A control with a command and a state channel", func(
 		// config is the config of the node, with the command channel, the state
-		// channel,
-		// and the unit left open.
+		// channel, and the unit left open.
 		config string,
 	) {
 		control := func(command, state channel.Key, unit string) schematic.Schematic {

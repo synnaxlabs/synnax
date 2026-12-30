@@ -23,9 +23,9 @@ import (
 
 // AdoptUnits gives each cell that shows a channel of labels the new text of its unit
 // where the text in the cell would change a number or a command, as vis.AdoptUnits
-// says.
-// A table that keep accepts does not change, and nil keep accepts none. AdoptUnits
-// checks nothing else in a table, so one that an older rule allowed still changes.
+// says. A table that keep accepts does not change, and nil keep accepts none.
+// AdoptUnits checks nothing else in a table, so one that an older rule allowed still
+// changes.
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,

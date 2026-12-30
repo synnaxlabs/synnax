@@ -129,8 +129,7 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 }
 
 // labelChange returns the label that the unit of prev got in next, and false when it
-// got
-// none. A channel whose units all lost their text gets its first unit again.
+// got none. A channel whose units all lost their text gets its first unit again.
 func labelChange(prev, next Channel) (UnitLabel, bool) {
 	key, ok := unitEntry(prev)
 	if !ok {

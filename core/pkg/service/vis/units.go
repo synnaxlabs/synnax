@@ -27,7 +27,7 @@ type UnitText struct {
 	// Text is the unit that a person typed, which can be any text.
 	Text string
 	// Channels are the channels whose numbers the text names, or 0 for none. The text
-	// fits the first one that has a unit it can fit, so a control names its command
+	// goes with the first one whose numbers it can show, so a control names its command
 	// channel first: a wrong number on a screen is safer than a wrong command.
 	Channels []channel.Key
 }
@@ -43,8 +43,8 @@ type UnitsFunc func(
 // AdoptUnits returns the sets that keep each number, limit, and command of a document
 // with texts as it is while the units of channels get labels. Each text that Follows
 // the label of its channel becomes the new one. units returns the units of the channels
-// that labels does not hold. A label with no text sets nothing, because a text beside a
-// number with no unit changes nothing.
+// that labels does not hold. A label with no text sets nothing, because no text changes
+// a number whose unit nobody knows.
 func AdoptUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -159,8 +159,7 @@ func adopted(
 
 // show returns whether a number in the unit has can show beside text, and whether it
 // then shows as it is. Every number shows as it is beside a text that names no unit,
-// and
-// so does a number whose unit nobody knows. Pluto shows numbers by the same rule.
+// and so does a number whose unit nobody knows. Pluto shows numbers by the same rule.
 func show(has, text string) (fits, plain bool) {
 	to, ok := unit.Find(text)
 	if !ok || has == "" {
