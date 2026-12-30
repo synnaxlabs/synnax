@@ -319,8 +319,7 @@ func unitsFromPB(pb *UnitSelection) framer.UnitSelection {
 }
 
 // unitKeysFromPB returns nil when keys names no unit. A key that does not fit in 16
-// bits
-// gives telem.UnknownUnit, which no channel has.
+// bits gives telem.UnknownUnit, which no channel has.
 func unitKeysFromPB(keys map[uint32]uint32) map[channel.Key]uint16 {
 	if len(keys) == 0 {
 		return nil

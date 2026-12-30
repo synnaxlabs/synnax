@@ -41,7 +41,7 @@ synnax::framer::Units units_of(const Header &header) {
     for (std::size_t i = 0; i < header.channels.size(); i++)
         units.emplace(
             header.channels[i],
-            synnax::framer::Unit{
+            synnax::channel::Unit{
                 .key = header.unit_keys.empty() ? synnax::channel::UnitKey{0}
                                                 : header.unit_keys[i]
             }

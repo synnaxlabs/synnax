@@ -13,7 +13,7 @@
 
 namespace driver::common {
 namespace {
-using synnax::framer::Unit;
+using synnax::channel::Unit;
 using synnax::framer::Units;
 
 synnax::channel::Channel channel_in(

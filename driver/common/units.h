@@ -17,7 +17,7 @@
 
 namespace driver::common {
 /// @returns the unit that ch has now.
-inline synnax::framer::Unit unit_of(const synnax::channel::Channel &ch) {
+inline synnax::channel::Unit unit_of(const synnax::channel::Channel &ch) {
     return {.key = ch.unit_key, .text = ch.unit};
 }
 

@@ -142,7 +142,7 @@ TEST(UnitReaderTest, KeepsTheNumbersOfOneKeyThroughACorrectedLabel) {
 /// @brief it should convert a new unit of a channel by that unit, not by the last one.
 TEST(UnitReaderTest, FollowsAWriterInAnotherUnit) {
     UnitReader reader({{5, {.key = 0, .text = "V"}}});
-    const auto read_in = [&](const synnax::framer::Unit &unit) {
+    const auto read_in = [&](const synnax::channel::Unit &unit) {
         auto frame = frame_of(5, {1});
         const Units from{{5, unit}};
         reader.convert(frame, from);

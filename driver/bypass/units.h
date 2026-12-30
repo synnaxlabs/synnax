@@ -26,7 +26,7 @@ class UnitReader {
     /// @brief how the samples of one unit of a channel reach the reader.
     struct Step {
         /// @brief the unit that the samples are in.
-        synnax::framer::Unit from;
+        synnax::channel::Unit from;
         /// @brief true when the samples are in the unit of the reader after conversion.
         bool reaches = false;
         /// @brief the conversion, or std::nullopt when the numbers stay the same.
@@ -38,7 +38,8 @@ class UnitReader {
     /// @brief the last step of each channel. A channel changes its unit seldom.
     std::unordered_map<synnax::channel::Key, Step> steps;
 
-    static Step step(const synnax::framer::Unit &from, const synnax::framer::Unit &to) {
+    static Step
+    step(const synnax::channel::Unit &from, const synnax::channel::Unit &to) {
         Step out{.from = from};
         if (from.text.empty() || to.text.empty()) return out;
         if (from.text == to.text) {

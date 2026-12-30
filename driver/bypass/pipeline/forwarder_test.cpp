@@ -7075,7 +7075,7 @@ protected:
             .clock = [clock = this->clock] { return clock->now(); },
         };
         if (budget != nullptr) config.budget = budget;
-        const synnax::framer::Unit psi{.key = 1, .text = "psi"};
+        const synnax::channel::Unit psi{.key = 1, .text = "psi"};
         return std::make_unique<Forwarder>(
             this->server,
             synnax::framer::WriterConfig{

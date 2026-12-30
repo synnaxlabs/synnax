@@ -47,7 +47,7 @@ struct OutputChan {
     /// @brief the name of the command channel.
     std::string cmd_ch_name;
     /// @brief the unit of the command channel.
-    synnax::framer::Unit cmd_ch_unit;
+    synnax::channel::Unit cmd_ch_unit;
     /// @brief the key of the scale that turns the volts of the output into the unit of
     /// its commands, or nullopt when a command is the value of the port.
     std::optional<synnax::scale::Key> scale;

@@ -22,7 +22,6 @@
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
-#include "client/cpp/framer/framer.h"
 #include "client/cpp/ni/device/device.h"
 #include "client/cpp/ni/json.gen.h"
 #include "client/cpp/ni/types.gen.h"
@@ -1435,7 +1434,7 @@ struct Output {
     std::string cmd_ch_name;
     /// @brief the unit of the Synnax channel commands are read from, bound by the
     /// owning task.
-    synnax::framer::Unit cmd_ch_unit;
+    synnax::channel::Unit cmd_ch_unit;
     /// @brief the key of the Synnax channel output state is written to.
     synnax::channel::Key state_ch_key = 0;
     /// @brief the resolved state channel, bound by the owning task.

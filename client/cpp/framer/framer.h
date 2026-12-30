@@ -300,20 +300,9 @@ public:
     decode(const std::uint8_t *data, std::size_t size);
 };
 
-/// @brief a unit that a channel has or had.
-struct Unit {
-    /// @brief the key of the unit in the units of its channel. A corrected label
-    /// changes the text of a unit and keeps its key. The Core reads only the key.
-    channel::UnitKey key = 0;
-    /// @brief the text of the unit when the caller read it, such as "psi". Empty when
-    /// it has none.
-    std::string text;
-
-    bool operator==(const Unit &) const = default;
-};
-
-/// @brief the unit of each channel, by the key of the channel.
-using Units = std::unordered_map<channel::Key, Unit>;
+/// @brief the unit of each channel, by the key of the channel. The Core reads only the
+/// key of each unit: a unit with a text and no key names unit 0.
+using Units = std::unordered_map<channel::Key, channel::Unit>;
 
 /// @brief configuration for opening a new streamer.
 class StreamerConfig {

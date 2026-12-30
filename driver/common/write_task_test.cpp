@@ -161,7 +161,7 @@ TEST(TestCommonWriteTask, SinkNamesTheUnitsOfItsChannels) {
     auto state = state_channel();
     state.unit_key = 2;
     state.unit = "bar";
-    const synnax::framer::Unit psi{.key = 1, .text = "psi"};
+    const synnax::channel::Unit psi{.key = 1, .text = "psi"};
     const MockSink sink(
         x::telem::HERTZ * 10,
         std::vector<Sink::Output>{

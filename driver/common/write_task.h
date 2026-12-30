@@ -61,7 +61,7 @@ public:
         /// @brief the name of the command channel, which warnings show.
         std::string name;
         /// @brief the unit of the command channel. The sink gets each command in it.
-        synnax::framer::Unit unit;
+        synnax::channel::Unit unit;
     };
 
     /// @brief the commands of one write, each converted to the data type of every

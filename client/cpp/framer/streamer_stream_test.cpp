@@ -168,7 +168,7 @@ TEST(StreamerStream, RequestsTheUnitsOfTheConfig) {
     auto streamer = ASSERT_NIL_P(client.open_streamer(
         StreamerConfig{
             .channels = {1, 2, 3},
-            .units = {{1, {.key = 4, .text = "psi"}}, {2, Unit{}}},
+            .units = {{1, {.key = 4, .text = "psi"}}, {2, channel::Unit{}}},
         }
     ));
     EXPECT_EQ(

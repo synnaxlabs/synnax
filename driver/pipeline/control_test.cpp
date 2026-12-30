@@ -116,8 +116,8 @@ TEST(ControlPipeline, SetChannelsAppliesToNextOpen) {
         std::make_shared<std::vector<x::telem::Frame>>()
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    const synnax::framer::Unit psi{.key = 1, .text = "psi"};
-    const synnax::framer::Unit volts{.key = 0, .text = "V"};
+    const synnax::channel::Unit psi{.key = 1, .text = "psi"};
+    const synnax::channel::Unit volts{.key = 0, .text = "V"};
     auto control = Control(
         factory,
         {.channels = {1, 2}, .units = {{1, psi}, {2, psi}}},

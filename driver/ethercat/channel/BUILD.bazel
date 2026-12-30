@@ -19,7 +19,6 @@ cc_library(
         "//client/cpp/channel",
         "//client/cpp/ethercat",
         "//client/cpp/ethercat/slave",
-        "//client/cpp/framer",
         "//driver/common:input",
         "//driver/ethercat/pdo",
         "//driver/ethercat/slave",
