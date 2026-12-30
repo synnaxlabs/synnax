@@ -62,15 +62,16 @@ const kindNameOf = (config: schematic.NodeConfig): string => {
 
 /**
  * @returns what to call a node: its name, else the text of a text box, else the name of
- * what it draws.
+ * what it draws. The result has no whitespace at its ends and is never blank.
  */
 export const nameOf = ({
   name,
   config,
 }: Pick<schematic.Node, "name" | "config">): string => {
-  if (name !== "") return name;
-  if (config.variant === "text_box" && config.value !== "") return config.value;
-  return kindNameOf(config);
+  const trimmed = name.trim();
+  if (trimmed !== "") return trimmed;
+  const text = config.variant === "text_box" ? config.value.trim() : "";
+  return text !== "" ? text : kindNameOf(config);
 };
 
 /**
