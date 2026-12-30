@@ -10,8 +10,8 @@
 package channel_test
 
 import (
+	"context"
 	"encoding/json/v2"
-	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -34,20 +34,9 @@ type record struct {
 	Name        string         `json:"name"`
 	Leaseholder node.Key       `json:"leaseholder"`
 	DataType    telem.DataType `json:"data_type"`
-	IsIndex     bool           `json:"is_index"`
-	Index       channel.Key    `json:"index"`
 	Virtual     bool           `json:"virtual"`
 	Builtin     bool           `json:"builtin"`
-	Expression  string         `json:"expression"`
 	Calculated  bool           `json:"calculated"`
-}
-
-// usesVirtual reports whether w or a child of w filters on virtual.
-func usesVirtual(w channel.Where) bool {
-	return w.Virtual != nil ||
-		slices.ContainsFunc(w.And, usesVirtual) ||
-		slices.ContainsFunc(w.Or, usesVirtual) ||
-		(w.Not != nil && usesVirtual(*w.Not))
 }
 
 var _ = Describe("Where", Ordered, func() {
@@ -64,17 +53,21 @@ var _ = Describe("Where", Ordered, func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
+		var outputs channel.Keys
+		cfg.Outputs = func(context.Context, gorp.Snapshot) (channel.Keys, error) {
+			return outputs, nil
+		}
 		chs := make([]channel.Channel, 0, len(v.Records))
 		for alias, r := range v.Records {
+			if r.Calculated {
+				outputs = append(outputs, r.Key)
+			}
 			byName[r.Name] = alias
 			chs = append(chs, channel.Channel{
-				Name:        r.Name,
-				Leaseholder: r.Leaseholder,
-				DataType:    r.DataType,
-				IsIndex:     r.IsIndex,
-				LocalKey:    r.Key.LocalKey(),
-				LocalIndex:  r.Index.LocalKey(),
-				Virtual:     r.Virtual,
+				RawKey:   r.Key,
+				Name:     r.Name,
+				DataType: r.DataType,
+				Virtual:  r.Virtual,
 			})
 		}
 		// The writer assigns its own keys, so the records go straight to the table
@@ -113,15 +106,7 @@ var _ = Describe("Where", Ordered, func() {
 				return byName[ch.Name]
 			})).To(ConsistOf(c.Expected))
 		},
-		lo.FilterMap(
-			v.Cases,
-			func(c vectors.Case[channel.Where], _ int) (TableEntry, bool) {
-				// These cases hold the channel API's meaning of virtual, in which the
-				// output of a calculation is not virtual. The service counts every
-				// virtual channel.
-				return Entry(c.Name, c), !usesVirtual(c.Where)
-			},
-		),
+		v.Entries(),
 	)
 
 	It("Should return a path error for an invalid regex", func() {
@@ -138,7 +123,8 @@ var _ = Describe("Where", Ordered, func() {
 		))
 	})
 
-	DescribeTable("Should return a path error for an operator that sets no operator",
+	DescribeTable(
+		"Should return a path error for an operator that sets no operator",
 		func(tree, message string) {
 			var w channel.Where
 			Expect(json.Unmarshal([]byte(tree), &w)).To(Succeed())
@@ -147,6 +133,11 @@ var _ = Describe("Where", Ordered, func() {
 				MatchError(message),
 			))
 		},
+		Entry(
+			"an empty used",
+			`{"used":{}}`,
+			"used: no operator set: validation error",
+		),
 		Entry("an empty key", `{"key":{}}`, "key: no operator set: validation error"),
 		Entry(
 			"case_insensitive alone",

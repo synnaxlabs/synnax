@@ -29,7 +29,6 @@ from tests.driver.task import (
     WriteTaskCase,
     create_json_read,
     create_json_write,
-    delete_channels,
 )
 from x import net
 
@@ -46,7 +45,7 @@ def create_topic(
     *,
     topic: str,
     bindings: list[tuple[sy.icd.JSONField, int]],
-    index: sy.icd.JSONField | None = None,
+    time: sy.icd.JSONField | None = None,
     record_key: str = "",
 ) -> kafka.ReadTopic:
     """Create an ICD with one JSON message, named after topic, that holds the fields of
@@ -54,11 +53,11 @@ def create_topic(
 
     :param bindings: Each field of the message, with the channel it writes to. A field
         can write to several channels.
-    :param index: The field of bindings whose channel indexes the others. None stamps
-        each sample with the timestamp of its record.
+    :param time: The field of bindings that times the others. None stamps each sample
+        with the timestamp of its record.
     :param record_key: The Kafka key of the records. Empty reads every record.
     """
-    icd, message = create_json_read(client, topic, bindings, index)
+    icd, message = create_json_read(client, topic, bindings, time)
     return kafka.ReadTopic(
         name=topic,
         records=[kafka.ReadRecord(record_key=record_key, icd=icd, messages=[message])],
@@ -118,11 +117,13 @@ def watermarks(consumer: Consumer, topic: str) -> tuple[int, int]:
         return 0, 0
 
 
-def tail(consumer: Consumer, topic: str, start: int) -> list[Record]:
+def tail(
+    consumer: Consumer, topic: str, start: int, *, count: int = TAIL
+) -> list[Record]:
     """Return the key and JSON value of each record of topic from offset start, oldest
-    first, and at most the last 64. Empty when the topic does not exist yet."""
+    first, and at most the last count. Empty when the topic does not exist yet."""
     low, high = watermarks(consumer, topic)
-    start = max(low, start, high - TAIL)
+    start = max(low, start, high - count)
     if start >= high:
         return []
     consumer.assign([TopicPartition(topic, 0, start)])
@@ -242,22 +243,13 @@ class KafkaCase(SimulatorCase):
         return self.cluster.key
 
     def delete_cluster(self) -> None:
-        """Delete the cluster of the simulator and the channels that its reads hold.
-        The tasks that name the cluster must be gone."""
+        """Delete the cluster of the simulator. The tasks that name the cluster must be
+        gone."""
         if self.cluster is None:
             return
         key = self.cluster.key
-        try:
-            reads = self.client.kafka.clusters.retrieve(key).reads
-        except sy.NotFoundError:
-            reads = []
         self.client.kafka.clusters.delete(key)
         self.cluster = None
-        delete_channels(self.client, [k for r in reads for k in (r.channel, r.index)])
-
-    def release_channels(self) -> None:
-        """Delete the cluster, whose reads keep the task channels from deletion."""
-        self.delete_cluster()
 
     @override
     def delete_test_servers(self) -> None:

@@ -25,7 +25,8 @@ import fs from "fs";
 import { styleText } from "util";
 
 import { warning } from "@/util/checks/annotation";
-import type { Check, Context, Source } from "@/util/checks/check";
+import { type Check, type Context, heading, type Source } from "@/util/checks/check";
+import { clients } from "@/util/checks/clients";
 import { crawlPages, enumerateRoutes } from "@/util/checks/crawl";
 import { createFetcher } from "@/util/checks/fetch";
 import { links } from "@/util/checks/links";
@@ -70,6 +71,8 @@ const ALL: Check[] = [
   notes(fullCrawl),
   nav(fullCrawl),
   sizes(image.RECORDED, inferRemoteSize, (message) => warnUnverified(message)),
+  // Last, so its many warnings never push the link warnings out of view.
+  clients(),
 ];
 const unknown = names.filter((name) => ALL.every((check) => check.name !== name));
 if (unknown.length > 0) {
@@ -114,9 +117,9 @@ const warn = (message: string, at: Source | null): void => {
   else console.warn(`${styleText(["yellow", "bold"], "warning")} ${message}`);
 };
 
-// The broken external links of a run that is not strict. They print after the checks,
-// behind their total, because GitHub shows only the first 10 warnings of a step.
-const broken: { message: string; at: Source | null }[] = [];
+// The warnings of each check. They print after the checks, behind their total, because
+// GitHub shows only the first 10 warnings of a step.
+const warnings = new Map<Check, { message: string; at: Source | null }[]>();
 
 // In-place counter for a finish hook; a newline finishes the line so the next output
 // starts fresh. CI logs skip it.
@@ -145,34 +148,37 @@ try {
     baseURL = `http://localhost:${server.port}`;
     console.log(styleText("dim", `serving dist/ at ${baseURL}`));
   }
-  let warnings = 0;
-  const ctx: Context = {
+  let unverified = 0;
+  const base: Omit<Context, "warn"> = {
     routes: new Set(routes.map(normalizeRoute)),
     baseURL,
     fetchOk: createFetcher(baseURL, (message) => {
-      warnings += 1;
+      unverified += 1;
       warnUnverified(message);
     }),
-    warn: (message, at) => broken.push({ message, at }),
   };
   console.log(styleText("dim", `crawling ${routes.length} routes...`));
   const { pages, failures } = await crawlPages(baseURL, routes);
   record("crawl", failures);
   for (const page of pages)
     for (const check of CHECKS) record(check.name, check.page?.(page) ?? []);
-  for (const check of CHECKS)
+  for (const check of CHECKS) {
+    const found: { message: string; at: Source | null }[] = [];
+    warnings.set(check, found);
     await check.finish?.(
-      ctx,
+      { ...base, warn: (message, at) => found.push({ message, at }) },
       (message) => record(check.name, [message]),
       progressFor(check.name),
     );
-  if (warnings > 0)
+  }
+  if (unverified > 0)
     console.warn(
-      styleText("yellow", `${warnings} external links could not be verified`),
+      styleText("yellow", `${unverified} external links could not be verified`),
     );
-  if (broken.length > 0) {
-    warn(`${broken.length} broken external links fail only a strict run`, null);
-    for (const { message, at } of broken) warn(message, at);
+  for (const [check, found] of warnings) {
+    if (found.length === 0) continue;
+    warn(heading(check, found.length), null);
+    for (const { message, at } of found) warn(message, at);
   }
   if (counts.size > 0) {
     const totals = [...counts].map(([check, n]) => `${check}: ${n}`).join(", ");

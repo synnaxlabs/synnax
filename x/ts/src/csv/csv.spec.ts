@@ -54,6 +54,76 @@ describe("csv", () => {
         ]);
       });
     });
+    describe("formula text", () => {
+      it("should put a ' before a string that a spreadsheet would run as a formula", () => {
+        expect(csv.formatValue("=1+1")).toBe(`"'=1+1"`);
+        expect(csv.formatValue("+cmd")).toBe(`"'+cmd"`);
+        expect(csv.formatValue("-cmd")).toBe(`"'-cmd"`);
+        expect(csv.formatValue("@SUM(A1)")).toBe(`"'@SUM(A1)"`);
+        expect(csv.formatValue("\t=1")).toBe(`"'\t=1"`);
+        expect(csv.formatValue("\r=1")).toBe(`"'\r=1"`);
+        expect(csv.formatValue('=HYPERLINK("a","b")')).toBe(
+          `"'=HYPERLINK(""a"",""b"")"`,
+        );
+        expect(csv.formatValue("-")).toBe(`"'-"`);
+        expect(csv.formatValue("-.")).toBe(`"'-."`);
+        expect(csv.formatValue("-1e")).toBe(`"'-1e"`);
+        expect(csv.formatValue("--1")).toBe(`"'--1"`);
+      });
+
+      it("should leave a string that is only a decimal number as it is", () => {
+        expect(csv.formatValue("-12.5")).toBe("-12.5");
+        expect(csv.formatValue("+.5")).toBe("+.5");
+        expect(csv.formatValue("-2e3")).toBe("-2e3");
+        expect(csv.formatValue("+1E-3")).toBe("+1E-3");
+        expect(csv.formatValue("-1.")).toBe("-1.");
+      });
+
+      it("should leave text that starts with a different character as it is", () => {
+        expect(csv.formatValue("a=1")).toBe("a=1");
+        expect(csv.formatValue("'1")).toBe("'1");
+        expect(csv.formatValue("'-12.5")).toBe("'-12.5");
+      });
+
+      it("should put a ' before text whose leading ' characters hide formula text", () => {
+        expect(csv.formatValue("'=1")).toBe(`"''=1"`);
+        expect(csv.formatValue("''-flow")).toBe(`"'''-flow"`);
+      });
+
+      it("should put a ' before formula text in a block", () => {
+        expect(csv.formatBlock([["=1", "-2"]])).toBe(`"'=1"\t-2`);
+      });
+    });
+
+    describe("removeFormulaGuard", () => {
+      it("should remove the ' that formatValue adds", () => {
+        for (const value of [
+          "=1+1",
+          "+cmd",
+          "-cmd",
+          "@a",
+          "\t=1",
+          "\r=1",
+          "'-flow",
+          "''=x",
+          "'abc",
+          "'-12.5",
+        ]) {
+          const [[field = ""] = []] = csv.parseBlock(csv.formatValue(value), {
+            delimiter: ",",
+          });
+          expect(csv.removeFormulaGuard(field)).toBe(value);
+        }
+      });
+
+      it("should keep a ' that formatValue does not add", () => {
+        expect(csv.removeFormulaGuard("'abc")).toBe("'abc");
+        expect(csv.removeFormulaGuard("'-12.5")).toBe("'-12.5");
+        expect(csv.removeFormulaGuard("'")).toBe("'");
+        expect(csv.removeFormulaGuard("abc")).toBe("abc");
+      });
+    });
+
     describe("symbols", () => {
       it("should format symbols correctly", () => {
         expect(csv.formatValue(Symbol("hello"))).toBe("Symbol(hello)");
@@ -102,7 +172,7 @@ describe("csv", () => {
     });
 
     it("should split only on the delimiter it is given", () => {
-      expect(csv.parseBlock("1,\t10\n2,20", ",")).toEqual([
+      expect(csv.parseBlock("1,\t10\n2,20", { delimiter: "," })).toEqual([
         ["1", "10"],
         ["2", "20"],
       ]);
@@ -159,6 +229,74 @@ describe("csv", () => {
 
     it("should return no rows for empty text", () => {
       expect(csv.parseBlock("")).toEqual([]);
+    });
+
+    describe("quotes that are text", () => {
+      const cases: [string, string, string[][]][] = [
+        [
+          "an inch mark",
+          '1/4" tube\tA\n3/8" tube\tB',
+          [
+            ['1/4" tube', "A"],
+            ['3/8" tube', "B"],
+          ],
+        ],
+        [
+          "an inch mark in one column",
+          '1/4" tube\nTank, upper',
+          [['1/4" tube'], ["Tank", "upper"]],
+        ],
+        ["a quoted word", 'Say "hi" now\tA', [['Say "hi" now', "A"]]],
+        [
+          "a quote at the start that nothing closes",
+          '"A0\tx\n"B1\ty',
+          [
+            ['"A0', "x"],
+            ['"B1', "y"],
+          ],
+        ],
+        [
+          "a quote that closes before the end of the field",
+          '"A" side\tx',
+          [['"A" side', "x"]],
+        ],
+        ["quotes at the end", 'A ""\tx', [['A ""', "x"]]],
+      ];
+      it.each(cases)("should keep %s", (_, text, rows) => {
+        expect(csv.parseBlock(text)).toEqual(rows);
+      });
+    });
+
+    it("should read an empty quoted field as empty", () => {
+      expect(csv.parseBlock('""\tx')).toEqual([["", "x"]]);
+    });
+
+    it("should read each kind of line end as one", () => {
+      const rows = [
+        ["1", "10"],
+        ["2", "20"],
+      ];
+      for (const end of ["\n", "\r\n", "\r"])
+        expect(csv.parseBlock(`1\t10${end}2\t20${end}`)).toEqual(rows);
+    });
+
+    describe("keepEmptyRows", () => {
+      const parse = (text: string) => csv.parseBlock(text, { keepEmptyRows: true });
+
+      it("should keep the place of an empty row", () => {
+        expect(parse("a\tb\r\n\t\r\n\r\nc\td\r\n")).toEqual([
+          ["a", "b"],
+          ["", ""],
+          [""],
+          ["c", "d"],
+        ]);
+      });
+
+      it("should make no row from the line break at the end", () => {
+        expect(parse("a\n")).toEqual([["a"]]);
+        expect(parse("a\n\n")).toEqual([["a"], [""]]);
+        expect(parse("")).toEqual([]);
+      });
     });
   });
 

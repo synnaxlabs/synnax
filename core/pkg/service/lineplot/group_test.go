@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -96,10 +98,12 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				DB:    moveDB,
 				Group: groups,
 			}))
+			MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: moveDB}))
 			plots = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-				DB:    moveDB,
-				ImEx:  imex.NewService(),
-				Color: colors,
+				DB:      moveDB,
+				ImEx:    imex.NewService(),
+				Color:   colors,
+				Channel: channelSvc,
 				Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 					DB:    moveDB,
 					Group: groups,
@@ -107,7 +111,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			}))
 			tops := make([]resource.ID, 2)
 			for i := range tops {
-				p := project.Project{Name: "top"}
+				p := project.Project{Name: uuid.New().String()}
 				Expect(moveDB.WithTx(ctx, func(tx gorp.Tx) error {
 					return projects.NewWriter(tx).Create(ctx, &p)
 				})).To(Succeed())

@@ -36,18 +36,24 @@ def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
     """Returns the client of each type of record that stops the delete of its rack. A
     master deletes its slaves and a chassis its NI devices, so each comes first."""
     return [
+        client.can.buses,
         client.ethercat.masters,
         client.ethercat.slaves,
         client.http.servers,
+        client.kafka.clusters,
         client.labjack.devices,
+        client.logix.controllers,
         client.modbus.servers,
+        client.mqtt.brokers,
         client.ni.chassis,
         client.ni.devices,
         client.opcua.servers,
+        client.rtsp.cameras,
         client.serial.ports,
         client.sift.environments,
         client.tcp.servers,
         client.udp.sockets,
+        client.websocket.servers,
     ]
 
 
@@ -97,7 +103,10 @@ class HardwareCase(TestCase):
     def create_test_line_icd(self, name: str, message: sy.icd.Message) -> sy.ICD:
         """Create an ICD of message in delimited lines, which teardown deletes."""
         ic = self.client.icds.create(
-            sy.icd.ICD(name=name, messages=[message], framing=sy.icd.DelimitedFraming())
+            sy.icd.ICD(
+                name=name, messages=[message], framing=sy.icd.DelimitedFraming()
+            ),
+            rename_if_taken=True,
         )
         self.track_test_icds([ic])
         return ic
@@ -111,8 +120,7 @@ class HardwareCase(TestCase):
         self._test_modbus_server_keys.extend(keys)
 
     def delete_test_servers(self) -> None:
-        """Delete the tracked OPC UA and Modbus servers. A server's bindings keep their
-        channels from deletion, so a teardown that deletes channels calls this first."""
+        """Delete the tracked OPC UA and Modbus servers."""
         self._delete_test_opcua_servers()
         self._delete_test_modbus_servers()
 

@@ -13,6 +13,7 @@ import { color, filter, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { group } from "@/group";
+import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
@@ -38,15 +39,17 @@ const namedZSchema = z.object({
   /** light is the color in the light theme. */
   light: color.colorZ,
   /** dark is the color in the dark theme. When absent, the theme derives it. */
-  dark: color.colorZ.optional(),
+  dark: zod.nullToUndefined(color.colorZ),
   /** group is the palette that holds the color, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
+  /** project is the project that holds the color. Absent when global. */
+  project: zod.nullToUndefined(project.keyZ),
   /**
    * position is where the color sits in its palette, as a fractional index. A palette
    * sorts its colors by position, compared by code point, and a color with none comes
    * last.
    */
-  position: z.string().optional(),
+  position: zod.nullToUndefined(z.string()),
 });
 type NamedZSchema = typeof namedZSchema;
 export interface NamedZ extends NamedZSchema {}
@@ -66,6 +69,7 @@ export type Where = {
   name?: filter.String;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -77,6 +81,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the named colors in a palette, or in no palette when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the named colors in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );

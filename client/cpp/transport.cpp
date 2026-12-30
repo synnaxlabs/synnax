@@ -38,6 +38,7 @@
 #include "core/pkg/transport/grpc/icd/icd.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.pb.h"
+#include "core/pkg/transport/grpc/logix/controller/controller.grpc.pb.h"
 #include "core/pkg/transport/grpc/modbus/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
@@ -48,6 +49,7 @@
 #include "core/pkg/transport/grpc/rack/rack.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.grpc.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
+#include "core/pkg/transport/grpc/scale/scale.grpc.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.grpc.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.pb.h"
 #include "core/pkg/transport/grpc/serial/port/port.grpc.pb.h"
@@ -64,7 +66,7 @@ namespace {
 template<typename RQ, typename RS, typename Service>
 std::unique_ptr<freighter::UnaryClient<RQ, RS>> unary(
     const std::shared_ptr<freighter::grpc::Pool> &pool,
-    const std::string &target,
+    const x::url::URL &target,
     const std::shared_ptr<connection::Versions> &versions
 ) {
     return std::make_unique<connection::Checked<RQ, RS>>(
@@ -80,7 +82,7 @@ Transport::Transport(
     const std::shared_ptr<freighter::grpc::Pool> &pool,
     const std::shared_ptr<connection::Versions> &versions
 ) {
-    auto base_target = x::url::URL(ip, port, "").to_string();
+    const auto base_target = x::url::URL(ip, port, "");
     this->auth_session_create = unary<
         grpc::auth::SessionCreateRequest,
         grpc::auth::SessionCreateResponse,
@@ -173,6 +175,10 @@ Transport::Transport(
         grpc::task::DispatchRequest,
         google::protobuf::Empty,
         grpc::task::TaskDispatchService>(pool, base_target, versions);
+    this->task_tare = unary<
+        grpc::task::TareRequest,
+        google::protobuf::Empty,
+        grpc::task::TaskTareService>(pool, base_target, versions);
     this->labjack_device_create = unary<
         grpc::labjack_device::CreateRequest,
         grpc::labjack_device::CreateResponse,
@@ -303,12 +309,28 @@ Transport::Transport(
         grpc::opcua_server::OPCUAServerRetrieveService>(pool, base_target, versions);
     this->opcua_server_dispatch = unary<
         grpc::opcua_server::DispatchRequest,
-        grpc::opcua_server::DispatchResponse,
+        google::protobuf::Empty,
         grpc::opcua_server::OPCUAServerDispatchService>(pool, base_target, versions);
     this->opcua_server_delete = unary<
         grpc::opcua_server::DeleteRequest,
         google::protobuf::Empty,
         grpc::opcua_server::OPCUAServerDeleteService>(pool, base_target, versions);
+    this->logix_controller_create = unary<
+        grpc::logix_controller::CreateRequest,
+        grpc::logix_controller::CreateResponse,
+        grpc::logix_controller::LogixControllerCreateService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->logix_controller_retrieve = unary<
+        ::api::logix_controller::pb::RetrieveRequest,
+        ::api::logix_controller::pb::RetrieveResponse,
+        grpc::logix_controller::LogixControllerRetrieveService>(
+        pool,
+        base_target,
+        versions
+    );
     this->modbus_server_create = unary<
         grpc::modbus_server::CreateRequest,
         grpc::modbus_server::CreateResponse,
@@ -441,6 +463,10 @@ Transport::Transport(
         ::api::enumeration::pb::RetrieveRequest,
         ::api::enumeration::pb::RetrieveResponse,
         grpc::enumeration::EnumerationRetrieveService>(pool, base_target, versions);
+    this->scale_retrieve = unary<
+        ::api::scale::pb::RetrieveRequest,
+        ::api::scale::pb::RetrieveResponse,
+        grpc::scale::ScaleRetrieveService>(pool, base_target, versions);
     this->connectivity_check = unary<
         grpc::connectivity::CheckRequest,
         grpc::connectivity::CheckResponse,
@@ -468,6 +494,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     task_retrieve->use(mw);
     task_delete->use(mw);
     task_dispatch->use(mw);
+    task_tare->use(mw);
     labjack_device_create->use(mw);
     labjack_device_retrieve->use(mw);
     labjack_device_dispatch->use(mw);
@@ -494,6 +521,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     opcua_server_retrieve->use(mw);
     opcua_server_dispatch->use(mw);
     opcua_server_delete->use(mw);
+    logix_controller_create->use(mw);
+    logix_controller_retrieve->use(mw);
     modbus_server_create->use(mw);
     modbus_server_retrieve->use(mw);
     tcp_server_create->use(mw);
@@ -525,5 +554,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     icd_retrieve->use(mw);
     icd_shapes->use(mw);
     enumeration_retrieve->use(mw);
+    scale_retrieve->use(mw);
 }
 }

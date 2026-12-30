@@ -27,8 +27,10 @@ from synnax.config.clusters import (
 from synnax.config.file import File, read_latest
 from synnax.exceptions import ConfigurationError, ValidationError
 from synnax.options import Options, from_stored, warn_deprecated, without_secure
+from x.net import host_port
 
 __all__ = [
+    "DEFAULT_PORT",
     "KEYCHAIN_UNAVAILABLE_MSG",
     "OLD_DESKTOP_MSG",
     "Cluster",
@@ -386,6 +388,11 @@ NO_CREDENTIALS_MSG = (
     "username and password."
 )
 
+NO_SAVED_KEY_MSG = (
+    "No API key is saved for {}. A login that a version before 0.61 saved no longer "
+    "logs in. Log in again with `sy login`."
+)
+
 DEFAULT_PORT = 9090
 
 _CA_NEEDS_TLS_MSG = "ca_cert requires TLS; leave {} out or set it to {}"
@@ -407,11 +414,11 @@ def load_options(
     run_desktop_helper: RunHelper = _run_helper,
 ) -> tuple[Options, bool]:
     """Chooses each option from the first source that sets it: the argument, then its
-    SYNNAX_* environment variable, then the default. When no argument or variable gives
-    a host, the Core that `sy login` saved, or else the Core that Synnax Desktop saved,
-    comes before the default. The credentials (api_key, username, password) and the TLS
-    options (insecure, ca_cert) each come whole from the first source that sets one of
-    them. When no source sets insecure, the client uses TLS. A client without TLS
+    SYNNAX_CLIENT_* environment variable, then the default. When no argument or variable
+    gives a host, the Core that `sy login` saved, or else the Core that Synnax Desktop
+    saved, comes before the default. The credentials (api_key, username, password) and
+    the TLS options (insecure, ca_cert) each come whole from the first source that sets
+    one of them. When no source sets insecure, the client uses TLS. A client without TLS
     ignores the deprecated SYNNAX_CA_CERT.
 
     :param secure: Deprecated: the inverse of insecure. SYNNAX_SECURE is the same.
@@ -480,6 +487,9 @@ def load_options(
         merged = _merge(sources)
     opts = Options.model_validate({"port": DEFAULT_PORT, **merged})
     if not opts.api_key and not opts.username:
+        if cluster is not None:
+            address = host_port(cluster.options.host, cluster.options.port)
+            raise ValidationError(NO_SAVED_KEY_MSG.format(address))
         raise ValidationError(NO_CREDENTIALS_MSG)
     # A saved login at the address of Synnax Desktop is still a login.
     return opts, cluster is None and _saved_by_desktop(opts, desktop_file)

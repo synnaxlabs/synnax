@@ -13,7 +13,14 @@ import type { Lines } from "@/ranger/where.gen";
 
 /** The typed lines of a range Where. */
 export const LINES: Lines = {
-  overlaps: (range, value) => new TimeRange(value).overlapsWith(range.timeRange),
+  // Like the Core, an empty time range overlaps a range that starts with it.
+  overlaps: (range, value) => {
+    const window = new TimeRange(value).makeValid();
+    const { timeRange } = range;
+    return (
+      window.start.equals(timeRange.makeValid().start) || window.overlapsWith(timeRange)
+    );
+  },
   labels: (range, keys) => range.labels.some((key) => keys.includes(key)),
   parents: (range, keys) => range.parent != null && keys.includes(range.parent),
   // It reads the parents of the parent, so only the Core checks it.

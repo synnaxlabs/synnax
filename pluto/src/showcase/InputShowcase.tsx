@@ -15,7 +15,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { type optional, TimeStamp } from "@synnaxlabs/x";
 import { useState } from "react";
 
-import { SubcategorySection } from "@/showcase/SubcategorySection";
+import { LevelBox, SubcategorySection } from "@/showcase/SubcategorySection";
 
 export interface InputShowcaseTextProps extends optional.Optional<
   Input.TextProps,
@@ -63,7 +63,7 @@ export interface InputShowcaseDateTimeProps extends optional.Optional<
 > {}
 
 const InputShowcaseDateTime = (props: InputShowcaseDateTimeProps) => {
-  const [value, setValue] = useState(Number(TimeStamp.now().valueOf()));
+  const [value, setValue] = useState(String(TimeStamp.now().valueOf()));
   return <Input.DateTime {...props} value={value} onChange={setValue} />;
 };
 
@@ -355,24 +355,15 @@ export const InputShowcase = () => (
             Background Contrast
           </Text.Text>
           <Flex.Box x gap="medium">
-            <Flex.Box y background={1} style={{ padding: "2rem" }} bordered rounded={1}>
-              <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
-                Level 1
-              </Text.Text>
+            <LevelBox level={1}>
               <InputShowcaseText placeholder="Catalyst" endContent="m/s" />
-            </Flex.Box>
-            <Flex.Box y background={2} style={{ padding: "2rem" }} bordered rounded={1}>
-              <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
-                Level 2
-              </Text.Text>
+            </LevelBox>
+            <LevelBox level={2}>
               <InputShowcaseText placeholder="Catalyst" endContent="m/s" />
-            </Flex.Box>
-            <Flex.Box y background={3} style={{ padding: "2rem" }} bordered rounded={1}>
-              <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
-                Level 3
-              </Text.Text>
+            </LevelBox>
+            <LevelBox level={3}>
               <InputShowcaseText placeholder="Catalyst" />
-            </Flex.Box>
+            </LevelBox>
           </Flex.Box>
         </Flex.Box>
       </Flex.Box>

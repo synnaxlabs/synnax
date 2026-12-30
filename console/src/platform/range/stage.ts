@@ -22,7 +22,7 @@ export const useStart = (): ((range: ranger.Range) => void) => {
   return (range) =>
     update({
       key: range.key,
-      timeRange: Ranger.moveToStage(range.timeRange.numeric, "in_progress"),
+      timeRange: Ranger.moveToStage(range.timeRange, "in_progress"),
     });
 };
 
@@ -32,7 +32,7 @@ export const useStop = (): ((range: ranger.Range) => void) => {
   return (range) =>
     update({
       key: range.key,
-      timeRange: Ranger.moveToStage(range.timeRange.numeric, "completed"),
+      timeRange: Ranger.moveToStage(range.timeRange, "completed"),
     });
 };
 

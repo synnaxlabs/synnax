@@ -48,11 +48,10 @@ const PARSERS: { [T in Type]: (text: string) => Default<T> } = {
     return word === "true";
   },
   timestamp: (text) => {
-    try {
-      return { type: "constant", value: new TimeStamp(text.trim()) };
-    } catch (cause) {
-      throw new Error("Enter a date.", { cause });
-    }
+    // parse reads only date text, so a person who types "2026" gets an error, not 1970.
+    const value = TimeStamp.parse(text.trim());
+    if (value == null) throw new Error("Enter a date.");
+    return { type: "constant", value };
   },
   uuid: (text) => {
     const result = icd.uuidDefaultZ.safeParse({ type: "constant", value: text.trim() });

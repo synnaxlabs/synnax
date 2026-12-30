@@ -16,6 +16,7 @@ import { render } from "vitest-browser-react";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Pumps } from "@/schematic/node/pumps";
 
 const MARKUP =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
@@ -85,20 +86,28 @@ const stubFrames = () => {
   return { frame, pending: () => callbacks.size };
 };
 
-const Harness = ({ spec, ...rest }: Partial<Custom.DrawingProps>): ReactElement => (
+interface HarnessProps extends Partial<Omit<Custom.DrawingProps, "readings">> {
+  readings?: Record<string, Custom.Reading>;
+}
+
+const Harness = ({ spec, readings, ...rest }: HarnessProps): ReactElement => (
   <Custom.MotionProvider>
     <Primitive.Div>
-      <Custom.Drawing spec={spec ?? createSpec([SPIN])} {...rest} />
+      <Custom.Drawing
+        spec={spec ?? createSpec([SPIN])}
+        readings={new Map(Object.entries(readings ?? {}))}
+        {...rest}
+      />
     </Primitive.Div>
   </Custom.MotionProvider>
 );
 
-const setup = async (props: Partial<Custom.DrawingProps> = {}) => {
+const setup = async (props: HarnessProps = {}) => {
   const { frame, pending } = stubFrames();
   const result = await render(<Harness {...props} />);
   const attr = (selector: string, name: string): string | null =>
     result.container.querySelector(selector)?.getAttribute(name) ?? null;
-  const rerender = (next: Partial<Custom.DrawingProps>) =>
+  const rerender = (next: HarnessProps) =>
     result.rerender(<Harness {...props} {...next} />);
   return { ...result, frame, pending, attr, rerender };
 };
@@ -109,6 +118,62 @@ describe("Custom.Drawing motion", () => {
   afterEach(async () => {
     vi.unstubAllGlobals();
     await commands.emulateReducedMotion(false);
+  });
+
+  describe("built-in cycles", () => {
+    const { spec, cycle } = Pumps.DEFINITIONS.pump;
+    const readings = { active: reading(1) };
+    it("should keep the pivot while turning and hold the angle through stale data", async () => {
+      const { frame, attr, pending, rerender, unmount } = await setup({
+        spec,
+        cycle,
+        readings,
+        builtin: true,
+      });
+      const position = () => attr(".pluto-pump__rotor", "transform");
+      const rest = position();
+      frame(0);
+      frame(100);
+      const moving = position();
+      expect(moving).toBe(`${rest} rotate(9)`);
+      await rerender({ readings: { active: reading(1, true) } });
+      expect(pending()).toBe(0);
+      expect(position()).toBe(moving);
+      await rerender({ readings });
+      frame(2000);
+      expect(position()).toBe(moving);
+      frame(2100);
+      expect(position()).toBe(`${rest} rotate(18)`);
+      await unmount();
+      expect(pending()).toBe(0);
+    });
+    it("should ease down to rest, then stop asking for frames", async () => {
+      const { frame, attr, pending, rerender } = await setup({
+        spec,
+        cycle,
+        readings,
+        builtin: true,
+      });
+      frame(0);
+      await rerender({ readings: { active: reading(0) } });
+      frame(100);
+      expect(attr(".pluto-pump__rotor", "transform")).toContain("rotate(7.");
+      for (let now = 200; now <= 4000; now += 100) frame(now);
+      expect(pending()).toBe(0);
+    });
+    it("should respect disabled motion and the system setting", async () => {
+      const { pending, rerender } = await setup({
+        spec,
+        cycle,
+        readings,
+        builtin: true,
+        motionDisabled: true,
+      });
+      expect(pending()).toBe(0);
+      await commands.emulateReducedMotion(true);
+      await rerender({ motionDisabled: false });
+      expect(pending()).toBe(0);
+    });
   });
 
   describe("provider", () => {
@@ -802,7 +867,7 @@ describe("Custom.Drawing motion", () => {
     });
 
     // setupBox spins a group with a nested svg from 2 to 6 and a rect from 6 to 8.
-    const setupBox = (props: Partial<Custom.DrawingProps> = {}) => {
+    const setupBox = (props: HarnessProps = {}) => {
       const markup =
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g class="box">' +
         '<svg x="2" y="2" width="4" height="4" viewBox="0 0 1 1">' +

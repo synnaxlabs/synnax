@@ -31,6 +31,7 @@ cc_library(
     visibility = ["//driver/ethercat:__subpackages__"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/testutil",
         "//driver/ethercat/slave",
         "//x/cpp/json",
         "//x/cpp/testutil",
@@ -52,6 +53,8 @@ cc_library(
         "//driver/outbox/testutil",
         "//driver/task",
         "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest",

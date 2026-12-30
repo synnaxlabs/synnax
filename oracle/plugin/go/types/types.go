@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
+	"github.com/synnaxlabs/oracle/plugin/go/keywords"
 	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
 	"github.com/synnaxlabs/oracle/plugin/gomod"
 	"github.com/synnaxlabs/oracle/plugin/output"
@@ -512,26 +513,35 @@ func (f *goFile) addDecl(t resolution.Type) {
 
 // generateGoFile generates the Go types file that f describes.
 func generateGoFile(f goFile) ([]byte, error) {
-	content, conflicts, err := f.render(nil)
+	return renderResolved(f.outputPath, f.repoRoot, f.render)
+}
+
+// renderResolved returns the content of the file at outputPath from render, which also
+// returns the import alias conflicts of the content. Two versions of one dependency, or
+// two packages with one name, derive the same alias. On a conflict, it renders again
+// with aliases that differ, and it returns an error when a conflict remains.
+func renderResolved(
+	outputPath, repoRoot string,
+	render func(aliasOverrides map[string]string) ([]byte, map[string][]string, error),
+) ([]byte, error) {
+	content, conflicts, err := render(nil)
 	if err != nil || len(conflicts) == 0 {
 		return content, err
 	}
-	// Two versions of one dependency, or two packages with one name, derive the same
-	// alias. Rebind them and render again.
 	var conflicted []string
 	for _, paths := range conflicts {
 		conflicted = append(conflicted, paths...)
 	}
 	overrides := naming.ImportAliases(
-		conflicted, resolveGoImportPath(f.outputPath, f.repoRoot),
+		conflicted, resolveGoImportPath(outputPath, repoRoot),
 	)
-	content, conflicts, err = f.render(overrides)
+	content, conflicts, err = render(overrides)
 	if err != nil {
 		return nil, err
 	}
 	if len(conflicts) > 0 {
 		return nil, errors.Newf(
-			"unresolvable import alias conflicts in %s: %v", f.outputPath, conflicts,
+			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
 		)
 	}
 	return content, nil
@@ -879,6 +889,7 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		}
 	}
 	if genMethods {
+		sd.SamplesPerRead = goSamplesPerRead(entry, data)
 		sd.DefaultGroups = goDefaultGroups(fields, data)
 		sd.SetSteps = setDefaultsSteps(embeds, fields, data)
 	}
@@ -886,10 +897,11 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		!data.embedded.Contains(embedKey(data.OutputPath, naming.GetGoName(entry)))
 	addMethodImports(&sd, data)
 	if len(sd.Name) > 0 {
-		sd.Receiver = receiverName(
-			sd.Name,
-			loopIndexes(sd.ValidateRecurse, sd.ConstraintChecks),
-		)
+		indexes := loopIndexes(sd.ValidateRecurse, sd.ConstraintChecks)
+		if sd.SamplesPerRead != nil {
+			indexes = append(indexes, "i")
+		}
+		sd.Receiver = receiverName(sd.Name, indexes)
 	}
 
 	if err := applyDirectives(&sd, entry, form, data); err != nil {
@@ -1034,7 +1046,7 @@ func addMethodImports(sd *structData, data *templateData) {
 		data.AddInternal("vmsgpack", msgpackImportPath)
 	}
 	if len(sd.EnumChecks) > 0 || len(sd.ConstraintChecks) > 0 ||
-		len(sd.ValidateRecurse) > 0 {
+		len(sd.ValidateRecurse) > 0 || sd.SamplesPerRead != nil {
 		data.AddExternal(validateImportPath)
 	}
 	addRecurseImports(sd.ValidateRecurse, data)
@@ -1089,14 +1101,15 @@ func holdsTypeParam(ref resolution.TypeRef) bool {
 
 // receiverName derives a method receiver from the type name. It widens to two letters
 // when the first would be "v", which generated Validate bodies use for their validator,
-// or an index name that the methods declare.
+// or an index name that the methods declare. Two letters that form a Go keyword get a
+// "Val" suffix.
 func receiverName(name string, indexes []string) string {
 	r := strings.ToLower(name[:1])
 	if r != "v" && !slices.Contains(indexes, r) {
 		return r
 	}
 	if len(name) > 1 {
-		return strings.ToLower(name[:2])
+		return keywords.Escape(strings.ToLower(name[:2]))
 	}
 	return r + r
 }
@@ -1323,10 +1336,12 @@ type structData struct {
 	DecodeHooks      bool
 	EnumChecks       []enumCheckData
 	ConstraintChecks []constraintCheckData
-	ValidateRecurse  []recurseStepData
-	IsGeneric        bool
-	IsAlias          bool
-	HasExtends       bool
+	// SamplesPerRead is the struct's max_samples_per_read check, or nil.
+	SamplesPerRead  *samplesPerReadData
+	ValidateRecurse []recurseStepData
+	IsGeneric       bool
+	IsAlias         bool
+	HasExtends      bool
 	// ToAny is set by @go to_any: the struct gets a ToAny method.
 	ToAny bool
 }
@@ -1417,7 +1432,7 @@ func (f fieldData) JSONTag() string {
 	return f.JSONName
 }
 
-// MsgpackTag returns the field's msgpack tag. vmihailenco/msgpack honors only
+// MsgpackTag returns the field's msgpack tag. The msgpack library honors only
 // `,omitempty`, which also omits an allocated empty collection.
 func (f fieldData) MsgpackTag() string {
 	if f.WireOmitted {
@@ -1724,7 +1739,7 @@ func ({{$s.Receiver}} *{{$s.Name}}) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 {{- end}}
 }
 {{- end}}
-{{- if or .EnumChecks .ConstraintChecks .ValidateRecurse}}
+{{- if or .EnumChecks .ConstraintChecks .ValidateRecurse .SamplesPerRead}}
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
@@ -1815,6 +1830,33 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 	}
 {{- end}}
 {{- end}}
+{{- end}}
+{{- with $s.SamplesPerRead}}
+{{- $items := printf "%s.%s" $s.Receiver .Items}}
+	v.MaxSamplesPerRead(
+		"{{.Field}}",
+		float64({{$s.Receiver}}.{{.SampleRate}}),
+		float64({{$s.Receiver}}.{{.StreamRate}}),
+		len({{$items}}),
+{{- if not .Flag}}
+		nil,
+{{- else if .Variants}}
+		func(i int) bool {
+			switch item := {{$items}}[i].Variant.(type) {
+{{- $flag := .Flag}}{{$not := .Not}}
+{{- range .Variants}}
+			case {{.}}:
+				return {{$not}}item.{{$flag}}
+{{- end}}
+			}
+			return {{.Unset}}
+		},
+{{- else}}
+		func(i int) bool { return {{.Not}}{{$items}}[i]{{if .Base}}.Base(){{end}}.{{.Flag}} },
+{{- end}}
+		{{.Max}},
+		{{.Message}},
+	)
 {{- end}}
 {{- range $s.ValidateRecurse}}
 {{- if eq (printf "%s" .Kind) "value"}}

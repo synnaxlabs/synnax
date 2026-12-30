@@ -381,6 +381,8 @@ type Action struct {
 	// The analyzer resolves these and prepends the inherited fields to Fields, so by
 	// code-generation time Fields already holds the unified list.
 	Extends []TypeRef
+	// Inherited is the number of leading Fields that the analyzer copied from Extends.
+	Inherited int
 	// Alias names the struct that an `action Name = Struct` declaration uses as its
 	// payload. Fields is then empty, and the analyzer copies the struct's doc into
 	// Domains when the action declares no doc of its own. The zero TypeRef means the

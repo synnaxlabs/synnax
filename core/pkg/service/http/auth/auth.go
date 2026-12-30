@@ -14,14 +14,16 @@ package auth
 
 import "github.com/synnaxlabs/synnax/pkg/service/secret"
 
-// Secrets returns the keys of the secrets that a names. An owner returns them from the
-// Targets of a secret.NewReference, so a secret in use cannot be deleted.
+// Secrets returns the keys of the secrets that a names.
 func Secrets(a Auth) []secret.Key {
 	switch v := a.Variant.(type) {
 	case BearerAuth:
 		return []secret.Key{v.Token}
 	case BasicAuth:
-		return []secret.Key{v.Password}
+		if v.Password == nil {
+			return nil
+		}
+		return []secret.Key{*v.Password}
 	case APIKeyHeaderAuth:
 		return []secret.Key{v.Key}
 	case APIKeyQueryParamAuth:

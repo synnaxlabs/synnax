@@ -7,22 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log, NotFoundError } from "@synnaxlabs/client";
+import { log, NotFoundError, query } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uuid } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
-import {
-  createElement,
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { id, uuid } from "@synnaxlabs/x";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { FC, PropsWithChildren } from "react";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 
 import { Log } from "@/log";
 import {
   createAsyncSynnaxWrapper,
+  expectCachedRender,
   expectMultiple,
   expectMultipleRename,
   renderHookSuspended,
@@ -279,32 +274,7 @@ describe("log queries", () => {
 
     it("resolves synchronously without suspending when already in the store", async () => {
       const created = await createLog({ name: "fastpath_log" });
-      // Warm the Flux store through the production retrieve path.
-      const warm = await renderHookSuspended(() => Log.use({ key: created.key }), {
-        wrapper,
-      });
-      await waitFor(() => expect(warm.result.current).toBeDefined());
-
-      const Display = (): ReactElement => {
-        const log = Log.use({ key: created.key });
-        return createElement("span", { "data-testid": "name" }, log.name);
-      };
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          createElement(
-            wrapper,
-            null,
-            createElement(
-              Suspense,
-              { fallback: createElement("span", { "data-testid": "fallback" }) },
-              createElement(Display),
-            ),
-          ),
-        );
-      });
-      expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("name")?.textContent).toBe("fastpath_log");
+      await expectCachedRender(Log.use, wrapper, created.key, "fastpath_log");
     });
   });
 
@@ -328,7 +298,7 @@ describe("log queries", () => {
   describe("useCreate", () => {
     it("should create a new log and cache it", async () => {
       const project = await client.projects.create({
-        name: "create_project",
+        name: `create_project ${id.create()}`,
       });
       const { result } = renderHook(() => Log.useCreate(), { wrapper });
       const key = uuid.create();
@@ -343,6 +313,21 @@ describe("log queries", () => {
       expect((await client.logs.retrieve(key)).name).toEqual("created_log");
       const { result: name } = await loadAndSelect(key, () => Log.useName({ key }));
       expect(name.current).toEqual("created_log");
+    });
+
+    it("should number a taken name and cache the stored one", async () => {
+      const { key: project } = await client.projects.create({
+        name: `taken_project ${id.create()}`,
+      });
+      await client.logs.create({ name: "taken", project });
+      const { result } = renderHook(() => Log.useCreate(), { wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name: "taken", project });
+      });
+      const cached = client.logs.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toEqual("taken (1)");
     });
   });
 

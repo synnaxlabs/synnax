@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -18,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -1053,12 +1055,6 @@ public:
             std::is_same_v<T, std::string> || std::is_same_v<T, const char *> ||
             std::is_same_v<T, char *>
         ) {
-            if (!this->data_type().is_variable())
-                throw std::runtime_error(
-                    "cannot write a string to a series of a fixed-length data type"
-                );
-            this->ensure_exclusive();
-
             const char *str_data = nullptr;
             size_t str_len = 0;
             if constexpr (std::is_same_v<T, std::string>) {
@@ -1069,19 +1065,7 @@ public:
                 str_len = strlen(d);
             }
 
-            const auto needed = this->cached_byte_size + VARIABLE_LENGTH_PREFIX_SIZE +
-                                str_len;
-            if (needed > this->byte_cap())
-                this->reserve_bytes(std::max(needed, 2 * this->byte_cap()));
-            write_u32_le(
-                this->buffer.get() + this->cached_byte_size,
-                static_cast<uint32_t>(str_len)
-            );
-            memcpy(this->buffer.get() + this->cached_byte_size + 4, str_data, str_len);
-            this->cached_byte_size += str_len + VARIABLE_LENGTH_PREFIX_SIZE;
-            this->sample_count++;
-            this->capacity = this->sample_count;
-            return 1;
+            return this->write_bytes({str_data, str_len});
         } else if constexpr (std::is_same_v<T, Timestamp>)
             return this->write(d.nanoseconds());
         else {
@@ -1097,6 +1081,29 @@ public:
             memcpy(this->buffer.get() + this->sample_count++ * width, &d, width);
             return 1;
         }
+    }
+
+    /// @brief writes one sample that holds bytes to a string, JSON, or bytes series,
+    /// and grows its buffer to fit the sample.
+    /// @returns 1, the number of samples written.
+    /// @throws std::runtime_error if the data type of the series has a fixed length.
+    size_t write_bytes(const std::string_view bytes) {
+        if (!this->data_type().is_variable())
+            throw std::runtime_error(
+                "cannot write a string to a series of a fixed-length data type"
+            );
+        this->ensure_exclusive();
+        const auto needed = this->cached_byte_size + VARIABLE_LENGTH_PREFIX_SIZE +
+                            bytes.size();
+        if (needed > this->byte_cap())
+            this->reserve_bytes(std::max(needed, 2 * this->byte_cap()));
+        auto *dst = this->buffer.get() + this->cached_byte_size;
+        write_u32_le(dst, static_cast<uint32_t>(bytes.size()));
+        memcpy(dst + VARIABLE_LENGTH_PREFIX_SIZE, bytes.data(), bytes.size());
+        this->cached_byte_size = needed;
+        this->sample_count++;
+        this->capacity = this->sample_count;
+        return 1;
     }
 
     /// @brief Optimized hot path for writing timestamps to the series.
@@ -1137,17 +1144,29 @@ public:
             throw std::runtime_error(
                 "cannot convert a series of a fixed-length data type to strings"
             );
-        std::vector<std::string> v;
-        v.reserve(this->size());
+        std::vector<std::string_view> views;
+        this->view_samples(views);
+        return {views.begin(), views.end()};
+    }
+
+    /// @brief sets views to the samples of a string, JSON, or bytes series, without a
+    /// copy of their bytes. The next write to the series invalidates the views.
+    /// @throws std::runtime_error if the data type of the series has a fixed length.
+    void view_samples(std::vector<std::string_view> &views) const {
+        if (!this->data_type().is_variable())
+            throw std::runtime_error(
+                "cannot view a series of a fixed-length data type as strings"
+            );
+        views.clear();
+        views.reserve(this->size());
         const auto *ptr = this->buffer.get();
         const auto *end = ptr + this->byte_size();
         while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
             const uint32_t len = read_u32_le(ptr);
-            ptr += 4;
-            v.emplace_back(reinterpret_cast<const char *>(ptr), len);
+            ptr += VARIABLE_LENGTH_PREFIX_SIZE;
+            views.emplace_back(reinterpret_cast<const char *>(ptr), len);
             ptr += len;
         }
-        return v;
     }
 
     /// @brief returns the data as a vector of UUIDs. This method can only be used
@@ -1304,7 +1323,28 @@ public:
             output_partial_vector(os, s.values<uint32_t>());
         else if (dt == FLOAT64_T)
             output_partial_vector(os, s.values<double>());
-        else
+        else if (dt == INT8_T) {
+            const auto values = s.values<int8_t>();
+            output_partial_vector(
+                os,
+                std::vector<int16_t>(values.begin(), values.end())
+            );
+        } else if (dt == UUID_T)
+            output_partial_vector(os, s.uuids());
+        else if (dt == BYTES_T || dt == VIDEO_T) {
+            constexpr char digits[] = "0123456789abcdef";
+            std::vector<std::string> hex;
+            for (const auto &blob: s.strings()) {
+                std::string h;
+                h.reserve(blob.size() * 2);
+                for (const unsigned char b: blob) {
+                    h += digits[b >> 4];
+                    h += digits[b & 0xF];
+                }
+                hex.push_back(std::move(h));
+            }
+            output_partial_vector(os, hex);
+        } else
             os << "unknown data type";
         os << "])";
         return os;
@@ -1473,6 +1513,20 @@ public:
         cast_and_apply_numeric_op(rhs, Divide());
     }
 
+    /// @brief returns the samples of the series, to change in place. A shallow copy of
+    /// the series keeps its samples. The next write to the series invalidates the span.
+    /// @throws std::runtime_error if T is not the C++ type of a sample of the series.
+    template<typename T>
+    [[nodiscard]] std::span<T> samples_inplace() const {
+        if (const auto dt = DataType::infer<T>(); this->data_type() != dt)
+            throw std::runtime_error(
+                "cannot change the samples of a " + this->data_type().name() +
+                " series as " + dt.name()
+            );
+        this->ensure_exclusive();
+        return {reinterpret_cast<T *>(this->buffer.get()), this->size()};
+    }
+
     /// @brief replaces each value v with f(v). f takes and returns a double, and the
     /// result is cast back to the data type of the series.
     /// @throws std::runtime_error if the data type of the series is not numeric.
@@ -1522,27 +1576,18 @@ public:
     }
 
     /// @brief Series-Series division operator. Returns a new Series.
-    /// @throws std::runtime_error if series lengths or types don't match.
+    /// @throws std::runtime_error if series lengths or types don't match, or if an
+    /// element of other is zero in an integer series.
     Series operator/(const Series &other) const {
-        return apply_binary_op(other, [](auto a, auto b) {
-            if constexpr (std::is_integral_v<decltype(a)>)
-                return wrapping_div(a, b);
-            else
-                return a / b;
-        });
+        return apply_binary_op(other, Divide());
     }
 
     /// @brief Series-Series modulo operator. Returns a new Series.
     /// Uses % for integer types, std::fmod for floating-point types.
-    /// @throws std::runtime_error if series lengths or types don't match.
+    /// @throws std::runtime_error if series lengths or types don't match, or if an
+    /// element of other is zero in an integer series.
     Series operator%(const Series &other) const {
-        return apply_binary_op(other, [](auto a, auto b) {
-            if constexpr (std::is_integral_v<decltype(a)>) {
-                return wrapping_mod(a, b);
-            } else {
-                return std::fmod(a, b);
-            }
-        });
+        return apply_binary_op(other, Modulo());
     }
 
     /// @brief Series + scalar operator. Returns a new Series.
@@ -1758,7 +1803,9 @@ public:
             );
         out.alignment = Alignment(
             this->alignment.domain_index(),
-            this->alignment.sample_index() + static_cast<std::uint32_t>(offset)
+            this->alignment.sample_index() +
+                static_cast<std::uint32_t>(offset) *
+                    std::max<std::uint32_t>(this->alignment_multiple, 1)
         );
         out.time_range = this->time_range;
         out.alignment_multiple = this->alignment_multiple;

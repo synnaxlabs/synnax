@@ -15,6 +15,7 @@ import { actions } from "@/actions";
 import { sizeChecked } from "@/errors";
 import { group } from "@/group";
 import { imex } from "@/imex";
+import { project } from "@/project";
 import { query } from "@/query";
 import { createOf, reduceAll } from "@/schematic/symbol/actions";
 import {
@@ -40,6 +41,7 @@ import {
 import {
   compareCursors,
   cursor,
+  type Lines,
   LIST_FIELDS,
   matches,
   retrieveInputZ,
@@ -50,7 +52,13 @@ import { util } from "@/util";
 export const ACTION_CHANNEL_NAME = "sy_schematic_symbol_action_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_symbol_delete";
 
-const createReqZ = z.object({ symbols: symbolZ.array(), dispatchKey: z.string() });
+const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
+
+const createReqZ = z.object({
+  symbols: symbolZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const retrieveMultiParamsZ = z.union([
@@ -74,6 +82,7 @@ const emptyZ = z.object({});
 const exportGroupReqZ = z.object({ key: group.keyZ, encoding: imex.encodingZ });
 const importGroupResZ = z.object({ group: group.groupZ });
 const deleteGroupReqZ = z.object({ key: group.keyZ });
+const retrieveLinesResZ = z.object({ lines: builtinZ.array() });
 const retrieveBuiltinsResZ = z.object({ builtins: builtinZ.array() });
 
 /** A symbol to create. Its group places it; with no group it sits in none. */
@@ -103,6 +112,7 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Symbol, Action>;
   /** Builds requests that move symbols between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -144,9 +154,8 @@ export class Client extends query.Retriever<
         fetch: async (req) => await uses.fetch(req),
         // A matching symbol whose uses the client does not hold fetches the query
         // again.
-        matches: (sym, req) =>
-          uses.match(sym, req, matches(group.MEMBER_LINES, sym, req.where)),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (sym, req) => uses.match(sym, req, matches(LINES, sym, req.where)),
+        serverComputed: (req) => serverComputed(LINES, req.where),
         triggers: [uses.trigger],
       },
       compose: (record, q) => uses.compose(record, q),
@@ -158,12 +167,17 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/schematic/symbol/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
-  async create(options: CreateParams): Promise<Symbol>;
-  async create(options: CreateMultipleParams): Promise<Symbol[]>;
+  async create(options: CreateParams, opts?: query.NameOptions): Promise<Symbol>;
+  async create(
+    options: CreateMultipleParams,
+    opts?: query.NameOptions,
+  ): Promise<Symbol[]>;
   async create(
     options: CreateParams | CreateMultipleParams,
+    opts: query.NameOptions = {},
   ): Promise<Symbol | Symbol[]> {
     const isMany = "symbols" in options;
     // Parsed once so the create holds the keys it generated.
@@ -173,7 +187,7 @@ export class Client extends query.Retriever<
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/schematic/symbol/create",
-          { symbols, dispatchKey },
+          { symbols, dispatchKey, renameIfTaken: opts.renameIfTaken },
           createReqZ,
           createResZ,
         ),
@@ -306,5 +320,16 @@ export class Client extends query.Retriever<
       retrieveBuiltinsResZ,
     );
     return res.builtins;
+  }
+
+  /** Returns the schematic line kinds that the Core ships and the states they read. */
+  async retrieveLines(): Promise<Builtin[]> {
+    const res = await this.cfg.unary.send(
+      "/schematic/symbol/retrieve-builtins",
+      {},
+      emptyZ,
+      retrieveLinesResZ,
+    );
+    return res.lines;
   }
 }

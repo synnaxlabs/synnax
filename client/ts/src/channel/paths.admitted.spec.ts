@@ -7,19 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
-import { createTestClient } from "@/testutil";
+import { createPathFixtures } from "@/channel/testutil";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const remote = createTestClient();
+const { createChannel, createFolder } = createPathFixtures(remote);
 
 describe("channel paths of a channel that joins an answer", () => {
   beforeAll(async () => await remote.connect());
 
   it("should show the path of a channel made in a folder that a watched answer lists", async () => {
-    const folder = await remote.groups.create({ name: id.create(), scope: "channel" });
+    const folder = await createFolder();
     const later = createTestClient();
     onTestFinished(async () => await later.close());
     await later.connect();
@@ -30,12 +31,8 @@ describe("channel paths of a channel that joins an answer", () => {
     let latest: channel.Channel[] = [];
     onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
     await live.retrieve();
-    const ch = await remote.channels.create({
-      name: `path_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: folder.key,
-    });
+    await waitForStreamLive(later.connection);
+    const ch = await createChannel(folder);
     await expect.poll(() => latest.some((c) => c.key === ch.key)).toBe(true);
     await expect
       .poll(() => latest.find((c) => c.key === ch.key)?.path)

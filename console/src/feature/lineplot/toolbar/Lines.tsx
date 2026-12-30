@@ -16,7 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Channel, Color, LinePlot } from "@synnaxlabs/pluto";
+import { Color, LinePlot } from "@synnaxlabs/pluto";
 import type { bounds, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -138,10 +138,7 @@ const SelectSampling = <K extends string>({
 
 const Line = ({ itemKey, index }: LineProps): ReactElement | null => {
   const line = LinePlot.useLine({ lineKey: itemKey });
-  // A line whose x channel is not an index always reads decimated samples.
-  const { data: xIsIndex = true } = Channel.useResultIsIndex(
-    line.xChannel > 0 ? { key: line.xChannel } : null,
-  );
+  const xChannel = LinePlot.useXAxisChannel({ axisKey: "x1" });
   const dispatch = LinePlot.useSingleDispatch();
 
   const handleLabelChange: Input.Control<string>["onChange"] = (label) =>
@@ -198,7 +195,8 @@ const Line = ({ itemKey, index }: LineProps): ReactElement | null => {
         shrink={false}
         tooltip="Stroke width"
       />
-      {xIsIndex && (
+      {/* A line against another channel always reads decimated samples. */}
+      {xChannel == null && (
         <SelectSampling<lineplot.Aggregation>
           value={line.aggregation}
           options={AGGREGATIONS}

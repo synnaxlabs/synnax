@@ -109,11 +109,54 @@ var _ = Describe("NaN and infinity", func() {
 		),
 		Entry("math.nan in arithmetic", "math.is_nan(v + math.nan)", 1.5, true),
 		Entry("is_finite of a float literal", "math.is_finite(1.0)", 0.0, true),
+		Entry("remainder of literals", "5.5 % 2.0 == 1.5", 0.0, true),
+		Entry("remainder of a value", "v % 2.0 == 1.5", 5.5, true),
+		Entry("remainder of a negative value", "v % 2.0 == -1.5", -5.5, true),
+		Entry("remainder by an integer literal", "v % 2 == 1.5", 5.5, true),
+		Entry("remainder of an integer literal", "7 % v == 1.5", 5.5, true),
+		Entry("remainder in a chain", "v * 3.0 % 2.0 / 2.0 == 0.25", 5.5, true),
+		Entry("remainder by zero", "math.is_nan(v % 0.0)", 5.5, true),
 		Entry("is_nan of an integer literal", "math.is_nan(3)", 0.0, false),
 		Entry("is_infinite of an integer literal", "math.is_infinite(3)", 0.0, false),
 		Entry("is_finite of an integer literal", "math.is_finite(3)", 0.0, true),
 		Entry("is_finite of a negated integer", "math.is_finite(-3)", 0.0, true),
 		Entry("is_finite of integer arithmetic", "math.is_finite(1 + 2)", 0.0, true),
+	)
+
+	DescribeTable("Should compute a float remainder", func(
+		ctx SpecContext,
+		source string,
+		expected float64,
+	) {
+		h := newFlowHarness(ctx, source, telem.Float64T, telem.Float64T)
+		defer h.Close(ctx)
+		h.Ingest(100, telem.NewSeriesV(5.5))
+		h.Tick(ctx, telem.Millisecond)
+		out, _ := h.Flush()
+		Expect(
+			out.Get(200).Series[0].Unmarshal[float64](),
+		).To(Equal([]float64{expected}))
+	},
+		Entry("in a flow", "x % 2.0 -> out", 1.5),
+		Entry("in a compound assignment", `
+		func rem() {v f64} f64 {
+			v %= 2.0
+			return v
+		}
+		x -> rem() -> out`, 1.5),
+		Entry("in a compound assignment to a series element", `
+		func rem() {v f64} f64 {
+			data := [v, v]
+			data[1] %= 2.0
+			return data[1]
+		}
+		x -> rem() -> out`, 1.5),
+		Entry("the same as a series", `
+		func rem() {v f64} f64 {
+			data := [v, -v] % [2.0, 0.7]
+			return data[0] - v % 2.0 + data[1] - -v % 0.7
+		}
+		x -> rem() -> out`, 0.0),
 	)
 
 	It("Should use a constant as f32 and f64 in one program", func(ctx SpecContext) {
@@ -299,7 +342,7 @@ var _ = Describe("NaN and infinity", func() {
 	It("Should resolve a constant that only feeds a transition", func(ctx SpecContext) {
 		h := newFlowHarness(ctx, `
 		import math
-		sequence main {
+		sequence main() {
 			stage a {
 				x -> math.inf => b
 			}
@@ -307,7 +350,7 @@ var _ = Describe("NaN and infinity", func() {
 				1 -> out
 			}
 		}
-		true => main`, telem.Float64T, telem.Uint8T)
+		true => main()`, telem.Float64T, telem.Uint8T)
 		defer h.Close(ctx)
 		for range 5 {
 			h.Step(ctx, 100, telem.NewSeriesV(1.5))
@@ -328,14 +371,14 @@ var _ = Describe("NaN and infinity", func() {
 			}))
 			prog := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: `
 		import math
-		sequence main {
+		sequence main() {
 			stage a {
 				x -> math.inf => b
 			}
 			stage b {
 			}
 		}
-		x => main`}, root))
+		x => main()`}, root))
 			var constants []types.Type
 			for _, n := range prog.Nodes {
 				if n.Type == "constant" {
@@ -487,14 +530,14 @@ var _ = Describe("NaN and infinity", func() {
 		),
 		Entry(
 			"a sequence variable",
-			"sequence main {\n limit := math.nan\n stage a {\n limit -> out\n }\n}\n"+
-				"x => main",
+			"sequence main() {\n limit := math.nan\n stage a {\n limit -> out\n }\n}\n"+
+				"x => main()",
 			math.NaN(),
 		),
 		Entry(
 			"a stateful variable in a stage",
-			"sequence main {\n stage a {\n low f64 $= -math.inf\n low -> out\n }\n}\n"+
-				"x => main",
+			"sequence main() {\n stage a {\n low f64 $= -math.inf\n low -> out\n }\n}\n"+
+				"x => main()",
 			math.Inf(-1),
 		),
 		Entry(
@@ -741,23 +784,23 @@ var _ = Describe("NaN and infinity", func() {
 			func f() {v T} T { return limit }
 			x -> f() -> out`},
 			{"a flow variable in a sequence", `
-			sequence main {
+			sequence main() {
 				limit T := V
 				stage a {
 					limit -> out
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a stateful variable in a sequence", `
-			sequence main {
+			sequence main() {
 				limit T $= V
 				stage a {
 					limit -> out
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a reassigned variable in a sequence", `
-			sequence main {
+			sequence main() {
 				limit T := V
 				stage a {
 					limit -> out
@@ -766,9 +809,9 @@ var _ = Describe("NaN and infinity", func() {
 					x -> limit
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a reassigned stateful variable in a sequence", `
-			sequence main {
+			sequence main() {
 				limit T $= V
 				stage a {
 					limit -> out
@@ -777,28 +820,28 @@ var _ = Describe("NaN and infinity", func() {
 					x -> limit
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a top-level variable read by a flow", `
 			limit T := V
 			limit -> out`},
 			{"a stage reassignment", `
-			sequence main {
+			sequence main() {
 				limit T := 0.0
 				stage a {
 					limit = V
 					limit -> out
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a stateful stage reassignment", `
-			sequence main {
+			sequence main() {
 				limit T $= 0.0
 				stage a {
 					limit = V
 					limit -> out
 				}
 			}
-			x => main`},
+			x => main()`},
 			{"a reassignment in a function", `
 			func f() {v T} T {
 				limit T := 0.0
@@ -865,7 +908,7 @@ var _ = Describe("NaN and infinity", func() {
 		logged := func(ctx SpecContext, guard string, speed float64) bool {
 			GinkgoHelper()
 			h := newRuntimeHarness(ctx, importFor(guard)+`
-			sequence main {
+			sequence main() {
 				stage wait {
 					`+guard+` => done
 				}
@@ -873,7 +916,7 @@ var _ = Describe("NaN and infinity", func() {
 					"passed" -> log
 				}
 			}
-			start_cmd => main`, channelSymbols(map[string]channelDef{
+			start_cmd => main()`, channelSymbols(map[string]channelDef{
 				"start_cmd": {types.U8(), 100},
 				"x":         {types.F64(), 101},
 				"log":       {types.String(), 102},

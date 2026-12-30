@@ -13,6 +13,7 @@ import { errors } from "@/errors";
 import { primitive } from "@/primitive";
 import { atKeys } from "@/zod/atKeys";
 import { type FormatOptions, formatPath, formatValue } from "@/zod/fmt";
+import { redact } from "@/zod/sensitive";
 
 const DEFAULT_LABEL = "value";
 const PARSE_ERROR_TYPE = "zod.parse";
@@ -295,6 +296,10 @@ const renderParentView = (
 
 const ROOT_GROUP = "__root__";
 
+// formatPath writes ["a.b"] and ["a", "b"] as the same text, so it cannot key a group.
+const groupKey = (path: ReadonlyArray<PropertyKey>): string =>
+  JSON.stringify(path.map((p) => (typeof p === "symbol" ? String(p) : p)));
+
 const renderIssues = (
   issues: ReadonlyArray<z.core.$ZodIssue>,
   root: unknown,
@@ -303,8 +308,7 @@ const renderIssues = (
   // preserves zod's traversal order without a parallel index array.
   const groups = new Map<string, z.core.$ZodIssue[]>();
   for (const issue of issues) {
-    const key =
-      issue.path.length === 0 ? ROOT_GROUP : `::${formatPath(parentPath(issue.path))}`;
+    const key = issue.path.length === 0 ? ROOT_GROUP : groupKey(parentPath(issue.path));
     const existing = groups.get(key);
     if (existing != null) existing.push(issue);
     else groups.set(key, [issue]);
@@ -463,8 +467,9 @@ errors.register({
 
 /**
  * Parses `value` against `schema`. On failure, throws a `ParseError` that retains the
- * original input along with a human-readable label and optional context fields. The
- * error's `message` is a pre-formatted breakdown suitable for logs and status display.
+ * original input along with a human-readable label and optional context fields. A value
+ * that a `sensitive` schema checks is redacted in that input. The error's `message` is
+ * a pre-formatted breakdown suitable for logs and status display.
  */
 export const parse = <S extends z.ZodType>(
   schema: S,
@@ -475,7 +480,7 @@ export const parse = <S extends z.ZodType>(
   if (result.success) return result.data;
   throw new ParseError({
     issues: result.error.issues,
-    input: value,
+    input: redact(schema, value),
     label: options.label ?? DEFAULT_LABEL,
     context: options.context,
     cause: result.error,

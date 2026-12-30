@@ -18,6 +18,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/lsp/doc"
@@ -160,11 +161,13 @@ type Host struct {
 }
 
 // NewHost registers the series module's WASM host bindings with rt. The
-// bindings allocate, read, and mutate series handles against ps.
+// bindings allocate, read, and mutate series handles against ps, and the
+// samples of a str series against stringState.
 func NewHost(
 	ctx context.Context,
 	rt wazero.Runtime,
 	ps *ProgramState,
+	stringState *strings.ProgramState,
 ) (*Host, error) {
 	h := &Host{series: ps}
 	s := ps
@@ -183,7 +186,7 @@ func NewHost(
 	builder = bindF32(builder, s)
 	builder = bindF64(builder, s)
 	builder = bindBool(builder, s)
-	builder = bindCreateEmpty(builder, s, "str", telem.StringT)
+	builder = bindStr(builder, s, stringState)
 	builder = bindIndexConversions(builder)
 	builder = bindHandleOps(builder, s)
 	if _, err := builder.Instantiate(ctx); err != nil {
@@ -233,10 +236,11 @@ func bindHandleOps(
 			length := int(ser.Len())
 			startIdx := sliceBound(start, length)
 			endIdx := max(sliceBound(end, length), startIdx)
-			density := int(ser.DataType.Density())
+			part, _ := ser.SplitAt(int64(endIdx))
+			_, part = part.SplitAt(int64(startIdx))
 			return s.Store(telem.Series{
 				DataType: ser.DataType,
-				Data:     slices.Clone(ser.Data[startIdx*density : endIdx*density]),
+				Data:     slices.Clone(part.Data),
 			})
 		}).Export("slice")
 	return builder.NewFunctionBuilder().
@@ -288,8 +292,8 @@ func bindCreateEmpty(
 }
 
 // bindBool registers the series operations valid on a bool series: allocation,
-// element access, and indexing. Bool series arise from element-wise comparisons
-// and support no arithmetic.
+// element access, indexing, logic, and equality. Bool series arise from element-wise
+// comparisons and support no arithmetic.
 func bindBool(
 	builder wazero.HostModuleBuilder,
 	s *ProgramState,
@@ -297,7 +301,7 @@ func bindBool(
 	builder = bindCreateEmpty(builder, s, "bool", telem.BooleanT)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle, index, value uint32) uint32 {
-			if ser, ok := s.Get(handle); ok {
+			if ser, ok := s.Mutable(handle); ok {
 				ser.SetValueAt(MustIndex(ser, index), bool(value != 0))
 			}
 			return handle
@@ -339,6 +343,39 @@ func bindBool(
 				fn(ser, scalar != 0, &result)
 				return s.Store(result)
 			}).Export(entry.name)
+	}
+	return bindBoolEquality(builder, s)
+}
+
+// bindBoolEquality registers == and != between a bool series and a bool series or a
+// bool scalar. A bool sample is the byte 0 or 1.
+func bindBoolEquality(
+	builder wazero.HostModuleBuilder,
+	s *ProgramState,
+) wazero.HostModuleBuilder {
+	for _, entry := range []struct {
+		name string
+		fn   func(telem.Series, telem.Series, *telem.Series)
+	}{
+		{"compare_eq_bool", op.EqualU8},
+		{"compare_ne_bool", op.NotEqualU8},
+	} {
+		builder = bindSeriesBinary(
+			builder, s, entry.name, "comparison", new(telem.BooleanT), entry.fn,
+		)
+	}
+	for _, o := range []scalarOp[uint8]{
+		{"compare_eq_scalar_bool", op.EqualScalarU8, new(telem.BooleanT)},
+		{"compare_ne_scalar_bool", op.NotEqualScalarU8, new(telem.BooleanT)},
+	} {
+		builder = builder.NewFunctionBuilder().
+			WithFunc(func(_ context.Context, handle, scalar uint32) uint32 {
+				var v uint8
+				if scalar != 0 {
+					v = 1
+				}
+				return applyScalarOp(s, o, handle, v)
+			}).Export(o.name)
 	}
 	return builder
 }
@@ -401,7 +438,7 @@ func bindNumericType[T numeric, W wasmValue](
 	builder = bindCreateEmpty(builder, s, suffix, ops.dt)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle, index uint32, value W) uint32 {
-			if ser, ok := s.Get(handle); ok {
+			if ser, ok := s.Mutable(handle); ok {
 				ser.SetValueAt(MustIndex(ser, index), T(value))
 			}
 			return handle

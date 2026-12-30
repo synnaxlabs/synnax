@@ -13,59 +13,36 @@ import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useCanvasArrange } from "@/feature/schematic/arrange";
-import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
-import { ARRANGE_COMMANDS } from "@/feature/schematic/commands";
+import { ARRANGE_COMMANDS, type ArrangeCommand } from "@/feature/schematic/commands";
 
-interface Entry {
-  command: keyof typeof ARRANGE_COMMANDS;
-  icon: ReactElement;
-  label: string;
-}
-
-const ALIGN_ACROSS: Entry[] = [
-  { command: "alignLeft", icon: <Icon.Align.Left />, label: "Left" },
-  { command: "alignCenter", icon: <Icon.Align.XCenter />, label: "Center" },
-  { command: "alignRight", icon: <Icon.Align.Right />, label: "Right" },
+const ALIGN_ACROSS: ArrangeCommand[] = ["alignLeft", "alignCenter", "alignRight"];
+const ALIGN_DOWN: ArrangeCommand[] = ["alignTop", "alignMiddle", "alignBottom"];
+const SPACE: ArrangeCommand[] = ["spaceAcross", "spaceDown"];
+const ROTATE: ArrangeCommand[] = ["rotateRight", "rotateLeft"];
+const FLIP: ArrangeCommand[] = ["flipHorizontal", "flipVertical"];
+const ORDER: ArrangeCommand[] = [
+  "bringToFront",
+  "bringForward",
+  "sendBackward",
+  "sendToBack",
 ];
 
-const ALIGN_DOWN: Entry[] = [
-  { command: "alignTop", icon: <Icon.Align.Top />, label: "Top" },
-  { command: "alignMiddle", icon: <Icon.Align.YCenter />, label: "Middle" },
-  { command: "alignBottom", icon: <Icon.Align.Bottom />, label: "Bottom" },
-];
-
-const SPACE: Entry[] = [
-  { command: "spaceAcross", icon: <Icon.Distribute.X />, label: "Space evenly across" },
-  { command: "spaceDown", icon: <Icon.Distribute.Y />, label: "Space evenly down" },
-];
-
-const ROTATE: Entry[] = [
-  { command: "rotateRight", icon: <Icon.RotateGroup.CW />, label: "Rotate right" },
-  { command: "rotateLeft", icon: <Icon.RotateGroup.CCW />, label: "Rotate left" },
-];
-
-const FLIP: Entry[] = [
-  {
-    command: "flipHorizontal",
-    icon: <Icon.Flip.Horizontal />,
-    label: "Flip horizontal",
-  },
-  { command: "flipVertical", icon: <Icon.Flip.Vertical />, label: "Flip vertical" },
-];
-
-const ORDER: Entry[] = [
-  { command: "bringToFront", icon: <Icon.Order.Front />, label: "Bring to front" },
-  { command: "bringForward", icon: <Icon.Order.Forward />, label: "Bring forward" },
-  { command: "sendBackward", icon: <Icon.Order.Backward />, label: "Send backward" },
-  { command: "sendToBack", icon: <Icon.Order.Back />, label: "Send to back" },
-];
+// The labels that differ from the name of the command: the submenu already says Align.
+const LABELS: Partial<Record<ArrangeCommand, string>> = {
+  alignLeft: "Left",
+  alignCenter: "Center",
+  alignRight: "Right",
+  alignTop: "Top",
+  alignMiddle: "Middle",
+  alignBottom: "Bottom",
+};
 
 /**
  * The Align and Arrange submenus in edit mode. Align shows for two symbols when one can
  * move, and adds Space evenly for three that can move. Arrange has Straighten lines for
- * the lines in or leaving the selection, then Rotate and Flip, then the order of
- * symbols and lines. The symbol that the menu opened on stays still. Each submenu
- * renders nothing on the canvas, or when none of its commands applies.
+ * the selected lines and the lines joined to a selected symbol, then Rotate and Flip,
+ * then the order of symbols and lines. The symbol that the menu opened on stays still.
+ * Each submenu renders nothing on the canvas, or when none of its commands applies.
  */
 export const ArrangeItems = (): ReactElement | null => {
   const { editable, target, keys, node } = Schematic.Menu.useContext();
@@ -77,28 +54,27 @@ export const ArrangeItems = (): ReactElement | null => {
   const pinned = Schematic.usePinned();
   const edges = Schematic.useAllEdges();
   const arrange = useCanvasArrange();
-  const { movable, alignable, rotatable, flippable, orderable } = arrangeableOf(
-    selected,
-    configs,
-    parentOf,
-    pinned,
-  );
+  const { movable, alignable, rotatable, flippable, orderable } =
+    Schematic.Arrange.targetsOf(selected, configs, parentOf, pinned);
   const space = movable.length >= 3;
   const straighten =
     Schematic.Group.straightenableOf(selected, edges, parentOf, pinned).length > 0;
   const arrangeable = straighten || rotatable || flippable || orderable;
   if (!alignable && !arrangeable) return null;
-  const renderEntry = ({ command, icon, label }: Entry): ReactElement => (
-    <Menu.Item
-      key={command}
-      itemKey={command}
-      onClick={() => arrange(command, keys, node)}
-      shortcut={ARRANGE_COMMANDS[command].key}
-    >
-      {icon}
-      {label}
-    </Menu.Item>
-  );
+  const renderItem = (command: ArrangeCommand): ReactElement => {
+    const { key, commandName, icon } = ARRANGE_COMMANDS[command];
+    return (
+      <Menu.Item
+        key={command}
+        itemKey={command}
+        onClick={() => arrange(command, keys, node)}
+        shortcut={key}
+      >
+        {icon}
+        {LABELS[command] ?? commandName}
+      </Menu.Item>
+    );
+  };
   return (
     <>
       {alignable && (
@@ -109,11 +85,11 @@ export const ArrangeItems = (): ReactElement | null => {
           </Menu.SubTrigger>
           <Menu.Dialog aria-label="Align">
             <Menu.Menu gap="small">
-              {ALIGN_ACROSS.map(renderEntry)}
+              {ALIGN_ACROSS.map(renderItem)}
               <Menu.Divider />
-              {ALIGN_DOWN.map(renderEntry)}
+              {ALIGN_DOWN.map(renderItem)}
               <Menu.Divider />
-              {space && SPACE.map(renderEntry)}
+              {space && SPACE.map(renderItem)}
             </Menu.Menu>
           </Menu.Dialog>
         </Menu.Sub>
@@ -136,10 +112,10 @@ export const ArrangeItems = (): ReactElement | null => {
                 </Menu.Item>
               )}
               <Menu.Divider />
-              {rotatable && ROTATE.map(renderEntry)}
-              {flippable && FLIP.map(renderEntry)}
+              {rotatable && ROTATE.map(renderItem)}
+              {flippable && FLIP.map(renderItem)}
               <Menu.Divider />
-              {orderable && ORDER.map(renderEntry)}
+              {orderable && ORDER.map(renderItem)}
             </Menu.Menu>
           </Menu.Dialog>
         </Menu.Sub>

@@ -75,6 +75,7 @@ secret::Reader store_on_rack(synnax::Synnax &client, srv::Server server) {
     };
     EXPECT_NIL(client.racks.create(rack));
     server.rack = rack.key;
+    server.name = make_unique_name("http device");
     EXPECT_NIL(client.http.servers.create(server));
     return secret::Reader(
         std::make_shared<synnax::Synnax>(rack_client_config(client, rack.key)),
@@ -390,6 +391,23 @@ TEST(BuildRequestTest, SendsAuth) {
     auto r = build_request(conn, req);
     EXPECT_EQ(find_header(r.headers, "X-API-Key"), "X-API-Key: s123");
     EXPECT_EQ(r.url, "http://example.com/?api_key=q456");
+}
+
+/// @brief it should leave the credential query parameters out of the public URL and
+/// keep the query parameters of the endpoint.
+TEST(BuildRequestTest, PublicURLLeavesOutAuthQueryParams) {
+    const ConnectionConfig conn{
+        .base_url = "http://example.com",
+        .auth_query_params = {{"api_key", "q456"}, {"token", "t789"}},
+    };
+    const RequestConfig req{
+        .method = Method::GET,
+        .path = "/data",
+        .query_params = {{"sensor", "1"}, {"token", "endpoint"}},
+    };
+    const auto r = build_request(conn, req);
+    EXPECT_EQ(r.public_url, "http://example.com/data?sensor=1");
+    EXPECT_EQ(r.describe(), "GET http://example.com/data?sensor=1");
 }
 
 /// @brief it should copy the TLS settings of the connection to the request.

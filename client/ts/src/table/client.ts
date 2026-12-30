@@ -63,6 +63,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   tables: tableZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ tables: tableZ.array() });
 
@@ -86,6 +87,7 @@ export class Client extends actions.Retriever<
    * project also moves the table into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move tables out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
 
@@ -126,36 +128,34 @@ export class Client extends actions.Retriever<
     const build: group.EntryBuilder<Key> = (key, acts) =>
       dispatcher.request("/table/dispatch", key, acts, dispatchResZ);
     this.setGroupRequest = group.createMoveRequest(build);
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
     this.setProjectRequest = project.createMoveRequest(build);
   }
 
-  async create(table: New, opts?: query.WriteOptions<Table[]>): Promise<Table>;
-  async create(tables: New[], opts?: query.WriteOptions<Table[]>): Promise<Table[]>;
+  async create(table: New, opts?: query.CreateOptions<Table[]>): Promise<Table>;
+  async create(tables: New[], opts?: query.CreateOptions<Table[]>): Promise<Table[]>;
   async create(
     tables: New | New[],
-    opts: query.WriteOptions<Table[]> = {},
+    opts: query.CreateOptions<Table[]> = {},
   ): Promise<Table | Table[]> {
     const isMany = Array.isArray(tables);
     const optimistic = array
       .toArray(tables)
       .map((t) => zod.parse(tableZ, t, { label: "table" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/table/create",
-              { dispatchKey, tables: optimistic },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.tables);
-    return isMany ? res.tables : res.tables[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/table/create",
+            { dispatchKey, tables: optimistic, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).tables,
+    );
+    return isMany ? created : created[0];
   }
 
   async rename(key: Key, name: string): Promise<void> {

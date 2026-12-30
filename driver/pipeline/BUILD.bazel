@@ -24,6 +24,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/control",
         "//client/cpp/errors",
         "//driver/errors",
         "//driver/task",
@@ -41,10 +42,16 @@ cc_library(
 cc_test(
     name = "pipeline_core_test",
     srcs = ["acquisition_core_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
+        "//client/cpp/control",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:control_grpc",
         "//driver/pipeline",
+        "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

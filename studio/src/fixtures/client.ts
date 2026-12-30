@@ -27,6 +27,6 @@ export const connect = ({
   host = "localhost",
   port = defaultPort(),
   username = "synnax",
-  password = "seldon",
+  password = "synnax-test-password",
 }: ConnectionOptions = {}): Synnax =>
   new Synnax({ host, port, username, password, insecure: true });

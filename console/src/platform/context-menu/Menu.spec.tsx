@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -18,7 +18,7 @@ describe("ContextMenu.Menu", () => {
   it("renders its children", async () => {
     await renderWithConsole(
       <ContextMenu.Menu>
-        <PMenu.Item itemKey="child">Child Item</PMenu.Item>
+        <Menu.Item itemKey="child">Child Item</Menu.Item>
       </ContextMenu.Menu>,
     );
     expect(screen.getByText("Child Item")).toBeTruthy();

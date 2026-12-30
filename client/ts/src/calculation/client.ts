@@ -40,6 +40,7 @@ import {
 } from "@/calculation/where.gen";
 import type { channel } from "@/channel";
 import { group } from "@/group";
+import { project } from "@/project";
 import type { query } from "@/query";
 import { statused } from "@/statused";
 import type { util } from "@/util";
@@ -57,18 +58,23 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 /**
  * A calculation to create. With an output, the calculation writes that virtual
  * channel. With a name in place of an output, the create makes a virtual output with
- * that name, in group if set, typed by the expression.
+ * that name, in group and with description if set, typed by the expression. project
+ * puts the output at the top of a project, as on the create of a channel.
  */
 export interface CreateInput extends Omit<New, "output" | "reads" | "status"> {
   output?: channel.Key;
   name?: string;
   group?: group.Key;
+  description?: string;
+  project?: project.Key;
 }
 
 const inputZ = z.object({
   calculation: calculationZ,
   name: z.string(),
   group: group.keyZ.optional(),
+  description: z.string(),
+  project: project.keyZ.optional(),
 });
 
 type Input = z.infer<typeof inputZ>;
@@ -121,12 +127,13 @@ export class Client extends statused.Client<
 
   /**
    * Creates calculations. Each input names its output, or holds the name, and the
-   * group if any, of a virtual output for the create to make. When the client caches
-   * an output, the cached channel holds its calculation and data type before the create
-   * resolves.
+   * group, description, and project if any, of a virtual output for the create to make.
+   * When the client caches an output, the cached channel holds the data type that the
+   * Core stored before the create resolves.
    * @throws {ValidationError} if a calculation is not valid, if an input names both or
-   * neither of an output and a name, or if an output stores its samples or has another
-   * writer.
+   * neither of an output and a name, if an input names an output and sets the group,
+   * description, or project of one to make, or if an output stores its samples or has
+   * another writer.
    * @throws {NotFoundError} if an output does not exist.
    * @throws {AccessDeniedError} if the caller cannot read the data of a channel that a
    * calculation reads, directly or through another calculation.
@@ -149,7 +156,7 @@ export class Client extends statused.Client<
     const isSingle = !Array.isArray(inputs);
     const parsed: Input[] = array
       .toArray(inputs)
-      .map(({ output, name, group, ...rest }) => ({
+      .map(({ output, name, group, description, project, ...rest }) => ({
         calculation: zod.parse(
           calculationZ,
           { ...rest, output: output ?? 0 },
@@ -157,6 +164,8 @@ export class Client extends statused.Client<
         ),
         name: name ?? "",
         group,
+        description: description ?? "",
+        project,
       }));
     const created = await this.createParsed(
       parsed.map(({ calculation }) => calculation),
@@ -171,8 +180,8 @@ export class Client extends statused.Client<
   /**
    * Applies actions to a calculation, in order, in one transaction. A refused action
    * changes nothing. When the client caches the output channel of the calculation, the
-   * cached channel holds the expression, operations, and data type that the Core stored
-   * before the dispatch resolves.
+   * cached channel holds the data type that the Core stored before the dispatch
+   * resolves.
    * @param key - The key of the calculation.
    * @param actions - The actions to apply, such as a {@link setExpression}.
    * @throws {Error} if the cached calculation cannot hold an action, before any send.
@@ -224,7 +233,7 @@ export class Client extends statused.Client<
   /**
    * Sets the expression of a calculation. The Core infers the data type of its output
    * from the new expression. When the client caches the output channel, the cached
-   * channel holds the new expression and data type before the set resolves.
+   * channel holds the new data type before the set resolves.
    * @param key - The key of the calculation.
    * @param expression - The new expression.
    * @throws {NotFoundError} if no calculation has the key.

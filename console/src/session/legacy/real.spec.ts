@@ -82,7 +82,7 @@ describe("Legacy.migrate over a real 0.56 store", () => {
     expect(core?.cores["8edeb842-40e9-4a55-87e9-5f0937b4654a"]).toMatchObject({
       name: "Local",
       username: "synnax",
-      password: "seldon",
+      password: "",
       port: 9090,
       insecure: true,
     });

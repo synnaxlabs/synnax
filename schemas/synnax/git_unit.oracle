@@ -1,0 +1,63 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/project"
+
+@go output "core/pkg/service/git/unit"
+@py output "client/py/synnax/git/unit"
+@ts output "client/ts/src/git/unit"
+
+State union on type {
+    current {
+        @doc value """
+            means that the branch holds the version that the unit last applied. The Core
+            compares files with files, so a change of a record in the Core does not show
+            here.
+        """
+    }
+    behind {
+        commits uint32 {
+            @doc value """
+                is how many changes of the unit the branch got since that version. A
+                merge is one change. It is at least 1.
+            """
+        }
+
+        @doc value "means that the branch has changes that the unit did not apply."
+    }
+    off_branch {
+        @doc value """
+            means that the branch never held the version that the unit last applied, as
+            far as the Core knows. The unit applied a commit of another branch, or
+            somebody replaced the history of the branch.
+        """
+    }
+    missing {
+        @doc value """
+            means that the branch no longer has the folder of the unit. Somebody moved
+            or deleted it.
+        """
+    }
+
+    @doc value "is how a unit compares with the branch that the Core follows."
+}
+
+Unit struct {
+    project project.Key? {
+        @doc value "is the project that is the unit. Absent for the Global tier."
+    }
+    state   State        {
+        @doc value "is how the unit compares with the branch, as of the last fetch."
+    }
+
+    @doc value """
+        is one project, or the Global tier, that has applied a commit, and how far it is
+        behind Git.
+    """
+}

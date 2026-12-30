@@ -175,7 +175,7 @@
     overflow: hidden;
 
     & > * {
-        margin: 0 12px;
+        margin: 0 var(--console-palette-pane-inset);
     }
 
     & > .console-range-card__head {

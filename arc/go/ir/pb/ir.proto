@@ -76,6 +76,8 @@ message Activation {
   // kind is conditional when only a truthy output activates the scope (`=>`), and
   // continuous when every output does (`->`).
   EdgeKind kind = 2;
+  // path contains the key of each member down to the one that starts.
+  repeated string path = 3;
 }
 
 // Member is a tagged union representing a single child of a Scope. Exactly one of
@@ -117,6 +119,8 @@ message Scope {
   // label is the text that a status shows for the scope. A scope with no label is not
   // shown.
   string label = 8;
+  // start contains the key of each member down to the one the scope starts at.
+  repeated string start = 9;
 }
 
 // Body is raw function body source code with optional parsed AST.
@@ -162,6 +166,16 @@ message Authorities {
   map<uint32, uint32> channels = 2;
 }
 
+// TimeGroup is a set of two or more channels that a program always writes together, so
+// they share one time series.
+message TimeGroup {
+  // channels are the keys of the channels of the group, in ascending order.
+  repeated uint32 channels = 1;
+}
+message TimeGroupList {
+  repeated TimeGroup values = 1;
+}
+
 // IR is the intermediate representation of an Arc program as a dataflow graph with
 // stratified execution, bridging semantic analysis and WebAssembly compilation.
 message IR {
@@ -176,6 +190,10 @@ message IR {
   // root is the top-level execution context. The root is always a parallel, always-live
   // Scope whose strata mix module-scope reactive flow with top-level gated scopes.
   Scope root = 5;
+  // time_groups contains the groups of channels that the program always writes
+  // together, in ascending order of their first channel. A channel in no group has a
+  // group of its own.
+  TimeGroupList time_groups = 8;
 }
 message TargetExitPayload {}
 message TargetStepPayload {

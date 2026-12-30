@@ -153,6 +153,31 @@ describe("tabs sync", () => {
       expect(frames().map(selected)).toEqual([["typescript"], ["python"]]);
     });
 
+    it("should say that a block lacks the chosen tab", () => {
+      show(
+        <>
+          <Tabs.Tabs tabs={TABS} queryParamKey="client" python="a" typescript="b" />
+          <Tabs.Tabs
+            tabs={TABS}
+            queryParamKey="client"
+            notesMissing
+            python="c"
+            unavailable={{ typescript: "It has no client." }}
+          />
+        </>,
+      );
+      const note = (): HTMLElement | null =>
+        frames()[1].querySelector('[data-tabs-missing="typescript"]');
+      expect(note()?.hidden).toBe(true);
+      tab(frames()[0], "typescript").click();
+      expect(note()?.hidden).toBe(false);
+      expect(note()?.textContent).toBe(
+        "Not available in TypeScript. It has no client.",
+      );
+      tab(frames()[0], "python").click();
+      expect(note()?.hidden).toBe(true);
+    });
+
     it("should switch a block without a key alone", () => {
       show(
         <>
@@ -234,6 +259,27 @@ describe("tabs sync", () => {
         "TypeScript",
       );
       expect(hide).toHaveBeenCalled();
+    });
+
+    it("should ignore a remembered choice that the picker does not offer", () => {
+      stored = "typescript";
+      show(
+        <>
+          <Tabs.Picker query="client" options={OPTIONS.slice(0, 1)} />
+          <Tabs.Tabs
+            tabs={TABS}
+            queryParamKey="client"
+            notesMissing
+            exclude={["typescript"]}
+            python="a"
+          />
+        </>,
+      );
+      expect(selected(frames()[0])).toEqual(["python"]);
+      const note = document.querySelector<HTMLElement>("[data-tabs-missing]");
+      expect(note?.hidden).toBe(true);
+      expect(window.location.search).toBe("");
+      expect(changes).not.toHaveBeenCalled();
     });
   });
 

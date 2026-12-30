@@ -31,6 +31,14 @@ describe("socketZ", () => {
     expect(udp.socket.socketZ.parse(sendOnly).local).toEqual({});
   });
 
+  it("should parse a null local host and port as absent", () => {
+    const socket = udp.socket.socketZ.parse({
+      ...SOCKET,
+      local: { host: null, port: null },
+    });
+    expect(socket.local).toEqual({});
+  });
+
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["an empty local host", { local: { host: "", port: 5020 } }],
@@ -42,6 +50,17 @@ describe("socketZ", () => {
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(udp.socket.socketZ.safeParse({ ...SOCKET, ...change }).success).toBe(false);
   });
+});
+
+describe("retrieveRequestZ", () => {
+  it.each(["searchTerm", "includeStatus"])(
+    "should refuse a null %s, which no path action clears",
+    (field) => {
+      expect(udp.socket.retrieveRequestZ.safeParse({ [field]: null }).success).toBe(
+        false,
+      );
+    },
+  );
 });
 
 describe("actionZ", () => {

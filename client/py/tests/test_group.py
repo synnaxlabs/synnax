@@ -120,10 +120,34 @@ class TestGroupClient:
         client.groups.set_parent([g.key])
         assert client.groups.retrieve(g.key).parent is None
 
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should rename a group and move it under a parent in one dispatch."""
+        parent = sy.group.resource_id(
+            client.groups.create(str(uuid4()), scope="channel").key
+        )
+        g = client.groups.create(str(uuid4()), scope="channel")
+        client.groups.dispatch(
+            g.key,
+            [
+                sy.group.set(sy.group.SetPayload(path=["name"], value="Edited")),
+                sy.group.set_parent(sy.group.SetParentPayload(parent=parent)),
+            ],
+        )
+        got = client.groups.retrieve(g.key)
+        assert got.name == "Edited"
+        assert got.parent == parent
+
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a group."""
         g = client.groups.create(str(uuid4()), scope="channel")
         client.groups.delete([g.key])
+        with pytest.raises(sy.NotFoundError):
+            client.groups.retrieve(g.key)
+
+    def test_delete_single_key(self, client: sy.Synnax) -> None:
+        """Should delete a group by one key that is not in a list."""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        client.groups.delete(g.key)
         with pytest.raises(sy.NotFoundError):
             client.groups.retrieve(g.key)
 

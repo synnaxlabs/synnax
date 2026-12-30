@@ -49,19 +49,25 @@ export interface MultipleTagProps<K extends record.Key> extends Omit<
   onRemove: () => void;
   onDragStart: (key: K, event: DragEvent<HTMLElement>) => void;
   renderIcon?: (entry: unknown) => Icon.ReactElement | undefined;
+  /** The text of a tag whose key names no entry. Defaults to the key. */
+  missing?: string;
 }
 
-const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
+/** The default tag of a {@link MultipleTrigger}, showing the entry's icon and name. */
+export const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
   itemKey,
   icon,
   onDragStart,
   onClick,
   onRemove,
   renderIcon,
+  missing,
 }: MultipleTagProps<K>): ReactElement | null => {
   const fixed = useIsFixed(itemKey);
   const item = List.useItem<K, E>(itemKey);
-  const label = primitive.isNonZero(item?.name) ? item.name : itemKey.toString();
+  const label = primitive.isNonZero(item?.name)
+    ? item.name
+    : (missing ?? itemKey.toString());
   const resolvedIcon = fixed ? undefined : (renderIcon?.(item) ?? item?.icon ?? icon);
   return (
     <Tag.Tag

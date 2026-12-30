@@ -10,19 +10,11 @@
 import type { schematic } from "@synnaxlabs/client";
 
 import { Color } from "@/color";
-import { Telem } from "@/schematic/node/common/telem";
-import type { telem } from "@/telem/aether";
-import type { Scale as VisScale } from "@/vis/scale";
+import { Text } from "@/text";
+import type { Scale } from "@/vis/scale";
 
 /** Stored shape of a live scale indicator, shared by every symbol that renders one. */
 export type Config = schematic.ScaleIndicatorConfig;
-
-/** source builds the smoothed read pipeline the indicator's value is drawn from. */
-export const source = ({
-  channel,
-  rollingAverage,
-}: Pick<Config, "channel" | "rollingAverage">): telem.NumberSourceSpec =>
-  Telem.smoothedNumberSource({ channel, rollingAverage });
 
 /** The indicator fields the vis scale draws from. */
 export type VisConfig = Pick<
@@ -30,6 +22,7 @@ export type VisConfig = Pick<
   | "bounds"
   | "levelColor"
   | "axisColor"
+  | "textStyle"
   | "textColor"
   | "units"
   | "stalenessTimeout"
@@ -37,7 +30,6 @@ export type VisConfig = Pick<
   | "precision"
   | "side"
   | "caretSide"
-  | "level"
   | "levelHidden"
   | "caretHidden"
   | "scaleHidden"
@@ -51,6 +43,7 @@ export const useVisProps = ({
   caretHidden,
   scaleHidden,
   bounds,
+  textStyle,
   textColor,
   units,
   stalenessTimeout,
@@ -58,23 +51,22 @@ export const useVisProps = ({
   precision,
   side,
   caretSide,
-  level,
-}: VisConfig): Omit<VisScale.UseProps, "aetherKey" | "box"> & {
+}: VisConfig): Omit<Scale.UseProps, "aetherKey" | "box"> & {
   showScale: boolean;
 } => {
   const resolve = Color.useResolve();
+  const look = Text.useLook(textStyle, textColor);
   return {
     bounds,
     color: resolve(levelColor),
     axisColor: resolve(axisColor),
-    textColor: resolve(textColor),
+    look,
     units,
     stalenessTimeout,
     notation,
     precision,
     side,
     caretSide,
-    level,
     showFill: !levelHidden,
     showCaret: !caretHidden,
     showScale: !scaleHidden,

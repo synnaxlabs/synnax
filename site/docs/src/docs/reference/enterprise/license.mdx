@@ -24,6 +24,9 @@ from any computer.
 To activate or replace a license, log in to the Core as a user with the **Owner** role.
 Synnax Desktop gets its own license when you log in to it. A Desktop license holds up to
 50 channels, and a Core refuses it unless the Core listens only on loopback addresses.
+To
+[let other computers connect](/reference/enterprise/service#let-other-computers-connect),
+the Core needs an Enterprise license.
 
 <Divider.Divider x />
 
@@ -115,15 +118,15 @@ shows:
 | Channels        | **Unlimited**, or the number of channels for each Core                  |
 | Expires or Term | The expiry date, or **Perpetual**                                       |
 
-When the license is about to expire, the Core badge in the status bar shows a warning
-too.
+When the license is about to expire, the Core menu shows a warning too. To open it,
+click the status icon of the Core badge at the right end of the top bar.
 
 To read the license from a script, log in, then call the retrieve endpoint:
 
 ```bash
 TOKEN=$(curl -s -X POST https://synnax.example.com:9090/api/v1/auth/session/create \
   -H "Content-Type: application/json" \
-  -d '{"proof":{"method":"password","username":"synnax","password":"seldon"}}' \
+  -d '{"proof":{"method":"password","username":"synnax","password":"your-password"}}' \
   | jq -r .token)
 curl -s -X POST https://synnax.example.com:9090/api/v1/license/retrieve \
   -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{}'

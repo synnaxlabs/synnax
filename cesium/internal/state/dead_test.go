@@ -133,12 +133,7 @@ var _ = Describe("Settle", func() {
 
 	It("Should return the error of a closed state", func() {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))
-		ctx, cancel := context.WithCancel(context.Background())
-		ran := make(chan error, 1)
-		go func() { ran <- s.Run(ctx) }()
-		Expect(s.Close()).To(Succeed())
-		Eventually(ran).Should(Receive(BeNil()))
-		cancel()
+		run(s)()
 		Expect(s.Settle()).To(MatchError(ContainSubstring("state is closed")))
 	})
 })

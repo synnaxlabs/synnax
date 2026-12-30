@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 var _ = Describe("ResolveNodeTypes", func() {
@@ -53,7 +54,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 			Target: ir.Handle{Node: "stat", Param: "input"},
 		}}
 		Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeTrue())
-		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
 		Expect(nodes[1].Inputs[0].Type).To(Equal(types.F64()))
 		Expect(nodes[1].Outputs[0].Type).To(Equal(types.F64()))
 	})
@@ -135,7 +136,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 			Target: ir.Handle{Node: "target", Param: "input"},
 		}}
 		Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeTrue())
-		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should error when a required input has no incoming edge", func() {
@@ -163,7 +164,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 			},
 		}
 		Expect(analyzer.ResolveNodeTypes(nodes, ir.Edges{}, cs, diag)).To(BeTrue())
-		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should not error when a required input is satisfied by an edge", func() {
@@ -184,7 +185,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 			Target: ir.Handle{Node: "sel", Param: "input"},
 		}}
 		Expect(analyzer.ResolveNodeTypes(nodes, edges, cs, diag)).To(BeTrue())
-		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	DescribeTable("Should error on type mismatch between concrete types",
@@ -300,7 +301,7 @@ var _ = Describe("ResolveNodeTypes", func() {
 			},
 		}
 		Expect(analyzer.ResolveNodeTypes(nodes, ir.Edges{}, cs, diag)).To(BeTrue())
-		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should apply substitutions to input params", func() {

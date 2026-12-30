@@ -118,13 +118,7 @@ func (s *Service) Activate(
 	ctx context.Context,
 	req ActivateRequest,
 ) (ActivateResponse, error) {
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
-			Subject: auth.GetSubject(ctx),
-			Action:  access.ActionUpdate,
-			Objects: []resource.ID{objectID},
-		})
-	}); err != nil {
+	if err := s.enforceUpdate(ctx); err != nil {
 		return ActivateResponse{}, err
 	}
 	return s.internal.Activate(ctx, req.Key)
@@ -136,14 +130,18 @@ func (s *Service) Deactivate(
 	ctx context.Context,
 	req DeactivateRequest,
 ) (DeactivateResponse, error) {
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.enforceUpdate(ctx); err != nil {
+		return DeactivateResponse{}, err
+	}
+	return s.internal.Deactivate(ctx, req.Jti)
+}
+
+func (s *Service) enforceUpdate(ctx context.Context) error {
+	return s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
 			Subject: auth.GetSubject(ctx),
 			Action:  access.ActionUpdate,
 			Objects: []resource.ID{objectID},
 		})
-	}); err != nil {
-		return DeactivateResponse{}, err
-	}
-	return s.internal.Deactivate(ctx, req.Jti)
+	})
 }

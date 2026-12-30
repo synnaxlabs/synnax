@@ -104,6 +104,7 @@ var _ = Describe("Check", func() {
 	It("Should give another hash to another list", func(ctx SpecContext) {
 		lic := openLicense(ctx)
 		hash := func(routes []bind.Route) string {
+			GinkgoHelper()
 			return MustSucceed(newService(lic, routes).Check(
 				ctx,
 				connectivity.CheckRequest{},

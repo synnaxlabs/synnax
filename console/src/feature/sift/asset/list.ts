@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type sift, status, type Synnax, TimeSpan } from "@synnaxlabs/client";
+import { sift, status, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Environment } from "@/feature/sift/environment";
@@ -35,7 +35,7 @@ export const list = async (
 ): Promise<ListResult> => {
   const env = await client.sift.environments.retrieve({ key });
   const scanTask = await client.tasks.retrieve({
-    type: Environment.SCAN_TYPE,
+    type: sift.SCAN_TYPE,
     rack: env.rack,
     one: true,
     schemas: Environment.SCAN_SCHEMAS,

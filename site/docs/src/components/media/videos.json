@@ -595,17 +595,17 @@
     "height": 1080
   },
   "ranges/sift/stream-task": {
-    "version": "0501e2e7bbe0",
+    "version": "ceee703e844b",
     "width": 1920,
     "height": 1080
   },
   "ranges/sift/upload": {
-    "version": "881618786b87",
+    "version": "282557e671f6",
     "width": 1920,
     "height": 1080
   },
   "ranges/sift/upload-region": {
-    "version": "fca1922988a1",
+    "version": "72ca91c50ad0",
     "width": 1920,
     "height": 1080
   },

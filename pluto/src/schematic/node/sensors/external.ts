@@ -7,14 +7,4 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { GROUP } from "@/schematic/node/sensors/group";
-export {
-  BUILTINS,
-  drawProbe,
-  isProbe,
-  LABELED_INSIDE,
-  NAMES,
-  PARTS,
-  probeDimension,
-  SIZED,
-} from "@/schematic/node/sensors/symbols";
+export { DEFINITIONS } from "@/schematic/node/sensors/symbols";

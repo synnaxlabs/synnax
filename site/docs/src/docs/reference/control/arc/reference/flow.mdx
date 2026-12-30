@@ -33,7 +33,7 @@ tank_pt -> scale(k=6.895) -> tank_pt_kpa
 | Operator | Passes                      | Example                     |
 | -------- | --------------------------- | --------------------------- |
 | `->`     | Each new value              | `tank_pt -> scale(k=6.895)` |
-| `=>`     | Each new value that is true | `tank_pt > 500 => vent`     |
+| `=>`     | Each new value that is true | `tank_pt > 500 => vent()`   |
 
 A `=>` after a non-boolean value gives the warning
 [W2000](/reference/control/arc/reference/errors#w2000). For when a transition fires, see
@@ -64,31 +64,30 @@ automation starts, or each time its stage starts. See
 The last node of a flow is its sink. A function instance can also be in the middle of a
 flow.
 
-| Sink                     | Example             | Effect                                                                |
-| ------------------------ | ------------------- | --------------------------------------------------------------------- |
-| Channel                  | `-> press_vlv_cmd`  | Writes the value to the channel.                                      |
-| Variable                 | `-> peak`           | Sets a variable of the enclosing sequence or stage.                   |
-| Function instance        | `-> scale(k=6.895)` | Passes the value to the first trigger of the function.                |
-| Stage or sequence        | `=> vent`           | Starts the stage or the sequence.                                     |
-| `next`                   | `=> next`           | Moves to the next step. Ends a stage that is not a step.              |
-| Routing table            | `-> { ... }`        | Runs an entry for each output. See [routing tables](#routing-tables). |
-| Inline stage or sequence | `=> inline vent`    | Runs the stage or sequence in place.                                  |
+| Sink                        | Example             | Effect                                                                |
+| --------------------------- | ------------------- | --------------------------------------------------------------------- |
+| Channel                     | `-> press_vlv_cmd`  | Writes the value to the channel.                                      |
+| Variable                    | `-> peak`           | Sets a variable of the enclosing sequence or stage.                   |
+| Function instance           | `-> scale(k=6.895)` | Passes the value to the first trigger of the function.                |
+| Stage or sequence           | `=> vent()`         | Starts the stage or the sequence.                                     |
+| `next`                      | `=> next`           | Moves to the next step. Ends a stage that is not a step.              |
+| Routing table               | `-> { ... }`        | Runs an entry for each output. See [routing tables](#routing-tables). |
+| Anonymous stage or sequence | `=> stage { ... }`  | Runs the stage or sequence in place.                                  |
 
 - A top-level variable is not a sink:
   `invalid assignment: cannot reassign top-level variable 'peak'`.
 - A function name without parentheses is not a sink:
   `channel expected: f is not a channel`. Write `f()`.
-- `=> name` finds a stage or sequence with that name in the enclosing sequences, from
-  the innermost out, then at the top level. A stage of a different sequence is not
-  found: `undefined symbol: name`.
-- Each flow that names a top-level stage or sequence keeps its own state. From inside a
-  stage or sequence, the flow stops the top-level one that holds it. With `inline`, the
-  stage or sequence runs in place and stops when its holder stops. See
+- `=> name` moves to the step with that name in the enclosing sequences, from the
+  innermost out. A stage of a different sequence is not found: `undefined symbol: name`.
+- `=> name()` starts the top-level stage or sequence `name`. From inside a stage or
+  sequence, it runs there and stops when its holder stops.
+- Each flow that names a top-level stage or sequence keeps its own state. See
   [conditions and transitions](/reference/control/arc/execution-model#conditions-and-transitions).
-- `=> name` starts a stage or sequence only on a true value. `-> name` fails with
+- `=> name()` starts a stage or sequence only on a true value. `-> name()` fails with
   `invalid flow operator: '->' cannot start a stage or sequence, use '=>'`.
-- A stage or sequence with [parameters](#stage-and-sequence-parameters) starts with a
-  call, such as `=> fill(tank_pt, press_vlv_cmd)`.
+- A stage or sequence with [parameters](#stage-and-sequence-parameters) takes its
+  arguments in the call, such as `=> fill(tank_pt, press_vlv_cmd)`.
 - `next` outside a stage or sequence fails with
   `invalid transition target: 'next' used outside of a stage or sequence`. In the last
   step, `next` completes the sequence. Moving a step to the end of its sequence changes
@@ -130,9 +129,9 @@ For required parameters and defaults, see
 ## Stage and sequence parameters
 
 A named top-level stage or sequence can take parameters, written as the
-[inputs of a function](/reference/control/arc/reference/functions#inputs). A stage or
-sequence is called with parentheses only if it has parameters. A stage or sequence with
-no parameters has no parentheses in its declaration or its call.
+[inputs of a function](/reference/control/arc/reference/functions#inputs). Its
+declaration and each call have parentheses, also with no parameters, such as
+`=> purge()`. A stage or sequence inside a stage or a sequence has no parentheses.
 
 ```arc channels="fill_a_cmd, fill_b_cmd, abort_cmd, tank_a_pt, tank_b_pt, press_a_vlv_cmd, press_b_vlv_cmd, vent_vlv_cmd" bodies="fill, open, close, vent"
 sequence fill(pressure chan f32, valve chan bool, limit f32 = 300) {
@@ -162,6 +161,84 @@ calls run at the same time, each with its own channels and limit. The nested sta
 
 <Divider.Divider x />
 
+## Named instances
+
+A `:=` variable names one instance of a stage or sequence, and each flow that names it
+uses that instance. At the top level, the instance runs only after a flow starts it. In
+a sequence, the declaration is a step. The instance runs at that line, and `=> name`
+moves the sequence to it. A stage cannot declare one.
+
+```arc channels="start_cmd, vent_cmd, tank_a_pt, press_a_cmd, vent_a_cmd" bodies="fill, vent, main"
+sequence fill(pressure chan f32, valve chan bool) {
+    true -> valve
+    pressure > 300
+    false -> valve
+}
+
+stage vent(valve chan bool) {
+    true -> valve
+}
+
+sequence main() {
+    tank_a := fill(tank_a_pt, press_a_cmd)    // The first step of main.
+    vent_a := vent(vent_a_cmd)                // The next step.
+}
+
+run := main()
+
+start_cmd => run          // Starts the instance. Does nothing while it runs.
+vent_cmd => run.vent_a    // Starts the instance at vent_a, or moves it there.
+```
+
+A variable can also declare its stage or sequence. That stage or sequence has no name
+and no parameters, and the variable names its one instance.
+
+```arc channels="start_cmd, abort_cmd, tank_pt, press_vlv_cmd, vent_vlv_cmd" bodies="main, abort"
+main := sequence {
+    true -> press_vlv_cmd
+    tank_pt > 300 => next
+    false -> press_vlv_cmd
+}
+
+abort := stage {
+    true -> vent_vlv_cmd
+}
+
+start_cmd => main
+abort_cmd => abort
+```
+
+At the top level, a stage or sequence after a call starts a new instance there, such as
+`vent_cmd => pressurize(tank_a_pt, press_a_cmd, vent_a_cmd).vent`.
+
+<Divider.Divider x />
+
+## Stages and sequences as arguments
+
+A parameter of type `stage` or `sequence` takes a stage or a sequence. A flow that names
+the parameter acts on the argument of the call.
+
+```arc channels="start_cmd, tank_pt, press_vlv_cmd, vent_vlv_cmd" bodies="watch, main, press, vent"
+stage watch(target stage) {
+    tank_pt > 500 => target
+}
+
+sequence main() {
+    stage press {
+        true -> press_vlv_cmd
+        watch(vent)    // Moves main to vent at high pressure.
+    }
+    stage vent {
+        false -> press_vlv_cmd
+        true -> vent_vlv_cmd
+    }
+}
+
+start_cmd => main()
+```
+
+<Divider.Divider x />
+
 ## Routing tables
 
 ### Output routing
@@ -173,15 +250,15 @@ alone is a parse error. Use `->` in front of the table. A `=>` fails with
 
 ```arc channels="tank_pt" bodies="vent, hold"
 tank_pt > 500.0 -> select() -> {
-    true: vent,
-    false: hold
+    true: vent(),
+    false: hold()
 }
 ```
 
 ### Case bodies
 
-Each entry is a [sink](#sinks), a full flow, or an inline stage or sequence.
-`true: vent` starts `vent` only on a true value, and `true: vent_vlv_cmd` writes the
+Each entry is a [sink](#sinks), a full flow, or an anonymous stage or sequence.
+`true: vent()` starts `vent` only on a true value, and `true: vent_vlv_cmd` writes the
 value of the output. A full flow, such as `true: 1 -> vent_vlv_cmd`, starts on its
 output and sends its own value. A function at its head receives the value of the output.
 
@@ -191,7 +268,7 @@ An anonymous stage or sequence has no name.
 import time
 
 tank_pt > 500.0 -> select() -> {
-    true: inline sequence {
+    true: sequence {
         1 -> vent_vlv_cmd
         time.wait(duration=2s)
         0 -> vent_vlv_cmd
@@ -215,7 +292,7 @@ func band(limit f64) {v f64} (low u8, high u8) {
 }
 
 tank_pt -> band(limit=500.0) -> {
-    low: fill, // starts the sequence
+    low: fill(), // starts the sequence
     high: alarm_cmd // receives the value
 }
 ```

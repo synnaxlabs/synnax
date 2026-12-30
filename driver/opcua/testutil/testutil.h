@@ -81,14 +81,10 @@ inline x::errors::Error set_connection(
     const std::string &key,
     const synnax::opcua::server::Connection &conn
 ) {
-    return client.opcua.servers
-        .dispatch(
-            x::uuid::UUID::parse(key).first,
-            {synnax::opcua::server::set(
-                {.path = {"connection"}, .value = conn.to_json()}
-            )}
-        )
-        .second;
+    return client.opcua.servers.dispatch(
+        x::uuid::UUID::parse(key).first,
+        {synnax::opcua::server::set({.path = {"connection"}, .value = conn.to_json()})}
+    );
 }
 
 /// @brief pins the certificate with key cert on the server with the given key, as the
@@ -98,16 +94,15 @@ pin(synnax::Synnax &client,
     const synnax::opcua::server::Key &key,
     const std::string &endpoint,
     const synnax::certificate::Key &cert) {
-    return client.opcua.servers
-        .dispatch(
-            key,
-            {synnax::opcua::server::pin({
-                .endpoint = endpoint,
-                .policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256,
-                .certificate = cert,
-            })}
-        )
-        .second;
+    return client.opcua.servers.dispatch(
+        key,
+        {synnax::opcua::server::pin({
+            .endpoint = endpoint,
+            .policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256,
+            .certificate = cert,
+            .unconfirmed = true,
+        })}
+    );
 }
 
 /// @returns the connection to endpoint, secured with Basic256Sha256, that trusts the

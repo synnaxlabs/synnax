@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -27,10 +26,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -52,6 +48,7 @@ func ungroupPlanOf[RQ freighter.Payload](
 
 var _ = Describe("Folder ungroups", Ordered, func() {
 	var (
+		r     = &records{}
 		layer *service.Layer
 		db    *gorp.DB
 		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
@@ -59,47 +56,13 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = ungroupPlanOf(svc.PlanHandler(binder))
 		apply = ungroupPlanOf(svc.ApplyHandler(binder))
+		*r = records{db: db, layer: layer}
 	})
 
-	createFolder := func(ctx SpecContext, parent *group.Group) group.Group {
-		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(parent.ResourceID())
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Group.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
-	createChannel := func(ctx SpecContext, g group.Group) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-			Group:    &g.Key,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	groupOf := func(ctx SpecContext, ch channel.Channel) *group.Key {
-		GinkgoHelper()
-		var got channel.Channel
-		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchKeys(ch.Key())).
-			Entry(&got).
-			Exec(ctx, db)).To(Succeed())
-		return got.Group
-	}
 	ungroup := func(keys ...group.Key) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.UngroupGroupsChange{Groups: keys}}
 	}
@@ -113,9 +76,10 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 	// retrieve, update, and delete p, f, and a.
 	setUp := func(ctx SpecContext) (p, f group.Group, a, b channel.Channel, u user.User) {
 		GinkgoHelper()
-		p = createFolder(ctx, nil)
-		f = createFolder(ctx, &p)
-		a, b = createChannel(ctx, f), createChannel(ctx, f)
+		p = r.createFolder(ctx, nil)
+		f = r.createFolder(ctx, &p)
+		a = r.createChannel(ctx, UniqueChannelName(), &f.Key)
+		b = r.createChannel(ctx, UniqueChannelName(), &f.Key)
 		u = CreateUser(ctx, db, layer)
 		MustSucceed(rbactestutil.Grant(
 			ctx,
@@ -152,8 +116,8 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 			Change: ungroup(f.Key),
 			Token:  planned.Token,
 		}))
-		Expect(groupOf(ctx, a)).To(Equal(&p.Key))
-		Expect(groupOf(ctx, b)).To(Equal(&p.Key))
+		Expect(r.groupOf(ctx, a.Key())).To(Equal(&p.Key))
+		Expect(r.groupOf(ctx, b.Key())).To(Equal(&p.Key))
 	})
 
 	DescribeTable(
@@ -185,8 +149,8 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 					return strings.Contains(err.Error(), b.ResourceID().String())
 				}, Equal(named)),
 			))
-			Expect(groupOf(ctx, a)).To(Equal(&f.Key))
-			Expect(groupOf(ctx, b)).To(Equal(&f.Key))
+			Expect(r.groupOf(ctx, a.Key())).To(Equal(&f.Key))
+			Expect(r.groupOf(ctx, b.Key())).To(Equal(&f.Key))
 		},
 		Entry(
 			"a member it may only retrieve, named",

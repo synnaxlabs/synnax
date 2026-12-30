@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { renderHook } from "@testing-library/react";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import { render, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -40,6 +41,36 @@ describe("Handle.occupiedOf", () => {
       { key: "thin", source: end("a", "1"), target: end("d", "1"), tube: TUBE },
     ]);
     expect(occupied.get("a")?.get("1")).toEqual({ key: "wide", tube: wide });
+  });
+});
+
+describe("Handle.useTubes", () => {
+  const Symbol = ({ id }: { id: string }): ReactElement => (
+    <span>{JSON.stringify([...Handle.useTubes(id)])}</span>
+  );
+
+  it("should render only the symbols that a changed line joins", () => {
+    const { Counted, counts, reset } = createRenderCounter();
+    const symbols = ["a", "b", "c", "d"].map((k) => (
+      <Counted key={k} id={k}>
+        <Symbol id={k} />
+      </Counted>
+    ));
+    const draw = (width: number): ReactElement => (
+      <Handle.OccupiedProvider
+        value={Handle.occupiedOf([
+          { key: "p", source: end("a", "1"), target: end("b", "2"), tube: { width } },
+          { key: "q", source: end("c", "1"), target: end("d", "2"), tube: TUBE },
+        ])}
+      >
+        {symbols}
+      </Handle.OccupiedProvider>
+    );
+    const { container, rerender } = render(draw(10));
+    reset();
+    rerender(draw(14));
+    expect(Object.fromEntries(counts)).toEqual({ a: 1, b: 1 });
+    expect(container.textContent).toBe('[["1",14]][["2",14]][["1",10]][["2",10]]');
   });
 });
 

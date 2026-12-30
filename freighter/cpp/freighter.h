@@ -33,6 +33,8 @@ inline const x::errors::Error STREAM_CLOSED = {
 };
 inline const x::errors::Error ERR_EOF = {"freighter.eof", "EOF"};
 inline const x::errors::Error UNREACHABLE = {ERR_TYPE_UNREACHABLE, "Unreachable"};
+/// @brief a client that uses TLS reached a target that does not.
+inline const x::errors::Error NO_TLS = UNREACHABLE.sub("no_tls");
 /// @brief the target sent no response before the deadline of the request.
 inline const x::errors::Error TIMEOUT = {"freighter.timeout", "Timeout"};
 /// @brief the transport broke the request off, such as with a stream reset.

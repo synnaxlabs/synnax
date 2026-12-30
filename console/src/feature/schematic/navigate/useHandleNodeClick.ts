@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, type schematic, type Synnax as Client } from "@synnaxlabs/client";
+import type { schematic, Synnax as Client } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax } from "@synnaxlabs/pluto";
+import { Schematic, Synnax } from "@synnaxlabs/pluto";
 
 import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
@@ -26,7 +26,7 @@ const PAGE_TARGETS: Record<schematic.PageType, PageTarget> = {
   },
   lineplot: {
     noun: "line plot",
-    retrieve: (client, key) => client.lineplots.retrieve(key),
+    retrieve: (client, key) => client.linePlots.retrieve(key),
   },
   log: {
     noun: "log",
@@ -43,29 +43,26 @@ type NodeClickHandler = (nodeId: string, dblClick: boolean) => void;
 export const useHandleNodeClick = (schematicKey: string): NodeClickHandler => {
   const client = Synnax.use();
   const getSchematic = Session.Schematic.useGet();
+  const read = Schematic.useRead({ key: schematicKey });
   const handleError = Status.useErrorHandler();
-  const openTab = Panel.useOpenTab();
+  const open = Panel.useOpenResourceAsync();
 
   return (nodeId: string, dblClick: boolean) => {
     const ui = getSchematic({ key: schematicKey });
     if (ui == null || ui.editable || client == null) return;
-    const cached = client.schematics.watch(schematicKey).getCached();
-    const config = query.isLive(cached)
-      ? cached.nodes.find((n) => n.key === nodeId)?.config
-      : undefined;
-    if (config?.variant !== "off_page_reference") return;
-    const { page } = config;
+    const node = read()?.nodes.find((n) => n.key === nodeId);
+    if (node?.config.variant !== "off_page_reference") return;
+    const { page, doubleClickNavigationDisabled } = node.config;
     if (page.key.length === 0) return;
-    const navigatesOnDblClick = !config.doubleClickNavigationDisabled;
+    const navigatesOnDblClick = !doubleClickNavigationDisabled;
     if (dblClick !== navigatesOnDblClick) return;
     const target = PAGE_TARGETS[page.type];
-    const { label } = config.label;
     handleError(
       async () => {
         await target.retrieve(client, page.key);
-        openTab({ variant: "resource", resource: page });
+        await open(page);
       },
-      { message: `Failed to open ${target.noun}`, name: label },
+      { message: `Failed to open ${target.noun}`, name: Schematic.nameOf(node) },
     );
   };
 };

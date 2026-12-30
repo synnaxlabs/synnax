@@ -9,7 +9,7 @@
 
 import { type color, lineplot, NotFoundError, type project } from "@synnaxlabs/client";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { array, color as xcolor, DataType, type require, verbs } from "@synnaxlabs/x";
+import { array, color as xcolor, type require, verbs } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
@@ -26,10 +26,10 @@ export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetri
   lineplot.LinePlot
 >({
   name: RESOURCE_NAME,
-  retrieve: async ({ client, query }) => await client.lineplots.retrieve(query.key),
+  retrieve: async ({ client, query }) => await client.linePlots.retrieve(query.key),
   onChange: ({ client, query }, handler) =>
-    client.lineplots.watch(query.key).onChange(handler),
-  getCached: ({ client, query }) => client.lineplots.watch(query.key).getCached(),
+    client.linePlots.watch(query.key).onChange(handler),
+  getCached: ({ client, query }) => client.linePlots.watch(query.key).getCached(),
   awaitCreation: true,
 });
 
@@ -43,10 +43,10 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
 >({
   name: PLURAL_RESOURCE_NAME,
   retrieve: async ({ client, query: { keys } }) =>
-    await client.lineplots.retrieve(keys),
+    await client.linePlots.retrieve(keys),
   onChange: ({ client, query: { keys } }, handler) =>
-    client.lineplots.watch(keys).onChange(handler),
-  getCached: ({ client, query: { keys } }) => client.lineplots.watch(keys).getCached(),
+    client.linePlots.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.linePlots.watch(keys).getCached(),
 });
 
 export interface KeyParams {
@@ -54,6 +54,8 @@ export interface KeyParams {
 }
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
+
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
 
 export const useTitle = Scope.bindHook(createSelector(({ title }) => title));
 
@@ -68,7 +70,6 @@ const shouldDisplayAxis = (
   channels: lineplot.Channels,
 ): boolean => {
   if (key === "x1" || key === "y1") return true;
-  if (key === "x2") return channels.x2 !== 0;
   return channels[key].length > 0;
 };
 
@@ -96,7 +97,9 @@ export interface AxisParams {
 }
 
 export const useAxis = Scope.bindHook(
-  createSelector<lineplot.Axis, AxisParams>(({ axes }, { axisKey }) => axes[axisKey]),
+  createSelector<lineplot.XAxis | lineplot.YAxis, AxisParams>(
+    ({ axes }, { axisKey }) => axes[axisKey],
+  ),
 );
 
 // DerivedLine is a stored line with its render color resolved for the theme, ready for
@@ -135,8 +138,7 @@ const autoKeys = (
   return stored.map((ref) => {
     const own = ref?.type === "named" ? ref.key : undefined;
     if (own != null) add(own, -1);
-    let pick: color.Key | undefined;
-    for (const key of series) if (pick == null || count(key) < count(pick)) pick = key;
+    const pick = array.minBy(series, count);
     if (own != null) add(own, 1);
     else if (ref == null && pick != null) add(pick, 1);
     return pick;
@@ -230,42 +232,14 @@ export const useXAxisChannel = Scope.bindHook(
   ),
 );
 
-interface XAxisBaseReturn {
-  axis: lineplot.Axis;
-  channel: lineplot.Channels[lineplot.XAxisKey];
-}
-
-const useXAxisBase = createSelector<XAxisBaseReturn, XAxisParams>(
-  ({ axes, channels }, { axisKey }) => ({
-    axis: axes[axisKey],
-    channel: channels[axisKey],
-  }),
-  (a, b) => a.axis === b.axis && a.channel === b.channel,
+// useXAxis returns the x-axis configuration, with the kind the Core keeps in step with
+// the x channel.
+export const useXAxis = Scope.bindHook(
+  createSelector<lineplot.XAxis, XAxisParams>(({ axes }, { axisKey }) => axes[axisKey]),
 );
 
-const useResolvedXAxis = (params: XAxisParams): lineplot.Axis => {
-  const { axis, channel } = useXAxisBase({
-    key: params.key,
-    axisKey: params.axisKey,
-  });
-  const { data: dataType } = Channel.useResultDataType(
-    channel > 0 ? { key: channel } : null,
-  );
-  if (axis.type != null) return axis;
-  let type: lineplot.TickType = "linear";
-  if (channel == 0 || dataType == null || dataType.equals(DataType.TIMESTAMP))
-    type = "time";
-  return { ...axis, type };
-};
-
-// useXAxis returns the x-axis configuration with its tick type resolved:
-// a null stored type is derived from the plotted channel's data type (timestamp
-// maps to time, otherwise linear), defaulting to time while the channel loads.
-// A non-null stored type is an explicit user override.
-export const useXAxis = Scope.bindHook(useResolvedXAxis);
-
 interface YAxisReturn {
-  axis: lineplot.Axis;
+  axis: lineplot.YAxis;
   channels: lineplot.Channels[lineplot.YAxisKey];
   lineKeys: string[];
 }
@@ -322,10 +296,11 @@ const useLineBase = (params: LineParams): require.Require<DerivedLine, "label"> 
   const { data: chanName } = Channel.useResultName(
     yChannel > 0 ? { key: yChannel } : null,
   );
+  const deleted = Channel.useDeleted(yChannel);
   return {
     ...raw.line,
     ...resolved,
-    label: raw.line.label ?? chanName ?? "",
+    label: raw.line.label ?? (deleted ? Channel.DELETED_TEXT : (chanName ?? "")),
     isDefaultLabel: raw.line.label == null,
   };
 };
@@ -414,7 +389,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<UseDeleteParams>({
   name: RESOURCE_NAME,
   verbs: verbs.DELETE,
   update: async ({ client, data, onOptimisticComplete }) => {
-    await client.lineplots.delete(data, {
+    await client.linePlots.delete(data, {
       onOptimistic: async () => await onOptimisticComplete(data),
     });
     return data;
@@ -432,7 +407,8 @@ export const { useUpdate: useCreate } = Flux.createUpdate<
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
-    await client.lineplots.create(data, {
+    await client.linePlots.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });
@@ -444,7 +420,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    await client.lineplots.rename(key, name);
+    await client.linePlots.rename(key, name);
     return data;
   },
 });
@@ -455,7 +431,7 @@ export const {
   useRedo: useRedoBase,
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<lineplot.Key, lineplot.LinePlot, lineplot.Action>({
-  domain: (client) => client.lineplots,
+  domain: (client) => client.linePlots,
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);

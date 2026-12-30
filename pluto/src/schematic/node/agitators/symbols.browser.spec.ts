@@ -93,6 +93,39 @@ describe("Agitators", () => {
     return new DOMRect(left, top, right - left, bottom - top);
   };
 
+  it.each([
+    "anchor_agitator",
+    "cross_beam_agitator",
+    "helical_agitator",
+    "flat_blade_agitator",
+    "paddle_agitator",
+  ])("should adjust only the height of the %s blade", async (name) => {
+    const measure = async (height: number) => {
+      const node = await asNode(name, {
+        shaftLength: 80,
+        impellerDiameter: 54,
+        impellerHeight: height,
+        mirrored: true,
+      });
+      const frame = (await frameOf(node)).getBoundingClientRect();
+      const blade = impellerOf(node);
+      const mount = center(handleOf(node, "4"));
+      return {
+        width: blade.width,
+        height: blade.height,
+        mount: mount.y - frame.top,
+        center: (blade.top + blade.bottom) / 2 - mount.y,
+      };
+    };
+    const small = await measure(20);
+    const large = await measure(40);
+    expect(large.width).toBeCloseTo(small.width, 1);
+    expect(large.height - small.height).toBeCloseTo(20, 1);
+    expect(large.mount).toBeCloseTo(small.mount, 1);
+    const centered = name === "flat_blade_agitator" || name === "paddle_agitator";
+    expect(large.center - small.center).toBeCloseTo(centered ? 0 : 10, 1);
+  });
+
   it.each(["left", "bottom"] as const)(
     "should change the shaft and impeller independently while facing %s",
     async (orientation) => {
@@ -140,29 +173,14 @@ describe("Agitators", () => {
   );
 
   describe.each([
-    ["agitator", 70.4, 68.8, 0.5, 0.01],
-    ["propeller_agitator", 69.6, 69.6, 0.51, 0.02],
-    ["flat_blade_agitator", 69.6, 69.6, 0.51, 0.02],
-    ["paddle_agitator", 69.6, 69.6, 0.51, 0.02],
-    ["cross_beam_agitator", 69.6, 69.6, 0.51, 0.02],
-    ["helical_agitator", 69.6, 69.6, 0.51, 0.02],
-    ["anchor_agitator", 69.6, 69.6, 0.5, 0.02],
-  ])("%s as a node", (name, width, height, x, y) => {
-    it("should keep the box and handle 4 that a stored node from main drew", async () => {
-      const node = await asNode(name);
-      const frame = await frameOf(node);
-      expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-width")).toBe(
-        `${width}px`,
-      );
-      expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-height")).toBe(
-        `${height}px`,
-      );
-      const box = frame.getBoundingClientRect();
-      const mount = center(handleOf(node, "4"));
-      expect(mount.x).toBeCloseTo(box.left + x * box.width, 0);
-      expect(mount.y).toBeCloseTo(box.top + y * box.height, 0);
-    });
-
+    "agitator",
+    "propeller_agitator",
+    "flat_blade_agitator",
+    "paddle_agitator",
+    "cross_beam_agitator",
+    "helical_agitator",
+    "anchor_agitator",
+  ])("%s as a node", (name) => {
     it("should keep its impeller in the box, where main drew the old one", async () => {
       const node = await asNode(name);
       const box = (await frameOf(node)).getBoundingClientRect();
@@ -181,21 +199,5 @@ describe("Agitators", () => {
       if (svg == null) throw new Error("expected the drawing");
       expect(svg.getBoundingClientRect().top).toBeLessThan(box.top - 25);
     });
-  });
-
-  it("should keep the rotary mixer's box, centered on its line", async () => {
-    const node = await asNode("rotary_mixer");
-    const frame = await frameOf(node);
-    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-width")).toBe(
-      "40px",
-    );
-    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-height")).toBe(
-      "26.4px",
-    );
-    const box = frame.getBoundingClientRect();
-    const [inlet, outlet] = ["1", "2"].map((k) => center(handleOf(node, k)));
-    expect(inlet.y).toBeCloseTo(box.top + box.height / 2, 0);
-    expect(outlet.y).toBeCloseTo(inlet.y, 1);
-    expect(inlet.x).toBeLessThan(outlet.x);
   });
 });

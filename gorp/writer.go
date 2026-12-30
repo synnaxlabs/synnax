@@ -193,9 +193,6 @@ func (w *Writer[K, E]) bind(tx Tx) Writer[K, E] {
 	return bound
 }
 
-// encode encodes the entry that e points to.
-func (w *Writer[K, E]) encode(e *E) ([]byte, error) { return w.tx.Encode(*e) }
-
 func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	k := entry.GorpKey()
 	encoded := w.keyCodec.Encode(k)
@@ -225,7 +222,7 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 			return err
 		}
 	}
-	data, err := w.encode(&entry)
+	data, err := w.tx.Encode(entry)
 	if err != nil {
 		return err
 	}

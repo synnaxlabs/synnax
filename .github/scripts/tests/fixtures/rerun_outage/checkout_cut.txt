@@ -1,0 +1,9 @@
+2026-12-18T19:59:10.4186117Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-18T19:59:15.9361227Z ##[error]error: RPC failed; curl 56 GnuTLS recv error (-110): The TLS connection was non-properly terminated.
+2026-12-18T19:59:15.9925358Z ##[error]fatal: early EOF
+2026-12-18T19:59:15.9930698Z ##[error]fatal: fetch-pack: invalid index-pack output
+2026-12-18T19:59:37.5321599Z ##[error]error: RPC failed; curl 56 GnuTLS recv error (-110): The TLS connection was non-properly terminated.
+2026-12-18T19:59:37.5323929Z ##[error]fatal: protocol error: bad pack header
+2026-12-18T19:59:47.5821740Z ##[error]fatal: unable to access 'https://github.com/synnaxlabs/synnax/': Failed to connect to github.com port 443 after 36 ms: Could not connect to server
+2026-12-18T19:59:47.6902333Z ##[error]The process '/usr/bin/git' failed with exit code 128
+2026-12-18T19:59:47.7191480Z Post job cleanup.

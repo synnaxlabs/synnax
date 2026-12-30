@@ -115,8 +115,9 @@ describe("setpoint symbol", () => {
 
   describe("draft", () => {
     const isDirty = (container: HTMLElement): boolean =>
-      container.querySelector(".pluto-setpoint")?.classList.contains("pluto--dirty") ??
-      false;
+      container
+        .querySelector(".pluto-command-field")
+        ?.classList.contains("pluto--dirty") ?? false;
 
     it("should mark the field dirty on the first keystroke", () => {
       const { container } = render(<Primitive.Setpoint onSend={vi.fn()} value={3} />);
@@ -179,6 +180,15 @@ describe("setpoint symbol", () => {
       fireEvent.mouseDown(btn);
       fireEvent.click(btn);
       expect(onSend.mock.calls).toEqual([[5], [5]]);
+    });
+
+    it("should keep the edit through a new target when the value did not go out", () => {
+      const onSend = vi.fn(() => false);
+      const { container, input, rerender } = sendFive(onSend);
+      expect(onSend).toHaveBeenCalledExactlyOnceWith(5);
+      rerender(<Primitive.Setpoint onSend={onSend} value={4} />);
+      expect(input.value).toBe("5");
+      expect(isDirty(container)).toBe(true);
     });
 
     it("should follow the target once it reports another value", () => {

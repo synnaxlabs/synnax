@@ -56,7 +56,7 @@ const CORE = createCore("test");
 const Item = LinePlot.TREE_ITEMS.lineplot;
 
 const createLinePlot = async (): Promise<lineplot.LinePlot> =>
-  await client.lineplots.create({ project: await project(), name: uniqueName("plot") });
+  await client.linePlots.create({ project: await project(), name: uniqueName("plot") });
 
 interface SetupParams {
   plots: lineplot.LinePlot[];
@@ -129,7 +129,7 @@ describe("lineplot/tree", () => {
       );
       fireEvent.click(findLastButton("Delete"));
       await waitFor(async () => {
-        await expect(client.lineplots.retrieve(plot.key)).rejects.toSatisfy((e) =>
+        await expect(client.linePlots.retrieve(plot.key)).rejects.toSatisfy((e) =>
           NotFoundError.matches(e),
         );
       });
@@ -148,7 +148,7 @@ describe("lineplot/tree", () => {
         commitTextEdit(el, newName);
       });
       await waitFor(async () => {
-        const renamed = await client.lineplots.retrieve(plot.key);
+        const renamed = await client.linePlots.retrieve(plot.key);
         expect(renamed.name).toBe(newName);
       });
     });
@@ -198,11 +198,11 @@ describe("lineplot/tree", () => {
       );
       fireEvent.click(findLastButton("Delete"));
       await waitFor(async () => {
-        await expect(client.lineplots.retrieve(control.key)).rejects.toSatisfy((e) =>
+        await expect(client.linePlots.retrieve(control.key)).rejects.toSatisfy((e) =>
           NotFoundError.matches(e),
         );
       });
-      await expect(client.lineplots.retrieve(plot.key)).resolves.toBeDefined();
+      await expect(client.linePlots.retrieve(plot.key)).resolves.toBeDefined();
     });
   });
 
@@ -231,6 +231,23 @@ describe("lineplot/tree", () => {
   });
 });
 
+describe("GROUP_MEMBER", () => {
+  it("should list the line plots of a group", async () => {
+    const projectKey = await project();
+    const [grouped, loose] = [await createLinePlot(), await createLinePlot()];
+    const group = await client.groups.create({
+      name: uniqueName("group"),
+      parent: clientProject.resourceID(projectKey),
+    });
+    await client.batch.send(client.linePlots.setGroupRequest(grouped.key, group.key));
+    const names = (
+      await LinePlot.GROUP_MEMBER.children(client, group.key).retrieveAll()
+    ).map(({ name }) => name);
+    expect(names).toContain(grouped.name);
+    expect(names).not.toContain(loose.name);
+  });
+});
+
 describe("permission to write the line plot", () => {
   it("should offer Reload Console", async () => {
     const plot = await createLinePlot();
@@ -251,7 +268,7 @@ describe("permission to write the line plot", () => {
     });
     expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
-    expect(screen.queryByText("Group selection")).toBeNull();
+    expect(screen.queryByText("Move to new folder")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
   });
 });

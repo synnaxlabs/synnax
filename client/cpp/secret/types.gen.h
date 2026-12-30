@@ -23,13 +23,26 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/secret/pb/secret.pb.h"
-#include "core/pkg/service/secret/pb/secret.pb.h"
+namespace api::secret::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::secret::pb {
+class Base;
+class Secret;
+class SecretFilePayload;
+class SecretStoredPayload;
+class Where;
+}
 
 namespace synnax::secret {
 
@@ -51,6 +64,9 @@ using Key = x::uuid::UUID;
 struct Base {
     /// @brief key is the unique identifier for this secret.
     Key key;
+    /// @brief handle names the secret in files, links, and scripts. It is unique in the
+    /// Core.
+    ::x::handle::Handle handle = "";
     /// @brief name is a human-readable name for the secret.
     std::string name;
     /// @brief updated is when the value or file name of the secret last changed.
@@ -98,6 +114,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief source selects by source.

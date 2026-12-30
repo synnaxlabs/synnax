@@ -18,15 +18,6 @@ import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/pb";
 
-// Samples is which samples of an input entry a channel holds.
-enum Samples {
-  SAMPLES_UNSPECIFIED = 0;
-  SAMPLES_RAW = 1;
-  SAMPLES_CALIBRATED = 2;
-  SAMPLES_SCALED = 3;
-  SAMPLES_CALIBRATED_SCALED = 4;
-}
-
 // StatusDetails identifies the slave and rack that a status pertains to.
 message StatusDetails {
   // rack is the key of the rack the slave belongs to.
@@ -130,18 +121,6 @@ message PDOs {
   repeated OutputEntry outputs = 2;
 }
 
-// ReadBinding is the channel that a slave maps for one input entry.
-message ReadBinding {
-  // index is the CoE object dictionary index of the input entry.
-  uint32 index = 1;
-  // sub_index is the CoE object dictionary sub-index of the input entry.
-  uint32 sub_index = 2;
-  // samples is which samples of the entry the channel holds.
-  Samples samples = 3;
-  // channel is the channel that holds the samples of the entry.
-  uint32 channel = 4;
-}
-
 // StartupParameterBase carries the fields that every startup parameter shares.
 message StartupParameterBase {
   // index is the CoE object dictionary index of the object.
@@ -150,18 +129,6 @@ message StartupParameterBase {
   uint32 sub_index = 2;
   // name is what the parameter sets, for display.
   string name = 3;
-}
-
-// WriteBinding is the pair of channels that a slave maps for one output entry.
-message WriteBinding {
-  // index is the CoE object dictionary index of the output entry.
-  uint32 index = 1;
-  // sub_index is the CoE object dictionary sub-index of the output entry.
-  uint32 sub_index = 2;
-  // command is the channel that commands the entry.
-  uint32 command = 3;
-  // state is the channel that holds the state of the entry.
-  optional uint32 state = 4;
 }
 
 // Address is the address of a CoE object of a slave.
@@ -311,6 +278,7 @@ message Settings {
 
 // Slave is an EtherCAT slave: one module on the bus of a master.
 message Slave {
+  reserved 18;
   // key uniquely identifies the slave.
   string key = 1;
   // rack is the key of the rack the slave is connected to.
@@ -347,17 +315,8 @@ message Slave {
   optional OpModeChoice op_mode = 15;
   // startup_parameters are the CoE objects the Driver writes to the slave in PRE-OP.
   repeated StartupParameter startup_parameters = 16;
-  // read_index is the index channel of the channels that the slave reads into.
-  optional uint32 read_index = 17;
-  // write_state_index is the index channel of the state channels of the slave's
-  // outputs.
-  optional uint32 write_state_index = 18;
-  // read_bindings are the channels of the input entries.
-  repeated ReadBinding read_bindings = 19;
-  // write_bindings are the channels of the output entries.
-  repeated WriteBinding write_bindings = 20;
   // status is the current operational status of the slave.
-  optional .service.status.pb.Status status = 21;
+  optional .service.status.pb.Status status = 17;
 }
 message WhereList {
   repeated Where values = 1;
@@ -429,6 +388,7 @@ message RackKeySet {
 
 // Where is a filter that selects EtherCAT slaves.
 message Where {
+  reserved 11;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

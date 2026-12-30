@@ -115,9 +115,9 @@ x::errors::Error Config::enroll() {
             create_err,
             "User " + this->connection.username +
                 " cannot create an API key for rack " + std::to_string(res.first.key) +
-                ". Run synnax-driver login as a user that can create racks, or "
-                "create an API key for the rack in the Console and set it as "
-                "api_key in the Driver configuration."
+                ". Run synnax-driver login as a user that can create and update "
+                "racks, or create an API key for the rack in the Console and set it "
+                "as api_key in the Driver configuration."
         );
     }
     this->rack = res.first;
@@ -134,11 +134,11 @@ Config::log_in(x::args::Parser &args, const synnax::Config &conn) {
     if (auto err = cfg.load_persisted_state(args)) return {cfg, err};
     const auto &saved = cfg.connection;
     if (!saved.api_key.empty()) {
-        // Each client applies SYNNAX_CLIENT_CA_CERT, so the comparison does too.
+        // Each client applies the TLS environment, so the comparison does too.
         auto conn_pair = conn;
-        conn_pair.override_tls_default();
+        if (auto err = conn_pair.override_tls_default()) return {cfg, err};
         auto saved_pair = saved;
-        saved_pair.override_tls_default();
+        if (auto err = saved_pair.override_tls_default()) return {cfg, err};
         const auto [conn_tls, conn_err] = conn_pair.tls();
         if (conn_err) return {cfg, conn_err};
         const auto [saved_tls, saved_err] = saved_pair.tls();
@@ -195,6 +195,18 @@ x::errors::Error Config::load_remote() {
     for (const auto &i: this->integrations)
         if (std::ranges::find(built, i) != built.end())
             this->rack.integrations.push_back(i);
+    // Written before the integrations, so no client that sees them takes the running
+    // status of the last Driver process for this one.
+    synnax::rack::Status starting{
+        .name = this->rack.name,
+        .variant = synnax::status::VARIANT_LOADING,
+        .message = STARTING_MSG,
+        .description = "The Driver does not take commands yet.",
+        .time = x::telem::Timestamp::now(),
+        .details = synnax::rack::StatusDetails{.running = false},
+        .owner = synnax::rack::resource_id(this->rack.key),
+    };
+    if (const auto status_err = client.statuses.set(starting)) return status_err;
     return client.racks.dispatch(
         this->rack.key,
         {

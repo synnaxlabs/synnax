@@ -15,6 +15,9 @@
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/proto.gen.h"
 
+#include "core/pkg/api/serial/port/pb/serial_port.pb.h"
+#include "core/pkg/transport/grpc/serial/port/port.pb.h"
+
 namespace synnax::serial::port {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,

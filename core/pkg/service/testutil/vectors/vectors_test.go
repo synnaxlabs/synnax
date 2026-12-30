@@ -185,3 +185,7 @@ var _ = Describe("DescribeCases", func() {
 		func() gorp.Snapshot { return tx },
 	)
 })
+
+var _ = Describe("ItRejectsInvalidLines", func() {
+	ItRejectsInvalidLines(ranger.MatchWhere, "name")
+})

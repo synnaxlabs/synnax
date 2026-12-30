@@ -102,7 +102,6 @@ struct Fixture {
         spool::Header header{.cluster = x::uuid::create()};
         for (size_t c = 0; c < channels; c++) {
             header.channels.push_back(static_cast<std::uint32_t>(c + 1));
-            header.indexes.push_back(0);
             header.data_types.push_back(x::telem::FLOAT32_T);
         }
         std::vector<synnax::channel::Key> keys(
@@ -190,7 +189,6 @@ void spool_codec(benchmark::State &state) {
         spool::Header header{.cluster = x::uuid::create()};
         for (size_t c = 0; c < channels; c++) {
             header.channels.push_back(static_cast<std::uint32_t>(c + 1));
-            header.indexes.push_back(0);
             header.data_types.push_back(x::telem::FLOAT32_T);
         }
         auto start = std::chrono::steady_clock::now();
@@ -227,7 +225,6 @@ void offset_commit(benchmark::State &state) {
         auto [writer, w_err] = sp->open_writer(
             {.cluster = x::uuid::create(),
              .channels = {1},
-             .indexes = {0},
              .data_types = {x::telem::FLOAT32_T}},
             true
         );
@@ -255,7 +252,6 @@ void claim(benchmark::State &state) {
     const spool::Header header{
         .cluster = x::uuid::create(),
         .channels = {1},
-        .indexes = {0},
         .data_types = {x::telem::FLOAT32_T},
         .task = x::uuid::create(),
     };
@@ -271,6 +267,35 @@ void claim(benchmark::State &state) {
             return h.task == header.task;
         }));
     sp = nullptr;
+    std::filesystem::remove_all(dir);
+}
+
+/// @brief the time to open a spool that holds state.range(0) segments of one frame,
+/// as a Driver does at its start.
+void open(benchmark::State &state) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("open_" + x::uuid::create().to_string());
+    {
+        auto [sp, err] = spool::Spool::open({.dir = dir});
+        if (err) throw std::runtime_error(err.message());
+        const auto fr = make_frame(1, 1);
+        const spool::Header header{
+            .cluster = x::uuid::create(),
+            .channels = {1},
+            .data_types = {x::telem::FLOAT32_T},
+            .task = x::uuid::create(),
+        };
+        for (std::int64_t i = 0; i < state.range(0); i++) {
+            auto [writer, w_err] = sp->open_writer(header);
+            static_cast<void>(writer->write(fr));
+            static_cast<void>(writer->close());
+        }
+    }
+    for (auto _: state) {
+        auto [sp, err] = spool::Spool::open({.dir = dir});
+        if (err) throw std::runtime_error(err.message());
+        benchmark::DoNotOptimize(sp);
+    }
     std::filesystem::remove_all(dir);
 }
 
@@ -329,7 +354,6 @@ void live_latency(benchmark::State &state) {
     spool::Header header{.cluster = x::uuid::create()};
     for (size_t c = 0; c < channels; c++) {
         header.channels.push_back(static_cast<std::uint32_t>(c + 1));
-        header.indexes.push_back(0);
         header.data_types.push_back(x::telem::FLOAT32_T);
     }
     const auto server = std::make_shared<LatencyFactory>();
@@ -463,7 +487,6 @@ void first_live(benchmark::State &state) {
         spool::Header header{.cluster = x::uuid::create(), .task = x::uuid::create()};
         for (size_t c = 0; c < channels; c++) {
             header.channels.push_back(static_cast<std::uint32_t>(c + 1));
-            header.indexes.push_back(0);
             header.data_types.push_back(x::telem::FLOAT32_T);
         }
         const auto server = std::make_shared<OutageFactory>();
@@ -531,6 +554,7 @@ BENCHMARK(first_live)
     ->UseManualTime()
     ->Iterations(3);
 BENCHMARK(claim)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMillisecond);
+BENCHMARK(open)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMillisecond);
 BENCHMARK(offset_commit)->Unit(benchmark::kMillisecond)->Iterations(200);
 BENCHMARK(spool_codec)
     ->Args({10, 1, 0})

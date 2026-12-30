@@ -1,0 +1,12 @@
+diff --git a/crypto/defaults.c b/crypto/defaults.c
+--- a/crypto/defaults.c
++++ b/crypto/defaults.c
+@@ -67,7 +67,7 @@
+ #ifdef REGISTRY_KEY
+     DWORD keysizebytes;
+     DWORD ktype;
+-    HKEY hkey;
++    HKEY hkey = NULL;
+     LSTATUS ret;
+     DWORD index = 0;
+     LPCWSTR tempstr = NULL;

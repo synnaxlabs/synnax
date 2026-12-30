@@ -38,6 +38,9 @@ var (
 	// ErrAccessDenied is returned when a subject does not have permission to
 	// perform an action on a resource.
 	ErrAccessDenied = errors.Wrap(ErrAuth, "access denied")
+	// ErrBusy is returned when too many password checks run at once. The caller can
+	// try again later.
+	ErrBusy = errors.Wrap(ErrAuth, "too many password checks at once")
 )
 
 const (
@@ -50,6 +53,7 @@ const (
 	repeatedUsernameType   = errorType + ".repeated-username"
 	passwordExistsType     = errorType + ".password_exists"
 	accessDeniedType       = errorType + ".access_denied"
+	busyType               = errorType + ".busy"
 )
 
 // wrap decodes data into ref. The sentinel text that data ends with is not repeated.
@@ -112,6 +116,9 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 			Data: err.Error(),
 		}, true
 	}
+	if errors.CheapIs(err, ErrBusy) {
+		return errors.Payload{Type: busyType, Data: err.Error()}, true
+	}
 	if errors.CheapIs(err, ErrAuth) {
 		return errors.Payload{Type: errorType, Data: err.Error()}, true
 	}
@@ -136,6 +143,8 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 		return wrap(ErrExpiredToken, p.Data), true
 	case accessDeniedType:
 		return wrap(ErrAccessDenied, p.Data), true
+	case busyType:
+		return wrap(ErrBusy, p.Data), true
 	}
 	if strings.HasPrefix(p.Type, errorType) {
 		return wrap(ErrAuth, p.Data), true

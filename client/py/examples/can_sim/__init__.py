@@ -9,6 +9,18 @@
 
 """CAN device simulator package."""
 
-from .server import CANSim, run_server
+from .server import (
+    COOLANT_TEMPERATURE,
+    INTAKE_PRESSURE,
+    CANSim,
+    obd_request,
+    run_server,
+)
 
-__all__ = ["CANSim", "run_server"]
+__all__ = [
+    "COOLANT_TEMPERATURE",
+    "INTAKE_PRESSURE",
+    "CANSim",
+    "obd_request",
+    "run_server",
+]

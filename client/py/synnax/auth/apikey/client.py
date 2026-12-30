@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import resource
@@ -20,6 +20,8 @@ from synnax.auth.apikey.types_gen import (
     LongestExpiry,
 )
 from synnax.telem import TimeSpan, Timestamp
+from synnax.util import DeleteRequest
+from x.sensitive import SensitiveModel
 
 
 class _CreateRequest(BaseModel):
@@ -38,8 +40,8 @@ def _resolve(expiry: Expiry | TimeSpan | Timestamp | None) -> Expiry:
     return expiry
 
 
-class _CreateResponse(BaseModel):
-    token: str
+class _CreateResponse(SensitiveModel):
+    token: str = Field(repr=False)
     key: APIKey
 
 
@@ -51,13 +53,14 @@ class _RetrieveResponse(BaseModel):
     keys: list[APIKey] = []
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key] = []
+class _MethodsResponse(BaseModel):
+    api_key_max_lifetime: TimeSpan = TimeSpan.ZERO
 
 
 _CREATE_ENDPOINT = "/auth/api-key/create"
 _RETRIEVE_ENDPOINT = "/auth/api-key/retrieve"
 _DELETE_ENDPOINT = "/auth/api-key/delete"
+_METHODS_ENDPOINT = "/auth/methods"
 
 
 class Client:
@@ -96,6 +99,14 @@ class Client:
         )
         return res.token, res.key
 
+    def retrieve_max_lifetime(self) -> TimeSpan | None:
+        """Retrieves the Core's limit on the lifetime of a new API key.
+
+        :returns: The limit, or None when the Core sets none.
+        """
+        res = self._client.send(_METHODS_ENDPOINT, Empty(), _MethodsResponse)
+        return None if res.api_key_max_lifetime == 0 else res.api_key_max_lifetime
+
     def retrieve(self, subjects: list[resource.ID] | None = None) -> list[APIKey]:
         """Lists the caller's API keys, or those of the given subjects when the caller
         may retrieve them.
@@ -109,4 +120,4 @@ class Client:
 
     def delete(self, *keys: Key) -> None:
         """Deletes API keys and ends their sessions. Unknown keys are ignored."""
-        self._client.send(_DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty)
+        self._client.send(_DELETE_ENDPOINT, DeleteRequest[Key](keys=list(keys)), Empty)

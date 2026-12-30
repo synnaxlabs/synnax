@@ -1,9 +1,8 @@
 # Synnax client
 
-The Synnax client is a set of programming libraries for interacting with the Synnax
-server. The clients can be used to connect to a server and read, write, and stream data.
-The client libraries can be used to build analysis tools, device, GUIs, and much more.
-The following languages are currently published:
+The Synnax client libraries connect your own code to a Synnax Core. Use them to write,
+read, and stream data, and to set up channels, ranges, and tasks. These languages are
+published:
 
 - [Python](./py/README.md)
 - [TypeScript](./ts/README.md)

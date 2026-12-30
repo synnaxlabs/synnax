@@ -33,6 +33,9 @@ from agent_deploy import (
 )
 from scaler import SCALER_CMD
 
+# No test waits out a sleep of the script.
+pytestmark = pytest.mark.usefixtures("sleeps")
+
 COMMIT = "a" * 40
 UBUNTU = "i-0aaa"
 WINDOWS = "i-0bbb"
@@ -135,14 +138,6 @@ def refusal(code: str) -> ClientError:
 
 def cache(*, state: str = "running", agent: str = "bazel_cache") -> dict:
     return instance("bazel-cache-grpc", state=state, runner=False, agent=agent)
-
-
-@pytest.fixture(autouse=True)
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[sy.TimeSpan]:
-    """The spans the script sleeps for, which take no time in any test."""
-    spans: list[sy.TimeSpan] = []
-    monkeypatch.setattr(sy, "sleep", spans.append)
-    return spans
 
 
 @pytest.fixture
@@ -288,10 +283,11 @@ class TestStart:
         assert fleet.started == []
         assert list(fleet.sent) == [WINDOWS]
 
-    def test_should_skip_a_spot_runner_with_no_capacity_and_warn(
-        self, fleet: Fleet, capsys: pytest.CaptureFixture[str]
+    @pytest.mark.parametrize("spot", [True, False])
+    def test_should_skip_a_runner_with_no_capacity_and_warn(
+        self, fleet: Fleet, capsys: pytest.CaptureFixture[str], spot: bool
     ) -> None:
-        fleet.found[UBUNTU] = instance("ubuntu-build-new", state="stopped", spot=True)
+        fleet.found[UBUNTU] = instance("ubuntu-build-new", state="stopped", spot=spot)
         fleet.refusals[UBUNTU] = refusal("InsufficientInstanceCapacity")
         assert send(fleet, start_stopped=True)
         assert list(fleet.sent) == [WINDOWS]
@@ -299,13 +295,13 @@ class TestStart:
         assert (
             "i-0aaa ubuntu-build-new: not started, InsufficientInstanceCapacity\n"
         ) in out
-        assert "\n::warning::AWS has no spot capacity to start i-0aaa. " in out
+        assert "\n::warning::AWS has no capacity to start i-0aaa. " in out
         assert "Started" not in out
 
     @pytest.mark.parametrize(
         ("spot", "error", "reason"),
         [
-            (False, "InsufficientInstanceCapacity", "InsufficientInstanceCapacity"),
+            (False, "UnauthorizedOperation", "UnauthorizedOperation"),
             (True, "UnauthorizedOperation", "UnauthorizedOperation"),
             (True, None, "RuntimeError"),
         ],
@@ -351,7 +347,7 @@ class TestInstallCommands:
         assert linux == [
             f"curl -fsSL -o /tmp/agent_install.sh {source}/scripts/runners/"
             f"agent_install.sh && bash /tmp/agent_install.sh {COMMIT} 203.0.113.7 Y2E= "
-            "ubuntu-build-bot self-hosted,linux,x64,ubuntu-build-bot,ubuntu-cpp-bot"
+            "ubuntu-build-bot self-hosted,linux,x64,ubuntu-build-bot"
         ]
         assert f"'{source}/scripts/runners/agent_install.ps1'" in windows[-1]
         assert f"-Commit '{COMMIT}' -CoreHost '203.0.113.7' -Ca 'Y2E='" in windows[-1]

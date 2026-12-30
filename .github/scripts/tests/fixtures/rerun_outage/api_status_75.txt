@@ -1,0 +1,40 @@
+2026-12-20T11:28:15.5076576Z ##[group]Run verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
+2026-12-20T11:28:15.5078475Z [36;1mverdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)[0m
+2026-12-20T11:28:15.5079797Z [36;1mecho "Gate: $verdict"[0m
+2026-12-20T11:28:15.5080767Z [36;1m[ "${verdict%% *}" != skip ] || exit 0[0m
+2026-12-20T11:28:15.5082199Z [36;1mCHECKS="repos/$GH_REPO/commits/$SHA/check-runs?check_name=CodeQL"[0m
+2026-12-20T11:28:15.5083601Z [36;1mfor _ in {1..30}; do[0m
+2026-12-20T11:28:15.5084636Z [36;1m  CHECK=$(.github/scripts/gh_api.sh "$CHECKS" \[0m
+2026-12-20T11:28:15.5085981Z [36;1m    --jq '.check_runs[0] | "\(.status) \(.conclusion)"')[0m
+2026-12-20T11:28:15.5087474Z [36;1m  read -r STATUS CONCLUSION <<< "$CHECK"[0m
+2026-12-20T11:28:15.5088641Z [36;1m  [ "$STATUS" != completed ] || break[0m
+2026-12-20T11:28:15.5089676Z [36;1m  sleep 10[0m
+2026-12-20T11:28:15.5090448Z [36;1mdone[0m
+2026-12-20T11:28:15.5091332Z [36;1mecho "CodeQL check: $STATUS $CONCLUSION"[0m
+2026-12-20T11:28:15.5092804Z [36;1m# GitHub makes no CodeQL check for a pull request that closed first.[0m
+2026-12-20T11:28:15.5094323Z [36;1mif [ "$STATUS" != completed ]; then[0m
+2026-12-20T11:28:15.5095788Z [36;1m  STATE=$(.github/scripts/gh_api.sh "repos/$GH_REPO/pulls/$PR" --jq .state)[0m
+2026-12-20T11:28:15.5097379Z [36;1m  [ "$STATE" = open ] && exit 1[0m
+2026-12-20T11:28:15.5098688Z [36;1m  echo "Pull request #$PR is $STATE, so it gets no CodeQL check."[0m
+2026-12-20T11:28:15.5100049Z [36;1m  exit 0[0m
+2026-12-20T11:28:15.5100788Z [36;1mfi[0m
+2026-12-20T11:28:15.5101775Z [36;1m[ "$CONCLUSION" = failure ] || [ "$GATE" = failure ] || exit 0[0m
+2026-12-20T11:28:15.5103081Z [36;1m.github/scripts/gh_api.sh \[0m
+2026-12-20T11:28:15.5104440Z [36;1m  "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \[0m
+2026-12-20T11:28:15.5105944Z [36;1m  -X POST -f ref="$REF" -f "inputs[pr]=$PR"[0m
+2026-12-20T11:28:15.5148168Z env:
+2026-12-20T11:28:15.5149624Z   GATE: success
+2026-12-20T11:28:15.5150396Z   GH_REPO: synnaxlabs/synnax
+2026-12-20T11:28:15.5160227Z   PR: 12737
+2026-12-20T11:28:15.5160925Z   REF: main
+2026-12-20T11:28:15.5161735Z   SHA: ea60bdcc60827eb169609ef87bd60775ec9309bb
+2026-12-20T11:28:15.5162780Z ##[endgroup]
+2026-12-20T11:28:15.8298959Z gh api: transient failure, retry 1 in 2s
+2026-12-20T11:28:18.0581770Z gh api: transient failure, retry 2 in 4s
+2026-12-20T11:28:22.2220234Z gh api: transient failure, retry 3 in 8s
+2026-12-20T11:28:30.3876476Z gh api: transient failure, retry 4 in 16s
+2026-12-20T11:28:46.9114714Z gh-rest: job=5 remaining=14793 used=207
+2026-12-20T11:28:46.9138674Z Service Unavailable
+2026-12-20T11:28:46.9164016Z gh: HTTP 503
+2026-12-20T11:28:46.9214542Z ##[error]Process completed with exit code 75.
+2026-12-20T11:28:47.2018953Z Post job cleanup.

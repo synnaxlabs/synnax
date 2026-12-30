@@ -170,9 +170,9 @@ edge_input_src -> input_wired_chan(2.0, edge_input_src) -> edge_input_wired_chan
 
 ARC_READ_ONLY_MONITOR = """
 import status
-start_read_only_monitor_cmd => main
+start_read_only_monitor_cmd => main()
 
-sequence main {
+sequence main() {
     stage on {
         edge_monitor_input > 30 => status.set(
             key_or_name = "press_monitor_status",
@@ -532,14 +532,14 @@ ROUTING_TABLE_CASES = [
 # ── Name reuse across scopes (invalid, caught at configure time) ──
 
 ARC_TOP_LEVEL_AFTER_SEQUENCE = """
-sequence main {
+sequence main() {
     limit := 1.0
 }
 limit := 5.0
 """
 
 ARC_SEQUENCE_AFTER_STAGE = """
-sequence main {
+sequence main() {
     stage hold {
         limit := 1.0
     }
@@ -548,7 +548,7 @@ sequence main {
 """
 
 ARC_STAGE_AFTER_NESTED_SEQUENCE = """
-sequence main {
+sequence main() {
     stage hold {
         sequence inner {
             limit := 1.0

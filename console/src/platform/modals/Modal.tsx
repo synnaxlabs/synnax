@@ -93,7 +93,7 @@ const Fallback = (props: PErrors.FallbackProps): ReactElement => (
   </Base.Frame>
 );
 
-const [DismissContext, useDismissContext] = context.create<() => void>({
+const [DismissContext, useDismissContext] = context.create<() => Promise<boolean>>({
   displayName: "Modals.DismissContext",
   providerName: "Modals.Modal",
 });
@@ -101,8 +101,10 @@ const [DismissContext, useDismissContext] = context.create<() => void>({
 /**
  * @returns a function that closes the modal as its close trigger does, for a cancel
  * button. It asks first when the modal has unsaved edits, and does nothing while busy.
+ * It resolves whether the modal closed.
  */
-export const useDismiss = (): (() => void) => useDismissContext("Modals.useDismiss");
+export const useDismiss = (): (() => Promise<boolean>) =>
+  useDismissContext("Modals.useDismiss");
 
 interface ModalProps extends Session.Modals.Entry {}
 
@@ -125,7 +127,7 @@ export const Modal = ({
     setGuard(
       unsaved == null ? undefined : async () => !unsaved() || (await confirmDiscard()),
     );
-  const handleDismiss = () => dismiss();
+  const handleDismiss = () => void dismiss();
   const [pending, setPending] = useState(false);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
@@ -144,7 +146,7 @@ export const Modal = ({
       <PendingContext value={{ setPending, drawn: !hidden }}>
         <BusyContext value={setBusy}>
           <UnsavedContext value={setUnsaved}>
-            <DismissContext value={handleDismiss}>
+            <DismissContext value={dismiss}>
               <PErrors.SuspenseBoundary FallbackComponent={Fallback}>
                 {render()}
               </PErrors.SuspenseBoundary>

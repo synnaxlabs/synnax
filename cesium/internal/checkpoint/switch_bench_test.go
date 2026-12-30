@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -93,13 +92,15 @@ func benchSwitch(b *testing.B, keys, partSize int) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	ran := make(chan error, 1)
-	go func() { ran <- c.Run(b.Context()) }()
+	ctx, cancel := context.WithCancel(b.Context())
+	ran := make(chan struct{})
+	go func() {
+		c.Run(ctx)
+		close(ran)
+	}()
 	b.Cleanup(func() {
-		c.Close()
-		if err := <-ran; err != nil && !errors.Is(err, context.Canceled) {
-			b.Error(err)
-		}
+		cancel()
+		<-ran
 	})
 	s, generation := switchState(keys), uint64(1)
 	step := func() {
@@ -121,6 +122,12 @@ func benchSwitch(b *testing.B, keys, partSize int) {
 		generation++
 		step()
 	}
+	b.ReportMetric(float64(countParts(b, fs)), "parts")
+}
+
+// countParts returns the number of part files in fs.
+func countParts(b *testing.B, fs xfs.FS) int {
+	b.Helper()
 	infos, err := fs.List("")
 	if err != nil {
 		b.Fatal(err)
@@ -131,5 +138,5 @@ func benchSwitch(b *testing.B, keys, partSize int) {
 			parts++
 		}
 	}
-	b.ReportMetric(float64(parts), "parts")
+	return parts
 }

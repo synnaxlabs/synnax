@@ -72,8 +72,8 @@ func (b BearerAuth) Validate() error {
 type BasicAuth struct {
 	// Username is the user name to authenticate with.
 	Username string `json:"username" msgpack:"username"`
-	// Password is the secret that holds the password.
-	Password secret.Key `json:"password" msgpack:"password"`
+	// Password is the secret that holds the password. Absent for no password.
+	Password *secret.Key `json:"password,omitzero" msgpack:"password,omitempty"`
 }
 
 func (BasicAuth) isAuthVariant() {}
@@ -86,7 +86,9 @@ func (b BasicAuth) Validate() error {
 	if b.Username != "" {
 		v.Ternary("username", !validatePattern0.MatchString(string(b.Username)), "User name must not contain a colon or a control character")
 	}
-	v.NonZero("password", b.Password)
+	if b.Password != nil {
+		v.NonZero("password", *b.Password)
+	}
 	return v.Error()
 }
 

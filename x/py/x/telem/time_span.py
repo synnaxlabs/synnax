@@ -78,7 +78,7 @@ class TimeSpan(int):
     * TimeSpan - Creates a copy of the TimeSpan.
     * Timestamp - The difference between the Timestamp and the Unix epoch
     * timedelta - The duration of the timedelta.
-    * pands.timedelta - The duration of the timedelta.
+    * pandas.timedelta - The duration of the timedelta.
     * np.timedelta64 - The duration of the timedelta64.
     * Rate - The period of the rate, so 2 Hz is 500 milliseconds.
     * str - Parses a decimal string of nanoseconds.
@@ -137,9 +137,9 @@ class TimeSpan(int):
             v += f"{millis.milliseconds_int}{TimeSpan.MILLISECOND_UNITS} "
         if micros != 0:
             v += f"{micros.microseconds_int}{TimeSpan.MICROSECOND_UNITS} "
-        if nanos != 0 or len(v) == 0:
+        if nanos != 0:
             v += f"{nanos.nanoseconds}{TimeSpan.NANOSECOND_UNITS}"
-        return v.strip()
+        return v.strip() or f"0{TimeSpan.SECOND_UNITS}"
 
     @staticmethod
     def from_seconds(span: CrudeTimeSpan) -> TimeSpan:
@@ -507,8 +507,9 @@ def convert_time_units(
         raise ValueError(f"Invalid output time unit {to}")
 
     if to == TimeSpan.NANOSECOND_UNITS and np.issubdtype(data.dtype, np.integer):
-        return data.astype(np.int64) * int(f)
-    converted = data * f / t
+        nanoseconds: np.ndarray = data.astype(np.int64) * int(f)
+        return nanoseconds
+    converted: np.ndarray = data * f / t
     if to == TimeSpan.SECOND_UNITS:
         return converted.astype(np.float64)
     if to == TimeSpan.NANOSECOND_UNITS:

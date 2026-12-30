@@ -9,13 +9,39 @@
 
 import argparse
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 from synnax.cli.login import log_in
 from synnax.cli.logout import log_out
+from synnax.config import PartialOptions
 from synnax.version import VERSION
 
-_COMMANDS: dict[str, Callable[[], bool]] = {"login": log_in, "logout": log_out}
+_SCRIPT_HINT = "To log in from a script, give --host and --api-key-stdin."
+
+
+def _port(raw: str) -> int:
+    try:
+        port = int(raw)
+    except ValueError:
+        port = 0
+    if not 0 < port < 65536:
+        raise argparse.ArgumentTypeError(f"{raw!r} is not a port from 1 to 65535")
+    return port
+
+
+def _log_in(login: argparse.ArgumentParser, args: argparse.Namespace) -> bool:
+    if args.api_key_stdin and not args.host:
+        login.error("--api-key-stdin requires --host")
+    given = PartialOptions()
+    if args.host:
+        given["host"] = args.host
+    if args.port:
+        given["port"] = args.port
+    if args.insecure:
+        given["insecure"] = True
+    if args.ca_cert:
+        given["ca_cert"] = args.ca_cert
+    return log_in(given, api_key_stdin=args.api_key_stdin)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -28,15 +54,37 @@ def parser() -> argparse.ArgumentParser:
         help="Print the version of the installed Python client and exit.",
     )
     commands = root.add_subparsers(dest="command", required=True)
-    commands.add_parser(
+    login = commands.add_parser(
         "login",
+        # An abbreviation would take --api-key KEY as --api-key-stdin.
+        allow_abbrev=False,
         help="Log in to a Core and save an API key for scripts on this computer.",
         description=(
             "Prompts for the address and credentials of a Core, creates an API key, "
-            "and saves the key and the address."
+            "and saves the key and the address. Does not prompt for the options that "
+            "you give. With --api-key-stdin, it reads your key and saves it."
         ),
     )
-    commands.add_parser(
+    login.add_argument("--host", help="The host of the Core.")
+    login.add_argument("--port", type=_port, help="The port of the Core.")
+    tls = login.add_mutually_exclusive_group()
+    tls.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Connect without TLS, as to a Core that runs with --insecure.",
+    )
+    tls.add_argument(
+        "--ca-cert",
+        metavar="PATH",
+        help="The CA certificate of the Core. Defaults to the system roots.",
+    )
+    login.add_argument(
+        "--api-key-stdin",
+        action="store_true",
+        help="Log in with an API key from standard input. Requires --host.",
+    )
+    login.set_defaults(run=lambda args: _log_in(login, args))
+    logout = commands.add_parser(
         "logout",
         help="Delete the saved Core and its API key from this computer.",
         description=(
@@ -44,6 +92,7 @@ def parser() -> argparse.ArgumentParser:
             "key from the keychain. The key stays valid on the Core."
         ),
     )
+    logout.set_defaults(run=lambda _: log_out())
     return root
 
 
@@ -51,12 +100,13 @@ def synnax(argv: Sequence[str] | None = None) -> None:
     """Runs the sy command. Exits with a non-zero code when the command fails."""
     args = parser().parse_args(argv)
     try:
-        ok = _COMMANDS[args.command]()
+        ok = args.run(args)
     except KeyboardInterrupt:
         print(file=sys.stderr)
         sys.exit(130)
-    except EOFError:
-        print("\nNo input. Cancelled.", file=sys.stderr)
+    except EOFError as e:
+        hint = "" if sys.stdin.isatty() else f" {_SCRIPT_HINT}"
+        print(f"\n{e} Cancelled.{hint}", file=sys.stderr)
         sys.exit(1)
     if not ok:
         sys.exit(1)

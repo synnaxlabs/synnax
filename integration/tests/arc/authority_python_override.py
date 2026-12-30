@@ -15,9 +15,9 @@ from tests.arc.arc import ArcCase
 ARC_CONTINUOUS_PRESS_SOURCE = """
 authority 200
 
-start_seq_cmd => main
+start_seq_cmd => main()
 
-sequence main {
+sequence main() {
     stage pressurize {
         1 -> press_vlv_cmd
         wait(100ms) => pressurize
@@ -54,12 +54,12 @@ class AuthorityPythonOverride(ArcCase):
         # Phase 2: Python writer overrides at authority 255
         with self.client.open_writer(
             sy.Timestamp.now(),
-            ["press_vlv_cmd_time", "press_vlv_cmd"],
+            ["press_vlv_cmd"],
             authorities=255,
         ) as writer:
             writer.write(
                 {
-                    "press_vlv_cmd_time": sy.Timestamp.now(),
+                    "time": sy.Timestamp.now(),
                     "press_vlv_cmd": 0,
                 }
             )

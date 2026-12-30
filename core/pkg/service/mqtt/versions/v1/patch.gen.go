@@ -62,48 +62,6 @@ func (cf *ChannelField) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (et *EdgeTag) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&et.Key, c.Next())
-	case "disabled":
-		return patch.Value(&et.Disabled, c.Next())
-	case "name":
-		return patch.Value(&et.Name, c.Next())
-	case "channel":
-		return patch.Value(&et.Channel, c.Next())
-	case "tag_type":
-		return patch.Defaulted(&et.TagType, c.Next(), func(def *EdgeTag) {
-			et.TagType = def.TagType
-		})
-	case "command_channel":
-		return patch.Value(&et.CommandChannel, c.Next())
-	case "command_channel_name":
-		return patch.OptionalValue(&et.CommandChannelName, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// PatchKey returns the key that paths name the value by in a list.
-func (et *EdgeTag) PatchKey() string { return et.Key }
-
-// HashContent writes the content of the value to h, without its keys.
-func (et *EdgeTag) HashContent(h *content.Hash) {
-	h.Bool(et.Disabled)
-	h.String(et.Name)
-	h.Uint(uint64(et.Channel))
-	h.String(string(et.TagType))
-	h.Uint(uint64(et.CommandChannel))
-	if et.CommandChannelName == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.String(*et.CommandChannelName)
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (rf *ReadField) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":

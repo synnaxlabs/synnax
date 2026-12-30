@@ -9,22 +9,19 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
+import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Tube } from "@/schematic/tube";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 const { WALL } = Tube;
-/** LIQUID and GAS are how strongly a liquid and a gas tint what holds them. */
-const LIQUID = 0.3;
-const GAS = 0.1;
+const { LIQUID, GAS } = Sketch;
 /** HOT is how strongly burning gas tints a chamber. */
 const HOT = 0.22;
-/** CASING_FILL is how strongly a running machine fills a casing that is its pipe, as a
- * running pump does. */
-const CASING_FILL = 0.4;
 /** GRAIN is how strongly a motor's propellant grain fills in its color. */
 const GRAIN = 0.45;
 
@@ -42,6 +39,8 @@ const WALL_CLASS = "pluto-stand__wall";
 const CASING = "pluto-stand__casing";
 /** FILL marks the inside of a casing that fills while its machine runs. */
 const FILL = "pluto-stand__fill";
+/** REST marks the medium in a casing. It takes the color of the casing's walls. */
+const REST = "pluto-stand__rest";
 /** ROTOR marks the part of a machine that moves, which is lit while it runs. */
 const ROTOR = "pluto-stand__rotor";
 /** HEATER marks a heater, which is lit while its machine runs. */
@@ -54,17 +53,7 @@ const DEMATED = "pluto-stand__demated";
 /** ROD marks the piston, rod, and rod eye of an actuator, which move together. */
 const ROD = "pluto-stand__rod";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const rad = (deg: number): number => (deg * Math.PI) / 180;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
-
-/** polyline is a path through pts. */
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
-
-/** box is a rectangle with its top left at (x, y), with corners of radius r. */
-const box = (x: number, y: number, w: number, h: number, r: number = 0): string =>
-  Sketch.rounded(x + w / 2, y + h / 2, w, h, Math.min(r, w / 2, h / 2));
+const { round: n, dot, rect, polyline, xy, front: F, rad } = Sketch;
 
 /** capsule is a rectangle whose short sides end in elliptical domes dome deep. */
 const capsule = (
@@ -90,42 +79,30 @@ const capsule = (
   );
 };
 
-/** dot is a circle of radius r at (x, y). */
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
-
 /** wall strokes d in the node's color, at the width of a pipe's wall. */
 const wall = (d: string, w: number = WALL, opacity: number = 1): string =>
   Sketch.stroke(d, Sketch.COLOR, w, {
+    cap: "butt",
     className: WALL_CLASS,
     extra: opacity < 1 ? ` opacity="${opacity}"` : "",
   });
 
-/** tint fills d with the ground, then with the node's color at opacity, as a medium
- * fills what holds it. */
-const tint = (d: string, opacity: number): string =>
-  Sketch.fill(d, Sketch.GROUND) +
-  Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${opacity}"`);
-
-/** casingFill is the inside of a casing that is its pipe. It has no fill until its
- * machine runs. */
+/** casingFill paints the inside d of a casing that is its pipe with the medium, and
+ * fills it over that while its machine runs. */
 const casingFill = (d: string): string =>
-  `<path class="${FILL}" d="${d}" fill-opacity="${CASING_FILL}" stroke="none" />`;
+  `${Sketch.inside(d, Flow.TINT.rest, `${Custom.SOLID} ${REST}`)}<path class="${FILL}" ` +
+  `d="${d}" fill-opacity="${Sketch.overTint(Sketch.ACTIVE_FILL)}" stroke="none" />`;
 
 /** burning fills d with the gray of burning gas, while it burns. */
 const burning = (d: string, opacity: number = HOT): string =>
   Sketch.fill(d, FLAME, FIRE, ` fill-opacity="${opacity}"`);
-
-/** F paints shapes in the steel in front. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /** B paints shapes in the steel behind. */
 const B = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.BACK, ...shapes);
 
 /** shaft draws a shaft of radius r from x0 to x1 along the axis. */
 const shaft = (x0: number, x1: number, r: number = 3.5): string =>
-  Sketch.fill(box(x0, -r, x1 - x0, 2 * r, 0.5), SHAFT.fill) +
+  Sketch.fill(rect(x0, -r, x1 - x0, 2 * r, 0.5), SHAFT.fill) +
   Sketch.stroke(`M${n(x0 + 0.5)} ${n(-r + 0.8)}H${n(x1 - 0.5)}`, SHAFT.lit, 0.8);
 
 /** Chamber sets a combustion chamber in pixels: its injector head's length and radius,
@@ -267,37 +244,46 @@ const head = (
 ): string => {
   const { head: h, headR: R, rc } = g;
   const t = g.jacket;
-  const po = oxSize / 2 - WALL / 2;
-  const cav = Math.max(po + 2, Math.round(rc * 0.66));
-  const body =
-    `M${-h + 4} ${-R}H0V${R}H${-h + 4}Q${-h} ${R} ${-h} ${R - 4}` +
-    `V${-R + 4}Q${-h} ${-R} ${-h + 4} ${-R}Z`;
-  // Each port's mouth fills to where its pipe meets it, so no ground shows between.
-  let mouths = box(-h - Sketch.FILLET, -po, Sketch.FILLET + 1, 2 * po);
+  const end = (oxSize - WALL) / 2;
+  const neck = Math.min(end, R - 4 - Sketch.FILLET);
+  const cav = Math.max(neck + 1, Math.round(rc * 0.66));
+  const x = -h - Sketch.FILLET;
+  const split = -h - Sketch.FILLET / 2;
+  const port = (fuelSize - WALL) / 2;
+  const corner =
+    fuelTop == null ? 4 : Math.min(4, Math.max(1, (fuelTop + h - port) * 0.6));
+  const start = n(-h + corner);
+  const upper =
+    `M${x} ${n(-end)}H${split}Q${-h} ${n(-end)} ${-h} ${n(-neck - Sketch.FILLET)}` +
+    `V${n(-R + corner)}Q${-h} ${-R} ${start} ${-R}`;
   let top = "H0";
+  let fillTop = top;
   if (fuelTop != null) {
-    const pf = fuelSize / 2 - WALL / 2;
-    const [a, b] = [fuelTop - pf, fuelTop + pf];
-    mouths += box(a, -R - 2, b - a, 3);
-    top =
-      `H${n(a - Sketch.FILLET + 1)}Q${n(a)} ${-R} ${n(a)} ${-R - 2}` +
-      `M${n(b)} ${-R - 2}Q${n(b)} ${-R} ${n(b + Sketch.FILLET - 1)} ${-R}H0`;
+    const left = n(fuelTop - port);
+    const right = n(fuelTop + port);
+    const a = Math.max(start, left - 2);
+    const b = Math.min(0, right + 2);
+    const before = `H${n(a)}C${left} ${-R} ${left} ${-R - 1} ${left} ${-R - 2}`;
+    const after = `C${right} ${-R - 1} ${right} ${-R} ${n(b)} ${-R}H0`;
+    top = `${before}M${right} ${-R - 2}${after}`;
+    fillTop = `${before}H${right}${after}`;
   }
-  const right = closed ? `V${R}` : `V${n(-rc - t)}M0 ${n(rc + t)}V${R}`;
-  const shell =
-    `M${-h} ${n(-po - Sketch.FILLET)}V${-R + 4}Q${-h} ${-R} ${-h + 4} ${-R}` +
-    `${top}${right}` +
-    `H${-h + 4}Q${-h} ${R} ${-h} ${R - 4}V${n(po + Sketch.FILLET)}`;
-  const fillets =
-    `M${-h} ${n(-po - Sketch.FILLET)}Q${-h} ${n(-po)} ${-h - Sketch.FILLET} ${n(-po)}` +
-    `M${-h} ${n(po + Sketch.FILLET)}Q${-h} ${n(po)} ${-h - Sketch.FILLET} ${n(po)}`;
-  const dome = [-1, 1]
-    .map((k) => `M${-h} ${n(k * po)}L${-h + 5} ${k * cav}H-1.5`)
-    .join("");
+  const lower =
+    `H${-h + 4}Q${-h} ${R} ${-h} ${R - 4}V${n(neck + Sketch.FILLET)}` +
+    `Q${-h} ${n(end)} ${split} ${n(end)}H${x}`;
+  const outline = `${upper + fillTop}V${R}${lower}Z`;
+  const face = closed ? `V${R}` : `V${-rc - t}H1M1 ${rc + t}H0V${R}`;
+  const divider = (k: number): string =>
+    `M${split} ${n(k * end)}C${-h + 1} ${n(k * end)} ${-h + 2} ${n(k * cav)} ${-h + 5} ${n(k * cav)}H0`;
   return (
-    tint(body + mouths, LIQUID) +
-    wall(shell + fillets + dome) +
-    (closed ? "" : Sketch.stroke(`M0 ${-rc}V${rc}`, FLAME, WALL))
+    Sketch.inside(outline, LIQUID) +
+    Sketch.stroke(
+      upper + top + face + lower + divider(-1) + divider(1),
+      Sketch.COLOR,
+      WALL,
+      { className: WALL_CLASS, cap: "butt" },
+    ) +
+    (closed ? "" : Sketch.stroke(`M1 ${-rc}H0V${rc}H1`, FLAME, WALL, { cap: "butt" }))
   );
 };
 
@@ -358,8 +344,8 @@ const plume = (x0: number, r: number, length: number): string => {
     [100, 132, 9],
     [136, 160, 6],
   ];
-  return Sketch.group(
-    ` class="${FIRE}"`,
+  return Sketch.marked(
+    FIRE,
     steps +
       Sketch.fill(near.map(diamond).join(""), GLOW, undefined, ' fill-opacity="0.24"') +
       Sketch.fill(far.map(diamond).join(""), GLOW, undefined, ' fill-opacity="0.1"'),
@@ -369,54 +355,64 @@ const plume = (x0: number, r: number, length: number): string => {
 /**
  * thrust draws a regeneratively cooled thrust chamber firing along +x: the injector
  * head, the chamber, the throat, and the bell. Fuel enters a manifold past the throat,
- * through a port on each side, and cools the walls on its way to the head. The plume
- * and the burning gas show while it fires.
+ * through a port on each side, and cools the walls on its way to the head. One port
+ * feeds the whole manifold, so once a pipe holds either port, the other one closes when
+ * it holds none. The plume and the burning gas show while it fires.
  */
-const thrust = (): Sketch.Sketch => {
+const thrust = (
+  width: Sketch.Width,
+  _: number,
+  tubes?: Custom.Tubes,
+): Sketch.Sketch => {
   const g = ENGINE;
   const w = profile(g);
   const throat = g.lc + g.conv;
   const exit = throat + g.bell;
   const M = throat + g.manifold;
   const t = g.jacket;
-  const pipe = Tube.DEFAULT_WIDTH / 2 - WALL / 2;
-  const jin = w.filter(([x]) => x <= M);
+  const keyOf = (k: number): string => (k < 0 ? "3" : "4");
+  const pipe = (k: number) => (width(keyOf(k)) - WALL) / 2;
+  const spare = (k: number): boolean =>
+    tubes != null && tubes.has(keyOf(-k)) && !tubes.has(keyOf(k));
   const jout = offset(w, t, M);
-  const ro = jout[jout.length - 1][1];
-  const ri = radius(w, M);
+  const top = jout[jout.length - 1][1] + 5;
   const [m0, m1] = [M - g.lobe, M + g.lobe];
   const shown = jout.filter(([x]) => x <= m0);
-  const r0 = shown[shown.length - 1][1];
-  const top = ro + 5;
-  const channels = [-1, 1].map((k) => `${side(jin, k)}${back(jout, k)}Z`).join("");
-  const lobe = (k: number): string =>
-    `M${n(m0)} ${n(k * (ri - 2))}V${n(k * (top - 3))}Q${n(m0)} ${n(k * top)} ` +
-    `${n(m0 + 3)} ${n(k * top)}H${n(m1 - 3)}Q${n(m1)} ${n(k * top)} ${n(m1)} ` +
-    `${n(k * (top - 3))}V${n(k * (radius(w, m1) - 2))}Z`;
   const r1 = radius(w, m1);
-  const edge = (k: number): string =>
-    `M${n(m0)} ${n(k * r0)}V${n(k * (top - 3))}Q${n(m0)} ${n(k * top)} ` +
-    `${n(m0 + 3)} ${n(k * top)}H${n(M - pipe - Sketch.FILLET)}Q${n(M - pipe)} ` +
-    `${n(k * top)} ${n(M - pipe)} ${n(k * (top + Sketch.FILLET))}` +
-    `M${n(M + pipe)} ${n(k * (top + Sketch.FILLET))}Q${n(M + pipe)} ${n(k * top)} ` +
-    `${n(M + pipe + Sketch.FILLET)} ${n(k * top)}H${n(m1 - 3)}` +
-    `Q${n(m1)} ${n(k * top)} ${n(m1)} ${n(k * (top - 3))}V${n(k * r1)}`;
-  // A mouth tints apart from its lobe: a lobe below the axis winds the other way, so
-  // one path would leave their overlap empty.
-  const mouth = (k: number): string =>
-    box(M - pipe, k < 0 ? -top - Sketch.FILLET : top - 1, 2 * pipe, Sketch.FILLET + 1);
-  const edges = edge(-1) + edge(1);
+  const edge = (k: number, closed: boolean): string => {
+    const outer = pipe(k);
+    const inner = Math.min(outer, g.lobe - 3 - Sketch.FILLET);
+    const y = n(k * top);
+    const end = n(k * (top + Sketch.FILLET));
+    const reach = n(k * (top + 1));
+    const sidePath = side(shown, k);
+    const corner = n(k * (top - 3));
+    const bottom = closed ? "0H0Z" : n(k * r1);
+    const left = n(M - outer);
+    const right = n(M + outer);
+    const shoulder = n(k * radius(jout, m0));
+    if (spare(k))
+      return (
+        `${sidePath}L${m0} ${shoulder}V${corner}Q${m0} ${y} ${m0 + 3} ${y}` +
+        `H${m1 - 3}Q${m1} ${y} ${m1} ${corner}V${bottom}`
+      );
+    return (
+      `${sidePath}L${m0} ${shoulder}V${corner}Q${m0} ${y} ${m0 + 3} ${y}` +
+      `H${n(M - inner - Sketch.FILLET)}C${n(M - inner)} ${y} ${left} ${reach} ${left} ${end}` +
+      `${closed ? "L" : "M"}${right} ${end}C${right} ${reach} ${n(M + inner)} ${y} ` +
+      `${n(M + inner + Sketch.FILLET)} ${y}H${m1 - 3}Q${m1} ${y} ${m1} ${corner}V${bottom}`
+    );
+  };
+  const edges = edge(-1, false) + edge(1, false);
   const core = `${side(w, -1)}${back(w, 1)}Z`;
   const shapes =
     plume(exit - 1, g.re, PLUME) +
-    tint(channels, LIQUID) +
-    tint(lobe(-1) + lobe(1), LIQUID) +
-    tint(mouth(-1) + mouth(1), LIQUID) +
+    Sketch.inside(edge(-1, true) + edge(1, true), LIQUID) +
     Sketch.fill(core, Sketch.GROUND) +
     burning(core) +
-    Sketch.stroke(side(w, -1) + side(w, 1), FLAME, WALL) +
-    wall(edges + side(shown, -1) + side(shown, 1)) +
-    head(g, {});
+    Sketch.stroke(side(w, -1) + side(w, 1), FLAME, WALL, { cap: "butt" }) +
+    Sketch.stroke(edges, Sketch.COLOR, WALL, { className: WALL_CLASS, cap: "butt" }) +
+    head(g, { oxSize: width("1") });
   const y = n(top + Sketch.FILLET + WALL / 2);
   return {
     shapes,
@@ -452,7 +448,7 @@ const streams = (ys: number[], reach: number, spread: number): string => {
  * injector draws an injector alone on a cold flow stand: the head of a thrust chamber
  * with its face open to the air. Its streams leave the face, spread, and fade.
  */
-const injector = (): Sketch.Sketch => {
+const injector = (width: Sketch.Width): Sketch.Sketch => {
   const g: Chamber = { ...ENGINE, head: 20, headR: 24, rc: 15, jacket: 0 };
   const ys = [-12, -7.2, -2.4, 2.4, 7.2, 12];
   const reach = 70;
@@ -460,7 +456,12 @@ const injector = (): Sketch.Sketch => {
   const y = 12 * spread + 0.9;
   return {
     shapes:
-      head(g, { fuelTop: -10, closed: true }) +
+      head(g, {
+        oxSize: width("1"),
+        fuelSize: width("2"),
+        fuelTop: -10,
+        closed: true,
+      }) +
       Sketch.fill(ys.map((v) => dot(0, v, 0.85)).join(""), Sketch.GROUND) +
       streams(ys, reach, spread),
     x0: -g.head - Sketch.FILLET - WALL / 2,
@@ -478,17 +479,27 @@ const injector = (): Sketch.Sketch => {
  * generator draws a gas generator: an injector head and a short chamber that narrows
  * into its outlet pipe. The burning gas shows while it fires.
  */
-const generator = (): Sketch.Sketch => {
+const generator = (width: Sketch.Width): Sketch.Sketch => {
   const g = GENERATOR;
-  const w = profile(g);
   const throat = g.lc + g.conv;
-  const core = `${side(w, -1)}${back(w, 1)}Z`;
+  const shoulder = g.lc + g.conv / 2;
+  const outlet = (width("3") - WALL) / 2;
+  const upper = `M0 ${-g.rc}H${g.lc}C${shoulder} ${-g.rc} ${shoulder} ${n(-outlet)} ${throat} ${n(-outlet)}`;
+  const lower = `C${shoulder} ${n(outlet)} ${shoulder} ${g.rc} ${g.lc} ${g.rc}H0`;
+  const core = `${upper}V${n(outlet)}${lower}Z`;
   return {
     shapes:
       Sketch.fill(core, Sketch.GROUND) +
       burning(core) +
-      Sketch.stroke(side(w, -1) + side(w, 1), FLAME, WALL) +
-      head(g, { oxSize: 6, fuelTop: -8, fuelSize: 6 }),
+      Sketch.stroke(
+        `${upper}h0.5M${throat + 0.5} ${n(outlet)}h-0.5${lower}`,
+        FLAME,
+        WALL,
+        {
+          cap: "butt",
+        },
+      ) +
+      head(g, { oxSize: width("1", 6), fuelTop: -8, fuelSize: width("2", 6) }),
     x0: -g.head - Sketch.FILLET - WALL / 2,
     x1: throat + WALL / 2,
     y0: -g.headR - 2 - WALL / 2,
@@ -507,20 +518,20 @@ const generator = (): Sketch.Sketch => {
  * the engine. The spark jumps the gap, and the chamber burns, while it fires. A spark,
  * hypergolic, or pyrotechnic igniter draws the same body with no propellant lines.
  */
-const igniter = (): Sketch.Sketch => {
+const igniter = (width: Sketch.Width): Sketch.Sketch => {
   const [w, h] = [30, 22];
   const x0 = -w / 2;
   const { walls, outline, ports } = Sketch.open(Sketch.capsulePoints(0, 0, w, h), [
-    { side: "top", at: -2, size: 6, fillet: Sketch.VESSEL_FILLET },
-    { side: "bottom", at: -2, size: 6, fillet: Sketch.VESSEL_FILLET },
-    { side: "right", at: 0, size: 8, fillet: Sketch.VESSEL_FILLET },
+    { side: "top", at: -2, ...Sketch.fit(width("3", 6), 6, Sketch.VESSEL_FILLET) },
+    { side: "bottom", at: -2, ...Sketch.fit(width("4", 6), 6, Sketch.VESSEL_FILLET) },
+    { side: "right", at: 0, ...Sketch.fit(width("2", 8), 8, Sketch.VESSEL_FILLET) },
   ]);
   const [ox, fuel, torch] = ports;
   const spark = "M-7 0L-5.6 -2L-4.2 1.6L-2.8 -1.4L-1.6 0";
   const shapes =
     Sketch.fill(outline, Sketch.GROUND) +
     burning(outline) +
-    Sketch.stroke(walls, FLAME, WALL) +
+    Sketch.stroke(walls, FLAME, WALL, { cap: "butt" }) +
     Sketch.stroke(`M${x0 + 2} 0H-7`, Sketch.REST, 1.3) +
     Sketch.stroke("M-1.6 0H1V3", Sketch.REST, 1.1) +
     Sketch.stroke(spark, Sketch.KEY, 1.3, { className: FIRE }) +
@@ -528,7 +539,7 @@ const igniter = (): Sketch.Sketch => {
     Sketch.stroke(`M${x0 - 8} -6V6M${x0 - 4} -6V6`, Sketch.STEEL.edge, 1, {
       cap: "butt",
     }) +
-    Sketch.fill(box(x0 - 23, -3.4, 11.5, 6.8, 2), Sketch.REST) +
+    Sketch.fill(rect(x0 - 23, -3.4, 11.5, 6.8, 2), Sketch.REST) +
     F(Sketch.plate(x0 - 28, -2, 5.5, 4, 1));
   return {
     shapes,
@@ -563,7 +574,7 @@ const hatch = (x0: number, x1: number, r0: number, r1: number): string => {
  * The impellers and the turbine's blades are lit while it runs. The fuel pump's center
  * is the origin.
  */
-const turbopump = (): Sketch.Sketch => {
+const turbopump = (width: Sketch.Width): Sketch.Sketch => {
   const housing = (
     cx: number,
     w: number,
@@ -578,16 +589,17 @@ const turbopump = (): Sketch.Sketch => {
       })),
     );
   const ox = housing(-46, 28, 56, [
-    { side: "left", at: 0 },
-    { side: "top", at: 0 },
+    { side: "left", at: 0, ...Sketch.fit(width("1"), Tube.DEFAULT_WIDTH) },
+    { side: "top", at: 0, ...Sketch.fit(width("2"), Tube.DEFAULT_WIDTH) },
   ]);
   const fuel = housing(0, 28, 56, [
-    { side: "bottom", at: 0 },
-    { side: "top", at: 0 },
+    { side: "bottom", at: 0, ...Sketch.fit(width("3"), Tube.DEFAULT_WIDTH) },
+    { side: "top", at: 0, ...Sketch.fit(width("4"), Tube.DEFAULT_WIDTH) },
   ]);
-  const turbine = housing(48, 30, 64, [
-    { side: "bottom", at: 0 },
-    { side: "right", at: 0, size: 14 },
+  const turbineHeight = 64;
+  const turbine = housing(48, 30, turbineHeight, [
+    { side: "bottom", at: 0, ...Sketch.fit(width("5"), Tube.DEFAULT_WIDTH) },
+    { side: "right", at: 0, ...Sketch.fit(width("6", 14), 14) },
   ]);
   const pumps = ox.outline + fuel.outline;
   let vanes = "";
@@ -596,12 +608,14 @@ const turbopump = (): Sketch.Sketch => {
   const disc = (x: number, r: number): string =>
     `M${n(x)} ${n(-r + 1.2)}V${n(r - 1.2)}`;
   const shapes =
-    Sketch.fill(pumps, Sketch.GROUND) +
     casingFill(pumps) +
-    Sketch.stroke(ox.walls + fuel.walls, Sketch.COLOR, WALL, { className: CASING }) +
+    Sketch.stroke(ox.walls + fuel.walls, Sketch.COLOR, WALL, {
+      className: CASING,
+      cap: "butt",
+    }) +
     Sketch.fill(turbine.outline, Sketch.GROUND) +
     burning(turbine.outline) +
-    Sketch.stroke(turbine.walls, FLAME, WALL) +
+    Sketch.stroke(turbine.walls, FLAME, WALL, { cap: "butt" }) +
     shaft(-40, 52, 2.4) +
     F(Sketch.plate(-29, -6, 10, 12, 1.5), Sketch.plate(19, -6, 10, 12, 1.5)) +
     Sketch.stroke(
@@ -625,6 +639,12 @@ const turbopump = (): Sketch.Sketch => {
     x1: exhaust[0] + WALL / 2,
     y0: oxOut[1] - WALL / 2,
     y1: gasIn[1] + WALL / 2,
+    padding: {
+      top: Math.min(0, -turbineHeight / 2 - oxOut[1]),
+      bottom: 0,
+      left: 0,
+      right: 0,
+    },
     handles: [
       ["1", "left", oxIn],
       ["2", "top", oxOut],
@@ -655,7 +675,7 @@ const motor = ({ hybrid = false }: MotorOptions): Sketch.Sketch => {
   const cw = 2.5;
   const ri = R - cw;
   const bore = hybrid ? 6 : 5.2;
-  const inside = box(1, -ri, L - 2, 2 * ri);
+  const inside = rect(1, -ri, L - 2, 2 * ri);
   const noz = (k: number): string =>
     `M${L - 3} ${n(k * ri)}L${L + 8} ${n(k * 4.6)}Q${L + 11} ${n(k * 4.2)} ${L + 14} ` +
     `${n(k * 4.8)}L${L + 38} ${n(k * 12)}`;
@@ -670,7 +690,7 @@ const motor = ({ hybrid = false }: MotorOptions): Sketch.Sketch => {
         5 + (i + 1) * ((L - 11) / 4) - 1,
       ]);
   const grains = segs
-    .map(([a, b]) => box(a, -ri, b - a, ri - bore) + box(a, bore, b - a, ri - bore))
+    .map(([a, b]) => rect(a, -ri, b - a, ri - bore) + rect(a, bore, b - a, ri - bore))
     .join("");
   // The burning surface is the port of each grain, and the ends of each segment.
   const faces = segs
@@ -708,10 +728,13 @@ const motor = ({ hybrid = false }: MotorOptions): Sketch.Sketch => {
     const holes = [-8, -4, 0, 4, 8];
     const spray = holes.map((y) => `M7 ${y}L${n(24)} ${n(y * 1.25)}`).join("");
     shapes +=
-      tint(domeIn, LIQUID) +
+      Sketch.inside(domeIn, LIQUID) +
       wall(dome) +
-      Sketch.fill(box(3, -ri, 3.5, 2 * ri, 1), Sketch.STEEL.fill) +
-      Sketch.fill(holes.map((y) => box(3, y - 0.6, 3.5, 1.2)).join(""), Sketch.GROUND) +
+      Sketch.fill(rect(3, -ri, 3.5, 2 * ri, 1), Sketch.STEEL.fill) +
+      Sketch.fill(
+        holes.map((y) => rect(3, y - 0.6, 3.5, 1.2)).join(""),
+        Sketch.GROUND,
+      ) +
       Sketch.stroke(spray, Sketch.COLOR, 1.4, {
         className: `${WALL_CLASS} ${FIRE}`,
         extra: ' stroke-dasharray="0.01 2.99" opacity="0.6"',
@@ -745,7 +768,7 @@ const composite = (): Sketch.Sketch => {
         extra: ' stroke-dasharray="0.7 2.3" opacity="0.55"',
       }) +
       Sketch.stroke(wrap(5), Sketch.STEEL.edge, 1) +
-      tint(body, GAS) +
+      Sketch.inside(body, GAS) +
       wall(body) +
       F(Sketch.plate(-4, 0, 8, neck + 2, 1), Sketch.plate(-3, neck + h + 1, 6, 4, 1)),
     x0: -(w + 5) / 2 - 0.5,
@@ -764,7 +787,7 @@ const steel = (): Sketch.Sketch => {
   const inset = 7.5 - (w + WALL) / 2;
   return {
     shapes:
-      tint(body, GAS) +
+      Sketch.inside(body, GAS) +
       wall(body) +
       F(Sketch.plate(-4.5, 0, 9, neck + 1, 1.2), Sketch.plate(4.5, 2, 2.5, 6, 0.8)) +
       F(Sketch.plate(-7, neck - 1, 14, 2.5, 1)),
@@ -784,6 +807,8 @@ const STACK = { height: 300, size: 14, tee: 34 };
 interface StackOptions {
   /** flare draws a flare with a tip and a pilot, and a flame while it is lit. */
   flare?: boolean;
+  height?: number;
+  inletRadius?: number;
 }
 
 /**
@@ -791,16 +816,21 @@ interface StackOptions {
  * the side over a drain leg. A vent ends open. A flare ends in a tip with a pilot, and
  * a flame stands on the tip while it is lit. The base is the origin.
  */
-const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
-  const { height, size, tee } = STACK;
+const stack = (
+  { flare = false, height = STACK.height, inletRadius }: StackOptions,
+  width: Sketch.Width,
+): Sketch.Sketch => {
+  const { size, tee } = STACK;
   const a = size / 2 - WALL / 2;
   const top = -height;
   // A vent's inlet tees in from the left, a flare's from the right, where its pilot
   // line runs.
   const k = flare ? 1 : -1;
-  const p = Tube.DEFAULT_WIDTH / 2 - WALL / 2;
-  const y0 = -6;
+  const p = (width("1") - WALL) / 2;
   const inlet = -tee;
+  // At small scales the pipe can reach the foot. Extend the drain leg below it.
+  const foot = Math.max(-8, inlet + (inletRadius ?? p + WALL / 2) + Sketch.FILLET);
+  const y0 = foot + 2;
   const end = flare ? top + 3 : top;
   // The wall on the inlet's side opens for the inlet's pipe, through fillets.
   const opened =
@@ -810,18 +840,18 @@ const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
     `Q${n(k * a)} ${n(inlet - p)} ${n(k * a)} ${n(inlet - p - Sketch.FILLET)}` +
     `V${n(end)}`;
   // The inlet's mouth fills to where its pipe meets the stack.
-  const mouth = box(
+  const mouth = rect(
     Math.min(k * a, k * (a + Sketch.FILLET)),
     inlet - p,
     Sketch.FILLET,
     2 * p,
   );
-  const tube = box(-a, end, 2 * a, y0 - end) + mouth;
+  const tube = rect(-a, end, 2 * a, y0 - end) + mouth;
   let shapes =
-    tint(tube, GAS) +
+    Sketch.inside(tube, GAS) +
     wall(`M${n(-k * a)} ${y0}V${n(end)}${opened}`) +
-    F(Sketch.plate(-13, -8, 26, 6, 1.5)) +
-    B(Sketch.plate(-26, -2, 52, 9, 1.5));
+    F(Sketch.plate(-13, foot, 26, 6, 1.5)) +
+    B(Sketch.plate(-26, foot + 6, 52, 9, 1.5));
   const ports: Sketch.Handle[] = [
     ["1", flare ? "right" : "left", [k * (a + Sketch.FILLET), inlet]],
   ];
@@ -840,8 +870,8 @@ const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
       `M11 ${top - 8}C9 ${top - 12} 12 ${top - 17} 13 ${top - 20}` +
       `C14 ${top - 17} 17 ${top - 12} 15 ${top - 8}Z`;
     shapes +=
-      Sketch.group(
-        ` class="${FIRE}"`,
+      Sketch.marked(
+        FIRE,
         Sketch.fill(flame, FLAME, undefined, ' fill-opacity="0.35"') +
           Sketch.fill(core, GLOW, undefined, ' fill-opacity="0.45"') +
           Sketch.fill(pilot, GLOW, undefined, ' fill-opacity="0.6"'),
@@ -853,7 +883,15 @@ const stack = ({ flare = false }: StackOptions): Sketch.Sketch => {
     y = f0 - H - 0.5;
     padding = { top: H, right: 0, bottom: 0, left: 0, effects: true };
   }
-  return { shapes, x0: -26.5, x1: 26.5, y0: y, y1: 7.5, handles: ports, padding };
+  return {
+    shapes,
+    x0: -26.5,
+    x1: 26.5,
+    y0: y,
+    y1: foot + 15.5,
+    handles: ports,
+    padding,
+  };
 };
 
 /** TRAVEL is how far an actuator's rod moves each way from its middle. */
@@ -867,11 +905,11 @@ const TRAVEL = 9;
  */
 const actuator = (): Sketch.Sketch => {
   const [x0, x1, r] = [14, 84, 11];
-  const bore = box(x0, -r, x1 - x0, 2 * r);
+  const bore = rect(x0, -r, x1 - x0, 2 * r);
   const eye = (x: number): string =>
     F(Sketch.plate(x - 7, -7, 14, 14, 7)) + Sketch.fill(dot(x, 0, 2.8), Sketch.GROUND);
-  const rod = Sketch.group(
-    ` class="${ROD}"`,
+  const rod = Sketch.marked(
+    ROD,
     shaft(50, 140, 4) +
       F(
         Sketch.plate(42, -r + WALL, 8, 2 * r - 2 * WALL, 1),
@@ -892,7 +930,7 @@ const actuator = (): Sketch.Sketch => {
       F(Sketch.plate(-15, -15, 5, 30, 1.5), Sketch.plate(-11, -4, 8, 8, 1)) +
       eye(0) +
       F(Sketch.plate(5, -5, 10, 10, 1)) +
-      tint(bore, LIQUID) +
+      Sketch.inside(bore, LIQUID) +
       rod +
       wall(`M${x0} ${-r}H${x1}M${x0} ${r}H${x1}`) +
       F(
@@ -966,14 +1004,14 @@ const heater = (x: number, y: number): string =>
 const climate = (): Sketch.Sketch => {
   const [W, H] = [150, 184];
   const [ix0, iy0, ix1, iy1] = [10, 10, W - 10, 138];
-  const room = box(ix0, iy0, ix1 - ix0, iy1 - iy0, 3);
+  const room = rect(ix0, iy0, ix1 - ix0, iy1 - iy0, 3);
   const bx = W - 46;
   const px = (bx + ix1) / 2;
   const fanY = iy0 + 20;
   const slot = Sketch.rounded(px, fanY, 32, 6, 1);
   const [nx, ny] = [ix1 - 4, 92];
   const ln2 = 6 / 2 - WALL / 2;
-  const feed = box(nx, ny - ln2, W - nx, 2 * ln2);
+  const feed = rect(nx, ny - ln2, W - nx, 2 * ln2);
   const gland =
     F(
       Sketch.plate(10, 88 - 7.5, 2.6, 15, 0.6),
@@ -987,7 +1025,7 @@ const climate = (): Sketch.Sketch => {
   return {
     shapes:
       F(Sketch.plate(0, 0, W, H, 4)) +
-      tint(room, GAS) +
+      Sketch.inside(room, GAS) +
       wall(room) +
       Sketch.stroke(
         [0, 1, 2, 3, 4].map((i) => `M14 ${152 + i * 6}H${W - 14}`).join(""),
@@ -1021,7 +1059,7 @@ const climate = (): Sketch.Sketch => {
         0.9,
         { extra: ' opacity="0.7"' },
       ) +
-      tint(feed, LIQUID) +
+      Sketch.inside(feed) +
       wall(`M${nx + 2} ${n(ny - ln2)}H${W}M${nx + 2} ${n(ny + ln2)}H${W}`) +
       Sketch.fill(
         `M${nx + 4} ${ny - 3}H${nx - 2}L${nx - 5} ${ny}L${nx - 2} ${ny + 3}H${nx + 4}Z`,
@@ -1084,7 +1122,7 @@ const bath = (): Sketch.Sketch => {
         Sketch.plate(42, 44, 8, 4, 1),
       ) +
       Sketch.fill(tank, Sketch.GROUND) +
-      Sketch.fill(liquid, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${LIQUID}"`) +
+      Sketch.tint(liquid, LIQUID) +
       wall(`M${-w / 2 + 1.5} ${n(level)}H${w / 2 - 1.5}`) +
       wall(tank) +
       F(
@@ -1100,7 +1138,7 @@ const bath = (): Sketch.Sketch => {
         Sketch.plate(hx + 56, top - 10, 6, 6, 1),
       ) +
       F(Sketch.plate(hx + 6, top - 21, 22, 11, 2)) +
-      Sketch.fill(box(hx + 8, top - 19, 18, 7, 1.5), Sketch.GROUND) +
+      Sketch.fill(rect(hx + 8, top - 19, 18, 7, 1.5), Sketch.GROUND) +
       wall(`M${hx + 11} ${top - 15.5}H${hx + 23}`, 1.4),
     x0: -66.5,
     x1: hx + 62.5,
@@ -1119,16 +1157,26 @@ const bath = (): Sketch.Sketch => {
  * leaves cold at the evaporator's head and returns warm at its foot, through the right
  * side. The cabinet's top left is the origin.
  */
-const chiller = (): Sketch.Sketch => {
+const chiller = (width: Sketch.Width): Sketch.Sketch => {
   const [W, H] = [150, 110];
-  const win = box(84, 12, 56, 88, 3);
+  const win = rect(84, 12, 56, 88, 3);
   const [cx, cy] = [112, 56];
-  const evap = Sketch.open(Sketch.boxPoints(cx, cy, 26, 66, 8), [
-    { side: "right", at: cy - 20, reach: W - cx - 13, fillet: Sketch.VESSEL_FILLET },
-    { side: "right", at: cy + 20, reach: W - cx - 13, fillet: Sketch.VESSEL_FILLET },
+  const evaporator = Sketch.open(Sketch.boxPoints(cx, cy, 26, 66, 8), [
+    {
+      side: "right",
+      at: cy - 20,
+      ...Sketch.fit(width("1"), Tube.DEFAULT_WIDTH, Sketch.VESSEL_FILLET),
+      reach: W - cx - 13,
+    },
+    {
+      side: "right",
+      at: cy + 20,
+      ...Sketch.fit(width("2"), Tube.DEFAULT_WIDTH, Sketch.VESSEL_FILLET),
+      reach: W - cx - 13,
+    },
   ]);
   const slot = Sketch.rounded(70, -7, 76, 8, 1);
-  const [supply, back] = evap.ports;
+  const [supply, back] = evaporator.ports;
   return {
     shapes:
       F(
@@ -1145,10 +1193,10 @@ const chiller = (): Sketch.Sketch => {
         { cap: "butt" },
       ) +
       F(Sketch.plate(12, 14, 30, 16, 2)) +
-      Sketch.fill(box(15, 17, 24, 10, 1.5), Sketch.GROUND) +
+      Sketch.fill(rect(15, 17, 24, 10, 1.5), Sketch.GROUND) +
       wall("M19 22H33", 1.4) +
-      tint(evap.outline, LIQUID) +
-      wall(evap.walls) +
+      Sketch.inside(evaporator.outline, LIQUID) +
+      wall(evaporator.walls) +
       wall(
         [-7, -2.5, 2, 6.5].map((x) => `M${cx + x} ${cy - 24}V${cy + 24}`).join(""),
         1,
@@ -1282,45 +1330,55 @@ const dyno = (): Sketch.Sketch => {
 
 /** LineKind draws a body that sits on a pipe of half width a, along x, with the pipe
  * meeting it at the origin. */
-type LineKind = (a: number) => Sketch.Sketch;
+type LineKind = (a: number, px: number, tubes?: Custom.Tubes) => Sketch.Sketch;
+
+const ends = (a: number, px: number, tubes?: Custom.Tubes) => {
+  const half = (key: string) => (tubes?.get(key) ?? 2 * a * px) / (2 * px);
+  const inlet = half("1");
+  const outlet = half("2");
+  const wall = WALL / (2 * px);
+  return { inlet, outlet, leftWall: inlet - wall, rightWall: outlet - wall };
+};
 
 /**
  * disconnect draws a quick disconnect cut away, from the ground side on the left to the
  * vehicle side on the right: a coupler with a release collar and a nipple, each with a
- * poppet. Mated, the halves meet, and the poppets stand open in the brightest ink.
- * Demated, the halves stand apart, each poppet seals its face, and the ground shows
- * between them.
+ * poppet. Mated, the halves meet and fill, and the poppets stand open in the brightest
+ * ink. Demated, the halves stand apart, each poppet seals its face, and the ground
+ * shows between them.
  */
-const disconnect: LineKind = (a) => {
-  const w = a - WALL / 2;
+const disconnect: LineKind = (a, px, tubes) => {
+  const { leftWall, rightWall } = ends(a, px, tubes);
+  const w = a - WALL / (2 * px);
   const [R1, R2] = [a + 5, a + 3];
   const ph = 0.96 * a;
   const halves = (gap: number, mated: boolean): string => {
     const [l, r] = [(x: number): number => x - gap, (x: number): number => x + gap];
     const coupler = (k: number): string =>
-      `M${n(l(-34))} ${n(k * w)}L${n(l(-29))} ${n(k * R1)}H${n(l(-1.6))}` +
+      `M${n(l(-34))} ${n(k * leftWall)}L${n(l(-29))} ${n(k * R1)}H${n(l(-1.6))}` +
       `Q${n(l(0))} ${n(k * R1)} ${n(l(0))} ${n(k * (R1 - 1.6))}V${n(k * w)}`;
     const nipple = (k: number): string =>
       `M${n(r(0))} ${n(k * w)}V${n(k * (R2 - 1.6))}Q${n(r(0))} ${n(k * R2)} ` +
-      `${n(r(1.6))} ${n(k * R2)}H${n(r(17))}L${n(r(22))} ${n(k * w)}`;
+      `${n(r(1.6))} ${n(k * R2)}H${n(r(17))}L${n(r(22))} ${n(k * rightWall)}`;
     const inside =
-      `M${n(l(-34))} ${n(-w)}L${n(l(-29))} ${n(-R1)}H${n(l(0))}V${n(R1)}` +
-      `H${n(l(-29))}L${n(l(-34))} ${n(w)}Z` +
-      `M${n(r(0))} ${n(-R2)}H${n(r(17))}L${n(r(22))} ${n(-w)}V${n(w)}` +
+      `M${n(l(-34))} ${n(-leftWall)}L${n(l(-29))} ${n(-R1)}H${n(l(0))}V${n(R1)}` +
+      `H${n(l(-29))}L${n(l(-34))} ${n(leftWall)}Z` +
+      `M${n(r(0))} ${n(-R2)}H${n(r(17))}L${n(r(22))} ${n(-rightWall)}V${n(rightWall)}` +
       `L${n(r(17))} ${n(R2)}H${n(r(0))}Z`;
     const poppet = (x: number, k: number): string =>
-      box(x, -ph, 3, 2 * ph, 1.2) +
-      box(k < 0 ? x - 8 : x + 3, -0.2 * a, 8, 0.4 * a, 0.5);
+      rect(x, -ph, 3, 2 * ph, 1.2) +
+      rect(k < 0 ? x - 8 : x + 3, -0.2 * a, 8, 0.4 * a, 0.5);
     const sleeve = (x0: number, x1: number, rr: number): string =>
-      box(x0, -rr - 3.5, x1 - x0, 2.75, 0.75) + box(x0, rr + 0.75, x1 - x0, 2.75, 0.75);
+      rect(x0, -rr - 3.5, x1 - x0, 2.75, 0.75) +
+      rect(x0, rr + 0.75, x1 - x0, 2.75, 0.75);
     return (
       (gap > 0
         ? Sketch.fill(
-            box(l(0) + WALL, -a - 0.5, 2 * gap - 2 * WALL, 2 * a + 1),
+            rect(l(0) + WALL, -a - 0.5, 2 * gap - 2 * WALL, 2 * a + 1),
             Sketch.GROUND,
           )
         : "") +
-      tint(inside, LIQUID) +
+      Sketch.inside(inside, mated ? Sketch.ACTIVE_FILL : Flow.TINT.rest) +
       Sketch.fill(
         poppet(l(mated ? -16 : -3), -1) + poppet(r(mated ? 9 : 0), 1),
         mated ? Sketch.KEY : Sketch.REST,
@@ -1335,8 +1393,7 @@ const disconnect: LineKind = (a) => {
   };
   return {
     shapes:
-      Sketch.group(` class="${MATED}"`, halves(0, true)) +
-      Sketch.group(` class="${DEMATED}"`, halves(9, false)),
+      Sketch.marked(MATED, halves(0, true)) + Sketch.marked(DEMATED, halves(9, false)),
     x0: -43.75,
     x1: 31.75,
     y0: -R1 - 4,
@@ -1350,21 +1407,20 @@ const disconnect: LineKind = (a) => {
  * walls take the color of its state and the casing fills while it runs, as a pump's
  * does. The blades are lit while it runs.
  */
-const fan: LineKind = (a) => {
-  const w = a - WALL / 2;
+const fan: LineKind = (a, px, tubes) => {
+  const { inlet, outlet, leftWall, rightWall } = ends(a, px, tubes);
   const Rc = Math.max(a, 10) + 5;
-  const taper = Math.max(6, Rc - w);
+  const taper = Math.max(6, Rc - Math.max(leftWall, rightWall));
   const e = 24 + taper;
   const side = (k: number): string =>
-    `M${n(-e)} ${n(k * w)}L-24 ${n(k * Rc)}H24L${n(e)} ${n(k * w)}`;
+    `M${n(-e)} ${n(k * leftWall)}L-24 ${n(k * Rc)}H24L${n(e)} ${n(k * rightWall)}`;
   const inside =
-    `M${n(-e - 0.5)} ${n(-w)}L-24 ${n(-Rc)}H24L${n(e + 0.5)} ${n(-w)}V${n(w)}` +
-    `L24 ${n(Rc)}H-24L${n(-e - 0.5)} ${n(w)}Z`;
+    `M${n(-e - 0.5)} ${n(-leftWall)}L-24 ${n(-Rc)}H24L${n(e + 0.5)} ${n(-rightWall)}V${n(rightWall)}` +
+    `L24 ${n(Rc)}H-24L${n(-e - 0.5)} ${n(leftWall)}Z`;
   const half = Part.FLANGE / 2;
-  const [left, right] = [Part.flange(-e - half, a), Part.flange(e - half, a)];
+  const [left, right] = [Part.flange(-e - half, inlet), Part.flange(e - half, outlet)];
   return {
     shapes:
-      Sketch.fill(inside, Sketch.GROUND) +
       casingFill(inside) +
       F(
         Sketch.member(-8, -5, -8, -Rc + 0.8, 2.4),
@@ -1402,158 +1458,146 @@ const FIXED = {
   hybridMotor: () => motor({ hybrid: true }),
   composite,
   steel,
-  vent: () => stack({}),
-  flare: () => stack({ flare: true }),
+  vent: (width) => stack({}, width),
+  flare: (width) => stack({ flare: true }, width),
   actuator,
   climate,
   bath,
   chiller,
   electric,
   dyno,
-} as const satisfies Record<string, () => Sketch.Sketch>;
+} as const satisfies Record<
+  string,
+  (width: Sketch.Width, px: number, tubes?: Custom.Tubes) => Sketch.Sketch
+>;
 
 /** FixedKindName names a kind of body that keeps one size. */
 export type FixedKindName = keyof typeof FIXED;
 
 /**
- * Behavior names what a body shows: a fire, a machine that runs, a part that reports
- * its state, a position it follows, or nothing.
+ * rolesOf returns the roles of a body laid out in a box. The medium takes the node's
+ * color, and in a casing that is its pipe, the color of the machine's state. A fire
+ * shows only while on. A machine's moving parts and heater are lit, and a casing that
+ * is its pipe fills, while it runs. A quick disconnect shows the halves of its state,
+ * and an actuator's rod moves with its position.
  */
-export type Behavior = "fire" | "machine" | "report" | "position" | "still";
-
-/** VALUE is the key of the number state that holds an actuator's position. */
-const VALUE = "value";
-const ACTIVE = "active";
-
-const POSITION_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
+const rolesOf = (laid: Sketch.Layout): Sketch.Role[] => [
+  [Custom.SOLID, "solid", "Medium", { fill: Custom.NODE }],
+  [WALL_CLASS, "wall", "Walls", { stroke: Custom.NODE }],
+  [CASING, "casing", "Casing", { stroke: Custom.ENTRY }],
+  [REST, "rest", "Medium at rest", { fill: Custom.ENTRY }],
+  [FILL, "fill", "Fill", { when: Custom.whenActive(1), fill: Custom.ENTRY }],
+  [ROTOR, "rotor", "Rotor", Sketch.LIT_WHILE_ON],
+  [HEATER, "heater", "Heater", Sketch.LIT_WHILE_ON],
+  [FIRE, "fire", "Fire", Sketch.SHOWN_WHILE_ON],
+  [MATED, "mated", "Mated", Sketch.SHOWN_WHILE_ON],
+  [DEMATED, "demated", "Demated", Sketch.SHOWN_WHILE_OFF],
+  [ROD, "rod", "Rod", { motion: Sketch.move([-TRAVEL, 0], [TRAVEL, 0], laid) }],
 ];
 
-const when = (value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state: ACTIVE,
-  values: [value],
-});
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
-});
-
-/**
- * looksOf returns the parts and looks of a body whose drawing is shapes, width wide.
- * The medium takes the node's color. A fire shows only while on. A machine's moving
- * parts and heater are lit, and a casing that is its pipe fills, while it runs. A quick
- * disconnect shows the halves of its state, and an actuator's rod moves with its
- * position.
- */
-const looksOf = (
-  shapes: string,
-  width: number,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  const has = (className: string): boolean => shapes.includes(className);
-  if (has(Custom.SOLID)) {
-    parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
-  }
-  if (has(WALL_CLASS)) {
-    parts.push(part("wall", "Walls", WALL_CLASS));
-    looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
-  }
-  if (has(CASING)) {
-    parts.push(part("casing", "Casing", CASING), part("fill", "Fill", FILL));
-    looks.push(
-      { key: "casing", part: "casing", stroke: Custom.ENTRY },
-      { key: "fill", part: "fill", when: when(1), fill: Custom.ENTRY },
-    );
-  }
-  if (has(ROTOR)) {
-    parts.push(part("rotor", "Rotor", ROTOR));
-    looks.push({ key: "rotor", part: "rotor", when: when(1), stroke: Custom.LIT });
-  }
-  if (has(HEATER)) {
-    parts.push(part("heater", "Heater", HEATER));
-    looks.push({ key: "heater", part: "heater", when: when(1), stroke: Custom.LIT });
-  }
-  if (has(FIRE)) {
-    parts.push(part("fire", "Fire", FIRE));
-    looks.push({ key: "fire", part: "fire", when: when(0), hidden: true });
-  }
-  if (has(MATED)) {
-    parts.push(part("mated", "Mated", MATED), part("demated", "Demated", DEMATED));
-    looks.push(
-      { key: "mated", part: "mated", when: when(0), hidden: true },
-      { key: "demated", part: "demated", when: when(1), hidden: true },
-    );
-  }
-  if (has(ROD)) {
-    parts.push(part("rod", "Rod", ROD));
-    const travel = n((TRAVEL / width) * 1e4) / 1e4;
-    looks.push({
-      key: "rod",
-      part: "rod",
-      motion: {
-        type: "move",
-        state: VALUE,
-        from: { x: -travel, y: 0 },
-        to: { x: travel, y: 0 },
-      },
-    });
-  }
-  return { parts, looks };
-};
-
-/** BEHAVIORS give each behavior its states, commands, and clicks. */
-const BEHAVIORS: Record<
-  Behavior,
-  Pick<Sketch.BuiltinParams, "family" | "states" | "interactions">
-> = {
+const BEHAVIORS = {
+  ...Sketch.BEHAVIORS,
   // A fire takes its commands but no click, as the thruster always has.
   fire: { family: "switch", interactions: [] },
-  machine: { family: "pump" },
-  report: { family: "contact" },
-  position: { states: POSITION_STATES, interactions: [] },
-  still: {},
-};
+} satisfies Record<string, Sketch.BuiltinParams>;
 
-const build = (
-  laid: Sketch.Layout,
-  shapes: string,
-  behavior: Behavior,
-): schematic.symbol.Spec =>
+/** Behavior names what a body shows: a fire, or what any symbol can. */
+export type Behavior = keyof typeof BEHAVIORS;
+
+const build = (laid: Sketch.Layout, behavior: Behavior): schematic.symbol.Spec =>
   Sketch.createBuiltin(laid, {
     ...BEHAVIORS[behavior],
-    ...looksOf(shapes, laid.width),
+    ...Sketch.looksOf(laid.svg, rolesOf(laid)),
   });
 
-/** INLINE places the handles of a body on a line where its pipe enters and leaves. */
-const INLINE: readonly Sketch.Port[] = [
-  ["1", "left"],
-  ["2", "right"],
-];
-
 /**
- * drawOnLine returns a body of kind that sits on a pipe of outer width tube. Its
- * drawing centers on the point where the pipe meets it, so the pipe runs under it to
- * its center, and its handles sit where the pipe enters and leaves.
+ * defineOnLine returns how a body of kind that sits on a pipe draws. Its drawing
+ * centers on the point where the pipe meets it, so the pipe runs under it to its
+ * center, and its handles sit where the pipe enters and leaves.
  */
-export const drawOnLine = (
-  kind: LineKindName,
-  behavior: Behavior,
-  tube: number = Tube.DEFAULT_WIDTH,
-): schematic.symbol.Spec => {
-  const sketch = LINE[kind](tube / 2);
-  return build(Sketch.layoutOnLine(sketch, INLINE), sketch.shapes, behavior);
-};
+export const defineOnLine = (kind: LineKindName, behavior: Behavior): Custom.LinePart =>
+  Custom.createLinePart((tube = Tube.DEFAULT_WIDTH, scale, tubes) => {
+    const px = Primitive.resolveScale(scale);
+    const sketch = LINE[kind](tube / (2 * px), px, tubes);
+    return build(Sketch.layoutOnLine(sketch, Part.INLINE), behavior);
+  });
 
 /** drawFixed returns a body of kind, which keeps one size. */
 export const drawFixed = (
   kind: FixedKindName,
   behavior: Behavior,
-): schematic.symbol.Spec => {
-  const sketch = FIXED[kind]();
-  return build(Sketch.layout(sketch), sketch.shapes, behavior);
+): schematic.symbol.Spec =>
+  build(Sketch.layout(FIXED[kind](Sketch.natural, 1)), behavior);
+
+// Hold the inlet at its saved position. Only the straight section above it changes.
+const sizedStack = (flare: boolean, behavior: Behavior): Custom.Sized => {
+  const initial = stack({ flare }, () => Tube.DEFAULT_WIDTH);
+  const dimensions = {
+    width: initial.x1 - initial.x0,
+    height: initial.y1 - initial.y0,
+  };
+  const inlet = -STACK.tee - initial.y0;
+  const anchor = {
+    x: (initial.handles![0][2][0] - initial.x0) / dimensions.width,
+    y: inlet / dimensions.height,
+  };
+  const measure = (
+    config?: schematic.SymbolNodeConfig,
+    tubes?: Custom.Tubes,
+    scale = config?.scale,
+  ) => {
+    const px = Primitive.resolveScale(scale);
+    const pipe = tubes?.get("1");
+    const width = pipe == null ? Tube.DEFAULT_WIDTH : (pipe - WALL) / px + WALL;
+    const inletRadius = pipe == null ? Tube.DEFAULT_WIDTH / 2 : pipe / (2 * px);
+    const min = Math.max(24, inletRadius + Sketch.FILLET + (flare ? 6 : 1));
+    const value = Math.max(min, config?.stackHeight ?? STACK.height - STACK.tee);
+    return { value, min, width, inletRadius };
+  };
+  const cached = Custom.createSpecCache();
+  const draw: Custom.Sized["draw"] = (tubes, scale, config) => {
+    const { value, width, inletRadius } = measure(config, tubes, scale);
+    const key = [value, width, inletRadius].join("/");
+    return cached(key, () => {
+      const sketch = stack(
+        { flare, height: STACK.tee + value, inletRadius },
+        () => width,
+      );
+      return build(Sketch.layout(sketch), behavior);
+    });
+  };
+  return {
+    spec: draw(),
+    frame: { dimensions, anchor, mount: "1" },
+    draw,
+    settings: ["stackHeight"],
+    dimensions: (config, tubes) => {
+      const { value, min } = measure(config, tubes);
+      return [
+        {
+          key: "stackHeight",
+          label: "Stack height",
+          min,
+          max: 10000,
+          value,
+          at: { x: dimensions.width / 2, y: inlet - value },
+          axis: "y",
+          multiplier: -1,
+        },
+      ];
+    },
+  };
+};
+
+export const sized = (kind: FixedKindName, behavior: Behavior): Custom.Sized => {
+  if (kind === "vent" || kind === "flare")
+    return sizedStack(kind === "flare", behavior);
+  return Sketch.sized(
+    FIXED[kind],
+    (laid) => build(laid, behavior),
+    // Keep the saved origin at the left end and center the drawing on its axis.
+    kind === "thrust"
+      ? { dimensions: { width: 64.8, height: 33.6 }, anchor: { x: 0, y: 0.5 } }
+      : undefined,
+  );
 };

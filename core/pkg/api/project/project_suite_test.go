@@ -36,8 +36,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/bundle"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -62,13 +64,12 @@ var (
 	panelSvc   *panel.Service
 	userSvc    *user.Service
 	apiSvc     *apiproject.Service
-	// create, del, dispatch, importBundle, retrieve, and export run their routes as
+	// create, dispatch, importBundle, retrieve, and export run their routes as
 	// the API layer binds them.
 	create freighter.UnaryHandler[
 		apiproject.CreateRequest,
 		apiproject.CreateResponse,
 	]
-	del          freighter.UnaryHandler[apiproject.DeleteRequest, struct{}]
 	dispatch     freighter.UnaryHandler[apiproject.DispatchRequest, apiproject.DispatchResponse]
 	importBundle freighter.UnaryHandler[
 		apiproject.ImportRequest,
@@ -88,6 +89,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	}))
@@ -107,7 +109,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "suite-root", Password: "p"},
+			auth.Credentials{Username: "suite-root", Password: "synnax-password"},
 			rbacSvc.Builtin.OwnerKey,
 		),
 	)
@@ -115,6 +117,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	panelSvc = MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
 		DB: db,
 	}))
+	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	logSvc = MustOpen(log.OpenService(ctx, log.ServiceConfig{
 		DB:   db,
 		ImEx: imexSvc,
@@ -162,7 +165,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held:              apiauth.HeldTables(),
 	}))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
-	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	importBundle = bind.WritePrepared(binder, apiSvc.PrepareImport, apiSvc.Import)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

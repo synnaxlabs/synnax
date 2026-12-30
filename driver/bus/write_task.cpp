@@ -23,10 +23,12 @@
 #include "driver/transport/errors.h"
 
 namespace driver::bus {
-Sink::Sink(Acquire acquire, Sender sender, std::vector<synnax::channel::Key> commands):
-    common::Sink(std::move(commands)),
-    acquire(std::move(acquire)),
-    sender(std::move(sender)) {}
+Sink::Sink(
+    Acquire acquire,
+    Sender sender,
+    const std::vector<synnax::channel::Channel> &commands
+):
+    common::Sink(commands), acquire(std::move(acquire)), sender(std::move(sender)) {}
 
 x::errors::Error Sink::start(const std::string &, x::breaker::Breaker &) {
     auto [conn, err] = this->acquire();
@@ -58,8 +60,15 @@ x::errors::Error Sink::write(x::telem::Frame &frame) {
     std::lock_guard lock(this->mu);
     auto guard = this->conn->lock();
     const auto t = guard.transport();
-    auto [warning, err] = this->sender.write(t, frame);
+    x::telem::Frame taken;
+    auto [warning, err] = this->sender.write(t, frame, &taken);
+    // frame stands for the message that failed, so it holds each command that the
+    // write dropped with that message, after any refused command of its channel.
+    for (const auto &[channel, command]: taken)
+        frame.emplace(channel, std::move(command));
     if (!t.second && transport::closes(err)) guard.fail(err);
+    for (const auto channel: this->sender.refused())
+        this->refuse(channel);
     this->warn(std::move(warning));
     return err;
 }
@@ -136,11 +145,11 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
             .task = std::make_unique<common::WriteTask>(
                 task,
                 ctx,
-                common::unlimited_retry_config(task.name),
+                common::write_retry_config(task.name),
                 std::make_unique<Sink>(
                     std::move(acquire),
                     std::move(sender),
-                    std::vector(commands.begin(), commands.end())
+                    resources.channels_of(commands)
                 )
             ),
             .auto_start = cfg.auto_start,

@@ -12,6 +12,7 @@ package lineplot_test
 import (
 	"context"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,7 +27,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -42,6 +45,7 @@ var (
 	db         *gorp.DB
 	channelSvc *channel.Service
 	colorSvc   *color.Service
+	textSvc    *text.Service
 	rangerSvc  *ranger.Service
 	groupSvc   *group.Service
 	proj       project.Project
@@ -60,7 +64,29 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
-	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
+	// The hook reads svc as it runs, as the Core's layer does, because the line plot
+	// service opens after the channel service.
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  statusSvc,
+		Group:   groupSvc,
+		DataTypeChanged: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key channel.Key,
+			_ telem.DataType,
+		) error {
+			if svc == nil {
+				return nil
+			}
+			return svc.NewWriter(tx).SyncKinds(ctx, key)
+		},
+	}))
+	StartRun(channelSvc.Run)
 	chs := []*channel.Key{
 		&ch1,
 		&ch2,
@@ -84,6 +110,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 	}))
+	textSvc = MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	imexSvc = imex.NewService()
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
@@ -93,16 +120,21 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group: groupSvc,
 	}))
 	svc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-		DB:     db,
-		ImEx:   imexSvc,
-		Color:  colorSvc,
-		Ranger: rangerSvc,
+		DB:      db,
+		ImEx:    imexSvc,
+		Color:   colorSvc,
+		Ranger:  rangerSvc,
+		Channel: channelSvc,
 	}))
-	proj.Name = "test-project"
+})
+
+// Each spec gets a project of its own, because a name is unique in its project.
+var _ = BeforeEach(func(ctx SpecContext) {
+	proj = project.Project{Name: uuid.New().String()}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
-})
+}, OncePerOrdered)
 
 // dispatch runs Writer.Apply in a transaction of its own.
 func dispatch(

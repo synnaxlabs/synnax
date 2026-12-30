@@ -10,7 +10,11 @@
 package modbus_test
 
 import (
+	"context"
+	"encoding/json/v2"
 	"maps"
+	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,20 +22,27 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -55,7 +66,11 @@ func channel(cfg msgpack.EncodedJSON) map[string]any {
 	return ch
 }
 
-func openRack(ctx SpecContext, db *gorp.DB, statusSvc *status.Service) *rack.Service {
+func openRack(
+	ctx context.Context,
+	db *gorp.DB,
+	statusSvc *status.Service,
+) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 	return MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -81,7 +96,7 @@ func createServer(
 	srv := server.Server{
 		Key:  key,
 		Rack: rk,
-		Name: "Pump PLC",
+		Name: uuid.New().String(),
 		Connection: server.Connection{Variant: server.TCPConnection{
 			Timeout: telem.Second,
 			Address: net.Address{Host: "localhost"},
@@ -98,6 +113,7 @@ func createServer(
 var _ = Describe("Service", func() {
 	var (
 		svc        *modbus.Service
+		scales     *scale.Service
 		channelSvc *svcchannel.Service
 		tasks      *tasktestutil.Tasks
 		racks      *rack.Service
@@ -117,9 +133,11 @@ var _ = Describe("Service", func() {
 			Status:  statusSvc,
 			Group:   groupSvc,
 		}))
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		svc = MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  scales,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -137,7 +155,32 @@ var _ = Describe("Service", func() {
 			},
 			Entry("db", "db"),
 			Entry("status", "status"),
+			Entry("scale", "scale"),
 		)
+	})
+
+	It("Should change the config hash with the scale of an enabled channel", func(
+		ctx SpecContext,
+	) {
+		key := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+		create := func(ctx context.Context, disabled bool) task.Key {
+			GinkgoHelper()
+			return MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{
+					"key": "a", "type": "holding_register", "address": 2,
+					"data_type": "uint16",
+					"scale":     key,
+					"disabled":  disabled,
+				}},
+			}))
+		}
+		used, unused := create(ctx, false), create(ctx, true)
+		before := MustSucceed(svc.Read.Hash(ctx, db, used))
+		beforeUnused := MustSucceed(svc.Read.Hash(ctx, db, unused))
+		Expect(scaletestutil.Set(ctx, db, scales, key, 250, "curve", "slope")).
+			To(Succeed())
+		Expect(svc.Read.Hash(ctx, db, used)).ToNot(Equal(before))
+		Expect(svc.Read.Hash(ctx, db, unused)).To(Equal(beforeUnused))
 	})
 
 	Describe("Stores", func() {
@@ -428,6 +471,9 @@ var _ = Describe("Service", func() {
 				Status: MustOpen(
 					status.OpenService(ctx, status.ServiceConfig{DB: stored}),
 				),
+				Scale: MustOpen(
+					scale.OpenService(ctx, scale.ServiceConfig{DB: stored}),
+				),
 			}))
 			data := MustSucceed(migrated.Read.Read(ctx, stored, key))
 			chs, ok := data["channels"].([]any)
@@ -464,6 +510,45 @@ var _ = Describe("Service", func() {
 				ContainSubstring("device:"),
 				ContainSubstring(missing.String()+" does not exist"),
 			)))
+		})
+
+		It("Should bound the samples that one read holds", func(ctx SpecContext) {
+			in := msgpack.EncodedJSON{
+				"sample_rate": 1e9,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{"type": "coil", "key": "a"},
+					map[string]any{"type": "coil", "key": "b", "disabled": true},
+				},
+			}
+			By("Refusing the config in the generated validation")
+			var parsed modbus.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
+			Expect(parsed.Validate()).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+			parsed.StreamRate = 10
+			if err := parsed.Validate(); err != nil {
+				Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
+			}
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := svc.Read.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+			current := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+					Normalize(ctx, db),
+			)
+			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", current)).
+				Error().To(MatchError(saveErr.Error()))
+			By("Raising the stream rate of an older import, counting enabled channels")
+			older := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+					Normalize(ctx, db),
+			)
+			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
 		})
 
 		It("Should drop the channels and servers that do not exist on normalize", func(
@@ -517,7 +602,7 @@ var _ = Describe("Service", func() {
 				ch := MustSucceed(
 					channeltestutil.CreateVirtual(ctx, stored.DB, channelSvc, 1),
 				)[0]
-				servers := MustSucceed(server.OpenService(ctx, server.ServiceConfig{
+				servers := MustSucceed(server.OpenService(ctx, hardware.Config{
 					DB:     stored.DB,
 					Status: statusSvc,
 				}))
@@ -559,6 +644,9 @@ var _ = Describe("Service", func() {
 					modbus.OpenService(ctx, modbus.ServiceConfig{
 						DB:     stored.DB,
 						Status: statusSvc,
+						Scale: MustOpen(
+							scale.OpenService(ctx, scale.ServiceConfig{DB: stored.DB}),
+						),
 					}),
 				)
 				data := MustSucceed(opened.Read.Read(ctx, stored.DB, key))
@@ -573,14 +661,15 @@ var _ = Describe("Service", func() {
 		)
 	})
 
-	DescribeTable("Should reject a scan config whose rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a scan config with an invalid rate",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"rate": rate,
-			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
+			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "rate: must be greater than 0"),
+		Entry("negative", -1.0, "rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "rate: must be less than or equal to 1e+09"),
 	)
 
 	DescribeTable(
@@ -603,8 +692,39 @@ var _ = Describe("Service", func() {
 			"negative stream rate",
 			10.0,
 			-1.0,
-			"stream_rate: must be greater than 0",
+			"stream_rate: must be greater than or equal to 0",
 		),
+		Entry(
+			"stream rate above 1 GHz",
+			10.0,
+			2e9,
+			"stream_rate: must be less than or equal to 1e+09",
+		),
+	)
+
+	DescribeTable("Should leave disabled channels out of the read-size bound",
+		func(ctx SpecContext, disabled bool) {
+			second := register(map[string]any{"key": "b", "address": 1})
+			second["disabled"] = disabled
+			cfg := msgpack.EncodedJSON{
+				"sample_rate": 6e7,
+				"stream_rate": 1.0,
+				"channels": []any{
+					register(map[string]any{"key": "a", "address": 0}),
+					second,
+				},
+			}
+			if disabled {
+				MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg))
+				return
+			}
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg)).
+				Error().To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+		},
+		Entry("an enabled channel", false),
+		Entry("a disabled channel", true),
 	)
 
 	// The Console saves each field edit, so a draft can hold a stream rate above its
@@ -617,4 +737,380 @@ var _ = Describe("Service", func() {
 			})).Error().ToNot(HaveOccurred())
 		},
 	)
+
+	It("Should bound an imported scan rate above 1 GHz by its version", func(
+		ctx SpecContext,
+	) {
+		in := msgpack.EncodedJSON{"rate": 1e10}
+		By("Refusing an import at the current version as a save refuses it")
+		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
+		Expect(saveErr).To(MatchError(ContainSubstring(
+			"rate: must be less than or equal to 1e+09",
+		)))
+		current := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version(), in,
+		)).Normalize(ctx, db))
+		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
+			Error().To(MatchError(saveErr.Error()))
+		By("Lowering the rate of an older import to 1 GHz")
+		older := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version()-1, in,
+		)).Normalize(ctx, db))
+		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
+
+	Describe("Points", func() {
+		var (
+			channels svcchannel.Keys
+			srv      server.Key
+		)
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 2),
+			)
+			srv = createServer(ctx, db, svc.Servers, uuid.UUID{}, racks.EmbeddedKey)
+		})
+
+		It("Should return the slots of a read task", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": srv,
+				"channels": []any{
+					map[string]any{
+						"type": "input_register", "key": "a", "address": 3,
+						"data_type": "uint16", "raw": map[string]any{"channel": 0},
+					},
+					map[string]any{
+						"type": "coil", "key": "b", "address": 4, "name": "pump_on",
+						"channel": channels[0], "disabled": true,
+					},
+				},
+			}))
+			found := MustSucceed(svc.Read.Slots(ctx, db, key))
+			Expect(found).To(HaveLen(3))
+			var s server.Server
+			Expect(svc.Servers.NewRetrieve().
+				Where(server.MatchKeys(srv)).
+				Entry(&s).
+				Exec(ctx, db)).To(Succeed())
+			entry := "Input register 3 of " + s.Name
+			Expect(found[0].Name).To(HaveSuffix("_register_input_3_u16"))
+			Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
+			Expect(found[2].Accepts).To(ContainElement(telem.Uint8T))
+			found[0].Name, found[0].Accepts, found[2].Accepts = "", nil, nil
+			Expect(found).To(Equal([]config.Slot{
+				{
+					Entry:        entry,
+					DataType:     telem.Uint16T,
+					Converts:     true,
+					Path:         []string{"channels", "a", "channel"},
+					Position:     []string{"channels", "0", "channel"},
+					NamePosition: []string{"channels", "0", "name"},
+					Exclusive:    true,
+				},
+				{
+					Entry:     "the raw reading of " + entry,
+					Path:      []string{"channels", "a", "raw", "channel"},
+					Position:  []string{"channels", "0", "raw", "channel"},
+					Exclusive: true,
+					RawOf:     true,
+				},
+				{
+					Name:         "pump_on",
+					Entry:        "Coil 4 of " + s.Name,
+					DataType:     telem.Uint8T,
+					Converts:     true,
+					Path:         []string{"channels", "b", "channel"},
+					Position:     []string{"channels", "1", "channel"},
+					NamePosition: []string{"channels", "1", "name"},
+					Channel:      channels[0],
+					Disabled:     true,
+					Exclusive:    true,
+				},
+			}))
+		})
+
+		DescribeTable("Should take only a float for a register with a scale",
+			func(ctx SpecContext, variant string) {
+				slope := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": srv,
+					"channels": []any{map[string]any{
+						"type": variant, "key": "a", "address": 3,
+						"data_type": "int16", "scale": slope,
+					}},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.Float64T))
+				Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+				Expect(found[0].Converts).To(BeFalse())
+			},
+			Entry("holding", "holding_register"),
+			Entry("input", "input_register"),
+		)
+
+		DescribeTable("Should accept a boolean channel only for an output of one bit",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				ch map[string]any,
+				accepts bool,
+			) {
+				ch["key"], ch["address"] = "a", 7
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv, "channels": []any{ch},
+				}))
+				found := MustSucceed(store().Slots(ctx, db, key))
+				Expect(slices.Contains(found[0].Accepts, telem.BooleanT)).
+					To(Equal(accepts))
+			},
+			Entry("coil output", func() config.Store { return svc.Write },
+				map[string]any{"type": "coil"}, true),
+			Entry("bit output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register_bit", "bit": 5}, true),
+			Entry("register output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register", "data_type": "uint8"},
+				false),
+			Entry("coil input", func() config.Store { return svc.Read },
+				map[string]any{"type": "coil"}, false),
+		)
+
+		DescribeTable("Should take only a float for a register that is a float",
+			func(ctx SpecContext, dataType string, decimals bool) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": srv,
+					"channels": []any{map[string]any{
+						"type": "input_register", "key": "a", "address": 3,
+						"data_type": dataType,
+					}},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.DataType(dataType)))
+				Expect(slices.Contains(found[0].Accepts, telem.Int16T)).
+					To(Equal(!decimals))
+				Expect(found[0].Converts).To(Equal(!decimals))
+			},
+			Entry("float32", "float32", true),
+			Entry("float64", "float64", true),
+			Entry("int16", "int16", false),
+		)
+
+		DescribeTable("Should name the channel of a new entry",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				ch map[string]any,
+				name string,
+				dataType telem.DataType,
+			) {
+				ch["key"], ch["address"] = "a", 7
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv, "channels": []any{ch},
+				}))
+				found := MustSucceed(store().Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].Name).To(HaveSuffix("_" + name))
+				Expect(found[0].DataType).To(Equal(dataType))
+				Expect(found[0].Accepts).To(ContainElement(dataType))
+				Expect(found[0].Converts).To(Equal(
+					dataType != telem.StringT && dataType != telem.Float32T,
+				))
+				misfit := config.MisfitChange
+				if strings.HasSuffix(name, "_cmd") {
+					misfit = config.MisfitKeep
+				}
+				Expect(found[0].Misfit).To(Equal(misfit))
+			},
+			Entry("discrete input", func() config.Store { return svc.Read },
+				map[string]any{"type": "discrete_input"},
+				"discrete_input_7", telem.Uint8T),
+			Entry("holding register", func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register", "data_type": "float32"},
+				"holding_register_input_7_f32", telem.Float32T),
+			Entry("string", func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register_string", "length": 4},
+				"register_input_7_str", telem.StringT),
+			Entry("bit", func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register_bit", "bit": 5},
+				"holding_register_bit_input_7_5", telem.Uint8T),
+			Entry("coil output", func() config.Store { return svc.Write },
+				map[string]any{"type": "coil"},
+				"coil_output_7_cmd", telem.Uint8T),
+			Entry("register output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register", "data_type": "int32"},
+				"holding_register_output_7_i32_cmd", telem.Int32T),
+			Entry("bit output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register_bit", "bit": 5},
+				"holding_register_bit_output_7_5_cmd", telem.Uint8T),
+		)
+
+		It("Should refuse the slots of a task with no server", func(ctx SpecContext) {
+			for _, store := range []config.Store{svc.Read, svc.Write} {
+				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{}))
+				Expect(store.Slots(ctx, db, key)).Error().
+					To(MatchError(ContainSubstring("device: choose a server")))
+			}
+		})
+
+		DescribeTable("Should return the address that a task reads or writes a "+
+			"channel at",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				ch map[string]any,
+				address string,
+			) {
+				ch["address"] = 5
+				enabled := maps.Clone(ch)
+				enabled["key"], enabled["channel"] = "a", channels[0]
+				disabled := maps.Clone(ch)
+				disabled["key"], disabled["channel"] = "b", channels[1]
+				disabled["disabled"] = true
+				ch["key"] = "c"
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device":   srv,
+					"channels": []any{enabled, disabled, ch},
+				}))
+				id := server.ResourceID(srv)
+				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: channels[0], Device: id, Address: address},
+					{
+						Channel:  channels[1],
+						Device:   id,
+						Address:  address,
+						Disabled: true,
+					},
+					{Device: id, Address: address},
+				}))
+			},
+			Entry(
+				"coil read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "coil"},
+				"Coil 5",
+			),
+			Entry(
+				"discrete input read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "discrete_input"},
+				"Discrete input 5",
+			),
+			Entry(
+				"holding register read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register"},
+				"Holding register 5",
+			),
+			Entry(
+				"input register read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register"},
+				"Input register 5",
+			),
+			Entry(
+				"holding register string read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register_string", "length": 4},
+				"Holding register 5",
+			),
+			Entry(
+				"input register string read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register_string", "length": 4},
+				"Input register 5",
+			),
+			Entry(
+				"holding register bit read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register_bit", "bit": 3},
+				"Holding register 5, bit 3",
+			),
+			Entry(
+				"input register bit read",
+				func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register_bit", "bit": 3},
+				"Input register 5, bit 3",
+			),
+			Entry(
+				"coil write",
+				func() config.Store { return svc.Write },
+				map[string]any{"type": "coil"},
+				"Coil 5",
+			),
+			Entry(
+				"holding register write",
+				func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register"},
+				"Holding register 5",
+			),
+			Entry(
+				"holding register bit write",
+				func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register_bit", "bit": 3},
+				"Holding register 5, bit 3",
+			),
+		)
+
+		DescribeTable("Should return the address of the raw readings of a register",
+			func(ctx SpecContext, registerType, address string) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": srv,
+					"channels": []any{map[string]any{
+						"key":     "a",
+						"type":    registerType,
+						"address": 5,
+						"channel": channels[0],
+						"raw":     map[string]any{"channel": channels[1]},
+					}},
+				}))
+				id := server.ResourceID(srv)
+				Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: channels[0], Device: id, Address: address},
+					{Channel: channels[1], Device: id, Address: address},
+				}))
+			},
+			Entry("holding register", "holding_register", "Holding register 5"),
+			Entry("input register", "input_register", "Input register 5"),
+		)
+	})
 })
+
+var _ = bustestutil.DescribeDeviceEdits(
+	func(ctx context.Context) bustestutil.Devices {
+		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		svc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+		}))
+		return bustestutil.Devices{
+			Services: bustestutil.Services{
+				DB:     db,
+				Status: statusSvc,
+				Rack:   openRack(ctx, db, statusSvc),
+			},
+			Stores: []config.Store{svc.Read, svc.Write},
+			Create: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				rack rack.Key,
+			) error {
+				srv := modbustestutil.NewServer(rack)
+				srv.Key = key
+				return svc.Servers.NewWriter(tx).Create(ctx, &srv)
+			},
+			Set: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				set patch.Set,
+			) error {
+				act := server.NewSetAction(server.SetPayload(set))
+				return svc.Servers.NewWriter(tx).Apply(ctx, key, act)
+			},
+		}
+	},
+	patch.Set{Path: []string{"connection", "address", "host"}, Value: "10.0.0.6"},
+)

@@ -70,6 +70,33 @@ class TestLog:
         (record,) = caplog.records
         assert record.getMessage() == "value 1"
 
+    def test_caller(
+        self, base: logging.Logger, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Should name the line that called the logger as the source of each record."""
+        logger = Logger(noop=False, base=base)
+        with caplog.at_level(logging.DEBUG):
+            logger.debug("debug")
+            logger.info("info")
+            logger.warn("warn")
+            logger.error("error")
+        assert {(r.filename, r.funcName) for r in caplog.records} == {
+            ("test_log.py", "test_caller")
+        }
+
+    def test_caller_stacklevel(
+        self, base: logging.Logger, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Should count a given stacklevel from the line that called the logger."""
+
+        def helper() -> None:
+            Logger(noop=False, base=base).info("info", stacklevel=2)
+
+        with caplog.at_level(logging.INFO):
+            helper()
+        (record,) = caplog.records
+        assert record.funcName == "test_caller_stacklevel"
+
 
 class Records(logging.Handler):
     def __init__(self) -> None:

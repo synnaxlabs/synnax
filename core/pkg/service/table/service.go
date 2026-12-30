@@ -76,7 +76,6 @@ func (c ServiceConfig) Validate() error {
 
 // Service is the primary service for retrieving and modifying tables from Synnax.
 type Service struct {
-	cfg     ServiceConfig
 	closer  io.MultiCloser
 	table   *gorp.Table[Key, *Table]
 	indexes indexes
@@ -92,7 +91,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
 		state:   actions.NewState[Key, Action](cfg.DB),
 		indexes: newIndexes(),
 	}
@@ -157,8 +155,18 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		tbl:        s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored table whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of tables.

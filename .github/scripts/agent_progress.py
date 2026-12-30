@@ -617,7 +617,8 @@ def summary(
     none = [p for p in prs if not any(t.startswith("review/") for t in tiers(p))]
     out = [
         f"*Bug hunt*: {_plural(len(prs), 'PR')} opened. {status} <{run_url}|Run>",
-        "Label - Classify can still raise a tier and request a review.",
+        "Label - Classify can still raise a tier. A review/human PR asks for a review"
+        " once it is ready.",
     ]
     if new or waiting:
         out += ["", "*Needs your review*", *map(line, new)]

@@ -21,6 +21,7 @@ const policy = (
   key = uuid.create(),
 ): access.policy.Policy => ({
   key,
+  handle: "test",
   name: "test",
   objects,
   actions,
@@ -146,7 +147,7 @@ describe("allowRequest", () => {
       ).toBe(false);
     });
 
-    it("should allow the subject to retrieve the policies of its roles alone", () => {
+    it("should allow the subject to retrieve the policies of its role alone", () => {
       const own = policy([id("channel", "1")], ["update"]);
       const policies = [own];
       expect(

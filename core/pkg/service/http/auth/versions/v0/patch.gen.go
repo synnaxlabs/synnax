@@ -110,7 +110,7 @@ func (ba *BasicAuth) Patch(c patch.Cursor) error {
 	case "username":
 		return patch.Value(&ba.Username, c.Next())
 	case "password":
-		return patch.Value(&ba.Password, c.Next())
+		return patch.OptionalValue(&ba.Password, c.Next())
 	default:
 		return c.UnknownField()
 	}

@@ -30,7 +30,7 @@ Four rules apply to every pattern:
 ```arc channels="start_cmd, stop_cmd, press_vlv_cmd" bodies="test, idle, run, done"
 import ranges
 
-sequence test {
+sequence test() {
     run_key str $= ""
     stage idle {
         start_cmd == 1 => run
@@ -47,10 +47,10 @@ sequence test {
     }
 }
 
-true => test
+true => test()
 ```
 
-`true => test` starts the sequence when the automation starts. Each time `run` starts,
+`true => test()` starts the sequence when the automation starts. Each time `run` starts,
 Arc creates a new range named `Hotfire`. `done` sets the end of that range to the
 current time. All the runs have the same name, so find a run by its time in the
 [range explorer](/reference/ranges/find).
@@ -66,7 +66,7 @@ section of the [range overview](/reference/ranges/find#range-overview) of the ru
 import ranges
 import time
 
-sequence test {
+sequence test() {
     run_key str $= ""
     hold_key str $= ""
     stage idle {
@@ -94,7 +94,7 @@ sequence test {
     }
 }
 
-true => test
+true => test()
 ```
 
 Each child range needs its own variable. Here, `hold_key` holds the key of the `Hold`
@@ -110,7 +110,7 @@ stopped and why.
 ```arc channels="start_cmd, abort_cmd, press_vlv_cmd, vent_vlv_cmd, tank_pt" bodies="test, idle, pressurize, vent, abort, done, safe"
 import ranges
 
-sequence test {
+sequence test() {
     run_key str $= ""
     abort_key str $= ""
     stage idle {
@@ -147,7 +147,7 @@ sequence test {
     }
 }
 
-true => test
+true => test()
 ```
 
 The abort path ends in its own stage, `safe`. Do not end `abort_key` in `done`: after a
@@ -164,7 +164,7 @@ back. Use two limits, so that a value near one limit does not create many short 
 ```arc channels="tank_pt" bodies="watch, normal, high, recovered"
 import ranges
 
-sequence watch {
+sequence watch() {
     range_key str $= ""
     stage normal {
         tank_pt > 600.0 => high
@@ -179,7 +179,7 @@ sequence watch {
     }
 }
 
-true => watch
+true => watch()
 ```
 
 `normal` runs only before the first range. `recovered` ends each range after it, so

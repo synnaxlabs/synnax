@@ -132,7 +132,7 @@ func (s *scanner) Check(ctx context.Context, b broker.Broker) error {
 		return errReconnecting
 	}
 	var cfg clientConfig
-	if err = s.brokers.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.brokers.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		cfg, err = s.brokers.clientConfig(ctx, snap, b)
 		return err
 	}); err != nil {

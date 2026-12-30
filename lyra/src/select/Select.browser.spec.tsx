@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import {
   afterEach,
   assert,
@@ -34,7 +34,7 @@ import { Menu } from "@/menu";
 import type { position } from "@/position";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, placed, renderThemed, resolve } from "@/styletest";
 import { Tag } from "@/tag";
 import { Text } from "@/text";
 
@@ -58,7 +58,7 @@ const renderTwoLineOptions = async (): Promise<Element[]> => {
   );
   // The dialog caps its height once it is placed, and it shows only then.
   const dialog = getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return getByRole("option").elements();
 };
 
@@ -163,17 +163,16 @@ const renderCheckable = async (
 const FOOTER_HEIGHT = 100;
 const KEYS = Array.from({ length: 30 }, (_, i) => `key-${i}`);
 
-const renderFooter = async (): Promise<Element> => {
+const renderFooter = async (
+  footer: ReactNode = <div style={{ height: FOOTER_HEIGHT }} />,
+): Promise<HTMLElement> => {
   const { getByText } = await renderThemed(
     <Shortcut.Provider>
       <Dialog.Frame>
         <Select.Frame<string, undefined> data={KEYS} onChange={() => {}}>
           <Select.SingleTrigger placeholder="Pick" />
           <Select.Dialog>
-            <Select.Body<string>
-              resourceName="key"
-              footer={<div id="footer" style={{ height: FOOTER_HEIGHT }} />}
-            >
+            <Select.Body<string> resourceName="key" footer={footer}>
               {({ key, ...p }) => (
                 <Select.Item key={key} {...p}>
                   {p.itemKey}
@@ -188,8 +187,19 @@ const renderFooter = async (): Promise<Element> => {
   await userEvent.click(getByText("Pick").element());
   const dialog = page.getByRole("dialog");
   await expect.element(dialog).toBeVisible();
-  await expect.poll(() => computed(dialog.element(), "opacity")).toBe("1");
-  return document.getElementById("footer") as Element;
+  await placed(dialog.element());
+  return document.querySelector(".lyra-select__body") as HTMLElement;
+};
+
+// An option can leave the footer while the dialog is open, as Select.CreateItem does.
+const LeavingButton = (): ReactNode => {
+  const [shown, setShown] = useState(true);
+  if (!shown) return null;
+  return (
+    <Button.CreateListItem size="small" onClick={() => setShown(false)}>
+      Create key
+    </Button.CreateListItem>
+  );
 };
 
 const MANY_KEYS = Array.from({ length: 60 }, (_, i) => `key-${i}`);
@@ -238,7 +248,7 @@ const renderChoice = async (select: ReactElement): Promise<Element> => {
 const openDialog = async (trigger: Element): Promise<Element> => {
   await userEvent.click(trigger);
   const dialog = page.getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return dialog;
 };
 
@@ -273,12 +283,9 @@ const renderPinnedOptions = async (
             <Select.Body<string>
               resourceName="key"
               footer={
-                <>
-                  <Menu.Divider />
-                  <Select.Item<string> itemKey="none" textValue="No key">
-                    No key
-                  </Select.Item>
-                </>
+                <Select.Item<string> itemKey="none" textValue="No key">
+                  No key
+                </Select.Item>
               }
             >
               {({ key, ...p }) => (
@@ -294,7 +301,7 @@ const renderPinnedOptions = async (
   );
   await userEvent.click(page.getByText("Pick"));
   const dialog = page.getByRole("dialog", { name: "Key" });
-  await expect.poll(() => computed(dialog.element(), "opacity")).toBe("1");
+  await placed(dialog.element());
   const body = document.querySelector(".lyra-select__body") as HTMLElement;
   const rect = (selector: string): DOMRect =>
     (document.querySelector(selector) as Element).getBoundingClientRect();
@@ -305,7 +312,7 @@ const renderPinnedOptions = async (
       .getByRole("option", { name: "alpha" })
       .element()
       .getBoundingClientRect(),
-    divider: rect(".lyra-select__body > .lyra-menu__divider"),
+    divider: rect(".lyra-select__body > .lyra-select__divider"),
     pinned: page
       .getByRole("option", { name: "No key" })
       .element()
@@ -353,7 +360,7 @@ const renderDescribedOptions = async (
     </div>,
   );
   const dialog = getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return getByRole("option")
     .elements()
     .map((option) => {
@@ -559,7 +566,7 @@ const inWindow = (): boolean => {
 const openAt = async (tag: HTMLElement): Promise<number> => {
   await userEvent.click(tag);
   const dialog = page.getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return dialogBox().left;
 };
 
@@ -607,7 +614,7 @@ const renderSearchless = async (
   );
   await userEvent.click(getByRole("button", { name: multiple ? "Levels" : /^Level/ }));
   const dialog = getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   // The first arrow key moves on from the choice.
   await userEvent.keyboard("{ArrowDown}{Enter}");
   await expect.poll(() => onChange).toHaveBeenCalledOnce();
@@ -819,7 +826,7 @@ describe("Select", () => {
       );
       await userEvent.click(page.getByText("Stage"));
       const dialog = page.getByRole("dialog", { name: "Stage" });
-      await expect.poll(() => computed(dialog.element(), "opacity")).toBe("1");
+      await placed(dialog.element());
       return onChange;
     };
 
@@ -1401,8 +1408,8 @@ describe("Select", () => {
 
   describe("footer", () => {
     it("should keep its height when the list overflows the dialog", async () => {
-      const footer = await renderFooter();
-      expect(footer.getBoundingClientRect().height).toBe(FOOTER_HEIGHT);
+      const { lastElementChild: footer } = await renderFooter();
+      expect(footer?.getBoundingClientRect().height).toBe(FOOTER_HEIGHT);
     });
 
     it("should line up its options and divider with the options of the list", async () => {
@@ -1424,11 +1431,38 @@ describe("Select", () => {
     });
 
     it("should not inset a footer that pins no option", async () => {
-      const footer = await renderFooter();
-      const body = footer.parentElement as HTMLElement;
-      expect(footer.getBoundingClientRect().left).toBe(
+      const body = await renderFooter();
+      expect(body.lastElementChild?.getBoundingClientRect().left).toBe(
         body.getBoundingClientRect().left + body.clientLeft,
       );
+    });
+
+    it("should set a create button apart with the space it has at its sides", async () => {
+      const body = await renderFooter(
+        <Button.CreateListItem size="small">Create key</Button.CreateListItem>,
+      );
+      const button = page.getByRole("button", { name: "Create key" }).element();
+      const line = body.querySelector(".lyra-select__divider") as Element;
+      const { left, top } = button.getBoundingClientRect();
+      const { left: lineLeft, bottom } = line.getBoundingClientRect();
+      expect(lineLeft).toBe(left);
+      expect(top - bottom).toBe(
+        left - body.getBoundingClientRect().left - body.clientLeft,
+      );
+    });
+
+    it("should draw no divider above a hint", async () => {
+      const body = await renderFooter(<Text.Text>Or type a time</Text.Text>);
+      const line = body.querySelector(".lyra-select__divider") as Element;
+      expect(computed(line, "display")).toBe("none");
+    });
+
+    it("should hide its divider once nothing is left under it", async () => {
+      const body = await renderFooter(<LeavingButton />);
+      const line = body.querySelector(".lyra-select__divider") as Element;
+      expect(computed(line, "display")).not.toBe("none");
+      await userEvent.click(page.getByRole("button", { name: "Create key" }));
+      await expect.poll(() => computed(line, "display")).toBe("none");
     });
   });
 
@@ -1555,6 +1589,22 @@ describe("Select", () => {
       );
     });
 
+    it("should keep the cards of a row at the same height", async () => {
+      const { getByRole } = await renderThemed(
+        <Select.Buttons value={1} onChange={() => {}} variant="card">
+          <Select.Item itemKey={1}>One</Select.Item>
+          <Select.Item itemKey={2}>
+            <Text.Text>Two</Text.Text>
+            <Text.Text>Description</Text.Text>
+          </Select.Item>
+        </Select.Buttons>,
+      );
+      const [short, tall] = getByRole("button").elements();
+      expect(short.getBoundingClientRect().height).toBe(
+        tall.getBoundingClientRect().height,
+      );
+    });
+
     it("should rest an unchosen card half a gray step above the page", async () => {
       const button = await renderButtons("card");
       const card = button("A much longer second option");
@@ -1610,7 +1660,7 @@ describe("Select", () => {
       await expect.poll(() => scroll.scrollHeight).toBeGreaterThan(5000);
       // The dialog scrolls to its choice a frame after it shows.
       const dialog = getByRole("dialog").element();
-      await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+      await placed(dialog);
       await scheduler.nextFrame();
       scroll.scrollTop = scroll.scrollHeight;
       await expect.poll(() => getByText("old-199").elements().length).toBe(1);

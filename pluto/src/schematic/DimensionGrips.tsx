@@ -11,6 +11,7 @@ import "@/schematic/DimensionGrips.css";
 
 import { schematic } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
+import { Tooltip as LyraTooltip } from "@synnaxlabs/lyra/tooltip";
 import { box, direction, xy } from "@synnaxlabs/x";
 import {
   Position,
@@ -21,24 +22,18 @@ import {
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { CSS } from "@/css";
-import { Handle } from "@/schematic/node/common/handle";
-import type { Dimension } from "@/schematic/node/symbol/dimensions";
-import {
-  beginEdit,
-  type Edit,
-  type Measurement,
-  measurementsOf,
-} from "@/schematic/node/symbol/measurements";
+import { Node } from "@/schematic/node";
 import {
   useConfigs,
   useParentOf,
   usePinned,
   useSingleDispatch,
 } from "@/schematic/queries";
+import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
 
-interface Target extends Measurement {
-  grip: Dimension;
+interface Target extends Node.Measurement {
+  grip: Node.Dimension;
   config: schematic.SymbolNodeConfig;
 }
 
@@ -46,7 +41,7 @@ interface GripProps {
   target: Target;
   others: Target[];
   highlighted: boolean;
-  onHover: (key?: Dimension["key"]) => void;
+  onHover: (key?: Node.Dimension["key"]) => void;
 }
 
 const Grip = ({
@@ -64,49 +59,40 @@ const Grip = ({
   const node = useNodesStore((s) => s.nodeLookup.get(key));
   const [dx, dy, zoom] = useViewportStore((s) => s.transform);
   const dispatch = useSingleDispatch();
-  const side = Handle.smart(
+  const side = Node.Handle.smart(
     grip.axis === "x" ? (mirrored ? "left" : "right") : "bottom",
     orientation,
   );
   const horizontal = direction.construct(side) === "x";
   const sign = side === Position.Left || side === Position.Top ? -1 : 1;
-  const drag = useRef<Edit | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const drag = useRef<Node.Edit | null>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const dragging = anchor != null;
   const move = (distance: number): void => {
     if (drag.current == null) return;
     const actions = drag.current(distance, true).updates.flatMap(schematic.setChanged);
     if (actions.length > 0) dispatch(actions);
   };
-  const cancel = (): void => {
-    move(0);
+  const finish = (): void => {
     drag.current = null;
+    setAnchor(null);
+    onHover();
   };
-  useEffect(() => {
-    if (!dragging) return;
-    const handleKey = (e: KeyboardEvent): void => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      cancel();
-    };
-    window.addEventListener("keydown", handleKey, true);
-    return () => window.removeEventListener("keydown", handleKey, true);
-  }, [dragging, cancel]);
   const start = Cursor.useDrag({
     preventDefault: true,
-    onStart: () => {
-      drag.current = beginEdit([target, ...others]);
-      setDragging(true);
+    onStart: (_, el) => {
+      drag.current = Node.beginEdit([target, ...others]);
+      setAnchor(el);
       onHover(grip.key);
     },
     onMove: (b) => {
       const { signedWidth, signedHeight } = box.signedDims(b);
       move((sign * (horizontal ? signedWidth : signedHeight) * grip.multiplier) / zoom);
     },
-    onEnd: (_, e) => {
-      if (e.type === "pointercancel") cancel();
-      drag.current = null;
-      setDragging(false);
-      onHover();
+    onEnd: finish,
+    onCancel: () => {
+      move(0);
+      finish();
     },
   });
   if (node?.measured.width == null || node.measured.height == null) return null;
@@ -116,41 +102,48 @@ const Grip = ({
   const turned = direction.construct(orientation) === "y";
   const left = (1 + grip.at.x * scale) / (turned ? height : width);
   const top = (1 + grip.at.y * scale) / (turned ? width : height);
-  const at = Handle.adjust(top * 100, (mirrored ? 1 - left : left) * 100, orientation);
+  const at = Node.Handle.adjust(
+    top * 100,
+    (mirrored ? 1 - left : left) * 100,
+    orientation,
+  );
   const { x, y } = node.internals.positionAbsolute;
-  const label = `${grip.label} · ${Number(target.value.toFixed(2))} px`;
+  const label = Node.Grid.resizeLabel(target);
   return (
-    <div
-      className={CSS.cls(
-        CSS.B("dimension-grip"),
-        Cursor.DRAG_CLASS,
-        "nodrag",
-        "nopan",
-        highlighted && CSS.BM("dimension-grip", "highlighted"),
-      )}
-      data-dimension-node={key}
-      data-dimension={grip.key}
-      title={label}
-      style={{
-        left: dx + zoom * (x + (width * at.left) / 100),
-        top: dy + zoom * (y + (height * at.top) / 100),
-        cursor: horizontal ? "ew-resize" : "ns-resize",
-      }}
-      onPointerEnter={() => onHover(grip.key)}
-      onPointerLeave={() => {
-        if (!dragging) onHover();
-      }}
-      onPointerDown={start}
-    >
-      {dragging && <span>{label}</span>}
-    </div>
+    <LyraTooltip.Dialog hide={dragging}>
+      <Tooltip.ReadoutText label={label} />
+      <div
+        className={CSS.cls(
+          CSS.B("dimension-grip"),
+          Cursor.DRAG_CLASS,
+          "nodrag",
+          "nopan",
+          highlighted && CSS.BM("dimension-grip", "highlighted"),
+        )}
+        data-dimension-node={key}
+        data-dimension={grip.key}
+        aria-label={label}
+        style={{
+          left: dx + zoom * (x + (width * at.left) / 100),
+          top: dy + zoom * (y + (height * at.top) / 100),
+          cursor: horizontal ? "ew-resize" : "ns-resize",
+        }}
+        onPointerEnter={() => onHover(grip.key)}
+        onPointerLeave={() => {
+          if (!dragging) onHover();
+        }}
+        onPointerDown={start}
+      >
+        {dragging && <Node.Grid.Readout anchor={anchor} label={label} />}
+      </div>
+    </LyraTooltip.Dialog>
   );
 };
 
 const Handles = ({ targets }: { targets: Target[] }): ReactElement => {
   const domNode = useOptionsStore((s) => s.domNode);
   const [hovered, setHovered] = useState<string>();
-  const [field, setField] = useState<Dimension["key"]>();
+  const [field, setField] = useState<Node.Dimension["key"]>();
   useEffect(() => {
     if (domNode == null) return;
     const handleMove = (e: PointerEvent): void => {
@@ -204,8 +197,8 @@ export const DimensionGrips = ({
   const configs = useConfigs({ keys: selected });
   const pinned = usePinned();
   const parentOf = useParentOf();
-  const tubesOf = Handle.useTubes();
-  const targets = measurementsOf(configs, tubesOf).filter(
+  const tubesOf = Node.Handle.useAllTubes();
+  const targets = Node.measurementsOf(configs, tubesOf).filter(
     (t): t is Target =>
       t.grip != null && !pinned.has(t.key) && !configs.has(parentOf.get(t.key) ?? ""),
   );

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group } from "@/group";
 import { createOf, reduceAll } from "@/mqtt/broker/actions";
 import {
   type Action,
@@ -57,7 +56,7 @@ export interface ClientConfig extends statused.Config {}
  * broker is invalid or its key exists, or if its rack, password, or certificates do not
  * exist.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -65,14 +64,6 @@ export class Client extends statused.Client<
   New,
   "brokers"
 > {
-  /**
-   * Builds requests that move brokers between groups. The group must sit under the rack
-   * of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "mqtt_broker",

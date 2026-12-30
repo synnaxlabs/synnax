@@ -22,8 +22,15 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/net/json.gen.h"
 
-#include "core/pkg/api/tcp/server/pb/tcp_server.pb.h"
-#include "core/pkg/transport/grpc/tcp/server/server.pb.h"
+namespace api::tcp_server::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace grpc::tcp_server {
+class CreateRequest;
+class CreateResponse;
+}
 
 namespace synnax::tcp::server {
 /// @brief the transport that creates TCP servers.

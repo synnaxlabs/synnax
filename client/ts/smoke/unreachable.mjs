@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Synnax } from "@synnaxlabs/client";
-import { Unreachable } from "@synnaxlabs/freighter";
+import { Synnax, Unreachable } from "@synnaxlabs/client";
 
 // Throws unless a request to the closed port fails with Unreachable.
 export const checkUnreachable = async (port) => {

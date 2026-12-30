@@ -12,6 +12,8 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
 from synnax.rack import Key as RackKey
 from synnax.tcp.server.actions_gen import Action
 from synnax.tcp.server.types_gen import (
@@ -30,6 +32,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     servers: list[Server]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -45,21 +48,30 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, servers: Server) -> Server: ...
+    def create(self, servers: Server, *, rename_if_taken: bool = ...) -> Server: ...
 
     @overload
-    def create(self, servers: list[Server]) -> list[Server]: ...
+    def create(
+        self, servers: list[Server], *, rename_if_taken: bool = ...
+    ) -> list[Server]: ...
 
-    def create(self, servers: Server | list[Server]) -> Server | list[Server]:
+    def create(
+        self, servers: Server | list[Server], *, rename_if_taken: bool = False
+    ) -> Server | list[Server]:
         """Creates servers. The Core gives each new server a pending status.
 
         :param servers: The servers to create.
+        :param rename_if_taken: Whether a server whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored servers, without their statuses.
         :raises ValidationError: If a server is invalid, its rack does not exist, or
             another server holds its key.
         """
         is_single = not isinstance(servers, list)
-        req = _CreateRequest(servers=normalize(servers))
+        req = _CreateRequest(
+            servers=normalize(servers), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/tcp/server/create", req, _CreateResponse)
         return res.servers[0] if is_single else res.servers
 
@@ -83,6 +95,15 @@ class Client:
         self._client.send(
             "/tcp/server/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves TCP servers into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the TCP servers into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/tcp/server/dispatch", keys, group)
 
     @overload
     def retrieve(self, key: Key, /, *, include_status: bool = ...) -> Server: ...

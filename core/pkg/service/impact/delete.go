@@ -50,10 +50,7 @@ type batch struct {
 
 // CompareEntries orders entries by record type, then key.
 func CompareEntries(a, b Entry) int {
-	return cmp.Or(
-		strings.Compare(string(a.Record.Type), string(b.Record.Type)),
-		strings.Compare(a.Record.Key, b.Record.Key),
-	)
+	return compareRecords(a.Record, b.Record)
 }
 
 // planDelete plans the delete of records, as seen by snap, through the Deleter of each
@@ -102,29 +99,38 @@ func (s *Service) planDelete(
 	if err := s.addEntries(&p, removed, allowed); err != nil {
 		return planned{}, err
 	}
+	if listed {
+		if err := s.addListed(ctx, snap, &p); err != nil {
+			return planned{}, err
+		}
+	}
+	return p, nil
+}
+
+// addListed adds to p the Entries of the Deleter of each batch, less those of records
+// that p removes and those whose notes an entry of p takes.
+func (s *Service) addListed(ctx context.Context, snap gorp.Snapshot, p *planned) error {
 	added := false
 	for _, b := range p.batches {
-		if !listed || b.deleter.Entries == nil {
+		if b.deleter.Entries == nil {
 			continue
 		}
 		more, err := b.deleter.Entries(ctx, snap, b.removed, b.effects)
 		if err != nil {
-			return planned{}, err
+			return err
 		}
 		for _, e := range more {
-			if p.removes(e.Record) {
+			if p.removes(e.Record) || s.foldNotes(p, e) {
 				continue
 			}
-			if !s.foldNotes(&p, e) {
-				p.Entries = append(p.Entries, e)
-				added = true
-			}
+			p.Entries = append(p.Entries, e)
+			added = true
 		}
 	}
 	if added {
 		slices.SortFunc(p.Entries, CompareEntries)
 	}
-	return p, nil
+	return nil
 }
 
 // orderBatches orders p.batches so that each batch that removes a holder of a record of

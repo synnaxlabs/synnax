@@ -104,14 +104,14 @@ func structDefaultFills(
 	val resolution.ExpressionValue,
 	data *templateData,
 ) []defaultFillData {
-	resolved, _, ok := resolution.Dealias(structRef, data.table)
+	resolved, ref, ok := resolution.Dealias(structRef, data.table)
 	if !ok {
 		return nil
 	}
 	if _, ok := resolved.Form.(resolution.StructForm); !ok {
 		return nil
 	}
-	fields := resolution.UnifiedFields(resolved, data.table)
+	fields := instanceFields(resolved, ref, data)
 	// SetDefaults fills a type that sets defaults before these fills run, so a zero
 	// leaf must be written out to override it.
 	defaulted := typeSetsDefaults(structRef, data, set.New[string]())
@@ -124,6 +124,17 @@ func structDefaultFills(
 			continue
 		}
 		selector := prefix + "." + naming.GetFieldName(f)
+		if f.Optional && !typemap.Nilable(f.Type, data.table) {
+			if fill, ok := optionalComponentFill(
+				selector,
+				f.Type,
+				comp.Value,
+				data,
+			); ok {
+				fills = append(fills, fill)
+			}
+			continue
+		}
 		if comp.Value.Kind == resolution.ValueKindStruct {
 			if fill, ok := unionLiteralFill(selector, f.Type, comp.Value, data); ok {
 				fills = append(fills, fill)
@@ -144,6 +155,28 @@ func structDefaultFills(
 		}
 	}
 	return fills
+}
+
+// optionalComponentFill returns the fill that points the optional component selector
+// of a struct-literal default at a new value built from val. It returns ok=false when
+// val has no Go rendering.
+func optionalComponentFill(
+	selector string,
+	typeRef resolution.TypeRef,
+	val resolution.ExpressionValue,
+	data *templateData,
+) (defaultFillData, bool) {
+	goType := stripPointer(data.resolver.ResolveTypeRef(typeRef, data.ctx))
+	next := 1
+	lines, ok := literalAssignments("v0", typeRef, true, false, val, data, &next)
+	if !ok {
+		return defaultFillData{}, false
+	}
+	return defaultFillData{
+		GoName: selector,
+		Expr:   "v0",
+		Setup:  append([]string{"var v0 *" + goType}, lines...),
+	}, true
 }
 
 // overrideFills returns the fills of a field that restates an inherited field's
@@ -391,6 +424,9 @@ func literalAssignments(
 		if !ok {
 			return nil, false
 		}
+		if optional && !typemap.Nilable(typeRef, data.table) {
+			expr = "&" + expr
+		}
 		return append(setup, selector+" = "+expr), true
 	case resolution.ValueKindIdent:
 		if lines, ok := emptyVariantAssignments(
@@ -443,13 +479,7 @@ func structLiteralAssignments(
 	if !ok {
 		return nil, false
 	}
-	fields := resolution.UnifiedFields(resolved, data.table)
-	if form, ok := resolved.Form.(resolution.StructForm); ok && form.IsGeneric() {
-		fields = lo.Map(fields, func(f resolution.Field, _ int) resolution.Field {
-			f.Type = bindTypeArgs(f.Type, form.TypeParams, structRef.TypeArgs, data)
-			return f
-		})
-	}
+	fields := instanceFields(resolved, structRef, data)
 	sub, ok := fieldAssignments(selector, fields, v.Fields, defaulted, data, next)
 	if !ok {
 		return nil, false
@@ -490,10 +520,29 @@ func emptyVariantAssignments(
 	return append(lines, selector+".Variant = "+expr), true
 }
 
+// instanceFields returns the fields of the struct resolved, with the type arguments of
+// ref, its reference, bound.
+func instanceFields(
+	resolved resolution.Type,
+	ref resolution.TypeRef,
+	data *templateData,
+) []resolution.Field {
+	fields := resolution.UnifiedFields(resolved, data.table)
+	form, ok := resolved.Form.(resolution.StructForm)
+	if !ok || !form.IsGeneric() {
+		return fields
+	}
+	return lo.Map(fields, func(f resolution.Field, _ int) resolution.Field {
+		f.Type = bindTypeArgs(f.Type, form.TypeParams, ref.TypeArgs, data)
+		return f
+	})
+}
+
 // bindTypeArgs returns ref with each of params replaced by the type argument at its
 // position in args, so a generic struct's field types name its concrete instantiation.
-// When the resolver renders defaulted parameters as their defaults, a defaulted
-// parameter stays unbound so the field keeps the type its declaration has.
+// A defaulted parameter with no argument, or any defaulted parameter when the resolver
+// renders defaulted parameters as their defaults, takes its default, which is the type
+// its declaration has.
 func bindTypeArgs(
 	ref resolution.TypeRef,
 	params []resolution.TypeParam,
@@ -502,13 +551,16 @@ func bindTypeArgs(
 ) resolution.TypeRef {
 	if ref.IsTypeParam() {
 		for i, p := range params {
-			if p.Name != ref.TypeParam.Name || i >= len(args) {
+			if p.Name != ref.TypeParam.Name {
 				continue
 			}
-			if p.HasDefault() && data.ctx.SubstituteDefaultedTypeParams {
-				return ref
+			if p.HasDefault() &&
+				(i >= len(args) || data.ctx.SubstituteDefaultedTypeParams) {
+				return bindTypeArgs(*p.Default, params, args, data)
 			}
-			return args[i]
+			if i < len(args) {
+				return args[i]
+			}
 		}
 		return ref
 	}
@@ -616,7 +668,7 @@ func goLiteral(
 ) (string, bool) {
 	switch v.Kind {
 	case resolution.ValueKindString:
-		return strconv.Quote(v.StringValue), true
+		return stringLiteral(typeRef, v.StringValue, data), true
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(v.IntValue, 10), true
 	case resolution.ValueKindFloat:
@@ -636,6 +688,26 @@ func goLiteral(
 	return "", false
 }
 
+// stringLiteral renders the string default v of a field of type typeRef: a parsed UUID
+// for a uuid, and a quoted string for any other type.
+func stringLiteral(
+	typeRef resolution.TypeRef,
+	v string,
+	data *templateData,
+) string {
+	lit := strconv.Quote(v)
+	if resolution.PrimitiveBase(typeRef, data.table) != "uuid" {
+		return lit
+	}
+	data.AddExternal(uuidImportPath)
+	parsed := "uuid.MustParse(" + lit + ")"
+	goType := stripPointer(data.resolver.ResolveTypeRef(typeRef, data.ctx))
+	if goType == "uuid.UUID" {
+		return parsed
+	}
+	return goType + "(" + parsed + ")"
+}
+
 // scalarFill returns the fill assigning the scalar or enum default d to the Go selector
 // goName of type typeRef. It returns ok=false when d equals the type's zero value, so
 // there is nothing to fill.
@@ -652,7 +724,7 @@ func scalarFill(
 		}
 		return defaultFillData{
 			GoName: goName,
-			Expr:   strconv.Quote(d.StringValue),
+			Expr:   stringLiteral(typeRef, d.StringValue, data),
 		}, true
 	case resolution.ValueKindInt:
 		if d.IntValue == 0 {
@@ -671,31 +743,7 @@ func scalarFill(
 			Expr:   strconv.FormatFloat(d.FloatValue, 'g', -1, 64),
 		}, true
 	case resolution.ValueKindIdent:
-		if expr, defaulted, ok := emptyVariant(d.IdentValue, typeRef, data); ok {
-			// The wrapper holds the active variant behind a nil-able interface, so
-			// the fill targets that field rather than the wrapper itself.
-			fill := defaultFillData{
-				GoName: goName + ".Variant",
-				Expr:   expr,
-			}
-			if defaulted {
-				fill.Setup = []string{"v0 := " + expr, "v0.SetDefaults()"}
-				fill.Expr = "v0"
-			}
-			return fill, true
-		}
-		ev, ok := validation.ResolveEnumVariant(d.IdentValue, typeRef, data.table)
-		if !ok {
-			return defaultFillData{}, false
-		}
-		form := resolution.MustForm[resolution.EnumForm](ev.Type)
-		if form.IsIntEnum && ev.Variant.IntValue() == 0 {
-			return defaultFillData{}, false
-		}
-		return defaultFillData{
-			GoName: goName,
-			Expr:   enumConstRef(typeRef, ev, data),
-		}, true
+		return identFill(goName, typeRef, d.IdentValue, data)
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
@@ -703,6 +751,41 @@ func scalarFill(
 		panic(fmt.Sprintf("unknown value kind %d", d.Kind))
 	}
 	return defaultFillData{}, false
+}
+
+// identFill returns the fill of the field goName of type typeRef with the default
+// ident, an enum member or a union variant, and false when the field needs no fill.
+func identFill(
+	goName string,
+	typeRef resolution.TypeRef,
+	ident string,
+	data *templateData,
+) (defaultFillData, bool) {
+	if expr, defaulted, ok := emptyVariant(ident, typeRef, data); ok {
+		// The wrapper holds the active variant behind a nil-able interface, so
+		// the fill targets that field rather than the wrapper itself.
+		fill := defaultFillData{
+			GoName: goName + ".Variant",
+			Expr:   expr,
+		}
+		if defaulted {
+			fill.Setup = []string{"v0 := " + expr, "v0.SetDefaults()"}
+			fill.Expr = "v0"
+		}
+		return fill, true
+	}
+	ev, ok := validation.ResolveEnumVariant(ident, typeRef, data.table)
+	if !ok {
+		return defaultFillData{}, false
+	}
+	form := resolution.MustForm[resolution.EnumForm](ev.Type)
+	if form.IsIntEnum && ev.Variant.IntValue() == 0 {
+		return defaultFillData{}, false
+	}
+	return defaultFillData{
+		GoName: goName,
+		Expr:   enumConstRef(typeRef, ev, data),
+	}, true
 }
 
 // emptyVariant renders the empty Go variant struct that a bare-name union default such
@@ -870,15 +953,7 @@ func itemRules(field resolution.Field, table *resolution.Table) *validation.Rule
 	if !ok {
 		return nil
 	}
-	chain := validation.TypeChain(item, table)
-	rules := validation.TypeRules(chain)
-	if m := validation.TypeMatches(chain, "go"); m != nil {
-		rules.Pattern, rules.PatternMessage = &m.Pattern, nil
-		if m.Message != "" {
-			rules.PatternMessage = &m.Message
-		}
-	}
-	return rules
+	return validation.LangTypeRules(validation.TypeChain(item, table), "go")
 }
 
 // itemChecks returns the checks of the type rules of each item of a list, fixed-size
@@ -942,7 +1017,7 @@ func scalarChecks(
 	var checks []constraintCheckData
 	switch {
 	case base == "uuid":
-		if required {
+		if required || rules.NonNil {
 			checks = append(checks, check("non_zero", ""))
 		}
 	case resolution.IsStringPrimitive(base):
@@ -1079,10 +1154,7 @@ func goLessThanCheck(
 // goPattern returns the pattern rule that field sets for Go: the @go validate pattern
 // of the field or its type chain, or else their @validate pattern.
 func goPattern(field resolution.Field, table *resolution.Table) *validation.Match {
-	if m := validation.FieldMatches(field, table, "go"); m != nil {
-		return m
-	}
-	rules := validation.FieldRules(field, table)
+	rules := validation.LangFieldRules(field, table, "go")
 	if rules.Pattern == nil {
 		return nil
 	}
@@ -1212,7 +1284,7 @@ func goEnumCheck(field resolution.Field, data *templateData) (enumCheckData, boo
 	}
 	return enumCheckData{
 		GoName:    naming.GetFieldName(field),
-		FieldName: field.Name,
+		FieldName: casing.FieldSnake(field.Name),
 		Optional:  field.Optional,
 		MapKey:    mapKey,
 	}, true
@@ -1292,6 +1364,9 @@ type methodRule struct {
 	skip fieldHasOwn
 	// everyUnion reports that every union emits the method.
 	everyUnion bool
+	// typeHasOwn reports that a struct is itself a reason to emit the method, or is
+	// nil when no struct is.
+	typeHasOwn func(resolution.Type) bool
 }
 
 // validateRule makes every union emit Validate, which rejects a union with no
@@ -1300,6 +1375,9 @@ var validateRule = methodRule{
 	hasOwn:     validateHasOwn,
 	skip:       validateSkip,
 	everyUnion: true,
+	typeHasOwn: func(t resolution.Type) bool {
+		return validation.SamplesPerReadOf(t) != nil
+	},
 }
 
 // validateSkip reports whether a field carries `@validate skip`, excluding it from
@@ -1401,6 +1479,9 @@ func structNeedsMethod(
 ) bool {
 	if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
 		return false
+	}
+	if rule.typeHasOwn != nil && rule.typeHasOwn(resolved) {
+		return true
 	}
 	probe := probeData(data)
 	fields, _ := resolution.RecordFields(resolved, data.table)

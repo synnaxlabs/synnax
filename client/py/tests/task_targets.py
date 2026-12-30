@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -85,6 +86,17 @@ class TaskTargets:
                 setattr(config, name, self._slave(value))
             elif name == "status" and isinstance(value, str):
                 self._status(value)
+
+    def create(self, task: sy.task.JSONConfigMixin[Any], name: str) -> sy.Task:
+        """Attaches the config of task, then creates the task on rack under name and a
+        random ending, since a name is unique among the tasks of the tests."""
+        self.attach(task.config)
+        return self._client.tasks.create(
+            rack=self.rack,
+            name=f"{name}-{random_name()}",
+            type=task.TYPE,
+            config=task.config,
+        )
 
     def _channel(self, key: sy.channel.Key) -> sy.channel.Key:
         if key not in self._channels:

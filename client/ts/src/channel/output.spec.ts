@@ -31,7 +31,7 @@ describe.each([true, false])("lists that match calculated=%s", (calculated) => {
       const reader = createTestClient();
       await reader.connect();
       await waitForStreamLive(reader.connection);
-      const where = { name: { eq: name }, virtual: !calculated };
+      const where = { name: { eq: name }, calculated };
       const list = reader.channels.watch({ where });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();

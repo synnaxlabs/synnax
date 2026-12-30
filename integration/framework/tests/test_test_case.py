@@ -17,6 +17,7 @@ import synnax as sy
 from framework.log_client import LogClient
 from framework.models import STATUS
 from framework.recorder import TaskStatus
+from framework.streamer import Streamer
 from framework.test_case import TestCase, param
 from framework.tests.fake import Client
 from synnax.status import SET_CHANNEL
@@ -113,3 +114,53 @@ class TestTaskStatus:
     def test_should_require_task_status_collection(self) -> None:
         with pytest.raises(RuntimeError, match="collect_task_status"):
             Case(None).task_status(uuid4())
+
+
+class _Lifecycle(TestCase):
+    """A TestCase that runs its lifecycle with no Core, and whose teardown raises
+    teardown_error when set."""
+
+    STATUS_SETTLE_DELAY = sy.TimeSpan(0)
+
+    def __init__(self, teardown_error: Exception | None = None) -> None:
+        self.name = "case"
+        self._status = STATUS.INITIALIZING
+        self._error_message = None
+        self._error_traceback = None
+        self.skip_reason = None
+        self.metrics = {}
+        self.log_client = LogClient(name=self.name)
+        self._notifications = None
+        self._task_status = None
+        self._telemetry_writer = None
+        self.streamer = Streamer(client=Client(), read_timeout=WAIT, log=self.log)
+        self.is_running = False
+        self.tlm = {}
+        self._ch_uptime = "case_uptime"
+        self._teardown_error = teardown_error
+
+    def _start_client_threads(self) -> None:
+        pass
+
+    def run(self) -> None:
+        pass
+
+    def teardown(self) -> None:
+        if self._teardown_error is not None:
+            raise self._teardown_error
+
+
+class TestExecute:
+    """Runs the setup, run, and teardown of a case and sets its status."""
+
+    def test_should_pass_a_case_whose_lifecycle_succeeds(self) -> None:
+        case = _Lifecycle()
+        case.execute()
+        assert case.STATUS == STATUS.PASSED
+
+    def test_should_fail_a_case_whose_teardown_raises(self) -> None:
+        case = _Lifecycle(RuntimeError("could not delete the rack"))
+        case.execute()
+        assert case.STATUS == STATUS.FAILED
+        assert case._error_message is not None
+        assert "could not delete the rack" in case._error_message

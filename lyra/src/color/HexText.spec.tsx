@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { color } from "@synnaxlabs/x";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -72,5 +73,57 @@ describe("HexText", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(textOf(c).value).toEqual("Fault");
     expect(boxOf(c)?.className).toContain(CSS.M("named"));
+  });
+
+  it("should keep the alpha of a pasted color when it applies on Enter", () => {
+    const onChange = vi.fn();
+    const c = renderHexText({ onChange, alpha: 0.5, onlyChangeOnBlur: true });
+    fireEvent.paste(textOf(c), {
+      clipboardData: { getData: () => "rgb(0, 0, 255)" },
+    });
+    fireEvent.keyDown(textOf(c), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(color.hex(onChange.mock.calls[0][0])).toEqual("#0000ff");
+  });
+
+  it("should keep a held opaque paste opaque when alpha changes before Enter", () => {
+    const onChange = vi.fn();
+    const props = { onChange, onlyChangeOnBlur: true, alpha: 1 };
+    const c = renderHexText(props);
+    fireEvent.paste(textOf(c), {
+      clipboardData: { getData: () => "rgb(0, 0, 255)" },
+    });
+    c.rerender(
+      <Color.HexText aria-label="Color" text="ff0000" {...props} alpha={0.5} />,
+    );
+    fireEvent.keyDown(textOf(c), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(color.hex(onChange.mock.calls[0][0])).toEqual("#0000ff");
+  });
+
+  it("should commit typed text, not a held paste, after the user types", () => {
+    const onChange = vi.fn();
+    const c = renderHexText({ onChange, onlyChangeOnBlur: true });
+    act(() => textOf(c).focus());
+    fireEvent.paste(textOf(c), {
+      clipboardData: { getData: () => "rgb(0, 0, 255)" },
+    });
+    fireEvent.change(textOf(c), { target: { value: "00ff00" } });
+    fireEvent.blur(textOf(c));
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(color.hex(onChange.mock.calls[0][0])).toEqual("#00ff00");
+  });
+
+  it("should discard a held paste on Escape", () => {
+    const onChange = vi.fn();
+    const c = renderHexText({ onChange, onlyChangeOnBlur: true });
+    act(() => textOf(c).focus());
+    fireEvent.paste(textOf(c), {
+      clipboardData: { getData: () => "rgb(0, 0, 255)" },
+    });
+    fireEvent.keyDown(textOf(c), { key: "Escape" });
+    fireEvent.blur(textOf(c));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(textOf(c).value).toEqual("ff0000");
   });
 });

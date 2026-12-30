@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,16 +51,16 @@ func (echoServer) Exec(_ context.Context, req *v1.Request) (*v1.Response, error)
 
 var _ = Describe("StartServer", func() {
 	It("Should expose the address it listens on", func() {
-		addr := StartServer(func(grpc.ServiceRegistrar, *fgrpc.Pool) {})
+		addr := StartServer(func(grpc.ServiceRegistrar, *Pool) {})
 		Expect(addr).To(HavePrefix("127.0.0.1:"))
 	})
 
 	It("Should invoke bind with a usable registrar and pool", func() {
 		var (
 			gotReg  grpc.ServiceRegistrar
-			gotPool *fgrpc.Pool
+			gotPool *Pool
 		)
-		StartServer(func(reg grpc.ServiceRegistrar, pool *fgrpc.Pool) {
+		StartServer(func(reg grpc.ServiceRegistrar, pool *Pool) {
 			gotReg, gotPool = reg, pool
 		})
 		Expect(gotReg).ToNot(BeNil())
@@ -71,8 +70,8 @@ var _ = Describe("StartServer", func() {
 	It(
 		"Should serve registered services reachable through the pool",
 		func(ctx SpecContext) {
-			var pool *fgrpc.Pool
-			addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
+			var pool *Pool
+			addr := StartServer(func(reg grpc.ServiceRegistrar, p *Pool) {
 				pool = p
 				v1.RegisterTestUnaryServiceServer(reg, echoServer{})
 			})
@@ -91,10 +90,10 @@ var _ = Describe("StartServer", func() {
 		func(ctx SpecContext) {
 			var (
 				intercepted atomic.Bool
-				pool        *fgrpc.Pool
+				pool        *Pool
 			)
 			addr := StartServer(
-				func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
+				func(reg grpc.ServiceRegistrar, p *Pool) {
 					pool = p
 					v1.RegisterTestUnaryServiceServer(reg, echoServer{})
 				},
@@ -119,7 +118,7 @@ var _ = Describe("StartServer", func() {
 	It("Should wait for the server to begin serving the connection", func() {
 		var began atomic.Bool
 		StartServer(
-			func(grpc.ServiceRegistrar, *fgrpc.Pool) {},
+			func(grpc.ServiceRegistrar, *Pool) {},
 			grpc.StatsHandler(connRecorder{began: &began}),
 		)
 		Expect(began.Load()).To(BeTrue())

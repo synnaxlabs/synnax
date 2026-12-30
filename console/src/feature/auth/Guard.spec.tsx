@@ -10,6 +10,7 @@
 import {
   channel,
   connection,
+  installation,
   ProviderLinkedError,
   type Synnax as Client,
   user,
@@ -19,6 +20,7 @@ import {
   createTestClient,
   createTestUser,
   FAST_RETRY,
+  TEST_CREDENTIALS,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Credential, Synnax } from "@synnaxlabs/pluto";
@@ -62,6 +64,7 @@ import {
   serveOIDC,
 } from "@/platform/core/server/testutil";
 import { findButton } from "@/platform/modals/testutil";
+import type { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 import {
   CONNECTION_PARAMS,
@@ -608,7 +611,7 @@ describe("auth guard", () => {
     ["shows the login surface over the session for an invite", "syi_code", false],
   ])("should %s", async (_, code, sessionShown) => {
     // a Core with a password has a login, so only the invite can hide the session
-    const loggedIn = { ...LOCAL, username: "synnax", password: "seldon" };
+    const loggedIn = { ...LOCAL, ...TEST_CREDENTIALS };
     await renderWithConsole(
       <Auth.Guard>
         <span>authenticated content</span>
@@ -644,7 +647,7 @@ describe("auth guard", () => {
   it("should select the Core after a successful login", async () => {
     pinLocationOrigin(`http://${CONNECTION_PARAMS.host}:${CONNECTION_PARAMS.port}`);
     const store = await renderGuard();
-    submitCredentials("synnax", "seldon");
+    submitCredentials(TEST_CREDENTIALS.username, TEST_CREDENTIALS.password);
     // A session sees one served Core, so every login lands on that one entry rather
     // than minting another.
     await waitFor(() =>
@@ -682,7 +685,7 @@ describe("auth guard", () => {
     expect(await screen.findByText("Incorrect username or password.")).toBeTruthy();
     expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
     expect(screen.queryByText("authenticated content")).toBeNull();
-    submitCredentials("synnax", "seldon");
+    submitCredentials(TEST_CREDENTIALS.username, TEST_CREDENTIALS.password);
     await waitFor(
       () => expect(document.querySelector(".lyra--status-success")).toBeTruthy(),
       { timeout: 10000 },
@@ -721,6 +724,41 @@ describe("auth guard", () => {
       await screen.findByText("CNSA 2.0 proxy not running", {}, { timeout: 10000 }),
     ).toBeTruthy();
     expectProxyReason(document.body);
+  });
+
+  describe("a desktop Console and a certificate", () => {
+    const CA = "a1".repeat(32);
+    const answer = (certificate: Trust.Certificate): void => {
+      mocks.engine = "tauri";
+      onTestFinished(() => {
+        mocks.engine = "web";
+        clearMocks();
+      });
+      mockWindows("main");
+      mockIPC((cmd) => (cmd === "core_certificate" ? certificate : null));
+    };
+
+    it("should say that the certificate of the Core changed", async () => {
+      answer({ state: "changed" });
+      await renderUnreachable({ insecure: false, ca: CA });
+      expect(
+        await screen.findByText(
+          "The certificate of the Core changed",
+          {},
+          { timeout: 10000 },
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText("The codes match")).toBeNull();
+    });
+
+    it("should let a person compare the code of a Core they forgot", async () => {
+      answer({ state: "unknown", ca: CA });
+      await renderUnreachable({ insecure: false });
+      expect(
+        await screen.findByText("The codes match", {}, { timeout: 10000 }),
+      ).toBeTruthy();
+      expect(screen.getByText(installation.certificateCode(CA))).toBeTruthy();
+    });
   });
 
   it("should not offer to edit the connection in a browser", async () => {
@@ -843,7 +881,7 @@ describe("connection guard permissions", () => {
     expect(screen.queryByText("authenticated content")).toBeNull();
   });
 
-  const PASSWORD = "password123";
+  const PASSWORD = "synnax-password";
 
   const createUserWithRole = async (
     client: ReturnType<typeof createTestClient>,

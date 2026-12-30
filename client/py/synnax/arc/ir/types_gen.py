@@ -91,6 +91,19 @@ class Authorities(BaseModel):
     ] = Field(default_factory=dict)
 
 
+class TimeGroup(BaseModel):
+    """Is a set of two or more channels that a program always writes together, so they
+    share one time series.
+
+    Attributes:
+        channels: Are the keys of the channels of the group, in ascending order.
+    """
+
+    channels: list[Annotated[int, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+
+
 class ExitTarget(BaseModel):
     """Leaves the scope and yields to its parent."""
 
@@ -139,10 +152,12 @@ class Activation(BaseModel):
         on: Is the dataflow handle whose output activates the scope.
         kind: Is conditional when only a truthy output activates the scope (`=>`), and
             continuous when every output does (`->`).
+        path: Contains the key of each member down to the one that starts.
     """
 
     on: Handle
     kind: EdgeKind
+    path: list[str] = Field(default_factory=list)
 
 
 class Function(BaseModel):
@@ -223,6 +238,7 @@ class Scope(BaseModel):
             holds only exits.
         label: Is the text that a status shows for the scope. A scope with no label is
             not shown.
+        start: Contains the key of each member down to the one the scope starts at.
     """
 
     key: str
@@ -233,6 +249,7 @@ class Scope(BaseModel):
     steps: Members = Field(default_factory=list)
     transitions: list[Transition] = Field(default_factory=list)
     label: str
+    start: list[str] = Field(default_factory=list)
 
 
 class IR(BaseModel):
@@ -247,6 +264,9 @@ class IR(BaseModel):
         root: Is the top-level execution context. The root is always a parallel,
             always-live Scope whose strata mix module-scope reactive flow with top-level
             gated scopes.
+        time_groups: Contains the groups of channels that the program always writes
+            together, in ascending order of their first channel. A channel in no group
+            has a group of its own.
     """
 
     functions: Functions = Field(default_factory=list)
@@ -254,6 +274,7 @@ class IR(BaseModel):
     edges: Edges = Field(default_factory=list)
     authorities: Authorities
     root: Scope
+    time_groups: list[TimeGroup] | None = None
 
 
 Members: TypeAlias = list[Member]

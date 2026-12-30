@@ -303,6 +303,14 @@ class WebSocketStream<
     if (this.receiveQueueBytes > this.flowControl.receiveQueueLimit) this.overflow();
   }
 
+  // Nothing follows a close, so it answers every waiting receive.
+  private addClose(error: errors.Payload): void {
+    const msg: ControlMessage = { type: "close", error };
+    const waiting = this.receiveCallbacksQueue.splice(0);
+    if (waiting.length === 0) return this.addMessage(msg);
+    waiting.forEach(({ resolve }) => resolve(msg));
+  }
+
   private overflow(): void {
     const limit = this.flowControl.receiveQueueLimit;
     this.fail(
@@ -340,7 +348,7 @@ class WebSocketStream<
     this.parts = [];
     this.partBytes = 0;
     this.serverClosed = err;
-    this.addMessage({ type: "close", error: errors.encode(err) });
+    this.addClose(errors.encode(err));
   }
 
   private listenForMessages(): void {
@@ -393,12 +401,9 @@ class WebSocketStream<
 
   private onClose(ev: { code: number }): void {
     clearTimeout(this.stallTimer);
-    this.addMessage({
-      type: "close",
-      error: {
-        type: ev.code === CLOSE_NORMAL ? EOF.TYPE : StreamClosed.TYPE,
-        data: "",
-      },
+    this.addClose({
+      type: ev.code === CLOSE_NORMAL ? EOF.TYPE : StreamClosed.TYPE,
+      data: "",
     });
   }
 }
@@ -431,7 +436,7 @@ const ANSWERED_CODE = /CERT|SIGNATURE|^ERR_TLS_|^ERR_SSL_/;
 const ANSWERED_MESSAGE = /TLS handshake|invalid peer certificate|status code: \d/;
 
 const CERTIFICATE_HINT =
-  "The server may be down, or the runtime may not trust its certificate";
+  "The server may be down, or the runtime may not trust its certificate.";
 
 // Node and browsers hide the cause of a failed dial, so it may be a certificate.
 const hidesDialCause = (): boolean => !("Bun" in globalThis) && !("Deno" in globalThis);

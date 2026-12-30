@@ -12,9 +12,11 @@
 package pb
 
 import (
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // FrameToPB converts telem.Frame to protobuf Frame using provided key converter.
@@ -38,6 +40,13 @@ func FrameFromPB[Key types.SizedNumeric](
 ) (telem.Frame[Key], error) {
 	if pb == nil {
 		return telem.Frame[Key]{}, nil
+	}
+	if len(pb.Keys) != len(pb.Series) {
+		return telem.Frame[Key]{}, errors.Wrapf(
+			validate.ErrValidation,
+			"frame has %d keys but %d series",
+			len(pb.Keys), len(pb.Series),
+		)
 	}
 	series, err := ManySeriesFromPB(pb.Series)
 	if err != nil {

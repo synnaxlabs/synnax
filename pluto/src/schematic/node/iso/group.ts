@@ -24,8 +24,8 @@ const group = (key: string, name: string, Icon: Icon.FC, symbols: string[]): Gro
 });
 
 /**
- * GROUPS are the groups of the ISO set, as the board lists them: by group, and by
- * label in each group. Each is keyed as its twin in the full set, after PREFIX.
+ * GROUPS are the groups of the ISO set, in the order of their twins in the full set,
+ * and by label in each group.
  */
 export const GROUPS: Group[] = [
   group("vessels", "Vessels", Icon.Tank, [
@@ -58,7 +58,7 @@ export const GROUPS: Group[] = [
     "iso_three_way_ball_valve",
     "iso_valve",
   ]),
-  group("pumps", "Pumps", Icon.Pump, [
+  group("pumps", "Pumps and compressors", Icon.Pump, [
     "iso_cavity_pump",
     "iso_centrifugal_compressor",
     "iso_compressor",
@@ -73,20 +73,19 @@ export const GROUPS: Group[] = [
     "iso_turbo_compressor",
     "iso_vacuum_pump",
   ]),
-  group("process", "Process", Icon.Process, [
-    "iso_agitator",
-    "iso_cross_beam_agitator",
-    "iso_flat_blade_agitator",
-    "iso_heat_exchanger_general",
-    "iso_helical_agitator",
-    "iso_heat_exchanger_m",
-    "iso_paddle_agitator",
-    "iso_propeller_agitator",
-    "iso_rotary_mixer",
-    "iso_static_mixer",
-    "iso_heat_exchanger_straight_tube",
+  group("fittings", "Fittings", Icon.Fitting, [
+    "iso_cap",
+    "iso_filter",
+    "iso_flow_straightener",
+    "iso_nozzle",
+    "iso_orifice",
+    "iso_orifice_plate",
+    "iso_strainer",
+    "iso_strainer_cone",
+    "iso_thruster",
+    "iso_vent",
   ]),
-  group("meters", "Flowmeters", Icon.Rule, [
+  group("meters", "Flowmeters", Icon.Flowmeter, [
     "iso_flowmeter_coriolis",
     "iso_flowmeter_electromagnetic",
     "iso_flowmeter_float_sensor",
@@ -100,19 +99,6 @@ export const GROUPS: Group[] = [
     "iso_flowmeter_variable_area",
     "iso_flowmeter_venturi",
   ]),
-  group("fittings", "Fittings", Icon.Fitting, [
-    "iso_cap",
-    "iso_filter",
-    "iso_flow_straightener",
-    "iso_heater_element",
-    "iso_nozzle",
-    "iso_orifice",
-    "iso_orifice_plate",
-    "iso_strainer",
-    "iso_strainer_cone",
-    "iso_thruster",
-    "iso_vent",
-  ]),
   group("safety", "Safety", Icon.Safety, [
     "iso_burst_disc",
     "iso_flame_arrestor",
@@ -120,5 +106,21 @@ export const GROUPS: Group[] = [
     "iso_flame_arrestor_explosion",
     "iso_flame_arrestor_fire_res_detonation",
     "iso_flame_arrestor_fire_res",
+  ]),
+  group("exchangers", "Heat exchangers", Icon.HeatExchanger, [
+    "iso_heat_exchanger_general",
+    "iso_heat_exchanger_m",
+    "iso_heat_exchanger_straight_tube",
+    "iso_heater_element",
+  ]),
+  group("agitators", "Mixers and agitators", Icon.Agitator, [
+    "iso_agitator",
+    "iso_cross_beam_agitator",
+    "iso_flat_blade_agitator",
+    "iso_helical_agitator",
+    "iso_paddle_agitator",
+    "iso_propeller_agitator",
+    "iso_rotary_mixer",
+    "iso_static_mixer",
   ]),
 ];

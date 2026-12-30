@@ -10,6 +10,7 @@
 import {
   type Context,
   Interrupted,
+  KeyExchangeRefused,
   type Middleware,
   NoTLS,
   RequiresTLS,
@@ -30,6 +31,7 @@ import {
   AccessDeniedError,
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   DisconnectedError,
   ExpiredLicenseError,
   InProgressError,
@@ -231,6 +233,12 @@ const createClient = (
     ...overrides,
   });
 
+const untilStatus = async (
+  client: connection.Client,
+  predicate: (status: connection.Status) => boolean,
+): Promise<connection.Status> =>
+  await observe.until(client, () => client.status, predicate);
+
 describe("connection", () => {
   describe("version compatibility", () => {
     // A Core built without an injected version reports 0.0.0, which pairs with
@@ -248,6 +256,22 @@ describe("connection", () => {
       const info = createInfo({ nodeVersion: "1.0.0" });
       const status = apply(config, { type: "check.success", info });
       expect(status.details.clientServerCompatible).toBe(false);
+    });
+
+    it.each([
+      ["a check that succeeds", undefined],
+      ["a check that fails", new Error("cannot parse")],
+    ])("should take a Core version that is not valid as too old in %s", (_, error) => {
+      const config = createConfig({ clientVersion: "0.63.0" });
+      const info = createInfo({ nodeVersion: "latest" });
+      const status = apply(
+        config,
+        error == null
+          ? { type: "check.success", info }
+          : { type: "check.failure", error, attempt: 1, info },
+      );
+      expect(status.details.clientServerCompatible).toBe(false);
+      expect(reasonOf(status)).toBe(error == null ? undefined : "incompatible");
     });
 
     it("should send one warning about an incompatible Core to onWarning", async () => {
@@ -860,6 +884,63 @@ describe("connection", () => {
       expect(status.description).toEqual("not running");
     });
 
+    it("should keep checking when the Core is too busy to log in", () => {
+      const config = createConfig({ escalateAfter: 2 });
+      const error = new BusyError("too many password checks");
+      const busy = apply(config, { type: "check.failure", error, attempt: 1 });
+      expect(busy.variant).toEqual("loading");
+      expect(busy.details.error).toBe(error);
+      const parked = lifecycle.reduce(
+        busy,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(parked)).toEqual("unreachable");
+      expect(parked.message).toEqual("Core is busy");
+      expect(parked.description).toContain("too many passwords");
+    });
+
+    it("should say the Core is busy when an unreachable Core comes back busy", () => {
+      const config = createConfig({ escalateAfter: 1 });
+      const down = new Unreachable({ message: "server down" });
+      const unreachable = apply(config, {
+        type: "check.failure",
+        error: down,
+        attempt: 1,
+      });
+      expect(unreachable.message).toEqual("Cannot reach Core");
+      const error = new BusyError("too many password checks");
+      const busy = lifecycle.reduce(
+        unreachable,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(busy)).toEqual("unreachable");
+      expect(busy.message).toEqual("Core is busy");
+      expect(busy.description).toContain("too many passwords");
+      expect(busy.details.error).toBe(error);
+    });
+
+    it("should say the Core is unreachable when a busy Core goes down", () => {
+      const config = createConfig({ escalateAfter: 1 });
+      const busy = apply(config, {
+        type: "check.failure",
+        error: new BusyError("too many password checks"),
+        attempt: 1,
+      });
+      expect(busy.message).toEqual("Core is busy");
+      const error = new Unreachable({ message: "server down" });
+      const down = lifecycle.reduce(
+        busy,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(down)).toEqual("unreachable");
+      expect(down.message).toEqual("Cannot reach Core");
+      expect(down.description).toEqual("server down");
+      expect(down.details.error).toBe(error);
+    });
+
     it("should store the session key on auth success", () => {
       const status = apply(createConfig(), { type: "auth.success", session: "a" });
       expect(status.details.authenticated).toBe(true);
@@ -1269,17 +1350,9 @@ describe("connection", () => {
     it("should keep checking after escalation and self-heal", async () => {
       const unary = createScriptedUnary({ failing: true });
       const client = createClient(unary, { escalateAfter: 1 });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      await untilStatus(client, (s) => s.variant === "error");
       unary.setFailing(false);
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "success");
       expect(reasonOf(status)).toBeUndefined();
       await client.close();
     });
@@ -1291,16 +1364,8 @@ describe("connection", () => {
         { escalateAfter: 2 },
         { ...FAST_RETRY, maxRetries: 3 },
       );
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.retry == null,
-      );
+      await untilStatus(client, (s) => s.variant === "error");
+      await untilStatus(client, (s) => s.details.retry == null);
       const send = unary.send as ReturnType<typeof vi.fn>;
       const calls = send.mock.calls.length;
       await sleep.sleep(TimeSpan.milliseconds(20));
@@ -1314,11 +1379,7 @@ describe("connection", () => {
     it("should check immediately on retryNow while in heartbeat mode", async () => {
       const unary = mockUnary(() => TimeStamp.now());
       const client = createClient(unary, {}, FAST_RETRY, TimeSpan.seconds(60));
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      await untilStatus(client, (s) => s.variant === "success");
       const send = unary.send as ReturnType<typeof vi.fn>;
       // the mode switch into heartbeat may fire one buffered check; settle
       // before measuring quiescence
@@ -1335,11 +1396,7 @@ describe("connection", () => {
     it("should stop checking once the connection is closed", async () => {
       const unary = failingUnary();
       const client = createClient(unary, { escalateAfter: 1 });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      await untilStatus(client, (s) => s.variant === "error");
       await client.close();
       expect(client.status.variant).toEqual("disabled");
       const send = unary.send as ReturnType<typeof vi.fn>;
@@ -1356,11 +1413,7 @@ describe("connection", () => {
         clientVersion: CLIENT_061,
         tokenless: createCore060Unary(),
       });
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "error");
       expect(reasonOf(status)).toBe("incompatible");
       expect(status.details.nodeVersion).toBe("0.60.1");
       expect(status.details.clientServerCompatible).toBe(false);
@@ -1375,17 +1428,9 @@ describe("connection", () => {
         clientVersion: CLIENT_061,
         tokenless: createCore060Unary(),
       });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => reasonOf(s) === "incompatible",
-      );
+      await untilStatus(client, (s) => reasonOf(s) === "incompatible");
       client.notify({ type: "credentials.replaced" });
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "error");
       expect(reasonOf(status)).toBe("incompatible");
       await client.close();
     });
@@ -1399,17 +1444,9 @@ describe("connection", () => {
         clientVersion: CLIENT_061,
         tokenless: createCore060Unary(core),
       });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => reasonOf(s) === "incompatible",
-      );
+      await untilStatus(client, (s) => reasonOf(s) === "incompatible");
       core.upgraded = true;
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "success");
       expect(status.details.nodeVersion).toBe(CLIENT_061);
       expect(status.details.clientServerCompatible).toBe(true);
       await client.close();
@@ -1424,17 +1461,9 @@ describe("connection", () => {
         clientVersion: CLIENT_061,
         tokenless: createCore060Unary(core),
       });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => reasonOf(s) === "incompatible",
-      );
+      await untilStatus(client, (s) => reasonOf(s) === "incompatible");
       core.down = true;
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "loading",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "loading");
       expect(status.message).toBe("Reconnecting");
       expect(status.details.nodeVersion).toBe("0.60.1");
       expect(status.details.clientServerCompatible).toBe(false);
@@ -1452,19 +1481,11 @@ describe("connection", () => {
         escalateAfter: 4,
         tokenless: createCore060Unary(core),
       });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => reasonOf(s) === "incompatible",
-      );
+      await untilStatus(client, (s) => reasonOf(s) === "incompatible");
       await expect.poll(() => send.mock.calls.length).toBeGreaterThan(8);
       core.down = true;
       const calls = send.mock.calls.length;
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => reasonOf(s) === "unreachable",
-      );
+      await untilStatus(client, (s) => reasonOf(s) === "unreachable");
       expect(send.mock.calls.length - calls).toBeGreaterThanOrEqual(4);
       await client.close();
     });
@@ -1472,11 +1493,7 @@ describe("connection", () => {
     it("should not check without auth when the Core is unreachable", async () => {
       const tokenless = mockUnary(() => TimeStamp.now());
       const client = createClient(failingUnary(), { escalateAfter: 2, tokenless });
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "error");
       expect(reasonOf(status)).toBe("unreachable");
       expect(tokenless.send).not.toHaveBeenCalled();
       await client.close();
@@ -1495,11 +1512,7 @@ describe("connection", () => {
       };
       const tokenless = mockUnary(() => TimeStamp.now());
       const client = createClient(unary, { escalateAfter: 2, tokenless });
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "error");
       expect(reasonOf(status)).toBe("unreachable");
       expect(tokenless.send).not.toHaveBeenCalled();
       await client.close();
@@ -1512,11 +1525,7 @@ describe("connection", () => {
       };
       const tokenless = mockUnary(() => TimeStamp.now());
       const client = createClient(unary, { tokenless });
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "error");
       expect(reasonOf(status)).toBe("auth");
       expect(tokenless.send).not.toHaveBeenCalled();
       await client.close();
@@ -1529,11 +1538,7 @@ describe("connection", () => {
       };
       const tokenless = mockUnary(() => TimeStamp.now());
       const client = createClient(unary, { escalateAfter: 2, tokenless });
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "error");
       expect(reasonOf(status)).toBe("unreachable");
       expect(status.details.error?.message).toBe("bad response");
       expect(tokenless.send).toHaveBeenCalled();
@@ -1547,11 +1552,7 @@ describe("connection", () => {
       };
       const tokenless = failingUnary();
       const client = createClient(unary, { escalateAfter: 2, tokenless });
-      const status = await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      const status = await untilStatus(client, (s) => s.variant === "error");
       expect(reasonOf(status)).toBe("unreachable");
       expect(status.details.error?.message).toBe("bad response");
       expect(tokenless.send).toHaveBeenCalled();
@@ -1561,11 +1562,7 @@ describe("connection", () => {
     it("should idle rather than check while parked on an auth error", async () => {
       const unary = mockUnary(() => TimeStamp.now());
       const client = createClient(unary);
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      await untilStatus(client, (s) => s.variant === "success");
       client.notify({ type: "auth.failure", error: new AuthError("bad password") });
       const send = unary.send as ReturnType<typeof vi.fn>;
       const calls = send.mock.calls.length;
@@ -1577,22 +1574,14 @@ describe("connection", () => {
     it("should resume checking when credentials are replaced", async () => {
       const unary = mockUnary(() => TimeStamp.now());
       const client = createClient(unary);
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      await untilStatus(client, (s) => s.variant === "success");
       client.notify({ type: "auth.failure", error: new AuthError("bad password") });
       const send = unary.send as ReturnType<typeof vi.fn>;
       const calls = send.mock.calls.length;
       await sleep.sleep(TimeSpan.milliseconds(30));
       expect(send.mock.calls.length).toBe(calls);
       client.notify({ type: "credentials.replaced" });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      await untilStatus(client, (s) => s.variant === "success");
       expect(send.mock.calls.length).toBeGreaterThan(calls);
       await client.close();
     });
@@ -1600,20 +1589,12 @@ describe("connection", () => {
     it("should check again when a login succeeds after an auth failure", async () => {
       const unary = mockUnary(() => TimeStamp.now());
       const client = createClient(unary);
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      await untilStatus(client, (s) => s.variant === "success");
       client.notify({ type: "auth.failure", error: new AuthError("no key") });
       const send = vi.mocked(unary.send);
       const calls = send.mock.calls.length;
       client.notify({ type: "auth.success", session: "a" });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      await untilStatus(client, (s) => s.variant === "success");
       expect(send.mock.calls.length).toBeGreaterThan(calls);
       await client.close();
     });
@@ -1692,17 +1673,9 @@ describe("connection", () => {
         FAST_RETRY,
         TimeSpan.milliseconds(5),
       );
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.clusterKey === "first",
-      );
+      await untilStatus(client, (s) => s.details.clusterKey === "first");
       unary.setClusterKey("second");
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.clusterKey === "second",
-      );
+      await untilStatus(client, (s) => s.details.clusterKey === "second");
       await expect.poll(() => calls.length, POLL).toBeGreaterThanOrEqual(2);
       expect(calls.slice(0, 2)).toEqual(["reset", "ensure"]);
       await client.close();
@@ -1715,11 +1688,7 @@ describe("connection", () => {
         requiresStream: true,
         stream: { reset: async () => {}, ensure: ensured },
       });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.authenticated,
-      );
+      await untilStatus(client, (s) => s.details.authenticated);
       await expect.poll(() => ensured.mock.calls.length, POLL).toBeGreaterThan(0);
       expect(client.status.variant).toEqual("loading");
       client.notify({ type: "stream.live" });
@@ -1834,11 +1803,7 @@ describe("connection", () => {
         },
         onInternalError: (error) => internal.push(error),
       });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.streamDenied,
-      );
+      await untilStatus(client, (s) => s.details.streamDenied);
       expect(client.status.variant).toEqual("warning");
       expect(probes).toEqual(1);
       const checksAtDenial = checks;
@@ -1884,21 +1849,15 @@ describe("connection", () => {
         },
         onInternalError: (error) => internal.push(error),
       });
-      await observe.until(
+      await untilStatus(
         client,
-        () => client.status,
         (s) => s.variant === "error" && s.details.reason === "unreachable",
       );
       // parked beneath the error, retries keep climbing
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => (s.details.retry?.attempt ?? 0) >= 3,
-      );
+      await untilStatus(client, (s) => (s.details.retry?.attempt ?? 0) >= 3);
       unary.setFailing(false);
-      const status = await observe.until(
+      const status = await untilStatus(
         client,
-        () => client.status,
         (s) => s.variant === "success" && s.details.streamLive,
       );
       // same cluster returned: recovery must not take the replacement path
@@ -1925,17 +1884,9 @@ describe("connection", () => {
         FAST_RETRY,
         TimeSpan.milliseconds(5),
       );
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.clusterKey === "first",
-      );
+      await untilStatus(client, (s) => s.details.clusterKey === "first");
       unary.setClusterKey("second");
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.clusterKey === "second",
-      );
+      await untilStatus(client, (s) => s.details.clusterKey === "second");
       await expect.poll(() => internal.length, POLL).toBeGreaterThan(0);
       expect(internal[0].message).toEqual(
         "Failed to clear data from the previous Core",
@@ -1966,18 +1917,10 @@ describe("connection", () => {
         FAST_RETRY,
         TimeSpan.milliseconds(5),
       );
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.clusterKey === "first",
-      );
+      await untilStatus(client, (s) => s.details.clusterKey === "first");
       replaced = true;
       unary.setClusterKey("second");
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.clusterKey === "second",
-      );
+      await untilStatus(client, (s) => s.details.clusterKey === "second");
       await sleep.sleep(TimeSpan.milliseconds(100));
       await client.close();
       return internal;
@@ -2014,9 +1957,8 @@ describe("connection", () => {
     it("should short-circuit unary calls while the cluster is unreachable", async () => {
       const unary = createScriptedUnary({ failing: true });
       const client = createClient(unary, { escalateAfter: 1 });
-      await observe.until(
+      await untilStatus(
         client,
-        () => client.status,
         (s) => s.variant === "error" && s.details.reason === "unreachable",
       );
       const next = vi.fn(async (ctx: Context) => ctx);
@@ -2027,14 +1969,62 @@ describe("connection", () => {
       await client.close();
     });
 
+    it.each([
+      new NoTLS("no TLS"),
+      new RequiresTLS("uses TLS"),
+      new UntrustedCertificate("not trusted"),
+      new KeyExchangeRefused("refused"),
+    ])(
+      "should short-circuit with the TLS failure as the cause: $type",
+      async (error) => {
+        const unary = createScriptedUnary();
+        vi.mocked(unary.send).mockRejectedValue(error);
+        const client = createClient(unary, { escalateAfter: 1 });
+        await untilStatus(
+          client,
+          (s) => s.variant === "error" && s.details.reason === "unreachable",
+        );
+        const next = vi.fn(async (ctx: Context) => ctx);
+        const err = await client
+          .middleware()(createUnaryContext("/channel/retrieve"), next)
+          .catch((e: unknown) => e);
+        expect(DisconnectedError.matches(err)).toBe(true);
+        expect(err).toHaveProperty("message", "Cannot reach Core at localhost:9090");
+        expect(err).toHaveProperty("cause", error);
+        expect(next).not.toHaveBeenCalled();
+        await client.close();
+      },
+    );
+
+    it("should drop the TLS failure when the connection recovers", async () => {
+      const unary = createScriptedUnary();
+      const respond = vi.mocked(unary.send).getMockImplementation();
+      if (respond == null) throw new Error("the scripted unary has no response");
+      vi.mocked(unary.send).mockRejectedValue(new UntrustedCertificate("not trusted"));
+      const client = createClient(unary, { escalateAfter: 1 });
+      const until = async (variant: connection.Status["variant"]) =>
+        await untilStatus(client, (s) => s.variant === variant);
+      const request = async (): Promise<unknown> =>
+        await client
+          .middleware()(createUnaryContext("/channel/retrieve"), async (ctx) => ctx)
+          .catch((e: unknown) => e);
+      await until("error");
+      expect(await request()).toHaveProperty("cause");
+      vi.mocked(unary.send).mockImplementation(respond);
+      await until("success");
+      expect(client.status.details.error).toBeUndefined();
+      unary.setFailing(true);
+      await until("error");
+      const err = await request();
+      expect(DisconnectedError.matches(err)).toBe(true);
+      expect(err).not.toHaveProperty("cause");
+      await client.close();
+    });
+
     it("should exempt the check and session endpoints so the connection can heal", async () => {
       const unary = createScriptedUnary({ failing: true });
       const client = createClient(unary, { escalateAfter: 1 });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      await untilStatus(client, (s) => s.variant === "error");
       const mw = client.middleware();
       const next = vi.fn(async (ctx: Context) => ctx);
       await mw(createUnaryContext("/api/v1/connectivity/check"), next);
@@ -2048,9 +2038,8 @@ describe("connection", () => {
 
     it("should let session upkeep through while the Core is unlicensed", async () => {
       const client = createClient(createScriptedUnary({ license: "expired" }));
-      await observe.until(
+      await untilStatus(
         client,
-        () => client.status,
         (s) => s.variant === "error" && s.details.reason === "unlicensed",
       );
       const mw = client.middleware();
@@ -2082,18 +2071,10 @@ describe("connection", () => {
         FAST_RETRY,
         TimeSpan.milliseconds(5),
       );
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.clusterKey === "first",
-      );
+      await untilStatus(client, (s) => s.details.clusterKey === "first");
       unary.setLicense("missing");
       unary.setClusterKey("second");
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.details.clusterKey === "second",
-      );
+      await untilStatus(client, (s) => s.details.clusterKey === "second");
       await expect.poll(() => calls.length, POLL).toBeGreaterThan(0);
       const send = unary.send as ReturnType<typeof vi.fn>;
       const sent = send.mock.calls.length;
@@ -2106,9 +2087,8 @@ describe("connection", () => {
 
     it("should short-circuit unary calls with the expired license error", async () => {
       const client = createClient(createScriptedUnary({ license: "expired" }));
-      await observe.until(
+      await untilStatus(
         client,
-        () => client.status,
         (s) => s.variant === "error" && s.details.reason === "unlicensed",
       );
       const next = vi.fn(async (ctx: Context) => ctx);
@@ -2126,11 +2106,7 @@ describe("connection", () => {
         FAST_RETRY,
         TimeSpan.seconds(60),
       );
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      await untilStatus(client, (s) => s.variant === "error");
       const retryNow = vi.spyOn(client, "retryNow");
       const licenses = new license.Client({
         unary: {
@@ -2149,9 +2125,8 @@ describe("connection", () => {
 
     it("should short-circuit unary calls with the license error while unlicensed", async () => {
       const client = createClient(createScriptedUnary({ license: "missing" }));
-      await observe.until(
+      await untilStatus(
         client,
-        () => client.status,
         (s) => s.variant === "error" && s.details.reason === "unlicensed",
       );
       const next = vi.fn(async (ctx: Context) => ctx);
@@ -2164,11 +2139,7 @@ describe("connection", () => {
 
     it("should exempt the license endpoints so a license can be activated", async () => {
       const client = createClient(createScriptedUnary({ license: "missing" }));
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error",
-      );
+      await untilStatus(client, (s) => s.variant === "error");
       const mw = client.middleware();
       const next = vi.fn(async (ctx: Context) => ctx);
       await mw(createUnaryContext(`/api/v1${license.RETRIEVE_ENDPOINT}`), next);
@@ -2180,11 +2151,7 @@ describe("connection", () => {
 
     it("should pass calls through while the cluster is reachable", async () => {
       const client = createClient(createScriptedUnary());
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      await untilStatus(client, (s) => s.variant === "success");
       const next = vi.fn(async (ctx: Context) => ctx);
       await client.middleware()(createUnaryContext("/channel/retrieve"), next);
       expect(next).toHaveBeenCalledTimes(1);
@@ -2197,11 +2164,7 @@ describe("connection", () => {
       const client = createClient(mockUnary(() => TimeStamp.now()));
       const observed: connection.Status[] = [];
       const detach = client.onChange((status) => observed.push(status));
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "success",
-      );
+      await untilStatus(client, (s) => s.variant === "success");
       expect(observed.some((s) => s.variant === "success")).toBe(true);
       const count = observed.length;
       detach();
@@ -2223,7 +2186,9 @@ describe("connection", () => {
         { escalateAfter: Infinity },
         { ...FAST_RETRY, maxRetries: Infinity },
       );
-      await expect(client.connect(TimeSpan.milliseconds(50))).rejects.toThrow();
+      await expect(client.connect(TimeSpan.milliseconds(50))).rejects.toThrow(
+        "timed out after 50ms",
+      );
       await client.close();
     });
   });
@@ -2388,7 +2353,7 @@ describe("replays", () => {
     const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
     const client = createClient(core.unary);
     await client.connect();
-    await vi.waitFor(() => expect(core.hashes.length).toBeGreaterThan(2));
+    await expect.poll(() => core.hashes.length).toBeGreaterThan(2);
     expect(core.hashes[0]).toBe("");
     expect(core.hashes.slice(1).every((h) => h === "aaaaaaaaaaaaaaaa")).toBe(true);
     expect(client.replays("/label/retrieve")).toBe(true);
@@ -2400,7 +2365,7 @@ describe("replays", () => {
     const client = createClient(core.unary);
     await client.connect();
     core.set("bbbbbbbbbbbbbbbb", [DELETE]);
-    await vi.waitFor(() => expect(client.replays("/label/delete")).toBe(true));
+    await expect.poll(() => client.replays("/label/delete")).toBe(true);
     expect(client.replays("/label/retrieve")).toBe(false);
     await client.close();
   });
@@ -2411,7 +2376,7 @@ describe("replays", () => {
     await client.connect();
     expect(client.replays("/label/retrieve")).toBe(true);
     core.set(null, [RETRIEVE]);
-    await vi.waitFor(() => expect(client.replays("/label/retrieve")).toBe(false));
+    await expect.poll(() => client.replays("/label/retrieve")).toBe(false);
     await client.close();
   });
 

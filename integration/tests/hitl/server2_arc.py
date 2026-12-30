@@ -16,7 +16,7 @@ FIO0 | FIO1
 """
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from tests.driver.task import DriverTask
 from tests.hitl.arc_loop_case import ArcLoopCase
 from tests.hitl.labjack import retrieve_labjack
@@ -70,7 +70,7 @@ def create_loop_tasks(client: sy.Synnax) -> list[DriverTask[sy.task.StartConfig]
         channels=[
             sy.labjack.DigitalReadChannel(
                 port="FIO1",
-                channel=create_indexed_pair(
+                channel=create_channel(
                     client, "hitl_t7_loop_in", data_type=sy.DataType.UINT8
                 ).key,
             )
@@ -82,10 +82,10 @@ def create_loop_tasks(client: sy.Synnax) -> list[DriverTask[sy.task.StartConfig]
         channels=[
             sy.labjack.DigitalWriteChannel(
                 port="FIO0",
-                cmd_channel=create_indexed_pair(
+                cmd_channel=create_channel(
                     client, "hitl_t7_loop_cmd", data_type=sy.DataType.UINT8
                 ).key,
-                state_channel=create_indexed_pair(
+                state_channel=create_channel(
                     client, "hitl_t7_loop_state", data_type=sy.DataType.UINT8
                 ).key,
             )

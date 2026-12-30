@@ -30,7 +30,7 @@ import {
 import { Haul } from "@/haul";
 import { Select } from "@/select";
 import { Tabs } from "@/tabs";
-import { fireDragEvent } from "@/testutil";
+import { createRect, fireDragEvent } from "@/testutil";
 
 interface BasicTabsProps {
   initialValue?: string;
@@ -743,7 +743,7 @@ describe("Tabs", () => {
       expect(event.defaultPrevented).toBe(false);
     });
 
-    it("should ignore a wheel already travelling horizontally", () => {
+    it("should ignore a wheel already traveling horizontally", () => {
       render(<BasicTabs initialValue="a" />);
       const strip = stubStrip(500, 200);
       const event = wheel(strip, { deltaX: 100, deltaY: 20 });
@@ -781,17 +781,7 @@ describe("Tabs", () => {
     const TAB_TYPE = "tab";
 
     const stubRect = (el: Element, x: number, w: number): void => {
-      vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
-        x,
-        y: 0,
-        width: w,
-        height: 32,
-        top: 0,
-        bottom: 32,
-        left: x,
-        right: x + w,
-        toJSON: () => ({}),
-      });
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(createRect(x, 0, w, 32));
     };
 
     const stubStripRects = (tablist: HTMLElement): void => {

@@ -12,6 +12,9 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
+from synnax.ni.chassis import actions_gen
 from synnax.ni.chassis.actions_gen import Action
 from synnax.ni.chassis.types_gen import (
     Chassis,
@@ -31,6 +34,7 @@ DELETE_CHANNEL = "sy_ni_chassis_delete"
 
 class _CreateRequest(BaseModel):
     chassis: list[Chassis]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -46,20 +50,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, chassis: Chassis) -> Chassis: ...
+    def create(self, chassis: Chassis, *, rename_if_taken: bool = ...) -> Chassis: ...
 
     @overload
-    def create(self, chassis: list[Chassis]) -> list[Chassis]: ...
+    def create(
+        self, chassis: list[Chassis], *, rename_if_taken: bool = ...
+    ) -> list[Chassis]: ...
 
-    def create(self, chassis: Chassis | list[Chassis]) -> Chassis | list[Chassis]:
+    def create(
+        self, chassis: Chassis | list[Chassis], *, rename_if_taken: bool = False
+    ) -> Chassis | list[Chassis]:
         """Creates NI chassis.
 
         :param chassis: The chassis to create, or a list of chassis.
+        :param rename_if_taken: Whether a chassis whose name is taken gets the first
+            free number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created chassis, or the list of created chassis.
         """
         res = self._client.send(
             "/ni/chassis/create",
-            _CreateRequest(chassis=normalize(chassis)),
+            _CreateRequest(chassis=normalize(chassis), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.chassis[0] if isinstance(chassis, Chassis) else res.chassis
@@ -162,6 +173,17 @@ class Client:
         req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/ni/chassis/dispatch", req, Empty)
 
+    def rename(self, key: Key, name: str) -> None:
+        """Renames an NI chassis.
+
+        :param key: The key of the chassis.
+        :param name: The new name of the chassis.
+        :raises NotFoundError: If no chassis has the key.
+        :raises ValidationError: If the name is empty.
+        """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes NI chassis.
 
@@ -169,3 +191,12 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ni/chassis/delete", req, Empty)
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves NI chassis into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the NI chassis into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/ni/chassis/dispatch", keys, group)

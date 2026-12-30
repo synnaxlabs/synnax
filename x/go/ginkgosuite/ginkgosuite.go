@@ -66,8 +66,8 @@ var specNodes = func() set.Set[string] {
 // Check walks the directory tree under root and returns a finding for each package
 // whose test files call Ginkgo spec nodes but never RunSpecs. The internal and
 // external test packages of a directory build into one test binary, so a RunSpecs call
-// in either counts for both. Check skips the directories that the go command ignores
-// (testdata, vendor, and names that start with "." or "_") and nested modules.
+// in either counts for both. Check skips the files and directories that the go command
+// ignores (testdata, vendor, and names that start with "." or "_") and nested modules.
 func Check(root string) ([]Finding, error) {
 	var findings []Finding
 	err := filepath.WalkDir(root, func(dir string, d fs.DirEntry, err error) error {
@@ -92,12 +92,16 @@ func Check(root string) ([]Finding, error) {
 }
 
 func skipDir(name string) bool {
-	return name == "testdata" || name == "vendor" ||
-		strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+	return name == "testdata" || name == "vendor" || ignored(name)
+}
+
+// ignored reports whether the go command ignores the file or directory name.
+func ignored(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
 func checkDir(dir string) (Finding, bool, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return Finding{}, false, err
 	}
@@ -106,7 +110,11 @@ func checkDir(dir string) (Finding, bool, error) {
 		firstSpec token.Pos
 		hasSuite  bool
 	)
-	for _, name := range files {
+	for _, e := range entries {
+		if e.IsDir() || ignored(e.Name()) || !strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		name := filepath.Join(dir, e.Name())
 		file, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
 		if err != nil {
 			return Finding{}, false, errors.Wrapf(err, "parse %s", name)

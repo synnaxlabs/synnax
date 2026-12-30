@@ -21,7 +21,6 @@ import {
   type destructor,
   errors,
   observe,
-  semver,
   sync,
   TimeSpan,
   TimeStamp,
@@ -39,6 +38,7 @@ import {
   type Info,
   type Status,
 } from "@/connection/status";
+import { version } from "@/connection/version";
 import { env } from "@/env";
 import {
   AuthError,
@@ -47,6 +47,7 @@ import {
   InProgressError,
   InternalError,
   isConnectionError,
+  isTLSError,
 } from "@/errors";
 import { license } from "@/license";
 import { Transport } from "@/transport";
@@ -168,9 +169,7 @@ export const check = async (params: CheckParams): Promise<Status> => {
     const connector =
       params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy);
     const transport = new Transport({ url: endpoint, insecure, connector });
-    transport.use(
-      createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
-    );
+    transport.use(createErrorsMiddleware(endpoint));
     const { info } = await sendCheck(transport.unaryNoRetry);
     return lifecycle.reduce(initial, { type: "check.success", info }, cfg);
   } catch (err) {
@@ -420,9 +419,10 @@ export class Client implements Handle {
 
   /**
    * Rejects unary requests instantly while the cluster is known unreachable or
-   * unlicensed, instead of burning the transport's retry budget per call. The
-   * check, session, and license targets are exempt so the connection can heal and a
-   * session stays maintained.
+   * unlicensed, instead of burning the transport's retry budget per call. A TLS
+   * failure is the cause of the rejection, as it says what to fix. The check, session,
+   * and license targets are exempt so the connection can heal and a session stays
+   * maintained.
    */
   middleware(): Middleware {
     const EXEMPT = [
@@ -439,7 +439,10 @@ export class Client implements Handle {
         !EXEMPT.some((target) => ctx.target.endsWith(target))
       ) {
         if (details.reason === "unreachable")
-          throw new DisconnectedError(`Cannot reach Core at ${this.address}`);
+          throw new DisconnectedError(
+            `Cannot reach Core at ${this.address}`,
+            isTLSError(details.error) ? { cause: details.error } : undefined,
+          );
         if (details.reason === "unlicensed") throw details.error;
       }
       return await next(ctx);
@@ -658,7 +661,7 @@ export class Client implements Handle {
     if (clientServerCompatible || this.versionWarned) return;
     this.versionWarned = true;
     const clientIsNewer =
-      nodeVersion == null || semver.newer(clientVersion, nodeVersion);
+      nodeVersion == null || version.isNewer(clientVersion, nodeVersion);
     const toUpgrade = clientIsNewer ? "Core" : "client";
     this.onWarning(
       `The Synnax Core version ${nodeVersion != null ? `${nodeVersion} ` : ""}is too ` +

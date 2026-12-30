@@ -64,6 +64,24 @@ type ArcParserVisitor interface {
 	// Visit a parse tree produced by ArcParser#input.
 	VisitInput(ctx *InputContext) interface{}
 
+	// Visit a parse tree produced by ArcParser#structType.
+	VisitStructType(ctx *StructTypeContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#bodyType.
+	VisitBodyType(ctx *BodyTypeContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#structDeclaration.
+	VisitStructDeclaration(ctx *StructDeclarationContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#structField.
+	VisitStructField(ctx *StructFieldContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#structValue.
+	VisitStructValue(ctx *StructValueContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#structFieldValue.
+	VisitStructFieldValue(ctx *StructFieldValueContext) interface{}
+
 	// Visit a parse tree produced by ArcParser#sequenceDeclaration.
 	VisitSequenceDeclaration(ctx *SequenceDeclarationContext) interface{}
 
@@ -75,9 +93,6 @@ type ArcParserVisitor interface {
 
 	// Visit a parse tree produced by ArcParser#bodyItem.
 	VisitBodyItem(ctx *BodyItemContext) interface{}
-
-	// Visit a parse tree produced by ArcParser#inlineBody.
-	VisitInlineBody(ctx *InlineBodyContext) interface{}
 
 	// Visit a parse tree produced by ArcParser#singleInvocation.
 	VisitSingleInvocation(ctx *SingleInvocationContext) interface{}
@@ -105,6 +120,9 @@ type ArcParserVisitor interface {
 
 	// Visit a parse tree produced by ArcParser#function.
 	VisitFunction(ctx *FunctionContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#memberPath.
+	VisitMemberPath(ctx *MemberPathContext) interface{}
 
 	// Visit a parse tree produced by ArcParser#qualifiedIdentifier.
 	VisitQualifiedIdentifier(ctx *QualifiedIdentifierContext) interface{}
@@ -135,6 +153,9 @@ type ArcParserVisitor interface {
 
 	// Visit a parse tree produced by ArcParser#localVariable.
 	VisitLocalVariable(ctx *LocalVariableContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#variableBody.
+	VisitVariableBody(ctx *VariableBodyContext) interface{}
 
 	// Visit a parse tree produced by ArcParser#statefulVariable.
 	VisitStatefulVariable(ctx *StatefulVariableContext) interface{}

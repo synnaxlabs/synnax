@@ -22,9 +22,9 @@ ABOVE_CMD = "blocked_writes_above_cmd"
 BLOCKED_SOURCE = f"""
 authority 100
 
-start_blocked_cmd => main
+start_blocked_cmd => main()
 
-sequence main {{
+sequence main() {{
     stage write {{
         1 -> {BLOCKED_CMD}
     }}
@@ -35,9 +35,9 @@ sequence main {{
 ABOVE_SOURCE = f"""
 authority 200
 
-start_above_cmd => main
+start_above_cmd => main()
 
-sequence main {{
+sequence main() {{
     stage write {{
         1 -> {ABOVE_CMD}
     }}

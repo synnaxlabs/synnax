@@ -151,21 +151,11 @@ func (w Writer) Resolve[D any](ctx context.Context, s *Status[D]) error {
 // Rename renames the status with the given key, keeping every other field. It returns
 // query.ErrNotFound if no status with the key exists. An empty name is valid.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.update(ctx, key, func(s *Status[storedDetails]) { s.Name = name })
-}
-
-// update rewrites the status with the given key. Its details round-trip unchanged in
-// either stored encoding.
-func (w Writer) update(
-	ctx context.Context,
-	key Key,
-	change func(*Status[storedDetails]),
-) error {
 	s, err := w.retrieveRaw(ctx, key)
 	if err != nil {
 		return err
 	}
-	change(&s)
+	s.Name = name
 	return w.write(ctx, s.ToAny())
 }
 
@@ -190,10 +180,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err != nil {
 		return err
 	}
-	if err = w.validate(next); err != nil {
+	if err := w.validate(next); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)

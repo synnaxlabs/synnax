@@ -19,6 +19,7 @@ import pytest
 from pydantic import BaseModel
 
 import synnax as sy
+from freighter import Context
 from freighter.exceptions import Unreachable
 from freighter.mock import MockUnaryClient
 from synnax.connection import (
@@ -29,6 +30,7 @@ from synnax.connection import (
     _versions_compatible,
 )
 from synnax.license import State as LicenseState
+from tests.user import log_in
 from x.telem import TimeSpan, Timestamp
 
 
@@ -79,21 +81,27 @@ class _InSyncClient(MockUnaryClient):
         *,
         params: dict[str, str] | None = None,
     ) -> RS:
-        start = int(Timestamp.now())
         with self._lock:
             self._calls += 1
             call = self._calls
-        if call == 2:
-            self.second_entered.set()
-            self._third_done.wait()
-        end = int(Timestamp.now())
-        with self._lock:
-            self.responses.append(
-                _make_response(node_time=Timestamp(start + (end - start) // 2))
-            )
-            res = super().send(target, req, res_t, params=params)
+        midpoint = Timestamp(0)
+
+        def finalizer(ctx: Context) -> Context:
+            nonlocal midpoint
+            start = int(Timestamp.now())
+            if call == 2:
+                self.second_entered.set()
+                self._third_done.wait()
+            midpoint = Timestamp(start + (int(Timestamp.now()) - start) // 2)
+            return ctx
+
+        self._mw.exec(
+            Context(protocol="mock", target=target, role="client"), finalizer=finalizer
+        )
         if call == 3:
             self._third_done.set()
+        res = _make_response(node_time=midpoint)
+        assert isinstance(res, res_t)
         return res
 
 
@@ -118,9 +126,20 @@ class _StalledClient(MockUnaryClient):
         *,
         params: dict[str, str] | None = None,
     ) -> RS:
-        self.responses.append(_make_response(node_time=Timestamp.now() - self.skew))
-        time.sleep(self.delay.seconds)
-        return super().send(target, req, res_t, params=params)
+        node_time = Timestamp(0)
+
+        def finalizer(ctx: Context) -> Context:
+            nonlocal node_time
+            node_time = Timestamp.now() - self.skew
+            time.sleep(self.delay.seconds)
+            return ctx
+
+        self._mw.exec(
+            Context(protocol="mock", target=target, role="client"), finalizer=finalizer
+        )
+        res = _make_response(node_time=node_time)
+        assert isinstance(res, res_t)
+        return res
 
 
 # Puts the skew of a check in doubt by 100 ms, twice _SKEW_THRESHOLD.
@@ -173,6 +192,20 @@ class TestChecker:
         )
         assert checker.state.status == "failed"
         assert isinstance(checker.state.error, Unreachable)
+        checker.stop()
+
+    def test_recovery_clears_error(self) -> None:
+        """Should clear the error of a failed check when a later check connects."""
+        checker = _checker(
+            _make_response(),
+            _make_response(),
+            errors=[Unreachable(target="localhost:9090"), None],
+        )
+        assert checker.state.status == "failed"
+        state = checker.check()
+        assert state.status == "connected"
+        assert state.error is None
+        assert checker.state.error is None
         checker.stop()
 
     def test_clock_skew_exceeded(self) -> None:
@@ -293,19 +326,13 @@ class TestChecker:
 
     def test_license_state_from_check(self) -> None:
         """Should carry the license state the Core reports."""
-        mock = MockUnaryClient(
-            responses=[_make_response(license="missing"), _make_response()]
-        )
-        checker = Checker(client=mock, poll_freq=TimeSpan.SECOND * 30)
+        checker = _checker(_make_response(license="missing"), _make_response())
         assert checker.state.license == "missing"
         checker.stop()
 
     def test_on_change_fires_on_license_transition(self) -> None:
         """Should fire onChange when only the license state changes."""
-        mock = MockUnaryClient(
-            responses=[_make_response(license="missing"), _make_response()]
-        )
-        checker = Checker(client=mock, poll_freq=TimeSpan.SECOND * 30)
+        checker = _checker(_make_response(license="missing"), _make_response())
         assert checker.state.status == "connected"
         changes: list[State] = []
         checker.on_change(lambda s: changes.append(s))
@@ -373,10 +400,8 @@ class TestClientShutdown:
         self, login_info: tuple[str, int, str, str]
     ) -> None:
         """Should stop the polling thread when an unclosed client is collected."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        _, _, username, password = login_info
+        client = log_in(username, password)
         thread = client.connectivity._thread
         # Sub-clients refer back to the client, so building one must not pin it.
         assert client.channels is not None
@@ -389,10 +414,8 @@ class TestClientShutdown:
 
     def test_close_idempotent(self, login_info: tuple[str, int, str, str]) -> None:
         """Should tolerate repeated close calls."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        _, _, username, password = login_info
+        client = log_in(username, password)
         client.close()
         client.close()
         assert not client.connectivity._thread.is_alive()

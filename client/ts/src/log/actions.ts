@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
+import * as z from "zod";
 
 import { actions } from "@/actions";
+import { group } from "@/group";
 import {
   type Action,
   addChannel,
@@ -26,15 +28,26 @@ import {
   setChannelPrecision,
   setChannelTimestampFormat,
   setChannelTimestampTimeZone,
+  setTextColor,
+  setTextStyle,
   setTimestampPrecision,
   setTimestampsHidden,
   setTimeZone,
   swapChannel,
 } from "@/log/actions.gen";
-import { channelEntryZ, type Log, logZ } from "@/log/types.gen";
+import { channelEntryZ, type Log } from "@/log/types.gen";
+import { project } from "@/project";
+
+// The fields that path actions edit, as the Core's document holds them. The Core
+// sends a cleared group or project as null.
+const documentZ = z.object({
+  name: z.string(),
+  group: zod.nullToUndefined(group.keyZ),
+  project: zod.nullToUndefined(project.keyZ),
+});
 
 const applyPath = (state: Draft<Log>, action: patch.Action): HandlerResult =>
-  actions.applyPath(state, action, logZ);
+  actions.applyField(state, action, documentZ);
 
 // Handlers report the narrowest resource each action touches as its target. Log-level
 // config (timestamp precision, display flags) targets the log key itself, and a path
@@ -163,6 +176,18 @@ const handlers: Handlers = {
       inverse: [swapChannel({ from: payload.to, to: payload.from })],
       targets: [`channel:${payload.from}`, `channel:${payload.to}`],
     };
+  },
+
+  setTextStyle: (state, payload) => {
+    const oldStyle = actions.snapshotDraft(state.textStyle);
+    state.textStyle = payload.textStyle;
+    return { inverse: [setTextStyle({ textStyle: oldStyle })], targets: [state.key] };
+  },
+
+  setTextColor: (state, payload) => {
+    const oldColor = actions.snapshotDraft(state.textColor);
+    state.textColor = payload.textColor;
+    return { inverse: [setTextColor({ textColor: oldColor })], targets: [state.key] };
   },
 
   setTimestampPrecision: (state, payload) => {

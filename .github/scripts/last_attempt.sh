@@ -32,7 +32,7 @@ fi
 # that does not run again into the new attempt, with a new run_attempt and created_at
 # but the old started_at, so such a copy started before its creation. A skipped copy
 # gets a new started_at too. relay.failure.yaml holds the same check.
-ran=$(gh api --paginate \
+ran=$("$(dirname "$0")/gh_api.sh" --paginate \
     "repos/${GITHUB_REPOSITORY:?}/actions/runs/${GITHUB_RUN_ID:?}/jobs?filter=latest" \
     --jq '.jobs[] | select(.status == "completed" and .conclusion != "skipped"
       and .started_at >= .created_at) | .id')

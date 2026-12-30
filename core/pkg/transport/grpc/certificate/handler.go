@@ -13,7 +13,6 @@ package certificate
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -25,9 +24,8 @@ import (
 	certificatepb "github.com/synnaxlabs/synnax/pkg/service/certificate/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -120,9 +118,12 @@ func (createRequestTranslator) Backward(
 ) (certificate.CreateRequest, error) {
 	inputs, err := inputsFromPB(req.Certificates)
 	if err != nil {
-		return certificate.CreateRequest{}, err
+		return certificate.CreateRequest{}, common.Invalid(err, "certificates")
 	}
-	return certificate.CreateRequest{Certificates: inputs}, nil
+	return certificate.CreateRequest{
+		Certificates:  inputs,
+		RenameIfTaken: req.RenameIfTaken,
+	}, nil
 }
 
 func (createResponseTranslator) Forward(
@@ -142,11 +143,11 @@ func (refreshRequestTranslator) Backward(
 ) (certificate.RefreshRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return certificate.RefreshRequest{}, err
+		return certificate.RefreshRequest{}, common.Invalid(err, "key")
 	}
 	details, err := certificatepb.DetailsFromPB(req.Details)
 	if err != nil {
-		return certificate.RefreshRequest{}, err
+		return certificate.RefreshRequest{}, common.Invalid(err, "details")
 	}
 	return certificate.RefreshRequest{Key: key, Details: details}, nil
 }
@@ -157,17 +158,11 @@ func (dispatchRequestTranslator) Backward(
 ) (certificate.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return certificate.DispatchRequest{}, err
+		return certificate.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svccertificate.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err = json.Codec.Decode(b, &acts[i]); err != nil {
-			return certificate.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svccertificate.Action](req.Actions)
+	if err != nil {
+		return certificate.DispatchRequest{}, err
 	}
 	return certificate.DispatchRequest{
 		Key:         key,
@@ -184,7 +179,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return certificate.DeleteRequest{}, err
+		return certificate.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return certificate.DeleteRequest{Keys: keys}, nil
 }

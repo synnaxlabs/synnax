@@ -23,10 +23,14 @@
 
 namespace arc::stl::channels {
 namespace {
-/// @brief an on node over float32 channel 10, whose index is 11.
+/// @brief an on node over float32 channel 10, whose clock is 11.
 class OnMarkCheck : public ::testing::Test {
 protected:
     ir::IR ir;
+    std::shared_ptr<State> channels = std::make_shared<State>(
+        std::vector<Digest>{{10, ::x::telem::FLOAT32_T}},
+        std::vector<Group>{}
+    );
     std::shared_ptr<runtime::state::State> s;
     std::unique_ptr<runtime::node::Node> node;
 
@@ -44,14 +48,8 @@ protected:
         n.outputs.push_back(output);
         n.inputs.push_back(channel);
         this->ir.nodes.push_back(n);
-        const runtime::state::Config cfg{
-            .ir = this->ir,
-            .channels = {{10, ::x::telem::FLOAT32_T, 11}},
-        };
-        this->s = ASSERT_NIL_P(
-            runtime::state::State::open(cfg, runtime::errors::noop_handler)
-        );
-        Module module(nullptr, nullptr);
+        this->s = ASSERT_NIL_P(runtime::state::State::open(this->ir));
+        Module module(this->channels, nullptr);
         this->node = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,
@@ -70,7 +68,7 @@ protected:
         };
     }
 
-    /// @brief buffers values on channel 10 and stamps on index 11, both at the
+    /// @brief buffers values on channel 10 and stamps on clock 11, both at the
     /// alignment of sample in stretch.
     void write(
         const std::uint32_t stretch,
@@ -84,16 +82,19 @@ protected:
         ::x::telem::Series time(stamps);
         time.alignment = data.alignment;
         time.clock = 11;
-        ::x::telem::Frame frame(2);
+        ::x::telem::Frame frame(1);
         frame.emplace(10, std::move(data));
-        frame.emplace(11, std::move(time));
-        this->s->ingest(frame);
+        frame.emplace_time(::x::telem::NO_GROUP, std::move(time));
+        this->channels->ingest(frame);
     }
 
     /// @brief drops every read series but the latest on each channel, as a flush does.
     void clear_reads() const {
         ::x::telem::Frame out;
-        this->s->flush_into(out, ::x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
+        this->channels->flush_into(
+            out,
+            ::x::telem::Timestamp(1000LL * 1000 * 1000 * 1000)
+        );
     }
 
     /// @brief resets the node as a stage entry at now does.

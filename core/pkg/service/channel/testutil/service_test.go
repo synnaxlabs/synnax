@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -53,5 +54,49 @@ var _ = Describe("OpenGroups", func() {
 			Entries(&groups).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(groups).To(HaveExactElements(HaveField("Name", "Stand")))
+	})
+})
+
+var _ = Describe("Create", func() {
+	It("Should create the channel and set its key", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
+			DB: node.DB,
+		}))
+		svc := OpenService(ctx, node, statusSvc, OpenGroups(ctx, node.DB))
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Create(ctx, node.DB, svc, &ch)
+		Expect(ch.Key()).ToNot(BeZero())
+		var res channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(ch.Key())).
+			Entry(&res).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(res.Name).To(Equal(ch.Name))
+	})
+})
+
+var _ = Describe("CreateFolder", func() {
+	It("Should create and return a top-level channel folder", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := OpenGroups(ctx, node.DB)
+		name := UniqueChannelName()
+		g := CreateFolder(ctx, node.DB, svc, name)
+		Expect(g.Key).ToNot(BeZero())
+		Expect(g.Name).To(Equal(name))
+		Expect(g.Scope).To(Equal(resource.TypeChannel))
+		Expect(g.Parent).To(BeNil())
+		var res group.Group
+		Expect(svc.NewRetrieve().
+			Where(group.MatchKeys(g.Key)).
+			Entry(&res).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(res.Name).To(Equal(name))
+		Expect(res.Scope).To(Equal(resource.TypeChannel))
+		Expect(res.Parent).To(BeNil())
 	})
 })

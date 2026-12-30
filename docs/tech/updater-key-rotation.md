@@ -1,22 +1,40 @@
 # Updater key rotation
 
-The Console and Synnax Desktop updaters trust one public key, `pubkey` in
-`console/src-tauri/tauri.conf.json`. The Core updater trusts each key in
-`release.DefaultConfig.PublicKeys` (`core/pkg/release/release.go`). The secrets
-`TAURI_PRIVATE_KEY` and `TAURI_KEY_PASSWORD` of the `release-signing` environment sign
-every Console, Desktop, Core, and Driver release. Only the signing jobs read them: the
-builds never do.
+Releases carry three signatures:
 
-An installed app rejects an update that its own key cannot verify. So a new key must
+- **Minisign**: The Console and Synnax Desktop updaters trust one public key, `pubkey`
+  in `console/src-tauri/tauri.conf.json`. The secrets `TAURI_PRIVATE_KEY` and
+  `TAURI_KEY_PASSWORD` of the `release-signing` environment sign every Console, Desktop,
+  Core, and Driver release with it. Cores before SY-7984 check the `.sig` file with this
+  key too; later Cores do not read it.
+- **Ed25519 statement**: `RELEASE_ED25519_KEY` signs it. The Core trusts each key in
+  `release.DefaultConfig.Ed25519Keys` (`core/pkg/release/release.go`), by key ID.
+- **ML-DSA-87 statement**: `RELEASE_ML_DSA_KEY` signs it. The Core trusts each key in
+  `release.DefaultConfig.MLDSAKeys`, by key ID, and the Console each key in `KEYS` of
+  `console/src-tauri/src/release/statement.rs`.
+
+Only the signing jobs read the secrets: the builds never do.
+
+## Rotate a statement key
+
+A statement file holds one statement per line, so no bridge is needed.
+
+1. Add the new public key under a new key ID to `Ed25519Keys` or `MLDSAKeys`, and to the
+   Console's key list for that algorithm. Add the new seed as a second secret, and make
+   the signing jobs sign with both keys, one statement each. Ship it.
+2. Stop signing with the old key when no supported train trusts only it. Then remove the
+   old key from the key lists and the old secret.
+
+## Rotate the minisign key
+
+An installed Console rejects an update that its own key cannot verify. So a new key must
 first ship in a release that the old key signs. That release is the bridge.
-
-## Rotate the key
 
 Do the steps in order. Do not start a release that this list does not name until step 4
 is done.
 
-1. Add the new public key to the Core's `PublicKeys`, ahead of the old key. Merge it,
-   and let it ship in a normal release.
+1. Make sure a Core from SY-7984 or later has shipped in a stable release, since it does
+   not check the minisign key.
 2. Merge the change of `pubkey` in `tauri.conf.json` to `main` just before the next
    stable minor. Dispatch that minor with `prerelease` off. No release candidate ships
    from `main` between the merge and this release.
@@ -26,7 +44,6 @@ is done.
    and release a stable Desktop patch from it with `prerelease` off.
 4. After the releases of steps 2 and 3 publish, set `TAURI_PRIVATE_KEY` and
    `TAURI_KEY_PASSWORD` of the `release-signing` environment to the new key.
-5. In a later release, remove the old key from the Core's `PublicKeys`.
 
 ## What breaks
 
@@ -49,5 +66,5 @@ is done.
   from step 2 or later rejects it, and the user installs it by hand. After step 4 a
   downgrade signed with the new key installs, but the Console it installs is one of the
   Consoles in the item above.
-- A Core older than step 1 trusts only the old key. It must update to a Core from step 1
-  or later before step 4, or be updated by hand.
+- A Core before SY-7984 checks the `.sig` file with the old key. It must update to a
+  Core from step 1 or later before step 4, or be updated by hand.

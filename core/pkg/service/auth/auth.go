@@ -57,6 +57,10 @@ type Identity struct {
 	Version telem.TimeStamp
 }
 
+// NextVersion returns the version of a secret set at now that replaces a secret of
+// version prev. It is always after prev, so a session of the old secret never matches.
+func NextVersion(prev, now telem.TimeStamp) telem.TimeStamp { return max(now, prev+1) }
+
 // Authenticator checks proofs for one [Method].
 type Authenticator interface {
 	// Authenticate checks the proof and returns the identity it proves. It returns

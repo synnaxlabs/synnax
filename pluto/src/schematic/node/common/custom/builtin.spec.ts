@@ -55,3 +55,50 @@ describe("Custom.createBuiltin", () => {
     expect(spec).toMatchObject({ looks: [], interactions: [] });
   });
 });
+
+describe("Custom.showsReadoutByDefault", () => {
+  it.each(["valve", "normallyOpenValve"] as const)(
+    "should show the readout of a %s state",
+    (family) => {
+      expect(Custom.showsReadoutByDefault(Custom.createFamilyState(family))).toBe(true);
+    },
+  );
+
+  it.each(["pump", "switch", "contact", "light"] as const)(
+    "should hide the readout of a %s state",
+    (family) => {
+      expect(Custom.showsReadoutByDefault(Custom.createFamilyState(family))).toBe(
+        false,
+      );
+    },
+  );
+
+  it("should show the readout of a rate", () => {
+    expect(
+      Custom.showsReadoutByDefault({
+        type: "number",
+        key: "rate",
+        name: "Rate",
+        bounds: { lower: 0, upper: 100 },
+      }),
+    ).toBe(true);
+  });
+
+  it("should hide the readout of a custom enumeration", () => {
+    expect(
+      Custom.showsReadoutByDefault({
+        ...Custom.createFamilyState("valve"),
+        enumeration: "6c1d9a2e-55c4-4a8e-9b0e-0f3f1ac1d0a1",
+      }),
+    ).toBe(false);
+  });
+
+  it("should hide the readout of a state with no enumeration", () => {
+    expect(
+      Custom.showsReadoutByDefault({
+        ...Custom.createFamilyState("valve"),
+        enumeration: undefined,
+      }),
+    ).toBe(false);
+  });
+});

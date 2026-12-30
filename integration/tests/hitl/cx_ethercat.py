@@ -20,11 +20,8 @@ Position | Slave  | Terminal
 """
 
 import synnax as sy
-from tests.driver.task import (
-    ReadTaskCase,
-    create_channel,
-    create_index,
-)
+from framework.utils import create_channel
+from tests.driver.task import ReadTaskCase
 from tests.hitl.cx_case import CXCase
 from tests.hitl.ethercat import START_TIMEOUT, wait_for_slaves
 from tests.hitl.loopback import run_loopback
@@ -71,7 +68,6 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
     def create_task(self) -> sy.ethercat.ReadTask:
         self.slaves = wait_for_slaves(self.client, self.rack.key, SLAVES)
         device = self.slaves[self.input_slave]
-        idx = create_index(self.client, f"hitl_cx_{self.kind}_in_time")
         channels: list[sy.ethercat.ReadChannel] = []
         for i, (pdo_name, name) in enumerate(self.input_entries, 1):
             entry = sy.ethercat.find_entry(device, name, pdo_name=pdo_name)
@@ -86,8 +82,7 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
                         self.client,
                         name=f"hitl_cx_{self.kind}_in_{i}",
                         data_type=data_type,
-                        index=idx.key,
-                    ),
+                    ).key,
                 )
             )
         return sy.ethercat.ReadTask(
@@ -116,8 +111,6 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
 
     def _create_write_task(self) -> sy.ethercat.WriteTask:
         device = self.slaves[self.output_slave]
-        cmd_idx = create_index(self.client, f"hitl_cx_{self.kind}_cmd_time")
-        state_idx = create_index(self.client, f"hitl_cx_{self.kind}_state_time")
         channels: list[sy.ethercat.WriteChannel] = []
         for i, (pdo_name, name) in enumerate(self.output_entries, 1):
             entry = sy.ethercat.find_entry(
@@ -134,14 +127,12 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
                         self.client,
                         name=f"hitl_cx_{self.kind}_cmd_{i}",
                         data_type=data_type,
-                        index=cmd_idx.key,
-                    ),
+                    ).key,
                     state_channel=create_channel(
                         self.client,
                         name=f"hitl_cx_{self.kind}_state_{i}",
                         data_type=data_type,
-                        index=state_idx.key,
-                    ),
+                    ).key,
                 )
             )
         return sy.ethercat.WriteTask(

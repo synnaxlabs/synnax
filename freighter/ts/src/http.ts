@@ -66,6 +66,7 @@ const UNREACHABLE_CODES = new Set([
   "ETIMEDOUT",
   "EPIPE",
   "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_PRX_CONN",
   "UND_ERR_SOCKET",
 ]);
 
@@ -74,8 +75,13 @@ const DENO_TCP_CONNECT_ERROR = "client error (Connect): tcp connect error";
 // Undici's ProxyAgent fails with this when the proxy cannot reach the target.
 const PROXY_TUNNEL_FAILURE = /^Proxy response \(50[234]\) !== 200 when HTTP Tunneling$/;
 
-// These codes come before the connection opens, so the request was never sent.
-const UNSENT_CODES = new Set(["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+// These codes come before the connection opens, so the request was never sent. Undici
+// gives UND_ERR_PRX_CONN when a proxy closes the connection before it opens the tunnel.
+const UNSENT_CODES = new Set([
+  "ECONNREFUSED",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_PRX_CONN",
+]);
 
 type CodedError = Error & { code?: unknown; errno?: unknown };
 
@@ -115,10 +121,16 @@ const isProxyTunnelFailure = (err: unknown): boolean =>
   (PROXY_TUNNEL_FAILURE.test(err.message) || isProxyTunnelFailure(err.cause));
 
 // Browsers hide the cause of a failed fetch, so a certificate failure looks like this.
-const BROWSER_FETCH_FAILURE = /load failed|failed to fetch|networkerror|network error/i;
+// The last text is from React Native.
+const BROWSER_FETCH_FAILURE =
+  /load failed|failed to fetch|networkerror|network error|network request failed/i;
+
+// The fetch of Expo adds this prefix to the error text of the phone.
+const EXPO_FETCH_FAILURE = /^fetch failed: /;
 
 const isBrowserFetchFailure = (err: Error): boolean =>
-  err.name === "TypeError" && BROWSER_FETCH_FAILURE.test(err.message);
+  (err.name === "TypeError" && BROWSER_FETCH_FAILURE.test(err.message)) ||
+  EXPO_FETCH_FAILURE.test(err.message);
 
 // A server that closes an HTTP/2 connection with GOAWAY does not process the streams
 // after its last stream ID. Undici sends such a request again only if it can replay
@@ -134,13 +146,13 @@ const isGoAwayRefusal = (err: unknown): boolean =>
 
 const BROWSER_CERTIFICATE_HINT =
   "The server may be down, may not use TLS, or the browser may not trust its " +
-  "certificate";
+  "certificate.";
 
-const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS";
+const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS.";
 
 const MIXED_CONTENT_HINT =
   "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
-  "with TLS, or load the page over HTTP";
+  "with TLS, or load the page over HTTP.";
 
 // Browsers let a page over HTTPS reach a loopback host without TLS.
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$|\.localhost$/i;
@@ -180,8 +192,41 @@ export const REQUEST_SIZE_LIMIT = 4 * 1024 * 1024;
 const sizeOf = (body: FetchInit["body"]): number | null => {
   if (body == null) return 0;
   if (body instanceof Blob) return body.size;
-  if (body instanceof ReadableStream) return null;
+  if (isStream(body)) return null;
   return body.byteLength;
+};
+
+const refuseOversize = (size: number | null, url: url.URL): void => {
+  if (size == null || size <= REQUEST_SIZE_LIMIT) return;
+  throw new RequestTooLarge(
+    `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
+      `client sends at most ${REQUEST_SIZE_LIMIT}`,
+    { size, limit: REQUEST_SIZE_LIMIT },
+  );
+};
+
+// A character can take three bytes, and estimateSize counts one.
+const ESTIMATE_LIMIT = REQUEST_SIZE_LIMIT / 4;
+
+// estimateSize adds up about the characters of value as JSON, without encoding it. It
+// stops soon after the sum passes ESTIMATE_LIMIT.
+const estimateSize = (value: unknown): number => {
+  if (typeof value === "string") return value.length + 2;
+  if (typeof value !== "object" || value === null) return 4;
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  let size = 2;
+  if (Array.isArray(value))
+    for (const item of value) {
+      size += estimateSize(item) + 1;
+      if (size > ESTIMATE_LIMIT) break;
+    }
+  else
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined) continue;
+      size += key.length + estimateSize(item) + 4;
+      if (size > ESTIMATE_LIMIT) break;
+    }
+  return size;
 };
 
 const DEFAULT_TIMEOUT = TimeSpan.seconds(60);
@@ -221,7 +266,7 @@ const appendQueryParams = (
 
 /* * Reports whether this engine implements streaming request bodies. */
 const detectRequestStreams = (): boolean => {
-  let duplexRead = false;
+  let duplexRead = false as boolean;
   try {
     const request = new Request("http://request.streams.probe", {
       method: "POST",
@@ -242,10 +287,46 @@ const detectRequestStreams = (): boolean => {
 // else a stream rides HTTP/1.1 chunked, which is what the Core speaks.
 const STREAMS_REQUEST_BODIES = runtime.usesNodeNetwork() && detectRequestStreams();
 
+// React Native can have no ReadableStream.
+const isStream = (body: unknown): body is ReadableStream<Uint8Array> =>
+  typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
+
+// The Response of React Native has no body stream.
+const responseStreams = (): boolean =>
+  "body" in (Response.prototype as Partial<Response>);
+
+const readAll = async (
+  stream: ReadableStream<Uint8Array>,
+): Promise<Uint8Array<ArrayBuffer>> => {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.byteLength;
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+};
+
 const toSendableBody = async (body: UploadBody): Promise<UploadBody> => {
-  if (STREAMS_REQUEST_BODIES || !(body instanceof ReadableStream)) return body;
+  if (STREAMS_REQUEST_BODIES || !isStream(body)) return body;
+  // A Response that cannot hold a stream sends its name as text instead.
+  if (!responseStreams()) return await readAll(body);
   return await new Response(body).blob();
 };
+
+const NO_RESPONSE_STREAM =
+  "[freighter] the fetch of this runtime cannot stream a response, so it cannot " +
+  "download. In an Expo app, do not set EXPO_PUBLIC_USE_RN_FETCH, so the app keeps " +
+  "the fetch of Expo";
 
 /** Configures an {@link HTTPClient}. */
 export interface HTTPClientConfig {
@@ -324,8 +405,9 @@ export class HTTPClient
     reqSchema: RQ,
     resSchema: RS,
     params: Record<string, string> = {},
+    onResponseError?: (error: Error) => void,
   ): Promise<z.infer<RS>> {
-    let res: z.infer<RS> | null = null;
+    let res = null as z.infer<RS> | null;
     const url = this.endpoint.child(target);
     await this.executeMiddleware(
       { ...this.context(url), params: { ...params } },
@@ -354,17 +436,26 @@ export class HTTPClient
           );
         }
         if (httpRes.ok) {
-          if (resSchema != null)
-            res = this.encoder.decode<RS>(data, resSchema, {
-              label: `${target} response`,
-            });
+          res = this.encoder.decode<RS>(data, resSchema, {
+            label: `${target} response`,
+          });
           return outCtx;
         }
-        throw this.decodeError(data, httpRes, ctx.target);
+        throw this.decodeError(data, httpRes, ctx.target, onResponseError);
       },
     );
     if (res == null) throw new Error("Response must be defined");
     return res;
+  }
+
+  checkSize<RQ extends z.ZodType>(
+    target: string,
+    req: z.input<RQ> | z.infer<RQ>,
+    reqSchema: RQ,
+  ): void {
+    if (estimateSize(req) <= ESTIMATE_LIMIT) return;
+    const { byteLength } = this.encoder.encode(req, reqSchema);
+    refuseOversize(byteLength, this.endpoint.child(target));
   }
 
   async upload<RS extends z.ZodType, P extends z.ZodType = z.ZodType>(
@@ -373,7 +464,7 @@ export class HTTPClient
     options: FileOptions<P>,
     resSchema: RS,
   ): Promise<z.infer<RS>> {
-    let res: z.infer<RS> | null = null;
+    let res = null as z.infer<RS> | null;
     const url = this.endpoint.child(target);
     await this.executeMiddleware(
       this.context(url),
@@ -415,7 +506,7 @@ export class HTTPClient
     reqSchema: RQ,
     options: FileOptions<P>,
   ): Promise<ReadableStream<Uint8Array>> {
-    let stream: ReadableStream<Uint8Array> | null = null;
+    let stream = null as ReadableStream<Uint8Array> | null;
     const url = this.endpoint.child(target);
     await this.executeMiddleware(
       this.context(url),
@@ -432,7 +523,11 @@ export class HTTPClient
         });
         if (httpRes.ok) {
           if (httpRes.body == null)
-            throw new Error("[freighter] response body is empty");
+            throw new Error(
+              responseStreams()
+                ? "[freighter] response body is empty"
+                : NO_RESPONSE_STREAM,
+            );
           stream = httpRes.body;
           return outCtx;
         }
@@ -459,6 +554,7 @@ export class HTTPClient
   ): Promise<FetchResponse> {
     const cast = async (e: unknown, answered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
+      if (request.signal?.aborted === true) return err;
       const tls = asTLSFailure(
         err,
         url,
@@ -483,14 +579,8 @@ export class HTTPClient
         throw await cast(e, false);
       }
     };
-    const size = sizeOf(request.body);
-    if (size != null && size > REQUEST_SIZE_LIMIT)
-      throw new RequestTooLarge(
-        `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
-          `client sends at most ${REQUEST_SIZE_LIMIT}`,
-        { size, limit: REQUEST_SIZE_LIMIT },
-      );
-    const res = await send(!(request.body instanceof ReadableStream));
+    refuseOversize(sizeOf(request.body), url);
+    const res = await send(!isStream(request.body));
     // The connection can fail after the headers arrive, while the body is read.
     return {
       ok: res.ok,
@@ -573,6 +663,7 @@ export class HTTPClient
     data: ArrayBuffer,
     httpRes: FetchResponse,
     target: string,
+    onResponseError?: (error: Error) => void,
   ): Error {
     const statusError = (): HTTPStatusError =>
       new HTTPStatusError(
@@ -595,6 +686,7 @@ export class HTTPClient
         { cause: e },
       );
     }
+    if (decoded != null) onResponseError?.(decoded);
     return decoded ?? statusError();
   }
 }

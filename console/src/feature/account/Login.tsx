@@ -12,6 +12,7 @@ import "@/feature/account/Login.css";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Logo } from "@synnaxlabs/lyra/logo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
@@ -25,7 +26,6 @@ import { Shell } from "@/feature/shell";
 import { CSS } from "@/platform/css";
 import { Portal } from "@/platform/portal";
 import { Runtime } from "@/platform/runtime";
-import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
 
 /** Follows whether the machine has a network to reach the hub over. */
@@ -158,9 +158,9 @@ const Handoff = ({ stage, onStage }: HandoffProps): ReactElement => {
             className={CSS.BE("account-login", "hero")}
           >
             {stage === "waiting" && online ? (
-              <Status.Orbital core={<PlatformShell.Mark />} />
+              <Status.Orbital core={<Logo.Mark />} />
             ) : (
-              <PlatformShell.Mark />
+              <Logo.Mark />
             )}
           </Flex.Box>
           <Flex.Box y align="center" gap="small" full="x">

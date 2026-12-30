@@ -72,6 +72,25 @@ describe("Input", () => {
     expect(background(box)).toBe(resolve("var(--pluto-fill-hover)"));
   });
 
+  it("should show the neighbors of a shadow input only on hover or focus", async () => {
+    const { getByRole } = await renderThemed(
+      <Input.Text value="" onChange={() => {}} variant="shadow">
+        <Button.Button>Copy</Button.Button>
+      </Input.Text>,
+    );
+    const copy = getByRole("button").element();
+    const input = getByRole("textbox").element();
+    const opacity = () => computed(copy, "opacity");
+    await userEvent.unhover(input);
+    await expect.poll(opacity).toBe("0");
+    await userEvent.hover(input);
+    await expect.poll(opacity).toBe("1");
+    await userEvent.unhover(input);
+    await expect.poll(opacity).toBe("0");
+    act(() => (input as HTMLInputElement).focus());
+    await expect.poll(opacity).toBe("1");
+  });
+
   it("should color its placeholder with the placeholder token", async () => {
     const { input } = await renderInput();
     expect(getComputedStyle(input, "::placeholder").color).toBe(
@@ -326,7 +345,7 @@ describe("Input", () => {
       await renderThemed(
         <Shortcut.Provider>
           <Input.DateTime
-            value={TimeStamp.now().nanoseconds}
+            value={String(TimeStamp.now().valueOf())}
             onChange={() => {}}
             aria-label="Start"
           />

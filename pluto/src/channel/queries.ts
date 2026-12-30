@@ -39,6 +39,7 @@ import {
   type RetrieveMultipleQuery,
   type RetrieveQuery,
 } from "@/channel/aether/queries";
+import { expressionRefusal } from "@/channel/expressionRefusal";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -54,22 +55,19 @@ export const descriptionZ = z
   .pipe(channel.payloadZ.shape.description.unwrap());
 
 export const formSchema = channel.payloadZ
+  .pick({
+    key: true,
+    leaseholder: true,
+    virtual: true,
+    concurrency: true,
+    group: true,
+    description: true,
+  })
   .extend({
     name: channel.nameZ,
     description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
-  })
-  .refine(
-    (v) => !v.isIndex || DataType.z.parse(v.dataType).equals(DataType.TIMESTAMP),
-    {
-      message: "Index channel must have data type TIMESTAMP",
-      path: ["dataType"],
-    },
-  )
-  .refine((v) => v.isIndex || v.index !== 0 || v.virtual, {
-    message: "Data channel must have an index",
-    path: ["index"],
   });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
@@ -78,10 +76,9 @@ export const formPath = deep.path<z.infer<typeof formSchema>>();
  * An operation as the calculated form edits it. A save leaves out an operation of type
  * "none", so "none" alone stands for a calculation with no operations.
  */
-const formOperationZ = z.object({
+const formOperationZ = calculation.windowZ.extend({
   type: z.enum(["none", ...calculation.OPERATION_TYPES]),
-  /** The channel whose samples reset the operation, or 0 for none. */
-  resetChannel: channel.keyZ,
+  /** The interval at which the operation resets, or zero for no timer. */
   duration: TimeSpan.z,
 });
 
@@ -99,22 +96,33 @@ export const calculatedFormSchema = z.object({
     .string()
     .min(1, "Expression must not be empty")
     .refine((v) => v.includes("return"), {
-      message: "Expression must contain a return statement",
+      error: "Expression must contain a return statement",
     }),
   operations: formOperationZ.array(),
 });
 
 export const calculatedFormPath = deep.path<z.infer<typeof calculatedFormSchema>>();
 
-const ZERO_OPERATION: FormOperation = {
-  type: "none",
-  resetChannel: 0,
-  duration: TimeSpan.ZERO,
-};
+const ZERO_OPERATION: FormOperation = { type: "none", duration: TimeSpan.ZERO };
 
-const channelToFormValues = (ch: channel.Channel) => ({
-  ...ch.payload,
-  dataType: ch.dataType.toString(),
+const channelToFormValues = ({
+  key,
+  name,
+  leaseholder,
+  dataType,
+  virtual,
+  concurrency,
+  group,
+  description,
+}: channel.Channel): z.infer<typeof formSchema> => ({
+  key,
+  name,
+  leaseholder,
+  dataType: dataType.toString(),
+  virtual,
+  concurrency,
+  group,
+  description,
 });
 
 export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/queries";
@@ -122,25 +130,25 @@ export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/quer
 export const ZERO_FORM_VALUES: z.infer<typeof formSchema> = {
   key: 0,
   name: "",
-  index: 0,
   dataType: DataType.FLOAT32.toString(),
-  builtin: false,
-  isIndex: false,
   leaseholder: 0,
   virtual: false,
-  expression: "",
-  calculated: false,
   concurrency: control.Concurrency.exclusive,
-  operations: [ZERO_OPERATION],
   description: "",
 };
 
-export const { use, useResult, useEnsure, createSelector, createResultSelector } =
-  Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
+export const {
+  use,
+  useResult,
+  useEnsure,
+  useTombstone,
+  createSelector,
+  createResultSelector,
+} = Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
+
+export const useName = createSelector(({ name }) => name);
 
 export const useResultName = createResultSelector(({ name }) => name);
-
-export const useResultIsIndex = createResultSelector(({ isIndex }) => isIndex);
 
 /**
  * The key of the calculation that writes the channel, when the caller can retrieve
@@ -231,7 +239,8 @@ const updateForm = async ({
   if (values.requires != null) delete values.requires;
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
-    const ch = await client.channels.create(values);
+    const { key: _, ...created } = values;
+    const ch = await client.channels.create(created);
     set(formPath.key, ch.key);
     return;
   }
@@ -278,7 +287,7 @@ const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
   return ops.map((op) =>
     op.type === "derivative"
       ? { ...ZERO_OPERATION, type: "derivative" }
-      : { type: op.type, resetChannel: op.reset ?? 0, duration: op.duration },
+      : { type: op.type, reset: op.reset, duration: op.duration ?? TimeSpan.ZERO },
   );
 };
 
@@ -292,9 +301,11 @@ const fromFormOperations = (ops: FormOperation[]): calculation.Operation[] =>
     ops.flatMap((op) => {
       if (op.type === "none") return [];
       if (op.type === "derivative") return [{ type: "derivative" }];
-      const { type, duration, resetChannel } = op;
-      if (resetChannel === 0) return [{ type, duration }];
-      return [{ type, duration, reset: resetChannel }];
+      const { type, duration, reset } = op;
+      const out: Record<string, unknown> = { type };
+      if (!TimeSpan.z.parse(duration).isZero) out.duration = duration;
+      if (reset != null) out.reset = reset;
+      return [out];
     }),
   );
 
@@ -310,7 +321,7 @@ const toCalculatedFormValues = (
   calculation: calc.key,
   name: ch.name,
   group: ch.group,
-  description: ch.payload.description ?? "",
+  description: ch.description,
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
 });
@@ -385,16 +396,12 @@ const updateCalculatedForm = async ({
     const calc = await client.calculations.create({
       name: values.name,
       group: values.group,
+      description: values.description,
       expression: values.expression,
       operations: fromFormOperations(values.operations),
     });
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);
-    if (values.description !== "")
-      await client.channels.dispatch(
-        calc.output,
-        channel.set({ path: ["description"], value: values.description }),
-      );
     return;
   }
   const edits = calculationEdits(stored, values);
@@ -426,6 +433,8 @@ export const useCalculatedForm = Flux.createForm<
   schema: calculatedFormSchema,
   initialValues: ZERO_CALCULATED_FORM_VALUES,
   isNew,
+  refusalText: (path, message) =>
+    path === String(calculatedFormPath.expression) ? expressionRefusal(message) : null,
   retrieve: retrieveCalculatedFormValues,
   getCached: ({ client, query: { key } }) => cachedCalculatedFormValues(client, key),
   update: updateCalculatedForm,
@@ -478,7 +487,7 @@ export interface UseListReturn extends Flux.UseListReturn<
   /**
    * Returns whether the list's query and filter take the channel, read from the cache
    * with no network. Null when the cache holds no channel of key, or only the Core can
-   * match the query. The filter gets the cached channel without its status or path.
+   * match the query. The filter gets the cached channel without its path.
    */
   matches: (key: channel.Key) => boolean | null;
 }
@@ -521,6 +530,17 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.channels.watch(query)),
 });
 
+/**
+ * Reads the channels that {@link useResultList} gives for the query. The hook can start
+ * with an old answer, from when its list was last watched. This read gets such a list
+ * from the Core again.
+ */
+export const retrieveList = async (
+  client: Client,
+  query: ListQuery,
+): Promise<channel.Channel[]> =>
+  (await client.channels.watch(normalizeListQuery(query)).retrieve()).records;
+
 export interface RenameParams extends Pick<channel.Payload, "key" | "name"> {}
 
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
@@ -535,24 +555,34 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
-export interface SetDescriptionParams {
+export interface EditParams {
   key: channel.Key;
-  /** The description of the channel. An empty one removes it. */
-  description: string;
+  /** The new description. An empty one removes it. Absent, the description stays. */
+  description?: string;
+  /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
+  dataType?: string;
+  /** The unit of new samples, for a channel that has none. Absent, the unit stays. */
+  unit?: string;
+  /** The right text of units that the channel has had, for every sample in them. */
+  unitLabels?: channel.LabelUnitPayload[];
 }
 
-export const { useUpdate: useSetDescription } = Flux.createUpdate<SetDescriptionParams>(
-  {
-    name: RESOURCE_NAME,
-    verbs: verbs.UPDATE,
-    update: async ({ client, data }) => {
-      const { key } = data;
-      const value = descriptionZ.parse(data.description);
-      await client.channels.dispatch(
-        key,
-        channel.set({ path: ["description"], value }),
+/** Edits the properties of one channel together, so a refused edit changes none. */
+export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.UPDATE,
+  update: async ({ client, data }) => {
+    const { key, description, dataType, unit, unitLabels } = data;
+    const edits: channel.Action[] = [];
+    if (description != null)
+      edits.push(
+        channel.set({ path: ["description"], value: descriptionZ.parse(description) }),
       );
-      return data;
-    },
+    if (dataType != null)
+      edits.push(channel.set({ path: ["data_type"], value: dataType }));
+    if (unit != null) edits.push(channel.setUnit({ unit }));
+    if (unitLabels != null) edits.push(...unitLabels.map(channel.labelUnit));
+    if (edits.length > 0) await client.channels.dispatch(key, edits);
+    return data;
   },
-);
+});

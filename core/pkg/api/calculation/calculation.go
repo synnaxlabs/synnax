@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
@@ -104,6 +106,12 @@ type Input struct {
 	// Group is the group to place the made output in, or nil for the root. Set it only
 	// when the output of Calculation is 0.
 	Group *group.Key `json:"group" msgpack:"group"`
+	// Description is the description of the output to make. Set it only when the output
+	// of Calculation is 0.
+	Description string `json:"description" msgpack:"description"`
+	// Project is the project to place the made output in, or nil for the project of
+	// Group. Set it only when the output of Calculation is 0.
+	Project *project.Key `json:"project" msgpack:"project"`
 }
 
 // CreateRequest holds the calculations to create.
@@ -163,12 +171,21 @@ func (s *Service) Create(
 			_, err = w.CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: in.Name, Group: in.Group},
+				channel.Channel{
+					Name:        in.Name,
+					Group:       in.Group,
+					Description: in.Description,
+					Project:     in.Project,
+				},
 			)
 		case in.Name != "":
 			err = madeOutputError("name")
 		case in.Group != nil:
 			err = madeOutputError("group")
+		case in.Description != "":
+			err = madeOutputError("description")
+		case in.Project != nil:
+			err = madeOutputError("project")
 		default:
 			err = w.Create(ctx, &c)
 		}
@@ -259,10 +276,9 @@ func (s *Service) attachStatuses(
 	snap gorp.Snapshot,
 	calculations []calculation.Calculation,
 ) error {
-	ids := make([]resource.ID, len(calculations))
-	for i, c := range calculations {
-		ids[i] = calculation.ResourceID(c.Key)
-	}
+	ids := lo.Map(calculations, func(c calculation.Calculation, _ int) resource.ID {
+		return calculation.ResourceID(c.Key)
+	})
 	statuses, err := s.status.Join[struct{}](ctx, snap, ids)
 	if err != nil {
 		return err
@@ -273,8 +289,7 @@ func (s *Service) attachStatuses(
 	return nil
 }
 
-// DispatchRequest carries an action sequence to apply to one calculation. DispatchKey
-// is echoed on the broadcast so the sender recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one calculation.
 type DispatchRequest = actions.DispatchRequest[calculation.Key, calculation.Action]
 
 // DispatchResponse holds the actions that the Core adds to a dispatch, such as a set of
@@ -321,7 +336,7 @@ func (s *Service) enforceInputs(
 	tx gorp.Tx,
 	outputs ...channel.Key,
 ) error {
-	inputs, err := s.internal.Inputs(ctx, tx, outputs, nil)
+	inputs, err := s.internal.Inputs(ctx, tx, outputs)
 	if err != nil {
 		return err
 	}

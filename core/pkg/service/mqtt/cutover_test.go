@@ -20,9 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -59,7 +57,7 @@ var _ = Describe("DeviceMigration", func() {
 			Location:   "broker.local",
 			Make:       mk,
 			Model:      "MQTT broker",
-			Name:       "Plant",
+			Name:       "Plant " + uuid.New().String(),
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -112,8 +110,10 @@ var _ = Describe("DeviceMigration", func() {
 	}
 
 	It("Should move a plain text device with its defaults", func(ctx SpecContext) {
-		b := move(ctx, map[string]any{})
-		Expect(b.Name).To(Equal("Plant"))
+		dev := create(ctx, "mqtt", map[string]any{})
+		run(ctx)
+		b := MustSucceed(retrieve(ctx, dev))
+		Expect(b.Name).To(Equal(dev.Name))
 		Expect(b.Rack).To(Equal(rackKey))
 		Expect(b.Address).To(Equal(net.Address{Host: "broker.local"}))
 		Expect(b.Transport.Variant).To(Equal(tls.PlaintextTransport{}))
@@ -141,6 +141,17 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(b.Sparkplug.Mode.Variant).
 			To(Equal(broker.PrimarySparkplugMode{HostID: "synnax"}))
 		Expect(b.Sparkplug.Groups).To(Equal([]string{"g1", "g2"}))
+	})
+
+	It("Should store the normal form of an address", func(ctx SpecContext) {
+		dev := create(ctx, "mqtt", map[string]any{})
+		dev.Location = "192.168.001.005"
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+		})).To(Succeed())
+		run(ctx)
+		Expect(MustSucceed(retrieve(ctx, dev)).Address.Host).
+			To(BeEquivalentTo("192.168.1.5"))
 	})
 
 	It("Should store the password as a secret", func(ctx SpecContext) {
@@ -257,6 +268,63 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
+	It("Should trust only a CA file that cannot be read", func(ctx SpecContext) {
+		b := move(ctx, map[string]any{"secure": true, "ca_file": "/missing/ca.pem"})
+		ca, ok := asTLS(b).ServerTrust.Variant.(tls.CertificateAuthorityServerTrust)
+		Expect(ok).To(BeTrue())
+		var c certificate.Certificate
+		Expect(certSvc.NewRetrieve().
+			Where(certificate.MatchKeys(ca.Certificate)).
+			Entry(&c).
+			Exec(ctx, db)).To(Succeed())
+		f, ok := c.Variant.(certificate.FileCertificate)
+		Expect(ok).To(BeTrue())
+		Expect(f.Path).To(Equal("/missing/ca.pem"))
+	})
+
+	DescribeTable(
+		"Should move a broker without a client certificate that it cannot use",
+		func(ctx SpecContext, files func() (cert, key string)) {
+			cert, key := files()
+			certs := MustSucceed(certSvc.NewRetrieve().Count(ctx, db))
+			dev := create(ctx, "mqtt", map[string]any{
+				"secure":    true,
+				"ca_file":   "/plant/ca.pem",
+				"cert_file": cert,
+				"key_file":  key,
+			})
+			run(ctx)
+			t := asTLS(MustSucceed(retrieve(ctx, dev)))
+			Expect(t.ClientCertificate).To(BeNil())
+			Expect(t.ServerTrust.Variant).
+				To(BeAssignableToTypeOf(tls.CertificateAuthorityServerTrust{}))
+			Expect(certSvc.NewRetrieve().Count(ctx, db)).To(Equal(certs + 1))
+			var all []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", dev.Name),
+				HaveField("Message", "Client certificate not moved in the update"),
+				HaveField("Description", And(
+					ContainSubstring("`"+cert+"`"),
+					ContainSubstring("`"+key+"`"),
+				)),
+			)))
+		},
+		Entry("no key file", func() (string, string) {
+			return "/plant/client.pem", ""
+		}),
+		Entry("an unreadable key file", func() (string, string) {
+			pem, _ := certtestutil.NewPair()
+			return write("client.pem", pem), "/missing/client.key"
+		}),
+		Entry("a key that does not match", func() (string, string) {
+			pem, _ := certtestutil.NewPair()
+			_, other := certtestutil.NewPair()
+			return write("client.pem", pem), write("client.key", other)
+		}),
+	)
+
 	DescribeTable("Should drop a device that cannot move",
 		func(ctx SpecContext, props func() map[string]any) {
 			secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
@@ -279,9 +347,6 @@ var _ = Describe("DeviceMigration", func() {
 		Entry("a bad keep alive", func() map[string]any {
 			return map[string]any{"keep_alive": 0}
 		}),
-		Entry("a cert file with no key file", func() map[string]any {
-			return map[string]any{"cert_file": "/plant/client.pem"}
-		}),
 		Entry("a Sparkplug host ID with a slash", func() map[string]any {
 			return map[string]any{"sparkplug": map[string]any{"host_id": "a/b"}}
 		}),
@@ -290,26 +355,6 @@ var _ = Describe("DeviceMigration", func() {
 		}),
 		Entry("an empty Sparkplug group", func() map[string]any {
 			return map[string]any{"sparkplug": map[string]any{"groups": []string{""}}}
-		}),
-		Entry("an unreadable CA file", func() map[string]any {
-			return map[string]any{"secure": true, "ca_file": "/missing/ca.pem"}
-		}),
-		Entry("an unreadable key file", func() map[string]any {
-			pem, _ := certtestutil.NewPair()
-			return map[string]any{
-				"secure":    true,
-				"cert_file": write("client.pem", pem),
-				"key_file":  "/missing/client.key",
-			}
-		}),
-		Entry("a key that does not match", func() map[string]any {
-			pem, _ := certtestutil.NewPair()
-			_, other := certtestutil.NewPair()
-			return map[string]any{
-				"secure":    true,
-				"cert_file": write("client.pem", pem),
-				"key_file":  write("client.key", other),
-			}
 		}),
 		Entry("a bad user name after a client certificate", func() map[string]any {
 			pem, key := certtestutil.NewPair()
@@ -455,247 +500,5 @@ var _ = Describe("DeviceMigration", func() {
 				Expect(edgeBroker(ctx, e)).To(BeNil())
 			},
 		)
-	})
-
-	Describe("Bindings", func() {
-		var (
-			m       icd.Message
-			ic      icd.ICD
-			idx     channel.Channel
-			data    []channel.Channel
-			cmd     channel.Channel
-			dev     device.Device
-			key     broker.Key
-			virtual channel.Channel
-		)
-		BeforeEach(func(ctx SpecContext) {
-			m = jsonMessage(
-				"m",
-				nil,
-				jsonField("speed", "/speed", icd.FloatJSONField{}),
-			)
-			ic = createICD(ctx, m)
-			idx, data = createIndexed(ctx, telem.Float64T, telem.Float64T)
-			cmd = createVirtual(ctx, telem.Float64T)
-			virtual = createVirtual(ctx, telem.Float64T)
-			dev = create(ctx, "mqtt", map[string]any{})
-			key = device.TypedKey(dev.Key)
-		})
-
-		plainEntry := func(topic string, ch channel.Channel) mqtt.ReadEntry {
-			return mqtt.ReadEntry{Variant: mqtt.PlainReadEntry{
-				Topic: topic,
-				ICD:   ic.Key,
-				Messages: []icd.ReadMessage{
-					{
-						Message: m.Key,
-						Bindings: []icd.ReadBinding{
-							{Field: fieldKey(m, 0), Channel: ch.Key()},
-						},
-					},
-				},
-			}}
-		}
-		storeRead := func(ctx SpecContext, owner *broker.Key, entries ...mqtt.ReadEntry) {
-			GinkgoHelper()
-			cfg := mqtt.ReadConfig{Key: uuid.New(), Device: owner, Entries: entries}
-			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.ReadConfig](db).Set(ctx, &cfg)).
-				To(Succeed())
-		}
-
-		It("Should copy the bound fields of read, write, and edge tasks", func(
-			ctx SpecContext,
-		) {
-			storeRead(ctx, &key, plainEntry("plant/a", data[0]), mqtt.ReadEntry{
-				Variant: mqtt.SparkplugReadEntry{
-					Group: "g", EdgeNode: "n", Tag: "t", Channel: data[1].Key(),
-				},
-			})
-			w := mqtt.WriteConfig{
-				Key:    uuid.New(),
-				Device: &key,
-				Targets: []mqtt.WriteTarget{
-					{Variant: mqtt.PlainWriteTarget{
-						Topic: "plant/cmd",
-						ICD:   ic.Key,
-						Message: icd.WriteMessage{
-							Message: m.Key,
-							Bindings: []icd.WriteBinding{
-								{Variant: icd.ChannelWriteBinding{
-									WriteBaseBinding: icd.WriteBaseBinding{
-										Field: fieldKey(m, 0),
-									},
-									Channel: cmd.Key(),
-								}},
-							},
-						},
-					}},
-					{Variant: mqtt.SparkplugWriteTarget{
-						Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
-					}},
-				},
-			}
-			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.WriteConfig](db).Set(ctx, &w)).
-				To(Succeed())
-			e := mqtt.EdgeConfig{
-				Key:      uuid.New(),
-				Device:   &key,
-				Group:    "g",
-				EdgeNode: "n",
-				Tags: []mqtt.EdgeTag{
-					{Name: "valve", CommandChannel: virtual.Key()},
-					{Name: "off", CommandChannel: virtual.Key(), Disabled: true},
-				},
-			}
-			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.EdgeConfig](db).Set(ctx, &e)).
-				To(Succeed())
-			run(ctx)
-			b := MustSucceed(retrieve(ctx, dev))
-			Expect(b.Reads).To(ConsistOf(
-				broker.Read{Variant: broker.PlainRead{
-					Topic:   "plant/a",
-					Message: m.Key,
-					Pointer: "/speed",
-					Index:   idx.Key(),
-					Channel: data[0].Key(),
-				}},
-				broker.Read{Variant: broker.SparkplugRead{
-					Group: "g", EdgeNode: "n", Tag: "t",
-					Index: idx.Key(), Channel: data[1].Key(),
-				}},
-			))
-			Expect(b.Writes).To(ConsistOf(
-				broker.Write{Variant: broker.PlainWrite{
-					Topic: "plant/cmd", Field: fieldKey(m, 0), Channel: cmd.Key(),
-				}},
-				broker.Write{Variant: broker.SparkplugWrite{
-					Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
-				}},
-			))
-			Expect(b.EdgeCommands).To(ConsistOf(broker.EdgeCommand{
-				Group: "g", EdgeNode: "n", Tag: "valve", Channel: virtual.Key(),
-			}))
-		})
-
-		It("Should refuse deleting a channel that a moved broker binds", func(
-			ctx SpecContext,
-		) {
-			storeRead(ctx, &key, plainEntry("plant/a", data[0]))
-			run(ctx)
-			b := MustSucceed(retrieve(ctx, dev))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Delete(ctx, data[0].Key(), false)
-			})).To(MatchError(gorp.RestrictError{
-				Target:    gorp.NewTarget("channel", data[0].Key()),
-				Holder:    gorp.NewTarget("mqtt_broker", b.Key),
-				Reference: "reads.channel",
-			}))
-		})
-
-		It("Should drop a read of a channel with no index", func(ctx SpecContext) {
-			storeRead(ctx, &key, plainEntry("plant/a", virtual))
-			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
-		})
-
-		It("Should drop a read of a channel that does not exist", func(
-			ctx SpecContext,
-		) {
-			gone := createVirtual(ctx, telem.Float64T)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Delete(ctx, gone.Key(), false)
-			})).To(Succeed())
-			storeRead(ctx, &key, plainEntry("plant/a", gone))
-			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
-		})
-
-		It("Should keep the first of two reads of the same place", func(
-			ctx SpecContext,
-		) {
-			storeRead(ctx, &key, plainEntry("plant/a", data[0]))
-			storeRead(ctx, &key, plainEntry("plant/a", data[1]))
-			run(ctx)
-			reads := MustSucceed(retrieve(ctx, dev)).Reads
-			Expect(reads).To(HaveLen(1))
-		})
-
-		It("Should keep the first of two reads of one channel", func(
-			ctx SpecContext,
-		) {
-			storeRead(ctx, &key, plainEntry("plant/a", data[0]))
-			storeRead(ctx, &key, plainEntry("plant/b", data[0]))
-			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(HaveLen(1))
-		})
-
-		storeWrite := func(ctx SpecContext, targets ...mqtt.WriteTarget) {
-			GinkgoHelper()
-			cfg := mqtt.WriteConfig{Key: uuid.New(), Device: &key, Targets: targets}
-			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.WriteConfig](db).Set(ctx, &cfg)).
-				To(Succeed())
-		}
-		storeEdge := func(ctx SpecContext, tags ...mqtt.EdgeTag) {
-			GinkgoHelper()
-			cfg := mqtt.EdgeConfig{
-				Key: uuid.New(), Device: &key, Group: "g", EdgeNode: "n", Tags: tags,
-			}
-			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.EdgeConfig](db).Set(ctx, &cfg)).
-				To(Succeed())
-		}
-		sparkplugTarget := func(ch channel.Channel) mqtt.WriteTarget {
-			return mqtt.WriteTarget{Variant: mqtt.SparkplugWriteTarget{
-				Group: "g", EdgeNode: "n", Tag: "w", Channel: ch.Key(),
-			}}
-		}
-
-		It("Should keep the first of two writes of the same place", func(
-			ctx SpecContext,
-		) {
-			other := createVirtual(ctx, telem.Float64T)
-			storeWrite(ctx, sparkplugTarget(cmd))
-			storeWrite(ctx, sparkplugTarget(other))
-			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Writes).To(HaveLen(1))
-		})
-
-		It("Should keep the first of two edge commands of the same tag", func(
-			ctx SpecContext,
-		) {
-			other := createVirtual(ctx, telem.Float64T)
-			storeEdge(ctx, mqtt.EdgeTag{Name: "valve", CommandChannel: virtual.Key()})
-			storeEdge(ctx, mqtt.EdgeTag{Name: "valve", CommandChannel: other.Key()})
-			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).EdgeCommands).To(HaveLen(1))
-		})
-
-		It("Should copy no disabled write target and no unbound read field", func(
-			ctx SpecContext,
-		) {
-			disabled := mqtt.PlainWriteTarget{
-				Disabled: true,
-				Topic:    "plant/cmd",
-				ICD:      ic.Key,
-				Message: icd.WriteMessage{
-					Message: m.Key,
-					Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{
-						WriteBaseBinding: icd.WriteBaseBinding{Field: fieldKey(m, 0)},
-						Channel:          cmd.Key(),
-					}}},
-				},
-			}
-			storeWrite(ctx, mqtt.WriteTarget{Variant: disabled})
-			storeRead(ctx, &key, plainEntry("plant/a", channel.Channel{}))
-			run(ctx)
-			b := MustSucceed(retrieve(ctx, dev))
-			Expect(b.Writes).To(BeEmpty())
-			Expect(b.Reads).To(BeEmpty())
-		})
-
-		It("Should copy no read of a config with no broker", func(ctx SpecContext) {
-			storeRead(ctx, nil, plainEntry("plant/a", data[0]))
-			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
-		})
 	})
 })

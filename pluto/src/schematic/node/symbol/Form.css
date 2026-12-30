@@ -9,26 +9,10 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The channel and the value share a slot as wide as a channel select, so a switch of
-   the source moves nothing. */
-.pluto-symbol-form__source {
-    min-width: 64rem;
-
-    & > * {
-        width: var(--pluto-control-width, auto);
-    }
-}
-
 /* The note in place of a channel takes the height and the width of the channel. */
 .pluto-symbol-form__local {
     display: flex;
     align-items: center;
     width: 64rem;
     height: var(--pluto-height-medium);
-}
-
-/* An entry select lines up with the enumeration select above it and with the channel
-   select it replaces. */
-.pluto-symbol-form__entry {
-    --pluto-control-width: 64rem;
 }

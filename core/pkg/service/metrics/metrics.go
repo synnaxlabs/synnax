@@ -14,6 +14,7 @@ package metrics
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/mem"
@@ -35,13 +36,9 @@ type metric struct {
 	ch      channel.Channel
 }
 
-func (s *Service) createMetrics(namePrefix string, idxKey channel.LocalKey) []metric {
+func (s *Service) createMetrics(namePrefix string) []metric {
 	makeChannel := func(name string) channel.Channel {
-		return channel.Channel{
-			Name:       namePrefix + name,
-			LocalIndex: idxKey,
-			DataType:   telem.Float32T,
-		}
+		return channel.Channel{Name: namePrefix + name, DataType: telem.Float32T}
 	}
 	metrics := []metric{
 		{
@@ -70,7 +67,11 @@ func (s *Service) createMetrics(namePrefix string, idxKey channel.LocalKey) []me
 		{
 			ch: makeChannel(tsSizeMetricName),
 			collect: func() (float32, error) {
-				return float32(s.cfg.Storage.TSSize().Gigabytes()), nil
+				size, ok := s.cfg.Storage.TSSize()
+				if !ok {
+					return float32(math.NaN()), nil
+				}
+				return float32(size.Gigabytes()), nil
 			},
 		},
 		{

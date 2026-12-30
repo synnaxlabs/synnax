@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, id, semver, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { deep, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import {
   type Config,
@@ -20,8 +20,10 @@ import {
   type Status,
   type StatusDetails,
 } from "@/connection/status";
+import { version } from "@/connection/version";
 import {
   AuthError,
+  BusyError,
   ExpiredLicenseError,
   MissingCredentialsError,
   MissingLicenseError,
@@ -57,6 +59,10 @@ const CONNECTED = "Connected";
 const CONNECTING = "Connecting";
 const RECONNECTING = "Reconnecting";
 const UNREACHABLE = "Cannot reach Core";
+const BUSY = "Core is busy";
+const BUSY_DESCRIPTION =
+  "The Core is checking too many passwords at the same time. The client keeps " +
+  "trying, and it connects when the Core has a free slot.";
 const INCOMPATIBLE = "Core version not supported";
 const AUTH_FAILED = "Failed to authenticate";
 const STREAM_DENIED = "No live updates";
@@ -118,15 +124,19 @@ const enterError = (
   details: { ...prev.details, ...details },
 });
 
+// The title follows the latest error, so it changes when a busy Core goes down or an
+// unreachable one comes back busy.
+const enterUnreachable = (
+  prev: Status,
+  details: Partial<StatusDetails> = {},
+): ErrorStatus => {
+  const error = details.error ?? prev.details.error;
+  const cause = { ...details, reason: "unreachable" as const };
+  if (BusyError.matches(error)) return enterError(prev, BUSY, cause, BUSY_DESCRIPTION);
+  return enterError(prev, UNREACHABLE, cause, error?.message);
+};
+
 export const isSelfHealing = (reason: Reason): boolean => reason !== "auth";
-
-// A 0.0 major.minor marks a development build, which pairs with anything.
-const isDev = (version: string): boolean => version.startsWith("0.0.");
-
-const isCompatible = (nodeVersion: string, clientVersion: string): boolean =>
-  isDev(nodeVersion) ||
-  isDev(clientVersion) ||
-  semver.equal(clientVersion, nodeVersion, { patchIgnored: true });
 
 // Exceeded skew clears only below this fraction of the threshold, so skew that hovers
 // at the threshold does not flip the flag on every check.
@@ -166,7 +176,7 @@ const checkFacts = (
   // the check traverses the auth middleware, so a response is proof of auth
   authenticated: true,
   ...skewFacts(prev, info, config),
-  clientServerCompatible: isCompatible(info.nodeVersion, config.clientVersion),
+  clientServerCompatible: version.isCompatible(info.nodeVersion, config.clientVersion),
   license: info.license,
 });
 
@@ -260,7 +270,7 @@ const reduceCheckFailure = (
   config: Config,
   info?: Info,
 ): Status => {
-  if (info != null && !isCompatible(info.nodeVersion, config.clientVersion))
+  if (info != null && !version.isCompatible(info.nodeVersion, config.clientVersion))
     return enterError(
       prev,
       INCOMPATIBLE,
@@ -273,15 +283,12 @@ const reduceCheckFailure = (
       },
       `Client ${config.clientVersion} cannot work with Core ${info.nodeVersion}.`,
     );
-  if (AuthError.matches(error)) return reduceAuthFailure(prev, error);
+  // a busy Core did not reject the credentials, so the check runs again
+  if (AuthError.matches(error) && !BusyError.matches(error))
+    return reduceAuthFailure(prev, error);
   const escalating = prev.variant === "loading";
   if (escalating && attempt >= config.escalateAfter)
-    return enterError(
-      prev,
-      UNREACHABLE,
-      { reason: "unreachable", error },
-      error.message,
-    );
+    return enterUnreachable(prev, { error });
   // an unlicensed or incompatible Core that stops answering is unreachable
   if (
     prev.variant === "success" ||
@@ -290,6 +297,8 @@ const reduceCheckFailure = (
       (prev.details.reason === "unlicensed" || prev.details.reason === "incompatible"))
   )
     return enter(prev, "loading", RECONNECTING, { error });
+  if (prev.variant === "error" && prev.details.reason === "unreachable")
+    return enterUnreachable(prev, { error });
   return update(prev, { error });
 };
 
@@ -313,12 +322,7 @@ const reduceStreamDrop = (prev: Status, error?: Error): Status => {
 
 const reduceRetryExhausted = (prev: Status): Status => {
   if (prev.variant !== "loading") return update(prev, { retry: null });
-  return enterError(
-    prev,
-    UNREACHABLE,
-    { reason: "unreachable", retry: null },
-    prev.details.error?.message,
-  );
+  return enterUnreachable(prev, { retry: null });
 };
 
 /**

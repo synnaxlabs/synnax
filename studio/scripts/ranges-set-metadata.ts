@@ -35,7 +35,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.searchPalette(session, "My Range");
   // A range with no metadata shows one line in place of the section.
   const line = page
-    .locator(".console-range-overview__add")
+    .locator(".console-record-page__add")
     .filter({ hasText: /^Metadata$/ })
     .first();
   await session.waitFor(line);
@@ -44,10 +44,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     .filter({ has: page.locator(".lyra-header", { hasText: "Metadata" }) })
     .first();
 
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   const pairs: [string, string][] = [
     ["test_configuration", "Test 1"],

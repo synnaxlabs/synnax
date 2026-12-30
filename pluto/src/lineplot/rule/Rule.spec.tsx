@@ -146,6 +146,28 @@ describe("Rule", () => {
     await waitFor(() => expect(getByText("1.00")).toBeDefined());
   });
 
+  it("should show the position again after a commit of no number", async () => {
+    const onPositionChange = vi.fn();
+    const { getByText } = await setup(undefined, { onPositionChange });
+    const text = getByText("1.00");
+    fireEvent.dblClick(text);
+    text.innerText = "abc";
+    fireEvent.keyDown(text, { key: "Enter" });
+    expect(onPositionChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(text.innerText).toBe("1.00"));
+  });
+
+  it("should show the position after a commit that formats to it", async () => {
+    const onPositionChange = vi.fn();
+    const { getByText } = await setup(undefined, { onPositionChange });
+    const text = getByText("1.00");
+    fireEvent.dblClick(text);
+    text.innerText = "1.001";
+    fireEvent.keyDown(text, { key: "Enter" });
+    expect(onPositionChange).toHaveBeenCalledWith(1.001);
+    await waitFor(() => expect(text.innerText).toBe("1.00"));
+  });
+
   describe("without change handlers", () => {
     it("should show the label, position, and units as plain text", async () => {
       const { getByText } = await setup(undefined, { label: "Limit", units: "psi" });

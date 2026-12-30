@@ -14,10 +14,12 @@
 #include <utility>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/status/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
@@ -148,6 +150,69 @@ private:
                 .config = config,
             }
         );
+    }
+};
+
+/// @brief ServerConfigureFixture configures the read and write tasks of a bus driver on
+/// a server, whose status tells whether the Driver is connected to it.
+/// @tparam Status the status of the server.
+/// @tparam resource_id returns the resource ID of the server with a key.
+template<
+    typename ReadConfig,
+    typename WriteConfig,
+    typename Status,
+    synnax::resource::ID (*resource_id)(const x::uuid::UUID &)>
+class ServerConfigureFixture : public ConfigureFixture<ReadConfig, WriteConfig> {
+protected:
+    using ConfigureFixture<ReadConfig, WriteConfig>::ConfigureFixture;
+
+    /// @returns the last status that the tasks set on the server.
+    Status status() {
+        const auto statuses = this->ctx->device_snapshot();
+        EXPECT_FALSE(statuses.empty());
+        if (statuses.empty()) return Status{};
+        EXPECT_EQ(statuses.back().owner, resource_id(this->device()));
+        auto status = Status::parse(x::json::Parser(statuses.back().to_json()));
+        EXPECT_EQ(status.details.server, this->device());
+        return status;
+    }
+
+    /// @brief starts tsk, and expects the server connected while tsk runs and not
+    /// connected once it stops.
+    void expect_connected_while_running(const std::unique_ptr<task::Task> &tsk) {
+        ASSERT_NE(tsk, nullptr);
+        this->start(*tsk);
+        auto status = this->status();
+        EXPECT_TRUE(status.details.connected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+        EXPECT_EQ(status.message, "Device connected");
+        tsk->stop(false);
+        status = this->status();
+        EXPECT_FALSE(status.details.connected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
+        EXPECT_EQ(status.message, "Device not connected");
+    }
+
+    /// @brief starts tsk, and expects a warning that the server cannot be reached,
+    /// whose description starts with description.
+    void expect_unreachable_while_running(
+        const std::unique_ptr<task::Task> &tsk,
+        const std::string &description
+    ) {
+        ASSERT_NE(tsk, nullptr);
+        this->start(*tsk);
+        const auto status = this->status();
+        tsk->stop(false);
+        EXPECT_FALSE(status.details.connected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+        EXPECT_EQ(status.message, "Failed to reach device");
+        EXPECT_THAT(status.description, ::testing::StartsWith(description));
+    }
+
+private:
+    void start(task::Task &tsk) {
+        synnax::task::Command start{.type = "start", .key = "start"};
+        tsk.exec(start, this->cancel);
     }
 };
 }

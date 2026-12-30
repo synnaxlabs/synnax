@@ -11,38 +11,30 @@
 
 package channel
 
-import (
-	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
-	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
-	"strconv"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 
-// Key is a unique identifier for a channel in the Synnax database. Composed of a node
-// key (first 12 bits) and a local key (last 20 bits), enabling distributed assignment
-// while maintaining global uniqueness.
+// Key is a unique identifier for a channel in the Synnax database. Only a free key, or
+// a key of v0.62, holds a node in its first 12 bits.
 type Key = versions.Key
 
-// LocalKey is a 20-bit unsigned integer representing the locally-unique portion of a
-// channel key within a node. Combined with a node.Key to form the global channel Key.
+// LocalKey is the last 20 bits of a channel key. In a free key, and in a key of v0.62,
+// it is the number of the channel on the node in the first 12 bits.
 type LocalKey = versions.LocalKey
 
-// Name is a human-readable name for a channel. Must start with a letter or underscore
-// and contain only letters, digits, and underscores. Names are not guaranteed to be
-// unique across channels.
+// UnitKey is the number of a unit in the units of its channel.
+type UnitKey = versions.UnitKey
+
+// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
+// and no invisible character. A name is unique in its group.
 type Name = versions.Name
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = versions.Tombstone
 
-// Channel is an internal representation of a channel containing all storage and
-// cluster-routing metadata. This type is used internally by the server; clients should
-// use APIChannel instead.
+// Channel is a channel as the Core stores it. This type is used internally by the
+// server; clients should use APIChannel instead.
 type Channel = versions.Channel
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = versions.CommandStatePair
 
 // Where is a filter that selects channels.
 type Where = versions.Where
@@ -53,77 +45,13 @@ type Where = versions.Where
 // it.
 type PendingDrop = versions.PendingDrop
 
-// OperationType is the type of aggregation operation to apply to channel data over
-// time.
-type OperationType string
-
-const (
-	// OperationTypeMin keeps the lowest sample since the last reset.
-	OperationTypeMin OperationType = "min"
-	// OperationTypeMax keeps the highest sample since the last reset.
-	OperationTypeMax OperationType = "max"
-	// OperationTypeAvg keeps the mean of the samples since the last reset.
-	OperationTypeAvg OperationType = "avg"
-	// OperationTypeNone applies no aggregation.
-	OperationTypeNone OperationType = "none"
-	// OperationTypeDerivative computes the rate of change of the samples.
-	OperationTypeDerivative OperationType = "derivative"
-)
-
-// IsValid reports whether o is one of the defined OperationType
-// values.
-func (o OperationType) IsValid() bool {
-	switch o {
-	case OperationTypeMin, OperationTypeMax, OperationTypeAvg, OperationTypeNone, OperationTypeDerivative:
-		return true
-	default:
-		return false
-	}
-}
-
-// Operation defines an aggregation operation applied to channel data. Operations
-// calculate min, max, average, or derivative values over a time duration or triggered
-// by a reset channel.
-type Operation struct {
-	// Type is the aggregation operation type: min, max, avg, derivative, or none.
-	Type OperationType `json:"type" msgpack:"type"`
-	// ResetChannel is the key of a channel that resets the aggregation when it receives
-	// a sample. If 0, no reset channel is used.
-	ResetChannel Key `json:"reset_channel" msgpack:"reset_channel"`
-	// Duration is the interval at which the aggregation resets. If 0, the aggregation
-	// is not reset on a timer.
-	Duration telem.TimeSpan `json:"duration" msgpack:"duration"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (o Operation) Validate() error {
-	v := validate.New()
-	v.Ternaryf("type", !o.Type.IsValid(), "invalid type: %v", o.Type)
-	return v.Error()
-}
-
-// Created is a channel that a create action carries. It holds no field that a retrieve
-// hides, so its expression and operations are empty.
-type Created struct {
-	Channel
-	// Expression is empty. A set after the create carries the expression to each
-	// subject who reads the calculation that writes the channel.
-	Expression string `json:"expression" msgpack:"expression"`
-	// Operations are empty. A set after the create carries them, as the expression.
-	Operations []Operation `json:"operations" msgpack:"operations"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c Created) Validate() error {
-	v := validate.New()
-	v.Exec(c.Channel.Validate)
-	for i := range c.Operations {
-		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
-	}
-	return v.Error()
-}
+// RetiredClock is an index channel of v0.62 that no longer times its channels. The
+// upgrade removed its record, unless something else still needs the channel. Its
+// samples stay as the clock of the channels that it timed. An import of a v0.62 file
+// finds the channel that its path or key named here. A start deletes the entry once
+// storage holds no sample of the key, no copy to extra is left to do, and no channel of
+// users has a record.
+type RetiredClock = versions.RetiredClock
 
 // Direction is how a record uses a channel.
 type Direction string

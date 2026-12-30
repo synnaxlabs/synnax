@@ -43,7 +43,9 @@ describe("ICD.SYNCHRONIZERS", () => {
       () => Session.Synchronizer.use(Session.ICD.SYNCHRONIZERS),
       { client, preloadedState: preloadWith(created.key) },
     );
-    expect(documentIn(store.getState().icd, created.key)).toBeDefined();
+    expect(documentIn(store.getState().icd, created.key)).toEqual(
+      Session.ICD.ZERO_STATE,
+    );
     await client.icds.delete(created.key);
     await waitFor(() => {
       expect(documentIn(store.getState().icd, created.key)).toBeUndefined();
@@ -60,6 +62,8 @@ describe("ICD.SYNCHRONIZERS", () => {
     await waitFor(() => {
       expect(documentIn(store.getState().icd, ghost)).toBeUndefined();
     });
-    expect(documentIn(store.getState().icd, survivor.key)).toBeDefined();
+    expect(documentIn(store.getState().icd, survivor.key)).toEqual(
+      Session.ICD.ZERO_STATE,
+    );
   });
 });

@@ -13,6 +13,7 @@ import urllib.request
 from datetime import UTC, datetime
 from email.message import Message
 from functools import cache
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
@@ -26,7 +27,9 @@ from mypy_boto3_secretsmanager.type_defs import (
     TagTypeDef,
 )
 
+from common import Channels
 from github import API, REPO, GitHub
+from log import Log
 from logins import Listed, Secret
 
 
@@ -118,6 +121,37 @@ class Client:
 
     def written(self, channel: str) -> list[object]:
         return [f[channel] for f in self.frames if channel in f]
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[sy.TimeSpan]:
+    """The spans the code under test sleeps for, which take no time."""
+    spans: list[sy.TimeSpan] = []
+    monkeypatch.setattr(sy, "sleep", spans.append)
+    return spans
+
+
+def disabled_log(client: Client) -> Log:
+    """A Log on the channel "log" whose channels are disabled, so it writes nothing."""
+    return Log(
+        client=client, channels=Channels(client=client, enabled=False), channel="log"
+    )
+
+
+def write_df(bin_dir: Path, free_mb: int | None) -> Path:
+    """Writes a df in bin_dir that reports free_mb free on every disk, or fails when
+    free_mb is None, and returns bin_dir."""
+    bin_dir.mkdir(exist_ok=True)
+    df = bin_dir / "df"
+    df.write_text(
+        "#!/bin/sh\nexit 1\n"
+        if free_mb is None
+        else "#!/bin/sh\n"
+        "echo 'Filesystem 1048576-blocks Used Available Capacity Mounted'\n"
+        f"echo '/dev/root 100 0 {free_mb} 0% /'\n"
+    )
+    df.chmod(0o755)
+    return bin_dir
 
 
 @pytest.fixture

@@ -72,9 +72,10 @@ describe("queries", () => {
         { wrapper },
       );
       expect(result.current).toEqual([a, b]);
-      await act(async () => await renameRemotely(a.key, "Breaker"));
+      const renamed = `Breaker ${id.create()}`;
+      await act(async () => await renameRemotely(a.key, renamed));
       await waitFor(() =>
-        expect(result.current.map((e) => e.name)).toEqual(["Breaker", b.name]),
+        expect(result.current.map((e) => e.name)).toEqual([renamed, b.name]),
       );
     });
   });
@@ -90,9 +91,10 @@ describe("queries", () => {
       expect(result.current.data?.map((e) => e.key).sort()).toEqual(
         [a.key, b.key].sort(),
       );
-      await act(async () => await renameRemotely(a.key, "Breaker"));
+      const renamed = `Breaker ${id.create()}`;
+      await act(async () => await renameRemotely(a.key, renamed));
       await waitFor(() =>
-        expect(result.current.data?.find((e) => e.key === a.key)?.name).toBe("Breaker"),
+        expect(result.current.data?.find((e) => e.key === a.key)?.name).toBe(renamed),
       );
     });
   });
@@ -110,9 +112,10 @@ describe("queries", () => {
       );
       act(() => result.current.more());
       await waitFor(() => expect(result.current.data).toEqual([created.key]));
-      await act(async () => await renameRemotely(created.key, "Breaker"));
+      const renamed = `Breaker ${id.create()}`;
+      await act(async () => await renameRemotely(created.key, renamed));
       await waitFor(() =>
-        expect(result.current.getItem(created.key)?.name).toBe("Breaker"),
+        expect(result.current.getItem(created.key)?.name).toBe(renamed),
       );
     });
   });
@@ -129,6 +132,7 @@ describe("queries", () => {
         "Pump",
         "Switch",
         "Light",
+        "Line contents",
       ]);
     });
   });
@@ -145,19 +149,48 @@ describe("queries", () => {
     });
   });
 
-  describe("useCreate", () => {
-    it("should create an enumeration", async () => {
-      const { result } = renderHook(Enumeration.useCreate, { wrapper });
+  describe("useCreateForm", () => {
+    const renderCreateForm = (name: string) => {
+      const entries = [{ key: "off", value: 0, name: "Off", abnormal: false }];
+      const { result } = renderHook(
+        () =>
+          Enumeration.useCreateForm({ query: null, initialValues: { name, entries } }),
+        { wrapper },
+      );
+      return result;
+    };
+
+    it("should create an enumeration with the trimmed name", async () => {
       const name = `created-${id.create()}`;
+      const result = renderCreateForm(` ${name} `);
       await act(async () => {
-        await result.current.updateAsync({
-          name,
-          entries: [{ key: "off", value: 0, name: "Off" }],
-        });
+        expect(await result.current.saveAsync()).toBe(true);
       });
-      expect(result.current.variant).toEqual("success");
       const stored = await createTestClient().enumerations.retrieve(name);
+      expect(stored.key).toBe(result.current.form.value().key);
       expect(stored.entries.map((e) => e.name)).toEqual(["Off"]);
+    });
+
+    it("should create nothing for a name that another enumeration has", async () => {
+      const existing = await createEnumeration();
+      const result = renderCreateForm(existing.name);
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(false);
+      });
+      const found = await createTestClient().enumerations.retrieve({
+        where: { name: { eq: existing.name } },
+      });
+      expect(found.map(({ key }) => key)).toEqual([existing.key]);
+    });
+
+    it("should refuse a name of only spaces", () => {
+      const result = renderCreateForm("  ");
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
+      });
+      expect(
+        result.current.form.get(Enumeration.createFormPath.name).status.message,
+      ).toBe("Name is required");
     });
   });
 
@@ -165,12 +198,13 @@ describe("queries", () => {
     it("should rename an enumeration", async () => {
       const created = await createEnumeration();
       const { result } = renderHook(Enumeration.useRename, { wrapper });
+      const renamed = `Breaker ${id.create()}`;
       await act(async () => {
-        await result.current.updateAsync({ key: created.key, name: "Breaker" });
+        await result.current.updateAsync({ key: created.key, name: renamed });
       });
       expect(result.current.variant).toEqual("success");
       const stored = await createTestClient().enumerations.retrieve(created.key);
-      expect(stored.name).toBe("Breaker");
+      expect(stored.name).toBe(renamed);
     });
 
     it("should fail for an empty name", async () => {
