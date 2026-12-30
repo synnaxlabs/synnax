@@ -624,7 +624,8 @@ is none.
   calls, runs once for each batch of its triggers, not once for each sample. A batch is
   the samples that came in one cycle. Each trigger gives its last sample, also a trigger
   with no new sample, so batches of two triggers in one cycle give one run. An output
-  gets one value, with the latest timestamp of those last samples.
+  gets one value, with the latest timestamp of those last samples. An expression that
+  starts a flow, such as `both(a, b) -> out`, has the time of its run.
 - When the stage or the sequence of the function stops, the function forgets its
   position. The next time it starts, its first run is a first run again.
 - A run reads the samples that came in, as a read of a `chan T` does. A write in the

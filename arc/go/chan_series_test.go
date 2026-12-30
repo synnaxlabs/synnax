@@ -181,13 +181,13 @@ var _ = Describe("Chan series", func() {
 				func nested() f64 { return count(in) }
 				func add() {v f64} f64 { return v * 10.0 + nested() }
 				in -> add() -> out`
-			// Both triggers feed a function that reads the first one.
+			// An expression that reads two channels, and all the samples of the first
+			// one.
 			const bothSource = `
 				func both(from chan series f64) {a f64, b u8} f64 {
 					return a * 100.0 + f64(b) * 10.0 + f64(len(from))
 				}
-				func same() {v f64} f64 { return v }
-				both(in, in, go) -> same() -> out`
+				both(in, in, go) -> out`
 
 			DescribeTable("Should run once for a batch, with its last sample",
 				func(ctx SpecContext, source string) {
@@ -228,14 +228,14 @@ var _ = Describe("Chan series", func() {
 			})
 
 			It(
-				"Should run once for the batches of two triggers",
+				"Should run an expression once for the batches of two channels",
 				func(ctx SpecContext) {
 					h := open(ctx, bothSource, telem.Float64T, telem.Float64T)
 					h.Ingest(goKey, telem.NewSeriesV[uint8](7, 8))
 					Expect(cycle(ctx, h, false, telem.NewSeriesV(1.0, 2.0, 3.0))).
 						To(MatchSeriesDataV(383.0))
 					By(
-						"Running for a batch of one trigger, with the last value of the other",
+						"Running for a batch of one channel, with the last value of the other",
 					)
 					Expect(cycle(ctx, h, true)).To(MatchSeriesDataV(310.0))
 					Expect(cycle(ctx, h, false, telem.NewSeriesV(4.0, 5.0))).
@@ -254,23 +254,6 @@ var _ = Describe("Chan series", func() {
 				h.Tick(ctx, telem.Millisecond)
 				Expect(h.OutputTime("add_0", 0)).
 					To(MatchSeriesData(telem.NewSeriesSecondsTSV(30)))
-			})
-
-			It("Should stamp an output with the latest of its triggers", func(
-				ctx SpecContext,
-			) {
-				h := open(ctx, bothSource, telem.Float64T, telem.Float64T)
-				h.IngestIndexed(
-					inKey+1, telem.NewSeriesSecondsTSV(10, 20, 30),
-					inKey, telem.NewSeriesV(1.0, 2.0, 3.0),
-				)
-				h.IngestIndexed(
-					goKey+1, telem.NewSeriesSecondsTSV(40),
-					goKey, telem.NewSeriesV[uint8](1),
-				)
-				h.Tick(ctx, telem.Millisecond)
-				Expect(h.OutputTime("same_0", 0)).
-					To(MatchSeriesData(telem.NewSeriesSecondsTSV(40)))
 			})
 
 			It("Should run a function that reads no chan series for each sample", func(

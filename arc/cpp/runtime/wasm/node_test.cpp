@@ -485,14 +485,25 @@ struct AddProgram {
     std::optional<wasm::Node> node;
     std::vector<std::string> changed_outputs;
 
-    explicit AddProgram(const bool inputs_joined = false) {
-        mod = testutil::compile_text(
-            client,
-            "func add(a f32, b f32) f32 {\n    return a + b\n}"
-        );
-        auto [opened, err] = wasm::Module::open(
-            {.program = mod, .inputs_joined = inputs_joined}
-        );
+    explicit AddProgram(
+        const bool inputs_joined = false,
+        const std::string &source = "func add(a f32, b f32) f32 {\n    return a + b\n}"
+    ) {
+        mod = testutil::compile_text(client, source);
+        const auto str_st = std::make_shared<stl::strings::State>();
+        const auto channel_st = std::make_shared<stl::channels::State>();
+        auto [opened, err] = wasm::Module::open({
+            .program = mod,
+            .modules = build_stl_modules(
+                channel_st,
+                str_st,
+                std::make_shared<stl::series::State>(),
+                std::make_shared<stl::stateful::Variables>()
+            ),
+            .strings = str_st,
+            .channels = channel_st,
+            .inputs_joined = inputs_joined,
+        });
         if (err) throw std::runtime_error(err.message());
         wasm_mod = std::move(opened);
         const auto &fn = mod.function("add");
@@ -3457,19 +3468,41 @@ func f(from chan series str) {v str} str { return v + from[0] }
     );
 }
 
-/// @brief it should run once for the batches of two triggers, and stamp the output with
-/// the latest of them.
+/// @brief it should run once for the batches of two inputs, with the last sample of
+/// each, and stamp the output with the latest of them.
+TEST(ChanSeriesTest, StampsAnOutputWithTheLatestInput) {
+    const auto client = new_test_client();
+    const testutil::Channels channels(client, {{"in", x::telem::FLOAT64_T}});
+    const auto source = channels.substitute(R"(
+func add(a f32, b f32) f32 {
+    from chan series f64 := %in%
+    return a * 10.0 + b + f32(len(from))
+})");
+    for (const std::int64_t last: {40, 25}) {
+        SCOPED_TRACE(last);
+        AddProgram p(false, source);
+        p.feed("a", 5, seconds({10, 20, 30}), {1, 2, 3});
+        p.feed("b", 7, seconds({last}), {8});
+        ASSERT_TRUE(p.next());
+        EXPECT_EQ(p.output()->values<float>(), (std::vector<float>{38}));
+        EXPECT_EQ(
+            p.output_time()->values<std::int64_t>(),
+            (std::vector<std::int64_t>{
+                std::max<std::int64_t>(last, 30) * x::telem::SECOND.nanoseconds()
+            })
+        );
+    }
+}
+
+/// @brief it should run an expression once for the batches of the two channels that it
+/// reads.
 TEST(ChanSeriesTest, RunsOnceForTheBatchesOfTwoTriggers) {
     ChanSeriesProgram p(R"(
 func both(from chan series f64) {a f64, b u8} f64 {
     return a * 100.0 + f64(b) * 10.0 + f64(len(from))
 }
-func same() {v f64} f64 { return v }
-both(%in%, %in%, %go%) -> same() -> %out%)");
-    p.ingest_timed("in", {10, 20, 30}, x::telem::Series(Doubles{1, 2, 3}));
-    p.ingest_timed("go", {40}, x::telem::Series(std::uint8_t{8}));
-    EXPECT_EQ(p.cycle(0), (Doubles{383}));
-    EXPECT_EQ(p.stamps("same_0"), (std::vector<std::int64_t>{40}));
+both(%in%, %in%, %go%) -> %out%)");
+    EXPECT_EQ(p.cycle(8, {1, 2, 3}), (Doubles{383}));
     EXPECT_EQ(p.cycle(1), (Doubles{310}));
     EXPECT_EQ(p.cycle(0, {4, 5}), (Doubles{512}));
 }

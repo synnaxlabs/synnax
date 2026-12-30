@@ -21,7 +21,9 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/stl/wasm"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -234,6 +236,42 @@ var _ = Describe("Batched execution", func() {
 		h.Execute(ctx, "add")
 		Expect(h.OutputTime("add", 0)).To(MatchSeries(stamps(3)))
 	})
+})
+
+var _ = Describe("Run for a batch", func() {
+	DescribeTable("Should give one value with the latest stamp of the inputs",
+		func(ctx SpecContext, rhsStamp, expected int) {
+			const in = 100
+			h := newHarness(ctx, binaryOpGraph(
+				"op", "lhs", "rhs", types.F64(), types.F64(), `{
+					from chan series f64 := in
+					return lhs * 10.0 + rhs + f64(len(from))
+				}`,
+			), []symbol.Symbol{{
+				Name: "in",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   in,
+			}}, channels.Digest{Key: in, DataType: telem.Float64T})
+			DeferCleanup(h.Close)
+			h.SetInput(
+				"lhs", 0,
+				telem.NewSeriesV(1.0, 2.0, 3.0), telem.NewSeriesSecondsTSV(10, 20, 30),
+			)
+			h.SetInput(
+				"rhs", 0,
+				telem.NewSeriesV(8.0),
+				telem.NewSeriesSecondsTSV(telem.TimeStamp(rhsStamp)),
+			)
+			h.Execute(ctx, "op")
+			Expect(h.Output("op", 0)).To(MatchSeriesDataV(38.0))
+			Expect(h.OutputTime("op", 0)).To(MatchSeriesData(
+				telem.NewSeriesSecondsTSV(telem.TimeStamp(expected)),
+			))
+		},
+		Entry("a later short input", 40, 40),
+		Entry("a later long input", 25, 30),
+	)
 })
 
 var _ = Describe("Batch capacity", func() {
