@@ -851,6 +851,8 @@ func definitionName(def parser.IDefinitionContext) (string, bool) {
 		return def.UnionDef().AllIDENT()[0].GetText(), true
 	case def.FilterDef() != nil:
 		return def.FilterDef().AllIDENT()[0].GetText(), true
+	case def.ConstDef() != nil:
+		return def.ConstDef().AllIDENT()[0].GetText(), true
 	}
 	return "", false
 }

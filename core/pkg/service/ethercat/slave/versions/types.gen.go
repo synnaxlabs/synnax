@@ -40,23 +40,6 @@ type OutputEntry = v0.OutputEntry
 // PDOs holds the PDO entries of a slave.
 type PDOs = v0.PDOs
 
-// Samples is which samples of an input entry a channel holds.
-type Samples = v0.Samples
-
-const (
-	// SamplesRaw are the samples that the slave sends.
-	SamplesRaw Samples = v0.SamplesRaw
-	// SamplesCalibrated are the raw samples after the gain and offset of the slave.
-	SamplesCalibrated Samples = v0.SamplesCalibrated
-	// SamplesScaled are the raw samples after the scale of the task.
-	SamplesScaled Samples = v0.SamplesScaled
-	// SamplesCalibratedScaled are the calibrated samples after the scale of the task.
-	SamplesCalibratedScaled Samples = v0.SamplesCalibratedScaled
-)
-
-// ReadBinding is the channel that a slave maps for one input entry.
-type ReadBinding = v0.ReadBinding
-
 // StartupParameterBase carries the fields that every startup parameter shares.
 type StartupParameterBase = v0.StartupParameterBase
 
@@ -124,9 +107,6 @@ type Float32StartupParameter = v0.Float32StartupParameter
 
 // Float64StartupParameter writes a float64 value.
 type Float64StartupParameter = v0.Float64StartupParameter
-
-// WriteBinding is the pair of channels that a slave maps for one output entry.
-type WriteBinding = v0.WriteBinding
 
 // Address is the address of a CoE object of a slave.
 type Address = v0.Address

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import type { direction } from "@synnaxlabs/x";
+import type { direction, location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { growTo, insert, type InsertOptions } from "@/table/insert";
@@ -52,6 +52,22 @@ describe("insert", () => {
     const { rows, columns } = add("x", { index: 0, like: 0 });
     expect(columns.map(({ size }) => size)).toEqual([60, 60, 90]);
     expect(rows.map(({ cells }) => isFilled(cells[0]))).toEqual([true, false]);
+  });
+
+  it.each<[string, direction.Direction]>([
+    ["row", "y"],
+    ["column", "x"],
+  ])("should align the cells of a new %s as the one it is like", (_, dir) => {
+    const align: location.XY = { x: "right", y: "bottom" };
+    const [first, ...rest] = TABLE.rows;
+    const [cell, ...cells] = first.cells;
+    const t = {
+      ...TABLE,
+      rows: [{ ...first, cells: [{ ...cell, align }, ...cells] }, ...rest],
+    };
+    const { rows } = table.reduceAll(t, insert(t, dir, { index: 1, like: 0 })).next;
+    const added = dir === "y" ? rows[1].cells : rows.map(({ cells }) => cells[1]);
+    expect(added.map(({ align }) => align)).toEqual([align, undefined]);
   });
 
   it.each<[string, direction.Direction]>([

@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Channel } from "@synnaxlabs/pluto";
-import { type deep, type optional, primitive } from "@synnaxlabs/x";
+import { type deep, type optional, primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -54,23 +54,13 @@ export interface ChannelNameProps extends optional.Optional<
   icon?: ReactElement;
   /** Deploying the task does not create the channel, because it is disabled. */
   skipped?: boolean;
-  /**
-   * Deploying the task binds an existing channel with the default name in place of
-   * creating one. The channel 0 shows the name with no new mark, and a rename writes
-   * the form. A skipped channel shows as skipped.
-   */
-  reused?: boolean;
 }
 
 const NO_CHANNEL = "No channel";
 
-/** @returns the name, ended in the suffix unless it already ends in it. */
-export const withSuffix = (name: string, suffix: string): string =>
-  name.endsWith(suffix) ? name : `${name}${suffix}`;
-
 interface NameProps extends Omit<
   ChannelNameProps,
-  "channel" | "defaultName" | "suffix" | "namePath" | "icon" | "skipped"
+  "channel" | "defaultName" | "namePath" | "icon" | "skipped"
 > {
   name: string;
   /**
@@ -99,32 +89,15 @@ const Name = ({ name, onRename, className, ...rest }: NameProps) => {
 interface StoredProps extends Omit<NameProps, "name" | "onRename"> {
   namePath: deep.Target<string | undefined>;
   defaultName?: string;
-  suffix?: string;
 }
 
 /** The name the form carries for a channel whose record isn't in hand. */
-const Stored = ({
-  namePath,
-  defaultName = NO_CHANNEL,
-  suffix = "",
-  ...rest
-}: StoredProps) => {
+const Stored = ({ namePath, defaultName = NO_CHANNEL, ...rest }: StoredProps) => {
   // Use optional values here because for some reason, the namePath is not always
   // populated.
   const field = Form.useField(namePath, { optional: true });
-  const name = primitive.isNonZero(field?.value)
-    ? withSuffix(field.value, suffix)
-    : defaultName;
-  const handleRename =
-    field == null
-      ? undefined
-      : (renamed: string) =>
-          field.onChange(
-            suffix !== "" && renamed.endsWith(suffix) && renamed !== suffix
-              ? renamed.slice(0, -suffix.length)
-              : renamed,
-          );
-  return <Name {...rest} name={name} onRename={handleRename} />;
+  const name = primitive.isNonZero(field?.value) ? field.value : defaultName;
+  return <Name {...rest} name={name} onRename={field?.onChange} />;
 };
 
 interface UnresolvedProps extends Omit<StoredProps, "namePath" | "defaultName"> {
@@ -132,11 +105,11 @@ interface UnresolvedProps extends Omit<StoredProps, "namePath" | "defaultName"> 
   defaultName: string;
 }
 
-const Unresolved = ({ namePath, defaultName, suffix, ...rest }: UnresolvedProps) =>
+const Unresolved = ({ namePath, defaultName, ...rest }: UnresolvedProps) =>
   namePath == null ? (
     <Name {...rest} name={defaultName} />
   ) : (
-    <Stored {...rest} namePath={namePath} defaultName={defaultName} suffix={suffix} />
+    <Stored {...rest} namePath={namePath} defaultName={defaultName} />
   );
 
 // A plain function, not a component, so a wrapping tooltip's handlers reach the DOM.
@@ -158,7 +131,6 @@ const Resolved = ({
   channel,
   namePath,
   defaultName = NO_CHANNEL,
-  suffix,
   icon,
   deploy,
   ...rest
@@ -174,7 +146,7 @@ const Resolved = ({
       : undefined;
     return lead(icon, <Name {...rest} name={result.data} onRename={handleRename} />);
   }
-  const unresolved = { ...rest, namePath, defaultName, suffix };
+  const unresolved = { ...rest, namePath, defaultName };
   if (isMissing(result))
     return (
       <Message
@@ -204,7 +176,27 @@ interface UnboundProps extends StoredProps {
 }
 
 const Unbound = ({ namePath, defaultName, icon, skipped, ...rest }: UnboundProps) => {
-  const stored = Form.useFieldValue(namePath, { optional: true });
+  const field = Form.useFieldState(namePath, { optional: true });
+  Form.useStatusDisplay(namePath);
+  const stored = field?.value;
+  if (field?.status.variant === "error")
+    return (
+      <Message
+        variant="error"
+        message={strings.startSentence(field.status.message)}
+        description="Rename the channel, then deploy the task."
+      >
+        {lead(
+          icon,
+          <Stored
+            {...rest}
+            namePath={namePath}
+            defaultName={defaultName}
+            status="error"
+          />,
+        )}
+      </Message>
+    );
   if (defaultName == null && !primitive.isNonZero(stored))
     return (
       <Message
@@ -246,23 +238,11 @@ export const ChannelName = ({
   channel,
   namePath,
   defaultName,
-  suffix,
   icon,
   skipped = false,
-  reused = false,
   ...rest
 }: ChannelNameProps): ReactElement => {
-  const named = { ...rest, namePath, defaultName, suffix, icon };
-  if (channel === 0 && reused && !skipped && namePath != null)
-    return lead(
-      icon,
-      <Stored
-        {...rest}
-        namePath={namePath}
-        defaultName={defaultName}
-        suffix={suffix}
-      />,
-    );
+  const named = { ...rest, namePath, defaultName, icon };
   if (channel !== 0)
     return (
       <Resolved {...named} channel={channel} deploy={skipped ? "skips" : "creates"} />

@@ -121,13 +121,13 @@ export const SelectSingle = ({
   query,
   triggerProps,
   value,
-  resourceName = "group",
+  resourceName = "folder",
   children = listItemRenderProp,
   ...rest
 }: SelectSingleProps): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client: Client) => client.groups,
-    { name: "groups", query, filter },
+    { name: "folders", query, filter },
   );
   // Reads the groups above each listed group and the selected one, which name them.
   useResultAncestors({

@@ -1916,7 +1916,7 @@ describe("Kafka read form", () => {
       );
     });
 
-    it("should make a new message for a new kind when the user picks New message", async () => {
+    it("should make a new message for a new kind when the user picks Create message", async () => {
       const rec = await createRpmRecord();
       const fault = createFault(rec.messages[0].message);
       const { draft, dev } = await renderRead({
@@ -1926,7 +1926,7 @@ describe("Kafka read form", () => {
       const dialog = await openAddData(dev, {
         data: sampleOf(createKind("/rpm"), createKind("/fault")),
       });
-      await pickMessage("pump", "New message");
+      await pickMessage("pump", "Create message");
       await waitFor(() => expect(messageOf("pump")).toBe("New message"));
       fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
       fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
@@ -2690,7 +2690,7 @@ describe("Kafka read form", () => {
 
       it("should refuse a new message for a new key", async () => {
         const { dialog, name } = await renderPressure();
-        await pickMessage("oven-2", "New message");
+        await pickMessage("oven-2", "Create message");
         await waitFor(() => expect(messageOf("oven-2")).toBe("New message"));
         await expectRefused(
           dialog.getByRole("button", { name: "Add 2 fields" }),
@@ -2710,7 +2710,7 @@ describe("Kafka read form", () => {
 
       it("should refuse a new message for a new kind", async () => {
         const { dialog, name } = await renderFault();
-        await pickMessage("pump", "New message");
+        await pickMessage("pump", "Create message");
         await waitFor(() => expect(messageOf("pump")).toBe("New message"));
         fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
         await expectRefused(
@@ -3898,7 +3898,7 @@ describe("Kafka read form", () => {
         const { draft, dev, rec } = await renderTwins({ beforeRender: storeTwin });
         const { name } = await client.icds.retrieve(rec.icd);
         const dialog = await openAddData(dev, { data: sampleOf(OVEN_2_SHAPE) });
-        await pickMessage("oven-2", "New message");
+        await pickMessage("oven-2", "Create message");
         await waitFor(() => expect(messageOf("oven-2")).toBe("New message"));
         expect(dialog.queryByText(`twin of ${name}`)).toBeNull();
         fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
@@ -3961,7 +3961,7 @@ describe("Kafka read form", () => {
         dialog.getByText("oven-1 no longer fits");
       });
 
-      it("should keep New message when the user picks it while the pick does not fit", async () => {
+      it("should keep the new message when the user picks it while the pick does not fit", async () => {
         const { dev, rec } = await renderTwins();
         const { name } = await client.icds.retrieve(rec.icd);
         const dialog = await openAddData(dev, { data: sampleOf(HELD_TEXT, FREE) });
@@ -3969,7 +3969,7 @@ describe("Kafka read form", () => {
         fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
         await dialog.findByText("oven-1 no longer fits");
         expect(messageOf("oven-2")).toBe("New message");
-        await pickMessage("oven-2", "New message");
+        await pickMessage("oven-2", "Create message");
         // The held key of oven-1 no longer appends its text pressure to oven-1.
         const [heldPressure] = dialog.getAllByRole("checkbox", {
           name: "Record /pressure",
@@ -5517,7 +5517,7 @@ describe("Kafka read form", () => {
         fields: [createField("temperature", "float")],
       });
       fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
-      await pickNewMessage("Any key", "New JSON message");
+      await pickNewMessage("Any key", "Create JSON message");
       await waitFor(async () => {
         const [rec] = await retrieveRecords(draft.key);
         const { messages } = await client.icds.retrieve({ key: rec.icd });
@@ -5540,7 +5540,7 @@ describe("Kafka read form", () => {
       fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
       const dialog = await searchMessageFormats("Any key", name);
       await dialog.findByRole("option", { name: new RegExp(name) });
-      expect(dialog.queryByRole("option", { name: "New JSON message" })).toBeNull();
+      expect(dialog.queryByRole("option", { name: "Create JSON message" })).toBeNull();
     });
 
     it("should read a message of another ICD with each of its fields", async () => {
