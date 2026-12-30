@@ -278,6 +278,26 @@ the settings of the cells, not their values. The table grows to fit the paste. W
 paste onto a selected block, the copy starts at its top left and repeats to fill it if
 it fits a whole number of times.
 
+### Copy and paste with a spreadsheet
+
+You can paste cells from a program such as Excel, Google Sheets, or Numbers. Copy the
+cells there, select a cell in the table, and press **Ctrl+V** (**Cmd+V** on macOS). A
+paste brings the text of the cells, not their formats:
+
+- A text cell gets the text.
+- A readout or a control gets the channel with that name. If no channel has the name, or
+  several do, the cell keeps its channel, and a warning lists the names.
+- A readout or a control without a channel becomes a text cell if no channel has the
+  name.
+
+To make a table from a channel list, copy the column with the channel names. When each
+line names one channel, the table asks how to paste them. Click **Channels** to get a
+readout for each one, or click **Text** to keep the names.
+
+To use the values of a table in another program, copy the cells and paste them there.
+Each cell gives what it shows: its text, its value at the time of the copy, or the name
+of its state. Fills and borders stay in the table.
+
 ### Continue a series of cells
 
 A selected block of cells has a small square at its lower right corner. Drag the square

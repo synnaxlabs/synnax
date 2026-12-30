@@ -80,9 +80,7 @@ var _ = Describe("References", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &ch)
 			dev = modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
@@ -121,9 +119,7 @@ var _ = Describe("References", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return layer.Channel.NewWriter(tx).Create(ctx, &named)
-				})).To(Succeed())
+				Create(ctx, db, layer.Channel, &named)
 				entry["key"], entry[field] = "ch", named.Key()
 				holder := createTask(ctx, typ, msgpack.EncodedJSON{
 					"channels": []any{entry},
@@ -173,9 +169,7 @@ var _ = Describe("References", Ordered, func() {
 				DataType: telem.VideoT,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &video)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &video)
 			holder := createTask(ctx, "rtsp_read", msgpack.EncodedJSON{
 				"path": "/stream", "channel": video.Key(),
 			})
@@ -256,9 +250,7 @@ var _ = Describe("References", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &ch)
 			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
@@ -323,9 +315,7 @@ var _ = Describe("References", Ordered, func() {
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &idx)
 			state = channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
@@ -558,9 +548,7 @@ var _ = Describe("References", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &ch)
 		})
 
 		deleteChannel := func(ctx SpecContext) {

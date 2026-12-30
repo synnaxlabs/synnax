@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -125,9 +126,7 @@ var _ = Describe("Graph breaker", func() {
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &floatBase)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &floatBase)
 			inner := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "brk_repl_inner",
 				Expression: "return brk_repl_base * 2",

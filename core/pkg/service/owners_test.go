@@ -133,9 +133,7 @@ var _ = Describe("Links between projects", Ordered, func() {
 			Virtual:  true,
 			Project:  p,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, layer.Channel, &ch)
 		return ch
 	}
 	moveChannel := func(ctx SpecContext, k channel.Key, p project.Project) error {

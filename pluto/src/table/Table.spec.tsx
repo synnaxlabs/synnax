@@ -41,6 +41,7 @@ import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { ValueFactory } from "@/table/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
@@ -985,6 +986,109 @@ describe("Table", () => {
         expect(document.querySelectorAll(".pluto-table-drop__target")).toHaveLength(1);
       });
       expect(cell).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("copying text", () => {
+    const PERIOD = 500;
+
+    // Only the interval that reads the values is under the control of the spec.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    // Renders one selected number, whose channel reads 12.5.
+    const renderNumber = async (props: Partial<Table.TableProps> = {}) => {
+      const channel = await client.channels.create({
+        name: `copied_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const { factory, sources } = TelemTest.createChannels({ [channel.key]: 12.5 });
+      const Wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: {
+          ...aetherTable.REGISTRY,
+          ...value.REGISTRY,
+          ...bandStrip.REGISTRY,
+        },
+        renderContext: recorder,
+        telemFactories: [factory],
+      });
+      const project = await client.projects.create({ name: `copied ${id.create()}` });
+      const config = { ...VALUE_CONFIG, channel: channel.key };
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "copied_table",
+        rows: [{ key: "r0", size: ROW_SIZE, cells: [{ key: "a", config }] }],
+        columns: [{ size: COL_SIZE }],
+      });
+      await loadTable(Wrapper, tableKey);
+      const content = vi.spyOn(Cell.REGISTRY.readout, "Content");
+      const texts = vi.spyOn(aetherTable.Table.prototype, "texts");
+      const createElement = (selected: string[]) => (
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table editable visible selected={selected} {...props} />
+        </Table.Suspended>
+      );
+      const { container, rerender } = render(createElement(["a"]), {
+        wrapper: Wrapper,
+      });
+      const copy = (): string | undefined => {
+        const data: Record<string, string> = {};
+        const el = container.querySelector(".pluto-table");
+        if (el == null) return undefined;
+        const setData = (type: string, text: string) => (data[type] = text);
+        fireEvent.copy(el, { clipboardData: { setData } });
+        return data["text/plain"];
+      };
+      return {
+        content,
+        texts,
+        copy,
+        select: (selected: string[]) => rerender(createElement(selected)),
+        copyLater: (): string | undefined => {
+          vi.advanceTimersByTime(PERIOD);
+          return copy();
+        },
+        send: async (sample: number) =>
+          await act(async () => sources.get(channel.key)?.setValue(sample)),
+      };
+    };
+
+    // A table can stop to be editable while the caller still holds a selection.
+    it.each([true, false])(
+      "should give the live number, and render no cell for it, with editable %s",
+      async (editable) => {
+        const { content, copyLater, send } = await renderNumber({ editable });
+        await expect.poll(copyLater).toBe("12.50");
+        content.mockClear();
+        await send(13);
+        await expect.poll(copyLater).toBe("13.00");
+        expect(content).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should give no old number for a cell that comes back in the selection", async () => {
+      const { copy, copyLater, select, send } = await renderNumber();
+      await expect.poll(copyLater).toBe("12.50");
+      select([]);
+      await send(13);
+      select(["a"]);
+      expect(copy()).toBe("");
+      await expect.poll(copyLater).toBe("13.00");
+    });
+
+    it("should read no value while the page or the table is hidden", async () => {
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      const { texts, copyLater } = await renderNumber();
+      await expect.poll(copyLater).toBe("");
+      vi.advanceTimersByTime(10 * PERIOD);
+      expect(texts).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      await expect.poll(copyLater).toBe("12.50");
     });
   });
 
