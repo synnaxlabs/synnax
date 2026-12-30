@@ -879,6 +879,37 @@ var _ = Describe("Pause moves", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 			})
 
+			It("Should go on with a moved key in a writer of two groups", func(
+				ctx SpecContext,
+			) {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types: chTypes,
+					Groups: []cesium.Group{
+						{Keys: keys(d1, d2), Adaptive: true},
+						{Keys: keys(d3), Adaptive: true},
+					},
+					Start: next * telem.SecondTS,
+				}))
+				declared, clock3 := w.Clocks()[0], w.Clocks()[1]
+				step(ctx, w, d1, d2)
+				moved := clockOf(pause(ctx, w, 64, keys(d1), d2), d1)
+				Expect(moved).ToNot(BeElementOf(declared, clock3))
+				from := next
+				fr := step(ctx, w, d1, d2)
+				Expect(clockOf(fr, d1)).To(Equal(moved))
+				Expect(clockOf(fr, d2)).To(Equal(declared))
+				fr = mustWrite(ctx, w, frameAt(clock3, next, d3))
+				Expect(clockOf(fr, d3)).To(Equal(clock3))
+				Expect(clockOf(step(ctx, w, d1), d1)).To(Equal(moved))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				after := (from * telem.SecondTS).Range(telem.TimeStampMax)
+				Expect(values(ctx, after, d1)).
+					To(Equal([]int64{int64(from), int64(from) + 1}))
+				Expect(values(ctx, after, d2)).To(Equal([]int64{int64(from)}))
+				Expect(values(ctx, after, d3)).To(Equal([]int64{int64(from) + 1}))
+			})
+
 			It("Should move two keys that pause apart to two clocks", func(
 				ctx SpecContext,
 			) {

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -83,9 +84,7 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
 		}
-		Expect(old.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return old.layer.Channel.NewWriter(tx).Create(ctx, &last)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, old.node.DB, old.layer.Channel, &last)
 		Expect(old.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return old.layer.Channel.NewWriter(tx).Delete(ctx, metric.Key(), false)
 		})).To(Succeed())

@@ -53,6 +53,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -515,11 +516,11 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			slices.Clone(logversions.Migrations),
 			gorp.DanglingMigration("v61_dangling_references"),
 		))
-		viewer := log.Log{
+		viewer := defaults.Fill(log.Log{
 			Key:      uuid.New(),
 			Name:     "Times",
 			Channels: []log.ChannelEntry{{Channel: daqTime.Key()}},
-		}
+		})
 		Expect(gorp.WrapWriter[log.Key, *log.Log](n.DB).Set(ctx, &viewer)).To(Succeed())
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(exists(ctx, l, "daq_time")).To(BeFalse())

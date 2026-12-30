@@ -10,7 +10,6 @@
 import { schematic } from "@synnaxlabs/client";
 import {
   Access,
-  type Control,
   type Diagram,
   type Properties,
   Schematic,
@@ -86,11 +85,8 @@ const selectSelected = (params: KeyedSelectorParams): string[] =>
 
 export const useSelectSelected = createSelector(selectSelected);
 
-const selectControlStatus = (params: KeyedSelectorParams): Control.Status =>
-  selectState(params).control.status;
-
 const selectControlIsAcquired = (params: KeyedSelectorParams): boolean =>
-  selectControlStatus(params) === "acquired";
+  selectState(params).control.status === "acquired";
 
 export const useSelectControlIsAcquired = createSelector(selectControlIsAcquired);
 
@@ -178,6 +174,5 @@ export const useSelectEditable = (args?: {
   const key = Schematic.useKey(args?.key);
   const hasUpdatePermission = Access.useUpdateGranted(schematic.resourceID(key));
   const editable = useSelectEditableBase(args);
-  const editing = hasUpdatePermission && editable;
-  return { canEdit: hasUpdatePermission, editing };
+  return { canEdit: hasUpdatePermission, editing: hasUpdatePermission && editable };
 };

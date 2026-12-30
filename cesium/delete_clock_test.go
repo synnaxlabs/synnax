@@ -633,6 +633,50 @@ var _ = Describe("The end of a clock with no channel", func() {
 			gone(clock)
 		})
 
+		DescribeTable("Should keep a clock that it empties while a writer of several "+
+			"groups holds it, and leave no file of it when no sample came",
+			func(ctx SpecContext, goesOn bool) {
+				emptied := wrote(ctx, seconds(10, 11), d1)
+				kept := wrote(ctx, seconds(10, 11), d2)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Groups: []cesium.Group{
+						{Keys: []cesium.ChannelKey{d1}},
+						{Keys: []cesium.ChannelKey{d2}},
+					},
+					Types: map[cesium.ChannelKey]telem.DataType{
+						d1: telem.Int64T,
+						d2: telem.Int64T,
+					},
+					Start: 20 * telem.SecondTS,
+				}))
+				Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{emptied, kept}))
+				deleteRange(ctx, telem.NewRangeSeconds(0, 20), d1)
+				Expect(values(ctx, d1)).To(BeEmpty())
+				Expect(isClock(emptied)).To(BeTrue())
+				want := []int64{}
+				if goesOn {
+					mustWrite(ctx, w, frame(emptied, seconds(20, 21), d1))
+					want = []int64{20, 21}
+				}
+				mustWrite(ctx, w, frame(kept, seconds(20, 21), d2))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				if !goesOn {
+					Eventually(func() []int64 { return segmentSizes(fs, emptied) }).
+						Should(BeEmpty())
+				}
+				for range 2 {
+					Expect(isClock(emptied)).To(Equal(goesOn))
+					Expect(values(ctx, d1)).To(Equal(want))
+					Expect(values(ctx, d2)).To(Equal([]int64{10, 11, 20, 21}))
+					shut(ctx)
+					start(ctx)
+				}
+			},
+			Entry("with no later sample on that clock", false),
+			Entry("with later samples on that clock", true),
+		)
+
 		Describe("With its log write held", func() {
 			var hold *holdFS
 			BeforeEach(func() {
