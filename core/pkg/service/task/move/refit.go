@@ -70,6 +70,8 @@ type judged struct {
 	exclusive bool
 	// unfit is why the entry cannot stay at its address, or nil when it can.
 	unfit *Unfit
+	// confirm is whether the entry can stay once a person picks its address again.
+	confirm bool
 }
 
 // Refit changes the enabled entries of the tasks that use r.Device to fit the ports of
@@ -186,6 +188,7 @@ func (m *mover) judge(ctx context.Context, users []*loaded) ([]judged, error) {
 				return nil, err
 			case fit.Confirm != "":
 				j.refuse(fit.Confirm)
+				j.confirm = true
 			}
 			all = append(all, j)
 		}
@@ -193,19 +196,25 @@ func (m *mover) judge(ctx context.Context, users []*loaded) ([]judged, error) {
 	return all, m.pair(ctx, all)
 }
 
+// refused reports whether the entry cannot stay at its address, whatever a person
+// picks.
+func (j *judged) refused() bool { return j.unfit != nil && !j.confirm }
+
 // refuse sets why the entry cannot stay at its address.
 func (j *judged) refuse(reason string) {
+	j.confirm = false
 	j.unfit = &Unfit{
 		Channels: j.channels, Address: j.from.Address, Task: j.task, Reason: reason,
 	}
 }
 
-// pair refuses one entry of each two that fit alone and would share a terminal. An
-// output stays before an input, and then the first one stays.
+// pair refuses one entry of each two that would share a terminal. One that fits stays
+// before one that a person must confirm, then an output before an input, and then the
+// first one.
 func (m *mover) pair(ctx context.Context, all []judged) error {
 	for i := range all {
 		a := &all[i]
-		if a.unfit != nil {
+		if a.refused() {
 			continue
 		}
 		l, err := m.load(ctx, a.task)
@@ -220,11 +229,12 @@ func (m *mover) pair(ctx context.Context, all []judged) error {
 		}
 		for k := i + 1; k < len(all) && len(terminal) > 0; k++ {
 			b := &all[k]
-			if b.unfit != nil || !slices.Contains(terminal, b.from.Address) {
+			if b.refused() || a.confirm && b.confirm ||
+				!slices.Contains(terminal, b.from.Address) {
 				continue
 			}
 			stays, goes := a, b
-			if b.exclusive && !a.exclusive {
+			if a.confirm || !b.confirm && b.exclusive && !a.exclusive {
 				stays, goes = b, a
 			}
 			name, err := m.nameOf(ctx, stays.channels)

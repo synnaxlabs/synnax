@@ -265,7 +265,7 @@ var _ = Describe("Refit", func() {
 				To(HaveExactElements(HaveField("Channels", channel.Keys{keys[1]})))
 		})
 
-		It("Should keep an output beside an input that does not fit", func(
+		It("Should name the output before the range of an input", func(
 			ctx SpecContext,
 		) {
 			readOn(ctx, dev, input("a", "AIN4", keys[0], fields{"range": 10}))
@@ -273,8 +273,22 @@ var _ = Describe("Refit", func() {
 			Expect(MustSucceed(refit(ctx, move.Refit{DryRun: true})).Unfit).
 				To(HaveExactElements(SatisfyAll(
 					HaveField("Channels", channel.Keys{keys[0]}),
-					HaveField("Reason", "AIN4 of a T4 reads 0 to 2.5 V"),
+					HaveField("Reason", "AIN4 shares its terminal with DIO4, which "+
+						nameOf(ctx, channel.ResourceID(keys[1]))+" uses"),
 				)))
+		})
+
+		It("Should keep the range as the reason of two inputs that need a pick", func(
+			ctx SpecContext,
+		) {
+			readOn(ctx, dev,
+				input("a", "AIN5", keys[0], fields{"range": 10}),
+				input("b", "AIN5", keys[1], fields{"range": 10}),
+			)
+			Expect(MustSucceed(refit(ctx, move.Refit{DryRun: true})).Unfit).
+				To(HaveExactElements(
+					HaveField("Reason", lowAIN5), HaveField("Reason", lowAIN5),
+				))
 		})
 	})
 

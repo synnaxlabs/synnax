@@ -35,6 +35,8 @@ export interface UnfitLine {
   reason: string;
   /** The free addresses that can take the channels. */
   options: DeviceAddress[];
+  /** Whether the new device has no address for them, free or not. */
+  noAddress: boolean;
 }
 
 /** What a person needs to see before a device of another model replaces one. */
@@ -80,6 +82,7 @@ export const retrieveFit = async (
       channel: u.channels[0],
       name: line == null ? names[u.channels[0]] : nameOfLine(line),
       reason: strings.capitalize(u.reason),
+      noAddress: u.noAddress,
       options: u.noAddress
         ? []
         : places.filter((p) => p.kind === kind && !taken.has(p.terminal)),

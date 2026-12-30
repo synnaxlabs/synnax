@@ -41,31 +41,35 @@ export const RefitLines = ({
               : `${lines.length} channels do not fit the ${model}`}
           </Text.Text>
           <ChannelLines>
-            {lines.map(
-              ({ key, name, reason, options, address, setAddress, refusal }) => (
-                <Input.Item
-                  key={key}
-                  label={name}
-                  x
-                  justify="between"
-                  status={refusal == null ? undefined : "error"}
-                  helpText={refusal ?? (address == null ? reason : undefined)}
-                >
-                  {options.length > 0 ? (
+            {lines.map(({ key, name, reason, options, noAddress, ...rest }) => (
+              <Flex.Box key={key} x justify="between" align="center" gap="huge">
+                <Flex.Box y gap="tiny">
+                  <Text.Text>{name}</Text.Text>
+                  <Text.Text level="small" color={9}>
+                    {reason}
+                  </Text.Text>
+                </Flex.Box>
+                {options.length > 0 ? (
+                  <Input.Item
+                    status={rest.refusal == null ? undefined : "error"}
+                    helpText={rest.refusal}
+                  >
                     <AddressSelect
                       label={label}
                       name={name}
-                      value={address}
-                      onChange={setAddress}
+                      value={rest.address}
+                      onChange={rest.setAddress}
                       addresses={options}
                       allowNone
                     />
-                  ) : (
-                    <Text.Text color={9}>{`No ${noun} for it`}</Text.Text>
-                  )}
-                </Input.Item>
-              ),
-            )}
+                  </Input.Item>
+                ) : (
+                  <Text.Text color={9}>
+                    {noAddress ? `No ${noun} fits` : `No free ${noun}`}
+                  </Text.Text>
+                )}
+              </Flex.Box>
+            ))}
           </ChannelLines>
         </Flex.Box>
       )}
