@@ -226,6 +226,11 @@ describe("tour", () => {
     expect(shownStep()).toBe("range");
   });
 
+  it("should read the letter of the keyboard layout, not its position", () => {
+    expect(press({ key: "a", code: "KeyQ", altKey: true })).toBe(false);
+    expect(shownStep()).toBe("arc");
+  });
+
   it("should ignore the letter of a toolbar pressed without Alt", () => {
     expect(press({ key: "r", code: "KeyR" })).toBe(true);
     expect(shownStep()).toBeNull();

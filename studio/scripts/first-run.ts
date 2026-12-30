@@ -46,7 +46,7 @@ const type = async (session: capture.CaptureSession, text: string): Promise<void
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
   await openProject(session);
-  // V toggles the toolbar, so it starts closed.
+  // Alt+B toggles the toolbar, so it starts closed.
   await capture.hideBottomToolbar(session);
   await session.moveTo({ x: 800, y: 450 });
   const modal = page.locator(capture.MODAL).first();

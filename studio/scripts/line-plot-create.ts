@@ -13,7 +13,7 @@ import { pickComponent } from "./common/create-component";
 
 /**
  * Docs `console/line-plots/create`: open the component selector on an empty panel,
- * create a line plot, press V, and select a channel in Y1 on the Data tab; the plot
+ * create a line plot, press Alt+B, and select a channel in Y1 on the Data tab; the plot
  * draws the channel's data.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {

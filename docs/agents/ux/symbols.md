@@ -1044,8 +1044,9 @@
   Select same kind adds each symbol that draws the same symbol and each pipe of the same
   variant. Neither adds a group box.
 - The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌘D, ⌥⌘A, ⌥⌘C, ⌥⌘V, and the
-  menu keys act only while the canvas has the focus, so R opens the Ranges toolbar
-  everywhere else. ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
+  menu keys act only while the canvas has the focus, so ⌥A, ⌥D, ⌥S, and ⌥W open the
+  Arcs, devices, statuses, and visualizations toolbars everywhere else. ⌘A, Esc, ⌘G,
+  ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing

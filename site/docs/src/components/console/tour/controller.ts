@@ -261,8 +261,9 @@ const mount = (root: HTMLElement): (() => void) => {
       else back(tour);
       return;
     }
-    // Option types a symbol on macOS, so the letter comes from the code.
-    const step = STEPS.find((s) => s.keys === `Alt+${e.code.replace("Key", "")}`);
+    // Option types a symbol on macOS, so the letter then comes from the code.
+    const letter = /^[a-z]$/i.test(e.key) ? e.key : e.code.replace("Key", "");
+    const step = STEPS.find((s) => s.keys === `Alt+${letter.toUpperCase()}`);
     if (step == null) return;
     e.preventDefault();
     select(tour, step.key);
