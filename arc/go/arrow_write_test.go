@@ -242,7 +242,7 @@ trig -> f()
 		h := newRuntimeHarness(
 			ctx,
 			"func five() f64 {\nreturn 5.0\n}\n"+
-				"trig -> main()\nstage main() {\nfive()\n-1.0 -> out\n}\n",
+				"trig => main()\nstage main() {\nfive()\n-1.0 -> out\n}\n",
 			resolver, digests...,
 		)
 		defer h.Close(ctx)
