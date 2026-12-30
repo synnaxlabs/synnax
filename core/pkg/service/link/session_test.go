@@ -72,6 +72,20 @@ var _ = Describe("Session", func() {
 		Expect(greet(ctx, s)).To(Equal(greeting{Name: "Hello Core A"}))
 	})
 
+	It("Should call with the TLS of the link", func(ctx SpecContext) {
+		s := a.serveTLS(nil)
+		b.remove(ctx, key)
+		key = b.create(ctx, "Core A", b.overTLS(ctx, s, s.Certificate()))
+		Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+		serve, isTLS := a.api, make(chan bool, 1)
+		a.api = func(w http.ResponseWriter, r *http.Request) {
+			isTLS <- fhttp.UsesTLS(r)
+			serve(w, r)
+		}
+		Expect(greet(ctx, open(ctx))).To(Equal(greeting{Name: "Hello Core A"}))
+		Expect(isTLS).To(Receive(BeTrue()))
+	})
+
 	It("Should return a refusal of the other Core", func(ctx SpecContext) {
 		s := open(ctx)
 		a.api = func(w http.ResponseWriter, _ *http.Request) {

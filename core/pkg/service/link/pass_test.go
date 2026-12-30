@@ -28,6 +28,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
+	fhttp "github.com/synnaxlabs/freighter/http"
 	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -227,6 +228,8 @@ var _ = Describe("Pass", func() {
 		session auth.Session
 		end     context.CancelCauseFunc
 		address string
+		// pass serves the calls of Alice to the other Core of the link with key.
+		pass http.HandlerFunc
 	)
 	echo := func(w http.ResponseWriter, r *http.Request) {
 		GinkgoHelper()
@@ -249,21 +252,20 @@ var _ = Describe("Pass", func() {
 		var alive context.Context
 		alive, end = context.WithCancelCause(context.Background())
 		DeferCleanup(func() { end(nil) })
-		srv := httptest.NewServer(http.HandlerFunc(
-			func(w http.ResponseWriter, r *http.Request) {
-				ctx, cancel := context.WithCancelCause(r.Context())
-				defer cancel(nil)
-				defer context.AfterFunc(alive, func() {
-					cancel(context.Cause(alive))
-				})()
-				_, path, _ := strings.Cut(r.URL.EscapedPath(), "/pass/")
-				if err := b.link.Pass(w, r.WithContext(ctx), link.PassedCall{
-					Link: key, Path: path, Session: session,
-				}); err != nil {
-					b.refuse(w, err)
-				}
-			},
-		))
+		pass = func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithCancelCause(r.Context())
+			defer cancel(nil)
+			defer context.AfterFunc(alive, func() {
+				cancel(context.Cause(alive))
+			})()
+			_, path, _ := strings.Cut(r.URL.EscapedPath(), "/pass/")
+			if err := b.link.Pass(w, r.WithContext(ctx), link.PassedCall{
+				Link: key, Path: path, Session: session,
+			}); err != nil {
+				b.refuse(w, err)
+			}
+		}
+		srv := httptest.NewServer(pass)
 		DeferCleanup(srv.Close)
 		address = srv.URL + "/pass/"
 		key = b.dial(ctx, a, "Core A", false)
@@ -305,6 +307,18 @@ var _ = Describe("Pass", func() {
 		GinkgoHelper()
 		return send(newRequest(ctx, http.MethodPost, "channel/retrieve", "{}"))
 	}
+	// dialStream opens a WebSocket to Core A.
+	dialStream := func(ctx context.Context) *ws.Conn {
+		GinkgoHelper()
+		dialer := &ws.Dialer{Subprotocols: []string{"synnax.v1"}}
+		c, _ := MustSucceed2(fhttptestutil.Dial(
+			ctx, dialer, "ws"+strings.TrimPrefix(address, "http")+"frame/stream", nil,
+		))
+		DeferCleanup(func() {
+			Expect(c.Close()).To(Or(Succeed(), MatchError(ContainSubstring("closed"))))
+		})
+		return c
+	}
 	// openStream opens a WebSocket to Core A, which serves it.
 	openStream := func(ctx context.Context, serve func(*ws.Conn)) *ws.Conn {
 		GinkgoHelper()
@@ -315,14 +329,7 @@ var _ = Describe("Pass", func() {
 			defer func() { Expect(c.Close()).To(Succeed()) }()
 			serve(c)
 		}
-		dialer := &ws.Dialer{Subprotocols: []string{"synnax.v1"}}
-		c, _ := MustSucceed2(fhttptestutil.Dial(
-			ctx, dialer, "ws"+strings.TrimPrefix(address, "http")+"frame/stream", nil,
-		))
-		DeferCleanup(func() {
-			Expect(c.Close()).To(Or(Succeed(), MatchError(ContainSubstring("closed"))))
-		})
-		return c
+		return dialStream(ctx)
 	}
 	// stream opens a WebSocket to Core A, which sends back what it gets.
 	stream := func(ctx context.Context) *ws.Conn {
@@ -438,6 +445,122 @@ var _ = Describe("Pass", func() {
 				Expect(refusal(ctx, strings.Repeat(hop, 8)+"channel/retrieve")).To(
 					MatchError(ContainSubstring("more than 8 links")),
 				)
+			})
+	})
+
+	Describe("The TLS of the request on the other Core", func() {
+		// entrance starts the server that the person reaches.
+		type entrance func(*httptest.Server)
+		plain, secure := (*httptest.Server).Start, (*httptest.Server).StartTLS
+		// secureLink stores a link of from to the server of to over TLS.
+		secureLink := func(
+			ctx context.Context, from, to *runningCore, name string,
+		) link.Key {
+			GinkgoHelper()
+			s := to.serveTLS(nil)
+			l := from.create(ctx, name, from.overTLS(ctx, s, s.Certificate()))
+			Eventually(from.statusOf).WithArguments(ctx, l).Should(beConnected())
+			return l
+		}
+		// secureA moves the link to Core A to TLS.
+		secureA := func(ctx context.Context) {
+			GinkgoHelper()
+			b.remove(ctx, key)
+			key = secureLink(ctx, b, a, "Core A")
+		}
+		// usesTLS reports whether Core A takes a call for one with TLS. The person
+		// sends it with header to serve, through a server that start starts.
+		usesTLS := func(
+			ctx context.Context,
+			start entrance,
+			serve http.HandlerFunc,
+			header http.Header,
+		) bool {
+			GinkgoHelper()
+			got := make(chan bool, 1)
+			a.api = func(w http.ResponseWriter, r *http.Request) {
+				got <- fhttp.UsesTLS(r)
+				a.respond(w, http.StatusOK, struct{}{})
+			}
+			s := httptest.NewUnstartedServer(serve)
+			start(s)
+			DeferCleanup(s.Close)
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx, http.MethodPost, s.URL+"/pass/installation/update", http.NoBody,
+			))
+			req.Header = header
+			Expect(MustSucceed(httptestutil.Send(s.Client().Do, req)).StatusCode).
+				To(Equal(http.StatusOK))
+			var isTLS bool
+			Eventually(got).Should(Receive(&isTLS))
+			return isTLS
+		}
+
+		DescribeTable("Should need TLS from the person to this Core and on the link",
+			func(ctx SpecContext, start entrance, isLinkSecure, want bool) {
+				if isLinkSecure {
+					secureA(ctx)
+				}
+				Expect(usesTLS(ctx, start, pass, http.Header{})).To(Equal(want))
+			},
+			Entry("with both", secure, true, true),
+			Entry("without the person", plain, true, false),
+			Entry("without the link", secure, false, false),
+			Entry("without both", plain, false, false),
+		)
+
+		DescribeTable("Should not change with a header of the person",
+			func(ctx SpecContext, name, value string) {
+				secureA(ctx)
+				Expect(usesTLS(ctx, plain, pass, http.Header{name: {value}})).
+					To(BeFalse())
+			},
+			Entry("that denies the mark", "Synnax-Unencrypted", "false"),
+			Entry("that is an empty mark", "Synnax-Unencrypted", ""),
+			Entry("that asks to drop the mark", "Connection", "Synnax-Unencrypted"),
+			Entry("of a proxy", "X-Forwarded-Proto", "https"),
+		)
+
+		DescribeTable("Should need TLS from the person through a Core in the middle",
+			func(ctx SpecContext, start entrance, want bool) {
+				secureA(ctx)
+				c := openCore(ctx, "Core C")
+				bob := MustSucceed(rbactestutil.CreateUser(
+					ctx, c.db, c.access, c.users, user.User{Name: "Bob"},
+				))
+				b.api = pass
+				c.keep()
+				toB := secureLink(ctx, c, b, "Core B")
+				fromC := func(w http.ResponseWriter, r *http.Request) {
+					if err := c.link.Pass(w, r, link.PassedCall{
+						Link: toB,
+						Path: strings.TrimPrefix(r.URL.Path, "/"),
+						Session: auth.Session{
+							Key:     uuid.New(),
+							Subject: bob.ResourceID(),
+						},
+					}); err != nil {
+						c.refuse(w, err)
+					}
+				}
+				Expect(usesTLS(ctx, start, fromC, http.Header{})).To(Equal(want))
+			},
+			Entry("with it", secure, true),
+			Entry("without it", plain, false),
+		)
+
+		It("Should not hold for a stream of a person without TLS",
+			func(ctx SpecContext) {
+				secureA(ctx)
+				got := make(chan bool, 1)
+				exchange(stream(ctx), "hello")
+				serve := a.api
+				a.api = func(w http.ResponseWriter, r *http.Request) {
+					got <- fhttp.UsesTLS(r)
+					serve(w, r)
+				}
+				exchange(dialStream(ctx), "hello")
+				Eventually(got).Should(Receive(BeFalse()))
 			})
 	})
 
