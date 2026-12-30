@@ -258,7 +258,9 @@ describe("Command.Sheet", () => {
       text.selectNodeContents(name);
       const rect = text.getBoundingClientRect();
       const box = entry.getBoundingClientRect();
-      expect(rect.right).toBeLessThanOrEqual(keys.getBoundingClientRect().left);
+      // Keys that do not wrap draw past the start of their box, over the name.
+      for (const key of keys.children)
+        expect(key.getBoundingClientRect().left).toBeGreaterThanOrEqual(rect.right);
       expect(rect.top).toBeGreaterThanOrEqual(box.top);
       expect(rect.bottom).toBeLessThanOrEqual(box.bottom);
       expect(box.height).toBeGreaterThan(
