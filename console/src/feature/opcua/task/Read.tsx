@@ -9,7 +9,7 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, type opcua } from "@synnaxlabs/client";
+import { channel, opcua } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -170,6 +170,8 @@ const TimeField = (): ReactElement => {
   );
 };
 
+const DEFAULT_STREAM_RATE = opcua.readConfigZ.parse({}).streamRate;
+
 const Properties = (): ReactElement => {
   const samplingType = Form.useFieldValue(path.config.sampling.type);
   return (
@@ -182,7 +184,7 @@ const Properties = (): ReactElement => {
           onChange={({ type }, { get, set }) => {
             if (type !== "unary") return;
             const { value: sampleRate } = get(path.config.sampleRate);
-            set(path.config.streamRate, Math.min(25, sampleRate));
+            set(path.config.streamRate, Math.min(DEFAULT_STREAM_RATE, sampleRate));
           }}
         >
           {({ value, onChange }) => (
