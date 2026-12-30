@@ -83,15 +83,12 @@ var _ = Describe("Throttle", func() {
 		Expect(err).To(MatchError(auth.ErrInvalidCredentials))
 		return held
 	}
-	failures := func(
-		ctx context.Context,
-		count int,
-		username, remote string,
-	) []time.Duration {
+	// failures runs count failed checks from the local network.
+	failures := func(ctx context.Context, count int, username string) []time.Duration {
 		GinkgoHelper()
 		held := make([]time.Duration, count)
 		for i := range held {
-			held[i] = fail(ctx, username, remote)
+			held[i] = fail(ctx, username, local+":1")
 		}
 		return held
 	}
@@ -100,13 +97,13 @@ var _ = Describe("Throttle", func() {
 		t = MustSucceed(throttle.New(throttle.Config{Clock: clock}))
 	})
 	It("Should hold each failure for longer, up to 4 seconds", func(ctx SpecContext) {
-		Expect(failures(ctx, 7, "alice", local+":1")).To(Equal([]time.Duration{
+		Expect(failures(ctx, 7, "alice")).To(Equal([]time.Duration{
 			0, 0, 0, time.Second, 2 * time.Second, 4 * time.Second, 4 * time.Second,
 		}))
 	})
 	DescribeTable("Should count each spelling that logs in to one user as one",
 		func(ctx SpecContext, username, other string) {
-			failures(ctx, 3, username, local+":1")
+			failures(ctx, 3, username)
 			Expect(fail(ctx, other, "10.0.0.2:1")).To(Equal(time.Second))
 		},
 		Entry("another letter case", "alice", "ALICE"),
@@ -117,17 +114,17 @@ var _ = Describe("Throttle", func() {
 	It("Should answer a correct password at once and clear the failures", func(
 		ctx SpecContext,
 	) {
-		failures(ctx, 6, "alice", local+":1")
+		failures(ctx, 6, "alice")
 		Expect(t.Check(from(ctx, local+":1"), "alice", func() error { return nil })).
 			To(Succeed())
 		Expect(clock.Pending()).To(BeZero())
-		Expect(failures(ctx, 4, "alice", local+":1")).
+		Expect(failures(ctx, 4, "alice")).
 			To(Equal([]time.Duration{0, 0, 0, time.Second}))
 	})
 	It("Should answer a correct password while it holds failures", func(
 		ctx SpecContext,
 	) {
-		failures(ctx, 3, "alice", local+":1")
+		failures(ctx, 3, "alice")
 		result := make(chan error, 1)
 		go func() {
 			defer GinkgoRecover()
@@ -141,14 +138,14 @@ var _ = Describe("Throttle", func() {
 		Eventually(result).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
 	})
 	It("Should count the time of the check in the delay", func(ctx SpecContext) {
-		failures(ctx, 3, "alice", local+":1")
+		failures(ctx, 3, "alice")
 		Expect(t.Check(from(ctx, local+":1"), "alice", func() error {
 			clock.Advance(time.Second)
 			return auth.ErrInvalidCredentials
 		})).To(MatchError(auth.ErrInvalidCredentials))
 	})
 	It("Should forget failures 15 minutes after the last one", func(ctx SpecContext) {
-		failures(ctx, 6, "alice", local+":1")
+		failures(ctx, 6, "alice")
 		clock.Advance(14 * time.Minute)
 		Expect(fail(ctx, "alice", local+":1")).To(Equal(4 * time.Second))
 		clock.Advance(15*time.Minute + time.Second)
@@ -196,7 +193,7 @@ var _ = Describe("Throttle", func() {
 		Expect(fail(ctx, "alice", local+":1")).To(BeZero())
 	})
 	It("Should answer nothing late to a request that ended", func(ctx SpecContext) {
-		failures(ctx, 3, "alice", local+":1")
+		failures(ctx, 3, "alice")
 		ended, cancel := context.WithCancel(ctx)
 		Expect(t.Check(from(ended, local+":1"), "alice", func() error {
 			cancel()
@@ -205,19 +202,20 @@ var _ = Describe("Throttle", func() {
 		clock.Advance(time.Second)
 	})
 	Describe("Places", func() {
-		// start runs a check in the background. It returns the channel that closes when
-		// the check runs, and the one that gets its result.
+		// start sends a correct password from the local network in the background. It
+		// returns the channel that closes when the check runs, and the one that gets
+		// its
+		// result.
 		start := func(
 			ctx context.Context,
-			username, remote string,
-			result error,
+			username string,
 		) (<-chan struct{}, <-chan error) {
 			ran, done := make(chan struct{}), make(chan error, 1)
 			go func() {
 				defer GinkgoRecover()
-				done <- t.Check(from(ctx, remote), username, func() error {
+				done <- t.Check(from(ctx, local+":2"), username, func() error {
 					close(ran)
-					return result
+					return nil
 				})
 			}()
 			return ran, done
@@ -235,7 +233,7 @@ var _ = Describe("Throttle", func() {
 		// fill takes the 4 places of alice on the local network for 4 seconds.
 		fill := func(ctx context.Context) {
 			GinkgoHelper()
-			failures(ctx, 5, "alice", local+":1")
+			failures(ctx, 5, "alice")
 			for range 4 {
 				drop(ctx, "alice", local+":1")
 			}
@@ -246,7 +244,7 @@ var _ = Describe("Throttle", func() {
 		) {
 			fill(ctx)
 			clock.Advance(2 * time.Second)
-			ran, done := start(ctx, "alice", local+":2", nil)
+			ran, done := start(ctx, "alice")
 			Eventually(clock.Pending).Should(Equal(5))
 			clock.Advance(2*time.Second - 1)
 			Expect(ran).ToNot(BeClosed())
@@ -258,7 +256,7 @@ var _ = Describe("Throttle", func() {
 			ctx SpecContext,
 		) {
 			block := make(chan struct{})
-			var blocked []<-chan error
+			blocked := make([]<-chan error, 0, 4)
 			for range 4 {
 				entered, done := make(chan struct{}), make(chan error, 1)
 				go func() {
@@ -272,14 +270,14 @@ var _ = Describe("Throttle", func() {
 				Eventually(entered).Should(BeClosed())
 				blocked = append(blocked, done)
 			}
-			ran, done := start(ctx, "alice", local+":2", nil)
+			ran, done := start(ctx, "alice")
 			Eventually(clock.Pending).Should(Equal(1))
 			clock.Advance(2500*time.Millisecond - 1)
 			Expect(ran).ToNot(BeClosed())
 			clock.Advance(1)
 			Eventually(done).Should(Receive(Succeed()))
 			By("giving the place of a correct password to the next check at once")
-			_, next := start(ctx, "alice", local+":2", nil)
+			_, next := start(ctx, "alice")
 			Eventually(clock.Pending).Should(Equal(1))
 			close(block)
 			Eventually(next).Should(Receive(Succeed()))
@@ -293,7 +291,7 @@ var _ = Describe("Throttle", func() {
 		) {
 			fill(ctx)
 			dropped, cancel := context.WithCancel(ctx)
-			ran, done := start(dropped, "alice", local+":2", nil)
+			ran, done := start(dropped, "alice")
 			Eventually(clock.Pending).Should(Equal(5))
 			cancel()
 			Eventually(done).Should(Receive(MatchError(context.Canceled)))
@@ -325,12 +323,12 @@ var _ = Describe("Throttle", func() {
 				return nil
 			})).To(Succeed())
 			dropped, cancel := context.WithCancel(ctx)
-			ran, done := start(dropped, "carol", local+":2", nil)
+			ran, done := start(dropped, "carol")
 			Eventually(clock.Pending).Should(Equal(17))
 			cancel()
 			Eventually(done).Should(Receive(MatchError(context.Canceled)))
 			Expect(ran).ToNot(BeClosed())
-			_, done = start(ctx, "carol", local+":2", nil)
+			_, done = start(ctx, "carol")
 			Eventually(clock.Pending).Should(Equal(17))
 			clock.Advance(4 * time.Second)
 			Eventually(done).Should(Receive(Succeed()))
