@@ -79,6 +79,22 @@ var _ = Describe("macOS service", func() {
 		Entry("setup", "setup"),
 	)
 
+	It("Should take the paths of a Core that a person starts by hand", func() {
+		if os.Geteuid() == 0 {
+			Skip("root can change the service of this computer")
+		}
+		viper.SetConfigType("yaml")
+		Expect(viper.ReadConfig(strings.NewReader(
+			"data: /old/data\nlog-file-path: ./synnax-logs/synnax.log\n",
+		))).To(Succeed())
+		Expect(execute("install", "--copy-data")).Error().
+			To(MatchError("run this command as an administrator, with sudo"))
+		Expect(viper.GetString("data")).To(Equal("/old/data"))
+		Expect(viper.GetString("certs-dir")).To(Equal("/usr/local/synnax/certs"))
+		Expect(viper.GetString("log-file-path")).
+			To(Equal(filepath.Join(service.ConfigDir(), "logs", "synnax.log")))
+	})
+
 	It("Should save a support file for each user", func() {
 		dir := GinkgoT().TempDir()
 		path := filepath.Join(dir, "support.zip")

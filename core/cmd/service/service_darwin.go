@@ -199,7 +199,11 @@ func copyData() error {
 	}
 	data, err := core().CopyData(viper.GetString(cmdstart.FlagData))
 	if err != nil {
-		return err
+		return errors.Wrapf(
+			err,
+			"failed to use the settings in %s",
+			viper.ConfigFileUsed(),
+		)
 	}
 	viper.Set(cmdstart.FlagData, data)
 	return nil

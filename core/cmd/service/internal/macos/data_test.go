@@ -28,9 +28,15 @@ import (
 var _ = Describe("CopyData", func() {
 	var host macos.Host
 	BeforeEach(func() { host = macos.Host{Root: GinkgoT().TempDir()} })
+	// use leaves in dir the file that each Core leaves in its data.
+	use := func(dir string) string {
+		GinkgoHelper()
+		Expect(os.WriteFile(filepath.Join(dir, "LOCK"), nil, 0o600)).To(Succeed())
+		return dir
+	}
 
 	It("Should copy the data into the folder of the service", func() {
-		old := filepath.Join(GinkgoT().TempDir(), "VERSION")
+		old := filepath.Join(use(GinkgoT().TempDir()), "VERSION")
 		Expect(os.WriteFile(old, []byte("0.62.1"), 0o600)).To(Succeed())
 		data := MustSucceed(host.CopyData(filepath.Dir(old)))
 		Expect(data).To(Equal(filepath.Join(host.Dir(), "data")))
@@ -41,7 +47,7 @@ var _ = Describe("CopyData", func() {
 	DescribeTable("Should refuse",
 		func(from func() string, cause error, text string) {
 			Expect(host.CopyData(from())).Error().
-				To(MatchError(SatisfyAll(MatchError(cause), ContainSubstring(text))))
+				To(SatisfyAll(MatchError(cause), MatchError(ContainSubstring(text))))
 		},
 		Entry(
 			"a path that is not full",
@@ -53,8 +59,12 @@ var _ = Describe("CopyData", func() {
 			"a folder that is not there",
 			func() string { return "/no/synnax-data" },
 			fs.ErrNotExist,
-			"failed to copy the data in /no/synnax-data",
+			"failed to copy the data in /no/synnax-data: the folder holds no data",
 		),
+		Entry("data that an earlier install left", func() string {
+			Expect(os.MkdirAll(filepath.Join(host.Dir(), "data"), 0o755)).To(Succeed())
+			return use(GinkgoT().TempDir())
+		}, fs.ErrExist, "synnax-core/data to another folder"),
 		Entry("a folder that macOS keeps closed", func() string {
 			dir := GinkgoT().TempDir()
 			Expect(os.Chmod(dir, 0)).To(Succeed())
@@ -70,7 +80,7 @@ var _ = Describe("CopyData", func() {
 			hdiutil("create", "-quiet", "-size", "8m", "-fs", "HFS+", image)
 			hdiutil("attach", "-quiet", "-nobrowse", "-mountpoint", mount, image)
 			DeferCleanup(hdiutil, "detach", "-quiet", "-force", mount)
-			return mount
+			return use(mount)
 		}, unix.EXDEV, "copy the folder to the disk of macOS"),
 	)
 })

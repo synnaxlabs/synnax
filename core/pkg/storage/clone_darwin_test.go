@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"golang.org/x/sys/unix"
 )
 
 var _ = Describe("Clone", func() {
@@ -28,6 +29,7 @@ var _ = Describe("Clone", func() {
 	BeforeEach(func() {
 		from = GinkgoT().TempDir()
 		to = filepath.Join(GinkgoT().TempDir(), "data")
+		Expect(os.WriteFile(filepath.Join(from, "LOCK"), nil, 0o600)).To(Succeed())
 	})
 
 	It("Should copy the data for its user only", func(ctx SpecContext) {
@@ -51,6 +53,23 @@ var _ = Describe("Clone", func() {
 		holdData(from)
 		Expect(storage.Clone(from, to)).To(MatchError(locked, "storage.ErrLocked"))
 		Expect(to).ToNot(BeAnExistingFile())
+	})
+
+	It("Should refuse a folder that no Core used, and add nothing to it", func() {
+		Expect(os.Remove(filepath.Join(from, "LOCK"))).To(Succeed())
+		Expect(storage.Clone(from, to)).To(MatchError(fs.ErrNotExist))
+		Expect(os.ReadDir(from)).To(BeEmpty())
+		Expect(to).ToNot(BeAnExistingFile())
+	})
+
+	It("Should refuse a link in place of the lock, and keep its target", func() {
+		lock := filepath.Join(from, "LOCK")
+		target := filepath.Join(GinkgoT().TempDir(), "target")
+		Expect(os.WriteFile(target, []byte("text"), 0o600)).To(Succeed())
+		Expect(os.Remove(lock)).To(Succeed())
+		Expect(os.Symlink(target, lock)).To(Succeed())
+		Expect(storage.Clone(from, to)).To(MatchError(unix.ELOOP))
+		Expect(os.ReadFile(target)).To(BeEquivalentTo("text"))
 	})
 
 	It("Should refuse a link in the data, and leave no copy", func() {

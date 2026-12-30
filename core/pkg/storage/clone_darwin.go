@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/sys/unix"
@@ -24,18 +23,31 @@ import (
 // The copy belongs to the user of this process. It takes no space until one of the two
 // changes, so both must be on the same disk: if not, the error matches unix.EXDEV.
 //
-// Clone returns an error that matches ErrLocked while a Core works on the data, and
-// validate.ErrValidation when from holds a link or a special file. After an error, it
-// leaves no copy.
+// Clone returns an error that matches ErrLocked while a Core works on the data,
+// fs.ErrNotExist when no Core ever used from, and validate.ErrValidation when from
+// holds a link or a special file. After an error, it leaves no copy.
 func Clone(from, to string) (err error) {
 	if from, err = filepath.EvalSymlinks(from); err != nil {
 		return err
 	}
-	lock, err := acquireLock(from, vfs.Default)
+	// Each Core leaves this file. acquireLock would add it to a folder that has none,
+	// and would empty the target of a link in its place.
+	lock, err := os.OpenFile(
+		filepath.Join(from, lockFile),
+		os.O_RDWR|unix.O_NOFOLLOW,
+		0,
+	)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Combine(err, lock.Close()) }()
+	err = unix.FcntlFlock(lock.Fd(), unix.F_SETLK, &unix.Flock_t{Type: unix.F_WRLCK})
+	if heldByOtherProcess(err) {
+		err = errors.Mark(err, ErrLocked)
+	}
+	if err != nil {
+		return errors.Wrapf(err, "failed to lock %s", from)
+	}
 	if err = os.Mkdir(to, 0o700); err != nil {
 		return err
 	}

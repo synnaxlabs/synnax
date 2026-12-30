@@ -307,13 +307,17 @@ func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 	if err := viper.BindPFlags(cmd.Flags()); err != nil {
 		return err
 	}
-	viper.SetDefault(
-		instrumentation.FlagLogFilePath,
-		filepath.Join(ConfigDir(), "logs", "synnax.log"),
-	)
-	if !viper.GetBool(flagCopyData) {
-		viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
-		viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
+	log := filepath.Join(ConfigDir(), "logs", "synnax.log")
+	viper.SetDefault(instrumentation.FlagLogFilePath, log)
+	if viper.GetBool(flagCopyData) {
+		// The config file in the docs up to 0.62 has a log path that is relative to the
+		// folder of the terminal.
+		if !filepath.IsAbs(viper.GetString(instrumentation.FlagLogFilePath)) {
+			viper.Set(instrumentation.FlagLogFilePath, log)
+		}
+		return nil
 	}
+	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
+	viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
 	return nil
 }

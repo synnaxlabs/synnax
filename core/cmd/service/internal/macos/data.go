@@ -43,6 +43,11 @@ func (h Host) CopyData(from string) (string, error) {
 		return "", errors.Mark(errors.Newf(
 			"another Core uses the data in %s. Stop it, then try again", from,
 		), storage.ErrLocked)
+	case errors.Is(err, fs.ErrNotExist):
+		err = errors.Wrap(err, "the folder holds no data of a Core, so correct its "+
+			"path in the config file")
+	case errors.Is(err, fs.ErrExist):
+		err = errors.Wrapf(err, "move %s to another folder", to)
 	case errors.Is(err, unix.EXDEV):
 		err = errors.Wrap(err, "copy the folder to the disk of macOS, and correct "+
 			"its path in the config file")

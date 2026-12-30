@@ -533,8 +533,8 @@ takes_over() {
     local config=/usr/local/synnax/config.yaml data="$WORK/old" key pid address
     sudo rm -rf "$DIR"
     sudo mkdir -p "${config%/*}"
-    printf 'data: %s\ninsecure: true\nno-driver: true\n' "$data" \
-        | sudo tee "$config"
+    printf '%s\n' "data: $data" "insecure: true" "no-driver: true" \
+        "log-file-path: ./synnax-logs/synnax.log" | sudo tee "$config"
     "$LINK" start > "$WORK/old.log" 2>&1 &
     pid=$!
     wait_core "$(version_of "$STABLE")"
@@ -546,6 +546,7 @@ takes_over() {
     install_core "$NEW"
     wait_core "$NEW_VERSION"
     [ "$(cluster)" = "$key" ] || fail "the new Core has other data"
+    sudo test -s "$DIR/logs/synnax.log" || fail "the service has no log"
     address=$(ipconfig getifaddr en0) || fail "this Mac has no network"
     curl --silent --max-time 5 "http://$address:$PORT" > /dev/null \
         || fail "other computers cannot connect as before"
