@@ -320,6 +320,20 @@ class TestCycle:
         assert client.written(channel_name("gh", runner=RUNNER)) == [IDLE]
         assert len(client.written(channel_name(RATE, runner=RUNNER))) == 1
 
+    def test_should_set_the_labels_of_a_listed_runner_to_those_of_its_pool(
+        self,
+        controller: Controller,
+        gh: Responses,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        moved = bot("running")
+        moved["tags"]["Name"] = "ubuntu-cpp-new"
+        monkeypatch.setattr(controller.aws, "instances", lambda: {"i-0aaa": moved})
+        gh.responses[f"/actions/runners?name={RUNNER}"] = {"runners": [{"id": 7}]}
+        gh.responses["/actions/runners/7/labels"] = {}
+        controller.cycle(sy.Timer())
+        assert gh.bodies == [{"labels": ["ubuntu-cpp-bot"]}]
+
     def test_should_scale_the_others_when_a_name_matches_two_instances(
         self,
         client: Client,

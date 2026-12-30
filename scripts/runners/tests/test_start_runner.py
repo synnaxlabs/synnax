@@ -21,9 +21,9 @@ SHORT = "ubuntu-build-bot-i-0abc"
 
 
 def run(tmp_path: Path, *, listed: int) -> list[str]:
-    """Runs start-runner.sh --labels from tmp_path, which also stands in for the agent
-    folder, against a fake curl whose GitHub lists the runner listed times. Returns the
-    arguments of each curl and docker call."""
+    """Runs start-runner.sh from tmp_path, which also stands in for the agent folder,
+    against a fake curl whose GitHub lists the runner listed times. Returns the
+    arguments of each curl, docker, config.sh, and run.sh call."""
     script = tmp_path / SCRIPT.name
     script.write_text(
         SCRIPT.read_text().replace("/opt/runner-telemetry", str(tmp_path))
@@ -34,21 +34,21 @@ def run(tmp_path: Path, *, listed: int) -> list[str]:
     curl = bin_dir / "curl"
     curl.write_text(
         "#!/usr/bin/env bash\n"
-        f'echo "$*" >> {calls}\n'
+        f'echo "curl $*" >> {calls}\n'
         'case "$*" in\n'
         "  *api/token*) echo token ;;\n"
         f"  *instance-id*) echo {INSTANCE} ;;\n"
+        '  *registration-token*) echo \'{"token": "one-hour"}\' ;;\n'
         f'  *"?name="*) echo \'{{"total_count": {listed}, "runners": '
         '[{"id": 42}]}\' ;;\n'
         "esac\n"
     )
     curl.chmod(0o755)
-    # docker would remove the containers of a running job.
-    docker = bin_dir / "docker"
-    docker.write_text(f"#!/bin/sh\necho docker >> {calls}\n")
-    docker.chmod(0o755)
+    for path in (bin_dir / "docker", tmp_path / "config.sh", tmp_path / "run.sh"):
+        path.write_text(f'#!/bin/sh\necho "{path.name} $*" >> {calls}\n')
+        path.chmod(0o755)
     result = subprocess.run(
-        ["bash", str(script), "--labels"],
+        ["bash", str(script)],
         env={
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "RUNNER_PREFIX": "ubuntu-build-bot",
@@ -63,24 +63,28 @@ def run(tmp_path: Path, *, listed: int) -> list[str]:
     return calls.read_text().splitlines()
 
 
-class TestStartRunnerLabels:
-    """Tests for setting the labels of a registered runner without starting it."""
+class TestStartRunner:
+    """Tests for starting a runner, registered or not."""
 
-    def test_should_replace_the_custom_labels_of_a_listed_runner(
+    def test_should_only_read_from_github_for_a_registered_runner(
         self, tmp_path: Path
     ) -> None:
+        (tmp_path / ".runner").write_text("{}")
         calls = run(tmp_path, listed=1)
-        assert calls[-1].startswith("-fsS -X PUT")
-        assert f"{API}/42/labels" in calls[-1]
-        assert calls[-1].endswith('-d {"labels":["ubuntu-build-bot"]}')
-        assert "docker" not in calls
+        (call,) = [c for c in calls if API in c]
+        assert "-X" not in call
+        assert not [c for c in calls if c.startswith("config.sh")]
+        assert calls[-1] == "run.sh "
 
-    def test_should_change_nothing_for_a_runner_github_does_not_list(
+    def test_should_register_a_runner_github_does_not_list(
         self, tmp_path: Path
     ) -> None:
-        calls = run(tmp_path, listed=0)
-        assert not [c for c in calls if "PUT" in c and "labels" in c]
-        assert "docker" not in calls
+        (tmp_path / ".runner").write_text("{}")
+        remove, register, start = run(tmp_path, listed=0)[-3:]
+        assert remove == "config.sh remove --token one-hour"
+        assert "--labels self-hosted,linux,x64,ubuntu-build-bot" in register
+        assert register.endswith("--unattended --replace")
+        assert start == "run.sh "
 
 
 def looked_up(calls: list[str]) -> str:

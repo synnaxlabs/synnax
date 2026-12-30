@@ -90,14 +90,18 @@ class GitHub:
         self.token = ""
         self.expires = 0.0
 
-    def request(self, url: str, *, token: str, method: str = "GET") -> dict:
+    def request(
+        self, url: str, *, token: str, method: str = "GET", body: dict | None = None
+    ) -> dict:
         return self.send(
             urllib.request.Request(
                 url,
+                data=None if body is None else json.dumps(body).encode(),
                 method=method,
                 headers={
                     "Authorization": f"Bearer {token}",
                     "Accept": "application/vnd.github+json",
+                    "Content-Type": "application/json",
                     "X-GitHub-Api-Version": "2022-11-28",
                 },
             )
@@ -132,10 +136,12 @@ class GitHub:
             self.expires = datetime.fromisoformat(minted["expires_at"]).timestamp()
             return self.token
 
-    def call(self, path: str, *, method: str = "GET") -> dict:
+    def call(self, path: str, *, method: str = "GET", body: dict | None = None) -> dict:
         token = self.installation_token()
         try:
-            return self.request(f"{API}/repos/{REPO}{path}", token=token, method=method)
+            return self.request(
+                f"{API}/repos/{REPO}{path}", token=token, method=method, body=body
+            )
         except urllib.error.HTTPError as e:
             # GitHub revoked the token early, so the next call mints a new one.
             if e.code == 401:
@@ -176,6 +182,18 @@ class GitHub:
                     return False
                 raise
         return True
+
+    def set_labels(self, runner: str, labels: set[str]) -> None:
+        """Replaces the custom labels of the runner in place, so a job GitHub assigned
+        to it keeps its runner. GitHub sets the default labels itself. Does nothing for
+        a runner GitHub does not list. Needs the app's administration write permission.
+        """
+        for r in self.call(f"/actions/runners?name={runner}")["runners"]:
+            self.call(
+                f"/actions/runners/{r['id']}/labels",
+                method="PUT",
+                body={"labels": sorted(labels)},
+            )
 
     def runner_status(self) -> tuple[dict[str, int], dict[str, set[str]]]:
         """Maps each runner to its status value, and to the labels it registered

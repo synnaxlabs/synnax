@@ -165,6 +165,25 @@ class TestDelete:
             github.delete(RUNNER)
 
 
+class TestSetLabels:
+    """Tests for replacing the custom labels of a runner."""
+
+    def test_should_replace_the_labels(self, github: GitHub, server: Server) -> None:
+        server.registered[RUNNER] = 7
+        github.set_labels(RUNNER, {"fast", "ubuntu-build-bot"})
+        request = server.requests[-1]
+        assert request.get_method() == "PUT"
+        assert request.full_url == f"{RUNNERS}/7/labels"
+        assert isinstance(request.data, bytes)
+        assert json.loads(request.data) == {"labels": ["fast", "ubuntu-build-bot"]}
+
+    def test_should_change_nothing_without_a_registration(
+        self, github: GitHub, server: Server
+    ) -> None:
+        github.set_labels(RUNNER, {"ubuntu-build-bot"})
+        assert "PUT" not in {r.get_method() for r in server.requests}
+
+
 class TestRuns:
     """Tests for reading a run and rerunning its failed jobs."""
 
