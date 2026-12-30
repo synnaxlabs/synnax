@@ -36,7 +36,9 @@ done
 go run "$tool" patch --no-backup --in "$2" --file-version "$3" \
     --product-version "$3" "$1"
 
-name=$(powershell -NoProfile -Command "(Get-Item '$1').VersionInfo.FileDescription")
+# PowerShell ends its line with CRLF, so an empty name still prints a carriage return.
+name=$(powershell -NoProfile -Command "(Get-Item '$1').VersionInfo.FileDescription" \
+    | tr -d '\r')
 if [ -z "$name" ]; then
     echo "::error::Windows reads no name from $1"
     exit 1
