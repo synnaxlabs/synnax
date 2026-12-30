@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // PEM is a certificate chain and its private key, as PEM.
@@ -36,7 +37,9 @@ type PEM struct {
 // the private keys to a client. Reveal reads a file certificate of the Core's rack from
 // its path, and its private key from the Core's secrets folder. It returns
 // query.ErrNotFound when a certificate or the secret of its private key does not exist,
-// and a validation error for a file certificate of another rack.
+// and a validation error for a file certificate of another rack. When it cannot read a
+// certificate from a path, it logs the cause, and returns one validation error that is
+// the same for each cause.
 func (s *Service) Reveal(ctx context.Context, snap gorp.Snapshot, keys ...Key) (
 	map[Key]PEM,
 	error,
@@ -88,7 +91,20 @@ func (s *Service) reveal(c Certificate, values map[secret.Key][]byte) (PEM, erro
 		}
 		chain, err := readChainFile(v.Path)
 		if err != nil {
-			return PEM{}, err
+			// Clients read this error in a status, so only the log has the cause.
+			s.cfg.L.Warn(
+				"failed to read a certificate file",
+				zap.String("name", v.Name),
+				zap.String("path", v.Path),
+				zap.Error(err),
+			)
+			return PEM{}, validate.Errorf(
+				"the Core cannot read a certificate from %s. Make sure that the file "+
+					"exists, that the user who runs the Core can read it, and that it "+
+					"is a PEM or DER certificate of at most 1 MiB. The log of the Core "+
+					"gives the cause",
+				v.Path,
+			)
 		}
 		p := PEM{Chain: chain}
 		if v.PrivateKeyFile != nil {

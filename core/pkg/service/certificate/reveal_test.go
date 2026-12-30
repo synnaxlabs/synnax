@@ -11,7 +11,7 @@ package certificate_test
 
 import (
 	"encoding/pem"
-	"io/fs"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing/fstest"
@@ -20,6 +20,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -27,6 +28,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Reveal", func() {
@@ -34,6 +37,7 @@ var _ = Describe("Reveal", func() {
 		e       *env
 		key     []byte
 		pemText string
+		logs    *observer.ObservedLogs
 	)
 	BeforeEach(func(ctx SpecContext) {
 		k := newKey()
@@ -42,7 +46,13 @@ var _ = Describe("Reveal", func() {
 		e = newStore(ctx, secret.ServiceConfig{
 			Folder: fstest.MapFS{"client.pem": {Data: key}},
 		})
-		e.open(ctx, telem.Hour)
+		core, observed := observer.New(zap.WarnLevel)
+		logs = observed
+		e.open(ctx, telem.Hour, certificate.ServiceConfig{
+			Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
+				alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+			))),
+		})
 	})
 	keyOf := func(c certificate.Certificate) certificate.Key { return c.Base().Key }
 	// atPath returns a file certificate on rack r whose chain is at path.
@@ -106,15 +116,6 @@ var _ = Describe("Reveal", func() {
 			},
 		))
 	})
-	It("Should fail for a file certificate whose file does not exist", func(
-		ctx SpecContext,
-	) {
-		c := e.create(ctx, file("Plant", coreRack), nil)
-		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
-			MatchError(fs.ErrNotExist),
-			MatchError(ContainSubstring(`read certificate "Plant"`)),
-		))
-	})
 	It("Should return a DER certificate file as PEM", func(ctx SpecContext) {
 		block, _ := pem.Decode([]byte(pemText))
 		Expect(chainOf(ctx, holding(block.Bytes))).To(Equal([]byte(pemText)))
@@ -123,28 +124,47 @@ var _ = Describe("Reveal", func() {
 		data := "comment\n" + string(key) + pemText
 		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText)))
 	})
-	It("Should refuse a file that holds no certificate", func(ctx SpecContext) {
-		c := e.create(ctx, holding([]byte("not a certificate")), nil)
-		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("holds no certificate")),
-		))
-	})
-	It("Should refuse a path that is not a regular file", func(ctx SpecContext) {
-		c := e.create(ctx, atPath(coreRack, GinkgoT().TempDir()), nil)
-		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("is not a regular file")),
-		))
-	})
-	It("Should refuse a file larger than 1 MiB", func(ctx SpecContext) {
-		data := append([]byte(pemText), make([]byte, 1<<20)...)
-		c := e.create(ctx, holding(data), nil)
-		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("is larger than 1048576 bytes")),
-		))
-	})
+	DescribeTable(
+		"Should log why it cannot read a path, and return the same error for "+
+			"each cause",
+		func(ctx SpecContext, path func() string, cause string) {
+			c := e.create(ctx, atPath(coreRack, path()), nil)
+			Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(fmt.Sprintf(
+					`read certificate "Plant": the Core cannot read a certificate from `+
+						"%s. Make sure that the file exists, that the user who runs the "+
+						"Core can read it, and that it is a PEM or DER certificate of at "+
+						"most 1 MiB. The log of the Core gives the cause",
+					fileOf(c).Path,
+				)),
+			))
+			Expect(logs.FilterMessage("failed to read a certificate file").All()).To(
+				ConsistOf(HaveField("ContextMap()", SatisfyAll(
+					HaveKeyWithValue("name", "Plant"),
+					HaveKeyWithValue("path", fileOf(c).Path),
+					HaveKeyWithValue("error", ContainSubstring(cause)),
+				))),
+			)
+		},
+		Entry("a missing file", func() string {
+			return filepath.Join(GinkgoT().TempDir(), "missing.pem")
+		}, "no such file"),
+		Entry("a folder", func() string { return GinkgoT().TempDir() },
+			"is not a regular file"),
+		Entry("a file with no permission", func() string {
+			path := fileOf(holding([]byte(pemText))).Path
+			Expect(os.Chmod(path, 0)).To(Succeed())
+			return path
+		}, "permission denied"),
+		Entry("a file with no certificate", func() string {
+			return fileOf(holding([]byte("not a certificate"))).Path
+		}, "holds no certificate"),
+		Entry("a file larger than 1 MiB", func() string {
+			data := append([]byte(pemText), make([]byte, 1<<20)...)
+			return fileOf(holding(data)).Path
+		}, "is larger than 1048576 bytes"),
+	)
 	It("Should refuse a file certificate of another rack", func(ctx SpecContext) {
 		c := e.create(ctx, onDisk(otherRack), nil)
 		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
