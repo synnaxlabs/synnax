@@ -182,6 +182,10 @@ func (t *Table) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&t.Gridlines, c.Next(), func(def *Table) {
 			t.Gridlines = def.Gridlines
 		})
+	case "frozen_row":
+		return patch.OptionalValue(&t.FrozenRow, c.Next())
+	case "frozen_column":
+		return patch.OptionalValue(&t.FrozenColumn, c.Next())
 	default:
 		return c.UnknownField()
 	}

@@ -210,6 +210,11 @@ const CREATES: Record<string, Create> = {
       { name, rack: rackKey, address: { host: "10.0.0.2", port: 502 } },
       opts,
     ),
+  "text style": async (name, opts) =>
+    await client.textStyles.create(
+      { name, size: 14, weight: 400, project: proj },
+      opts,
+    ),
   "UDP socket": async (name, opts) =>
     await client.udp.sockets.create(
       {

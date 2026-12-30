@@ -50,7 +50,7 @@ const expectHidden = async (props: Partial<Group.ContextMenuItemProps>) => {
       <Group.ContextMenuItem {...base} {...props} />
     </>,
   );
-  await waitFor(() => expect(screen.getAllByText("Group selection").length).toBe(1));
+  await waitFor(() => expect(screen.getAllByText("Move to new folder").length).toBe(1));
 };
 
 describe("Group.ContextMenuItem", () => {
@@ -61,7 +61,7 @@ describe("Group.ContextMenuItem", () => {
         <Group.ContextMenuItem ids={[childID]} rootID={rootID} shape={shape} />
       </Menu.Menu>,
     );
-    const item = await waitFor(() => screen.getByText("Group selection"));
+    const item = await waitFor(() => screen.getByText("Move to new folder"));
     fireEvent.click(item);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("group"));
   });
@@ -70,7 +70,7 @@ describe("Group.ContextMenuItem", () => {
     await renderItems(
       <Group.ContextMenuItem ids={[parentID]} rootID={rootID} shape={shape} />,
     );
-    await waitFor(() => expect(screen.getByText("Group selection")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Move to new folder")).toBeTruthy());
   });
 
   it("should hide the group item in a tree that holds no groups", async () => {
@@ -100,7 +100,7 @@ describe("Group.ContextMenuItem", () => {
         shape={multiShape}
       />,
     );
-    await waitFor(() => expect(screen.getByText("Group selection")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Move to new folder")).toBeTruthy());
   });
 });
 
@@ -120,6 +120,6 @@ describe("Group.ContextMenuItem permissions", () => {
 
   it("should offer the group item to an engineer", async () => {
     const { container } = await renderAs(await roles.get("Engineer"));
-    await waitFor(() => expect(container.textContent).toContain("Group selection"));
+    await waitFor(() => expect(container.textContent).toContain("Move to new folder"));
   });
 });

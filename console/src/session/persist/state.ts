@@ -345,14 +345,17 @@ class Partition<S extends object> {
   }
 
   /**
-   * Step the ring pointer back one slot.
+   * Step the ring pointer back one slot, and delete the slot it leaves.
    * @returns false when the slot behind holds nothing, leaving the pointer alone.
    */
   async revert(): Promise<boolean> {
-    const slot = prevSlot((await this.readSlot()) ?? 0);
+    const left = (await this.readSlot()) ?? 0;
+    const slot = prevSlot(left);
     if ((await this.db.get(this.stateKey(slot))) == null) return false;
     this.committed = null;
     await this.db.setMany([{ key: this.slotKey(), value: { slot } }]);
+    // Once the ring wraps, the slot behind the oldest one is the newest.
+    await this.db.deleteMany([this.stateKey(left)]);
     return true;
   }
 
