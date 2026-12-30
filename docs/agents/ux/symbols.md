@@ -1253,9 +1253,12 @@
 - A locked symbol, and each member of a locked group, stays editable in Properties.
   Paste makes unlocked copies.
 - The layers panel shows in edit mode only, as an island at the top left of the canvas,
-  built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
-  search action that swaps the title for a field. Its button keeps one place open or
-  closed. Closed, only the button shows, as a 24 px outlined square.
+  built like a toolbar: its button and the title in a `Toolbar.Header`, and a search
+  action that swaps the title for a field. The button draws the panel icon
+  (`Icon.Sidebar`), which also hides the list in Settings and in the task forms. It
+  keeps one place open or closed. Closed, only the button shows, as a 24 px outlined
+  square. Rejected: the layers icon, which does not say that it opens or closes; a caret
+  with the word "Layers"; and an X.
 - The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
   Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
   default. The width and the open state are per schematic, in the session.

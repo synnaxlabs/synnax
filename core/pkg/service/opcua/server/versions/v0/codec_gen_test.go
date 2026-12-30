@@ -77,7 +77,7 @@ var _ = Describe("Codec", func() {
 				ClientTimeout:         telem.TimeSpan(5),
 				SecureChannelLifetime: telem.TimeSpan(6),
 				SessionTimeout:        telem.TimeSpan(7),
-				ReadNodeTimeout:       new(telem.TimeSpan(8)),
+				ReadNodeTimeout:       telem.TimeSpan(8),
 			}),
 			Entry("zero values", v0.Connection{
 				Endpoint:              "",
@@ -86,7 +86,7 @@ var _ = Describe("Codec", func() {
 				ClientTimeout:         telem.TimeSpan(0),
 				SecureChannelLifetime: telem.TimeSpan(0),
 				SessionTimeout:        telem.TimeSpan(0),
-				ReadNodeTimeout:       nil,
+				ReadNodeTimeout:       telem.TimeSpan(0),
 			}),
 		)
 	})
@@ -147,7 +147,7 @@ var _ = Describe("Codec", func() {
 					ClientTimeout:         telem.TimeSpan(9),
 					SecureChannelLifetime: telem.TimeSpan(10),
 					SessionTimeout:        telem.TimeSpan(11),
-					ReadNodeTimeout:       new(telem.TimeSpan(12)),
+					ReadNodeTimeout:       telem.TimeSpan(12),
 				},
 				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
@@ -163,7 +163,7 @@ var _ = Describe("Codec", func() {
 					ClientTimeout:         telem.TimeSpan(0),
 					SecureChannelLifetime: telem.TimeSpan(0),
 					SessionTimeout:        telem.TimeSpan(0),
-					ReadNodeTimeout:       nil,
+					ReadNodeTimeout:       telem.TimeSpan(0),
 				},
 				Group:   nil,
 				Project: nil,
@@ -220,7 +220,7 @@ func BenchmarkEncodeDecodeConnection(b *testing.B) {
 		ClientTimeout:         telem.TimeSpan(5),
 		SecureChannelLifetime: telem.TimeSpan(6),
 		SessionTimeout:        telem.TimeSpan(7),
-		ReadNodeTimeout:       new(telem.TimeSpan(8)),
+		ReadNodeTimeout:       telem.TimeSpan(8),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -283,7 +283,7 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 			ClientTimeout:         telem.TimeSpan(9),
 			SecureChannelLifetime: telem.TimeSpan(10),
 			SessionTimeout:        telem.TimeSpan(11),
-			ReadNodeTimeout:       new(telem.TimeSpan(12)),
+			ReadNodeTimeout:       telem.TimeSpan(12),
 		},
 		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
@@ -381,7 +381,7 @@ func FuzzDecodeConnection(f *testing.F) {
 			ClientTimeout:         telem.TimeSpan(5),
 			SecureChannelLifetime: telem.TimeSpan(6),
 			SessionTimeout:        telem.TimeSpan(7),
-			ReadNodeTimeout:       new(telem.TimeSpan(8)),
+			ReadNodeTimeout:       telem.TimeSpan(8),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -397,7 +397,7 @@ func FuzzDecodeConnection(f *testing.F) {
 			ClientTimeout:         telem.TimeSpan(0),
 			SecureChannelLifetime: telem.TimeSpan(0),
 			SessionTimeout:        telem.TimeSpan(0),
-			ReadNodeTimeout:       nil,
+			ReadNodeTimeout:       telem.TimeSpan(0),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -530,7 +530,7 @@ func FuzzDecodeServer(f *testing.F) {
 				ClientTimeout:         telem.TimeSpan(9),
 				SecureChannelLifetime: telem.TimeSpan(10),
 				SessionTimeout:        telem.TimeSpan(11),
-				ReadNodeTimeout:       new(telem.TimeSpan(12)),
+				ReadNodeTimeout:       telem.TimeSpan(12),
 			},
 			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
@@ -553,7 +553,7 @@ func FuzzDecodeServer(f *testing.F) {
 				ClientTimeout:         telem.TimeSpan(0),
 				SecureChannelLifetime: telem.TimeSpan(0),
 				SessionTimeout:        telem.TimeSpan(0),
-				ReadNodeTimeout:       nil,
+				ReadNodeTimeout:       telem.TimeSpan(0),
 			},
 			Group:   nil,
 			Project: nil,

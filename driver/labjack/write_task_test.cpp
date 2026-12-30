@@ -59,7 +59,8 @@ protected:
     synnax::channel::Channel cmd_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch"),
         .data_type = x::telem::FLOAT64_T,
-        .is_virtual = true
+        .is_virtual = true,
+        .unit = "psi"
     };
     synnax::channel::Channel state_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("state_ch_2"),
@@ -125,8 +126,8 @@ protected:
     }
 };
 
-/// @brief it should give each output its command channel, the name of the channel, a
-/// float64 data type, and its state channel.
+/// @brief it should give each output its command channel, the name and the unit of the
+/// channel, a float64 data type, and its state channel.
 TEST_F(SinkClaimTest, testOutputsNameTheirCommandChannels) {
     parse_config();
     const auto outs = cfg->output_channels();
@@ -136,6 +137,8 @@ TEST_F(SinkClaimTest, testOutputsNameTheirCommandChannels) {
     });
     ASSERT_NE(it, outs.end());
     EXPECT_EQ(it->name, cmd_ch.name);
+    EXPECT_EQ(it->unit.text, "psi");
+    EXPECT_EQ(it->unit.key, cmd_ch.unit_key);
     EXPECT_EQ(it->data_type, x::telem::FLOAT64_T);
     ASSERT_TRUE(it->state.has_value());
     EXPECT_EQ(it->state.value().key, state_ch.key);
