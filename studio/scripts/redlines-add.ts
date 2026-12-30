@@ -15,8 +15,8 @@ const COLUMNS = 2;
 
 /**
  * Docs `reference/alarms/redlines` (Add a redline): select a readout cell of a table,
- * press V, open the Redline tab, click Add band twice, and set the thresholds. The live
- * value takes the color of its band.
+ * press Alt+B, open the Redline tab, click Add band twice, and set the thresholds. The
+ * live value takes the color of its band.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const fixture = await fixtures.sineTelemetry({ prefix: "tank", base: 80, swing: 4 });
@@ -44,7 +44,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.hold(600);
     const toolbar = drawer(page);
     const tab = toolbar.getByText("Redline", { exact: true }).first();
-    if (!(await tab.isVisible())) await session.press("v");
+    if (!(await tab.isVisible())) await session.press("Alt+KeyB");
     await session.waitFor(tab);
     await session.hold(800);
     await capture.zoomCenter(session, toolbar, 1.4);
@@ -74,7 +74,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       await session.hold(500);
     }
     session.endZoom();
-    // A toolbar opened with V closes once the pointer leaves it, so park on its
+    // A toolbar opened with Alt+B closes once the pointer leaves it, so park on its
     // empty Options area.
     const box = await toolbar.boundingBox();
     if (box == null) throw new Error("the toolbar is hidden");

@@ -44,8 +44,8 @@ Synnax, an OPC UA server is one endpoint with its login and security settings. T
    running Driver has OPC UA enabled, the Console selects it for you.
 5. In **Login**, select **Anonymous**, **User name**, or **Certificate**. For **User
    name**, enter the user name. Under **Password**, select the secret that holds the
-   password. To add one, select **New secret** and paste it. For **Certificate**, select
-   a **User certificate** that has a private key.
+   password. To add one, select **Create secret** and paste it. For **Certificate**,
+   select a **User certificate** that has a private key.
 6. Set the [security](#security).
 7. Click **Connect**.
 
@@ -192,7 +192,7 @@ The Driver sends a certificate to the server. Select one of these:
   the servers that the Driver connects to get the same one. The dialog shows its
   thumbprint. Click <Icon.Settings /> (**Manage**) to see its expiry date.
 - **Saved certificate** -> a certificate that Synnax keeps. Use this when your site
-  issues its own certificates. Select one, or click **New certificate** to paste a
+  issues its own certificates. Select one, or click **Create certificate** to paste a
   certificate and its private key, or to name files on the Driver computer. Synnax keeps
   a pasted key as a secret. A key file must be in the secrets folder of the Driver. The
   key must not have a password, and the certificate must hold the application URI of the
@@ -242,7 +242,7 @@ connects only to a server that sends the trusted certificate.
   then click **Trust and connect**. The dialog saves the certificate with the name of
   the device, such as "Line 1 PLC server certificate", and connects again.
 - To trust a certificate that you have, set **Trust** to **Pinned certificate**. Then
-  select it in **Server certificate**, or click **New certificate** to add it.
+  select it in **Server certificate**, or click **Create certificate** to add it.
 - A device made in Python or TypeScript without a server certificate trusts the
   certificate that the server sends on the first connection. The Driver saves that
   certificate with the name of the device, or uses the one that Synnax already has, and
