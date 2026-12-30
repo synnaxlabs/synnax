@@ -10,7 +10,6 @@
 package opcua
 
 import (
-	"bytes"
 	"context"
 	"encoding/pem"
 	"strings"
@@ -45,15 +44,11 @@ func migrateServerCertificate(
 	if !strings.Contains(pem, pemHeader) {
 		return "", nil
 	}
-	pem, err := dropBrokenBlocks(pem)
-	if err != nil {
-		return "", errors.Wrapf(err, "server certificate of device %s", dev.Key)
-	}
 	c := certificate.Certificate{Variant: certificate.StoredCertificate{
 		Base: certificate.Base{Name: dev.Name + " server certificate"},
-		Pem:  pem,
+		Pem:  dropBrokenBlocks(pem),
 	}}
-	err = w.Create(ctx, &c, nil)
+	err := w.Create(ctx, &c, nil)
 	if errors.Is(err, validate.ErrValidation) {
 		ins.L.Warn(
 			"cleared the pinned server certificate of an OPC UA device, since it does "+
@@ -73,18 +68,18 @@ func migrateServerCertificate(
 // dropBrokenBlocks returns the PEM blocks of text that can be read. It returns text as
 // it is when a broken block comes before the first of them, as the next certificate
 // must not take the place of a broken leaf.
-func dropBrokenBlocks(text string) (string, error) {
+func dropBrokenBlocks(text string) string {
 	data := encoding.RemoveBOMs([]byte(text))
 	_, rest := pem.Decode(data)
 	if _, whole := xpem.DecodeAll(data[:len(data)-len(rest)]); !whole {
-		return text, nil
+		return text
 	}
 	blocks, _ := xpem.DecodeAll(data)
-	var out bytes.Buffer
-	if err := xpem.Write(&out, blocks...); err != nil {
-		return "", err
+	var out strings.Builder
+	for _, block := range blocks {
+		out.Write(pem.EncodeToMemory(block))
 	}
-	return out.String(), nil
+	return out.String()
 }
 
 // migrateClientCertificate saves path, the client certificate of dev, as a file
