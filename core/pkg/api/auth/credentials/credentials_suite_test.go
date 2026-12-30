@@ -98,11 +98,16 @@ func keyProof(key string) auth.Proof {
 	}}
 }
 
+// openSession logs in with proof from no known origin.
+func openSession(ctx context.Context, proof auth.Proof) (auth.Session, string, error) {
+	return authSvc.LogIn(ctx, proof, auth.Origin{})
+}
+
 // as returns a request context that u opened with a new API key.
 func as(ctx context.Context, u user.User) freighter.Context {
 	GinkgoHelper()
 	_, token := MustSucceed2(
-		authSvc.LogIn(ctx, keyProof(services.CreateKey(ctx, u.ResourceID()))),
+		openSession(ctx, keyProof(services.CreateKey(ctx, u.ResourceID()))),
 	)
 	return authtestutil.Authed(ctx, authSvc, token)
 }
