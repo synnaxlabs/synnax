@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { certificate, type rack, type Synnax, task } from "@synnaxlabs/client";
-import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  CERTIFICATE,
+  createTestClient,
+  holdRequests,
+} from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -562,6 +566,59 @@ describe("Certificate.Field", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("shows a taken name at the name field and not in a toast", async () => {
+    const existing = await createStored();
+    const { onChange, statuses } = await renderField();
+    await openCreate();
+    const name = screen.getByLabelText("Certificate name");
+    fireEvent.change(name, { target: { value: existing.name } });
+    typeInto("Certificate", CERTIFICATE.pem);
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(`A certificate named ${existing.name} already exists`);
+    expect(statuses).not.toContainEqual(expect.objectContaining({ variant: "error" }));
+    fireEvent.change(name, { target: { value: uniqueName("certificate") } });
+    await saveCreated(onChange);
+  });
+
+  it.each([
+    [
+      "text with no certificate",
+      "not a certificate",
+      "must be PEM text that starts with -----BEGIN CERTIFICATE-----",
+    ],
+    [
+      "a private key",
+      `${CERTIFICATE.pem}${CERTIFICATE.privateKeyPem}`,
+      "contains a private key. Remove it, and keep only certificates.",
+    ],
+    [
+      "a damaged certificate",
+      "-----BEGIN CERTIFICATE-----\nZ2FyYmFnZQ==\n-----END CERTIFICATE-----",
+      "is damaged or incomplete. Copy the whole certificate again.",
+    ],
+  ])("says at the certificate field that it refuses %s", async (_, pem, reason) => {
+    const { onChange, statuses } = await renderField();
+    await openCreate();
+    typeInto("Certificate", pem);
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(`Certificate ${reason}`);
+    expect(statuses).not.toContainEqual(expect.objectContaining({ variant: "error" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("says at the private key field that it holds no private key", async () => {
+    const { onChange, statuses } = await renderField();
+    await openCreate();
+    typeInto("Certificate", CERTIFICATE.pem);
+    typeInto("Private key", "not a key");
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(
+      "Private key must be PEM text with a line such as -----BEGIN PRIVATE KEY-----",
+    );
+    expect(statuses).not.toContainEqual(expect.objectContaining({ variant: "error" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("requires a private key when the field requires one", async () => {
     const { onChange } = await renderField("", { privateKeyRequired: true });
     await openCreate();
@@ -612,10 +669,15 @@ describe("Certificate.Field", () => {
 
   it("holds Cancel while the certificate saves", async () => {
     const { onChange } = await renderField();
+    const { release } = holdRequests(client, "/certificate/create");
     await openCreate();
     typeInto("Certificate", CERTIFICATE.pem);
     fireEvent.click(findButton("Create"));
+    await waitFor(() =>
+      expect(findButton("Cancel").getAttribute("aria-disabled")).toBe("true"),
+    );
     fireEvent.click(findButton("Cancel"));
+    release();
     const key = await waitFor(() => {
       const [last] = onChange.mock.lastCall ?? [];
       if (last == null) throw new Error("the field did not change");

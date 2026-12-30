@@ -16,6 +16,7 @@ import "github.com/synnaxlabs/x/encoding/orc"
 // EncodeOrc writes the value to w in the Orc binary format.
 func (p Project) EncodeOrc(w *orc.Writer) error {
 	w.Write(p.Key[:])
+	w.String(p.Handle)
 	w.String(p.Name)
 	return nil
 }
@@ -24,6 +25,9 @@ func (p Project) EncodeOrc(w *orc.Writer) error {
 func (p *Project) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(p.Key[:]); err != nil {
+		return err
+	}
+	if p.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if p.Name, err = r.String(); err != nil {

@@ -19,8 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // slotPrefix returns the prefix of the names of the channels that a deploy makes for a
@@ -30,10 +28,8 @@ func (s *Service) slotPrefix(
 	snap gorp.Snapshot,
 	key *cluster.Key,
 ) (func(topic, recordKey string) string, error) {
-	if key == nil {
-		return nil, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a cluster"), "device",
-		)
+	if err := config.CheckChosen(key, "cluster"); err != nil {
+		return nil, err
 	}
 	var c cluster.Cluster
 	if err := s.Clusters.NewRetrieve().

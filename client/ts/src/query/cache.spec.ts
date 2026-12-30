@@ -213,6 +213,45 @@ describe("Cache", () => {
     });
   });
 
+  describe("onRecordChange", () => {
+    it("should give the key of each record that changes in any table", () => {
+      const cache = makeEngine();
+      const docs = cache.createTable<string, Doc>({ name: "docs" });
+      const counts = cache.createTable<number, number>({ name: "counts" });
+      const changed: unknown[] = [];
+      const stop = cache.onRecordChange((key) => changed.push(key));
+      docs.set("a", { key: "a", name: "first" });
+      counts.set(7, 1);
+      docs.delete("a");
+      expect(changed).toEqual(["a", 7, "a"]);
+      stop();
+      counts.set(7, 2);
+      expect(changed).toHaveLength(3);
+    });
+
+    it("should report a table that is created after the subscription", () => {
+      const cache = makeEngine();
+      const handler = vi.fn();
+      cache.onRecordChange(handler);
+      const docs = cache.createTable<string, Doc>({ name: "docs" });
+      docs.set("a", { key: "a", name: "first" });
+      expect(handler).toHaveBeenCalledExactlyOnceWith("a");
+    });
+
+    it("should leave out a record that a fetch finds", async () => {
+      const cache = makeEngine();
+      const docs = cache.createTable<string, Doc>({
+        name: "docs",
+        fetch: async (keys) => keys.map((key) => ({ key, name: "found" })),
+      });
+      const handler = vi.fn();
+      cache.onRecordChange(handler);
+      await docs.retrieve(["a"]);
+      expect(docs.has("a")).toBe(true);
+      expect(handler).not.toHaveBeenCalled();
+    });
+  });
+
   describe("createTable", () => {
     it("returns a live table owned by the cache", () => {
       const cache = makeEngine();

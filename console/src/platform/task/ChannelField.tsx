@@ -17,6 +17,7 @@ import type { ReactElement } from "react";
 
 import { ChannelNameField } from "@/platform/task/ChannelNameField";
 import {
+  numberedHelpText,
   useChannelSlot,
   useHeldChannels,
   usePlannedChannelName,
@@ -31,8 +32,8 @@ export interface ChannelPaths {
   /** Holds the key of the channel, or 0 before deploying creates it. */
   path: deep.Target<channel.Key>;
   /**
-   * Holds the name that deploying gives a new channel. Without it, a new channel takes
-   * its default name.
+   * Holds the name that deploying gives a new channel. Without it, the Core names a new
+   * channel.
    */
   namePath?: deep.Target<string | undefined>;
   /** Where an input saves its raw readings, which belong to the channel. */
@@ -107,7 +108,7 @@ export const ChannelSelect = ({
           ? null
           : {
               where: {
-                dataType: { in: slot.dataTypes },
+                dataType: { in: slot.accepts },
                 virtual: false,
                 calculated: false,
               },
@@ -137,8 +138,6 @@ export const ChannelSelect = ({
 
 export interface ChannelFieldProps
   extends ChannelPaths, Pick<ChannelSelectProps, "shared"> {
-  /** The name of a new channel that the user does not name, if no channel has it. */
-  defaultName: string;
   /** Deploying the task does not create the channel, because it is disabled. */
   skipped?: boolean;
 }
@@ -148,13 +147,11 @@ export interface ChannelFieldProps
  * namePath, the name shows below every channel, and renames one that exists.
  */
 export const ChannelField = ({
-  defaultName,
   skipped,
   namePath,
   ...rest
 }: ChannelFieldProps): ReactElement => {
   const value = Form.useFieldValue(rest.path);
-  const planned = useChannelSlot(rest.path)?.name;
   const paths = { ...rest, namePath };
   return (
     <>
@@ -165,36 +162,34 @@ export const ChannelField = ({
         <ChannelNameField
           label="Name"
           channel={value}
-          defaultName={primitive.isNonZero(planned) ? planned : defaultName}
+          path={rest.path}
           skipped={skipped}
         />
       ) : (
-        value === NEW && (
-          <NameField path={rest.path} namePath={namePath} defaultName={defaultName} />
-        )
+        value === NEW && <NameField path={rest.path} namePath={namePath} />
       )}
     </>
   );
 };
 
-interface NameFieldProps extends Pick<ChannelFieldProps, "path" | "defaultName"> {
+interface NameFieldProps extends Pick<ChannelFieldProps, "path"> {
   namePath: deep.Target<string | undefined>;
 }
 
-const NameField = ({ path, namePath, defaultName }: NameFieldProps) => {
+const NameField = ({ path, namePath }: NameFieldProps) => {
   const name = Form.useFieldValue(namePath, { optional: true }) ?? "";
-  const planned = usePlannedChannelName(path, name === "" ? defaultName : name);
-  const numbered = name !== "" && planned !== name;
+  const planned = usePlannedChannelName(path);
+  const helpText = numberedHelpText(name, planned);
   return (
     <Form.TextField
       path={namePath}
       label="Name"
       padHelpText={false}
-      {...(numbered && { helpText: `Saves as ${planned}` })}
+      {...(helpText != null && { helpText })}
       inputProps={{
         // The task has a Name field too.
         "aria-label": "Channel name",
-        placeholder: name === "" ? planned : defaultName,
+        placeholder: planned ?? "Channel name",
       }}
     />
   );
