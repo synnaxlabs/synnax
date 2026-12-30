@@ -32,6 +32,7 @@ import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   createWriteChannel,
   deployWriteConfigZ,
+  getRowName,
   WRITE_SCHEMAS,
   type WriteChannel,
   type WriteSchemas,
@@ -100,6 +101,7 @@ const Form: FC = () => {
     <Flex.Box y grow empty>
       <Task.Views.ListAndDetails<WriteChannel>
         path={path.config.channels}
+        rowName={(ch) => getRowName(slaves ?? [], ch, "outputs")}
         listItem={listItem}
         details={channelDetails}
         detailsTitle={detailsTitle}

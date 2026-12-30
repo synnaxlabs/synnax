@@ -35,6 +35,7 @@ import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   createReadChannel,
   deployReadConfigZ,
+  getRowName,
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
@@ -103,6 +104,7 @@ const Form: FC = () => {
     <Flex.Box y grow empty>
       <Task.Views.ListAndDetails<ReadChannel>
         path={path.config.channels}
+        rowName={(ch) => getRowName(slaves ?? [], ch, "inputs")}
         listItem={listItem}
         details={channelDetails}
         detailsTitle={detailsTitle}

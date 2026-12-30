@@ -20,8 +20,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { deep, strings, TimeSpan } from "@synnaxlabs/x";
+import { deep, primitive, strings, TimeSpan } from "@synnaxlabs/x";
 import { type FC, useState } from "react";
 
 import { Device } from "@/feature/opcua/device";
@@ -51,6 +50,13 @@ export interface ScalingGetter<C extends Channel> {
   (channel: deep.Path<C>): Scale.Paths;
 }
 
+const ROW_FIELDS = { nodeId: "", ...Task.Views.CHANNEL_FIELDS };
+
+const rowName = ({ nodeName, nodeId }: Channel, index: number): string => {
+  if (primitive.isNonZero(nodeName)) return nodeName;
+  return primitive.isNonZero(nodeId) ? nodeId : `Row ${index + 1}`;
+};
+
 interface ChannelListItemProps<C extends Channel> extends Omit<
   Task.ChannelListItemProps,
   "children"
@@ -76,6 +82,7 @@ const ChannelListItem = <C extends Channel>({
   const fields = deep.widen<Channel>(path);
   const nodeIdState = Form.useFieldState(fields.nodeId, { optional: true });
   Form.useStatusDisplay(nodeIdState == null ? null : fields.nodeId);
+  const nodeMessageID = Form.useRowMessageID(fields.nodeId);
   const [scaling, setScaling] = useState(false);
   const { path: channelPath, label, id } = getChannel(path, rest.itemKey);
   const channelKey = Form.useFieldValue(channelPath, { optional: true }) ?? 0;
@@ -108,19 +115,17 @@ const ChannelListItem = <C extends Channel>({
         />
         <Flex.Box x align="center" gap="tiny">
           <Icon.Variable color={9} />
-          <Tooltip.Dialog hide={!marked}>
-            {issue?.message}
-            <Text.Text
-              level="small"
-              weight={350}
-              color={9}
-              status={nodeStatus}
-              gap="small"
-              overflow="fade"
-            >
-              {nodeName} {opcNode}
-            </Text.Text>
-          </Tooltip.Dialog>
+          <Text.Text
+            level="small"
+            weight={350}
+            color={9}
+            status={nodeStatus}
+            gap="small"
+            overflow="fade"
+            aria-describedby={marked ? nodeMessageID : undefined}
+          >
+            {nodeName} {opcNode}
+          </Text.Text>
         </Flex.Box>
       </Flex.Box>
       <Flex.Box direction="x" align="center">
@@ -428,6 +433,7 @@ const ChannelList = <C extends Channel>({
       }
       selected={selected}
       listItem={listItem}
+      rowErrors={{ rowName, fields: ROW_FIELDS }}
       grow
       {...rest}
       {...(isPreview ? {} : haulProps)}

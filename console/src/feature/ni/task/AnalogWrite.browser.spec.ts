@@ -23,9 +23,11 @@ import {
 import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
 import {
   awaitChannelSlots,
+  clickFailedDeploy,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
+  expectNameError,
   expectRedeployTooltip,
   findChannelListItem,
   findSectionSelect,
@@ -90,6 +92,21 @@ const createConfig = (channels: NI.Task.AOChannel[], device?: string) => ({
 });
 
 describe("AnalogWrite", () => {
+  it("should name the port of a channel whose name the Core refuses", async () => {
+    const dev = await createNIDevice(client, { hardware: createHardware() });
+    const { container } = await renderAnalogWrite(
+      createConfig(
+        [createChannel("ao_voltage", 1, { cmdChannelName: "tank.pressure" })],
+        dev.key,
+      ),
+    );
+    await clickFailedDeploy(container);
+    await expectNameError(
+      "tank.pressure",
+      /^ao1 command name: .*must hold a visible character/,
+    );
+  });
+
   it("should render the detail form for every channel type as it is selected", async () => {
     const cases: [NI.Task.AOChannelType, string][] = [
       ["ao_current", "Range"],

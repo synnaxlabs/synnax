@@ -308,6 +308,7 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
   return (
     <Task.Views.ListAndDetails<ReadChannel>
       path={root.config.channels}
+      rowName={({ port }) => terminalOf(model, port)}
       listItem={listItem}
       details={details}
       detailsTitle={detailsTitle}

@@ -37,6 +37,7 @@ import {
   createWithHook,
   deployAndAwaitTask,
   expectRedeployTooltip,
+  expectNameError,
   findChannelListItem,
   findDetailsPane,
   preloadForms,
@@ -1187,6 +1188,10 @@ describe("Read channel field", () => {
       createAnalogReadChannel("AIN1", { name: "tank.pressure" }),
     ]);
     await clickFailedDeploy(container);
+    await expectNameError(
+      "tank.pressure",
+      /^AIN1 name: .*must hold a visible character/,
+    );
     fireEvent.click(await findChannelListItem("AIN1"));
     expect(
       await within(await findDetailsPane()).findByText(/must hold a visible character/),

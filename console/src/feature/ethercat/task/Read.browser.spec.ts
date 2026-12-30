@@ -52,8 +52,10 @@ import {
   awaitEditableForm,
   awaitTare,
   clickDeploy,
+  clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
+  expectNameError,
   findChannelListItem,
   findSectionSelect,
   getAddChannelButton,
@@ -978,6 +980,27 @@ describe("Read", () => {
     const channels = await client.channels.retrieve(keys);
     expect(channels.map(({ name }) => name).sort()).toEqual(
       inputs.map((_, i) => `${identifier}_Channel_${i + 1}_Input`).sort(),
+    );
+  });
+
+  it("should name the entry of a channel whose name the Core refuses", async () => {
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const { container } = await renderRead({
+      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
+          name: "tank.pressure",
+        },
+      ],
+    });
+    await clickFailedDeploy(container);
+    await expectNameError(
+      "tank.pressure",
+      /^Status 0x6000:01 name: .*must hold a visible character/,
     );
   });
 

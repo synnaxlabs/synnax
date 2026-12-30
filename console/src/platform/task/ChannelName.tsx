@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Channel } from "@synnaxlabs/pluto";
-import { type deep, type optional, primitive, strings } from "@synnaxlabs/x";
+import { type deep, type optional, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -201,24 +201,14 @@ const Named = ({ icon, skipped, ...rest }: NamedProps) => {
   const messageID = Form.useRowMessageID(rest.namePath);
   if (field?.status.variant !== "error")
     return <Unbound {...rest} icon={icon} skipped={skipped} />;
-  if (messageID != null)
-    return lead(
-      icon,
-      <Unresolved
-        {...rest}
-        unnamed={NEW_CHANNEL}
-        status="error"
-        aria-describedby={messageID}
-      />,
-    );
-  return (
-    <Message
-      variant="error"
-      message={strings.startSentence(field.status.message)}
-      description="Rename the channel, then deploy the task."
-    >
-      {lead(icon, <Unresolved {...rest} unnamed={NEW_CHANNEL} status="error" />)}
-    </Message>
+  return lead(
+    icon,
+    <Unresolved
+      {...rest}
+      unnamed={NEW_CHANNEL}
+      status="error"
+      aria-describedby={messageID}
+    />,
   );
 };
 

@@ -27,6 +27,7 @@ import {
   createWithHook,
   deployAndAwaitTask,
   expectRedeployTooltip,
+  expectNameError,
   expectRowError,
   findChannelListItem,
   getAddChannelButton,
@@ -423,11 +424,10 @@ describe("Write", () => {
     );
     const { container } = await renderWrite({ client, taskKey: draft.key });
     await clickFailedDeploy(container);
-    const text = await screen.findByText(
+    await expectNameError(
+      "tank.pressure",
       /^DAC1 command name: .*must hold a visible character/,
     );
-    const name = await screen.findByText("tank.pressure");
-    expect(name.getAttribute("aria-describedby")).toBe(text.id);
   });
 
   it("should create command and state channels, and save the task", async () => {

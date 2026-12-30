@@ -55,6 +55,7 @@ const renderListAndDetails = (
       createChannel={createChannel}
       listItem={listItem}
       details={details}
+      rowName={({ key }) => key}
       ports={portsView}
     />,
     { values: { config: { channels } } },
@@ -102,6 +103,7 @@ describe("layouts.ListAndDetails", () => {
         createChannel={() => null}
         listItem={listItem}
         details={details}
+        rowName={({ key }) => key}
       />,
       { values: { config: { endpoints: [{ key: "a", disabled: false }] } } },
     );

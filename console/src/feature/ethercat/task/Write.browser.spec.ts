@@ -35,8 +35,10 @@ import {
 import {
   awaitEditableForm,
   clickDeploy,
+  clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
+  expectNameError,
   findChannelListItem,
   findSectionSelect,
   getAddChannelButton,
@@ -131,6 +133,26 @@ describe("Write", () => {
     await waitFor(() => expect(empty.getAttribute("aria-selected")).toBe("true"));
     expect(empty.classList.contains("lyra--status-error")).toBe(true);
     expect(await screen.findByText("Device is required")).toBeTruthy();
+  });
+
+  it("should name the entry of a channel whose name the Core refuses", async () => {
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const { container } = await renderWrite(
+      writeConfig([
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          cmdChannelName: "tank.pressure",
+        },
+      ]),
+    );
+    await clickFailedDeploy(container);
+    await expectNameError(
+      "tank.pressure",
+      /^Control 0x7000:01 command name: .*must hold a visible character/,
+    );
   });
 
   it("should not name the channels of a slave without an identifier", async () => {

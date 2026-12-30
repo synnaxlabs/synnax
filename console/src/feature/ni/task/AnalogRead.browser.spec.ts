@@ -32,9 +32,11 @@ import {
   awaitChannelSlots,
   awaitTare,
   clickDeploy,
+  clickFailedDeploy,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
+  expectNameError,
   findChannelListItem,
   findSectionSelect,
   getAddChannelButton,
@@ -863,6 +865,18 @@ describe("AnalogRead ports", () => {
     await screen.findByLabelText("Maximum value");
     expect(fieldInvalid("Minimum value")).toBe(false);
     expect(fieldInvalid("Maximum value")).toBe(false);
+  });
+
+  it("should name the port of a channel whose name the Core refuses", async () => {
+    const dev = await createDevice();
+    const { container } = await renderWith([
+      createChannel("ai_voltage", 1, { device: dev.key, name: "tank.pressure" }),
+    ]);
+    await clickFailedDeploy(container);
+    await expectNameError(
+      "tank.pressure",
+      /^ai1 name: .*must hold a visible character/,
+    );
   });
 
   it("should mark a channel on the negative input of a differential channel", async () => {
