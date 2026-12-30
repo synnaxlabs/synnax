@@ -59,6 +59,9 @@ func fixLines[T antlr.Tree](
 	for _, v := range checkLayout(
 		tree, runes, stream.GetAllTokens(), false, bodyStart > 0,
 	) {
+		if v.path && !cfg.FreeLines {
+			return source, false
+		}
 		edits = append(edits, v.edits...)
 	}
 	if len(edits) == 0 {

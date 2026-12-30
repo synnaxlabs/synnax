@@ -284,3 +284,8 @@ func press() {
 
 The editor shows an error for each other line break, with a quick fix. The formatter
 makes the same changes.
+
+In a function or a stage, a line that is only a value, such as `tank_pt * 2`, is an
+error, because it does nothing. To write the value to a channel, add `-> channel`. A
+call alone on a line, such as `press()`, is correct. In a sequence, a value alone on a
+line is a step that waits until the value is true.

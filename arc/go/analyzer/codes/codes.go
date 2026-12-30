@@ -17,6 +17,9 @@ import (
 	"go.lsp.dev/protocol"
 )
 
+// UnusedStageValueNote is the note of an UnusedValue in a stage.
+const UnusedStageValueNote = "to write the value to a channel, add '-> channel'"
+
 var (
 	// Syntax is source text that the parser rejects.
 	Syntax = diagnostics.Kind{
@@ -95,12 +98,13 @@ tank_a := tank {pt = tank_pt}`,
     x := 1 y := 2
 }`,
 	}
-	// UnusedValue is a line of a function that is only a value.
+	// UnusedValue is a line of a function or a stage that is only a value.
 	UnusedValue = diagnostics.Kind{
 		Code:     "E1008",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "this value has no effect",
-		Problem:  "A line of a function is only a value, so it does nothing.",
+		Problem: "A line of a function or a stage is only a value, so it does " +
+			"nothing.",
 		Example: `func f(a f64, b f64) {
     a + b
 }`,

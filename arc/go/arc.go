@@ -65,11 +65,14 @@ func CompileText(
 	t Text,
 	root *symbol.Symbol,
 ) (Program, error) {
-	textWithAST, err := text.Parse(t)
-	if err != nil {
-		return Program{}, err
+	textWithAST, parseDiagnostics := text.Parse(t)
+	if textWithAST.AST == nil {
+		return Program{}, parseDiagnostics
 	}
 	inter, diagnostics := text.Analyze(ctx, textWithAST, root)
+	if parseDiagnostics != nil {
+		diagnostics.Merge(*parseDiagnostics)
+	}
 	if !diagnostics.Ok() {
 		return Program{}, diagnostics
 	}

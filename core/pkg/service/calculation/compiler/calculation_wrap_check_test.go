@@ -126,9 +126,9 @@ var _ = Describe("Check: the expression of a calculated channel", func() {
 		),
 		Entry(
 			"an unknown name on the first line",
-			"nope * 2",
+			"return nope * 2",
 			"nope",
-			wrapCheckRange(0, 0, 0, 4),
+			wrapCheckRange(0, 7, 0, 11),
 		),
 		Entry(
 			"an unknown name on the last line",

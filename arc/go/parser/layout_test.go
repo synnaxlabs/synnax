@@ -82,6 +82,7 @@ var _ = Describe("Lines", func() {
 		Entry("one step in a one-line stage", "stage s { a -> b }"),
 		Entry("a gate in a sequence", "sequence s {\nx > 1\n-1 -> a\n}"),
 		Entry("a lone call in a function", "func f() {\ng()\nm.h()\n}"),
+		Entry("a lone call in a stage", "stage s {\ng()\nm.h()\n}"),
 		Entry("a comment at the end of a line in parentheses",
 			"x := (a + // first\n    b)"),
 		Entry("a string on several lines", "func f() {\nx := `a\nb`\ny := 1\n}"),
@@ -146,6 +147,37 @@ var _ = Describe("Lines", func() {
 		Entry("a line of a function that starts with '['",
 			"func f() {\n    y := s\n    [0]\n}", codes.UnusedValue,
 			"this value has no effect", "func f() {\n    y := (s[\n    0])\n}"),
+	)
+
+	DescribeTable("Should reject a value alone in a stage",
+		func(source string) {
+			_, diag := parser.Parse(source)
+			Expect(diag).To(MatchError(ContainSubstring("this value has no effect")))
+			Expect(*diag).To(HaveLen(1))
+			d := (*diag)[0]
+			Expect(d.Code).To(Equal(codes.UnusedValue.Code))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(codes.UnusedStageValueNote))
+			Expect(d.Fixes).To(BeEmpty())
+		},
+		Entry("in a one-line stage", "stage hold { x * 2 }"),
+		Entry("between two flows", "stage hold {\na -> b\nx * 2\nc -> d\n}"),
+		Entry("that uses the result of a call", "stage hold {\nf() + 1\n}"),
+		Entry("in a stage of a sequence", "sequence s {\nstage hold {\nx > 1\n}\n}"),
+		Entry("in a stage at the end of a flow", "a => stage {\nx > 1\n}"),
+	)
+
+	DescribeTable("Should give no fix that can split a channel path",
+		func(source string) {
+			_, diag := parser.Parse(source)
+			Expect(diag).To(MatchError(ContainSubstring("two statements on one line")))
+			Expect((*diag)[0].Fixes).To(BeEmpty())
+			fixed, ok := parser.FixLines(source)
+			Expect(ok).To(BeFalse())
+			Expect(fixed).To(Equal(source))
+		},
+		Entry("in a function", "func f() f64 {\n    return W q.pt_01\n}"),
+		Entry("at the start of a flow in a stage", "stage s {\n    W q.pt_01 -> b\n}"),
 	)
 
 	DescribeTable(

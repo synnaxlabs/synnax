@@ -31,6 +31,10 @@ Outside brackets, a line cannot start with an operator, `.`, `->`, or `=>`, and 
 cannot end with an operator, `=`, `:=`, `$=`, `->`, or `=>`. A `return` and its value
 are on one line.
 
+In a function or a stage, a line that is only a value, such as `x * 2`, is an error,
+because it does nothing. A call alone on a line is legal. In a sequence, a value alone
+on a line is a step that waits until the value is true.
+
 ## Type system
 
 ### Primitive types

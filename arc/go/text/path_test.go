@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
@@ -222,10 +223,9 @@ stand.trig -> f()
 				nil,
 				symbol.WithChannelNamesHidden(true),
 			)
-			// A path with a space also breaks the rule of one statement on a line.
-			parsed, _ := text.Parse(text.Text{Raw: source})
-			_, diagnostics := text.Analyze(ctx, parsed, root)
-			return diagnostics.String()
+			_, err := arc.CompileText(ctx, text.Text{Raw: source}, root)
+			Expect(err).To(HaveOccurred())
+			return err.Error()
 		}
 
 		DescribeTable("Should offer quotes around the path as the text spells it",

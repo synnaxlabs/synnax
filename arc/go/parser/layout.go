@@ -36,7 +36,7 @@ const (
 	ruleItems
 	// ruleComma is a comma between two items.
 	ruleComma
-	// ruleValue is a line of a function body that is only a value.
+	// ruleValue is a line of a function or a stage that is only a value.
 	ruleValue
 	// ruleSplit is any other item that a line end splits, such as a return.
 	ruleSplit
@@ -55,6 +55,11 @@ type violation struct {
 	edits []edit
 	// next is the start of the item on the next line, when '-' or '[' starts that line.
 	next antlr.Token
+	// stage is true for a value in a stage.
+	stage bool
+	// path is true for two items that can be one channel path with a space in it, so a
+	// line break between them can be wrong.
+	path bool
 }
 
 // lineStarts holds the offset of the first rune of each line of a source, in order.
@@ -168,8 +173,11 @@ func layoutDiagnostics(
 		if detail := v.detail(); detail != "" {
 			d = kind.Atf(nil, "%s", detail)
 		}
+		if v.stage {
+			d = d.WithNote(codes.UnusedStageValueNote)
+		}
 		d = d.WithRange(place(v.at.GetStart()), place(v.at.GetStop()+1))
-		if len(v.edits) > 0 {
+		if len(v.edits) > 0 && !v.path {
 			edits := make([]protocol.TextEdit, len(v.edits))
 			for i, e := range v.edits {
 				edits[i] = protocol.TextEdit{
@@ -242,7 +250,6 @@ func (l *layout) container(node antlr.ParserRuleContext) {
 		// the first, or -1.
 		split = -1
 	)
-	_, block := node.(IBlockContext)
 	for _, child := range node.GetChildren() {
 		if leaf, ok := child.(antlr.TerminalNode); ok {
 			switch t := leaf.GetSymbol(); t.GetTokenType() {
@@ -275,15 +282,18 @@ func (l *layout) container(node antlr.ParserRuleContext) {
 			l.add(ruleItems, item.GetStart(), l.breakAt(
 				item.GetStart().GetStart(), l.indent(items[0].GetStart(), open),
 			))
+			l.found[len(l.found)-1].path = itemValue(item) != nil ||
+				itemValue(items[len(items)-1]) != nil
 		}
 		items, last = append(items, item), item.GetStop()
 		w := walker{layout: l, item: item}
 		w.walk(item)
-		if stmt, ok := item.(IStatementContext); ok && block {
-			if loneValue(stmt) != nil {
-				value = len(l.found)
-				l.add(ruleValue, item.GetStart())
-			}
+		// The analyzer reports a name alone in a stage, since it can name a sequence.
+		if v := loneValue(item); v != nil &&
+			(!InStage(item) || ExpressionName(v).Head == "") {
+			value = len(l.found)
+			l.add(ruleValue, item.GetStart())
+			l.found[value].stage = InStage(item)
 		}
 	}
 	// Items that move to lines of their own leave the line of the braces too.
@@ -565,15 +575,14 @@ func applyEdits(source []rune, edits []edit) string {
 	return b.String()
 }
 
-// LoneValues returns each statement of tree that is only a value and no call, in order.
+// LoneValues returns each line of a function or a stage in tree that is only a value,
+// and no call, in order.
 func LoneValues(tree antlr.Tree) []IExpressionContext {
 	if tree == nil {
 		return nil
 	}
-	if stmt, ok := tree.(IStatementContext); ok {
-		if value := loneValue(stmt); value != nil {
-			return []IExpressionContext{value}
-		}
+	if value := loneValue(tree); value != nil {
+		return []IExpressionContext{value}
 	}
 	var values []IExpressionContext
 	for _, child := range tree.GetChildren() {
@@ -582,12 +591,30 @@ func LoneValues(tree antlr.Tree) []IExpressionContext {
 	return values
 }
 
-// loneValue returns the value of stmt when stmt is only a value and no call, or nil.
-func loneValue(stmt IStatementContext) IExpressionContext {
-	if value := stmt.Expression(); value != nil && !isCall(value) {
-		return value
+// loneValue returns the value of item, a statement or an item of a stage, when item is
+// only a value and no call, or nil. A value alone in a sequence is a step that waits.
+func loneValue(item antlr.Tree) IExpressionContext {
+	if _, ok := item.(IBodyItemContext); ok && !InStage(item) {
+		return nil
 	}
-	return nil
+	return itemValue(item)
+}
+
+// itemValue returns the value of item when item is only a value and no call, or nil.
+func itemValue(item antlr.Tree) IExpressionContext {
+	var value IExpressionContext
+	switch n := item.(type) {
+	case IStatementContext:
+		value = n.Expression()
+	case IBodyItemContext:
+		if single := n.SingleInvocation(); single != nil {
+			value = single.Expression()
+		}
+	}
+	if value == nil || isCall(value) {
+		return nil
+	}
+	return value
 }
 
 // isCall reports whether expr is only a call, such as `f(x)`.

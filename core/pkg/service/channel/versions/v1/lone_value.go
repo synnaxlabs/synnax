@@ -95,10 +95,10 @@ func parseErrors(form Form, raw string) *diagnostics.Diagnostics {
 	case FormBody:
 		_, diag := parser.ParseBlock(raw)
 		return diag
-	default:
-		_, diag := parser.Parse(raw)
-		return diag
+	case FormProgram, FormModule:
 	}
+	_, diag := parser.Parse(raw)
+	return diag
 }
 
 // hasNoEffect reports whether the text under scope does the same without node, a part
@@ -151,6 +151,7 @@ func hasNoEffect(
 			return false, nil
 		}
 		return t.IsNumeric() || t.IsBool() || t.Kind == types.KindString, nil
+	default:
+		return false, nil
 	}
-	return false, nil
 }

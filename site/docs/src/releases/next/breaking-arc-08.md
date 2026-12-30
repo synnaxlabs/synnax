@@ -7,9 +7,9 @@ topic: Arc
   ends it. A comma does not separate steps. A statement can take more than one line only
   inside `( )`, `[ ]`, or the `{ }` of a list, where each line ends with an operator, a
   comma, or the open bracket. A `{` and an `else` go on the line above. A line of a
-  function that is only a value, such as `x * 2`, is an error. A line that starts with
-  `-` or `[` is now a new statement: before, `f()` and then `-1 -> valve` in a stage
-  wrote `f() - 1`. The editor has quick fixes, and the formatter makes the same changes.
-  The Core changes stored Arcs, calculated channels, and imported Arc files from an
-  older version, and keeps their meaning. Change Arc text that you keep outside Synnax.
-  See [lines](/reference/control/arc/reference/syntax#lines).
+  function or a stage that is only a value, such as `x * 2`, is an error. A line that
+  starts with `-` or `[` is now a new statement: before, `f()` and then `-1 -> valve` in
+  a stage wrote `f() - 1`. The editor has quick fixes, and the formatter makes the same
+  changes. The Core changes stored Arcs, calculated channels, and imported Arc files
+  from an older version, and keeps their meaning. Change Arc text that you keep outside
+  Synnax. See [lines](/reference/control/arc/reference/syntax#lines).

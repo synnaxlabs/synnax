@@ -72,6 +72,10 @@ type printer struct {
 	// handleOpenBrace, popped in handleCloseBrace.
 	reactiveBodyMultiline []bool
 	multilineParens       set.Set[int] // tracks which paren depth levels are multiline
+	// hanging holds the depth in delimiterStack of each bracket whose value goes on
+	// over
+	// the end of a line, so that its next lines have one more indent.
+	hanging set.Set[int]
 	// importCollapseDepths tracks import paren depths whose LPAREN/RPAREN are
 	// suppressed because the block has exactly one item and is rendered bare.
 	importCollapseDepths   set.Set[int]
@@ -97,6 +101,7 @@ func newPrinter() *printer {
 		atLineStart:          true,
 		indentCache:          cache,
 		multilineParens:      make(set.Set[int]),
+		hanging:              make(set.Set[int]),
 		importCollapseDepths: make(set.Set[int]),
 		structValues:         make(set.Set[int]),
 	}
@@ -408,6 +413,9 @@ func (p *printer) emitToken(
 		}
 	}
 
+	if p.atLineStart {
+		p.hang(tokType)
+	}
 	p.emitLeadingCommentsPreFetched(leadingComments)
 
 	switch tokType {
@@ -956,6 +964,9 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 		if !p.closesEmptyList(idx, tokens) {
 			p.dedentLine()
 		}
+	}
+	if p.atLineStart {
+		p.writeIndent()
 	}
 	p.emitChar(")")
 }
@@ -1547,7 +1558,33 @@ func (p *printer) emitChar(char string) {
 	p.atLineStart = false
 }
 
+// hang indents the next lines of the innermost bracket when it has no line for each
+// item
+// and tokType, which starts a line, does not close it.
+func (p *printer) hang(tokType int) {
+	depth := len(p.delimiterStack)
+	if depth == 0 || p.hanging.Contains(depth) ||
+		tokType == parser.ArcLexerRPAREN || tokType == parser.ArcLexerRBRACKET {
+		return
+	}
+	switch p.delimiterStack[depth-1] {
+	case parser.ArcLexerLBRACE:
+		return
+	case parser.ArcLexerLPAREN:
+		if p.multilineParens.Contains(len(p.parenContextStack)) ||
+			p.inCollapsedImportParen() {
+			return
+		}
+	}
+	p.hanging.Add(depth)
+	p.indentLevel++
+}
+
 func (p *printer) popDelimiter() {
+	if depth := len(p.delimiterStack); p.hanging.Contains(depth) {
+		p.hanging.Remove(depth)
+		p.indentLevel--
+	}
 	if len(p.delimiterStack) > 0 {
 		p.delimiterStack = p.delimiterStack[:len(p.delimiterStack)-1]
 	}
