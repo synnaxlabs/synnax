@@ -11,6 +11,6 @@
 
 /* The name shows in the look of its style, up to a size that keeps the list compact. */
 .console-text-settings__name {
-    font-size: min(var(--pluto-text-style-size), 40px);
+    font-size: min(var(--pluto-text-style-size), 28px);
     line-height: 1.2;
 }
