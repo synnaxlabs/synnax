@@ -71,8 +71,9 @@ type Session struct {
 	// Origin is when and from where the session opened. It is absent for a session that
 	// an earlier release opened.
 	Origin *Origin `json:"origin,omitzero" msgpack:"origin,omitempty"`
-	// LastActive is the last time a request used the session, to the nearest quarter of
-	// the idle timeout.
+	// LastActive is the last time a request used the session. It can be a quarter of
+	// the idle timeout behind after the Core restarts, or when another Core served the
+	// request.
 	LastActive telem.TimeStamp `json:"last_active" msgpack:"last_active"`
 }
 

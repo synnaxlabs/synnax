@@ -29,10 +29,8 @@ const describe = ({ origin, lastActive }: auth.Session, current: boolean): strin
   const times: string[] = [];
   if (origin != null)
     times.push(`opened ${origin.created.toString("dateTime", "local")}`);
-  // The Core stores a use only about once per quarter of the idle timeout, so the session
-  // was in use at this time and maybe after it. A new session holds its opening time.
   if (!current && (origin == null || lastActive.after(origin.created)))
-    times.push(`last used ${lastActive.toString("dateTime", "local")} or later`);
+    times.push(`last used ${lastActive.toString("dateTime", "local")}`);
   const text = times.join(", ");
   if (origin == null || origin.address === "") return strings.capitalize(text);
   return `${origin.address}, ${text}`;

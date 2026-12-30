@@ -120,8 +120,9 @@ Session struct {
     }
     last_active        telem.TimeStamp {
         @doc value """
-            is the last time a request used the session, to the nearest quarter of the
-            idle timeout.
+            is the last time a request used the session. It can be a quarter of the idle
+            timeout behind after the Core restarts, or when another Core served the
+            request.
         """
     }
 

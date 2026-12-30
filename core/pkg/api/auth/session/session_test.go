@@ -380,6 +380,15 @@ var _ = Describe("Sessions", func() {
 			Expect(res.Sessions).To(HaveLen(1))
 			Expect(res.Sessions[0].Subject).To(Equal(bob.ResourceID()))
 		})
+		It("Should give a use that is not in storage yet", func(ctx SpecContext) {
+			used := MustSucceed(authSvc.Authenticate(ctx, bobToken))
+			res := MustSucceed(retrieveSessions(
+				authed(ctx, bobToken),
+				session.RetrieveRequest{},
+			))
+			Expect(res.Sessions).To(HaveLen(1))
+			Expect(res.Sessions[0].LastActive).To(BeNumerically(">", used.LastActive))
+		})
 		It(
 			"Should let the owner list another subject's sessions",
 			func(ctx SpecContext) {

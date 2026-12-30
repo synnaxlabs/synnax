@@ -1107,7 +1107,19 @@ describe("useModal", () => {
       expect(left.map((s) => s.origin?.client)).toEqual(["Bench script"]);
     });
 
-    it("should show the last use that the Core stored after the opening", async () => {
+    it("should show when each session was last used", async () => {
+      const { client, id } = await openWithSessions();
+      for (const { origin, lastActive } of await client.auth.sessions.retrieve([id])) {
+        if (origin == null) throw new Error("the session has no origin");
+        const opened = origin.created.toString("dateTime", "local");
+        const used = lastActive.toString("dateTime", "local");
+        const text = `${origin.address}, opened ${opened}, last used ${used}`;
+        expect(screen.getAllByText(text)).not.toHaveLength(0);
+      }
+      expect(screen.getAllByText(/, last used /)).toHaveLength(2);
+    });
+
+    it("should show only the last use of a session with no origin", async () => {
       const client = createTestClient();
       const { key: role } = await createEmptyRole(client);
       const {
@@ -1117,29 +1129,17 @@ describe("useModal", () => {
       } = await createTestUser(client, {
         role,
       });
-      for (const clientName of ["Bench script", "Night shift", "Old release"])
-        await createTestClient({
-          username,
-          password,
-          clientName,
-        }).auth.sessions.retrieve();
+      await createTestClient({ username, password }).auth.sessions.retrieve();
       const id = user.resourceID(subject.key);
-      const all = await client.auth.sessions.retrieve([id]);
-      // The Core stores the next use only hours later, so the answer moves it.
-      const used = TimeStamp.now().add(TimeSpan.days(2));
-      vi.spyOn(client.auth.sessions, "retrieve").mockResolvedValue(
-        all.map((s) => {
-          if (s.origin?.client === "Bench script") return { ...s, lastActive: used };
-          if (s.origin?.client === "Old release")
-            return { ...s, origin: undefined, lastActive: used };
-          return s;
-        }),
-      );
+      const [session] = await client.auth.sessions.retrieve([id]);
+      // Only an earlier release opens a session with no origin.
+      vi.spyOn(client.auth.sessions, "retrieve").mockResolvedValue([
+        { ...session, origin: undefined },
+      ]);
       await openModal(Credential.useModal, { client, params: { subject: id } });
-      const when = `${used.toString("dateTime", "local")} or later`;
-      await screen.findByText(new RegExp(`^\\S+, opened .*, last used ${when}$`));
-      expect(screen.getByText(`Last used ${when}`)).toBeTruthy();
-      expect(screen.getAllByText(/used/)).toHaveLength(2);
+      const used = session.lastActive.toString("dateTime", "local");
+      await screen.findByText(`Last used ${used}`);
+      expect(screen.queryByText(/opened/)).toBeNull();
     });
 
     it("should offer no log out to a caller who may not delete the user", async () => {

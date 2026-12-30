@@ -35,8 +35,9 @@ struct Session {
     ::synnax::resource::ID subject;
     /// @brief credential is the key of the credential record the login matched.
     x::uuid::UUID credential;
-    /// @brief last_active is the last time a request used the session, to the nearest
-    /// quarter of the idle timeout.
+    /// @brief last_active is the last time a request used the session. It can be a
+    /// quarter of the idle timeout behind after the Core restarts, or when another Core
+    /// served the request.
     ::x::telem::Timestamp last_active = x::telem::Timestamp(0);
 
     static Session parse(x::json::Parser parser);
