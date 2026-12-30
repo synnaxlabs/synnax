@@ -141,9 +141,12 @@ export const useItemClass = (key: record.Key): string =>
 
 /** Lays out the fields of a new item on the columns of its {@link Table}. */
 export const CreateFrame = ({ children }: PropsWithChildren): ReactElement => (
-  <div className={CSS.BE("collection-table", "create")}>
+  // Live, so a screen reader speaks an error when it shows under a field.
+  <div className={CSS.BE("collection-table", "create")} aria-live="polite">
     <span className={CSS.BE("collection-table", "create-check")} />
-    <List.Cells>{children}</List.Cells>
+    <List.Cells className={CSS.BE("collection-table", "create-cells")}>
+      {children}
+    </List.Cells>
   </div>
 );
 

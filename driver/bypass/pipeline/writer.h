@@ -189,7 +189,7 @@ public:
     }
 
     /// @brief the bus already has the frame, so it goes to the Core only.
-    [[nodiscard]] x::errors::Error rewrite(const x::telem::Frame &fr) override {
+    [[nodiscard]] x::errors::Error rewrite(x::telem::Frame &fr) override {
         return this->forwarder->write(fr);
     }
 

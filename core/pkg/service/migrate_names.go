@@ -61,3 +61,25 @@ func newDuplicateNameMigration(
 		},
 	)
 }
+
+// handledService is a service whose records have handles.
+type handledService interface {
+	FillHandles(ctx context.Context, tx gorp.Tx) error
+}
+
+// newHandleMigration returns a migration that gives a handle, such as daq_read, to each
+// stored record of services that has none. It runs after every migration that makes or
+// renames a record.
+func newHandleMigration(services ...handledService) gorp.Migration {
+	return migrate.New(
+		"v63_fill_handles",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			for _, s := range services {
+				if err := s.FillHandles(ctx, tx); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	)
+}

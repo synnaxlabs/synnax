@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -134,13 +135,19 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		return string(MustSucceed(json.Marshal(MustSucceed(exp.Export(id)))))
 	}
 
-	logChannels := func(ctx SpecContext, key uuid.UUID) []channel.Key {
+	retrieveLog := func(ctx SpecContext, key uuid.UUID) log.Log {
 		GinkgoHelper()
 		var lg log.Log
 		Expect(l.Log.NewRetrieve().
 			Where(log.MatchKeys(key)).
 			Entry(&lg).
 			Exec(ctx, db)).To(Succeed())
+		return lg
+	}
+
+	logChannels := func(ctx SpecContext, key uuid.UUID) []channel.Key {
+		GinkgoHelper()
+		lg := retrieveLog(ctx, key)
 		keys := make([]channel.Key, len(lg.Channels))
 		for i, e := range lg.Channels {
 			keys[i] = e.Channel
@@ -148,14 +155,19 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		return keys
 	}
 
-	plotChannels := func(ctx SpecContext, key uuid.UUID) []channel.Key {
+	retrievePlot := func(ctx SpecContext, key uuid.UUID) lineplot.LinePlot {
 		GinkgoHelper()
 		var lp lineplot.LinePlot
 		Expect(l.LinePlot.NewRetrieve().
 			Where(lineplot.MatchKeys(key)).
 			Entry(&lp).
 			Exec(ctx, db)).To(Succeed())
-		return lp.Channels.Y1
+		return lp
+	}
+
+	plotChannels := func(ctx SpecContext, key uuid.UUID) []channel.Key {
+		GinkgoHelper()
+		return retrievePlot(ctx, key).Channels.Y1
 	}
 
 	cellChannel := func(ctx SpecContext, key uuid.UUID) channel.Key {
@@ -181,6 +193,22 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		Expect(ok).To(BeTrue())
 		return src.Graph.Inputs["on_pt"]["channel"]
 	}
+
+	It("Should keep the text of a line plot as v0.62 drew it", func(ctx SpecContext) {
+		lp := retrievePlot(ctx, importReleased(ctx, "line_plot.json", true))
+		small := texttestutil.Fixed(12, 400)
+		Expect(lp.Title.TextStyle).To(Equal(texttestutil.Fixed(16, 500)))
+		Expect(lp.Axes.X1.LabelStyle).To(Equal(small))
+		Expect(lp.Axes.Y1.LabelStyle).To(Equal(small))
+		Expect(lp.Axes.Y2.LabelStyle).To(Equal(small))
+		Expect(lp.Axes.Y3.LabelStyle).To(Equal(small))
+		Expect(lp.Axes.Y4.LabelStyle).To(Equal(small))
+	})
+
+	It("Should keep the text of a log as v0.62 drew it", func(ctx SpecContext) {
+		lg := retrieveLog(ctx, importReleased(ctx, "log.json", true))
+		Expect(lg.TextStyle).To(Equal(texttestutil.Fixed(13, 400)))
+	})
 
 	Describe("On a Core that issued the keys of the files", func() {
 		var names map[channel.Key]string

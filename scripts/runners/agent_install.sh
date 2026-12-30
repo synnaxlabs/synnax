@@ -33,6 +33,8 @@ fi
 dir=/opt/runner-telemetry
 runner=/home/ubuntu/actions-runner
 uv=https://github.com/astral-sh/uv/releases/download/0.12.5
+# From the uv release. Change it with the version, here and in agent_install.ps1.
+uv_sha256=68a509da24b06b4223a1c0175fb5eb5bc79342b76cbeff0cfe51ac3f5b17b6b2
 source=https://raw.githubusercontent.com/synnaxlabs/synnax/$commit/scripts/runners
 
 files=(agent_boot.py pyproject.toml uv.lock)
@@ -53,6 +55,7 @@ fi
 mkdir -p "$dir"
 if [[ ! -x $dir/uv ]]; then
     curl -fsSL -o /tmp/uv.tgz "$uv/uv-x86_64-unknown-linux-gnu.tar.gz"
+    echo "$uv_sha256  /tmp/uv.tgz" | sha256sum -c -
     tar -xzf /tmp/uv.tgz -C "$dir" --strip-components=1
     rm -f /tmp/uv.tgz
 fi

@@ -218,7 +218,7 @@ func emitArithmetic[N antlr.ParserRuleContext](
 		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
 		return nil
 	default:
-		return ctx.Writer.WriteArithmetic(op, c.hint)
+		return ctx.Resolver.EmitArithmetic(ctx.Writer, ctx.WriterID, op, c.hint)
 	}
 }
 

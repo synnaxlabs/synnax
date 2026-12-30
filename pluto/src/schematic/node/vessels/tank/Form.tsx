@@ -14,7 +14,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -61,13 +60,10 @@ type SupportsKey = schematic.VesselSupports | typeof NO_SUPPORTS;
 
 // NO_SUPPORTS_ITEM is pinned under the list, as the empty option of every select is.
 const NO_SUPPORTS_ITEM = (
-  <>
-    <Menu.Divider />
-    <Select.Item<SupportsKey> itemKey={NO_SUPPORTS} textValue="No supports">
-      <Icon.None />
-      No supports
-    </Select.Item>
-  </>
+  <Select.Item<SupportsKey> itemKey={NO_SUPPORTS} textValue="No supports">
+    <Icon.None />
+    No supports
+  </Select.Item>
 );
 
 /** CORNERS is the key of the heads option that draws corners from the border radius,

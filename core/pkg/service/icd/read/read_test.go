@@ -492,6 +492,15 @@ var _ = Describe("Read", func() {
 				Entry("with a scale of its own on an integer channel", ticks, totalKey),
 			)
 
+			It("Should ignore the data type of a binding that holds a channel", func(
+				ctx SpecContext,
+			) {
+				b := scaled(bind(ticks, valueKey))
+				b.DataType = new(telem.Int64T)
+				Expect(check(ctx, readAt(0, plant.Key, readOf(status, b)))).
+					To(Succeed())
+			})
+
 			DescribeTable("Should accept a field that saves its raw readings",
 				func(ctx SpecContext, b icd.ReadBinding) {
 					Expect(check(ctx, readAt(0, plant.Key, readOf(status, b)))).
@@ -553,6 +562,30 @@ var _ = Describe("Read", func() {
 						"channel level. Give each its own channel",
 				))
 			})
+
+			DescribeTable(
+				"Should let only fields share a virtual channel, and only when "+
+					"the read allows it",
+				func(ctx SpecContext, shared bool, expected OmegaMatcher, bs ...icd.ReadBinding) {
+					rd := readAt(0, plant.Key, readOf(status, bs...))
+					rd.VirtualShared = shared
+					Expect(check(ctx, rd)).To(expected)
+				},
+				Entry("two fields", true, Succeed(),
+					bind(temp, liveKey), scaled(bind(ticks, liveKey))),
+				Entry("two fields of a read that does not share", false,
+					MatchError(ContainSubstring("both use channel live")),
+					bind(temp, liveKey), scaled(bind(ticks, liveKey))),
+				Entry("two fields on a stored channel", true,
+					MatchError(ContainSubstring("both use channel value")),
+					bind(temp, valueKey), bind(ticks, valueKey)),
+				Entry("a field and its raw readings", true,
+					MatchError(ContainSubstring("both use channel live")),
+					saving(scaled(bind(temp, liveKey)), liveKey)),
+				Entry("the raw readings of a field and a later field", true,
+					MatchError(ContainSubstring("both use channel live")),
+					saving(bind(temp, valueKey), liveKey), bind(ticks, liveKey)),
+			)
 
 			It("Should name a field that reads into one channel twice", func(
 				ctx SpecContext,
@@ -764,6 +797,16 @@ var _ = Describe("Read", func() {
 					icd.ReadMessage{Message: uuid.New()},
 					"reads.0.messages.0.message",
 					"the ICD Plant does not have the message",
+				),
+				Entry("a field that is enabled and disabled",
+					func() icd.ReadMessage {
+						b := icd.ReadBinding{Field: temp.Base().Key}
+						rm := readOf(status, b)
+						rm.DisabledBindings = []icd.ReadBinding{b}
+						return rm
+					}(),
+					"reads.0.messages.0.disabled_bindings.0.field",
+					"is enabled and disabled at the same time",
 				),
 				Entry("a field that the message lacks",
 					readOf(status, icd.ReadBinding{Field: uuid.New()}),

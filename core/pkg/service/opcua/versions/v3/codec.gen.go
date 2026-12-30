@@ -20,13 +20,72 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (bc BaseChannel) EncodeOrc(w *orc.Writer) error {
+	w.String(bc.Key)
+	w.String(bc.Name)
+	w.Bool(bc.Disabled)
+	w.String(bc.NodeID)
+	w.String(bc.NodeName)
+	if bc.DataType != nil {
+		w.Bool(true)
+		w.String(string(*bc.DataType))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (bc *BaseChannel) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if bc.Key, err = r.String(); err != nil {
+		return err
+	}
+	if bc.Name, err = r.String(); err != nil {
+		return err
+	}
+	if bc.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
+	if bc.NodeID, err = r.String(); err != nil {
+		return err
+	}
+	if bc.NodeName, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = telem.DataType(rawV)
+			}
+			bc.DataType = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 	w.String(rc.Key)
 	w.String(rc.Name)
 	w.Bool(rc.Disabled)
 	w.String(rc.NodeID)
 	w.String(rc.NodeName)
-	w.String(string(rc.DataType))
+	if rc.DataType != nil {
+		w.Bool(true)
+		w.String(string(*rc.DataType))
+	} else {
+		w.Bool(false)
+	}
 	w.Uint32(uint32(rc.Channel))
 	w.String(rc.Field)
 	if rc.Scale != nil {
@@ -65,11 +124,21 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		rc.DataType = telem.DataType(rawV)
+		if present {
+			var hv telem.DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = telem.DataType(rawV)
+			}
+			rc.DataType = &hv
+		}
 	}
 	{
 		rawV, err := r.Uint32()
@@ -245,6 +314,68 @@ func (tn *TimeNode) DecodeOrc(r *orc.Reader) error {
 	}
 	if tn.Field, err = r.String(); err != nil {
 		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (wc WriteChannel) EncodeOrc(w *orc.Writer) error {
+	w.String(wc.Key)
+	w.String(wc.Name)
+	w.Bool(wc.Disabled)
+	w.String(wc.NodeID)
+	w.String(wc.NodeName)
+	if wc.DataType != nil {
+		w.Bool(true)
+		w.String(string(*wc.DataType))
+	} else {
+		w.Bool(false)
+	}
+	w.Uint32(uint32(wc.CmdChannel))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wc *WriteChannel) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if wc.Key, err = r.String(); err != nil {
+		return err
+	}
+	if wc.Name, err = r.String(); err != nil {
+		return err
+	}
+	if wc.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
+	if wc.NodeID, err = r.String(); err != nil {
+		return err
+	}
+	if wc.NodeName, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = telem.DataType(rawV)
+			}
+			wc.DataType = &hv
+		}
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		wc.CmdChannel = channel.Key(rawV)
 	}
 	return nil
 }

@@ -278,7 +278,6 @@ func createLabJackDevice(
 		Serial:     serial,
 		Connection: ljdevice.ConnectionUSB,
 		Model:      ljdevice.ModelT7,
-		Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return lj.Devices.NewWriter(tx).Create(ctx, &dev)

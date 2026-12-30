@@ -10,6 +10,7 @@
 package conn_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"io"
@@ -67,6 +68,23 @@ func startCore(handler http.Handler) *core {
 	})
 	return c
 }
+
+// handedListener is a net.Listener that accepts each connection in conns.
+type handedListener struct{ conns chan net.Conn }
+
+// Accept implements net.Listener.
+func (l handedListener) Accept() (net.Conn, error) {
+	if c, ok := <-l.conns; ok {
+		return c, nil
+	}
+	return nil, net.ErrClosed
+}
+
+// Close implements net.Listener.
+func (handedListener) Close() error { return nil }
+
+// Addr implements net.Listener.
+func (handedListener) Addr() net.Addr { return &net.TCPAddr{} }
 
 // connect carries requests from calling to serving, and waits until they pass.
 func (c *core) connect(calling, serving *conn.Conn) {
@@ -249,6 +267,37 @@ func returnBeats(c net.Conn) {
 }
 
 var _ = Describe("Caller and Listener", func() {
+	// Two Cores of different releases speak this, so never change it.
+	It("Should call a peer that is not a Listener", func(ctx SpecContext) {
+		dialed, accepted, _ := open(ctx, conn.DialConfig{})
+		srv := &http.Server{
+			Protocols:         http2Only(),
+			ReadHeaderTimeout: time.Minute,
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer GinkgoRecover()
+				Expect(r.Method + " " + r.URL.Path).To(Equal("POST /"))
+				Expect(http.NewResponseController(w).Flush()).To(Succeed())
+				req := MustSucceed(http.ReadRequest(bufio.NewReader(r.Body)))
+				Expect(req.Method + " " + req.URL.Path).To(Equal("POST /ping"))
+				Expect(io.ReadAll(req.Body)).To(Equal([]byte("open")))
+				MustSucceed(io.WriteString(
+					w, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nOPEN",
+				))
+			}),
+		}
+		l := handedListener{conns: make(chan net.Conn, 1)}
+		l.conns <- accepted
+		close(l.conns)
+		DeferCleanup(func() {
+			Expect(errors.Skip(srv.Close(), net.ErrClosed)).To(Succeed())
+		})
+		Expect(srv.Serve(l)).To(MatchError(net.ErrClosed))
+		c := startCore(http.NotFoundHandler())
+		go func() { c.used <- c.caller.Use(dialed, func() error { return nil }) }()
+		Eventually(func() (string, error) { return c.post(ctx, "/ping") }).
+			Should(Equal("OPEN"))
+	})
+
 	DescribeTable("Should carry requests, whoever dialed",
 		func(ctx SpecContext, isDialerCalling bool) {
 			mux := http.NewServeMux()

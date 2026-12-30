@@ -1158,12 +1158,17 @@ func bindArg[T antlr.ParserRuleContext](
 		return argument{value: types.EncodeFloat(value)}, true
 	}
 	if !parser.IsNegatedLiteral(expr) && !literal.IsConstant(expr) {
+		if types.Zero(sym.Type) == nil {
+			ctx.Diagnostics.Add(codes.NotConstant.Atf(expr,
+				"parameter '%s' of type %s takes only a constant", sym.Name, sym.Type))
+			return argument{}, false
+		}
 		// The expression reads its variables one time and nothing wakes it.
 		res, ok := analyzeExpression(ctx.Child(expr), kg, shell, true)
 		if !ok {
 			return argument{}, false
 		}
-		return hold(ctx, expr, res, sym, kg, shell)
+		return hold(res, sym, kg, shell), true
 	}
 	parsed, err := literal.ParseConst(expr, param.Type)
 	if err != nil {
@@ -1368,14 +1373,14 @@ func bindVariable[T antlr.ParserRuleContext](
 	if register := shell.varNodes[sym].register; !constant && register != nil {
 		if !converts {
 			read := buildVarReadNode(sym, register, kg)
-			return hold(ctx, expr, read, param, kg, shell)
+			return hold(read, param, kg, shell), true
 		}
 		expression.CheckUnits(ctx, write)
 		scale := buildScaleNode(from, param.Type, kg)
 		// Cloned so the stamp stays off the params that the scale function shares.
 		scale.node.Inputs = slices.Clone(scale.node.Inputs)
 		scale.node.Inputs[0].Type = types.VarRef(from, register.Key)
-		return hold(ctx, expr, scale, param, kg, shell)
+		return hold(scale, param, kg, shell), true
 	}
 	value := sym.DefaultValue
 	if constant {
@@ -1398,29 +1403,24 @@ func bindVariable[T antlr.ParserRuleContext](
 }
 
 // hold returns the argument that holds the value res emits for the parameter param.
-func hold[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	expr parser.IExpressionContext,
+func hold(
 	res nodeResult,
 	param *symbol.Symbol,
 	kg *keyGenerator,
 	shell *shellBuilder,
-) (argument, bool) {
-	zero := types.Zero(param.Type)
-	if zero == nil {
-		ctx.Diagnostics.Add(codes.NotConstant.Atf(expr,
-			"parameter '%s' of type %s takes only a constant", param.Name, param.Type))
-		return argument{}, false
-	}
+) argument {
 	// The copy owns res, so res runs one time when the copy starts.
-	arg := argument{variable: buildVariableNode(param, kg, "f0", zero), init: &res.node}
+	arg := argument{
+		variable: buildVariableNode(param, kg, "f0", types.Zero(param.Type)),
+		init:     &res.node,
+	}
 	shell.rootNodes = append(shell.rootNodes, arg.variable)
 	shell.edges = append(shell.edges, ir.Edge{
 		Source: res.output,
 		Target: varFeederRef(arg.variable).input,
 		Kind:   ir.EdgeKindContinuous,
 	})
-	return arg, true
+	return arg
 }
 
 // copyKey returns a key for a copy of body. A declared name has no "$", so the key
@@ -2862,6 +2862,9 @@ func analyzeFunctionNode(
 		Inputs:   slices.Clone(symbol.FlatParams(freshType.Inputs)),
 		Outputs:  slices.Clone(freshType.Outputs),
 	}
+	if !checkFlowOutputs(ctx, n.Outputs) {
+		return nodeResult{}, false
+	}
 	inputs, args, ok := extractInputValues(
 		ctx.Child(ctx.AST.InputValues()), n.Inputs, n, sym, kg, shell,
 	)
@@ -2876,6 +2879,24 @@ func analyzeFunctionNode(
 	res := newNodeResult(n, inputParam, firstOutputParam(n.Outputs))
 	res.args = args
 	return res, true
+}
+
+// checkFlowOutputs reports whether a flow can carry each of outputs, the outputs of the
+// node at ctx.AST. An edge holds one value for each sample, so it cannot hold a series.
+func checkFlowOutputs[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	outputs types.Params,
+) bool {
+	for _, out := range outputs {
+		if out.Type.Kind != types.KindSeries {
+			continue
+		}
+		ctx.Diagnostics.Add(codes.FlowConnection.Atf(
+			ctx.AST, "a flow cannot carry a %s", out.Type,
+		).WithNote("use the series in a function body, and return a single value"))
+		return false
+	}
+	return true
 }
 
 // analyzeExpression lowers an expression into a node. triggered means the node
@@ -2934,6 +2955,9 @@ func lowerSynthNode[T antlr.ParserRuleContext](
 		Channels: sym.Channels.Copy(),
 		Inputs:   freshType.Inputs,
 		Outputs:  types.Params{{Name: ir.DefaultOutputParam, Type: outputType}},
+	}
+	if !checkFlowOutputs(ctx, n.Outputs) {
+		return nodeResult{}, false
 	}
 	wireVarEdges(ctx, shell, kg, &n, triggered)
 	return newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam), true
@@ -4303,8 +4327,8 @@ func (p *inputParser) parseChannelSymbol(
 	return key, paramType, true
 }
 
-// bindAliasRegister feeds the live key of a rebindable channel alias into the
-// paramName input from the alias's register.
+// bindAliasRegister feeds the live key of a channel alias into the paramName input
+// from the alias's register.
 func (p *inputParser) bindAliasRegister(
 	sym *symbol.Symbol,
 	register *ir.Node,

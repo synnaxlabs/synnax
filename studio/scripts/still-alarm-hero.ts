@@ -15,6 +15,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
+import { location } from "@synnaxlabs/x";
 
 import { capture, fixtures } from "@/index";
 
@@ -175,10 +176,13 @@ type CellConfig = Cell["config"];
 /** limitTable lays out every reading with its live value, units, and limits. */
 const limitTable = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig, fillColor?: Cell["fillColor"]): Cell => ({
+  const add = (
+    config: CellConfig,
+    format?: Pick<Cell, "align" | "fillColor">,
+  ): Cell => ({
     key: `cell-${count++}`,
     config,
-    fillColor,
+    ...format,
   });
   const quiet = (value: string): Cell =>
     add({ variant: "text", value, level: "h5", textColor: QUIET });
@@ -191,9 +195,8 @@ const limitTable = (keys: Map<string, channel.Key>): table.New => {
           value,
           level: "h5",
           weight: 600,
-          align: i === 0 ? "start" : "center",
         },
-        HEADER_FILL,
+        { align: i === 0 ? location.CENTER_LEFT : undefined, fillColor: HEADER_FILL },
       ),
     ),
   };
@@ -205,7 +208,10 @@ const limitTable = (keys: Map<string, channel.Key>): table.New => {
     return {
       size: ROW_HEIGHT,
       cells: [
-        add({ variant: "text", value: label, level: "h4", align: "start" }),
+        add(
+          { variant: "text", value: label, level: "h4" },
+          { align: location.CENTER_LEFT },
+        ),
         add({
           variant: "readout",
           channel: key,

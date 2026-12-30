@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CALC_EXAMPLES } from "@/components/stream/calcTimeline";
@@ -35,6 +35,10 @@ const advance = (ms: number): void =>
     vi.advanceTimersByTime(ms);
   });
 
+// The specs read the wide layout. A narrow one with the same content is next to it.
+const diagram = (): ReturnType<typeof within> =>
+  within(document.querySelector<HTMLElement>(".flow-diagram__svg--wide")!);
+
 describe("CalcVisualizer", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -48,7 +52,7 @@ describe("CalcVisualizer", () => {
     const { container } = render(<CalcVisualizer codeHtmls={CODE} />);
     expect(screen.getByText("Conversion").className).toContain("viz-tab--active");
     expect(highlighted(container)).toEqual(["ex0-l1"]);
-    expect(screen.getByText("22.3 °C")).toBeTruthy();
+    expect(diagram().getByText("22.3 °C")).toBeTruthy();
   });
 
   it("should step the diagram through the example", () => {
@@ -56,14 +60,14 @@ describe("CalcVisualizer", () => {
     expect(screen.queryByText("72.1 °F")).toBeNull();
     advance(1200);
     advance(1400);
-    expect(screen.getByText("72.1 °F")).toBeTruthy();
+    expect(diagram().getByText("72.1 °F")).toBeTruthy();
   });
 
   it("should show the code and diagram of the selected example", () => {
     const { container } = render(<CalcVisualizer codeHtmls={CODE} />);
     fireEvent.click(screen.getByText("Sensor voting"));
     expect(highlighted(container)).toEqual(["ex4-l1", "ex4-l2", "ex4-l3"]);
-    expect(screen.getByText("748.2")).toBeTruthy();
+    expect(diagram().getByText("748.2")).toBeTruthy();
     expect(screen.queryByText("22.3 °C")).toBeNull();
   });
 

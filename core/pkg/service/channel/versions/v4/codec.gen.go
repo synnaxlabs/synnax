@@ -37,6 +37,15 @@ func (c Channel) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Uint16(uint16(c.Unit))
+	w.Bool(c.Units != nil)
+	if c.Units != nil {
+		w.Uint32(uint32(len(c.Units)))
+		for key, val := range c.Units {
+			w.Uint16(uint16(key))
+			w.String(val)
+		}
+	}
 	if c.Origin != nil {
 		w.Bool(true)
 		if err := c.Origin.EncodeOrc(w); err != nil {
@@ -98,6 +107,41 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			c.Project = &hv
+		}
+	}
+	{
+		rawV, err := r.Uint16()
+		if err != nil {
+			return err
+		}
+		c.Unit = UnitKey(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Units = make(map[UnitKey]string, n)
+			for range n {
+				var key UnitKey
+				var val string
+				{
+					rawV, err := r.Uint16()
+					if err != nil {
+						return err
+					}
+					key = UnitKey(rawV)
+				}
+				if val, err = r.String(); err != nil {
+					return err
+				}
+				c.Units[key] = val
+			}
 		}
 	}
 	{

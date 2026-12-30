@@ -16,11 +16,9 @@ import (
 	"encoding/json/v2"
 	"reflect"
 	"regexp"
-	"strconv"
 	"uuid"
 
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -675,55 +673,6 @@ func (c Connection) Validate() error {
 	return v.Error()
 }
 
-// Read binds a node, or a member of its structure value, to a channel.
-type Read struct {
-	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
-	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-	// identifier alone in namespace 0.
-	Node string `json:"node" msgpack:"node"`
-	// Field is the path to a member of the node's structure value. Names join with '.',
-	// and '&' escapes the next character. Empty binds the whole value.
-	Field string `json:"field" msgpack:"field"`
-	// Channel is the channel that holds the samples of the node.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Read) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("node", r.Node)
-	if r.Node != "" {
-		v.MaxBytes("node", r.Node, 4096)
-	}
-	v.NonZero("channel", r.Channel)
-	return v.Error()
-}
-
-// Write binds a node to the channel that commands it.
-type Write struct {
-	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
-	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-	// identifier alone in namespace 0.
-	Node string `json:"node" msgpack:"node"`
-	// Channel is the channel that commands the node.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (w Write) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("node", w.Node)
-	if w.Node != "" {
-		v.MaxBytes("node", w.Node, 4096)
-	}
-	v.NonZero("channel", w.Channel)
-	return v.Error()
-}
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the server belongs to.
@@ -732,151 +681,6 @@ type StatusDetails struct {
 	Server Key `json:"server" msgpack:"server"`
 	// Connected is true when the server answered the last health check.
 	Connected bool `json:"connected" msgpack:"connected"`
-}
-
-// UnresolvedType is the "kind" value that selects a variant of Unresolved.
-type UnresolvedType string
-
-const (
-	// ReadUnresolvedType is a read binding.
-	ReadUnresolvedType UnresolvedType = "read"
-	// WriteUnresolvedType is a write binding.
-	WriteUnresolvedType UnresolvedType = "write"
-)
-
-// UnresolvedVariant is implemented by every Unresolved variant.
-type UnresolvedVariant interface {
-	isUnresolvedVariant()
-}
-
-// ReadUnresolved is a read binding.
-type ReadUnresolved struct {
-	Read
-}
-
-func (ReadUnresolved) isUnresolvedVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r ReadUnresolved) Validate() error {
-	v := validate.New()
-	v.Exec(r.Read.Validate)
-	return v.Error()
-}
-
-// WriteUnresolved is a write binding.
-type WriteUnresolved struct {
-	Write
-}
-
-func (WriteUnresolved) isUnresolvedVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (w WriteUnresolved) Validate() error {
-	v := validate.New()
-	v.Exec(w.Write.Validate)
-	return v.Error()
-}
-
-// Unresolved is a binding whose node ID names its namespace by index, as
-// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
-// it connects to the server.
-type Unresolved struct {
-	Variant UnresolvedVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "kind" tag injected.
-func (u Unresolved) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case ReadUnresolved:
-		return json.MarshalEncode(enc, struct {
-			Type UnresolvedType `json:"kind"`
-			ReadUnresolved
-		}{Type: ReadUnresolvedType, ReadUnresolved: v})
-	case WriteUnresolved:
-		return json.MarshalEncode(enc, struct {
-			Type UnresolvedType `json:"kind"`
-			WriteUnresolved
-		}{Type: WriteUnresolvedType, WriteUnresolved: v})
-	default:
-		return errors.Newf("Unresolved: unknown variant %T", v)
-	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "kind" field.
-func (u *Unresolved) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type UnresolvedType `json:"kind"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case ReadUnresolvedType:
-		var v struct {
-			Type UnresolvedType `json:"kind"`
-			ReadUnresolved
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.ReadUnresolved
-	case WriteUnresolvedType:
-		var v struct {
-			Type UnresolvedType `json:"kind"`
-			WriteUnresolved
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.WriteUnresolved
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Unresolved: unknown kind %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Kind returns the kind of the active variant, or an empty kind when there is none.
-func (u Unresolved) Kind() UnresolvedType {
-	switch u.Variant.(type) {
-	case ReadUnresolved:
-		return ReadUnresolvedType
-	case WriteUnresolved:
-		return WriteUnresolvedType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Unresolved) Validate() error {
-	v := validate.New()
-	v.Ternary("kind", u.Variant == nil, "required")
-	switch variant := u.Variant.(type) {
-	case ReadUnresolved:
-		v.Exec(variant.Validate)
-	case WriteUnresolved:
-		v.Exec(variant.Validate)
-	}
-	return v.Error()
 }
 
 // Status is the connection status of a server.
@@ -892,12 +696,6 @@ type Server struct {
 	Name string `json:"name" msgpack:"name"`
 	// Connection holds the settings that the Driver connects with.
 	Connection Connection `json:"connection" msgpack:"connection"`
-	// Reads bind the nodes that read tasks sample to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
-	// Writes bind the nodes that write tasks command to channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
-	// Unresolved hold the bindings that wait for the scan task to resolve them.
-	Unresolved []Unresolved `json:"unresolved" msgpack:"unresolved"`
 	// Status is the current connection status of the server.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the server sits in, if any.
@@ -939,17 +737,6 @@ func (s Server) Validate() error {
 	if s.Name != "" {
 		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
 	}
-	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
-	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
 	v.Exec(func() error { return validate.PathedError(s.Connection.Validate(), "connection") })
-	for i := range s.Reads {
-		v.Exec(func() error { return validate.PathedError(s.Reads[i].Validate(), "reads", strconv.Itoa(i)) })
-	}
-	for i := range s.Writes {
-		v.Exec(func() error { return validate.PathedError(s.Writes[i].Validate(), "writes", strconv.Itoa(i)) })
-	}
-	for i := range s.Unresolved {
-		v.Exec(func() error { return validate.PathedError(s.Unresolved[i].Validate(), "unresolved", strconv.Itoa(i)) })
-	}
 	return v.Error()
 }

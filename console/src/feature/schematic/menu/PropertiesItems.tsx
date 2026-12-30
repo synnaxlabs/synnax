@@ -33,7 +33,7 @@ export const PropertiesItems = (): ReactElement => {
   const { copy, paste } = useClipboard();
   const targets = targetsOf(configs);
   const copyable = sourceOf(targets) != null;
-  const pastable = copied == null ? [] : pastableOf(copied, targets);
+  const pastable = copied == null ? [] : pastableOf(copied.config, targets);
   return (
     <Vis.PropertiesItems
       commands={PROPERTIES_COMMANDS}

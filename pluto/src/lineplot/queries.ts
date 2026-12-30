@@ -55,6 +55,8 @@ export interface KeyParams {
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 export const useTitle = Scope.bindHook(createSelector(({ title }) => title));
 
 export const useLegend = Scope.bindHook(createSelector(({ legend }) => legend));

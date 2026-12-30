@@ -17,6 +17,7 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"iter"
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -50,7 +51,14 @@ type Series struct {
 	AlignmentMultiple uint32 `json:"alignment_multiple,omitempty"`
 	// Clock is the key of the clock that timed the samples. Zero means no clock.
 	Clock uint32 `json:"clock,omitzero"`
+	// Unit is the key of the unit of the samples. Zero means no unit, and UnknownUnit
+	// a unit that nobody knows any more.
+	Unit uint16 `json:"unit,omitzero"`
 }
+
+// UnknownUnit is the Series.Unit of samples whose unit is lost, as after a repair of
+// damaged storage. No unit has this key.
+const UnknownUnit uint16 = math.MaxUint16
 
 // Multiple returns the number of alignment steps between consecutive samples.
 func (s Series) Multiple() uint32 { return max(s.AlignmentMultiple, 1) }
@@ -261,6 +269,7 @@ func (s Series) Last() Series {
 		Alignment: s.Alignment.AddSamples(uint32(s.Len()-1) * s.Multiple()),
 		TimeRange: s.TimeRange,
 		Clock:     s.Clock,
+		Unit:      s.Unit,
 	}
 }
 
@@ -322,6 +331,7 @@ func (s Series) Downsample(factor uint32) Series {
 			Alignment:         s.Alignment.AddSamples(uint32(skip)),
 			AlignmentMultiple: factor,
 			Clock:             s.Clock,
+			Unit:              s.Unit,
 		}
 	)
 	if s.DataType.IsVariable() {
@@ -356,6 +366,7 @@ func (s Series) DeepCopy() Series {
 		DataType:          s.DataType,
 		Data:              slices.Clone(s.Data),
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}
 }
 

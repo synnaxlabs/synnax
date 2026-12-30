@@ -26,7 +26,6 @@ describe("LabJack.Device.useLink", () => {
       serial: Math.floor(Math.random() * 400_000) * 10_000 + 3,
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
     });
     await renderLinkedModal(LabJack.Device.useLink, client, dev.key);
     expect(await screen.findByDisplayValue(dev.name)).toBeTruthy();

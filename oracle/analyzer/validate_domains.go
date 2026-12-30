@@ -41,7 +41,8 @@ var generatedLangs = []string{"go", "ts", "py", "cpp"}
 //     with their own @lang omit or @lang type override escape the check, as do
 //     references to @lang hand types, which exist hand-written. Nor may it
 //     reference a type with no output in that language. A struct may extend a
-//     parent absent from the language; it then declares the inherited fields.
+//     parent absent from the language; it then declares the inherited fields. The
+//     same holds for the type of a constant.
 //  2. A file-level @lang output where every declared type omits the language —
 //     with no hand-written anchors or actions — generates nothing and should
 //     be removed.
@@ -64,7 +65,7 @@ func validateOmitRefs(
 			continue
 		}
 		check := func(ref resolution.TypeRef, context string) {
-			checkOmitRef(table, lang, diag, t, ref, context)
+			checkOmitRef(table, lang, diag, t.Namespace, t.QualifiedName, ref, context)
 		}
 		switch form := t.Form.(type) {
 		case resolution.UnionForm:
@@ -97,20 +98,28 @@ func validateOmitRefs(
 			}
 		}
 	}
+	for _, k := range table.Constants {
+		if k.OutputPath(lang) != "" {
+			checkOmitRef(
+				table, lang, diag, k.Namespace, k.QualifiedName, k.Type, "its type",
+			)
+		}
+	}
 }
 
 // checkOmitRef reports when ref or one of its type arguments resolves to a type that
-// is omitted in lang or has no output there. context names where t holds ref.
+// is omitted in lang or has no output there. name is the qualified name of the
+// definition of namespace that holds ref, and context names where it does.
 func checkOmitRef(
 	table *resolution.Table,
 	lang string,
 	diag *diagnostics.Files,
-	t resolution.Type,
+	namespace, name string,
 	ref resolution.TypeRef,
 	context string,
 ) {
 	for _, arg := range ref.TypeArgs {
-		checkOmitRef(table, lang, diag, t, arg, context)
+		checkOmitRef(table, lang, diag, namespace, name, arg, context)
 	}
 	resolved, ok := ref.Resolve(table)
 	if !ok {
@@ -120,26 +129,26 @@ func checkOmitRef(
 		d := diagnostics.Errorf(
 			nil,
 			"%s generates for %s but %s references %s, which is omitted in %s",
-			t.QualifiedName,
+			name,
 			lang,
 			context,
 			resolved.QualifiedName,
 			lang,
 		)
-		diag.Report(t.Namespace+".oracle", d)
+		diag.Report(namespace+".oracle", d)
 		return
 	}
 	if !hasOutput(resolved, lang, table) {
 		d := diagnostics.Errorf(
 			nil,
 			"%s generates for %s but %s references %s, which has no %s output",
-			t.QualifiedName,
+			name,
 			lang,
 			context,
 			resolved.QualifiedName,
 			lang,
 		)
-		diag.Report(t.Namespace+".oracle", d)
+		diag.Report(namespace+".oracle", d)
 	}
 }
 
@@ -326,7 +335,7 @@ func retiredSensitive(ts resolution.Domain) string {
 }
 
 // validateDeadOutputs errors when a file declares a language output that nothing uses:
-// every type omits the language and none is hand-written.
+// every type omits the language, none is hand-written, and no constant uses it.
 func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {
 	for _, lang := range generatedLangs {
 		dom, ok := c.fileDomains[lang]
@@ -336,7 +345,11 @@ func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {
 		if _, hasOutput := dom.Expressions.Find("output"); !hasOutput {
 			continue
 		}
-		var alive bool
+		alive := slices.ContainsFunc(
+			c.table.Constants, func(k resolution.Constant) bool {
+				return k.FilePath == c.filePath && k.OutputPath(lang) != ""
+			},
+		)
 		for _, t := range types {
 			if omit.IsType(t, lang) {
 				continue
@@ -356,9 +369,10 @@ func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {
 }
 
 // validateFieldOmits errors on an illegal field-level omit. A field may omit any
-// generated language but Go, which has @go marshal omit and @go wire omit instead. A
-// key field may not leave any language or the wire, a field may not omit a language its
-// type does not generate in, and a field must stay in at least one language.
+// generated language but Go, which has an omit for its codec (@go marshal), its wire
+// form (@go wire), and its exported file (@go imex) instead. A key field may not leave
+// any language, the wire, or an exported file, a field may not omit a language its type
+// does not generate in, and a field must stay in at least one language.
 func validateFieldOmits(c *analysisCtx, types []resolution.Type) {
 	for _, t := range types {
 		form, ok := t.Form.(resolution.StructForm)
@@ -390,6 +404,17 @@ func validateFieldOmit(c *analysisCtx, t resolution.Type, f resolution.Field) {
 		c.report(diagnostics.Errorf(nil,
 			"%s is a key and cannot carry @go wire omit", name,
 		))
+	}
+	if expr, ok := f.Domains["go"].Expressions.Find("imex"); ok {
+		if len(expr.Values) != 1 || expr.Values[0].IdentValue != "omit" {
+			c.report(diagnostics.Errorf(nil,
+				"%s has a malformed @go imex; the only value on a field is omit", name,
+			))
+		} else if isKey {
+			c.report(diagnostics.Errorf(nil,
+				"%s is a key and cannot carry @go imex omit", name,
+			))
+		}
 	}
 	var generating, omitted int
 	for _, lang := range fieldOmitLangs {
@@ -1645,6 +1670,16 @@ var integerMax = map[string]uint64{
 	"uint20": 1<<20 - 1,
 	"uint32": math.MaxUint32,
 	"uint64": math.MaxUint64,
+}
+
+// holdsInteger reports whether the integer primitive base can hold v.
+func holdsInteger(base string, v int64) bool {
+	if v < 0 {
+		// The range of a signed integer goes one further below zero than above it.
+		return !strings.HasPrefix(base, "u") &&
+			xmath.MustNarrow[uint64](-(v+1)) <= integerMax[base]
+	}
+	return xmath.MustNarrow[uint64](v) <= integerMax[base]
 }
 
 // validateUnitRules errors on a @validate value written with a unit, such as 1s or 1Hz,

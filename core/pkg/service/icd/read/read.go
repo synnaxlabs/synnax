@@ -48,6 +48,9 @@ type Read struct {
 	// Framed is true when the task splits a byte stream into messages with the framing
 	// of the ICD, so an edit to the framing changes the hash.
 	Framed bool
+	// VirtualShared is whether several fields can write to one virtual channel, which
+	// then streams the values of each. Raw readings never share a channel.
+	VirtualShared bool
 }
 
 // Tag is a tag, at a path of a task config, whose values one channel takes with no ICD.
@@ -92,7 +95,11 @@ func (r Resolver) NewChecker(
 	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
 	n := namedBy(reads, tags)
-	c := Checker{scaler: new(scale.Scaler), written: make(map[channel.Key]string)}
+	c := Checker{
+		scaler:  new(scale.Scaler),
+		written: make(map[channel.Key]string),
+		raw:     make(set.Set[channel.Key]),
+	}
 	var err error
 	if c.icds, err = r.holdICDs(ctx, snap, n.icds, icds); err != nil {
 		return Checker{}, err
@@ -374,6 +381,10 @@ type Checker struct {
 	scaler       *scale.Scaler
 	// written holds the name of the field or tag that writes to each channel.
 	written map[channel.Key]string
+	// raw holds the channels that take raw readings.
+	raw set.Set[channel.Key]
+	// virtualShared is VirtualShared of the read that is checked.
+	virtualShared bool
 }
 
 // Read checks each message of rd against its ICD and the channels of its bindings, and
@@ -381,6 +392,7 @@ type Checker struct {
 // validation error that keep, when not nil, does not go on past, at the path of its
 // problem, such as two messages of different formats.
 func (c Checker) Read(rd Read, keep func(error) bool) error {
+	c.virtualShared = rd.VirtualShared
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
 		return nil
@@ -429,6 +441,12 @@ func (c Checker) claim(key channel.Key, writer string, path []string) error {
 	)
 }
 
+// claimRaw takes key for the raw readings of writer, as claim does.
+func (c Checker) claimRaw(key channel.Key, writer string, path []string) error {
+	c.raw.Add(key)
+	return c.claim(key, rawOf(writer), path)
+}
+
 // Tag checks the channels of t and claims them. takes reports whether a channel of a
 // data type can take the values of the tag. Tag returns a validation error when a
 // channel cannot take the values of the tag, or when another binding or tag already
@@ -470,7 +488,7 @@ func (c Checker) Tag(t Tag, takes func(telem.DataType) bool) error {
 	if err := c.checkRawTime(t.Channel, raw); err != nil {
 		return validate.PathedError(err, rawPath...)
 	}
-	return c.claim(t.Raw.Channel, rawOf(t.Name), rawPath)
+	return c.claimRaw(t.Raw.Channel, t.Name, rawPath)
 }
 
 // checkRawTime returns a validation error when raw stores the raw readings of the
@@ -664,6 +682,22 @@ func (c Checker) message(
 			return icd.Message{}, false, err
 		}
 	}
+	for j, b := range rm.DisabledBindings {
+		if !lo.ContainsBy(rm.Bindings, func(on icd.ReadBinding) bool {
+			return on.Field == b.Field
+		}) {
+			continue
+		}
+		if err := at(
+			validate.Errorf(
+				"field %s is enabled and disabled at the same time",
+				fields[b.Field].name,
+			),
+			"disabled_bindings", strconv.Itoa(j), "field",
+		); err != nil {
+			return icd.Message{}, false, err
+		}
+	}
 	return msg, true, nil
 }
 
@@ -676,10 +710,13 @@ func (c Checker) claimBinding(
 	path []string,
 	keep func(error) bool,
 ) error {
-	if _, ok := c.channels[b.Channel]; ok {
+	if ch, ok := c.channels[b.Channel]; ok {
 		err := c.claim(b.Channel, writer, slices.Concat(path, []string{"channel"}))
-		if err = pass(keep, err); err != nil {
-			return err
+		shared := ch.Virtual && c.virtualShared && !c.raw.Contains(b.Channel)
+		if !shared {
+			if err = pass(keep, err); err != nil {
+				return err
+			}
 		}
 	}
 	if b.Raw == nil {
@@ -690,10 +727,8 @@ func (c Checker) claimBinding(
 	}
 	return pass(
 		keep,
-		c.claim(
-			b.Raw.Channel,
-			rawOf(writer),
-			slices.Concat(path, []string{"raw", "channel"}),
+		c.claimRaw(
+			b.Raw.Channel, writer, slices.Concat(path, []string{"raw", "channel"}),
 		),
 	)
 }
@@ -797,7 +832,8 @@ func (c Checker) checkBinding(
 	if b.Scale != nil {
 		check = f.checkScaled
 	}
-	if b.DataType != nil {
+	// A binding that holds a channel reads into the data type of that channel.
+	if b.DataType != nil && b.Channel == 0 {
 		if err := check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
 			if err = at(err, "data_type"); err != nil {
 				return err

@@ -144,7 +144,8 @@ export class Client extends query.Retriever<
   Key | string
 > {
   private readonly cfg: ClientConfig;
-  private readonly store: query.Table<Key, Omit<Payload, "status">>;
+  /** The rack record table; injected into sibling clients at wiring. */
+  readonly store: query.Table<Key, Omit<Payload, "status">>;
   private readonly dispatcher: actions.Controller<Key, Omit<Payload, "status">, Action>;
   /** Builds requests that move racks between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;

@@ -120,12 +120,12 @@ func (k *keys) Retry(asked []channel.Key) (found bool) {
 	return found
 }
 
-// Removals reports whether no delete waits for Run, and returns the keys whose removal
-// failed.
-func (k *keys) Removals() (idle bool, failed set.Set[channel.Key]) {
+// Removals returns the keys whose delete Run has not finished, and the keys whose
+// removal failed.
+func (k *keys) Removals() (deleting, failed set.Set[channel.Key]) {
 	k.RLock()
 	defer k.RUnlock()
-	return len(k.Deleting) == 0, set.New(slices.Collect(maps.Keys(k.failed))...)
+	return k.Deleting.Copy(), set.New(slices.Collect(maps.Keys(k.failed))...)
 }
 
 // Hold keeps the keys that a removal pass left for other keys to go first.

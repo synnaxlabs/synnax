@@ -41,6 +41,7 @@ message Order {
 
 // RetrieveRequest is a request to retrieve tasks.
 message RetrieveRequest {
+  reserved 7;
   // where selects the tasks to retrieve. An absent where selects all of them.
   optional .service.task.pb.Where where = 1;
   // search_term keeps the tasks that match the term, closest match first.

@@ -483,12 +483,14 @@ var _ = Describe("Pass", func() {
 
 		It("Should ask only for the rights of an update", func(ctx SpecContext) {
 			grant(ctx, access.ActionUpdate, resource.ID{Type: resource.TypeBuiltin})
+			grant(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeBuiltin})
 			grant(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeChannel})
 			send(newRequest(ctx, http.MethodPost, "installation/update", "{}"))
 			Expect(a.guests.scopes()).To(ConsistOf(HaveField("Permissions",
-				HaveExactElements(HaveField(
-					"Types", HaveExactElements(resource.TypeBuiltin),
-				)),
+				HaveExactElements(auth.Permission{
+					Types:   []resource.Type{resource.TypeBuiltin},
+					Actions: []access.Action{access.ActionUpdate},
+				}),
 			)))
 			give(ctx, version.Get(), beConnected())
 			call(ctx)

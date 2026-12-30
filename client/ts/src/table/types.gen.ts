@@ -46,13 +46,6 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-export const FLEX_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
-const flexAlignmentZSchema = z.enum(FLEX_ALIGNMENTS);
-type FlexAlignmentZSchema = typeof flexAlignmentZSchema;
-export interface FlexAlignmentZ extends FlexAlignmentZSchema {}
-export const flexAlignmentZ: FlexAlignmentZ = flexAlignmentZSchema;
-export type FlexAlignment = z.infer<typeof flexAlignmentZ>;
 const columnZSchema = z.object({
   /** key is the unique identifier for this column within the table. */
   key: z.string().min(1, "Key is required").default(id.create),
@@ -128,8 +121,6 @@ const textCellConfigZSchema = z.object({
   level: text.levelZ.default("h5"),
   /** weight is the font weight of the cell text. */
   weight: z.number().min(1).max(1000).default(400),
-  /** align is the alignment of the cell text along the row axis. */
-  align: flexAlignmentZ.default("center"),
   /**
    * textColor is the color of the cell text, a named color or a fixed color. When
    * absent the theme picks the color.
@@ -146,11 +137,6 @@ const readoutCellConfigZSchema = vis.readoutConfigZ.extend({
   variant: z.literal("readout"),
   /** level is the typography level of the displayed content. */
   level: text.levelZ.default("h5"),
-  /**
-   * location is where the cell places a number beside a visible sparkline. Absent
-   * places it at the left center. A cell with no sparkline centers its content.
-   */
-  location: zod.nullToUndefined(spatial.locationXYZ),
   /** sparkline is the plot of recent samples that the cell draws. */
   sparkline: sparklineZ.prefault({}),
 });
@@ -315,6 +301,18 @@ const cellZSchema = z.object({
   fillColor: zod.nullToUndefined(color.refZ),
   /** borders are the lines on the edges of the cell. */
   borders: bordersZ.prefault({}),
+  /**
+   * align is where the cell places its content. Absent places a number beside a visible
+   * sparkline at the left center, and centers any other content. A control fills its
+   * cell, so it has no place.
+   */
+  align: zod.nullToUndefined(spatial.locationXYZ),
+  /**
+   * merge is the same for each cell of a merged cell. The cells that share it show as
+   * one cell when they fill a rectangle and only the first one has content. Else each
+   * one shows on its own.
+   */
+  merge: zod.nullToUndefined(z.string().min(1, "Merge is required")),
 });
 type CellZSchema = typeof cellZSchema;
 export interface CellZ extends CellZSchema {}
@@ -362,6 +360,17 @@ const tableZSchema = z.object({
   project: zod.nullToUndefined(project.keyZ),
   /** gridlines is when the table shows the thin lines between its cells. */
   gridlines: gridlinesZ.default("always"),
+  /**
+   * frozenRow is the key of the last row that stays in view while the other rows
+   * scroll. The rows above it stay too. Absent, or the key of no row, keeps none.
+   */
+  frozenRow: zod.nullToUndefined(z.string().min(1, "Frozen row is required")),
+  /**
+   * frozenColumn is the key of the last column that stays in view while the other
+   * columns scroll. The columns to the left of it stay too. Absent, or the key of no
+   * column, keeps none.
+   */
+  frozenColumn: zod.nullToUndefined(z.string().min(1, "Frozen column is required")),
 });
 type TableZSchema = typeof tableZSchema;
 export interface TableZ extends TableZSchema {}

@@ -32,7 +32,6 @@ import { Panel } from "@/platform/panel";
 import { Version } from "@/platform/version";
 
 const NOTIFICATIONS: Notifications.Notification[] = [
-  ...EtherCAT.Device.NOTIFICATIONS,
   ...EtherCAT.Slave.NOTIFICATIONS,
   ...NI.Device.NOTIFICATIONS,
   ...LabJack.Device.NOTIFICATIONS,

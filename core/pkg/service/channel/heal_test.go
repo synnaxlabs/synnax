@@ -121,11 +121,7 @@ var _ = Describe("Heal", func() {
 
 	createFolder := func(ctx SpecContext) group.Group {
 		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
+		return CreateFolder(ctx, db, groupSvc, UniqueChannelName())
 	}
 	create := func(ctx SpecContext, name string, g group.Group) channel.Channel {
 		GinkgoHelper()
@@ -135,9 +131,7 @@ var _ = Describe("Heal", func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch
 	}
 	hold := func(ctx SpecContext, k channel.Key) string {
@@ -218,9 +212,7 @@ var _ = Describe("Heal", func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &dead)
-			})).To(Succeed())
+			Create(ctx, db, svc, &dead)
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
 			builtin := channel.Channel{
@@ -548,9 +540,7 @@ var _ = Describe("Heals with name validation off", func() {
 		create := func(name string) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, svc, &ch)
 			return ch
 		}
 		base := UniqueChannelName()

@@ -28,10 +28,10 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "driver/bus/holders.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/serial/port.h"
@@ -55,7 +55,7 @@ protected:
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::shared_ptr<Ports> ports = std::make_shared<Ports>();
-    bus::ReadClaims claims{INTEGRATION_NAME};
+    common::ReadClaims claims{INTEGRATION_NAME};
     Device device;
     std::unique_ptr<common::ReadTask> task;
 

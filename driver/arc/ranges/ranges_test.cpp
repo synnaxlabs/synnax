@@ -264,9 +264,20 @@ TEST_F(RangesTest, WarnsOnInvalidColor) {
     );
 }
 
+/// @brief it should remove the spaces at the ends of the name.
+TEST_F(RangesTest, TrimsName) {
+    const auto name = unique_name("cpp_trim_");
+    const auto f = create_spec().config({" " + name + "\n", "", ""});
+    this->run(f);
+    const auto key = output_of(f);
+    ASSERT_FALSE(key.empty());
+    this->wait_sent();
+    EXPECT_EQ(this->retrieve(key).name, name);
+}
+
 /// @brief it should warn, emit an empty key, and queue nothing for a blank name.
 TEST_F(RangesTest, WarnsOnBlankName) {
-    const auto f = create_spec().config({" ", "", ""});
+    const auto f = create_spec().config({" \n", "", ""});
     const auto calls = this->run_reported(f, 1);
     EXPECT_EQ(output_of(f), "");
     EXPECT_EQ(this->outbox->size(), 0);

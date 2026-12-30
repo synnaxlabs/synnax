@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -30,6 +31,7 @@
 
 #include "driver/common/claims.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/output.h"
 #include "driver/common/write_task.h"
 #include "driver/ni/channel/channels.h"
@@ -303,10 +305,14 @@ public:
     /// @brief constructs a sink that writes with the hardware that make_hw creates.
     /// @param rt_manager gives the loop thread of a clocked sink a real-time core.
     /// Nullptr runs the loop as a normal thread.
+    /// @param task the task that claims the outputs while the sink runs.
+    /// @param outputs the claims of every write task of the integration.
     WriteTaskSink(
         WriteTaskConfig cfg,
         MakeHardware make_hw,
-        std::shared_ptr<x::thread::rt::Manager> rt_manager
+        std::shared_ptr<x::thread::rt::Manager> rt_manager,
+        synnax::task::Task task,
+        common::OutputClaims outputs
     ):
         Sink(
             cfg.state_rate,
@@ -317,6 +323,8 @@ public:
         data_type(command_type()),
         make_hw(std::move(make_hw)),
         rt_manager(std::move(rt_manager)),
+        task(std::move(task)),
+        outputs(std::move(outputs)),
         buf(this->cfg.channels.size() + this->cfg.generators.size()),
         written(this->buf.size()),
         active(this->buf.size()),
@@ -337,6 +345,9 @@ public:
         this->buf = this->written;
     }
 
+    WriteTaskSink(const WriteTaskSink &) = delete;
+    WriteTaskSink &operator=(const WriteTaskSink &) = delete;
+
     ~WriteTaskSink() override { this->stop_loop(); }
 
 private:
@@ -352,6 +363,13 @@ private:
     /// @brief builds the hardware for each run.
     MakeHardware make_hw;
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
+    /// @brief the task that claims the outputs.
+    const synnax::task::Task task;
+    /// @brief the claims of every write task of the integration.
+    common::OutputClaims outputs;
+    /// @brief the claim on each output. Set on start and released on stop, after the
+    /// hardware.
+    std::vector<std::unique_ptr<common::Holders::Claim>> claims;
     /// @brief the underlying DAQmx hardware we write data to. Populated on start
     /// and released on stop.
     std::unique_ptr<Hardware> hw_writer;
@@ -397,16 +415,42 @@ private:
     /// @brief writes at the ticks of the hardware clock.
     std::thread loop;
 
-    /// @brief implements common::Sink to claim the hardware and start it.
+    /// @brief claims each output of the task, generators included.
+    x::errors::Error claim_outputs() {
+        std::vector<common::OutputClaims::Output> outs;
+        for (const auto *out: this->cfg.outputs()) {
+            const auto port = out->port_name();
+            outs.push_back({
+                .serial = out->dev_key.value().to_string(),
+                .device = out->dev_loc,
+                .key = port,
+                .name = port,
+            });
+        }
+        auto [taken, err] = this->outputs.claim(this->task, outs);
+        this->claims = std::move(taken);
+        return err;
+    }
+
+    /// @brief implements common::Sink to claim the outputs and the hardware, and start
+    /// it.
+    /// @returns the error of common::OutputClaims::claim when another task holds an
+    /// output.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         // DAQmx rejects a second task with a live task's name.
         this->stop_loop();
         this->hw_writer.reset();
+        this->claims.clear();
+        if (auto err = this->claim_outputs()) return err;
         auto [hw, err] = this->make_hw(this->cfg);
-        if (err) return err;
+        if (err) {
+            this->claims.clear();
+            return err;
+        }
         this->hw_writer = std::move(hw);
         if (const auto start_err = this->hw_writer->start()) {
             this->hw_writer.reset();
+            this->claims.clear();
             return start_err;
         }
         if (!this->cfg.clocked()) return x::errors::NIL;
@@ -433,13 +477,15 @@ private:
         return std::exchange(this->held_err, x::errors::NIL);
     }
 
-    /// @brief implements common::Sink to stop the hardware and release it. A clocked
-    /// sink first writes the pending values and waits for the tick that applies them.
+    /// @brief implements common::Sink to stop the hardware, and release it and the
+    /// outputs. A clocked sink first writes the pending values and waits for the tick
+    /// that applies them.
     x::errors::Error stop() override {
         if (this->hw_writer == nullptr) return x::errors::NIL;
         this->stop_loop();
         const auto err = this->hw_writer->stop();
         this->hw_writer.reset();
+        this->claims.clear();
         return err;
     }
 

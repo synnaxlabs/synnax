@@ -63,8 +63,8 @@ const Source = ({ items }: Pick<Haul.DraggingState, "items">): ReactElement => {
   );
 };
 
-const get = (selector: string): Element => {
-  const el = document.querySelector(selector);
+const get = <E extends Element = Element>(selector: string): E => {
+  const el = document.querySelector<E>(selector);
   assertDefined(el, `${selector} did not render`);
   return el;
 };
@@ -78,18 +78,23 @@ interface SetupOptions extends Partial<Table.TableProps> {
   channel?: channel.Key;
   /** Takes the place of the readout in b1. Its channels then hold no value. */
   b1?: Table.Cell.Config;
+  /** The value of the channel. Every readout then shows it. */
+  reading?: number;
+  count?: number;
   /** The size of the tab. A small one shows only a part of the table. */
   view?: dimensions.Dimensions;
 }
 
 const READOUT = [Table.Cell.createHaulItem("readout")];
 
-// Three rows of text, two of readouts in the last column: a1 b1, a2 b2, a3 b3.
+// Rows of a text and a readout, three by default: a1 b1, a2 b2, a3 b3.
 const setup = async ({
   start = [],
   items = READOUT,
   channel = 0,
   b1,
+  reading,
+  count = 3,
   view = { width: 600, height: 400 },
   ...props
 }: SetupOptions = {}) => {
@@ -97,7 +102,7 @@ const setup = async ({
   const { key } = await client.tables.create({
     project: project.key,
     name: "editing",
-    rows: [1, 2, 3].map((row) => ({
+    rows: Array.from({ length: count }, (_, y) => y + 1).map((row) => ({
       key: `r${row}`,
       size: 40,
       cells: [
@@ -110,13 +115,14 @@ const setup = async ({
               : {
                   variant: "readout",
                   units: `u${row}`,
-                  channel: row === 1 ? channel : 0,
+                  channel: reading != null || row === 1 ? channel : 0,
                 },
         },
       ],
     })),
     columns: [{ size: 100 }, { size: 100 }],
   });
+  const values = reading == null ? {} : { [channel]: reading };
   const Synnax = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
@@ -126,7 +132,8 @@ const setup = async ({
       ...stateIndicator.REGISTRY,
     },
     // The other cells look their channels up in the Core.
-    telemFactories: b1 == null ? [] : [TelemTest.createChannels().factory],
+    telemFactories:
+      b1 == null && reading == null ? [] : [TelemTest.createChannels(values).factory],
     renderContext: canvasTest.record(),
   });
   const onSelectionChange = vi.fn<(cells: string[]) => void>();
@@ -431,14 +438,43 @@ describe("Table editing", () => {
     });
   });
 
+  it("should copy the values of selected readouts out of view", async () => {
+    const { key: channel } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    // The view shows about nine rows.
+    const count = 20;
+    const copied = Array.from({ length: count }, (_, y) => y + 1);
+    const start = copied.flatMap((row) => [`a${row}`, `b${row}`]);
+    await setup({ channel, reading: 12.5, count, start });
+    const copy = (): string[] => {
+      const clipboardData = new DataTransfer();
+      const init = { clipboardData, bubbles: true, cancelable: true };
+      cellOf("a1").dispatchEvent(new ClipboardEvent("copy", init));
+      return clipboardData.getData("text/plain").split("\n");
+    };
+    const lines = copied.map((row) => `text ${row}\t12.50`);
+    await expect.poll(copy, { timeout: 5000 }).toEqual(lines);
+  });
+
   describe("in a view smaller than the table", () => {
     const view = { width: 180, height: 100 };
     const scroller = (): Element => get(".pluto-table-surface__scroll");
+    // The space inside the scrollbars, which cover what is past it.
+    const shown = (): box.Box => {
+      const { clientWidth: width, clientHeight: height } = scroller();
+      return box.construct(box.topLeft(box.construct(scroller())), { width, height });
+    };
     const isInView = (cell: string): boolean =>
-      box.contains(box.construct(scroller()), box.construct(cellOf(cell)));
+      box.contains(shown(), box.construct(cellOf(cell)));
 
     it("should scroll to the cell that a key selects, and back to the start", async () => {
       await setup({ view });
+      // A headless browser draws no scrollbars. A border takes the same space.
+      const { style } = get<HTMLElement>(".pluto-table-surface__scroll");
+      style.borderRight = style.borderBottom = "6px solid transparent";
       await clickInPage(cellOf("a1"));
       await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
       await expect.poll(() => isInView("b3")).toBe(true);
@@ -969,6 +1005,29 @@ describe("Table editing", () => {
       expect(previews()).toHaveLength(0);
     });
 
+    it("should fill a merged cell and select all of it", async () => {
+      const { channels, items } = await createChannels("_a");
+      const { onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses: allow(),
+      });
+      const t = await retrieve();
+      const row = ["a2", "b2"];
+      await client.tables.dispatch(t.key, Table.Merge.merge(t, row));
+      const widthOf = (el: Element) => box.width(box.construct(el));
+      const width = widthOf(cellOf("a2")) + widthOf(cellOf("b2"));
+      await expect
+        .poll(() => widthOf(get("#a2 > .pluto-table__cell--content")))
+        .toBeCloseTo(width, 0);
+      startDrag();
+      fireDragEvent(cellOf("a2"), "drop", dragOver(cellOf("a2")));
+      await expect
+        .poll(async () => (await retrieve()).rows[1].cells[0].config)
+        .toMatchObject({ variant: "readout", channel: channels[0].key });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(row);
+      expect(Table.Merge.mergesOf(await retrieve()).get("a2")?.cells).toEqual(row);
+    });
+
     it("should add a row below the table, with the name of the channel", async () => {
       const { channels, items } = await createChannels("_a");
       const { onSelectionChange, retrieve } = await setup({
@@ -1004,9 +1063,17 @@ describe("Table editing", () => {
     });
 
     it("should show a name in one line in the column that it widens", async () => {
-      // The widest letters, so a width that counts letters is too small.
-      const { items, channels } = await createChannels(`_${"W".repeat(8)}`);
-      const { retrieve } = await setup({ items, confirmLosses: allow() });
+      // The widest letters, so a width that counts letters is too small. The ID is
+      // short, as a column widens to 280 px at most and an ID can hold wide letters.
+      const { key: channel, name } = await client.channels.create({
+        name: `${id.create().slice(0, 5)}_${"W".repeat(12)}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      const { retrieve } = await setup({
+        items: [Channel.createHaulItem(channel)],
+        confirmLosses: allow(),
+      });
       startDrag();
       fireDragEvent(blank(), "drop", dragOver(blank()));
       await expect.poll(async () => (await retrieve()).rows.length).toBe(4);
@@ -1014,7 +1081,7 @@ describe("Table editing", () => {
       await expect.poll(() => document.querySelector(`#${key}`)).not.toBeNull();
       const text = cellOf(key).querySelector(".lyra-text");
       assertDefined(text);
-      expect(text.textContent).toBe(channels[0].name);
+      expect(text.textContent).toBe(name);
       const lines = document.createRange();
       lines.selectNodeContents(text);
       expect(lines.getClientRects()).toHaveLength(1);

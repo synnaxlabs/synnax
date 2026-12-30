@@ -25,7 +25,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/installation"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
+	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -119,11 +121,11 @@ var _ = Describe("The calls between two minor releases", func() {
 	DescribeTable("Should keep each recorded field, its type, and its route",
 		func(path string, check func(recordedCall)) {
 			check(record(path))
-			app := MustSucceed(fhttp.NewRouter(
+			router := MustSucceed(fhttp.NewRouter(
 				fhttp.RouterConfig{Errors: api.NewErrorCodec()},
 			))
-			thttp.Bind(apiLayer, app)
-			res := httptestutil.Serve(app, httptest.NewRequest(
+			thttp.Bind(apiLayer, router)
+			res := httptestutil.Serve(router, httptest.NewRequest(
 				http.MethodPost, path, http.NoBody,
 			))
 			Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
@@ -144,6 +146,18 @@ var _ = Describe("The calls between two minor releases", func() {
 			checks[installation.ResumeUpdateRequest, struct{}]()),
 		Entry("cancel", "/api/v1/installation/update/cancel",
 			checks[installation.CancelUpdateRequest, struct{}]()),
+	)
+
+	DescribeTable("Should keep the type of each refusal that a link reads",
+		func(name string, refusal error) {
+			codec := api.NewErrorCodec()
+			Expect(codec.Encode(refusal, false).Type).To(Equal(name))
+			Expect(codec.Decode(errors.Payload{Type: name, Data: "why"})).
+				To(MatchError(refusal))
+		},
+		Entry("of a key", "sy.auth.invalid-credentials", auth.ErrInvalidCredentials),
+		Entry("of a token", "sy.auth.invalid_token", auth.ErrInvalidToken),
+		Entry("of an old token", "sy.auth.expired_token", auth.ErrExpiredToken),
 	)
 
 	DescribeTable("Should find a change that breaks another release",

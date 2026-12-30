@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 #include <cerrno>
-#include <cstring>
 #include <ctime>
 #include <fstream>
 #include <sstream>
+#include <system_error>
 #include <utility>
 
 #include "absl/log/log.h"
@@ -73,7 +73,10 @@ std::pair<Text, int> read_text(const fs::path &path) {
 }
 
 x::errors::Error code_error(const std::string &action, const int code) {
-    return x::errors::Error(INSTALL_ERROR, action + ": " + std::strerror(code));
+    return x::errors::Error(
+        INSTALL_ERROR,
+        action + ": " + std::generic_category().message(code)
+    );
 }
 
 /// @brief writes the file at path in one step, so a reader never finds half of it.

@@ -17,13 +17,13 @@ LocalKey = v0.LocalKey
 
 Name = v0.Name
 
-CommandStatePair = v1.CommandStatePair
-
 Tombstone = v2.Tombstone
 
 PendingDrop = v2.PendingDrop
 
 RetiredClock = v2.RetiredClock
+
+UnitKey = v3.UnitKey
 
 Where = v3.Where
 

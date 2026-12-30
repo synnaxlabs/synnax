@@ -22,7 +22,6 @@ import synnax as sy
 from framework.utils import create_channel
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
-    assert_configure_not_found,
     assert_create_refused,
     assert_deploy_fails,
     assert_duplicate_channel_rejected,
@@ -66,7 +65,11 @@ class ModbusInvalidConfig(SimulatorCase):
             self._uint8_channel("modbus_inv_dev_ch"),
             device=uuid4(),
         )
-        assert_configure_not_found(self, task, "a nonexistent server")
+        message = assert_create_refused(self.client, task, "a nonexistent server")
+        assert "config.device" in message and "does not exist" in message, (
+            f"Refusal should name the server field, got {message!r}"
+        )
+        self.log(f"  Correctly refused (a nonexistent server): {message}")
 
     def test_zero_stream_rate(self) -> None:
         """Save a read task with a stream rate of zero. The Core refuses it."""
@@ -101,8 +104,9 @@ class ModbusInvalidConfig(SimulatorCase):
         refuses it while it binds the channel on the server."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("Modbus Invalid Channel Key Test", 999999999)
-        message = assert_configure_not_found(self, task, "a nonexistent channel key")
+        message = assert_create_refused(self.client, task, "a nonexistent channel key")
         assert "999999999" in message, f"Refusal should name the channel, got {message}"
+        self.log(f"  Correctly refused (a nonexistent channel key): {message}")
 
     def test_invalid_address(self) -> None:
         """Start a read task with a register address the simulator doesn't serve."""

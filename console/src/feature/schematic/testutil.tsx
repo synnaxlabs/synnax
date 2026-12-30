@@ -96,6 +96,11 @@ class StringValueStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class GaugeStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "gauge";
+  override schema = stubStateZ;
+}
+
 class BackdropStub extends aether.Leaf<typeof stubStateZ> {
   static readonly TYPE = "backdrop";
   override schema = stubStateZ;
@@ -116,6 +121,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
+  [GaugeStub.TYPE]: GaugeStub,
   [BackdropStub.TYPE]: BackdropStub,
   [GridStub.TYPE]: GridStub,
   ...latestSample.REGISTRY,

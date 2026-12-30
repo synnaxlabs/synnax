@@ -38,6 +38,9 @@ func (c Channel) Concurrency() control.Concurrency {
 	return control.ConcurrencyExclusive
 }
 
+// UnitText returns the unit of new samples and of reads, or empty text for none.
+func (c Channel) UnitText() string { return c.Units[c.Unit] }
+
 // Distribution returns the minimal distribution-layer representation of the channel,
 // carrying only the storage and routing metadata the distribution layer needs.
 func (c Channel) Distribution() channel.Channel {
@@ -46,6 +49,7 @@ func (c Channel) Distribution() channel.Channel {
 		Name:     c.Name,
 		DataType: c.DataType,
 		Virtual:  c.Virtual,
+		Unit:     uint16(c.Unit),
 	}
 }
 
@@ -94,6 +98,7 @@ func (c Channel) ToPayload() map[string]any {
 	p["virtual"] = c.Virtual
 	p["description"] = c.Description
 	p["concurrency"] = c.Concurrency()
+	p["unit"] = c.UnitText()
 	if c.Group != nil {
 		p["group"] = *c.Group
 	}

@@ -119,16 +119,26 @@ type GCConfig struct {
 	// segments that pass Threshold, and the check of the converted segments. It also
 	// limits the files that this work makes, each of which counts as 4 MiB. A copy of a
 	// segment that passes Threshold does not count. While samples wait for their
-	// encoding, the limit grows, up to four times: by as much as encodes them in 1,024
+	// encoding, the limit grows, up to MaxRate: by as much as encodes them in 1,024
 	// seconds.
 	//
 	// [OPTIONAL] Default: 16 MiB
 	Rate telem.Size
+	// MaxRate is the most that Rate grows to. A Rate above it counts as MaxRate.
+	//
+	// [OPTIONAL] Default: 4 times Rate
+	MaxRate telem.Size
 	// Waiting is the most memory that the records of the segments that wait for their
 	// encoding may take. Past it, those with the most pointers stay as they are.
 	//
 	// [OPTIONAL] Default: 16 MiB
 	Waiting telem.Size
+	// EncodingDisabled leaves sealed segments as they are. Those that wait keep their
+	// place for a later open with encoding, up to the limit of Waiting. A rewrite of an
+	// encoded segment that passes Threshold still encodes its copy.
+	//
+	// [OPTIONAL] Default: false
+	EncodingDisabled *bool
 }
 
 // Override implements config.Config.
@@ -136,7 +146,9 @@ func (cfg GCConfig) Override(other GCConfig) GCConfig {
 	cfg.TryInterval = override.Numeric(cfg.TryInterval, other.TryInterval)
 	cfg.Threshold = override.Numeric(cfg.Threshold, other.Threshold)
 	cfg.Rate = override.Numeric(cfg.Rate, other.Rate)
+	cfg.MaxRate = override.Numeric(cfg.MaxRate, other.MaxRate)
 	cfg.Waiting = override.Numeric(cfg.Waiting, other.Waiting)
+	cfg.EncodingDisabled = override.Nil(cfg.EncodingDisabled, other.EncodingDisabled)
 	return cfg
 }
 
@@ -146,6 +158,8 @@ func (cfg GCConfig) Validate() error {
 	v.Positive("gc_try_interval", cfg.TryInterval)
 	v.Positive("gc_threshold", cfg.Threshold)
 	v.Positive("gc_rate", cfg.Rate)
+	v.Positive("gc_max_rate", cfg.MaxRate)
 	v.Positive("gc_waiting", cfg.Waiting)
+	v.NotNil("gc_encoding_disabled", cfg.EncodingDisabled)
 	return v.Error()
 }

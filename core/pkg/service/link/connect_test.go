@@ -1063,6 +1063,21 @@ var _ = Describe("Connections", func() {
 						To(MatchError(HavePrefix(reason)))
 				})
 
+			It("Should say that it shut down", func(ctx SpecContext) {
+				a.version.Store(new("9.41.0"))
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(passOnlyUpdate("Core A"))
+				a.link.Leave()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(SatisfyAll(
+						HaveField("Message", "Shut down"),
+						HaveField("Details.State", link.StateShutDown),
+						HaveField("Details.Version", HaveValue(Equal("9.41.0"))),
+					))
+			})
+
 			It("Should name both releases when it refuses the link",
 				func(ctx SpecContext) {
 					a.version.Store(new("9.41.0"))
@@ -1072,7 +1087,9 @@ var _ = Describe("Connections", func() {
 					key := b.dial(ctx, a, "Core A", false)
 					b.keep()
 					Eventually(b.statusOf).WithArguments(ctx, key).
-						Should(beDown(reason))
+						Should(SatisfyAll(
+							beDown(reason), beDown("an answer of another release"),
+						))
 				})
 
 			It("Should say that it refused the API key", func(ctx SpecContext) {
@@ -1674,8 +1691,12 @@ var _ = Describe("Connections", func() {
 					HaveField("Details.Version", HaveValue(Equal(release))),
 				))
 			},
-			Entry("another release", func() { a.version.Store(new("9.41.0")) },
-				"Core A runs 9.41.0", "9.41.0"),
+			Entry("another release", func() {
+				a.version.Store(new("9.41.0"))
+				a.connecting = func(w http.ResponseWriter, _ *http.Request) {
+					a.refuse(w, errors.New("an answer of another release"))
+				}
+			}, "Core A runs 9.41.0", "9.41.0"),
 			Entry("the API key", func() {
 				a.apiKey = "another key"
 				a.token.Store(new("none"))

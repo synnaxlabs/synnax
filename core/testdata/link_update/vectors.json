@@ -57,7 +57,18 @@
     {
       "path": "/api/v1/auth/session/renew",
       "request": {},
-      "answers": [{}]
+      "answers": [
+        {
+          "session": {
+            "key": "0b0c7f5e-6b0f-4c52-9d3f-0a4d5ce1b6a1",
+            "scope": {
+              "name": "Alice, through Core B",
+              "permissions": [{ "types": ["builtin"], "actions": ["update"] }]
+            }
+          },
+          "user": { "key": "5f9a1df4-6c0e-4c8c-9a59-1f4cbb0a9f0e" }
+        }
+      ]
     },
     {
       "path": "/api/v1/auth/session/delete",
@@ -96,7 +107,7 @@
               "activities": [
                 {
                   "type": "task",
-                  "name": "Read the stand",
+                  "name": "Read the pressures",
                   "started": "1798650000000000000",
                   "auto_start": true
                 },

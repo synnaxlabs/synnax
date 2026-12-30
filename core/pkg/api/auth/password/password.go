@@ -120,8 +120,10 @@ type CreateRequest struct {
 }
 
 // PrepareCreate hashes the password that Create stores. It returns a validation error
-// when the password method is off or the subject is not a user, and an error wrapping
-// access.ErrDenied when the caller cannot create and update another user.
+// when the password method is off or the subject is not a user, an error wrapping
+// access.ErrDenied when the caller cannot create and update another user,
+// [auth.ErrPasswordExists] when the user already has a password, and [auth.ErrBusy]
+// when too many hashes run at once and the subject is the caller.
 func (s *Service) PrepareCreate(
 	ctx context.Context,
 	req CreateRequest,
@@ -133,7 +135,9 @@ func (s *Service) PrepareCreate(
 	if err != nil {
 		return password.Hash{}, err
 	}
+	hash := s.password.Hash
 	if caller := apiauth.GetSubject(ctx); !caller.Is(subject) {
+		hash = s.password.HashQueued
 		// The binder checks the same access when it stores the password. Each hash is
 		// slow, so a denied caller costs none.
 		if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -155,7 +159,30 @@ func (s *Service) PrepareCreate(
 			return password.Hash{}, err
 		}
 	}
-	return s.password.Hash(req.Password)
+	// Create checks this again in its transaction. Checked here, it costs no hash.
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.assertNoPassword(ctx, snap, subject)
+	}); err != nil {
+		return password.Hash{}, err
+	}
+	return hash(ctx, req.Password)
+}
+
+func (s *Service) assertNoPassword(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+) error {
+	exists, err := s.password.NewRetrieve().
+		Where(password.MatchSubjects(subject)).
+		Exists(ctx, snap)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
+	}
+	return nil
 }
 
 // Create gives the caller, or another user, its first password. It returns
@@ -183,13 +210,8 @@ func (s *Service) Create(
 	if !exists {
 		return struct{}{}, errors.Wrapf(query.ErrNotFound, "%s", subject)
 	}
-	if exists, err = s.password.NewRetrieve().
-		Where(password.MatchSubjects(subject)).
-		Exists(ctx, tx); err != nil {
+	if err = s.assertNoPassword(ctx, tx, subject); err != nil {
 		return struct{}{}, err
-	}
-	if exists {
-		return struct{}{}, errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
 	}
 	if s.rootUsername != "" && password.SameUsername(req.Username, s.rootUsername) {
 		return struct{}{}, auth.ErrRepeatedUsername
@@ -222,7 +244,8 @@ type SetResponse struct {
 // req carries when the caller sets its own, and update on the user when the caller sets
 // another's. It returns [auth.ErrInvalidCredentials] for a wrong current password,
 // access.ErrDenied when the caller cannot update the user, a validation error when the
-// password method is off or the subject is not a user, and an error wrapping
+// password method is off or the subject is not a user, [auth.ErrBusy] when too many
+// hashes run at once and the caller sets its own, and an error wrapping
 // query.ErrNotFound when the caller has no password.
 func (s *Service) PrepareSet(
 	ctx context.Context,
@@ -247,7 +270,7 @@ func (s *Service) PrepareSet(
 		}); err != nil {
 			return password.Hash{}, err
 		}
-		return s.password.Hash(req.Password)
+		return s.password.HashQueued(ctx, req.Password)
 	}
 	var current password.Password
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {

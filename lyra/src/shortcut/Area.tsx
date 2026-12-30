@@ -55,6 +55,8 @@ export type Provide = (
 export interface AreaContextValue {
   node: Node;
   provide: Provide;
+  /** Registers an overlay while it shows, returning the unregister. */
+  show: (overlay: Node) => destructor.Destructor;
   /** @returns a number higher than any it returned before. */
   next: () => number;
 }
@@ -72,6 +74,7 @@ const INERT: AreaContextValue = {
     name: { current: undefined },
   },
   provide: () => () => {},
+  show: () => () => {},
   next: () => 0,
 };
 
@@ -119,7 +122,9 @@ export interface AreaProps extends PropsWithChildren {
   keysActive?: Condition;
   /**
    * Whether the area shows over the page, as a dialog or a menu does. The overlay
-   * opened last shows on top, so it wins a key whatever its depth. Defaults to false.
+   * opened last shows on top, so it wins a key whatever its depth. A key with no
+   * modifier but Shift, such as "R", runs only the commands inside it. Defaults to
+   * false.
    */
   overlay?: boolean;
   /**
@@ -167,10 +172,12 @@ export const Area = ({
       name: nameRef,
     },
     provide: parent.provide,
+    show: parent.show,
     next: parent.next,
   }));
   useEffect(() => {
     mounted.current = parent.next();
+    return overlay ? parent.show(value.node) : undefined;
   }, [parent]);
   return <AreaContext value={value}>{children}</AreaContext>;
 };

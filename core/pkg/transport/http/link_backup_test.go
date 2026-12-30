@@ -207,7 +207,7 @@ func (c linkedCore) storeLink(
 	return l.Key
 }
 
-// dialRoute returns the route to the server at url, without TLS.
+// dialRoute returns the route to the Core at url, without TLS.
 func dialRoute(url string) link.DialRoute {
 	GinkgoHelper()
 	return link.DialRoute{

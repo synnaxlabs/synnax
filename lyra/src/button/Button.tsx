@@ -242,6 +242,7 @@ export const Button = <E extends ElementType = "button">(
       direction={variant === "card" ? "y" : "x"}
       align={variant === "card" ? "start" : undefined}
       justify={variant === "card" ? "start" : undefined}
+      alignSelf={variant === "card" ? "stretch" : undefined}
       className={CSS.cls(
         CSS.B(MODULE_CLASS),
         preventClick && CSS.BM(MODULE_CLASS, "prevent-click"),

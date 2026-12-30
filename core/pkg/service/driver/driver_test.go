@@ -3570,12 +3570,72 @@ var _ = Describe("Driver", func() {
 					})
 				})).To(Succeed())
 
+				stored := retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 				writeCommand(ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-1"})
-				Consistently(func() string {
+				Consistently(func() task.Status {
+					return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
+				}, 200*time.Millisecond, 50*time.Millisecond).Should(Equal(stored))
+			},
+		)
+
+		It(
+			"should keep a running status that lands while it refuses a command",
+			func(ctx SpecContext) {
+				// A heartbeat would wait for the same lock as the running status.
+				openDriverWithInterval(ctx, time.Hour)
+				moved := newTask(embeddedRackKey(ctx))
+				idle := newTask(embeddedRackKey(ctx))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := taskService.NewWriter(tx)
+					if err := w.Create(ctx, &moved); err != nil {
+						return err
+					}
+					return w.Create(ctx, &idle)
+				})).To(Succeed())
+				details := task.NewStatusDetails(moved, true)
+				details.Cmd = "cmd-0"
+				landed := make(chan error, 1)
+				stored := retrieveStatus[task.StatusDetails](ctx, moved.ResourceID())
+				Expect(stored.Details.Running).To(BeFalse())
+				// The running status waits for the lock before the read returns, so it
+				// lands before any transaction that opens after the read.
+				readsKV.hookNextRead([]byte(stored.Key), func() {
+					defer GinkgoRecover()
+					go func() {
+						landed <- db.WithTx(ctx, func(tx gorp.Tx) error {
+							return statusSvc.NewWriter(tx).Set(ctx, &task.Status{
+								Owner:   new(moved.ResourceID()),
+								Name:    moved.Name,
+								Time:    telem.Now(),
+								Variant: status.VariantSuccess,
+								Message: "Started task",
+								Details: details,
+							})
+						})
+					}()
+					Eventually(transactionWaits).Should(BeTrue())
+				})
+
+				writeCommand(
+					ctx,
+					task.Command{Task: moved.Key, Type: "stop", Key: "cmd-1"},
+				)
+				Eventually(landed).Should(Receive(BeNil()))
+				// The Driver runs commands in order, so an answer to this one means
+				// that it is done with the first.
+				writeCommand(
+					ctx,
+					task.Command{Task: idle.Key, Type: "stop", Key: "cmd-2"},
+				)
+				Eventually(func() string {
 					return retrieveStatus[task.StatusDetails](
-						ctx, t.ResourceID(),
+						ctx, idle.ResourceID(),
 					).Details.Cmd
-				}, 200*time.Millisecond, 50*time.Millisecond).ShouldNot(Equal("cmd-1"))
+				}).Should(Equal("cmd-2"))
+				stat := retrieveStatus[task.StatusDetails](ctx, moved.ResourceID())
+				Expect(stat.Details.Running).To(BeTrue())
+				Expect(stat.Details.Cmd).To(Equal("cmd-0"))
+				Expect(stat.Message).To(Equal("Started task"))
 			},
 		)
 

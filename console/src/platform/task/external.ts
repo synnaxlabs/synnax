@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/platform/task/BindChannels";
+export * from "@/platform/task/ChannelField";
 export * from "@/platform/task/ChannelList";
 export * from "@/platform/task/ChannelName";
 export * from "@/platform/task/ChannelNameField";
-export * from "@/platform/task/channels";
+export * from "@/platform/task/ChannelSelectButton";
+export {
+  useNewChannelCount,
+  usePlannedChannelName,
+} from "@/platform/task/channelSlots";
 export * from "@/platform/task/check";
 export * from "@/platform/task/controls";
 export * from "@/platform/task/createCommand";
@@ -20,11 +24,11 @@ export { useDeploys } from "@/platform/task/deploys";
 export * from "@/platform/task/Drifted";
 export * from "@/platform/task/EnabledCheckbox";
 export * from "@/platform/task/fields";
+export * from "@/platform/task/FolderField";
 export * from "@/platform/task/Form";
 export * from "@/platform/task/getChannelNameID";
 export * from "@/platform/task/integration";
 export * from "@/platform/task/payload";
-export * from "@/platform/task/plannedNames";
 export * from "@/platform/task/plot";
 export * from "@/platform/task/port";
 export * from "@/platform/task/Rack";
@@ -35,14 +39,12 @@ export * from "@/platform/task/selectItems";
 export * from "@/platform/task/TareButton";
 export * from "@/platform/task/types";
 export * from "@/platform/task/useChannelDeviceKeys";
-export * from "@/platform/task/useChannelPlans";
 export * from "@/platform/task/useCommand";
 export * from "@/platform/task/useCreate";
 export * from "@/platform/task/useDeploy";
 export * from "@/platform/task/useDrifted";
 export * from "@/platform/task/useIsPreview";
 export * from "@/platform/task/useKey";
-export * from "@/platform/task/useSkipped";
 export * from "@/platform/task/useStatus";
 export * from "@/platform/task/useTare";
 export * from "@/platform/task/UtilityButtons";

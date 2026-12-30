@@ -12,7 +12,8 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, id, notation, text, type xy } from "@synnaxlabs/x";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { box, color, id, notation, text, TimeSpan, type xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -22,9 +23,11 @@ import { cleanup } from "vitest-browser-react";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
+import { Cell } from "@/table/cells";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
@@ -78,12 +81,13 @@ const layoutOf = async (key: table.Key, recorder = canvasTest.record()) => {
       ...button.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...stringValue.REGISTRY,
+      ...setpoint.REGISTRY,
     },
     telemFactories: [],
     controlled: true,
     renderContext: recorder,
   });
-  const Layout = (props: Omit<Table.TableProps, "visible">): ReactElement => (
+  const Layout = (props: Partial<Table.TableProps>): ReactElement => (
     <Synnax>
       <Suspense>
         <div className="region" style={REGION}>
@@ -97,8 +101,8 @@ const layoutOf = async (key: table.Key, recorder = canvasTest.record()) => {
   return Layout;
 };
 
-const get = (selector: string): Element => {
-  const el = document.querySelector(selector);
+const get = (selector: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(selector);
   assertDefined(el, `${selector} did not render`);
   return el;
 };
@@ -139,6 +143,207 @@ const firstPaintedBox = async (): Promise<box.Box> =>
   });
 
 describe("Table layout", () => {
+  describe("text that does not fit its row", () => {
+    const LONG = "a name that is much longer than its column is wide ".repeat(3);
+
+    interface TextOptions extends Pick<table.Cell, "align"> {
+      level?: table.TextCellConfig["level"];
+      /** The text of the left and the right cell of each row. */
+      texts?: [string, string];
+      /** The height of each row. */
+      size?: number;
+      editable?: boolean;
+    }
+
+    const show = async ({
+      level = "p",
+      align,
+      texts = [LONG, ""],
+      size = 40,
+      editable = false,
+    }: TextOptions): Promise<void> => {
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await client.tables.create({
+        project: project.key,
+        name: "wrap",
+        rows: ["top", "bottom"].map((row) => ({
+          key: row,
+          size,
+          cells: ["left", "right"].map((col, i) => ({
+            key: `${row}-${col}`,
+            align,
+            config: { variant: "text", level, value: texts[i] },
+          })),
+        })),
+        columns: [{ size: 100 }, { size: 100 }],
+      });
+      const Layout = await layoutOf(key);
+      await renderThemed(
+        <Tooltip.Config delay={TimeSpan.ZERO}>
+          <Tooltip.Overflow />
+          <Layout showIndicators={false} editable={editable} />
+        </Tooltip.Config>,
+      );
+      await expect.poll(() => document.querySelector("#top-left")).not.toBeNull();
+    };
+
+    const cellBox = (cell: string): box.Box => box.construct(get(`#${cell}`));
+
+    /** @returns the box of each line of the text in a cell. */
+    const linesOf = (cell: string): box.Box[] => {
+      const range = document.createRange();
+      range.selectNodeContents(get(`#${cell} .lyra-text--editable`));
+      return Array.from(range.getClientRects(), (line) => box.construct(line));
+    };
+
+    it.each(["h1", "p"] as const)(
+      "should keep the stored height of its row in the size %s",
+      async (level) => {
+        await show({ level });
+        const heights = ["top-left", "bottom-left"].map((c) => box.height(cellBox(c)));
+        expect(heights).toEqual([40, 40]);
+      },
+    );
+
+    const tooltip = (): Element | null => document.querySelector(".lyra-tooltip");
+
+    const isFirstLineIn = (): boolean => {
+      const [first] = linesOf("top-left");
+      const cell = cellBox("top-left");
+      return box.top(first) >= box.top(cell) && box.bottom(first) <= box.bottom(cell);
+    };
+
+    it.each(["top", "center", "bottom"] as const)(
+      "should show its first line when it is at the %s",
+      async (y) => {
+        await show({ align: { x: "left", y } });
+        expect(isFirstLineIn()).toBe(true);
+      },
+    );
+
+    it.each(["top", "center", "bottom"] as const)(
+      "should keep a line taller than its row in the middle when it is at the %s",
+      async (y) => {
+        await show({ level: "h1", align: { x: "left", y }, texts: ["Tank", ""] });
+        const [line] = linesOf("top-left");
+        const cell = cellBox("top-left");
+        expect(box.height(cell)).toBe(40);
+        expect(Math.abs(box.center(line).y - box.center(cell).y)).toBeLessThanOrEqual(
+          1,
+        );
+      },
+    );
+
+    it("should keep the last line at the bottom level with the cell beside it", async () => {
+      const texts: [string, string] = ["two lines of text", "one"];
+      await show({ align: { x: "left", y: "bottom" }, texts, size: 48 });
+      const lines = linesOf("top-left");
+      const [beside] = linesOf("top-right");
+      expect(lines).toHaveLength(2);
+      expect(box.bottom(lines[1])).toBeCloseTo(box.bottom(beside));
+    });
+
+    it("should show no part of a line, and all of the text in a tooltip", async () => {
+      await show({});
+      const field = get("#top-left .lyra-text--editable");
+      const shown = box.construct(field);
+      const cut = linesOf("top-left").filter(
+        (line) =>
+          box.top(line) < box.bottom(shown) && box.bottom(line) > box.bottom(shown),
+      );
+      expect(cut).toEqual([]);
+      expect(box.height(shown)).toBeLessThanOrEqual(40);
+      await userEvent.hover(field);
+      await expect.poll(() => tooltip()?.textContent).toBe(LONG);
+    });
+
+    it.each(["left", "center", "right"] as const)(
+      "should fade the end of a line that is cut when it is at the %s",
+      async (x) => {
+        await show({ align: { x, y: "center" }, size: table.MIN_CELL_DIM });
+        const field = get("#top-left .lyra-text--editable");
+        expect(field.classList).toContain("lyra-text--overflow-fade");
+        const lines = linesOf("top-left");
+        expect(lines).toHaveLength(1);
+        expect(box.left(lines[0])).toBeGreaterThanOrEqual(
+          box.left(cellBox("top-left")),
+        );
+        await userEvent.hover(field);
+        await expect.poll(() => tooltip()?.textContent).toBe(LONG);
+      },
+    );
+
+    it.each(["p", "h1"] as const)(
+      "should have no tooltip when a line in the size %s fits",
+      async (level) => {
+        await show({ level, texts: ["Tank", ""], size: 36 });
+        const field = get("#top-left .lyra-text--editable");
+        await userEvent.hover(field);
+        expect(field.scrollWidth).toBeLessThanOrEqual(field.clientWidth);
+        expect(tooltip()).toBeNull();
+      },
+    );
+
+    it("should show all of the text during an edit", async () => {
+      await show({ editable: true });
+      const field = get("#top-left .lyra-text--editable");
+      await userEvent.dblClick(field);
+      await expect.element(field).toHaveAttribute("contenteditable", "true");
+      await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{ArrowRight}");
+      const last = linesOf("top-left").at(-1);
+      assertDefined(last, "no line");
+      expect(box.bottom(last)).toBeLessThanOrEqual(box.bottom(cellBox("top-left")) + 1);
+    });
+
+    it.each(["Tank", ""])(
+      "should start an edit of %o on a double click beside the text",
+      async (value) => {
+        await show({ editable: true, texts: [value, ""], size: 80 });
+        const cell = get("#top-left");
+        const field = get("#top-left .lyra-text--editable");
+        await userEvent.dblClick(cell, { position: { x: 50, y: 6 } });
+        await expect.element(field).toHaveAttribute("contenteditable", "true");
+      },
+    );
+
+    it("should show its first line again after an edit of the last one", async () => {
+      await show({ editable: true });
+      const field = page.elementLocator(get(".lyra-text--editable"));
+      await userEvent.dblClick(field);
+      await expect.element(field).toHaveAttribute("contenteditable", "true");
+      await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{ArrowRight} more");
+      expect(isFirstLineIn()).toBe(false);
+      await userEvent.keyboard("{Enter}");
+      await expect.element(field).toHaveAttribute("contenteditable", "false");
+      await expect.poll(isFirstLineIn).toBe(true);
+    });
+  });
+
+  it.each(["readout", "button", "switch", "setpoint", "select"] as const)(
+    "should keep the stored height of the smallest row round a large %s",
+    async (variant) => {
+      const size = table.MIN_CELL_DIM;
+      const config = Cell.defaultConfig(variant);
+      if ("level" in config) config.level = "h1";
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await client.tables.create({
+        project: project.key,
+        name: "small",
+        rows: [
+          { key: "top", size, cells: [{ key: "top-left", config }] },
+          { key: "bottom", size, cells: [{ key: "bottom-left", config }] },
+        ],
+        columns: [{ size: 100 }],
+      });
+      const Layout = await layoutOf(key);
+      await renderThemed(<Layout showIndicators={false} />);
+      await expect.poll(() => document.querySelector("#top-left")).not.toBeNull();
+      const top = box.construct(get("#top-left"));
+      const bottom = box.construct(get("#bottom-left"));
+      expect([box.height(top), box.height(bottom)]).toEqual([size, size]);
+    },
+  );
+
   describe("center", () => {
     it("should center the cells and not the indicators beside them", async () => {
       const Layout = await setup();
@@ -163,6 +368,66 @@ describe("Table layout", () => {
       const painted = await first;
       await expect.poll(() => box.center(cellsBox())).toEqual(CENTER);
       expect(painted).toEqual(box.construct(get("#top-left")));
+    });
+  });
+
+  describe("the free space beside the cells", () => {
+    const measure = async (props: Partial<Table.TableProps>) => {
+      const key = await createTable({});
+      const Layout = await layoutOf(key);
+      const onFreeSpaceChange = vi.fn();
+      const view = (next: Partial<Table.TableProps> = {}): ReactElement => (
+        <Layout
+          showIndicators={false}
+          {...props}
+          {...next}
+          onFreeSpaceChange={onFreeSpaceChange}
+        />
+      );
+      const { rerender } = await renderThemed(view());
+      await expect.element(page.getByText("top left")).toBeInTheDocument();
+      return {
+        key,
+        onFreeSpaceChange,
+        show: async (p = {}) => await rerender(view(p)),
+      };
+    };
+
+    it.each<[string, Partial<Table.TableProps>, Table.FreeSpace]>([
+      ["in the center", {}, { top: 160, right: 200, bottom: 160 }],
+      ["at the top left", { centered: false }, { top: 0, right: 400, bottom: 320 }],
+    ])("should tell the space of a table %s, once", async (_, props, space) => {
+      const { onFreeSpaceChange, show } = await measure(props);
+      await expect.poll(() => onFreeSpaceChange.mock.lastCall).toEqual([space]);
+      onFreeSpaceChange.mockClear();
+      await show({ selected: ["top-left"] });
+      expect(onFreeSpaceChange).not.toHaveBeenCalled();
+    });
+
+    it("should follow the labels, the place, and the columns", async () => {
+      const { key, onFreeSpaceChange, show } = await measure({ centered: false });
+      const last = () => onFreeSpaceChange.mock.lastCall?.[0];
+      await expect.poll(last).toEqual({ top: 0, right: 400, bottom: 320 });
+      await show({ showIndicators: true });
+      await expect.poll(() => last().top).toBeGreaterThan(0);
+      const { top, right, bottom } = last();
+      expect({ right, bottom }).toEqual({ right: 400 - top, bottom: 320 - top });
+      const { columns } = await client.tables.retrieve(key);
+      await client.tables.dispatch(
+        key,
+        table.resizeCol({ key: columns[0].key, size: 700 }),
+      );
+      await expect.poll(last).toEqual({ top, right: right - 600, bottom });
+    });
+
+    it("should tell nothing while the table is hidden", async () => {
+      const { onFreeSpaceChange, show } = await measure({ visible: false });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(onFreeSpaceChange).not.toHaveBeenCalled();
+      await show({ visible: true });
+      await expect
+        .poll(() => onFreeSpaceChange.mock.lastCall)
+        .toEqual([{ top: 160, right: 200, bottom: 160 }]);
     });
   });
 
@@ -670,13 +935,17 @@ describe("Table layout", () => {
     const colorOf = (text: string) =>
       computed(page.getByText(text, { exact: true }).element(), "color");
 
+    // The colors are solid, because the cells scroll under the labels.
     it("should light its row and its column, and no other", async () => {
       const Layout = await setup();
       await renderThemed(
         <Layout editable showIndicators selected={["bottom-right"]} />,
       );
       await expect.element(page.getByText("A", { exact: true })).toBeVisible();
-      const lit = resolve("var(--pluto-primary-z-15)", "background-color");
+      const lit = resolve(
+        "color-mix(in srgb, var(--pluto-primary-z) 15%, var(--pluto-gray-l0))",
+        "background-color",
+      );
       const plain = resolve("var(--pluto-gray-l2)", "background-color");
       expect(["1", "2", "A", "B"].map(fillOf)).toEqual([plain, lit, plain, lit]);
       expect(colorOf("2")).toBe(resolve("var(--pluto-gray-l11)"));

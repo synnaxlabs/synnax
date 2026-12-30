@@ -51,7 +51,7 @@ describe("arc editor toolbar", () => {
     });
     await renderToolbar(arc.key);
     expect(await screen.findByText(arc.name)).toBeTruthy();
-    expect(await screen.findByText("No content")).toBeTruthy();
+    expect(await screen.findByText("No properties to configure")).toBeTruthy();
   });
 
   it("renders the toolbar for a graph-mode arc", async () => {

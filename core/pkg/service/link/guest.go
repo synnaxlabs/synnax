@@ -77,11 +77,15 @@ func (s *Service) enterAsGuest(
 		return nil, err
 	}
 	if p.refusal.Load() != nil {
-		// The other Core can refuse a type that its release does not have.
-		scope.Permissions = lo.Filter(
+		// An update needs no other right.
+		scope.Permissions = lo.FilterMap(
 			scope.Permissions,
-			func(granted auth.Permission, _ int) bool {
-				return granted.Types[0] == resource.TypeBuiltin
+			func(granted auth.Permission, _ int) (auth.Permission, bool) {
+				return auth.Permission{
+					Types:   granted.Types,
+					Actions: []access.Action{access.ActionUpdate},
+				}, granted.Types[0] == resource.TypeBuiltin &&
+					slices.Contains(granted.Actions, access.ActionUpdate)
 			},
 		)
 	}

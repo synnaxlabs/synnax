@@ -25,20 +25,6 @@
 
 namespace synnax::channel {
 
-inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
-    return CommandStatePair{
-        .command = parser.required_field<Key>("command"),
-        .state = parser.field<std::optional<Key>>("state"),
-    };
-}
-
-inline x::json::json CommandStatePair::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["command"] = this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
-    return j;
-}
-
 inline Channel Channel::parse(x::json::Parser parser) {
     Channel result{
         .key = parser.field<Key>("key", Key(0)),
@@ -56,6 +42,7 @@ inline Channel Channel::parse(x::json::Parser parser) {
         ),
         .path = parser.field<std::optional<std::string>>("path"),
         .description = parser.field<std::string>("description", ""),
+        .unit = parser.field<std::string>("unit", ""),
     };
     if (!parser.field_has_err("description") &&
         x::json::code_points(result.description) > 1024)
@@ -74,6 +61,7 @@ inline x::json::json Channel::to_json() const {
     j["concurrency"] = this->concurrency;
     if (this->path.has_value()) j["path"] = *this->path;
     j["description"] = this->description;
+    j["unit"] = this->unit;
     return j;
 }
 

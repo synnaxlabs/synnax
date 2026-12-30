@@ -24,7 +24,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { id, type timer } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, inject, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Project } from "@/feature/project";
@@ -32,6 +32,13 @@ import { createSample, deleteSample, sampleExists } from "@/feature/project/test
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { MemoryKV, type TestStore } from "@/testutil";
+
+declare module "vitest" {
+  export interface ProvidedContext {
+    /** Whether the test Core must run its embedded Driver. */
+    synnaxTestDriver: boolean;
+  }
+}
 
 const client = createTestClient();
 
@@ -76,6 +83,23 @@ const retrieveSequence = async (sample: Sample): Promise<arc.Arc> => {
   return sequence;
 };
 
+/**
+ * Checks that the embedded Driver runs the Arc programs. The Core can also run them
+ * itself, so without this check a Core with no Driver passes every spec.
+ */
+const expectOnEmbeddedDriver = async (sample: Sample): Promise<void> => {
+  // Only the Driver has the Modbus integration. The Core's own rack does not.
+  const drivers = await client.racks.retrieve({
+    where: {
+      embedded: { eq: true },
+      integrations: { any: ["modbus"] },
+    },
+  });
+  expect(drivers, "embedded Drivers of the test Core").toHaveLength(1);
+  const tasks = await client.tasks.retrieve({ arcs: sample.arcs });
+  expect(tasks.map((t) => t.rack)).toEqual([drivers[0].key, drivers[0].key]);
+};
+
 describe("Sample project", () => {
   let created: Sample | undefined;
 
@@ -111,6 +135,7 @@ describe("Sample project", () => {
       );
     await open();
     const sample = await waitForSample(palette.store);
+    if (inject("synnaxTestDriver")) await expectOnEmbeddedDriver(sample);
     return { store: palette.store, sample, open, waitForOpened };
   };
 
@@ -326,7 +351,7 @@ describe("Sample project", () => {
     }
   });
 
-  it("should move the schematic out of its group on a reset", async () => {
+  it("should move the schematic out of its folder on a reset", async () => {
     const { sample, open, waitForOpened } = await openFromPalette();
     const folder = await client.groups.create({
       parent: project.resourceID(sample.project),

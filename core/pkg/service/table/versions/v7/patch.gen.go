@@ -86,6 +86,18 @@ func (cv *Cell) Patch(c patch.Cursor) error {
 			})
 		}
 		return cv.Borders.Patch(c)
+	case "align":
+		if c = c.Next(); c.Done() || cv.Align == nil {
+			return patch.OptionalValue(&cv.Align, c)
+		}
+		next := *cv.Align
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cv.Align = &next
+		return nil
+	case "merge":
+		return patch.OptionalValue(&cv.Merge, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -172,6 +184,10 @@ func (t *Table) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&t.Gridlines, c.Next(), func(def *Table) {
 			t.Gridlines = def.Gridlines
 		})
+	case "frozen_row":
+		return patch.OptionalValue(&t.FrozenRow, c.Next())
+	case "frozen_column":
+		return patch.OptionalValue(&t.FrozenColumn, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -276,10 +292,6 @@ func (tcc *TextCellConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tcc.Weight, c.Next(), func(def *TextCellConfig) {
 			tcc.Weight = def.Weight
 		})
-	case "align":
-		return patch.Defaulted(&tcc.Align, c.Next(), func(def *TextCellConfig) {
-			tcc.Align = def.Align
-		})
 	case "text_color":
 		if c = c.Next(); c.Done() || tcc.TextColor == nil {
 			return patch.OptionalValue(&tcc.TextColor, c)
@@ -339,16 +351,6 @@ func (rcc *ReadoutCellConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&rcc.Level, c.Next(), func(def *ReadoutCellConfig) {
 			rcc.Level = def.Level
 		})
-	case "location":
-		if c = c.Next(); c.Done() || rcc.Location == nil {
-			return patch.OptionalValue(&rcc.Location, c)
-		}
-		next := *rcc.Location
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		rcc.Location = &next
-		return nil
 	case "sparkline":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&rcc.Sparkline, c, func(def *ReadoutCellConfig) {

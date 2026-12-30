@@ -84,9 +84,3 @@ export const Icon = ({
     />
   );
 };
-
-/** Focus keeps only the parts of the legend line under the pointer bright. */
-export const Focus = (): null => {
-  Lens.useFocus(Control.Parts.useRead((s) => s.getFocus()) ?? null);
-  return null;
-};

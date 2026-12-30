@@ -127,7 +127,7 @@ describe("Label.Select", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     const { rerender } = render(renderField([createdBefore.key]), { wrapper });
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
-    fireEvent.click(await screen.findByText("New label"));
+    fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
     fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },
@@ -156,7 +156,7 @@ describe("Label.Select", () => {
     );
     // A trigger that holds labels opens through its add button.
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
-    fireEvent.click(await screen.findByText("New label"));
+    fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
     fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },
@@ -192,6 +192,25 @@ describe("Label.Select", () => {
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     const [created] = await client.labels.retrieve({ name: [name] });
     expect(onChange.mock.calls[0][0]).toEqual([existing.key, created.key]);
+  });
+
+  it("should show the Core's refusal of a taken name in the create modal", async () => {
+    const existing = await createTestLabel(client);
+    const onChange = vi.fn();
+    await renderSelect(<Label.SelectMultiple value={[]} onChange={onChange} />);
+    const name = createTestLabelName(client);
+    await openAndSearch(name);
+    fireEvent.click(await screen.findByText(`Create label "${name}"`));
+    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+      target: { value: existing.name },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(
+      await screen.findByText(`A label named ${existing.name} already exists`),
+    ).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("should hide the create option while the search matches a label name in any case", async () => {

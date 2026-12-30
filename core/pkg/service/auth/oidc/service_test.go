@@ -510,10 +510,13 @@ var _ = Describe("Service", func() {
 				Expect(user.ResourceID(link.User)).To(Equal(identity.Subject))
 			},
 		)
-		It("Should name a user without a name claim", func(ctx SpecContext) {
+		DescribeTable("Should name a user whose name claim is", func(
+			ctx SpecContext, name, expected string,
+		) {
 			code := uuid.New().String()
 			provider.Grant(code, testutil.Grant{
 				Subject: uuid.New().String(), Verifier: "v", RedirectURI: redirect,
+				Name: name,
 			})
 			identity := MustSucceed(
 				svc.Authenticate(ctx, proof(credentials("idp", code, "v"))),
@@ -523,8 +526,12 @@ var _ = Describe("Service", func() {
 				Where(user.MatchKeys(uuid.MustParse(identity.Subject.Key))).
 				Entry(&u).
 				Exec(ctx, db)).To(Succeed())
-			Expect(u.Name).To(Equal("Unnamed user"))
-		})
+			Expect(u.Name).To(Equal(expected))
+		},
+			Entry("missing", "", "Unnamed user"),
+			Entry("blank", " ", "Unnamed user"),
+			Entry("padded", " Ada Lovelace ", "Ada Lovelace"),
+		)
 		It(
 			"Should keep the same account ID at two issuers apart",
 			func(ctx SpecContext) {

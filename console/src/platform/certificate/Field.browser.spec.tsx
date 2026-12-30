@@ -186,7 +186,7 @@ const open = async (shown: string): Promise<void> => {
 
 const openCreate = async (): Promise<void> => {
   await open("Select a certificate");
-  fireEvent.click(await screen.findByText("New certificate"));
+  fireEvent.click(await screen.findByText("Create certificate"));
   await screen.findByLabelText("Certificate name");
 };
 
@@ -403,7 +403,7 @@ describe("Certificate.Field", () => {
     await renderField("", { as: reader });
     await open("Select a certificate");
     await findOption("certificate", c.name);
-    expect(screen.queryByText("New certificate")).toBeNull();
+    expect(screen.queryByText("Create certificate")).toBeNull();
   });
 
   it("offers no file browser to a user who can update only tasks", async () => {
@@ -612,7 +612,7 @@ describe("Certificate.Field", () => {
     const c = await createStored();
     const { onChange } = await renderField(c.key);
     await open(c.name);
-    fireEvent.click(await screen.findByText("New certificate"));
+    fireEvent.click(await screen.findByText("Create certificate"));
     fireEvent.click(findButton("Cancel"));
     await waitFor(() => expect(screen.queryByLabelText("Certificate name")).toBeNull());
     await act(async () => {});

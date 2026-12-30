@@ -60,23 +60,18 @@ func (f *freeWriteAlignments) reserve(
 }
 
 func (s *Service) newFree(
-	mode Mode,
-	sync bool,
+	cfg Config,
 	a *aligner,
-	group uint32,
 	g *gates,
 	release func(),
 ) StreamWriter {
 	return &freeWriter{
-		sync:         sync,
-		writes:       s.cfg.Writes,
-		relayStopped: s.cfg.RelayStopped,
-		mode:         mode,
-		group:        group,
-		aligner:      a,
-		gates:        g,
-		controls:     s.controls,
-		release:      release,
+		svc:     s,
+		cfg:     cfg,
+		sync:    *cfg.Sync,
+		aligner: a,
+		gates:   g,
+		release: release,
 	}
 }
 
@@ -84,21 +79,16 @@ func (s *Service) newFree(
 // leased virtual channels of a writer with no stored channels.
 type freeWriter struct {
 	branch
+	svc     *Service
+	cfg     Config
 	aligner *aligner
-	// writes is where the writer sends its frames for the relay to stream.
-	writes       confluence.Inlet[relay.Response]
-	relayStopped <-chan struct{}
-	mode         Mode
 	// gates gate the writes of the writer on its control of each leased virtual
 	// channel. Free channels have no control, so gates is nil when the writer holds no
 	// leased virtual channel.
-	gates    *gates
-	controls *controls
+	gates *gates
 	// release releases the writer's hold on its leased virtual channels. It is nil for
 	// a writer that holds none.
 	release func()
-	// group is the writer group identifier, used for server-side deduplication.
-	group uint32
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
@@ -112,7 +102,7 @@ func (w *freeWriter) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	sCtx.Go(func(ctx context.Context) error {
 		if w.release != nil {
 			defer func() {
-				w.controls.notify(w.gates.release())
+				w.svc.controls.notify(w.gates.release())
 				w.release()
 			}()
 		}
@@ -137,18 +127,13 @@ func (w *freeWriter) exec(
 			refused = refused || len(w.gates.dropped) > 0
 		}
 		w.writeRefused = w.writeRefused || refused
-		if w.mode.stream() {
-			if err := sendWrite(
-				ctx,
-				w.writes,
-				w.relayStopped,
-				relay.Response{
-					Frame:   w.aligner.align(fr),
-					Group:   w.group,
-					Repeats: w.aligner.repeats(fr),
-					Aligned: w.aligner.kept,
-				},
-			); err != nil {
+		if w.cfg.Mode.stream() {
+			if err := w.svc.sendWrite(ctx, relay.Response{
+				Frame:   w.aligner.align(fr),
+				Group:   w.cfg.ControlSubject.Group,
+				Repeats: w.aligner.repeats(fr),
+				Aligned: w.aligner.kept,
+			}); err != nil {
 				return 0, false, err
 			}
 		}
@@ -165,7 +150,7 @@ func (w *freeWriter) exec(
 		if err != nil {
 			return 0, false, err
 		}
-		w.controls.notify(transfers)
+		w.svc.controls.notify(transfers)
 	case CommandOpen, CommandEndDomain:
 		fallthrough
 	default:

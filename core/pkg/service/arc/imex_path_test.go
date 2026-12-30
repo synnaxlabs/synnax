@@ -511,9 +511,7 @@ var _ = Describe("ImEx paths", func() {
 					Virtual:  true,
 					RawKey:   channel.FreeKey,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &top)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &top)
 				path := folder + "." + name
 				text := "func f() f32 { return " + path + " }\n" +
 					"func g() f64 { return " + name + " }"

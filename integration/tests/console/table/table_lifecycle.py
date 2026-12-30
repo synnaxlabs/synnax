@@ -190,11 +190,11 @@ class TableLifecycle(ConsoleCase):
         self.log("Testing sparkline in readout cell")
 
         table.show_sparkline(row=1, col=0)
-        table.expect_value_position(row=1, col=0, position="Left")
-        table.set_value_position(row=1, col=0, position="Bottom right")
+        table.expect_aligned(1, 0, "Left", "Middle")
+        table.align(1, 0, "Right", "Bottom")
         # Another cell takes the form, so the first one reads its stored settings.
         table.select_cell(0, 0)
-        table.expect_value_position(row=1, col=0, position="Bottom right")
+        table.expect_aligned(1, 0, "Right", "Bottom")
 
     def test_open_table_from_resources(self) -> None:
         """Test opening a table by double-clicking in the project resources toolbar."""

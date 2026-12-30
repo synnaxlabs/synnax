@@ -12,6 +12,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -125,10 +126,14 @@ class Node : public node::Node {
     /// swap gives the old buffers back for the next run.
     std::vector<x::telem::Series> scratch;
     std::vector<x::telem::Series> scratch_time;
-    std::vector<bool> string_inputs;
+    /// @brief marks the inputs that the guest takes as a handle to a str.
+    std::vector<bool> handle_inputs;
+    /// @brief views each sample of each streamed handle input in this cycle.
+    std::vector<std::vector<std::string_view>> samples;
     std::vector<bool> chan_inputs;
     std::vector<bool> var_inputs;
-    std::vector<bool> string_outputs;
+    /// @brief marks the outputs that the guest gives as a handle to a str.
+    std::vector<bool> handle_outputs;
     std::vector<SampleReader> readers;
     std::vector<SampleWriter> writers;
     std::shared_ptr<stl::strings::State> str_state;
@@ -177,15 +182,16 @@ public:
         this->var_inputs.resize(node.inputs.size());
         for (size_t i = 0; i < node.inputs.size(); i++)
             this->var_inputs[i] = node.inputs[i].type.kind == types::Kind::VarRef;
-        this->string_inputs.resize(func_ir.inputs.size());
+        this->handle_inputs.resize(func_ir.inputs.size());
+        this->samples.resize(func_ir.inputs.size());
         this->chan_inputs.resize(func_ir.inputs.size());
         for (size_t i = 0; i < func_ir.inputs.size(); i++) {
-            this->string_inputs[i] = func_ir.inputs[i].type.kind == types::Kind::String;
+            this->handle_inputs[i] = func_ir.inputs[i].type.kind == types::Kind::String;
             this->chan_inputs[i] = func_ir.inputs[i].type.kind == types::Kind::Chan;
         }
-        this->string_outputs.resize(func_ir.outputs.size());
+        this->handle_outputs.resize(func_ir.outputs.size());
         for (size_t i = 0; i < func_ir.outputs.size(); i++)
-            this->string_outputs[i] = func_ir.outputs[i].type.kind ==
+            this->handle_outputs[i] = func_ir.outputs[i].type.kind ==
                                       types::Kind::String;
         if (const auto [idx, err] = this->state.resolve_input("$sel"); !err)
             this->sel_idx = idx;
@@ -210,6 +216,11 @@ public:
     }
 
 private:
+    /// @brief returns a new handle to the value of a handle input that sample holds.
+    int32_t input_handle(const std::string_view sample) {
+        return static_cast<int32_t>(this->str_state->create(std::string(sample)));
+    }
+
     x::errors::Error run(node::Context &ctx) {
         // A $sel-only change re-points without emitting; the value fires on the
         // next input.
@@ -234,10 +245,8 @@ private:
             if (!this->var_inputs[i]) continue;
             const auto t = this->state.ref_input(i);
             if (t == nullptr || t->empty()) return x::errors::NIL;
-            if (this->string_inputs[i])
-                this->inputs[i] = static_cast<int32_t>(
-                    this->str_state->create(t->at<std::string>(-1))
-                );
+            if (this->handle_inputs[i])
+                this->inputs[i] = this->input_handle(t->at<std::string>(-1));
             else
                 this->inputs[i] = t->at(-1);
         }
@@ -265,16 +274,15 @@ private:
         for (auto &offset: this->offsets)
             offset = 0;
 
-        // String outputs are variable-density and cannot be resize'd. Their
-        // data buffer is built once at the end of the loop from accumulated
-        // strings. Numeric outputs are pre-sized here so set() can do
-        // fixed-stride writes per sample.
-        std::vector<std::vector<std::string>> string_results;
+        // A handle output has a variable length, so its samples go to an empty buffer.
+        // Numeric outputs are pre-sized here so set() can do fixed-stride writes per
+        // sample.
         for (size_t i = 0; i < this->ir.outputs.size(); i++) {
-            if (this->string_outputs[i]) {
-                if (string_results.empty())
-                    string_results.resize(this->ir.outputs.size());
-                string_results[i].reserve(max_length);
+            if (this->handle_outputs[i]) {
+                const auto &data_type = this->state.output(i)->data_type();
+                if (this->scratch[i].data_type() != data_type)
+                    this->scratch[i] = x::telem::Series(data_type, 0);
+                this->scratch[i].clear();
             } else {
                 size_scratch(this->scratch[i], *this->state.output(i), max_length);
             }
@@ -326,7 +334,7 @@ private:
         bool trapped = false;
         bool batched = false;
         if (auto *batch = this->func.batch();
-            batch != nullptr && max_length > 1 && !this->string_outputs[0]) {
+            batch != nullptr && max_length > 1 && !this->handle_outputs[0]) {
             std::vector<const x::telem::Series *> series(this->ir.inputs.size());
             for (size_t j = 0; j < this->ir.inputs.size(); j++)
                 if (this->ir.inputs[j].value.is_null())
@@ -360,10 +368,18 @@ private:
         }
         if (!batched) {
             this->readers.resize(this->ir.inputs.size());
-            for (size_t j = 0; j < this->ir.inputs.size(); j++)
-                if (this->ir.inputs[j].value.is_null() && !this->chan_inputs[j] &&
-                    !this->var_inputs[j])
-                    this->readers[j] = reader_for(this->state.input(j)->data_type());
+            for (size_t j = 0; j < this->ir.inputs.size(); j++) {
+                if (!this->ir.inputs[j].value.is_null() || this->chan_inputs[j] ||
+                    this->var_inputs[j])
+                    continue;
+                const auto &input = *this->state.input(j);
+                // A variable-length series finds a sample by a scan from its start, so
+                // the loop must not index it per sample.
+                if (this->handle_inputs[j])
+                    input.view_samples(this->samples[j]);
+                else
+                    this->readers[j] = reader_for(input.data_type());
+            }
             this->writers.resize(this->ir.outputs.size());
             for (size_t j = 0; j < this->ir.outputs.size(); j++)
                 this->writers[j] = writer_for(this->state.output(j)->data_type());
@@ -376,15 +392,12 @@ private:
                 const auto &input_series = this->state.input(j);
                 const auto input_len = static_cast<int>(input_series->size());
                 const auto idx = i % input_len;
-                if (!this->string_inputs[j]) {
+                if (this->handle_inputs[j]) {
+                    this->inputs[j] = this->input_handle(this->samples[j][idx]);
+                } else {
                     this->inputs[j] = this->readers[j] != nullptr
                                         ? this->readers[j](*input_series, idx)
                                         : input_series->at(idx);
-                } else {
-                    // String channels are variable-length but WASM expects
-                    // i32 handles. Convert inline.
-                    const auto s = input_series->at<std::string>(idx);
-                    this->inputs[j] = static_cast<int32_t>(this->str_state->create(s));
                 }
             }
 
@@ -412,12 +425,12 @@ private:
             for (size_t j = 0; j < results.size(); j++) {
                 const auto &[value, changed] = results[j];
                 if (!changed) continue;
-                if (this->string_outputs[j]) {
+                if (this->handle_outputs[j]) {
                     // WASM returned an i32 string handle; materialize it
                     // to its actual string value, mirroring the input-side
                     // conversion above.
                     const auto handle = static_cast<uint32_t>(std::get<int32_t>(value));
-                    string_results[j].push_back(this->str_state->get(handle));
+                    this->scratch[j].write_bytes(this->str_state->get(handle));
                 } else if (this->writers[j] != nullptr) {
                     this->writers[j](this->scratch[j], this->offsets[j], value);
                 } else {
@@ -441,12 +454,8 @@ private:
             if (off == 0) continue;
             auto &out = this->state.output(j);
             auto &out_time = this->state.output_time(j);
-            if (this->string_outputs[j]) {
-                *out = x::telem::Series(string_results[j], x::telem::STRING_T);
-            } else {
-                this->scratch[j].resize(off);
-                std::swap(*out, this->scratch[j]);
-            }
+            if (!this->handle_outputs[j]) this->scratch[j].resize(off);
+            std::swap(*out, this->scratch[j]);
             this->scratch_time[j].resize(off);
             std::swap(*out_time, this->scratch_time[j]);
             out->alignment = alignment_sum;

@@ -9,17 +9,23 @@
 
 import "@/table/cells/StaleBadge.css";
 
+import type { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Staleness } from "@/vis/staleness";
 
+export interface StaleBadgeProps {
+  /** The top corner of the cell that holds the clock. */
+  side?: location.X;
+}
+
 /**
- * Shows in the top left corner of a cell that its reading is stale. It goes directly in
- * the content of the cell, so it takes the rounded corner of the cell.
+ * Shows in a top corner of a cell that its reading is stale. It goes directly in the
+ * content of the cell, so it takes the rounded corner of the cell.
  */
-export const StaleBadge = (): ReactElement => (
-  <div className={CSS.BE("table", "stale")}>
+export const StaleBadge = ({ side = "left" }: StaleBadgeProps): ReactElement => (
+  <div className={CSS.cls(CSS.BE("table", "stale"), CSS.loc(side))}>
     <Staleness.Badge />
   </div>
 );
