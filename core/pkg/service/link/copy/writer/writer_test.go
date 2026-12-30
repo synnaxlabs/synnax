@@ -194,7 +194,8 @@ var _ = Describe("Writer", func() {
 	It("Should end more domains in one write than a link has room for answers", func(
 		ctx SpecContext,
 	) {
-		const clocks, domains = 20, 1000
+		// A Writer that takes no answers while it writes stops after about 4000 ends.
+		const clocks, domains = 20, 300
 		coreA, coreB := testutil.Serve(ctx, "Core A"), testutil.Serve(ctx, "Core B")
 		session := MustSucceed(coreA.Link.Session(
 			ctx, coreA.LinkTo(ctx, coreB, "Core B"),
