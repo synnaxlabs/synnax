@@ -348,8 +348,7 @@ type queuedFill struct {
 }
 
 // moveBack moves back the positions that a delete or a loss made wrong, and those of
-// the
-// sender.
+// the sender.
 func (r *reader) moveBack(ctx context.Context) error {
 	back, ids := r.engine.cfg.Fills.takeBack()
 	if len(back) == 0 {

@@ -118,9 +118,8 @@ func (r *progressRegistry) drop(key task.Key) {
 // time: the reader of the task leaves out what its position still covers.
 //
 // A delete or a loss of the newest samples also moves positions back, to the end of
-// what
-// storage still holds, since storage reports no write after that end. The end is read
-// here, as a later read can see a write that came after the change.
+// what storage still holds, since storage reports no write after that end. The end is
+// read here, as a later read can see a write that came after the change.
 func (r *progressRegistry) onHistoryChange(
 	_ context.Context,
 	c framer.HistoryChange,
