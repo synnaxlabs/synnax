@@ -132,7 +132,10 @@ func (s *Service) retrievePassword(
 	if errors.Is(err, query.ErrNotFound) {
 		return password.Password{}, false, nil
 	}
-	return p, err == nil, err
+	if err != nil {
+		return password.Password{}, false, err
+	}
+	return p, true, nil
 }
 
 // assertPassword returns a validation error unless given is empty exactly when the user
