@@ -694,6 +694,10 @@ describe("queries", () => {
     ])("should refuse an existing key that is %s", async (_, key, message) => {
       const { rng, result, fill } = await renderCreateMetadataForm("kv_existing");
       await rng.metadata.create(key, "Ada");
+      // The form keeps a refusal only when a field shows the key.
+      act(() => {
+        result.current.form.addFocusHandler(pair.key, () => {});
+      });
       fill(key, "Grace");
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
       expect(result.current.form.get(pair.key).status.message).toBe(message);
