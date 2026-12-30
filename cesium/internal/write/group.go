@@ -24,6 +24,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/read"
@@ -626,7 +627,7 @@ func (w *groupWriter) openState(ctx context.Context, cfg state.WriterConfig) err
 	}
 	st, err := w.e.State.OpenWriter(ctx, cfg)
 	if err != nil {
-		return err
+		return w.stateError(err)
 	}
 	w.st = st
 	if err = w.takeOver(w.keys, cfg.Start); err != nil {
@@ -835,7 +836,8 @@ func (w *groupWriter) claimRoom(ctx context.Context) error {
 	}
 	room, err := w.st.ClaimFor(ctx, first, last)
 	if taken, ok := errors.AsType[state.TakenError](err); ok {
-		return newLate(w.named(), first, taken.Last, w.timeError(err))
+		err = w.stateError(channel.Wrap(taken.Key, err))
+		return newLate(w.named(), first, taken.Last, err)
 	} else if err != nil {
 		return err
 	}
@@ -1140,6 +1142,17 @@ func (w *groupWriter) timed() channel.Key {
 // timeError returns err, an error of the stamps of the current write, with the name of
 // a channel that they time.
 func (w *groupWriter) timeError(err error) error { return channel.Wrap(w.timed(), err) }
+
+// stateError returns err, an error of the state, with the name of a channel that the
+// clock of w times where err names the clock. A refusal by another writer keeps the
+// key, since the caller of w takes that key over.
+func (w *groupWriter) stateError(err error) error {
+	named, ok := errors.AsType[channel.Error](err)
+	if !ok || named.Key != w.clock || errors.Is(err, claim.ErrHeld) {
+		return err
+	}
+	return w.timeError(named.Err)
+}
 
 // subject returns the channel that an error of the series of key names, and the word
 // for what the series holds.
@@ -1566,7 +1579,7 @@ func (w *groupWriter) commitRanges(ctx context.Context) error {
 	}
 	backfills, err := w.st.Commit(w.withheld, w.commits...)
 	if err != nil {
-		return err
+		return w.stateError(err)
 	}
 	for _, b := range backfills {
 		c := w.commits[b.Commit]

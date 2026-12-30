@@ -11,7 +11,6 @@ import { READ_TYPE, WRITE_TYPE } from "@/feature/modbus/task/types";
 import { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
-export * from "@/feature/modbus/task/bindings";
 export * from "@/feature/modbus/task/commands";
 export * from "@/feature/modbus/task/create";
 export * from "@/feature/modbus/task/integration";

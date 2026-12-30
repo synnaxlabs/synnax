@@ -528,7 +528,10 @@ var _ = Describe("Check pass that cuts a clock beside other changes", func() {
 		p, _ := holdKeys(ctx, parted, fell, [2]int{0, 4})
 		Expect(commit(ctx, p, 30, 99)).To(SatisfyAll(
 			MatchError(state.ErrWriteConflict),
-			MatchError(ContainSubstring("key 2 holds the sample at alignment")),
+			MatchError(
+				ContainSubstring("channel <2>: commit of 1 samples at alignment"),
+			),
+			MatchError(ContainSubstring("on clock stamps with no check yet")),
 		))
 		p.release()
 		p.rounds(1)

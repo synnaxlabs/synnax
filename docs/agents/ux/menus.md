@@ -62,8 +62,8 @@
   there ends the task, so it closes the whole menu. A submenu that toggles values, such
   as Labels, stays open.
 - The heading of a group in an explorer has its own menu: it opens the task or device,
-  selects the items of the group, and expands or collapses every group. It never
-  deletes, renames, or moves.
+  selects the items of the group, downloads the data of its channels, and expands or
+  collapses every group. It never deletes, renames, or moves.
 - An item for an integration, such as "Upload to Sift", shows only while the Core has
   that integration.
 - A submenu of targets keeps a target that already has the change, with a check, and
@@ -78,6 +78,9 @@
   (`Icon.None`), such as "No parent". It is pinned under the list, below a divider, and
   it shows during a search. A click on the current value to clear it is not sufficient,
   because users do not find it.
+- One divider, as wide as an option, separates the list of a select from the options and
+  buttons pinned under it. `Select` draws it when its `footer` starts with an option or
+  a button, so a caller never adds one. A text hint there has no divider.
 - A select of things users make, such as labels or ranges, creates them in place. With
   an empty search, a pinned "New <noun>" opens the create modal. While the user types,
   it changes to "Create <noun> "text"", which creates the item at once and picks it. An
