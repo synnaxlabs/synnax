@@ -28,6 +28,7 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/patch"
 	telemtestutil "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -120,6 +121,12 @@ var _ = Describe("Folder signals", Ordered, func() {
 			folder.SetPayload{Path: []string{path}, Value: value},
 		)
 	}
+	// received returns the set of path to value as JSON decodes it.
+	received := func(path string, value any) folder.Action {
+		a := set(path, value)
+		a.Set.Guards = []patch.Guard{}
+		return a
+	}
 
 	It("Should send a create with its dispatch key", func(ctx SpecContext) {
 		stream(ctx)
@@ -143,7 +150,7 @@ var _ = Describe("Folder signals", Ordered, func() {
 		Expect(batches).To(HaveLen(1))
 		Expect(batches[0].Key).To(Equal(d.Key))
 		Expect(batches[0].DispatchKey).To(Equal("dk"))
-		Expect(batches[0].Actions).To(Equal([]folder.Action{set("name", "core")}))
+		Expect(batches[0].Actions).To(Equal([]folder.Action{received("name", "core")}))
 		write(ctx, func(w arc.Writer) error {
 			return w.Move(ctx, root, to.Key, d.ResourceID())
 		})
@@ -151,7 +158,7 @@ var _ = Describe("Folder signals", Ordered, func() {
 		Expect(batches).To(HaveLen(1))
 		Expect(batches[0].Key).To(Equal(d.Key))
 		Expect(batches[0].Actions).
-			To(Equal([]folder.Action{set("parent", to.Key.String())}))
+			To(Equal([]folder.Action{received("parent", to.Key.String())}))
 	})
 
 	It("Should send the new project of a folder and of each folder in it", func(
@@ -174,6 +181,6 @@ var _ = Describe("Folder signals", Ordered, func() {
 		Expect(batches[1].Key).To(Equal(child.Key))
 		Expect(batches[1].DispatchKey).To(BeEmpty())
 		Expect(batches[1].Actions).
-			To(Equal([]folder.Action{set("project", p.Key.String())}))
+			To(Equal([]folder.Action{received("project", p.Key.String())}))
 	})
 })
