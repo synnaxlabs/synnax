@@ -155,7 +155,7 @@ var _ = Describe("Restart frame limits", func() {
 			} else {
 				full.Store(true)
 				failure = syscall.ENOSPC
-				input = logSpaceFS{FS: fs, full: &full}
+				input = noLogSpace(fs, &full)
 			}
 		}
 		reports := make(chan error, 4)

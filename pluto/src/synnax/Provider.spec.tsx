@@ -207,6 +207,48 @@ describe("Synnax.Provider", () => {
       expect(result.current).toBe(CONNECTED);
       unmount();
     });
+
+    describe("unreachable", () => {
+      const LOADING: connection.Status = {
+        ...connection.DEFAULT_STATUS,
+        variant: "loading",
+        message: "Reconnecting",
+      };
+      const createError = (reason: "unreachable" | "auth"): connection.Status => ({
+        ...connection.DEFAULT_STATUS,
+        variant: "error",
+        message: "Failed",
+        details: { ...connection.DEFAULT_STATUS.details, reason },
+      });
+
+      /** Applies each status in turn and returns what the hook gave after it. */
+      const readAfter = (...statuses: connection.Status[]): boolean[] => {
+        const { control, wrapper } = createStatusWrapper();
+        const { result, unmount } = renderHook(Synnax.useUnreachable, { wrapper });
+        const seen = statuses.map((status) => {
+          act(() => control.set(status));
+          return result.current;
+        });
+        unmount();
+        return seen;
+      };
+
+      it("should hold through a retry until the Core answers", () => {
+        expect(
+          readAfter(createError("unreachable"), LOADING, CONNECTED, LOADING),
+        ).toEqual([true, true, false, false]);
+      });
+
+      it("should end when the connection fails for another reason", () => {
+        expect(
+          readAfter(createError("unreachable"), LOADING, createError("auth"), LOADING),
+        ).toEqual([true, true, false, false]);
+      });
+
+      it("should be false while a first connection loads", () => {
+        expect(readAfter(LOADING)).toEqual([false]);
+      });
+    });
   });
 
   it("should keep its client when the error handler changes", () => {
@@ -470,6 +512,48 @@ describe("Synnax.Provider", () => {
         await proxy.close();
       }
     }, 30000);
+  });
+
+  it("should report a Core that goes away as unreachable until it comes back", async () => {
+    disableActEnvironment();
+    const proxy = await createSeverableProxy();
+    const seen: boolean[] = [];
+    const wrapper = ({ children }: PropsWithChildren): ReactElement => (
+      <AetherProvider>
+        <Status.Aggregator log={() => {}}>
+          <Synnax.Provider connParams={connParams}>{children}</Synnax.Provider>
+        </Status.Aggregator>
+      </AetherProvider>
+    );
+    const connParams: SynnaxParams = {
+      ...testClientParams(),
+      host: "localhost",
+      port: proxy.port,
+      retry: {
+        baseInterval: TimeSpan.milliseconds(10),
+        maxInterval: TimeSpan.milliseconds(50),
+        scale: 1.5,
+      },
+    };
+    const { result, unmount } = renderHook(
+      () => {
+        const unreachable = Synnax.useUnreachable();
+        if (seen.at(-1) !== unreachable) seen.push(unreachable);
+        return Synnax.useConnectionStatus().variant;
+      },
+      { wrapper },
+    );
+    try {
+      await waitFor(() => expect(result.current).toEqual("success"));
+      await proxy.sever();
+      await waitFor(() => expect(seen).toEqual([false, true]));
+      await proxy.restore();
+      await waitFor(() => expect(result.current).toEqual("success"));
+      expect(seen).toEqual([false, true, false]);
+    } finally {
+      unmount();
+      await proxy.close();
+    }
   });
 
   it("should replace its client after a login that changes no other parameter", () => {

@@ -179,16 +179,16 @@ const agitator = (tank: Host, parent: string, edges: readonly schematic.Edge[]) 
   const key = id.create();
   const param = mount.param ?? id.create();
   const actions: schematic.Action[] = [];
-  if (mount.param == null) {
-    const nozzles = Node.Tank.add(tank.config.nozzles, held, param, spot.nozzle);
+  if (mount.param == null)
     actions.push(
-      ...schematic.setChanged({
-        key: tank.key,
-        base: tank.config,
-        next: { ...tank.config, nozzles },
+      ...Node.Tank.add({
+        tank: tank.key,
+        config: tank.config,
+        held,
+        key: param,
+        nozzle: spot.nozzle,
       }),
     );
-  }
   const neck = Diagram.snap.GRID;
   const center = xy.translate(tank.position, spot.point);
   const position = xy.sub(

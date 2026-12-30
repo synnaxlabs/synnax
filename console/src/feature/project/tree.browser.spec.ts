@@ -113,11 +113,16 @@ describe("project tree children", () => {
     });
     const l = await client.logs.create({ project: p.key, name: uniqueName("log") });
     await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
-    // The folders of shared items hold no visualizations.
+    // The folders of shared items and of channels hold no visualizations.
     await client.groups.create({
       parent: id,
       scope: "color",
       name: uniqueName("palette"),
+    });
+    await client.groups.create({
+      parent: id,
+      scope: "channel",
+      name: uniqueName("pressure"),
     });
     // The panel strip lists panels, so the project tree leaves them out.
     await client.panels.create({

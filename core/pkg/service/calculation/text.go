@@ -68,15 +68,23 @@ func (s *Service) ReadText(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
-) (string, bool, error) {
+) (resolver.Text, bool, error) {
 	c, err := s.read(ctx, snap, key)
 	if errors.Is(err, query.ErrNotFound) {
-		return "", false, nil
+		return resolver.Text{}, false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return resolver.Text{}, false, err
 	}
-	return c.Expression, true, nil
+	output, err := s.output(ctx, snap, c)
+	if err != nil {
+		return resolver.Text{}, false, err
+	}
+	return resolver.Text{
+		Source:  c.Expression,
+		Project: output.Project,
+		Output:  c.Output,
+	}, true, nil
 }
 
 // KeptChannels returns the keys of the channels that the calculation with key reads, as
@@ -109,15 +117,16 @@ func (s *Service) AnalyzeText(
 	if err != nil {
 		return nil, false, err
 	}
-	var output channel.Channel
-	if err = s.channels.NewRetrieve().
-		Where(channel.MatchKeys(c.Output)).
-		Entry(&output).
-		Exec(ctx, snap); err != nil {
+	output, err := s.output(ctx, snap, c)
+	if err != nil {
 		return nil, false, err
 	}
-	symbols := resolver.NewChecked(s.channels, snap, lookups)
-	result, err := s.newAnalyzer(snap, symbols, lookups).AnalyzeExpression(
+	symbols := resolver.NewChecked(s.channels, snap, output.Project, lookups)
+	result, err := s.newAnalyzer(
+		snap,
+		resolver.ForEvery(symbols),
+		lookups,
+	).AnalyzeExpression(
 		ctx,
 		output,
 		src,

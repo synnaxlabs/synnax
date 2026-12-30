@@ -146,13 +146,13 @@ const isGoAwayRefusal = (err: unknown): boolean =>
 
 const BROWSER_CERTIFICATE_HINT =
   "The server may be down, may not use TLS, or the browser may not trust its " +
-  "certificate";
+  "certificate.";
 
-const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS";
+const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS.";
 
 const MIXED_CONTENT_HINT =
   "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
-  "with TLS, or load the page over HTTP";
+  "with TLS, or load the page over HTTP.";
 
 // Browsers let a page over HTTPS reach a loopback host without TLS.
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$|\.localhost$/i;
@@ -194,6 +194,39 @@ const sizeOf = (body: FetchInit["body"]): number | null => {
   if (body instanceof Blob) return body.size;
   if (isStream(body)) return null;
   return body.byteLength;
+};
+
+const refuseOversize = (size: number | null, url: url.URL): void => {
+  if (size == null || size <= REQUEST_SIZE_LIMIT) return;
+  throw new RequestTooLarge(
+    `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
+      `client sends at most ${REQUEST_SIZE_LIMIT}`,
+    { size, limit: REQUEST_SIZE_LIMIT },
+  );
+};
+
+// A character can take three bytes, and estimateSize counts one.
+const ESTIMATE_LIMIT = REQUEST_SIZE_LIMIT / 4;
+
+// estimateSize adds up about the characters of value as JSON, without encoding it. It
+// stops soon after the sum passes ESTIMATE_LIMIT.
+const estimateSize = (value: unknown): number => {
+  if (typeof value === "string") return value.length + 2;
+  if (typeof value !== "object" || value === null) return 4;
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  let size = 2;
+  if (Array.isArray(value))
+    for (const item of value) {
+      size += estimateSize(item) + 1;
+      if (size > ESTIMATE_LIMIT) break;
+    }
+  else
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined) continue;
+      size += key.length + estimateSize(item) + 4;
+      if (size > ESTIMATE_LIMIT) break;
+    }
+  return size;
 };
 
 const DEFAULT_TIMEOUT = TimeSpan.seconds(60);
@@ -415,6 +448,16 @@ export class HTTPClient
     return res;
   }
 
+  checkSize<RQ extends z.ZodType>(
+    target: string,
+    req: z.input<RQ> | z.infer<RQ>,
+    reqSchema: RQ,
+  ): void {
+    if (estimateSize(req) <= ESTIMATE_LIMIT) return;
+    const { byteLength } = this.encoder.encode(req, reqSchema);
+    refuseOversize(byteLength, this.endpoint.child(target));
+  }
+
   async upload<RS extends z.ZodType, P extends z.ZodType = z.ZodType>(
     target: string,
     body: UploadBody,
@@ -536,13 +579,7 @@ export class HTTPClient
         throw await cast(e, false);
       }
     };
-    const size = sizeOf(request.body);
-    if (size != null && size > REQUEST_SIZE_LIMIT)
-      throw new RequestTooLarge(
-        `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
-          `client sends at most ${REQUEST_SIZE_LIMIT}`,
-        { size, limit: REQUEST_SIZE_LIMIT },
-      );
+    refuseOversize(sizeOf(request.body), url);
     const res = await send(!isStream(request.body));
     // The connection can fail after the headers arrive, while the body is read.
     return {

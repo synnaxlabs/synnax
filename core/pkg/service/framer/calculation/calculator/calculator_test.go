@@ -25,6 +25,7 @@ import (
 	arcjoin "github.com/synnaxlabs/arc/join"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
+	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -47,6 +48,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"github.com/tetratelabs/wazero/experimental"
 )
 
 // loadedStampsPath holds the cases of a stored load of stamps that the Core and the
@@ -121,7 +123,6 @@ var _ = Describe("Calculator", Ordered, func() {
 				calculation.ServiceConfig{
 					DB:      db,
 					Channel: channelSvc,
-					Framer:  node.Framer,
 				},
 			)),
 		}
@@ -208,6 +209,41 @@ var _ = Describe("Calculator", Ordered, func() {
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1, 2))
 			Expect(c.Next(ctx, clocked(fr), frame.Frame{})).Error().
 				To(MatchError(ContainSubstring("module closed with exit_code(0)")))
+		})
+
+		It("Should close the guest when an open panics", func(ctx SpecContext) {
+			base := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+			}
+			c, _ := open(ctx, nil, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + base[0].Name + " * 2",
+			})
+			mod := c.Module()
+			// A series has no density, so the creation of the node panics.
+			mod.Functions = slices.Clone(mod.Functions)
+			for i, f := range mod.Functions {
+				f.Outputs = slices.Clone(f.Outputs)
+				for j := range f.Outputs {
+					f.Outputs[j].Type = arctypes.Series(arctypes.I64())
+				}
+				mod.Functions[i] = f
+			}
+			closed := 0
+			openCtx := experimental.WithCloseNotifier(
+				ctx,
+				experimental.CloseNotifyFunc(
+					func(context.Context, uint32) { closed++ },
+				),
+			)
+			Expect(func() {
+				MustSucceed(calculator.Open(openCtx, calculator.Config{
+					Module:   mod,
+					TimeKeys: new(calculator.TimeKeys),
+				}))
+			}).To(Panic())
+			Expect(closed).To(BeNumerically(">", 0))
 		})
 	})
 
@@ -2859,6 +2895,33 @@ var _ = Describe("Calculator", Ordered, func() {
 		BeforeEach(func() {
 			graph = calculator.Config{TimeKeys: new(calculator.TimeKeys)}
 		})
+
+		It("Should fail to open on a clock whose key is the time key of another", func(
+			ctx SpecContext,
+		) {
+			clocks := newClocks(1)
+			base := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+			}}
+			calc, _ := open(ctx, clocks, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s + 1", base[0].Name),
+			})
+			mod := calc.Module()
+			mod.Clock = clocks[0]
+			MustOpenContext(calculator.Open(ctx, calculator.Config{Module: mod}, graph))
+			// The first time key of a graph is the largest key below those of a node.
+			mod.Clock, mod.Primary = 1<<20-1, 0
+			// The second open fails only if the first did not free the key.
+			for range 2 {
+				Expect(calculator.Open(ctx, calculator.Config{Module: mod}, graph)).
+					Error().
+					To(MatchError(ContainSubstring("time key 1048575 is in use")))
+			}
+		})
+
 		It(
 			"Should aggregate ReadFrom keys from all calculators",
 			func(ctx SpecContext) {
@@ -3482,7 +3545,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, bases)
 			})).To(Succeed())
 			res := MustSucceed(
-				compiler.NewAnalyzer(resolver.New(channelSvc, db), db).
+				compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db).
 					AnalyzeExpression(
 						ctx,
 						channel.Channel{Name: calc.Name, Virtual: true},

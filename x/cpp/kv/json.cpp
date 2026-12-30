@@ -12,7 +12,7 @@
 #include <sstream>
 #else
 #include <cerrno>
-#include <cstring>
+#include <system_error>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -24,11 +24,12 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/fs/file.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/kv/kv.h"
 
+namespace x::kv {
 using nlohmann::json;
 
-namespace x::kv {
 namespace {
 errors::Error
 check_minimum_permissions(const std::filesystem::path &path, const char *context) {
@@ -52,14 +53,19 @@ std::pair<std::string, errors::Error> read_file(const std::filesystem::path &pat
 #else
 /// @brief a descriptor that closes itself.
 struct FD {
-    int fd = -1;
+    int fd;
+
+    explicit FD(const int fd): fd(fd) {}
+    FD(const FD &) = delete;
+    FD &operator=(const FD &) = delete;
+
     ~FD() {
         if (this->fd >= 0) close(this->fd);
     }
 };
 
 errors::Error errno_error(const std::string &action) {
-    return errors::Error(action + ": " + std::strerror(errno));
+    return errors::Error(action + ": " + std::generic_category().message(errno));
 }
 
 /// @brief opens the parent directory of path, and refuses a link.
@@ -132,7 +138,9 @@ JSONFile::open_file(const JSONFileConfig &config) {
         } catch (const json::exception &e) {
             return {
                 empty(),
-                errors::Error("failed to parse JSON: " + std::string(e.what()))
+                errors::Error(
+                    "failed to parse JSON: " + x::json::describe_parse_error(e)
+                )
             };
         }
         if (!data.is_object())

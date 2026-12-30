@@ -49,7 +49,6 @@ var _ = Describe("Retrieve", func() {
 				Serial:     serial,
 				Connection: device.ConnectionUSB,
 				Model:      device.ModelT7,
-				Ports:      device.Ports{Variant: device.T7Ports{}},
 			}
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {

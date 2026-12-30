@@ -58,6 +58,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -130,6 +133,19 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
 			ReadDevice:      func(c *ReadConfig) *port.Key { return c.Device },
 			WriteDevice:     func(c *WriteConfig) *port.Key { return c.Device },
+			DeviceID:        port.ResourceID,
+			DeviceName: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				key port.Key,
+			) (string, error) {
+				var d port.Port
+				err := s.Ports.NewRetrieve().
+					Where(port.MatchKeys(key)).
+					Entry(&d).
+					Exec(ctx, snap)
+				return d.Name, err
+			},
 			HashDevice:      s.Ports.Hash,
 			DeviceTables:    port.HashedTables(),
 			Instrumentation: cfg.Instrumentation,

@@ -23,9 +23,15 @@ const storeWith = (slice: LinePlot.SliceState) =>
   });
 
 const KEY = "plot-1";
-const ZERO_VIEWPORT = {
-  zoom: { width: 1, height: 1 },
-  pan: { x: 0, y: 0 },
+const HELD: LinePlot.ViewportState["view"] = {
+  variant: "time",
+  timeRange: { start: 100, end: 200 },
+  y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
+};
+const POSITION: LinePlot.ViewportState["view"] = {
+  variant: "position",
+  x: { lower: 0.5, upper: 1 },
+  y: { lower: 0, upper: 1 },
 };
 const AUX_WINDOW = "aux-window";
 
@@ -51,6 +57,15 @@ describe("LinePlot Slice", () => {
     const slice = store.getState()[LinePlot.SLICE_NAME];
     expect(documentIn(slice, KEY, AUX_WINDOW)?.toolbar.activeTab).toBe("axes");
     expect(documentIn(slice, KEY)?.toolbar.activeTab).toBe("data");
+  });
+
+  it("should keep the times of a view in the window that shows them", () => {
+    store.dispatch(
+      LinePlot.storeViewport({ key: KEY, windowKey: AUX_WINDOW, view: HELD }),
+    );
+    const slice = store.getState()[LinePlot.SLICE_NAME];
+    expect(documentIn(slice, KEY, AUX_WINDOW)?.viewport.view).toEqual(HELD);
+    expect(documentIn(slice, KEY)?.viewport).toEqual(LinePlot.ZERO_STATE.viewport);
   });
 
   describe("setActiveToolbarTab", () => {
@@ -164,37 +179,38 @@ describe("LinePlot Slice", () => {
     it("should reset the viewport and bump the render trigger on setViewport", () => {
       const before = viewportOf().renderTrigger;
       act(
-        () =>
-          void store.dispatch(
-            LinePlot.setViewport({ key: KEY, zoom: { width: 2, height: 2 } }),
-          ),
+        () => void store.dispatch(LinePlot.setViewport({ key: KEY, view: POSITION })),
       );
       const viewport = viewportOf();
       expect(viewport.renderTrigger).toBe(before + 1);
-      expect(viewport.zoom).toEqual({ width: 2, height: 2 });
+      expect(viewport.view).toEqual(POSITION);
     });
 
-    it("should merge over the existing viewport on storeViewport", () => {
+    it("should store a held view in place of a position", () => {
       act(() => {
-        store.dispatch(
-          LinePlot.storeViewport({
-            key: KEY,
-            zoom: { width: 3, height: 3 },
-            pan: { x: 1, y: 1 },
-          }),
-        );
+        store.dispatch(LinePlot.storeViewport({ key: KEY, view: POSITION }));
+        store.dispatch(LinePlot.storeViewport({ key: KEY, view: HELD }));
       });
-      const viewport = viewportOf();
-      expect(viewport.zoom).toEqual({ width: 3, height: 3 });
-      expect(viewport.pan).toEqual({ x: 1, y: 1 });
+      expect(viewportOf()).toEqual({ renderTrigger: 0, view: HELD });
+    });
+
+    it("should drop a held view on a reset", () => {
+      act(() => {
+        store.dispatch(LinePlot.storeViewport({ key: KEY, view: HELD }));
+        store.dispatch(LinePlot.setViewport({ key: KEY }));
+      });
+      expect(viewportOf()).toEqual({
+        ...LinePlot.ZERO_STATE.viewport,
+        renderTrigger: 1,
+      });
     });
   });
 
   describe("window key", () => {
     it("should not store the window key in the viewport or selection", () => {
       act(() => {
-        store.dispatch(LinePlot.setViewport({ key: KEY, pan: { x: 1, y: 1 } }));
-        store.dispatch(LinePlot.storeViewport({ key: KEY, ...ZERO_VIEWPORT }));
+        store.dispatch(LinePlot.setViewport({ key: KEY, view: POSITION }));
+        store.dispatch(LinePlot.storeViewport({ key: KEY, view: HELD }));
         store.dispatch(
           LinePlot.setSelection({ key: KEY, box: box.construct(0, 0, 1, 1) }),
         );
@@ -245,7 +261,7 @@ describe("LinePlot Slice", () => {
     it("should drop a time range that arrives after a view change", () => {
       act(() => {
         select(A);
-        store.dispatch(LinePlot.storeViewport({ key: KEY, ...ZERO_VIEWPORT }));
+        store.dispatch(LinePlot.storeViewport({ key: KEY, view: HELD }));
         storeTimeRange(A);
       });
       expect(docOf()?.selection.timeRange).toBeNull();
@@ -259,8 +275,7 @@ describe("LinePlot Slice", () => {
         LinePlot.storeBreaks({
           key: KEY,
           open: [5],
-          pan: { x: 0.2, y: 0 },
-          zoom: { width: 0.5, height: 1 },
+          view: HELD,
           selection: SELECTION,
         }),
       );
@@ -271,8 +286,7 @@ describe("LinePlot Slice", () => {
       });
       const doc = docOf();
       expect(doc?.breaks.open).toEqual([5]);
-      expect(doc?.viewport.pan).toEqual({ x: 0.2, y: 0 });
-      expect(doc?.viewport.zoom).toEqual({ width: 0.5, height: 1 });
+      expect(doc?.viewport).toEqual({ renderTrigger: 0, view: HELD });
       expect(doc?.selection.box).toEqual(SELECTION);
     });
 
@@ -342,8 +356,7 @@ describe("LinePlot Slice", () => {
           LinePlot.storeBreaks({
             key: KEY,
             open: [5],
-            pan: { x: 0.2, y: 0 },
-            zoom: { width: 0.5, height: 1 },
+            view: HELD,
             selection: box.construct({ x: 0.1, y: 0.2 }, { x: 0.3, y: 0.4 }),
           }),
         );
@@ -354,7 +367,7 @@ describe("LinePlot Slice", () => {
       );
       const doc = docOf();
       expect(doc?.viewport.renderTrigger).toBe(before + 1);
-      expect(doc?.viewport.zoom).toEqual(LinePlot.ZERO_STATE.viewport.zoom);
+      expect(doc?.viewport.view).toEqual(LinePlot.ZERO_STATE.viewport.view);
       expect(doc?.breaks.open).toEqual([]);
       expect(box.areaIsZero(doc?.selection.box ?? box.ZERO)).toBe(true);
     });
@@ -448,26 +461,15 @@ describe("persistence", () => {
     expect(purge({ selection })?.selection).toEqual(LinePlot.ZERO_STATE.selection);
   });
 
-  it("should parse a document that Console 0.62.2 stored", () => {
-    const stored = {
-      version: 0,
-      windows: {
-        main: {
-          [KEY]: {
-            selection: {
-              box: {
-                one: { x: 0.1, y: 0 },
-                two: { x: 0.3, y: 1 },
-                root: { x: "left", y: "top" },
-              },
-            },
-          },
-        },
-      },
+  it("should keep the times of a held view that has a selection on the way to disk", () => {
+    const viewport = { renderTrigger: 0, view: HELD };
+    const selection = {
+      box: box.construct(0, 0, 1, 1),
+      timeRange: { start: 120, end: 180 },
     };
-    const doc = LinePlot.sliceStateZ.parse(stored).windows.main[KEY];
-    expect(doc.selection.timeRange).toBeNull();
-    expect(doc.selection.box.two).toEqual({ x: 0.3, y: 1 });
+    const doc = purge({ viewport, selection });
+    expect(doc?.viewport).toEqual(viewport);
+    expect(doc?.selection).toEqual(LinePlot.ZERO_STATE.selection);
   });
 
   it("should parse a stored slice that has no plots of tasks", () => {
@@ -479,5 +481,56 @@ describe("persistence", () => {
     expect(purge({ selectedRules: ["r1"], hiddenLines: ["l1"] })?.hiddenLines).toEqual([
       "l1",
     ]);
+  });
+
+  describe("stored state", () => {
+    const parse = (doc: Record<string, unknown>) => {
+      const slice = { version: 0, windows: { main: { [KEY]: doc } } };
+      return LinePlot.sliceStateZ.parse(slice).windows.main[KEY];
+    };
+
+    it("should parse a document that Console 0.62.2 stored", () => {
+      const STORED_BOX = {
+        one: { x: 0.1, y: 0 },
+        two: { x: 0.3, y: 1 },
+        root: { x: "left", y: "top" },
+      };
+      const doc = parse({
+        viewport: {
+          renderTrigger: 3,
+          zoom: { width: 0.5, height: 0.25 },
+          pan: { x: 0.25, y: 0.5 },
+        },
+        selection: { box: STORED_BOX },
+        mode: "pan",
+        control: { hold: true, clickMode: null, enableTooltip: false },
+        toolbar: { activeTab: "axes" },
+        measure: { mode: "two" },
+        annotations: { visible: false },
+        selectedRules: ["r1"],
+        hiddenLines: ["l1"],
+      });
+      expect(doc.viewport).toEqual({
+        renderTrigger: 0,
+        view: {
+          variant: "position",
+          x: { lower: 0.25, upper: 0.75 },
+          y: { lower: 0.5, upper: 0.75 },
+        },
+      });
+      expect(doc.selection).toEqual({ box: STORED_BOX, timeRange: null });
+      expect(doc.mode).toBe("pan");
+      expect(doc.control.hold).toBe(true);
+      expect(doc.hiddenLines).toEqual(["l1"]);
+    });
+
+    it.each([HELD, POSITION])("should parse the view it stores", (view) => {
+      const doc = { ...LinePlot.ZERO_STATE, viewport: { renderTrigger: 2, view } };
+      expect(parse(doc)).toEqual(doc);
+    });
+
+    it("should parse a document with no viewport", () => {
+      expect(parse({ mode: "pan" }).viewport).toEqual(LinePlot.ZERO_STATE.viewport);
+    });
   });
 });

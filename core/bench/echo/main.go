@@ -97,14 +97,14 @@ func run(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
 	bindStreams(router)
-	ctx, endStreams := context.WithCancel(ctx)
+	routerCtx, endStreams := context.WithCancel(ctx)
 	ran := make(chan error, 1)
-	go func() { ran <- router.Run(ctx) }()
+	go func() { ran <- router.Run(routerCtx) }()
 	defer func() {
 		endStreams()
 		err = errors.Combine(err, <-ran)
 	}()
-	srv, err := server.Serve(server.Config{
+	srv, err := server.Open(ctx, server.Config{
 		Listeners: []server.Listener{{Address: listenAddr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(insecure)},
 		Branches: []server.Branch{
@@ -115,11 +115,14 @@ func run(
 	if err != nil {
 		return err
 	}
-	if _, err = fmt.Fprintln(os.Stdout, "ready"); err != nil {
-		return err
+	serverCtx, stopServer := context.WithCancel(routerCtx)
+	served := make(chan error, 1)
+	go func() { served <- srv.Run(serverCtx) }()
+	if _, err = fmt.Fprintln(os.Stdout, "ready"); err == nil {
+		<-interrupted
 	}
-	<-interrupted
-	return srv.Close()
+	stopServer()
+	return errors.Join(err, <-served, srv.Close(ctx))
 }
 
 // newTLSConfig makes a CA and a node certificate for host in memory and writes the PEM

@@ -260,7 +260,7 @@ class ModbusWriteRegisterBitsMasked(ModbusWriteRegisterBits):
         masked = ModbusSim.create_server(self.client, self.device_rack().key)
         masked.name = "Modbus Mask Write Server"
         masked.request_policy.mask_write_supported = True
-        key = self.client.modbus.servers.create(masked).key
+        key = self.client.modbus.servers.create(masked, rename_if_taken=True).key
         self.track_test_modbus_servers([key])
         return sy.modbus.WriteTask(
             name=self.task_name,

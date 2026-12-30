@@ -10,6 +10,7 @@
 package controller_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,8 +35,6 @@ import (
 var (
 	controllerType = resource.ID{Type: resource.TypeLogixController}
 	statusType     = resource.ID{Type: resource.TypeStatus}
-	// channelType lets a user bind any channel, which a write needs to use it.
-	channelType = resource.ID{Type: resource.TypeChannel}
 )
 
 var _ = Describe("Service", func() {
@@ -262,6 +261,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, controllerType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			c := newController()
+			c.Key, c.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apicontroller.CreateRequest{
+				Controllers:   []controller.Controller{c},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Controllers[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -409,22 +426,6 @@ var _ = Describe("Service", func() {
 			got := retrieveController(ctx, c.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Address).To(Equal(c.Address))
-		})
-
-		It("Should set the writes and keep the name", func(ctx SpecContext) {
-			ch := createChannels(ctx, 1)
-			c := createController(ctx)
-			grantWrites(ctx, c.Rack)
-			testutil.GrantRetrieve(ctx, db, svc, u, channelType)
-			writes := []controller.Write{{
-				Key:     ch[0].String(),
-				Tag:     "Start",
-				Channel: ch[0],
-			}}
-			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(c, "writes", writes)))
-			got := retrieveController(ctx, c.Key)
-			Expect(got.Writes).To(Equal(writes))
-			Expect(got.Name).To(Equal(c.Name))
 		})
 
 		It("Should move a controller only with update access on the new rack", func(

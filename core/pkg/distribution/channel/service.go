@@ -12,7 +12,6 @@ package channel
 import (
 	"context"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/kv"
@@ -22,10 +21,6 @@ import (
 
 // ServiceConfig configures the distribution-layer channel allocator.
 type ServiceConfig struct {
-	// Instrumentation is for logging, tracing, and metrics.
-	//
-	// [OPTIONAL] - Defaults to noop instrumentation.
-	alamos.Instrumentation
 	// HostKey is the key of the host node. Its counters give the keys.
 	//
 	// [REQUIRED]
@@ -46,7 +41,6 @@ func (c ServiceConfig) Validate() error {
 }
 
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.KV = override.Nil(c.KV, other.KV)
 	return c

@@ -67,10 +67,31 @@ var _ = Describe("Status", func() {
 		))
 	})
 
+	It(
+		"Should clear the error of a request that closes, and keep that of a calculation "+
+			"that does not compile",
+		func(ctx SpecContext) {
+			base := calculate(ctx, "return %s * 2", virtual(ctx, telem.Int64T))
+			dependency := calculate(ctx, "return %s * 2", base)
+			output := calculate(ctx, "return %s + 1", dependency)
+			first := openRequest(ctx, live, output, dependency)
+			second := openRequest(ctx, live, output)
+			deleteChannel(ctx, base)
+			expectStatus(ctx, output, requestFailed)
+			first.Close()
+			Expect(storedStatus(ctx, output)).To(requestFailed)
+			second.Close()
+			expectNone(ctx, output)
+			Expect(storedStatus(ctx, dependency)).To(
+				HaveField("Variant", status.VariantError),
+			)
+		},
+	)
+
 	It("Should name the channel of a Cesium error", func(ctx SpecContext) {
 		base := virtual(ctx, telem.Int64T)
 		output := calculate(ctx, "return %s * 2", base)
-		svc := openGated(ctx, cesium.ChannelError{
+		svc := openGated(cesium.ChannelError{
 			Key: uint32(base.Key()),
 			Err: errors.New("storage failed"),
 		})
@@ -252,7 +273,7 @@ var _ = Describe("Status", func() {
 			fail(d)
 			d.request.Close()
 			Expect(storedStatus(ctx, d.calc)).To(stepFailed)
-			openRequest(ctx, openService(ctx), d.calc)
+			openRequest(ctx, openService(), d.calc)
 			Expect(storedStatus(ctx, d.calc)).Error().To(MatchError(query.ErrNotFound))
 			writeGood(d)
 			Expect(written(d)).To(HaveExactElements(stepFailed))

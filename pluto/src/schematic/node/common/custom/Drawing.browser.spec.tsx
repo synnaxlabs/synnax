@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/schematic/Schematic.css";
+
 import type { schematic } from "@synnaxlabs/client";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -24,6 +26,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Toggle } from "@/schematic/node/common/toggle";
 import { srgb } from "@/schematic/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { Mode } from "@/vis/diagram/testutil";
 
 const STROKE = color.construct("#cfd1d4");
 const FILL = color.construct("#ffffff");
@@ -258,7 +261,9 @@ const BUILTIN_HOLD = (
 
 const renderHeld = async (symbol: ReactElement): Promise<Element> => {
   const { container } = await render(
-    <Theming.Provider theme={Theming.SYNNAX_DARK}>{symbol}</Theming.Provider>,
+    <Theming.Provider theme={Theming.SYNNAX_DARK}>
+      <Mode>{symbol}</Mode>
+    </Theming.Provider>,
   );
   const button = container.querySelector("button");
   if (button == null) throw new Error("toggle not rendered");
@@ -472,7 +477,9 @@ const renderToggleShape = async (
   const { container } = await render(
     <Theming.Provider theme={Theming.SYNNAX_DARK}>
       <div className={CSS.BE("symbol", "container")}>
-        <Toggle.Button onClickDelay={HOLD_DELAY}>{drawing}</Toggle.Button>
+        <Mode>
+          <Toggle.Button onClickDelay={HOLD_DELAY}>{drawing}</Toggle.Button>
+        </Mode>
       </div>
     </Theming.Provider>,
   );
@@ -604,16 +611,21 @@ describe("Custom.Drawing layer", () => {
     ["a drawing that moves", { ...SPEC, looks: [spin] }, false, LAYER],
     ["a drawing that never moves", SPEC, false, "auto"],
     ["a thumbnail of a drawing that moves", { ...SPEC, looks: [spin] }, true, "auto"],
-  ])("should give %s its layer", async (_, spec, still, expected) => {
-    const { container } = await render(
-      <Custom.MotionProvider>
-        <Primitive.Div>
-          <Custom.Drawing spec={spec} still={still} />
-        </Primitive.Div>
-      </Custom.MotionProvider>,
-    );
-    expect(computed(container.querySelector("svg")!, "will-change")).toBe(expected);
-  });
+  ])(
+    "should give %s its layer in an open schematic",
+    async (_, spec, still, expected) => {
+      const { container } = await render(
+        <div className={CSS.BM("diagram", "opened")}>
+          <Custom.MotionProvider>
+            <Primitive.Div>
+              <Custom.Drawing spec={spec} still={still} />
+            </Primitive.Div>
+          </Custom.MotionProvider>
+        </div>,
+      );
+      expect(computed(container.querySelector("svg")!, "will-change")).toBe(expected);
+    },
+  );
 });
 
 describe("Custom.Drawing orientation", () => {

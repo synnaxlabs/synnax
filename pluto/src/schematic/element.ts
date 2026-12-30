@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic } from "@synnaxlabs/client";
+import { type color as clientColor, schematic } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
 import type { color } from "@synnaxlabs/x";
 
@@ -131,6 +131,13 @@ export interface TabFields {
   own: readonly ConfigField[];
 }
 
+/**
+ * inheritedColor returns the color of a pipe drawn out of a symbol with config, or
+ * undefined when the symbol names no stroke.
+ */
+export const inheritedColor = (config?: ElementConfig): clientColor.Ref | undefined =>
+  config != null && "strokeColor" in config ? config.strokeColor : undefined;
+
 /** The schema is shared across symbols. Paste only fields the drawing uses. */
 export const takesStyle = (
   config: ElementConfig,
@@ -169,7 +176,7 @@ export const TAB_FIELDS = {
       "shape",
       "heads",
       "supports",
-      "level",
+      "textStyle",
       "size",
       "barWidth",
       "caretHidden",

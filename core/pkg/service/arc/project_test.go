@@ -12,6 +12,8 @@ package arc_test
 import (
 	"context"
 	"crypto/rand"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -25,14 +27,19 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	. "github.com/synnaxlabs/x/lsp/testutil"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
 
@@ -139,6 +146,27 @@ var _ = Describe("Projects", func() {
 		return write(ctx, func(w arc.Writer) error {
 			return w.ApplyDirectory(ctx, key, setDirectoryProject(p))
 		})
+	}
+	// moveWithDirectory puts a in a new directory of its project and moves the
+	// directory to p.
+	moveWithDirectory := func(ctx SpecContext, a arc.Arc, p *project.Key) error {
+		GinkgoHelper()
+		d := createDirectory(ctx, "interlocks", root, a.Base().Project)
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.Move(ctx, d.Key, root, a.ResourceID())
+			})).To(Succeed())
+		})
+		Expect(write(ctx, func(w arc.Writer) error {
+			return w.Move(ctx, root, d.Key, a.ResourceID())
+		})).To(Succeed())
+		return moveDirectory(ctx, d.Key, p)
+	}
+	// afterResync waits for a debounced resync, which can take over a second to compile
+	// on a loaded computer.
+	afterResync := func(actual any) AsyncAssertion {
+		GinkgoHelper()
+		return Eventually(actual).WithTimeout(5 * time.Second)
 	}
 
 	Describe("Placement", func() {
@@ -530,6 +558,283 @@ var _ = Describe("Projects", func() {
 		})
 	})
 
+	Describe("Channels", func() {
+		var (
+			// at3 and at4 are pressure.pt_01 in the two projects, and wide is
+			// facility.pt_01 in Global.
+			at3, at4, wide channel.Channel
+			folder4        group.Group
+		)
+		createFolder := func(
+			ctx SpecContext,
+			p *project.Key,
+			name string,
+		) (group.Group, error) {
+			g := group.Group{Name: name, Scope: resource.TypeChannel}
+			if p != nil {
+				g.Parent = new(project.ResourceID(*p))
+			}
+			if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, &g)
+			}); err != nil {
+				return group.Group{}, err
+			}
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					if err := w.DeleteTombstones(ctx, g.Key); err != nil {
+						return err
+					}
+					return groupSvc.NewWriter(tx).Delete(ctx, g.Key)
+				})).To(Succeed())
+			})
+			return g, nil
+		}
+		createIn := func(ctx SpecContext, g group.Group) channel.Channel {
+			GinkgoHelper()
+			chs := []channel.Channel{{
+				Name:     "pt_01",
+				DataType: telem.Float64T,
+				Virtual:  true,
+				Group:    &g.Key,
+			}}
+			createChannels(ctx, chs)
+			return chs[0]
+		}
+		BeforeEach(func(ctx SpecContext) {
+			at3 = createIn(ctx, MustSucceed(createFolder(ctx, stand3, "pressure")))
+			folder4 = MustSucceed(createFolder(ctx, stand4, "pressure"))
+			at4 = createIn(ctx, folder4)
+			wide = createIn(ctx, MustSucceed(createFolder(ctx, nil, "facility")))
+		})
+		reading := func(path string) string {
+			return "func f() f64 { return " + path + " }"
+		}
+		reads := func(ctx SpecContext, a arc.Arc) []channel.Key {
+			GinkgoHelper()
+			program := MustSucceed(svc.CompileProgram(ctx, a.Base().Key)).Program
+			return lo.Map(
+				slices.Collect(maps.Keys(program.Functions[0].Channels.Read)),
+				func(k uint32, _ int) channel.Key { return channel.Key(k) },
+			)
+		}
+
+		It("Should compile a program of each project against its own channel", func(
+			ctx SpecContext,
+		) {
+			for p, ch := range map[*project.Key]channel.Channel{
+				stand3: at3, stand4: at4,
+			} {
+				a := createArc(
+					ctx, arc.TypeAutomation, p, "monitor", reading("pressure.pt_01"),
+				)
+				Expect(reads(ctx, a)).To(ConsistOf(ch.Key()))
+			}
+		})
+
+		// storedReads returns the reads list of a as the Core stores it.
+		storedReads := func(ctx SpecContext, a arc.Arc) func() []channel.Key {
+			return func() []channel.Key { return storedArc(ctx, a).Reads }
+		}
+
+		DescribeTable("Should compile a program that moves against the channel of its "+
+			"new project",
+			func(ctx SpecContext, move func(SpecContext, arc.Arc) error) {
+				a := createArc(
+					ctx,
+					arc.TypeAutomation,
+					stand3,
+					"monitor",
+					reading("pressure.pt_01"),
+				)
+				afterResync(storedReads(ctx, a)).Should(ConsistOf(at3.Key()))
+				Expect(move(ctx, a)).To(Succeed())
+				Expect(storedArc(ctx, a).Project).To(Equal(stand4))
+				Expect(reads(ctx, a)).To(ConsistOf(at4.Key()))
+				afterResync(storedReads(ctx, a)).Should(ConsistOf(at4.Key()))
+			},
+			Entry("by its project", func(ctx SpecContext, a arc.Arc) error {
+				return moveArc(ctx, a, stand4)
+			}),
+			Entry("by its directory", func(ctx SpecContext, a arc.Arc) error {
+				return moveWithDirectory(ctx, a, stand4)
+			}),
+		)
+
+		It("Should move a program that reads a deleted channel", func(ctx SpecContext) {
+			a := createArc(
+				ctx, arc.TypeAutomation, stand3, "monitor", reading("pressure.pt_01"),
+			)
+			afterResync(storedReads(ctx, a)).Should(ConsistOf(at3.Key()))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Delete(ctx, at3.Key(), false)
+			})).To(Succeed())
+			Expect(moveArc(ctx, a, stand4)).To(Succeed())
+			Expect(reads(ctx, a)).To(ConsistOf(at4.Key()))
+		})
+
+		It("Should keep the channels that the Driver took when a deployed program "+
+			"moves, until the next deploy", func(ctx SpecContext) {
+			a := createArc(
+				ctx, arc.TypeAutomation, stand3, "monitor", reading("pressure.pt_01"),
+			)
+			key := a.Base().Key
+			taken := func() []channel.Key {
+				GinkgoHelper()
+				return MustSucceed(svc.RetrieveDrift(ctx, db, key))[key].Reads
+			}
+			deploy(ctx, key)
+			Expect(taken()).To(ConsistOf(at3.Key()))
+			Expect(moveArc(ctx, a, stand4)).To(Succeed())
+			Expect(taken()).To(ConsistOf(at3.Key()))
+			deploy(ctx, key)
+			Expect(taken()).To(ConsistOf(at4.Key()))
+		})
+
+		It("Should list only the channels that a program still sees when it moves to "+
+			"Global", func(ctx SpecContext) {
+			a := createArc(
+				ctx,
+				arc.TypeAutomation,
+				stand3,
+				"monitor",
+				reading("pressure.pt_01 + facility.pt_01")+
+					"\n\nfacility.pt_01 * 2.0 -> pressure.pt_01",
+			)
+			afterResync(storedReads(ctx, a)).Should(ConsistOf(at3.Key(), wide.Key()))
+			Expect(storedArc(ctx, a).Writes).To(ConsistOf(at3.Key()))
+			Expect(moveArc(ctx, a, nil)).To(Succeed())
+			stored := storedArc(ctx, a)
+			Expect(stored.Reads).To(ConsistOf(wide.Key()))
+			Expect(stored.Writes).To(BeEmpty())
+			Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().
+				To(MatchError(ContainSubstring("pressure.pt_01")))
+		})
+
+		It("Should refuse to move a graph away from the channel of a node", func(
+			ctx SpecContext,
+		) {
+			b := pipeBase("monitor", at3.Key(), wide.Key())
+			b.Project = stand3
+			a := createDeleted(ctx, newArc(arc.TypeAutomation, b))
+			Expect(moveArc(ctx, a, stand4)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot reference channel "+at3.Key().String(),
+				)),
+			))
+			Expect(storedArc(ctx, a).Project).To(Equal(stand3))
+		})
+
+		It("Should compile a program of any project against a global channel", func(
+			ctx SpecContext,
+		) {
+			for name, p := range map[string]*project.Key{
+				"monitor_all": nil, "monitor_3": stand3, "monitor_4": stand4,
+			} {
+				a := createArc(
+					ctx, arc.TypeAutomation, p, name, reading("facility.pt_01"),
+				)
+				Expect(reads(ctx, a)).To(ConsistOf(wide.Key()))
+			}
+		})
+
+		It(
+			"Should not compile a global program that names a project's channel",
+			func(
+				ctx SpecContext,
+			) {
+				a := createArc(
+					ctx, arc.TypeAutomation, nil, "monitor", reading("pressure.pt_01"),
+				)
+				Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().
+					To(MatchError(ContainSubstring("pressure.pt_01")))
+			},
+		)
+
+		It("Should refuse a global folder with the name of a project's folder", func(
+			ctx SpecContext,
+		) {
+			Expect(createFolder(ctx, nil, "pressure")).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists in a project")),
+			))
+		})
+
+		It("Should read the text of an Arc with its project", func(ctx SpecContext) {
+			raw := reading("pressure.pt_01")
+			a := createArc(ctx, arc.TypeAutomation, stand3, "monitor", raw)
+			text, ok := MustSucceed2(svc.ReadText(ctx, db, a.Base().Key))
+			Expect(ok).To(BeTrue())
+			Expect(text).To(Equal(resolver.Text{Source: raw, Project: stand3}))
+		})
+
+		Describe("Editor", func() {
+			// diagnose opens a document for the resource id that names path, as a
+			// subject that can retrieve every record but hidden, and returns the
+			// messages of its diagnostics.
+			diagnose := func(
+				ctx SpecContext,
+				id resource.ID,
+				path string,
+				hidden ...resource.ID,
+			) []string {
+				GinkgoHelper()
+				server := MustSucceed(svc.NewLSP(arc.LSPConfig{
+					Allowed: func(context.Context) (func(resource.ID) bool, error) {
+						return func(id resource.ID) bool {
+							return !slices.Contains(hidden, id)
+						}, nil
+					},
+					Rename: noRename,
+				}))
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(server.Shutdown(ctx)).To(Succeed())
+				})
+				client := &MockClient{}
+				server.SetClient(client)
+				doc := uri.URI("arc://text/" +
+					strings.ReplaceAll(id.String(), ":", "%3A") + "/" + rand.Text())
+				OpenArcDocument(server, ctx, doc, reading(path))
+				return lo.Map(client.Diagnostics(), func(
+					d protocol.Diagnostic, _ int,
+				) string {
+					return DiagnosticMessage(d)
+				})
+			}
+			undefined := ContainElement(ContainSubstring("pressure"))
+
+			It("Should read the channels of the project of an open program", func(
+				ctx SpecContext,
+			) {
+				a := createArc(ctx, arc.TypeAutomation, stand3, "monitor", "")
+				Expect(diagnose(ctx, a.ResourceID(), "pressure.pt_01")).To(BeEmpty())
+				wide := createArc(ctx, arc.TypeAutomation, nil, "monitor_all", "")
+				Expect(diagnose(ctx, wide.ResourceID(), "pressure.pt_01")).
+					To(undefined)
+			})
+
+			It("Should read the channels of the place of a new channel", func(
+				ctx SpecContext,
+			) {
+				Expect(diagnose(ctx, project.ResourceID(*stand4), "pressure.pt_01")).
+					To(BeEmpty())
+				Expect(diagnose(ctx, folder4.ResourceID(), "pressure.pt_01")).
+					To(BeEmpty())
+				facility := group.ResourceID(*wide.Group)
+				Expect(diagnose(ctx, facility, "pressure.pt_01")).To(undefined)
+				Expect(diagnose(ctx, facility, "facility.pt_01")).To(BeEmpty())
+			})
+
+			It("Should read only global channels for a place the subject cannot "+
+				"retrieve", func(ctx SpecContext) {
+				id := folder4.ResourceID()
+				Expect(diagnose(ctx, id, "pressure.pt_01", id)).To(undefined)
+				Expect(diagnose(ctx, id, "facility.pt_01", id)).To(BeEmpty())
+			})
+		})
+	})
+
 	Describe("Editor", func() {
 		// open opens raw as the text of a and returns the labels that the editor offers
 		// at a position, and the client.
@@ -625,12 +930,6 @@ var _ = Describe("Projects", func() {
 		configHash := func(ctx SpecContext, key task.Key) func() string {
 			return func() string { return retrieveTask(ctx, db, key).ConfigHash }
 		}
-		// afterResync waits for a debounced resync, which can take over a second to
-		// compile on a loaded computer.
-		afterResync := func(actual any) AsyncAssertion {
-			GinkgoHelper()
-			return Eventually(actual).WithTimeout(5 * time.Second)
-		}
 		// settled waits until no resync changes the hash of the task and returns it.
 		settled := func(ctx SpecContext, key task.Key) string {
 			GinkgoHelper()
@@ -675,42 +974,42 @@ var _ = Describe("Projects", func() {
 				return moveArc(ctx, a, stand3)
 			}),
 			Entry("by its directory", func(ctx SpecContext, a arc.Arc) error {
-				d := createDirectory(ctx, "interlocks", root, nil)
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(write(ctx, func(w arc.Writer) error {
-						return w.Move(ctx, d.Key, root, a.ResourceID())
-					})).To(Succeed())
-				})
-				Expect(write(ctx, func(w arc.Writer) error {
-					return w.Move(ctx, root, d.Key, a.ResourceID())
-				})).To(Succeed())
-				return moveDirectory(ctx, d.Key, stand3)
+				return moveWithDirectory(ctx, a, stand3)
 			}),
 		)
 
-		It("Should return a task that moved alone to the project of its Arc", func(
-			ctx SpecContext,
-		) {
-			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
-			key := deployed(ctx, a)
-			settled(ctx, key)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := taskSvc.NewWriter(tx).Apply(ctx, key, task.NewSetAction(
-					task.SetPayload{Path: []string{"project"}, Value: *stand4},
+		DescribeTable("Should refuse to move a task away from the project of its Arc",
+			func(ctx SpecContext, move func() task.Action) {
+				a := createArc(
+					ctx,
+					arc.TypeAutomation,
+					stand3,
+					"pressure_interlock",
+					"",
+				)
+				key := deployed(ctx, a)
+				settled(ctx, key)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := taskSvc.NewWriter(tx).Apply(ctx, key, move())
+					return err
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"cannot reference arc "+a.Base().Key.String()+
+							" of project "+stand3.String(),
+					)),
 				))
-				Expect(retrieveTask(ctx, tx, key).Project).To(Equal(stand4))
-				return err
-			})).To(Succeed())
-			// Any edit of the Arc resyncs its task. This one changes no content.
-			Expect(dispatch(ctx, a.Base().Key, "edit", []arc.Action{
-				arc.NewSetAction(arc.SetPayload{
-					Path: []string{"name"}, Value: "pressure_interlock",
-				}),
-			})).To(Succeed())
-			afterResync(func() *project.Key {
-				return retrieveTask(ctx, db, key).Project
-			}).Should(Equal(stand3))
-		})
+				Expect(retrieveTask(ctx, db, key).Project).To(Equal(stand3))
+			},
+			Entry("to another project", func() task.Action {
+				return task.NewSetAction(
+					task.SetPayload{Path: []string{"project"}, Value: *stand4},
+				)
+			}),
+			Entry("to Global", func() task.Action {
+				return task.NewRemoveAction(task.RemovePayload{Key: "project"})
+			}),
+		)
 
 		It("Should drift importers in every project when a Core-wide module changes",
 			func(ctx SpecContext) {

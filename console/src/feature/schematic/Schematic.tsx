@@ -55,7 +55,7 @@ const Internal = (): ReactElement => {
   const [lensPreview, setLensPreview] = useState<Session.Schematic.Lens | null>(null);
   const snap = Session.Schematic.useSelectSnap();
   const visible = Session.Panel.useSelectIsTabVisible();
-  const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
+  const { editing } = Session.Schematic.useSelectEditable();
 
   const handleSelectionChange = (
     selected: string[],
@@ -74,7 +74,7 @@ const Internal = (): ReactElement => {
   const gestures = Viewport.DEFAULT_GESTURES[mode];
 
   const handleDoubleClick = () => {
-    if (isCurrentlyEditable) dispatch(Session.Nav.showBottom({}));
+    if (editing) dispatch(Session.Nav.showBottom({}));
   };
 
   const handleNodeClickAction = Navigate.useHandleNodeClick(key);
@@ -93,7 +93,7 @@ const Internal = (): ReactElement => {
         onSelectionChange={handleSelectionChange}
         viewportMode={mode}
         onViewportModeChange={handleViewportModeChange}
-        editable={isCurrentlyEditable}
+        editable={editing}
         onEditableChange={handleEditableChange}
         tooltipsDisabled={tooltipsDisabled}
         lens={lensPreview ?? lens}
@@ -104,16 +104,16 @@ const Internal = (): ReactElement => {
         onNodeClick={handleNodeClick}
         onNodeDoubleClick={handleNodeDoubleClick}
         visible={visible}
-        emptyContent={isCurrentlyEditable ? undefined : <EmptyContent />}
+        emptyContent={editing ? undefined : <EmptyContent />}
       >
-        {isCurrentlyEditable && <Diagram.Background />}
-        {isCurrentlyEditable && <EditCommands />}
+        {editing && <Diagram.Background />}
+        {editing && <EditCommands />}
         <Diagram.Overlay>
-          {isCurrentlyEditable && <Layers.Panel />}
+          {editing && <Layers.Panel />}
           <Controls lensPreview={lensPreview} onLensPreview={setLensPreview} />
         </Diagram.Overlay>
       </Base.Schematic>
-      {!isCurrentlyEditable && <Legend />}
+      {!editing && <Legend />}
     </Controller>
   );
 };

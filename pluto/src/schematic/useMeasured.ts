@@ -21,6 +21,8 @@ export interface Measured {
   portsOf: (node: string) => Diagram.Port[];
   /** sizeOf returns the size a node draws at, or null before it has one. */
   sizeOf: (node: string) => dimensions.Dimensions | null;
+  /** centerOf returns the center of a node, or null before it has a size. */
+  centerOf: (node: string) => xy.XY | null;
   /** besideOf returns the shift that puts a copy of the nodes to their right, on the
    * grid. */
   besideOf: (nodes: readonly string[]) => xy.XY;
@@ -30,14 +32,22 @@ export interface Measured {
 export const useMeasured = (): Measured => {
   const { nodesStore } = useReactFlowStoreApi();
   const nodeOf = (key: string) => nodesStore.getState().nodeLookup.get(key);
+  const sizeOf = (key: string): dimensions.Dimensions | null => {
+    const { width, height } = nodeOf(key)?.measured ?? {};
+    return width == null || height == null ? null : { width, height };
+  };
   return {
     portsOf: (key) => {
       const node = nodeOf(key);
       return node == null ? [] : Diagram.portsOf(node.internals);
     },
-    sizeOf: (key) => {
-      const { width, height } = nodeOf(key)?.measured ?? {};
-      return width == null || height == null ? null : { width, height };
+    sizeOf,
+    centerOf: (key) => {
+      const node = nodeOf(key);
+      const size = sizeOf(key);
+      if (node == null || size == null) return null;
+      const { x, y } = node.internals.positionAbsolute;
+      return { x: x + size.width / 2, y: y + size.height / 2 };
     },
     besideOf: (keys) => {
       const boxes = keys.flatMap((key) => {

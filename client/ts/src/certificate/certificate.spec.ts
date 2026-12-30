@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { assert, describe, expect, it } from "vitest";
 
 import { certificate } from "@/certificate";
@@ -198,7 +199,7 @@ describe("Certificate", () => {
       const r = await client.racks.create({ name: "Uses" });
       const server = await client.opcua.servers.create({
         rack: r.key,
-        name: "Uses server",
+        name: uniqueName("Uses server"),
         connection: {
           endpoint: "opc.tcp://localhost:4840",
           security: {

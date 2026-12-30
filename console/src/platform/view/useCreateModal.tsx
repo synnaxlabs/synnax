@@ -17,18 +17,18 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { type Flux, View as PView } from "@synnaxlabs/pluto";
+import { type Flux, View } from "@synnaxlabs/pluto";
 import type { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Appearance } from "@/platform/appearance";
 import { Modals } from "@/platform/modals";
 
-const path = PView.formPath;
+const path = View.formPath;
 
 export interface CreateModalParams {
   /** The values the view starts with, such as its type. */
-  initialValues: PView.FormValues;
+  initialValues: View.FormValues;
 }
 
 export interface CreateModalResult {
@@ -70,12 +70,12 @@ const Create = ({
   initialValues,
   close,
 }: Modals.ContentProps<CreateModalParams, CreateModalResult>): ReactElement => {
-  const { form, save, variant } = PView.useForm({
+  const { form, save, variant } = View.useForm({
     query: null,
     initialValues,
     afterSave: ({
       value,
-    }: Flux.AfterSaveParams<PView.FormQuery, typeof PView.formSchema>) => {
+    }: Flux.AfterSaveParams<View.FormQuery, typeof View.formSchema>) => {
       const { key } = value();
       if (key == null) throw new UnexpectedError("View key is null");
       close({ key });
@@ -86,7 +86,7 @@ const Create = ({
     <Modal.Frame>
       <Modal.Header icon={<Icon.View />}>View.Create</Modal.Header>
       <Modal.Body>
-        <Form.Form<typeof PView.formSchema> {...form}>
+        <Form.Form<typeof View.formSchema> {...form}>
           {/* The name is as tall as the icon button, so its error shows under it and
               moves nothing. */}
           <Flex.Box x align="start" gap="medium">

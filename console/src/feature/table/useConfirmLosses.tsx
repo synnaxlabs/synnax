@@ -40,6 +40,17 @@ const linesOf = (losses: Table.Loss[]): string[] =>
     },
   );
 
+/** Losses lists what cells lose, for a question about it. */
+export const Losses = ({ losses }: Pick<ConfirmParams, "losses">): ReactElement => (
+  <Flex.Box y gap="tiny">
+    {linesOf(losses).map((line) => (
+      <Text.Text key={line} level="small" color={9}>
+        {line}
+      </Text.Text>
+    ))}
+  </Flex.Box>
+);
+
 const Confirm = ({
   close,
   losses,
@@ -54,13 +65,7 @@ const Confirm = ({
     onConfirm={() => close(true)}
     onCancel={() => close(false)}
   >
-    <Flex.Box y gap="tiny">
-      {linesOf(losses).map((line) => (
-        <Text.Text key={line} level="small" color={9}>
-          {line}
-        </Text.Text>
-      ))}
-    </Flex.Box>
+    <Losses losses={losses} />
   </Modals.ConfirmLayout>
 );
 
@@ -81,6 +86,16 @@ const CHANGE: Words = {
 
 /** @returns a function that asks before a change of type removes content of cells. */
 export const useConfirmChange = (): Table.ConfirmLosses => useConfirm(CHANGE);
+
+const MERGE: Words = {
+  title: "Table.Cell.Merge",
+  message: "Merge cells?",
+  description: "Only the first cell with content keeps it.",
+  confirm: "Merge",
+};
+
+/** @returns a function that asks before a merge removes content of cells. */
+export const useConfirmMerge = (): Table.ConfirmLosses => useConfirm(MERGE);
 
 const REPLACE: Words = {
   title: "Table.Cell.Replace",

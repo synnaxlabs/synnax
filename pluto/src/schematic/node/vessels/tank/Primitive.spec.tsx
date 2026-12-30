@@ -323,7 +323,7 @@ describe("Tank.spec.Node supports", () => {
       p.getAttribute("d"),
     );
     expect(plates).toContain(
-      "M-7,215H5A1,1 0 0 1 6,216V217A1,1 0 0 1 5,218H-7A1,1 0 0 1 -8,217V216A1,1 0 0 1 -7,215Z",
+      "M-7 215H5A1 1 0 0 1 6 216V217A1 1 0 0 1 5 218H-7A1 1 0 0 1 -8 217V216A1 1 0 0 1 -7 215Z",
     );
   });
 
@@ -345,7 +345,7 @@ describe("Tank.spec.Node supports", () => {
     const tank = renderTank({ supports: "skirt", heads: "dished", dimensions: TALL });
     const outline = tank.querySelector(".pluto-tank__tint")?.getAttribute("d");
     const mask = tank.querySelector("mask path[fill='black']")?.getAttribute("d");
-    expect(outline).toBeDefined();
+    expect(outline).toMatch(/^M/);
     expect(mask?.startsWith(outline ?? "-")).toBe(true);
   });
 });

@@ -17,7 +17,9 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -132,7 +134,9 @@ var sharedTypes = set.New(
 	resource.TypeColor,
 	resource.TypeEnumeration,
 	resource.TypeICD,
+	resource.TypeScale,
 	resource.TypeSchematicSymbol,
+	resource.TypeTextStyle,
 )
 
 // Export serializes the project identified by key, as snap holds it, and the groups and
@@ -283,11 +287,10 @@ func (w *bundleWalk) directory(
 			}
 		case !sharedTypes.Contains(child.ID.Type) &&
 			w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
-			file, err := filename.Sanitize(child.Name, w.ext)
+			file, err := claims.File(child.Name, w.ext)
 			if err != nil {
 				return err
 			}
-			file = claims.Claim(file, w.ext)
 			w.visited.Add(child.ID)
 			w.refs[child.ID] = prefix + file
 		}
@@ -302,11 +305,10 @@ func (w *bundleWalk) group(
 	prefix string,
 	claims *imex.Claims,
 ) error {
-	dirName, err := filename.Sanitize(child.Name, "")
+	dirName, err := claims.Directory(child.Name)
 	if err != nil {
 		return err
 	}
-	dirName = claims.Claim(dirName, "")
 	w.visited.Add(child.ID)
 	before := len(w.refs) + len(w.panels)
 	err = w.directory(ctx, child.ID, prefix+dirName+"/", imex.NewClaims())
@@ -339,11 +341,10 @@ func (w *bundleWalk) panel(
 	if p.Owner != nil {
 		return nil
 	}
-	file, err := filename.Sanitize(child.Name, w.ext)
+	file, err := claims.File(child.Name, w.ext)
 	if err != nil {
 		return err
 	}
-	file = claims.Claim(file, w.ext)
 	w.panels = append(w.panels, bundlePanel{
 		panel: p,
 		path:  prefix + file,
@@ -470,12 +471,12 @@ func (w *bundleWalk) panelRefs(
 	}
 	imex.SortResources(members)
 	for _, m := range members {
-		file, err := filename.Sanitize(m.Name, w.ext)
+		file, err := claims.File(m.Name, w.ext)
 		if err != nil {
 			return err
 		}
 		w.visited.Add(m.ID)
-		w.refs[m.ID] = prefix + claims.Claim(file, w.ext)
+		w.refs[m.ID] = prefix + file
 	}
 	return nil
 }
@@ -568,7 +569,7 @@ func (s *Service) read(files zip.Files, file string) (Bundle, error) {
 			return Bundle{}, err
 		}
 		b := Bundle{
-			name:          filename.Stem(file),
+			name:          strings.TrimSpace(filename.Stem(file)),
 			layout:        layout,
 			legacyMembers: make([]legacyMember, len(members)),
 		}
@@ -585,10 +586,10 @@ func (s *Service) read(files zip.Files, file string) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	name := manifest.Name
-	if name == "" {
-		name = filename.Stem(file)
-	}
+	name := lo.CoalesceOrEmpty(
+		strings.TrimSpace(manifest.Name),
+		strings.TrimSpace(filename.Stem(file)),
+	)
 	members, err := s.bundleMembers(files)
 	if err != nil {
 		return Bundle{}, err
@@ -597,7 +598,8 @@ func (s *Service) read(files zip.Files, file string) (Bundle, error) {
 }
 
 // decodeMembers migrates each member of b, except panels, with its channel paths
-// resolved against snap. It must not open a transaction, write, or call
+// resolved against snap. The import makes a new project, which holds no channel yet, so
+// each path names a global channel. It must not open a transaction, write, or call
 // gorp.DB.WithSnapshot, since each deadlocks inside the snapshot.
 func (s *Service) decodeMembers(
 	ctx context.Context,
@@ -605,7 +607,9 @@ func (s *Service) decodeMembers(
 	b *Bundle,
 	readable func(resource.ID) bool,
 ) error {
-	imp := session.NewImport(ctx, s.cfg.ImEx, s.cfg.Channel, snap, readable)
+	imp := session.NewImport(
+		ctx, s.cfg.ImEx, s.cfg.Channel, snap, uuid.Nil(), readable,
+	)
 	for i, m := range b.legacyMembers {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -681,9 +685,10 @@ func (s *Service) Import(
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
-		if p.Name == "" {
-			p.Name = filename.Stem(m.path)
-		}
+		p.Name = lo.CoalesceOrEmpty(
+			strings.TrimSpace(p.Name),
+			strings.TrimSpace(filename.Stem(m.path)),
+		)
 		if err = s.cfg.Panel.DropDangling(ctx, tx, &p); err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
@@ -867,7 +872,13 @@ func (s *Service) createGroups(
 		if outer := groups[path.Dir(dir)]; outer != nil {
 			parent = group.ResourceID(*outer)
 		}
-		g := group.Group{Name: dir[strings.LastIndexByte(dir, '/')+1:], Parent: &parent}
+		g := group.Group{
+			Name: lo.CoalesceOrEmpty(
+				strings.TrimSpace(path.Base(dir)),
+				"Unnamed group",
+			),
+			Parent: &parent,
+		}
 		if err := writer.Create(ctx, &g); err != nil {
 			return nil, errors.Wrap(err, dir)
 		}

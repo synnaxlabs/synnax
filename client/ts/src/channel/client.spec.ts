@@ -45,6 +45,8 @@ const RENAMED: channel.Payload = {
   calculated: false,
   concurrency: control.Concurrency.exclusive,
   description: "",
+  unit: "",
+  unitKey: channel.UNLABELED_UNIT,
 };
 const OTHER: channel.Payload = { ...RENAMED, key: 2, name: "other" };
 const SENTINEL: channel.Payload = { ...RENAMED, key: 3, name: "sentinel" };
@@ -59,6 +61,8 @@ const CREATED: channel.Stored = {
   virtual: false,
   description: "",
   group: undefined,
+  unit: 0,
+  units: {},
 };
 
 /** Returns a frame of another client's create of the channel. */
@@ -352,6 +356,7 @@ describe("channel.Client", () => {
     const reader = (key: string): channel.Use => ({
       id: { type: "schematic", key },
       direction: "read",
+      points: [],
     });
     const change = (stream: PushStreamer, key = RENAMED.key) =>
       stream.push(

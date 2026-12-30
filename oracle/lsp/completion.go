@@ -44,6 +44,11 @@ var (
 			),
 		},
 		{
+			Label:  "const",
+			Kind:   protocol.CompletionItemKindKeyword,
+			Detail: protocol.NewOptional("Declare a list of constant values"),
+		},
+		{
 			Label:  "import",
 			Kind:   protocol.CompletionItemKindKeyword,
 			Detail: protocol.NewOptional("Import another schema file"),
@@ -183,6 +188,11 @@ var (
 			Label:  "search",
 			Kind:   protocol.CompletionItemKindProperty,
 			Detail: protocol.NewOptional("Retrieve requests can search the field"),
+		},
+		{
+			Label:  "sensitive",
+			Kind:   protocol.CompletionItemKindProperty,
+			Detail: protocol.NewOptional("The field holds a secret, which errors hide"),
 		},
 		{
 			Label:  "patch",
@@ -352,6 +362,13 @@ var (
 			Label:  "wire",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Omit a field from JSON and msgpack"),
+		},
+		protocol.CompletionItem{
+			Label: "imex",
+			Kind:  protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional(
+				"Export a type, or omit a field from its file",
+			),
 		},
 		protocol.CompletionItem{
 			Label:  "to_any",

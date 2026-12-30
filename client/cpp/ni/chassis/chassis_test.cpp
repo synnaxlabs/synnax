@@ -23,7 +23,7 @@ Chassis create_chassis(const Synnax &client, const std::string &serial = "") {
     EXPECT_NIL(client.racks.create(r));
     auto chassis = Chassis{
         .rack = r.key,
-        .name = "cDAQ-9189",
+        .name = make_unique_name("cDAQ-9189"),
         .serial = serial,
         .resource_name = x::uuid::create().to_string(),
         .model = "cDAQ-9189",
@@ -37,15 +37,31 @@ Chassis create_chassis(const Synnax &client, const std::string &serial = "") {
 TEST(Client, CreatesUpdatesAndDeletes) {
     const auto client = new_test_client();
     const auto chassis = create_chassis(client);
+    const auto name = make_unique_name("Bench chassis");
     ASSERT_NIL(client.ni.chassis.dispatch(
         chassis.key,
-        {set(SetPayload{.path = {"name"}, .value = "Bench chassis"})}
+        {set(SetPayload{.path = {"name"}, .value = name})}
     ));
     const auto got = ASSERT_NIL_P(client.ni.chassis.retrieve(chassis.key));
-    ASSERT_EQ(got.name, "Bench chassis");
+    ASSERT_EQ(got.name, name);
     ASSERT_EQ(got.resource_name, chassis.resource_name);
     ASSERT_NIL(client.ni.chassis.del({chassis.key}));
     ASSERT_OCCURRED_AS_P(client.ni.chassis.retrieve(chassis.key), x::errors::NOT_FOUND);
+}
+
+/// @brief it should refuse a chassis whose name is taken, or number the name when the
+/// options ask for a free one.
+TEST(Client, CreatesWithATakenName) {
+    const auto client = new_test_client();
+    const auto first = create_chassis(client);
+    auto again = first;
+    again.key = x::uuid::UUID();
+    again.resource_name = x::uuid::create().to_string();
+    ASSERT_OCCURRED_AS(client.ni.chassis.create(again), x::errors::VALIDATION);
+    ASSERT_NIL(client.ni.chassis.create(again, {.rename_if_taken = true}));
+    ASSERT_EQ(again.name, first.name + " (1)");
+    const auto got = ASSERT_NIL_P(client.ni.chassis.retrieve(again.key));
+    ASSERT_EQ(got.name, again.name);
 }
 
 /// @brief it should retrieve chassis by a filter.
@@ -79,12 +95,13 @@ TEST(Client, RejectsLimitOnRetrieveOne) {
 TEST(Client, DispatchesActions) {
     const auto client = new_test_client();
     const auto chassis = create_chassis(client);
+    const auto name = make_unique_name("Bench chassis");
     ASSERT_NIL(client.ni.chassis.dispatch(
         chassis.key,
-        {set(SetPayload{.path = {"name"}, .value = "Bench chassis"})}
+        {set(SetPayload{.path = {"name"}, .value = name})}
     ));
     const auto got = ASSERT_NIL_P(client.ni.chassis.retrieve(chassis.key));
-    ASSERT_EQ(got.name, "Bench chassis");
+    ASSERT_EQ(got.name, name);
     ASSERT_EQ(got.model, "cDAQ-9189");
 }
 

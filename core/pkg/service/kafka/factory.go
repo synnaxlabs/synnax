@@ -99,6 +99,9 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 3 seconds.
 	FetchTimeout telem.TimeSpan
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

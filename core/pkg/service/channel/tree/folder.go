@@ -70,7 +70,7 @@ func (s *Service) PrepareDispatchGroup(
 	if err != nil {
 		return nil, err
 	}
-	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+	return s.prepare(ctx, func(snap gorp.Snapshot) (*changes, error) {
 		return s.dispatchPaths(ctx, snap, key, acts)
 	})
 }
@@ -82,40 +82,23 @@ func (s *Service) dispatchPaths(
 	snap gorp.Snapshot,
 	key group.Key,
 	acts []group.Action,
-) (change, error) {
+) (*changes, error) {
 	folders, _, err := s.channelFolders(ctx, snap, []group.Key{key})
 	if err != nil {
-		return change{}, err
+		return nil, err
 	}
 	next, err := group.Reduce(folders[0], acts...)
 	if err != nil {
-		return change{}, err
+		return nil, err
 	}
-	dir, err := parentPath(ctx, snap, next.Parent)
+	parent, err := parentPlace(ctx, snap, next.Parent)
 	if err != nil {
-		return change{}, err
+		return nil, err
 	}
 	return s.folderPaths(
 		ctx,
 		snap,
-		map[group.Key]string{key: join(dir, norm.NFC.String(next.Name))},
+		map[group.Key]place{key: parent.in(norm.NFC.String(next.Name))},
 		nil,
 	)
-}
-
-// parentPath returns the dotted path of the folder that parent names, or "" when parent
-// names no folder.
-func parentPath(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	parent *resource.ID,
-) (string, error) {
-	if parent == nil || parent.Type != resource.TypeGroup {
-		return "", nil
-	}
-	k, err := group.KeyFromResourceID(*parent)
-	if err != nil {
-		return "", err
-	}
-	return folderPath(ctx, snap, &k)
 }

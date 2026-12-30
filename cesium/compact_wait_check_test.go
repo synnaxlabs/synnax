@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -109,7 +111,7 @@ func (w *waitDB) open(ctx context.Context) {
 		cesium.WithLogFileSize(8*log.MinDeleteReserve),
 		cesium.WithFileSizeCap(1),
 		cesium.WithClock(w.clock),
-		cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.1, Rate: w.rate}),
+		cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.1, Rate: w.rate}),
 		cesium.WithErrorHandler(func(err error) {
 			w.mu.Lock()
 			w.errs = append(w.errs, err)
@@ -264,11 +266,22 @@ func waitSegments(files map[string]int64) int {
 
 // waitNewest returns the generation of the newest head that reads whole.
 func waitNewest(fs xfs.FS) uint64 {
+	newest, _ := readNewest(fs)
+	return newest
+}
+
+// readNewest returns the generation and the state of the newest head that reads whole,
+// or a nil state when none does. The DB can remove a head once it writes a newer one,
+// so the state comes from the same read that found the head.
+func readNewest(fs xfs.FS) (uint64, *state.Snapshot) {
 	entries, err := fs.List("")
 	if err != nil {
-		return 0
+		return 0, nil
 	}
-	var newest uint64
+	var (
+		newest uint64
+		snap   *state.Snapshot
+	)
 	for _, e := range entries {
 		hex, ok := strings.CutSuffix(e.Name(), ".head")
 		if !ok {
@@ -278,11 +291,11 @@ func waitNewest(fs xfs.FS) uint64 {
 		if err != nil || g <= newest {
 			continue
 		}
-		if _, _, err = checkpoint.Read(fs, g); err == nil {
-			newest = g
+		if _, s, err := checkpoint.Read(fs, g); err == nil {
+			newest, snap = g, s
 		}
 	}
-	return newest
+	return newest, snap
 }
 
 // openWaiting opens a DB with three commits, where the rewrite of the data segment of

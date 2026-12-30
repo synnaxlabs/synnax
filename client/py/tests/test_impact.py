@@ -30,7 +30,7 @@ def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
     device = client.modbus.servers.create(
         sy.modbus.server.Server(
             rack=rack.key,
-            name="plc",
+            name=f"plc {uuid4()}",
             connection=sy.modbus.server.TCPConnection(
                 address=net.Address(host="127.0.0.1")
             ),
@@ -136,7 +136,7 @@ class TestImpact:
                 role=role.key,
             )
         )
-        username, password = str(uuid4()), "impact"
+        username, password = str(uuid4()), "impact-password"
         user = client.users.create(name="Impact", role=role.key)
         client.auth.passwords.create(
             username, password, subject=sy.user.resource_id(user.key)

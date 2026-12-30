@@ -38,6 +38,7 @@ type Writer struct {
 	closeErr  error
 	cfg       Config
 	picked    PickedClocks
+	unsaved   bool
 }
 
 // New starts stream and returns a Writer that drives it, which the caller must Close.
@@ -80,12 +81,17 @@ func (w *Writer) Clocks() PickedClocks { return w.picked }
 // returns, so the caller must not use frame again. Pass a copy to keep using it.
 func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 	res, err := w.exec(Request{Frame: frame, Command: CommandWrite}, *w.cfg.Sync)
+	w.unsaved = res.Unsaved
 	if err != nil {
 		return false, err
 	}
 	authorized = !*w.cfg.Sync || res.Authorized
 	return authorized, err
 }
+
+// Unsaved returns whether the last Write streamed its samples and stored none of them,
+// since the disk was full. It is always false when Sync is false.
+func (w *Writer) Unsaved() bool { return w.unsaved }
 
 // Commit commits all writes since the last commit and returns the end of the commit.
 // authorized is false if the writer lacks control of a channel with samples to commit,
@@ -115,8 +121,7 @@ func (w *Writer) SetAuthority(cfg Config) error {
 // timestamp, which frees the time before that timestamp for a writer in persist mode.
 // It returns false when another writer controls a channel of one of the groups, and
 // that group then keeps its domains. A key that is no clock of the writer ends
-// nothing here. A writer of the service layer refuses such a key, and an empty clocks,
-// with a validation error.
+// nothing.
 func (w *Writer) EndDomain(clocks channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: clocks}},
@@ -162,8 +167,8 @@ func (w *Writer) exec(req Request, sync bool) (Response, error) {
 	return Response{}, errors.Wrap(ErrClosed, "writer exited without a response")
 }
 
-// Close closes the writer, releasing its control over the written region. Close returns
-// any accumulated write error.
+// Close closes the writer, releasing its control over its channels. Close returns any
+// accumulated write error.
 func (w *Writer) Close() error { return w.close(nil) }
 
 func (w *Writer) close(err error) error {

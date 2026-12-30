@@ -425,6 +425,22 @@ var _ = Describe("@ref", func() {
 			)
 	})
 
+	It("Should mark the reference to the owner of the record", func() {
+		resp := MustGenerate(device(`
+			rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}
+		`), "device", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").ToContain(
+			"Kind:     gorp.Place,",
+			"Owner:    true,",
+		)
+	})
+
 	Describe("union record", func() {
 		union := func(dep, variant string) string {
 			return `
@@ -610,7 +626,7 @@ var _ = Describe("@ref", func() {
 		),
 		Entry(
 			"a UUID key",
-			`spare label.Key = "" @ref on_delete detach @ref kind use`,
+			`spare label.Key = 0 @ref on_delete detach @ref kind use`,
 			"(label.Key{})",
 		),
 	)
@@ -852,6 +868,46 @@ var _ = Describe("@ref", func() {
 				}
 			}`,
 			"@ref field rack can be acyclic only when it references its own type"),
+		Entry("to an owner with kind use", `rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      use
+					owner
+				}
+			}`,
+			"@ref field rack needs kind place to name the owner"),
+		Entry("to several owners", `racks rack.Key[] {
+				@ref {
+					on_delete detach
+					kind      place
+					owner
+				}
+			}`,
+			"@ref field racks needs to hold one key, directly on the record, to name "+
+				"the owner"),
+		Entry("to an owner of its own type", `parent Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}`,
+			"@ref field parent cannot name an owner of its own type"),
+		Entry("to a second owner", `rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}
+			spare rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}`,
+			"@ref fields rack and spare both name the owner, and a record has one"),
 		Entry("with an index", `rack rack.Key {
 				@ref on_delete restrict
 				@ref kind use
@@ -1248,6 +1304,62 @@ var _ = Describe("@ref", func() {
 		})
 
 		It(
+			"Should reset a required union with a missing target to its default",
+			func() {
+				generate(`
+				Label struct {
+					fill swatch.Ref = { type = "fixed", value = "red" }
+				}
+			`, `
+				label Label
+				title Label = { fill = { type = "fixed", value = "blue" } }
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t swatch.Key) {",
+						"if v3, ok := e.Label.Fill.Variant.(swatch.NamedRef); ok && v3.Key == t {",
+						"var d4 ReadConfig",
+						"d4.SetDefaults()",
+						"e.Label.Fill = d4.Label.Fill",
+						"e.Title.Fill = d4.Title.Fill",
+					)
+			},
+		)
+
+		It("Should take the default of the element that holds the union", func() {
+			generate(`
+				Label struct {
+					fill swatch.Ref = { type = "fixed", value = "red" }
+				}
+				Marker union on type {
+					spot { label Label }
+					plain {}
+				}
+			`, `
+				labels  Label[]
+				by_name map<string, Label>
+				label   Label?
+				markers Marker[]
+			`).
+				ToContain(
+					"var d7 Label",
+					"d7.SetDefaults()",
+					"e.Labels[i5].Fill = d7.Fill",
+					"var d9 Label",
+					"v6.Fill = d9.Fill",
+					"e.ByName[k7] = v6",
+					"var d4 Label",
+					"e.Label.Fill = d4.Fill",
+					"var d10 SpotMarker",
+					"v8.Label.Fill = d10.Label.Fill",
+					"e.Markers[i7].Variant = v8",
+				)
+		})
+
+		It("Should not detach from a required union with no default", func() {
+			generate("", "fill swatch.Ref").ToNotContain("Detach:")
+		})
+
+		It(
 			"Should write back the variant that holds a union it inlines",
 			func() {
 				generate(`
@@ -1297,7 +1409,7 @@ var _ = Describe("@ref", func() {
 
 		It("Should reset a zero UUID key to its composite zero", func() {
 			generate("", `
-				tag label.Key = "" @ref on_delete restrict @ref kind use
+				tag label.Key = 0 @ref on_delete restrict @ref kind use
 			`).
 				ToContain("if e.Tag != (label.Key{}) {", "e.Tag = label.Key{}")
 		})

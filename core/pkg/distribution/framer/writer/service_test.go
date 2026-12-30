@@ -38,7 +38,7 @@ var _ = Describe("Service", func() {
 		backfill = control.Subject{Key: "backfill", Name: "Backfill"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = openTestDB(ctx, xfs.NewMem())
+		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		data = db.createStored(ctx, telem.Int64T)
 	})
 	open := func(

@@ -43,11 +43,17 @@ const (
 	// holds only the time it has committed, so it can write behind a live writer.
 	ModePersistOnly
 	// ModeStreamOnly streams written frames and does not persist them. The writer opens
-	// unstored Cesium writers, which check and stamp its frames and store no sample.
+	// an unstored Cesium writer, which checks and stamps its frames and stores no
+	// sample.
 	ModeStreamOnly
 )
 
 func (m Mode) stream() bool { return m != ModePersistOnly }
+
+// takes reports whether a writer in the mode takes the keys that it controls from the
+// writer that holds them. A writer that only persists never does, and one that only
+// streams holds none.
+func (m Mode) takes() bool { return m == ModePersistStream }
 
 // AlwaysIndexPersistOnAutoCommit is the AutoIndexPersistInterval of a writer that syncs
 // every auto commit.
@@ -86,9 +92,9 @@ type Response struct {
 	// authorized if the writer lacks control of a channel with samples to commit, or if
 	// a write since the last commit was refused for no control.
 	Authorized bool
-	// Unsaved is true in the response to a CommandCommit when a write since the last
-	// one streamed and stored nothing, since the disk was full. The commit committed
-	// the other writes.
+	// Unsaved is true in the response to a CommandWrite that streamed and stored
+	// nothing, since the disk was full. It is true in the response to a CommandCommit
+	// when a write since the last commit did so. The commit committed the other writes.
 	Unsaved bool
 	// Late names the samples that a CommandWrite did not stream for their time. A clock
 	// can have an entry for each outcome, and more when its channels differ in the

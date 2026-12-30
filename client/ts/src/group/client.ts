@@ -89,7 +89,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, Group>({
-      name: "groups",
+      name: "folders",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
@@ -201,8 +201,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
 
   /**
    * Creates a group. Give a parent to nest it under a group, project, or rack, or a
-   * scope to create a top-level group. Give both to put a group of colors or symbols
-   * directly under a project.
+   * scope to create a top-level group. Give both to put a group of channels, colors, or
+   * symbols directly under a project.
    * @throws {ValidationError} if neither a parent nor a scope is given, or if the scope
    * does not match the parent.
    */

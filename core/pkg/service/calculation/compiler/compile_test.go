@@ -63,7 +63,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		})),
 	}
 })
@@ -71,9 +70,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 var _ = Describe("Compile", func() {
 	It("Should compile simple expression", func(ctx SpecContext) {
 		base := channel.Channel{Name: "base", DataType: telem.Int64T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       "calc",
 			DataType:   telem.Int64T,
@@ -96,9 +93,7 @@ var _ = Describe("Compile", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			Create(ctx, db, channelSvc, &base)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       name,
 				DataType:   telem.Int64T,
@@ -125,9 +120,7 @@ var _ = Describe("Compile", func() {
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       "comment_calc",
 			DataType:   telem.Int64T,
@@ -143,9 +136,7 @@ var _ = Describe("Compile", func() {
 
 	It("Should compile expression with operations", func(ctx SpecContext) {
 		base := channel.Channel{Name: "base2", DataType: telem.Int64T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       "calc2",
 			DataType:   telem.Int64T,
@@ -227,9 +218,7 @@ var _ = Describe("Compile", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Float64T,
@@ -285,9 +274,7 @@ var _ = Describe("Compile", func() {
 		ctx SpecContext,
 	) {
 		base := channel.Channel{Name: "op_0", DataType: telem.Int64T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Int64T,
@@ -317,16 +304,14 @@ var _ = Describe("Compile", func() {
 			ChannelService: channelSvc,
 			Channel:        calc,
 			Calculation:    c,
-		})).Error().To(ContainSubstring("extraneous input '{'"))
+		})).Error().To(ContainSubstring("space before '{'"))
 	})
 })
 
 var _ = Describe("Join", func() {
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
 	// timed creates a stored channel.
@@ -644,7 +629,7 @@ var _ = Describe("Check", func() {
 		c calculation.Calculation,
 	) error {
 		GinkgoHelper()
-		a := compiler.NewAnalyzer(resolver.New(channelSvc, db), db)
+		a := compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db)
 		result := MustSucceed(a.AnalyzeExpression(
 			ctx,
 			out,
@@ -666,9 +651,7 @@ var _ = Describe("Check", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Float64T,
@@ -707,9 +690,7 @@ var _ = Describe("Check", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &target)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &target)
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Float64T,
@@ -719,8 +700,10 @@ var _ = Describe("Check", func() {
 			Expression: target.Name + " = 1.0\nreturn 2.0",
 			Output:     out.Key(),
 		}
-		result := MustSucceed(compiler.NewAnalyzer(resolver.New(channelSvc, db), db).
-			AnalyzeExpression(ctx, out, c.Expression, false))
+		result := MustSucceed(
+			compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db).
+				AnalyzeExpression(ctx, out, c.Expression, false),
+		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
 				Rename(ctx, target.Key(), target.Name+"x", false)
@@ -766,9 +749,7 @@ var _ = Describe("Compile with a comment", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			Create(ctx, db, channelSvc, &base)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,

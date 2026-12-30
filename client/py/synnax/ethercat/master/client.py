@@ -33,6 +33,7 @@ DELETE_CHANNEL = "sy_ethercat_master_delete"
 
 class _CreateRequest(BaseModel):
     masters: list[Master]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -48,20 +49,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, masters: Master) -> Master: ...
+    def create(self, masters: Master, *, rename_if_taken: bool = ...) -> Master: ...
 
     @overload
-    def create(self, masters: list[Master]) -> list[Master]: ...
+    def create(
+        self, masters: list[Master], *, rename_if_taken: bool = ...
+    ) -> list[Master]: ...
 
-    def create(self, masters: Master | list[Master]) -> Master | list[Master]:
+    def create(
+        self, masters: Master | list[Master], *, rename_if_taken: bool = False
+    ) -> Master | list[Master]:
         """Creates EtherCAT masters.
 
         :param masters: The master to create, or a list of masters.
+        :param rename_if_taken: Whether a master whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created master, or the list of created masters.
         """
         res = self._client.send(
             "/ethercat/master/create",
-            _CreateRequest(masters=normalize(masters)),
+            _CreateRequest(masters=normalize(masters), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.masters[0] if isinstance(masters, Master) else res.masters

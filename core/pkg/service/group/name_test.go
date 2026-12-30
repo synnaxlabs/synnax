@@ -11,6 +11,7 @@ package group_test
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -63,6 +64,9 @@ func (v *view) DecodeOrc(r *orc.Reader) error {
 	return err
 }
 
+// gauge stands in for a record that shares its names with the views.
+type gauge struct{ view }
+
 // placeOfView returns the place of v: its folder, or its unit with no folder.
 func placeOfView(v *view) (group.Sibling, bool) {
 	s := group.Sibling{Parent: v.Group, Name: v.Name}
@@ -80,7 +84,7 @@ var _ = Describe("NamedTable", func() {
 	// open opens the views of db.
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		index := group.NewNameIndex(resource.TypeSchematic, placeOfView)
+		index := group.NewNameIndex("view", placeOfView)
 		views = group.NamedTable[string, *view]{
 			Type: resource.TypeSchematic,
 			Table: MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *view]{
@@ -356,5 +360,117 @@ var _ = Describe("NamedTable", func() {
 				"1": "Overview", "2": "Overview", "3": "Pumps", "4": "Pumps",
 			}))
 		})
+
+		// numberShared stores views and gauges, which share their names, as an older
+		// release did. It numbers the views, then the gauges, and returns the renames.
+		numberShared := func(
+			ctx context.Context,
+			storedViews []*view,
+			storedGauges []*gauge,
+		) []group.Rename {
+			GinkgoHelper()
+			Expect(gorp.WrapWriter[string, *view](db).Set(ctx, storedViews...)).
+				To(Succeed())
+			Expect(gorp.WrapWriter[string, *gauge](db).Set(ctx, storedGauges...)).
+				To(Succeed())
+			StartRun(db.Run)
+			open(ctx)
+			placeOfGauge := func(g *gauge) (group.Sibling, bool) {
+				return placeOfView(&g.view)
+			}
+			index := group.NewNameIndex("view", placeOfGauge)
+			gauges := group.NamedTable[string, *gauge]{
+				Type: resource.TypeSchematicSymbol,
+				Table: MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *gauge]{
+					DB:      db,
+					Name:    string(resource.TypeSchematicSymbol),
+					Indexes: []gorp.Index[string, *gauge]{index},
+				})),
+				Index:     index,
+				SiblingOf: placeOfGauge,
+				SetName:   func(g *gauge, name string) { g.Name = name },
+			}
+			var renames []group.Rename
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				renamedViews, err := views.NumberDuplicates(ctx, tx)
+				if err != nil {
+					return err
+				}
+				renamedGauges, err := gauges.NumberDuplicates(ctx, tx)
+				renames = slices.Concat(renamedViews, renamedGauges)
+				return err
+			})).To(Succeed())
+			return renames
+		}
+
+		It("Should keep a name in the last of the tables that share a space", func(
+			ctx SpecContext,
+		) {
+			Expect(numberShared(ctx,
+				[]*view{
+					{Key: "1", Name: "Overview", Project: stand3},
+					{Key: "2", Name: "Overview", Project: stand4},
+					{Key: "3", Name: "Pumps"},
+				},
+				[]*gauge{
+					{view{Key: "1", Name: "Overview", Project: stand3}},
+					{view{Key: "2", Name: "Pumps", Project: stand4}},
+				},
+			)).To(Equal([]group.Rename{
+				rename("3", "Pumps", "Pumps (1)"),
+				rename("1", "Overview", "Overview (1)"),
+			}))
+		})
+
+		It("Should give no number that a record of another table holds", func(
+			ctx SpecContext,
+		) {
+			Expect(numberShared(ctx,
+				[]*view{{Key: "1", Name: "Overview"}, {Key: "2", Name: "Overview"}},
+				[]*gauge{{view{Key: "1", Name: "Overview (1)"}}},
+			)).To(Equal([]group.Rename{rename("2", "Overview", "Overview (2)")}))
+		})
+	})
+
+	Describe("SiblingError", func() {
+		DescribeTable("Should name the kind of the holder with its article", func(
+			t resource.Type,
+			kind string,
+		) {
+			sibling := group.Sibling{Name: "PLC"}
+			Expect(group.SiblingError(gorp.UniqueError{
+				Holder: gorp.NewTarget(string(t), "1"),
+				Value:  sibling,
+				Held:   sibling,
+			})).To(MatchError("name: " + kind + " named PLC already exists"))
+		},
+			Entry("CAN bus", resource.TypeCANBus, "a CAN bus"),
+			Entry("EtherCAT master", resource.TypeEtherCATMaster, "an EtherCAT master"),
+			Entry("EtherCAT slave", resource.TypeEtherCATSlave, "an EtherCAT slave"),
+			Entry("HTTP server", resource.TypeHTTPServer, "an HTTP server"),
+			Entry("MQTT broker", resource.TypeMqttBroker, "an MQTT broker"),
+			Entry("NI chassis", resource.TypeNIChassis, "an NI chassis"),
+			Entry("NI device", resource.TypeNIDevice, "an NI device"),
+			Entry("OPC UA server", resource.TypeOPCUAServer, "an OPC UA server"),
+			Entry("RTSP camera", resource.TypeRTSPCamera, "an RTSP camera"),
+		)
+	})
+
+	Describe("Rename", func() {
+		DescribeTable("Should name the kind of the record and both names", func(
+			t resource.Type,
+			text string,
+		) {
+			Expect(group.Rename{
+				ID: resource.ID{Type: t, Key: "1"}, From: "PLC", To: "PLC (1)",
+			}.String()).To(Equal(text))
+		},
+			Entry("a schematic", resource.TypeSchematic,
+				"schematic `PLC` is now `PLC (1)`"),
+			Entry("an NI device", resource.TypeNIDevice,
+				"NI device `PLC` is now `PLC (1)`"),
+			Entry("a Modbus server", resource.TypeModbusServer,
+				"Modbus server `PLC` is now `PLC (1)`"),
+		)
 	})
 })

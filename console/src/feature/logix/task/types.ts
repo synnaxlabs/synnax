@@ -67,7 +67,7 @@ export const deployReadConfigZ = logix.readConfigZ
     device: Task.deviceKeyZ,
     channels: logix.readChannelZ
       .array()
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(({ tag }) => tag))
       .check(Task.validateEnabledChannel)
       .check(validateTags),
     sampleRate: z.number().positive().max(10000),

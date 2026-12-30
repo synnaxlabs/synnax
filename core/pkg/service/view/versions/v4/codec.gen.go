@@ -64,7 +64,7 @@ func (vv View) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-		w.String(string(v.Layout))
+		w.String(string(v.Grouping))
 	default:
 		return errors.Newf("View: nil or unknown variant %T", vv.Variant)
 	}
@@ -160,7 +160,7 @@ func (vv *View) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			v.Layout = ChannelLayout(rawV)
+			v.Grouping = ChannelGrouping(rawV)
 		}
 		vv.Variant = v
 	default:

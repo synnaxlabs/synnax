@@ -140,7 +140,7 @@ export interface BrowseResult<N extends BrowserNode> {
   children?: ReadonlyMap<string, N[]>;
   /** How many nodes the list holds, when a limit cut it. A status then says so. */
   truncatedAt?: number;
-  /** Why nodes are missing. The parent shows it. */
+  /** Why nodes are missing. The parent shows it, or a status for the first nodes. */
   warning?: string;
 }
 
@@ -234,6 +234,14 @@ export const Browser = <N extends BrowserNode>({
           name: parent?.name ?? name,
           message: `Showing the first ${result.truncatedAt.toLocaleString()} ${noun}s`,
           description: truncatedDescription,
+        });
+      // The first nodes have no parent in the tree to mark.
+      if (parent == null && result.warning != null)
+        addStatus({
+          variant: "warning",
+          name,
+          message: `Some ${noun}s are missing`,
+          description: result.warning,
         });
       store.setItem(result.nodes);
       result.children?.forEach((nodes) => store.setItem(nodes));

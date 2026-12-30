@@ -75,22 +75,17 @@ func WithCause(cause error, format string, args ...any) error {
 // Ternary adds the error with the given message to the validator if the condition is
 // true.
 func (v *Validator) Ternary(path string, cond bool, msg string) bool {
-	v.Exec(func() error {
-		if !cond {
-			return nil
-		}
-		return PathedError(ruleError{errors.New(msg)}, path)
-	})
+	if cond {
+		v.errs = append(v.errs, PathedError(ruleError{errors.New(msg)}, path))
+	}
 	return len(v.errs) > 0
 }
 
 func (v *Validator) Ternaryf(field string, cond bool, format string, args ...any) bool {
-	v.Exec(func() error {
-		if !cond {
-			return nil
-		}
-		return PathedError(ruleError{errors.Newf(format, args...)}, field)
-	})
+	if cond {
+		err := PathedError(ruleError{errors.Newf(format, args...)}, field)
+		v.errs = append(v.errs, err)
+	}
 	return len(v.errs) > 0
 }
 

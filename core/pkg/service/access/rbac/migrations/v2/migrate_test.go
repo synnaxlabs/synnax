@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
@@ -250,6 +251,7 @@ var _ = Describe("Built-in key migration", func() {
 			for _, b := range builtin.Roles() {
 				Expect(exists(ctx, b.Role.Key)).To(BeTrue())
 				for _, p := range b.Policies {
+					p.Handle = handle.From(p.Name, "")
 					Expect(retrievePolicy(ctx, p.Key)).To(Equal(p))
 				}
 			}

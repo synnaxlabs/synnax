@@ -10,7 +10,7 @@
 // @vitest-environment node
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { readFileSync } from "fs";
 import { fromHtml } from "hast-util-from-html";
 import path from "path";
@@ -42,10 +42,10 @@ const postPublished = (href: string): string => {
   return match[1];
 };
 
-let container: AstroContainer;
+let container: experimental_AstroContainer;
 
 beforeAll(async () => {
-  container = await AstroContainer.create();
+  container = await experimental_AstroContainer.create();
   container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
 });
 

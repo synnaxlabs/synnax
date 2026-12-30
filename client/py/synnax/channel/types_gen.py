@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -21,6 +21,8 @@ from x import control, filter, telem
 from x.filter import shorthand
 
 Key: TypeAlias = int
+
+UnitKey: TypeAlias = int
 
 DIRECTION_READ: Literal["read"] = "read"
 
@@ -37,28 +39,20 @@ OrderField = Literal["name"]
 Name: TypeAlias = str
 
 
-class CommandStatePair(BaseModel):
-    """Is the pair of channels that writes to one port.
+class Point(BaseModel):
+    """Is a place where a task reads or writes a channel.
 
     Attributes:
-        command: Is the channel that commands the port.
-        state: Is the channel that holds the state of the port.
+        device: Is the device. Absent when the task names none, or when the caller
+            cannot retrieve it.
+        address: Names the place on the device, such as a port, a register, or a topic.
+            Empty when the task names only the device.
+        disabled: Is whether the task skips the point.
     """
 
-    command: Key = Field(gt=0, le=4294967295)
-    state: Key | None = Field(default=None, ge=0, le=4294967295)
-
-
-class Use(BaseModel):
-    """Is a record that reads or writes a channel.
-
-    Attributes:
-        id: Is the record that uses the channel.
-        direction: Is how the record uses the channel.
-    """
-
-    id: resource.ID
-    direction: Direction
+    device: resource.ID | None = None
+    address: str = ""
+    disabled: bool = False
 
 
 class CountLimitedResponse(BaseModel):
@@ -98,6 +92,10 @@ class Where(BaseModel):
         used: Matches channels that a record reads or writes through a stored link, or
             channels with no such link when false. Records the caller cannot retrieve
             count.
+        projects: Matches the channels in any of the given projects.
+        devices: Matches the channels that tasks read or write on any of the given
+            devices. Tasks the caller cannot retrieve count. A device the caller cannot
+            retrieve matches no channel.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -117,8 +115,10 @@ class Where(BaseModel):
     grouped: bool | None = None
     calculated: bool | None = None
     used: filter.Bool | None = None
+    projects: list[project_.Key] | None = None
+    devices: list[resource.ID] | None = None
 
-    @field_validator("groups", "within", mode="before")
+    @field_validator("groups", "within", "projects", "devices", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -144,6 +144,8 @@ WhereInput = TypedDict(
         "grouped": bool,
         "calculated": bool,
         "used": filter.BoolInput,
+        "projects": project_.Key | list[project_.Key],
+        "devices": resource.ID | list[resource.ID],
     },
     total=False,
 )
@@ -173,52 +175,19 @@ class Cursor(BaseModel):
     name: Name | None = None
 
 
-class Payload(BaseModel):
-    """Is a logical collection of samples emitted by or representing values from a
-    single source. Channels are the fundamental unit of telemetry storage and streaming
-    in Synnax.
+class Use(BaseModel):
+    """Is a record that reads or writes a channel.
 
     Attributes:
-        key: Is the unique identifier for this channel, automatically assigned by
-            Synnax.
-        name: Is the human-readable channel name.
-        leaseholder: Is the node that holds the lease for this channel. Mostly for
-            internal use.
-        data_type: Is the data type of samples stored in this channel (e.g., float64,
-            int32, timestamp).
-        virtual: Is true if this channel does not store data in the database but can
-            still be used for streaming purposes.
-        builtin: Is true for a channel that a Core service makes for its own work.
-        concurrency: Sets the policy for concurrent writes to the channel's data. Only
-            virtual channels can have a policy of shared concurrency.
-        group: Is the group the channel sits in, if any.
-        uses: Are the records that read or write the channel and that the caller can
-            retrieve, filled only when a retrieve request asks for them. A task config
-            shows as its task.
-        path: Is the names of the channel's folders from the top, then its name, joined
-            by '.'. It is filled only when a retrieve request asks for it, and only when
-            the caller can retrieve every folder on it.
-        description: Is free text that says what the channel holds.
-        calculated: Is true if a calculation writes the channel, whether or not the
-            caller can retrieve the calculation.
+        id: Is the record that uses the channel.
+        direction: Is how the record uses the channel.
+        points: Are the places where the record, a task, uses the channel, in the order
+            of its config. Empty for a record that names no place, such as a line plot.
     """
 
-    key: Key = Field(default=Key(0), ge=0, le=4294967295)
-    name: Name = Field(min_length=1)
-    leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
-    data_type: telem.DataType
-    virtual: bool = False
-    builtin: bool = False
-    concurrency: control.Concurrency = control.Concurrency.exclusive
-    group: group_.Key | None = None
-    uses: list[Use] | None = None
-    path: str | None = None
-    description: str = Field(max_length=1024, default="")
-    calculated: bool = False
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
+    id: resource.ID
+    direction: Direction
+    points: list[Point] = Field(default_factory=list)
 
 
 class RetrieveRequest(BaseModel):
@@ -257,6 +226,65 @@ class RetrieveRequest(BaseModel):
     strict: bool = False
 
 
+class Payload(BaseModel):
+    """Is a logical collection of samples emitted by or representing values from a
+    single source. Channels are the fundamental unit of telemetry storage and streaming
+    in Synnax.
+
+    Attributes:
+        key: Is the unique identifier for this channel, automatically assigned by
+            Synnax.
+        name: Is the human-readable channel name.
+        leaseholder: Is the node that holds the lease for this channel. Mostly for
+            internal use.
+        data_type: Is the data type of samples stored in this channel (e.g., float64,
+            int32, timestamp).
+        virtual: Is true if this channel does not store data in the database but can
+            still be used for streaming purposes.
+        builtin: Is true for a channel that a Core service makes for its own work.
+        concurrency: Sets the policy for concurrent writes to the channel's data. Only
+            virtual channels can have a policy of shared concurrency.
+        group: Is the group the channel sits in, if any.
+        uses: Are the records that read or write the channel and that the caller can
+            retrieve, filled only when a retrieve request asks for them. A task config
+            shows as its task.
+        path: Is the names of the channel's folders from the top, then its name, joined
+            by '.'. It is filled only when a retrieve request asks for it, and only when
+            the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
+        calculated: Is true if a calculation writes the channel, whether or not the
+            caller can retrieve the calculation.
+        project: Is the project that holds the channel. Absent when global.
+        unit: Is the unit of new samples and of reads, such as psi. Empty means no unit.
+        units: Is the text of each unit that the channel has had. Key 0 is for the
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
+    """
+
+    key: Key = Field(default=Key(0), ge=0, le=4294967295)
+    name: Name = Field(min_length=1)
+    leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
+    data_type: telem.DataType
+    virtual: bool = False
+    builtin: bool = False
+    concurrency: control.Concurrency = control.Concurrency.exclusive
+    group: group_.Key | None = None
+    uses: list[Use] | None = None
+    path: str | None = None
+    description: str = Field(max_length=1024, default="")
+    calculated: bool = False
+    project: project_.Key | None = None
+    unit: str = ""
+    units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = None
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
 class New(Payload):
     """Contains parameters for creating a new channel.
 
@@ -268,11 +296,20 @@ class New(Payload):
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
+        units: Is the text of each unit that the channel has had. Key 0 is for the
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
     """
 
     uses: list[Use] | None = Field(default=None, exclude=True)
     builtin: bool = Field(default=False, exclude=True)
     path: str | None = Field(default=None, exclude=True)
+    units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = Field(
+        default=None, exclude=True
+    )
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535, exclude=True)
 
     @_override
     def __hash__(self) -> int:

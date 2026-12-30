@@ -297,14 +297,14 @@ describe("useSelectEditable", () => {
     const result = await setup({ editable: true });
     await waitFor(() => {
       expect(result.current.editable.canEdit).toBe(true);
-      expect(result.current.editable.isCurrentlyEditable).toBe(true);
+      expect(result.current.editable.editing).toBe(true);
     });
   });
 
-  it("keeps canEdit but clears isCurrentlyEditable when edit mode is off", async () => {
+  it("keeps canEdit but clears editing when edit mode is off", async () => {
     const result = await setup({ editable: false });
     await waitFor(() => expect(result.current.editable.canEdit).toBe(true));
-    expect(result.current.editable.isCurrentlyEditable).toBe(false);
+    expect(result.current.editable.editing).toBe(false);
   });
 
   it("blocks editing when the user lacks update permission", async () => {
@@ -316,7 +316,7 @@ describe("useSelectEditable", () => {
     const result = await setup({ editable: true, userClient });
     await waitFor(() => {
       expect(result.current.editable.canEdit).toBe(false);
-      expect(result.current.editable.isCurrentlyEditable).toBe(false);
+      expect(result.current.editable.editing).toBe(false);
     });
   });
 
@@ -324,7 +324,7 @@ describe("useSelectEditable", () => {
     const result = await setup({ editable: true, scoped: false });
     await waitFor(() => {
       expect(result.current.editable.canEdit).toBe(true);
-      expect(result.current.editable.isCurrentlyEditable).toBe(true);
+      expect(result.current.editable.editing).toBe(true);
     });
   });
 });

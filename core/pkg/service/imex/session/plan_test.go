@@ -133,7 +133,6 @@ var _ = Describe("Import plans", func() {
 				Serial:     470010001,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT7,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 			}
 			return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
@@ -572,7 +571,7 @@ var _ = Describe("Import plans", func() {
 			k := kinds["schematic"]
 			var env imex.Envelope
 			Expect(json.Unmarshal([]byte(exportRaw(ctx, k)), &env)).To(Succeed())
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, db, readAll)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, db, uuid.Nil(), readAll)
 			write := MustSucceed(imp.Decode(env, "Pressures.json"))
 			Expect(imp.Err()).To(Succeed())
 			var id resource.ID

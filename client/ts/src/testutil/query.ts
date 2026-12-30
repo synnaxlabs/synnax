@@ -22,7 +22,7 @@ import * as z from "zod";
 import type Synnax from "@/client";
 import { framer } from "@/framer";
 import { query } from "@/query";
-import type { resource } from "@/resource";
+import { resource } from "@/resource";
 import { countRequests, createTestClient } from "@/testutil/client";
 import { waitForStreamLive } from "@/testutil/connection";
 import { PushStreamer } from "@/testutil/streamer";
@@ -117,6 +117,27 @@ export const subscribeSearch = async (
   await list.retrieve();
   await waitForStreamLive(client.connection);
   return list;
+};
+
+/**
+ * Subscribes to a search for the record with the id and the name, renames the record
+ * through rename, and waits until the search shows the new name.
+ */
+export const expectSearchRename = async (
+  client: Synnax,
+  id: resource.ID,
+  name: string,
+  rename: (name: string) => Promise<unknown>,
+): Promise<void> => {
+  const params = { searchTerm: name, types: [id.type] };
+  expect(await client.resources.search(params)).toHaveLength(1);
+  const list = await subscribeSearch(client, params);
+  const renamed = `${name} renamed`;
+  await rename(renamed);
+  const key = resource.idToString(id);
+  await expect
+    .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
+    .toBe(renamed);
 };
 
 interface NameOrder {

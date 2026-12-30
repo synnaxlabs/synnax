@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -26,6 +27,7 @@
 
 #include "client/cpp/http/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
@@ -33,6 +35,9 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bypass/bypass.h"
+#include "driver/common/tare.h"
+#include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
@@ -40,6 +45,8 @@
 #include "driver/http/testutil/server.h"
 #include "driver/http/testutil/testutil.h"
 #include "driver/secret/testutil/testutil.h"
+#include "driver/task/status_cache.h"
+#include "driver/task/task.h"
 
 namespace driver::http {
 using ::synnax::http::ReadEndpoint;
@@ -394,6 +401,18 @@ testutil::Route route(
     };
 }
 
+/// @brief returns a POST route at /api/query that answers with body.
+testutil::Route query_route(const std::string &body = R"({"value": 42.0})") {
+    auto r = route("/api/query", body);
+    r.method = Method::POST;
+    return r;
+}
+
+/// @brief returns a GET route at /api/data that answers a value with a time field.
+testutil::Route timed_route() {
+    return route("/api/data", R"({"value": 1.5, "time": 1700000000})");
+}
+
 /// @brief returns a GET route at path that answers {"value": 1.0} after delay.
 testutil::Route value_route(const std::string &path, const x::telem::TimeSpan delay) {
     return route(path, R"({"value": 1.0})", 200, delay);
@@ -484,7 +503,6 @@ TEST(HTTPReadTask, SingleEndpointGETNumericField) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_endpoint(
         client,
@@ -514,7 +532,6 @@ TEST(HTTPReadTask, TextMessage) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::DelimitedTextField value;
     value.key = x::uuid::create();
@@ -545,7 +562,6 @@ TEST(HTTPReadTask, BinaryMessage) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::FloatBinaryField value;
     value.key = x::uuid::create();
@@ -577,7 +593,6 @@ TEST(HTTPReadTask, TextFieldFailures) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::TextPayload payload{.prefix = "T"};
     const auto add = [&payload](const std::string &name, const std::uint32_t position) {
@@ -621,7 +636,6 @@ TEST(HTTPReadTask, BinaryFieldMissing) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::UnsignedBinaryField first;
     first.key = x::uuid::create();
@@ -654,7 +668,6 @@ TEST(HTTPReadTask, TimesMessageByRequestMidpoint) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     const auto before = x::telem::Timestamp::now();
@@ -678,7 +691,6 @@ TEST(HTTPReadTask, MultipleEndpoints) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto temp = create_float_endpoint(client, "/api/temp", "/temp");
     const auto pressure = create_float_endpoint(client, "/api/pressure", "/pressure");
@@ -696,17 +708,9 @@ TEST(HTTPReadTask, MultipleEndpoints) {
 /// @brief it should send POST body and read the response.
 TEST(HTTPReadTask, POSTWithBody) {
     testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .status_code = 200,
-                .response_body = R"({"result": 99.9})",
-            }},
-        }
+        testutil::ServerConfig{.routes = {query_route(R"({"result": 99.9})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/api/query", "/result", post_query());
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
@@ -729,17 +733,11 @@ TEST(HTTPReadTask, IdempotentPOSTFollowsMovedEndpoint) {
                     .status_code = 301,
                     .redirect_to = "/api/query",
                 },
-                {
-                    .method = Method::POST,
-                    .path = "/api/query",
-                    .status_code = 200,
-                    .response_body = R"({"result": 99.9})",
-                },
+                query_route(R"({"result": 99.9})"),
             },
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto query = post_query();
     query.idempotent = true;
@@ -766,17 +764,11 @@ TEST(HTTPReadTask, POSTToMovedEndpointFails) {
                     .status_code = 301,
                     .redirect_to = "/api/query",
                 },
-                {
-                    .method = Method::POST,
-                    .path = "/api/query",
-                    .status_code = 200,
-                    .response_body = R"({"value": 99.9})",
-                },
+                query_route(R"({"value": 99.9})"),
             },
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto [fr, res] = read_local(
         local_endpoint("/api/old", post_query()),
         server.base_url()
@@ -795,7 +787,6 @@ TEST(HTTPReadTask, RepeatedReads) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -818,13 +809,8 @@ TEST(HTTPReadTask, RepeatedReads) {
 /// @brief it should drop the samples of a poll whose time field repeats the Unix
 /// seconds of the last poll, and not warn before the time stalls.
 TEST(HTTPReadTask, DropsRepeatedTimestamp) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {timed_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_timed_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -851,13 +837,8 @@ TEST(HTTPReadTask, DropsRepeatedTimestamp) {
 /// @brief it should warn when the time field of an endpoint stops increasing for the
 /// stall delay.
 TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {timed_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_timed_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -878,7 +859,7 @@ TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
     EXPECT_EQ(res.warning.message, "Failed to read some data");
     EXPECT_EQ(
         res.warning.description,
-        "The timestamps of time have not increased for 0ns or more, so the Driver drops their samples. "
+        "The timestamps of time have not increased for 0s or more, so the Driver drops their samples. "
         "Check that the device updates its clock (/api/data)"
     );
 }
@@ -886,13 +867,8 @@ TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
 /// @brief it should keep the last timestamp of a time field across a stop and a
 /// start, so it never writes a timestamp that the Core already holds.
 TEST(HTTPReadTask, KeepsLastTimestampAcrossRestart) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {timed_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_timed_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -925,7 +901,6 @@ TEST(HTTPReadTask, UnboundTimeFieldFailures) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto bad = create_timed_endpoint(client, "/api/bad");
     const auto gone = create_timed_endpoint(client, "/api/gone");
@@ -967,13 +942,54 @@ TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
         })
     );
     std::vector<synnax::channel::Key> tared;
-    for (const auto &ch: source->channels())
-        tared.push_back(ch.key);
+    for (const auto &input: source->inputs())
+        tared.push_back(input.ch.key);
     std::ranges::sort(tared);
     EXPECT_EQ(
         tared,
         std::vector<synnax::channel::Key>({a.channels[0].key, b.channels[0].key})
     );
+}
+
+/// @brief it should end the tare of a channel when the device, the request, or where
+/// the reply holds the value changes, and keep it for a new name or rate.
+TEST(HTTPReadTask, TareEndsWithTheSettings) {
+    const auto hash_of = [](const Endpoint &ep, const ReadTaskConfig &cfg) {
+        auto endpoints = ASSERT_NIL_P(build_endpoints(resources_of(ep), cfg.endpoints));
+        const auto [source, _] = make_source(
+            std::move(endpoints),
+            cfg,
+            "http://localhost:0"
+        );
+        return common::hash(source->inputs().at(0));
+    };
+    const auto ep = local_endpoint(
+        "/a",
+        {.parameters = {parameter("unit", "query", "kPa")}}
+    );
+    const auto cfg = create_config({ep});
+    const auto before = hash_of(ep, cfg);
+    auto moved = cfg;
+    moved.device = x::uuid::create();
+    EXPECT_NE(hash_of(ep, moved), before);
+    auto asks = ep;
+    asks.ic.messages[0].http.value().parameters[0].default_ = "psi";
+    EXPECT_NE(hash_of(asks, cfg), before);
+    const auto edit_field =
+        [&](const std::function<void(synnax::icd::FloatJSONField &)> &edit) {
+            auto out = ep;
+            auto &payload = std::get<synnax::icd::JSONPayload>(
+                out.ic.messages[1].payload
+            );
+            edit(std::get<synnax::icd::FloatJSONField>(payload.fields[0]));
+            return out;
+        };
+    const auto other = edit_field([](auto &f) { f.pointer = "/other"; });
+    EXPECT_NE(hash_of(other, cfg), before);
+    const auto renamed = edit_field([](auto &f) { f.name = "PT-1"; });
+    auto faster = cfg;
+    faster.rate = x::telem::Rate(5000);
+    EXPECT_EQ(hash_of(renamed, faster), before);
 }
 
 namespace {
@@ -987,6 +1003,23 @@ std::vector<Endpoint> create_value_endpoints(
     for (const auto &path: paths)
         eps.push_back(create_float_endpoint(client, path));
     return eps;
+}
+
+/// @brief polls an endpoint at each of paths, as create_value_endpoints creates them,
+/// once against server.
+std::pair<x::telem::Frame, common::ReadResult> read_paths(
+    const testutil::Server &server,
+    const std::vector<std::string> &paths,
+    const Options &opts = {},
+    const x::telem::Rate rate = x::telem::Rate(10000)
+) {
+    const auto client = new_test_client();
+    return read_once(
+        client,
+        create_config(create_value_endpoints(client, paths), rate),
+        server.base_url(),
+        opts
+    );
 }
 }
 
@@ -1002,13 +1035,7 @@ TEST(HTTPReadTask, AllEndpoints4xxBacksOff) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/a", "/b"})),
-        server.base_url()
-    );
+    const auto [fr, res] = read_paths(server, {"/a", "/b"});
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
     EXPECT_FALSE(res.error.matches(errors::UNREACHABLE_ERROR));
     EXPECT_FALSE(res.error.matches(errors::CRITICAL_ERROR));
@@ -1041,13 +1068,7 @@ TEST(HTTPReadTask, UnsupportedRequestStopsTask) {
             }
         );
         ASSERT_NIL(server.start());
-        x::defer::defer stop_server([&server] { server.stop(); });
-        const auto client = new_test_client();
-        const auto [fr, res] = read_once(
-            client,
-            create_config(create_value_endpoints(client, {"/a", "/b"})),
-            server.base_url()
-        );
+        const auto [fr, res] = read_paths(server, {"/a", "/b"});
         ASSERT_OCCURRED_AS(res.error, errors::UNSUPPORTED_ERROR);
         EXPECT_TRUE(res.error.matches(errors::CRITICAL_ERROR));
         EXPECT_NE(
@@ -1063,12 +1084,9 @@ TEST(HTTPReadTask, RejectionLeavesOutQueryAPIKey) {
         testutil::ServerConfig{.routes = {route("/a", "unauthorized", 401)}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/a"})),
-        server.base_url(),
+    const auto [fr, res] = read_paths(
+        server,
+        {"/a"},
         Options{.auth_query_params = {{"api_key", "hunter2"}}}
     );
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
@@ -1085,15 +1103,12 @@ TEST(HTTPReadTask, FailureLeavesOutQueryAPIKey) {
         testutil::ServerConfig{.routes = {value_route("/slow", 2 * x::telem::SECOND)}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/slow"})),
-        server.base_url(),
+    const auto [fr, res] = read_paths(
+        server,
+        {"/slow"},
         Options{
             .timeout = 100 * x::telem::MILLISECOND,
-            .auth_query_params = {{"api_key", "hunter2"}},
+            .auth_query_params = {{"api_key", "hunter2"}}
         }
     );
     ASSERT_OCCURRED_AS(res.error, errors::UNREACHABLE_ERROR);
@@ -1116,13 +1131,7 @@ TEST(HTTPReadTask, AllEndpoints5xxBacksOff) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/a", "/b"})),
-        server.base_url()
-    );
+    const auto [fr, res] = read_paths(server, {"/a", "/b"});
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
     EXPECT_FALSE(res.error.matches(errors::UNREACHABLE_ERROR));
     EXPECT_EQ(fr.size(), 0);
@@ -1142,13 +1151,7 @@ TEST(HTTPReadTask, MixedStatusFailuresBackOff) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/a", "/b"})),
-        server.base_url()
-    );
+    const auto [fr, res] = read_paths(server, {"/a", "/b"});
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
     EXPECT_EQ(fr.size(), 0);
     EXPECT_NE(res.error.data().find("401"), std::string::npos);
@@ -1172,7 +1175,6 @@ TEST(HTTPReadTask, PartialStatusFailureWarnsWithOneLineBody) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto eps = create_value_endpoints(client, {"/a", "/b"});
     const auto [fr, res] = read_once(client, create_config(eps), server.base_url());
@@ -1203,12 +1205,9 @@ TEST(HTTPReadTask, SkippedEndpointsCollapseIntoOneLine) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(create_value_endpoints(client, {"/slow", "/a", "/b"})),
-        server.base_url(),
+    const auto [fr, res] = read_paths(
+        server,
+        {"/slow", "/a", "/b"},
         Options{.timeout = 100 * x::telem::MILLISECOND, .max_concurrent_requests = 1}
     );
     ASSERT_OCCURRED_AS(res.error, errors::UNREACHABLE_ERROR);
@@ -1233,16 +1232,11 @@ TEST(HTTPReadTask, CapWarningWhenPollOverrunsPeriod) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(
-            create_value_endpoints(client, {"/a", "/b", "/c"}),
-            x::telem::Rate(100)
-        ),
-        server.base_url(),
-        Options{.max_concurrent_requests = 1}
+    const auto [fr, res] = read_paths(
+        server,
+        {"/a", "/b", "/c"},
+        Options{.max_concurrent_requests = 1},
+        x::telem::Rate(100)
     );
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 3);
@@ -1267,16 +1261,11 @@ TEST(HTTPReadTask, NoCapWarningWithinPeriod) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    const auto [fr, res] = read_once(
-        client,
-        create_config(
-            create_value_endpoints(client, {"/a", "/b", "/c"}),
-            x::telem::Rate(2)
-        ),
-        server.base_url(),
-        Options{.max_concurrent_requests = 1}
+    const auto [fr, res] = read_paths(
+        server,
+        {"/a", "/b", "/c"},
+        Options{.max_concurrent_requests = 1},
+        x::telem::Rate(2)
     );
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 3);
@@ -1299,7 +1288,6 @@ testutil::ServerConfig secure(std::vector<testutil::Route> routes) {
 TEST(HTTPReadTask, HTTPSReadSingleEndpoint) {
     testutil::Server server(secure({route("/api/data", R"({"value": 77.7})")}));
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
@@ -1315,7 +1303,6 @@ TEST(HTTPReadTask, HTTPSMultipleEndpoints) {
         route("/api/pressure", R"({"pressure": 1015.0})"),
     }));
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto temp = create_float_endpoint(client, "/api/temp", "/temp");
     const auto pressure = create_float_endpoint(client, "/api/pressure", "/pressure");
@@ -1334,7 +1321,6 @@ TEST(HTTPReadTask, HTTPSMultipleEndpoints) {
 TEST(HTTPReadTask, HTTPSRepeatedReads) {
     testutil::Server server(secure({route("/api/data", R"({"value": 55.5})")}));
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -1355,15 +1341,9 @@ TEST(HTTPReadTask, HTTPSRepeatedReads) {
 }
 
 /// @brief it should POST to an HTTPS endpoint and read the response.
-TEST(HTTPReadTask, HTTPSPOSTWithBody) {
-    testutil::Server server(secure({{
-        .method = Method::POST,
-        .path = "/api/query",
-        .status_code = 200,
-        .response_body = R"({"result": 88.8})",
-    }}));
+TEST(HTTPReadTask, HTTPSPostWithBody) {
+    testutil::Server server(secure({query_route(R"({"result": 88.8})")}));
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/api/query", "/result", post_query());
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
@@ -1381,7 +1361,6 @@ TEST(HTTPReadTask, TransportErrorTimeoutUnreachable) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto [fr, res] = read_once(
         client,
@@ -1408,7 +1387,6 @@ TEST(HTTPReadTask, TransportErrorPartialTimeout) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto eps = create_value_endpoints(client, {"/api/fast", "/api/slow"});
     const auto [fr, res] = read_once(
@@ -1436,7 +1414,6 @@ TEST(HTTPReadTask, PartialFailureFirstEndpoint5xx) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto failing = create_endpoint(
         client,
@@ -1474,7 +1451,6 @@ TEST(HTTPReadTask, PartialFailureSecondEndpointCritical4xx) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ok = create_float_endpoint(client, "/api/ok");
     const auto failing = create_endpoint(
@@ -1511,7 +1487,6 @@ TEST(HTTPReadTask, PartialFailureMissingFieldInSecondEndpoint) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto temp = create_float_endpoint(client, "/api/temp", "/temp");
     const auto pressure = create_float_endpoint(client, "/api/pressure", "/pressure");
@@ -1542,7 +1517,6 @@ TEST(HTTPReadTask, PartialFailureInvalidJSONInOneEndpoint) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ok = create_float_endpoint(client, "/api/ok");
     const auto broken = create_float_endpoint(client, "/api/broken", "/data");
@@ -1571,7 +1545,6 @@ TEST(HTTPReadTask, PartialFailureTypeConversionError) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto good = create_float_endpoint(client, "/api/good");
     const auto bad = create_endpoint(
@@ -1601,7 +1574,6 @@ TEST(HTTPReadTask, SampleClockRegulatesRate) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto [source, processor] = make_source(
         client,
@@ -1627,7 +1599,6 @@ TEST(HTTPReadTask, SampleClockDoesNotAffectData) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 99.9})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     const auto ep = create_float_endpoint(client, "/api/data");
     auto [source, processor] = make_source(
@@ -1653,7 +1624,6 @@ TEST(HTTPReadTask, EndpointQueryParams) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto key = parameter("api_key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY);
     const auto format = parameter(
         "format",
@@ -1680,7 +1650,6 @@ TEST(HTTPReadTask, EndpointHeaders) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto accept = parameter(
         "Accept",
         synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
@@ -1704,7 +1673,6 @@ TEST(HTTPReadTask, LeavesOutOpenHeaderAndQueryParameter) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto token = parameter(
         "X-Token",
         synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
@@ -1725,7 +1693,6 @@ TEST(HTTPReadTask, FillsPathParameter) {
         testutil::ServerConfig{.routes = {route("/devices/pump-1/status", "{}")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto id = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
     const auto ep = local_endpoint(
         "/devices/{id}/status",
@@ -1743,18 +1710,8 @@ TEST(HTTPReadTask, FillsPathParameter) {
 /// @brief it should send the body of a POST request with the Content-Type of its JSON
 /// format.
 TEST(HTTPReadTask, POSTSetsContentTypeJSON) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .status_code = 200,
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     ASSERT_NIL(read_local(local_endpoint("/api/query", post_query()), server.base_url())
                    .second.error);
     const auto reqs = server.received_requests();
@@ -1765,17 +1722,8 @@ TEST(HTTPReadTask, POSTSetsContentTypeJSON) {
 
 /// @brief it should send a text body with the Content-Type text/plain.
 TEST(HTTPReadTask, POSTSetsContentTypeText) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     synnax::icd::DelimitedTextField level;
     level.key = x::uuid::create();
     level.name = "level";
@@ -1794,17 +1742,8 @@ TEST(HTTPReadTask, POSTSetsContentTypeText) {
 /// @brief it should send no body for a POST request whose message encodes to no bytes,
 /// with the form Content-Type that libcurl gives a POST, as v0.62.1 sent it.
 TEST(HTTPReadTask, EmptyBodySendsTheContentTypeOfV0621) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto ep = local_endpoint(
         "/api/query",
         {.method = "POST", .body = synnax::icd::TextPayload{}}
@@ -1826,7 +1765,6 @@ TEST(HTTPReadTask, GETSendsNoBody) {
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto ep = local_endpoint(
         "/api/data",
         {.method = "GET", .body = post_query().body}
@@ -1841,17 +1779,8 @@ TEST(HTTPReadTask, GETSendsNoBody) {
 /// @brief it should send a Content-Type header parameter in place of the type of the
 /// format, whatever its letter case.
 TEST(HTTPReadTask, ContentTypeParameterWins) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     auto sent = post_query();
     sent.parameters = {parameter(
         "content-type",
@@ -1872,17 +1801,8 @@ TEST(HTTPReadTask, ContentTypeParameterWins) {
 /// @brief it should encode the body again for each poll, so a random default sends a
 /// new value each time.
 TEST(HTTPReadTask, EncodesBodyOnEachPoll) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/query",
-                .response_body = R"({"value": 42.0})",
-            }},
-        }
-    );
+    testutil::Server server(testutil::ServerConfig{.routes = {query_route()}});
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     auto id = field<synnax::icd::UUIDJSONField>("/id");
     id.default_ = synnax::icd::RandomUUIDDefault{};
     const auto ep = local_endpoint(
@@ -1927,7 +1847,6 @@ Pressures read_pressures(
     );
     if (const auto err = server.start(); err)
         return {.result = common::ReadResult{.error = err}};
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_endpoint(
         client,
@@ -2047,7 +1966,6 @@ TEST(HTTPReadTask, FailedRequestWritesNothingWhenFilled) {
             }
         );
         ASSERT_NIL(server.start());
-        x::defer::defer stop_server([&server] { server.stop(); });
         const auto client = new_test_client();
         const auto down = create_float_endpoint(client, "/api/down", "/speed");
         const auto up = create_float_endpoint(client, "/api/up", "/up");
@@ -2072,7 +1990,6 @@ TEST(HTTPReadTask, ResponseMatchingNoMessageWarns) {
         }
     );
     ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     synnax::icd::StringJSONMatch match;
     match.pointer = "/type";
@@ -2100,7 +2017,7 @@ TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     const auto b = create_float_endpoint(client, "/b", "/v");
     auto endpoints = ASSERT_NIL_P(build_endpoints(client, {a.endpoint, b.endpoint}));
     ASSERT_EQ(endpoints.readers.size(), 2);
-    EXPECT_EQ(endpoints.channels.at(b.channels[0].key).name, b.channels[0].name);
+    EXPECT_EQ(endpoints.inputs.at(b.channels[0].key).ch.name, b.channels[0].name);
     const x::telem::Timestamp received(1000);
     x::telem::Frame fr;
     ASSERT_EQ(
@@ -2112,6 +2029,33 @@ TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     EXPECT_FALSE(fr.contains(a.channels[0].key));
     ASSERT_EQ(endpoints.requests.size(), 2);
     EXPECT_EQ(endpoints.requests[1].config.path, "/b");
+}
+
+/// @brief it should read a field with a scale as float64 and bind the curve of the
+/// scale to its channel, and refuse a scale that the Core does not hold.
+TEST(HTTPReadTask, BuildEndpointsBindsScales) {
+    auto client = new_test_client();
+    const auto scale = synnax::scale::testutil::line(2);
+    auto ep = create_endpoint(
+        client,
+        "/a",
+        {{field<synnax::icd::FloatJSONField>("/v"), x::telem::INT16_T}}
+    );
+    ep.endpoint.messages[0].bindings[0].scale = scale.key;
+    client.scales = synnax::scale::testutil::client({});
+    ASSERT_OCCURRED_AS_P(
+        build_endpoints(client, {ep.endpoint}),
+        driver::errors::CONFIGURATION_ERROR
+    );
+    client.scales = synnax::scale::testutil::client({scale});
+    auto endpoints = ASSERT_NIL_P(build_endpoints(client, {ep.endpoint}));
+    const auto key = ep.channels[0].key;
+    EXPECT_TRUE(endpoints.inputs.at(key).curve.has_value());
+    x::telem::Frame fr;
+    ASSERT_NIL_P(
+        endpoints.readers[0].read(bytes(R"({"v": 2.5})"), x::telem::Timestamp(1000), fr)
+    );
+    EXPECT_EQ(fr.at<double>(key, 0), 2.5);
 }
 
 /// @brief it should build the request of an endpoint from its request message, with
@@ -2377,6 +2321,98 @@ TEST(HTTPReadTask, StartReadsLoginFileAgain) {
         EXPECT_EQ(headers.find("Authorization")->second, "Bearer " + value);
         peer.clear_requests();
     }
+}
+
+/// @brief it should store the samples of every endpoint when the responses of one read
+/// fit in a message to the Core alone and not together, also when the channels of the
+/// endpoints took one time in an earlier write.
+TEST(HTTPReadTask, StoresResponsesThatAreTooLargeTogether) {
+    // Three texts of this length are over the 32 MiB that the Core receives.
+    constexpr std::size_t length = 12'000'000;
+    const std::vector<std::string> paths{"/a", "/b", "/c"};
+    std::vector<testutil::Route> routes;
+    for (const auto &path: paths) {
+        std::string value;
+        value.resize(length, path[1]);
+        routes.push_back(route(path, R"({"value": ")" + value + R"("})"));
+    }
+    testutil::Server peer({.routes = std::move(routes)});
+    ASSERT_NIL(peer.start());
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_read_test_rack"))
+    );
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(*client, rack.key, peer.base_url())
+    );
+    std::vector<synnax::channel::Channel> channels;
+    std::vector<synnax::channel::Key> keys;
+    auto endpoints = x::json::json::array();
+    for (const auto &path: paths) {
+        const auto ep = create_endpoint(
+            *client,
+            path,
+            {{field<synnax::icd::StringJSONField>("/value"), x::telem::STRING_T}}
+        );
+        endpoints.push_back(ep.endpoint.to_json());
+        channels.push_back(ep.channels[0]);
+        keys.push_back(ep.channels[0].key);
+    }
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(
+        client->telem.open_writer(timed_writer_config(keys, start - x::telem::MINUTE))
+    );
+    x::telem::Frame shared;
+    for (const auto key: keys)
+        shared.emplace(key, x::telem::Series(std::string("shared")));
+    shared.emplace_time(0, x::telem::Series(start - x::telem::MINUTE));
+    ASSERT_NIL(writer.write(shared));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+
+    const auto res = ASSERT_NIL_P(configure_read(
+        std::make_shared<task::SynnaxContext>(
+            client,
+            std::make_shared<task::StatusCache>(client->statuses),
+            std::make_shared<task::DeviceStatusCache>(client, 0),
+            std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>{
+                nullptr,
+                x::errors::NIL
+            },
+            std::make_shared<bypass::Bus>(),
+            std::make_shared<control::States>()
+        ),
+        create_task(endpoints, server.key.to_string()),
+        std::make_shared<Processor>(),
+        secret::Reader(client, secret::Config{})
+    ));
+    // Returns the first text that the Core stored on ch since the start.
+    const auto stored = [&](const synnax::channel::Channel &ch) {
+        std::string text;
+        auto iter = ASSERT_NIL_P(client->telem.open_iterator({
+            .channels = {ch.key},
+            .bounds = {start, x::telem::TIMESTAMP_MAX},
+        }));
+        if (ASSERT_NIL_P(iter.seek_ge(start)) && ASSERT_NIL_P(iter.next()))
+            for (const auto &[key, series]: iter.value)
+                if (key == ch.key && !series.empty()) text = series.strings()[0];
+        EXPECT_NIL(iter.close());
+        return text;
+    };
+    x::breaker::Breaker cancel;
+    synnax::task::Command cmd{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    res.task->exec(cmd, cancel);
+    for (std::size_t i = 0; i < channels.size(); i++) {
+        SCOPED_TRACE(paths[i]);
+        ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+            stored(channels[i]).size(),
+            length,
+            std::chrono::seconds(20),
+            std::chrono::milliseconds(100)
+        );
+        EXPECT_EQ(stored(channels[i]).front(), paths[i][1]);
+    }
+    res.task->stop(false);
 }
 
 /// @brief it should fail a deploy and a start while the login file is missing.

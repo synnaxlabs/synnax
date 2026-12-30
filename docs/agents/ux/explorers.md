@@ -22,6 +22,18 @@
   layout. Other saved views show the filter chips, the sort, and the layout read-only.
   Create view shows when the user may create views.
 
+- An explorer that groups its items has one "Group by" select, an icon with the name of
+  the grouping, in place of a layout select. The channel explorer groups by Folder,
+  Device, Task, or No grouping. A group is one level deep: its heading gives the full
+  path of a folder, joined with dots, and the count of its items.
+- While items are selected, the filter bar shows how many ("3 selected") with a close
+  button and Esc, those that a scroll or a search hides included.
+- Mod+A selects every item only in an explorer that reads all its items at once. In one
+  that reads pages, it would miss the items of a page not yet read.
+- A list shows no names over its columns. The parts of an item at its right edge, such
+  as its task, its device, and its value, are chips that line up from the right. A
+  narrow explorer drops the least needed chip first and never the name.
+
 ## View tabs
 
 - A view is a 28 px pill with the medium radius: an icon, then the name, with a 6 px
@@ -38,9 +50,11 @@
 - A panel shows a saved view in one tab at most. Opening a view that another tab shows
   focuses that tab.
 - The panel tab name follows the view: the explorer's name ("Range explorer") on the
-  static view, and "Ranges › <view>" on a saved view. A rename of the view changes it,
-  and a rename of the tab renames the view. When the view is deleted, the tab shows that
-  it was deleted, with Close and Restore, like the tab of any deleted resource.
+  static view, and the view's name alone on a saved view, where the explorer's icon
+  tells the type. A rename of the view changes it, and a rename of the tab renames the
+  view. When the view is deleted, the tab shows that it was deleted, with Close and
+  Restore, like the tab of any deleted resource. Rejected: "Ranges › <view>", whose
+  prefix took half of the room for the name.
 - "Open in new tab" in a view's context menu, or Cmd+click (Ctrl+click on Windows and
   Linux) on a view, opens it in a new explorer tab beside the current one. The current
   tab keeps its view. The saved view the current tab shows has no "Open in new tab".
@@ -79,6 +93,11 @@
 - The header holds one text button with the section's icon, title, and caret. It
   collapses the box to its bar. An action in the header opens the box again.
 - An empty section shows no box, only one muted "+ Noun" line that adds its first item.
+- A section that lists other records, such as Source on a channel page, SHOULD show each
+  one as a list item, not as labeled fields: the icon, a bold name, a quiet second line,
+  and the state at the right edge. The state is that of the named record, and a click
+  anywhere on the item opens that record. A task looks as it does in the Tasks toolbar.
+  Labeled fields are for facts about the record of the page, such as Details.
 
 ## Settings
 
@@ -98,3 +117,30 @@
 - A button beside a field, such as a create button or "Set password", goes under the
   field when the field has less than 30rem.
 - The Profile name field is at most 50rem wide. The license stats stack below 96rem.
+
+### Disk space
+
+- The page answers three questions from top to bottom: what Synnax uses and when the
+  disk will be full, what fills it over time, and which folders hold it.
+- The first line is what Synnax uses, never the use of the whole disk: on a laptop,
+  other files are nearly all of it. The bar holds only what Synnax uses and what is
+  free. One small line under it names the size of the other files and of the disk. Free
+  space always shows, because a full disk stops recording, whoever fills it.
+- What Synnax uses is "All channels" plus deleted data that still waits for its space.
+  The metadata, logs, and software of Synnax count as other files.
+- Each folder at the top level has one series color, the same in the bar, the chart, and
+  the list. Gray is what no folder names: the smaller folders, deleted data that still
+  waits for its space, and free space. With more than 16 folders, the smaller ones share
+  the last line, "25 smaller folders".
+- A pointer over a folder in the bar, the chart, or the list dims the others everywhere.
+- The list sorts by size. Projects are a level of their own only when there is more than
+  one place at the top. A folder opens to its 12 largest channels, and "more" shows the
+  rest.
+- The folders add up to "All channels". Channels that are written together share their
+  timestamps, so folders that share some split them.
+- "Deletes after" shows the time that applies, inherited or not, and a click opens the
+  retention rule. The menu of a line offers "Retention rule" and "Delete data".
+- Once the Core says that the disk is full or almost full, its words replace the
+  forecast.
+- When the sizes do not load again, the page keeps the last ones, and the caption of the
+  chart says so and offers "Try again". With no chart, that line shows in its place.

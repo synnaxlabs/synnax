@@ -19,7 +19,7 @@ import {
   TimeRange,
   xy,
 } from "@synnaxlabs/x";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
 import type { telem } from "@/telem/aether";
@@ -55,6 +55,7 @@ interface DrawProps {
   size?: dimensions.Dimensions;
   xType?: DataType;
   yType?: DataType;
+  glCanvas?: OffscreenCanvas;
 }
 
 // seriesSpec returns a source of data cut into series at splits. Each series touches
@@ -98,9 +99,14 @@ afterEach(() => {
   teardowns.length = 0;
 });
 
-// Draws a line through the real canvas, its render context, and the line programs,
-// then reads the drawing buffer back.
-const draw = ({
+interface Mounted {
+  renderCtx: render.GLContext;
+  /** Draws the line, then reads the drawing buffer back. */
+  read: () => Drawn;
+}
+
+// Mounts a line in the real canvas, with its render context and the line programs.
+const mount = ({
   x,
   y,
   strokeWidth,
@@ -109,7 +115,8 @@ const draw = ({
   size = { width: WIDTH, height: HEIGHT },
   xType,
   yType,
-}: DrawProps): Drawn => {
+  glCanvas = new OffscreenCanvas(0, 0),
+}: DrawProps): Mounted => {
   const props = propsOf(size);
   const stack = buildStack({
     registry: {
@@ -122,7 +129,7 @@ const draw = ({
   const canvasPath = [...stack.basePath, "canvas"];
   stack.driver.update(canvasPath, canvas.Canvas.TYPE, {
     bootstrap: true,
-    glCanvas: new OffscreenCanvas(0, 0),
+    glCanvas,
     lower2dCanvas: new OffscreenCanvas(0, 0),
     upper2dCanvas: new OffscreenCanvas(0, 0),
     region: props.region,
@@ -138,21 +145,26 @@ const draw = ({
     color: color.construct("#000000"),
     strokeWidth,
   });
-  lineTest.frame(stack.driver.find<line.Line>(linePath), props);
   const { renderCtx } = stack.driver.find<canvas.Canvas>(canvasPath);
   if (!(renderCtx instanceof render.GLContext))
     throw new Error("the canvas has no WebGL2 context");
-  const { gl } = renderCtx;
-  const width = gl.drawingBufferWidth;
-  const height = gl.drawingBufferHeight;
-  const pixels = new Uint8Array(width * height * 4);
-  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-  return {
-    width,
-    height,
-    coverage: (px, py) => pixels[(py * width + px) * 4 + 3] / 255,
+  const read = (): Drawn => {
+    lineTest.frame(stack.driver.find<line.Line>(linePath), props);
+    const { gl } = renderCtx;
+    const width = gl.drawingBufferWidth;
+    const height = gl.drawingBufferHeight;
+    const pixels = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return {
+      width,
+      height,
+      coverage: (px, py) => pixels[(py * width + px) * 4 + 3] / 255,
+    };
   };
+  return { renderCtx, read };
 };
+
+const draw = (props: DrawProps): Drawn => mount(props).read();
 
 // byte returns coverage as the 8-bit value the drawing buffer stores. Two draws of one
 // line may round a pixel one step of 255 apart.
@@ -178,6 +190,27 @@ const uncoveredOnPath = (drawn: Drawn, x: number[], y: number[]): xy.XY[] => {
 
 describe("line", () => {
   describe("Line in a WebGL canvas", () => {
+    it("should draw after a restore when its canvas mounted on a lost context", async () => {
+      const glCanvas = new OffscreenCanvas(0, 0);
+      const extension = glCanvas
+        .getContext("webgl2")
+        ?.getExtension("WEBGL_lose_context");
+      assert(extension != null);
+      extension.loseContext();
+      const lost = new Promise((resolve) => {
+        glCanvas.addEventListener("webglcontextlost", resolve, { once: true });
+      });
+      const x = [20, 180];
+      const y = [50.5, 50.5];
+      const { renderCtx, read } = mount({ x, y, strokeWidth: 2, glCanvas });
+      expect(renderCtx.gl.isContextLost()).toBe(true);
+      await lost;
+      // The browser allows a restore only after every listener of the loss ran.
+      setTimeout(() => extension.restoreContext());
+      await expect.poll(() => renderCtx.generation).toBe(1);
+      expect(uncoveredOnPath(read(), x, y)).toEqual([]);
+    });
+
     describe("width", () => {
       // Multisampling covers each pixel by the share of its samples inside the line, so
       // the coverage of a column summed across the band is about the width of the line.

@@ -98,23 +98,6 @@ const VALVES: ReadonlySet<string> = new Set([
   FAMILIES.normallyOpenValve.enumeration,
 ]);
 
-// The enumeration of each family whose readout shows while its node stores no choice.
-const SHOWN_READOUTS: ReadonlySet<string> = new Set([
-  FAMILIES.valve.enumeration,
-  FAMILIES.normallyOpenValve.enumeration,
-]);
-
-/**
- * @returns whether the readout of state shows while its node stores no choice. The
- * state of a valve and a rate show. Every other readout hides, such as the state of an
- * on/off pump, whose motion shows it, or of a switch, a contact, a light, or a custom
- * enumeration. state is the drawing's own, so a node that picks another enumeration
- * keeps the default of its drawing.
- */
-export const showsReadoutByDefault = (state: schematic.symbol.State): boolean =>
-  state.type === "number" ||
-  (state.enumeration != null && SHOWN_READOUTS.has(state.enumeration));
-
 /**
  * @returns whether state reads the enumeration of a built-in valve family. A built-in
  * valve whose state has no source shows no state unless its node sets its default, so
@@ -124,6 +107,16 @@ export const isValve = (state: schematic.symbol.State): boolean =>
   state.type === "enumeration" &&
   state.enumeration != null &&
   VALVES.has(state.enumeration);
+
+/**
+ * @returns whether the readout of state shows while its node stores no choice. The
+ * state of a valve and a rate show. Every other readout hides, such as the state of an
+ * on/off pump, whose motion shows it, or of a switch, a contact, a light, or a custom
+ * enumeration. state is the drawing's own, so a node that picks another enumeration
+ * keeps the default of its drawing.
+ */
+export const showsReadoutByDefault = (state: schematic.symbol.State): boolean =>
+  state.type === "number" || isValve(state);
 
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
