@@ -18,7 +18,9 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -1133,6 +1135,16 @@ describe("Auth login", () => {
       "an invalid token",
       new InvalidTokenError("invalid token"),
       "Your session ended. Log in again.",
+    ],
+    [
+      "a revoked session",
+      new SessionRevokedError("session revoked"),
+      "Your session ended. Log in again.",
+    ],
+    [
+      "a changed password",
+      new PasswordChangedError("password changed"),
+      "Your password changed. Log in with the new one.",
     ],
     [
       "an expired token",

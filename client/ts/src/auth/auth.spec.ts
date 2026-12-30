@@ -20,7 +20,9 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
   ValidationError,
 } from "@/index";
 import {
@@ -33,6 +35,7 @@ import {
   testClientParams,
 } from "@/testutil";
 import { Transport } from "@/transport";
+import { user } from "@/user";
 
 const DUMMY_CTX: Context = {
   target: "test",
@@ -174,6 +177,94 @@ describe("auth", () => {
         }),
       ).rejects.toThrow(InvalidTokenError);
       expect(onFailure).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("revocation", () => {
+    const REVOKED = [SessionRevokedError, PasswordChangedError];
+    it.each(REVOKED)("should decode %o", (ErrorType) => {
+      const decoded = errors.decode({ type: ErrorType.TYPE, data: "refused" });
+      expect(ErrorType.matches(decoded)).toBe(true);
+      expect(InvalidTokenError.matches(decoded)).toBe(true);
+    });
+
+    // One client of a new user, and an administrator that can end its sessions.
+    const openRevocable = async (authority: "password" | "key") => {
+      const admin = createTestClient();
+      const { key: role } = await createEmptyRole(admin);
+      const { username, password, user: u } = await createTestUser(admin, { role });
+      const id = user.resourceID(u.key);
+      const credentials = { username, password };
+      const transport = createTransport();
+      const onFailure = vi.fn();
+      const client = new auth.Client(
+        transport.unary,
+        authority === "password"
+          ? { credentials }
+          : {
+              apiKey: (await admin.auth.apiKeys.create({ subject: id, name: "k" }))
+                .token,
+            },
+        { onFailure },
+      );
+      transport.use(client.middleware());
+      const [session] = await client.sessions.retrieve();
+      const open = async () => await admin.auth.sessions.retrieve([id]);
+      return { admin, id, client, credentials, session, onFailure, open };
+    };
+
+    it("should not log in again with a password after a revocation", async () => {
+      const { admin, client, credentials, session, onFailure, open } =
+        await openRevocable("password");
+      await admin.auth.sessions.delete(session.key);
+      for (let i = 0; i < 2; i++)
+        await expect(client.sessions.retrieve()).rejects.toThrow(SessionRevokedError);
+      expect(await open()).toEqual([]);
+      expect(onFailure).toHaveBeenCalledOnce();
+      client.setCredentials(credentials);
+      expect(await client.sessions.retrieve()).toHaveLength(1);
+    });
+
+    it("should say that the password changed after a reset", async () => {
+      const { admin, id, client, onFailure } = await openRevocable("password");
+      await admin.auth.passwords.set({ subject: id, password: "a-new-long-password" });
+      await expect(client.sessions.retrieve()).rejects.toThrow(PasswordChangedError);
+      expect(PasswordChangedError.matches(onFailure.mock.calls[0][0])).toBe(true);
+    });
+
+    it("should log in again with an API key after a revocation", async () => {
+      const { admin, client, session, onFailure } = await openRevocable("key");
+      await admin.auth.sessions.delete(session.key);
+      const [next] = await client.sessions.retrieve();
+      expect(next.key).not.toEqual(session.key);
+      expect(onFailure).not.toHaveBeenCalled();
+    });
+
+    it("should report a resumed session as revoked on each request", async () => {
+      const { admin, client: opener, session } = await openRevocable("password");
+      const token = opener.token;
+      await admin.auth.sessions.delete(session.key);
+      const transport = createTransport();
+      const client = new auth.Client(transport.unary, { token });
+      transport.use(client.middleware());
+      for (let i = 0; i < 2; i++)
+        await expect(client.sessions.retrieve()).rejects.toThrow(SessionRevokedError);
+    });
+
+    it("should ask why a stream ended before it logs in again", async () => {
+      const { client, mw, onFailure } = createRetryClient();
+      const tokens: (string | undefined)[] = [];
+      await expect(
+        mw(DUMMY_CTX, async () => {
+          tokens.push(client.token);
+          throw tokens.length === 1
+            ? new SessionEndedError()
+            : new SessionRevokedError();
+        }),
+      ).rejects.toThrow(SessionRevokedError);
+      expect(tokens[0]).toBeDefined();
+      expect(tokens).toEqual([tokens[0], tokens[0]]);
+      expect(onFailure).toHaveBeenCalledOnce();
     });
   });
 
