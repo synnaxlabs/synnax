@@ -319,6 +319,35 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 		Expect(written[1]).To(And(Not(BeEmpty()), HaveEach(uint8(3))))
 	})
 
+	It(
+		"Should send no sample to the earlier channel when one comes as the stage starts",
+		func(ctx SpecContext) {
+			h := newRuntimeHarness(ctx, `
+				stage hold() {
+					o := a_out
+					sensor -> o
+					o = b_out
+				}
+				start_cmd => hold()`, resolver,
+				channels.Digest{Key: aOut, DataType: telem.Uint8T},
+				channels.Digest{Key: bOut, DataType: telem.Uint8T},
+			)
+			defer h.Close(ctx)
+			h.Ingest(sensor, telem.NewSeriesV[uint8](4))
+			h.Ingest(start, telem.NewSeriesV[uint8](1))
+			for range 5 {
+				h.Tick(ctx, telem.Millisecond)
+				h.channelState.ClearReads()
+			}
+			h.Ingest(sensor, telem.NewSeriesV[uint8](5))
+			h.Tick(ctx, telem.Millisecond)
+			out, _ := h.Flush()
+			Expect(out.Get(aOut).Series).To(BeEmpty())
+			Expect(out.Get(bOut).Series).To(HaveLen(1))
+			Expect(out.Get(bOut).Series[0].Unmarshal[uint8]()).To(Equal([]uint8{5}))
+		},
+	)
+
 	It("Should read from the new channel", func(ctx SpecContext) {
 		Expect(run(ctx, `
 			func copy(from chan u8, to chan u8) {trig u8} {
