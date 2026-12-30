@@ -17,8 +17,9 @@ import { CSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Mosaic, Panel as PPanel } from "@synnaxlabs/pluto";
-import { color, uuid } from "@synnaxlabs/x";
+import { color, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -120,6 +121,8 @@ const createViewer = async () =>
     actions: ["retrieve"],
   });
 
+const TOOLTIP_DELAY = TimeSpan.milliseconds(10);
+
 const renderStrip = async (
   panels: panel.Panel[],
   projectKey: project.Key,
@@ -141,12 +144,13 @@ const renderStrip = async (
   });
   await act(async () => {
     render(
-      <>
+      <Tooltip.Config delay={TOOLTIP_DELAY}>
+        <Tooltip.Overflow />
         <div style={{ width }}>
           <Panel.Selector />
         </div>
         <Modals.Stack />
-      </>,
+      </Tooltip.Config>,
       { wrapper },
     );
   });
@@ -566,36 +570,100 @@ describe("Panel.Selector", () => {
       expect(pill(shared.name)?.textContent).not.toContain("Draft");
     });
 
-    const renderDraft = async (width: number) => {
+    interface TabCase {
+      name: string;
+      width: number;
+      shared?: boolean;
+    }
+
+    const renderTab = async ({ name, width, shared = false }: TabCase) => {
       const proj = await client.projects.create({ name: uniqueName("project") });
-      const owner = (await client.users.current.retrieve()).key;
-      const draft = await createProjectPanel(proj.key, {
-        name: "draft with a name wider than its tab",
+      const owner = shared ? undefined : (await client.users.current.retrieve()).key;
+      const pan = await client.panels.create({
+        name,
         owner,
+        project: proj.key,
+        root: { variant: "leaf", tabs: [createTab()] },
       });
-      await renderStrip([draft], proj.key, width);
-      return { name: screen.getByText(draft.name), badge: screen.getByText("Draft") };
+      await renderStrip([pan], proj.key, width);
+      return { tab: screen.getByRole("tab"), text: screen.getByText(name) };
     };
 
+    const SHORT_NAME = "Hotfire";
+    const LONG_NAME = "Hotfire with a name wider than its tab";
+    const FULL_WIDTH = 800;
+    const NARROW_WIDTH = 140;
+
     it("should show the Draft badge after the name in a tab at its full width", async () => {
-      const { name, badge } = await renderDraft(800);
+      const { text } = await renderTab({ name: LONG_NAME, width: FULL_WIDTH });
+      const badge = screen.getByText("Draft");
       expect(badge.checkVisibility()).toBe(true);
-      expect(name.getBoundingClientRect().right).toBeLessThan(
+      expect(text.getBoundingClientRect().right).toBeLessThan(
         badge.getBoundingClientRect().left,
       );
     });
 
     it("should give the room of the Draft badge to the name in a narrow tab", async () => {
-      const { name, badge } = await renderDraft(140);
-      expect(badge.checkVisibility()).toBe(false);
-      expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
-      const tab = screen.getByRole("tab");
+      const { tab, text } = await renderTab({ name: LONG_NAME, width: NARROW_WIDTH });
+      expect(screen.getByText("Draft").checkVisibility()).toBe(false);
+      expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
       const { paddingRight, borderRightWidth } = getComputedStyle(tab);
       const inset = parseFloat(paddingRight) + parseFloat(borderRightWidth);
-      expect(name.getBoundingClientRect().right).toBeCloseTo(
+      expect(text.getBoundingClientRect().right).toBeCloseTo(
         tab.getBoundingClientRect().right - inset,
         0,
       );
+    });
+
+    const hover = (text: HTMLElement): void => {
+      fireEvent.pointerOver(text, { pointerType: "mouse" });
+    };
+
+    it.each([
+      ["short", SHORT_NAME],
+      ["cut", LONG_NAME],
+    ])(
+      "should say Draft on hover while the badge is hidden and the name is %s",
+      async (_, name) => {
+        const { text } = await renderTab({ name, width: NARROW_WIDTH });
+        hover(text);
+        const tip = await screen.findByRole("tooltip");
+        expect(within(tip).getByText(name)).toBeTruthy();
+        expect(within(tip).getByText("Draft")).toBeTruthy();
+      },
+    );
+
+    it.each([
+      ["a draft whose badge shows", { width: FULL_WIDTH }],
+      ["a shared panel in a narrow tab", { width: NARROW_WIDTH, shared: true }],
+    ])("should show only a cut name on hover for %s", async (_, props) => {
+      const { text } = await renderTab({ name: LONG_NAME, ...props });
+      hover(text);
+      expect((await screen.findByRole("tooltip")).textContent).toBe(LONG_NAME);
+    });
+
+    it.each([
+      ["a draft whose badge shows", { width: FULL_WIDTH }],
+      ["a shared panel in a narrow tab", { width: NARROW_WIDTH, shared: true }],
+    ])("should show nothing on hover for %s with a short name", async (_, props) => {
+      const { text } = await renderTab({ name: SHORT_NAME, ...props });
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      hover(text);
+      act(() => {
+        vi.advanceTimersByTime(TOOLTIP_DELAY.milliseconds * 2);
+      });
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+
+    it("should name a draft as a draft to a screen reader while the badge is hidden", async () => {
+      await renderTab({ name: SHORT_NAME, width: NARROW_WIDTH });
+      expect(screen.getByRole("tab", { name: `${SHORT_NAME}, Draft` })).toBeTruthy();
+    });
+
+    it("should name a shared panel by its name alone", async () => {
+      await renderTab({ name: SHORT_NAME, width: NARROW_WIDTH, shared: true });
+      expect(screen.getByRole("tab", { name: SHORT_NAME })).toBeTruthy();
     });
   });
 

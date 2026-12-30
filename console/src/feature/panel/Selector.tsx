@@ -14,6 +14,7 @@ import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { CSS as PCSS } from "@synnaxlabs/lyra/css";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -52,6 +53,7 @@ import { Appearance } from "@/platform/appearance";
 import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
+import { View } from "@/platform/view";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
@@ -158,6 +160,9 @@ const useTabDrop = (
   return { ...props, "data-droppable": undefined, "data-drag-over": undefined };
 };
 
+const DRAFT_CLASS = CSS.BE("panel-selector", "draft");
+const draftShown = View.textShown(DRAFT_CLASS);
+
 interface TabProps {
   tabKey: panel.Key;
   dwell: Dwell;
@@ -207,11 +212,23 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
     dwell.leave(tabKey);
   };
   const handleRef = (pill: HTMLDivElement | null) => onAnchorChange(tabKey, pill);
+  const tooltip = draft ? (
+    <Flex.Box y gap="tiny">
+      <Text.Text level="small">{name}</Text.Text>
+      <Text.Text level="small" color={9}>
+        Draft
+      </Text.Text>
+    </Flex.Box>
+  ) : undefined;
   return (
     <Tabs.Tab
       ref={handleRef}
       className={CSS.BE("panel-selector", "tab")}
       itemKey={tabKey}
+      // A full strip hides the badge, also from a screen reader.
+      aria-label={draft ? `${name}, Draft` : undefined}
+      tooltip={tooltip}
+      hideTooltip={draftShown}
       draggable
       onDragStart={handleDragStart}
       onDragEnd={onDragEnd}
@@ -227,9 +244,7 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
         onChange={handleChange}
         disabled={!canEdit}
       />
-      {draft && (
-        <Badge.Badge className={CSS.BE("panel-selector", "draft")}>Draft</Badge.Badge>
-      )}
+      {draft && <Badge.Badge className={DRAFT_CLASS}>Draft</Badge.Badge>}
     </Tabs.Tab>
   );
 };
