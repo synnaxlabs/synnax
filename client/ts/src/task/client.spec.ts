@@ -200,7 +200,8 @@ describe("task.Client", () => {
         name: "read",
         type: "test",
         configHash: "1",
-        config: { device: OLD_DEVICE },
+        // A stored config holds the key of its task.
+        config: { key: KEY, device: OLD_DEVICE },
         tares: [],
         internal: false,
       };
@@ -264,7 +265,7 @@ describe("task.Client", () => {
       const { devices, setTask, reads, subscribe } = await createSlots();
       onTestFinished(subscribe());
       const before = await reads();
-      setTask({ configHash: "2", config: { device: DEVICE } });
+      setTask({ configHash: "2", config: { key: KEY, device: DEVICE } });
       expect(await reads()).toBe(before + 1);
       devices.set(OLD_DEVICE, { identifier: "a" });
       expect(await reads()).toBe(before + 1);
