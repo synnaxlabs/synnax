@@ -53,6 +53,7 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	Latest: Latest,
 	Links: []imex.Link{
 		{Path: "device", Type: "rtsp_camera"},
+		{Path: "channel", Type: "channel"},
 	},
 	Decode: decodeReadConfig,
 }
