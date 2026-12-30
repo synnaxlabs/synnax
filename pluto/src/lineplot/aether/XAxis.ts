@@ -291,6 +291,11 @@ export class XAxis
     return this.childrenOfType<range.Provider>(range.Provider.TYPE);
   }
 
+  /** Has each line tell the page what it lost at now. */
+  checkLost(now: TimeStamp): void {
+    this.yAxes.forEach((el) => el.checkLost(now));
+  }
+
   get loading(): boolean {
     return this.yAxes.some((el) => el.loading);
   }

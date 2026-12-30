@@ -25,20 +25,12 @@ cc_library(
     ],
 )
 
-# LabJack wrote these headers. LabJackM.h is an exact copy from LJM 1.2304, under the
-# MIT license in LICENSE. LabJackMModbusMap.h is generated in
-# github.com/labjack/ljm_constants and states its own version. LJM_Utilities.h and
-# LJM_StreamUtilities.h come from github.com/labjack/C_CPP_LJM, with our edits. Those
-# two repositories state no license.
+# LabJack wrote LabJackM.h. It is an exact copy from LJM 1.2304, under the MIT license in
+# LICENSE.
 cc_library(
     name = "ljm_official",
     srcs = [],
-    hdrs = [
-        "LJM_StreamUtilities.h",
-        "LJM_Utilities.h",
-        "LabJackM.h",
-        "LabJackMModbusMap.h",
-    ],
+    hdrs = ["LabJackM.h"],
     # Vendor SDK headers follow the vendor's conventions.
     tags = ["no-clang-tidy"],
 )
