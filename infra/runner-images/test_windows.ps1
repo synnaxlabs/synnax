@@ -35,7 +35,8 @@ Test-Image 'bash' { bash --version }
 Test-Image 'GitHub CLI' { gh --version }
 Test-Image 'Python' { python --version }
 Test-Image 'zstd' { zstd --version }
-Test-Image 'Bazel' { bazel --version }
+# Bazelisk reports its download on stderr, which PowerShell can take for an error.
+Test-Image 'Bazel' { cmd /c 'bazel --version 2> nul' }
 Test-Image 'GitHub runner' { C:\actions-runner\bin\Runner.Listener.exe --version }
 
 Test-Image 'MSVC 14.44 and the Windows SDK' {
@@ -50,7 +51,7 @@ int main() { std::println("compiled, process {}", GetCurrentProcessId()); }
     Set-Content (Join-Path $dir 'build.cmd') -Encoding ASCII -Value @"
 @call "$vs\VC\Auxiliary\Build\vcvars64.bat" > nul || exit /b 1
 @cd /d "$dir" || exit /b 1
-@cl /std:c++latest /EHsc /MT main.cpp > cl.log || (type cl.log & exit /b 1)
+@cl /nologo /std:c++latest /EHsc /MT main.cpp > cl.log 2>&1 || (type cl.log & exit /b 1)
 @main.exe
 "@
     cmd /c (Join-Path $dir 'build.cmd')

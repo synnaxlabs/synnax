@@ -463,6 +463,7 @@ nodrag
 nohup
 nolint
 nolintnextline
+nologo
 nonroot
 norecursedirs
 norestart
