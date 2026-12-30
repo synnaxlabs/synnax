@@ -9,14 +9,14 @@
 
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/pluto";
-import type { color as xcolor } from "@synnaxlabs/x";
+import type { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ColorField } from "@/platform/multiedit/Colors";
 
 /** The text of one element, and the color it paints when nothing sets one. */
 export interface TextValue extends Text.Item {
-  fallback: xcolor.Crude;
+  fallback: color.Crude;
 }
 
 /** Changes the text of one element, and keeps the rest of its config. */
