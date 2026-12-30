@@ -202,6 +202,16 @@ describe("useStaticData", () => {
       expect(result.current.data).toEqual(["1", "5", "2"]);
     });
 
+    it("should keep every item for a term with no words", () => {
+      const { result } = renderHook(() =>
+        List.useStaticData<string, TestItem>({ data: mockData }),
+      );
+      act(() => {
+        result.current.search(" ");
+      });
+      expect(result.current.data).toEqual(mockData.map(({ key }) => key));
+    });
+
     it("should put the closest match of a search before the sort order", () => {
       const data = [
         { key: "calculated", name: "Create calculated channel" },
@@ -288,6 +298,14 @@ describe("useStaticData", () => {
 
       it("should put an exact other text before a name with a typo", () => {
         expect(find("exit")).toEqual(["theme_dark", "labels"]);
+      });
+
+      it("should put a name with a typo before another text with one", () => {
+        expect(find("togle")).toEqual(["toolbar", "theme_dark"]);
+      });
+
+      it("should put a name first when no item matches the whole term", () => {
+        expect(find("exit toolbar")).toEqual(["toolbar", "labels", "theme_dark"]);
       });
 
       it("should match a term across the name and another text", () => {

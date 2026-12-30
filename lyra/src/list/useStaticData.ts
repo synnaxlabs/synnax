@@ -18,7 +18,7 @@ export interface UseStaticDataReturn<
   E extends record.Keyed<K> | undefined = record.Keyed<K> | undefined,
 > extends Required<Pick<FrameProps<K, E>, "getItem">> {
   data: K[];
-  /** Narrows the data to the entries that match the term. An empty term ends it. */
+  /** Narrows the data to the entries that match the term. A blank term ends it. */
   search: (term: string) => void;
 }
 
@@ -34,8 +34,9 @@ export interface UseStaticDataParams<
   /**
    * Returns the texts of the item that a search reads, its name first. The items whose
    * name matches come first, ranked by the name alone, then the ones that need another
-   * text, in the order of the data. Defaults to the text of every string or number
-   * field, all of one rank. Pass a stable function.
+   * text, in the order of the data. A match with a typo, or on only a part of the term,
+   * comes after both. Defaults to the text of every string or number field, all of one
+   * rank. Pass a stable function.
    */
   texts?: (item: E) => readonly [name: string, ...others: string[]];
 }
@@ -71,16 +72,22 @@ const createNameFind = <K extends record.Key, E extends record.Keyed<K>>(
   const names = createIndex<K, E>(data, (entry) => [texts(entry)[0]]);
   const all = createIndex<K, E>(data, texts);
   return (term) => {
-    // A text one typo away from the term is a guess, so it comes after every match.
-    const keysOf = (text: (entry: E) => string): K[] =>
-      data
-        .filter((entry) => search.matches(text(entry), term, { typos: false }))
-        .map(({ key }) => key);
-    const named = new Set(keysOf((entry) => texts(entry)[0]));
+    const found = new Set(all.search(term));
+    const named = names.search(term).filter((key) => found.has(key));
+    // The keys whose text matches the whole term with no typo. The rest are guesses.
+    const matching = (text: (entry: E) => string): Set<K> =>
+      new Set(
+        data
+          .filter(({ key }) => found.has(key))
+          .filter((entry) => search.matches(text(entry), term, { typos: false }))
+          .map(({ key }) => key),
+      );
+    const byName = matching((entry) => texts(entry)[0]);
     return unique.unique([
-      ...names.search(term).filter((key) => named.has(key)),
-      ...keysOf((entry) => texts(entry).join(" ")),
-      ...all.search(term),
+      ...named.filter((key) => byName.has(key)),
+      ...matching((entry) => texts(entry).join(" ")),
+      ...named,
+      ...found,
     ]);
   };
 };
@@ -121,6 +128,6 @@ export const useStaticData = <
     }
     return filteredData.find((d) => d.key === key);
   }) as GetItem<K, E>;
-  const keys = term.length > 0 ? find(term) : filteredData.map(({ key }) => key);
+  const keys = search.isBlank(term) ? filteredData.map(({ key }) => key) : find(term);
   return { getItem, data: keys, search: setTerm };
 };
