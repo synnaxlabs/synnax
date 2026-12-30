@@ -235,8 +235,8 @@ Unit struct {
     }
     scale      float64    {
         @doc value """
-            is the scale factor relative to SI base units, or zero for a unit that converts
-            to no other, such as °C.
+            is the scale factor relative to SI base units, or zero for a unit that
+            converts to no other, such as °C.
         """
     }
     name       string     {

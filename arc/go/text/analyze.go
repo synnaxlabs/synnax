@@ -3857,8 +3857,9 @@ func sinkScale(
 	if !isSink {
 		return nodeResult{}, false
 	}
-	if t, ok := ctx.TypeMap[ctx.AST.Identifier()]; ok {
-		from = t
+	// The output of a generic node gets its unit only when the edges are checked.
+	if from.Kind == types.KindVariable {
+		from = ctx.TypeMap[ctx.AST.Identifier()]
 	}
 	to := node.node.Outputs
 	// The output of a channel write is its trigger, not the value.

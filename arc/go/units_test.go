@@ -44,12 +44,11 @@ var _ = Describe("Units of channels", func() {
 				channels.Digest{Key: barKey, DataType: telem.Float64T},
 			)
 			defer h.Close(ctx)
-			h.Ingest(psiKey, telem.NewSeriesV(50.0))
-			advance(h, ctx, telem.Millisecond)
+			h.Step(ctx, psiKey, telem.NewSeriesV(50.0))
 			out, _ := h.Flush()
 			written := out.Get(barKey)
 			Expect(written.Series).To(HaveLen(1))
-			Expect(telem.UnmarshalSeries[float64](written.Series[0])).
+			Expect(written.Series[0].Unmarshal[float64]()).
 				To(HaveExactElements(BeNumerically("~", expected, 1e-12)))
 		},
 		Entry("from a channel", "p_psi -> out_bar", bar),
