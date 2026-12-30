@@ -110,6 +110,7 @@ func (s *sender) reopen(ctx context.Context) {
 		Task:       s.Task,
 		// The folder is that of the running Core.
 		MetricsFolder:  s.Metrics.Folder,
+		IsMetric:       s.Metrics.IsMetric,
 		SaveInterval:   s.saveInterval,
 		FollowInterval: 50 * telem.Millisecond,
 		Retry:          breaker.Config{BaseInterval: 10 * time.Millisecond},
