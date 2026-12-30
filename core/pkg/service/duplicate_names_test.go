@@ -95,7 +95,7 @@ var _ = Describe("Duplicate names of an older release", func() {
 				return l.Group.NewWriter(tx).Create(ctx, &views)
 			})).To(Succeed())
 		})
-		forgetApplied(ctx, n.DB, migration)
+		forgetApplied(ctx, n.DB, "Composition", migration)
 	})
 	schematicOf := func(name string) *schematic.Schematic {
 		return &schematic.Schematic{
