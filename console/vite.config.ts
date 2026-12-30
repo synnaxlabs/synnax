@@ -373,7 +373,10 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    provide: testCore(),
+    provide: {
+      ...testCore(),
+      synnaxTestDriver: process.env.SYNNAX_TEST_DRIVER === "true",
+    },
     testTimeout: 15_000,
     hookTimeout: 15_000,
     // A Core write can take more than the 1 s default, so polls wait as long as Testing

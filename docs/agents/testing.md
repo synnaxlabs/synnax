@@ -41,6 +41,8 @@ SYNNAX_TEST_PORT=9190 bazel test //client/cpp/channel:all
 
 - `SYNNAX_TEST_PORT` does not move a Core. A Core reads `-l` (`--listen`) or
   `SYNNAX_LISTEN`.
+- `SYNNAX_TEST_DRIVER=true` makes the Console's sample project spec fail unless the
+  Core's embedded Driver runs its Arc programs. The integration workflow sets it.
 - A Core needs a license to answer API calls. It reads `SYNNAX_LICENSE_KEY`. Look for
   `license active` in its log.
 - A Core older than your branch fails specs in ways that look like regressions. Rebuild
