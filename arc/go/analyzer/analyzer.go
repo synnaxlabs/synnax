@@ -86,7 +86,9 @@ func checkComputedReads(ctx acontext.Context[parser.IProgramContext]) {
 // after call channels propagate, so a callee that a later line declares counts.
 func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
 	for _, value := range *ctx.FieldValues {
-		if !hasError(*ctx.Diagnostics, value.Expr) && readsChannel(ctx, value) {
+		// The error of a field can lie on its name and its value.
+		field, ok := value.Expr.GetParent().(antlr.ParserRuleContext)
+		if ok && !hasError(*ctx.Diagnostics, field) && readsChannel(ctx, value) {
 			structs.RejectChannelValue(ctx.Diagnostics, value)
 		}
 	}
@@ -104,8 +106,8 @@ func readsChannel(
 		return true
 	}
 	for _, pe := range parser.CollectNamedPrimaries(value.Expr, ctx.FmtStrings) {
-		sym, rerr := value.Scope.ResolveName(ctx, parser.PrimaryName(pe))
-		if rerr != nil {
+		sym, nameErr := value.Scope.ResolveName(ctx, parser.PrimaryName(pe))
+		if nameErr != nil {
 			continue
 		}
 		// A registered expression has each channel that it reads by name or in a call.
