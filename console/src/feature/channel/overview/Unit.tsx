@@ -63,6 +63,10 @@ const propose = (ch: channel.Channel, next: string): Proposal => {
   };
 };
 
+/** @returns the full name of a unit, so that MA is not taken for mA. */
+const spell = ({ symbol, name }: unit.Unit): string =>
+  name.toLowerCase() === symbol.toLowerCase() ? "" : `${symbol}: ${name}. `;
+
 /** @returns whether a channel of the data type holds numbers, which can have a unit. */
 const holdsNumbers = (dataType: DataType): boolean =>
   dataType.isNumeric &&
@@ -80,7 +84,7 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
     setDraft(next === ch.unit ? null : next);
   };
   const proposal = draft == null ? null : propose(ch, draft);
-  const unknown = draft != null && draft !== "" && unit.find(draft) == null;
+  const known = draft == null ? undefined : unit.find(draft);
   return (
     <RecordPage.Field name={<RecordPage.FieldName>Unit</RecordPage.FieldName>}>
       <div className={CSS.BE("record-page", "field-value")}>
@@ -101,8 +105,9 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
               color={9}
               className={CSS.BE("channel-overview", "note")}
             >
+              {known != null && spell(known)}
               {proposal.note}
-              {unknown && UNKNOWN_NOTE}
+              {known == null && draft !== "" && UNKNOWN_NOTE}
             </Text.Text>
             <Flex.Box x gap="small" className={CSS.BE("channel-overview", "confirm")}>
               <Button.Button variant="outlined" onClick={() => setDraft(null)}>
