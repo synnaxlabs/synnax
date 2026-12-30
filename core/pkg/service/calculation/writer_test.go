@@ -829,16 +829,22 @@ var _ = Describe("Writer", func() {
 			}),
 		)
 
-		It("Should refuse the units of a client", func(ctx SpecContext) {
-			out := createVirtual(ctx, "out")
-			Expect(create(ctx, &calculation.Calculation{
+		It("Should keep the units of a copy for the channels that it reads", func(
+			ctx SpecContext,
+		) {
+			label(ctx, in, "", "K", nil)
+			out, other := createVirtual(ctx, "out"), createVirtual(ctx, "unread")
+			kept := channel.UnitUse{Channel: in.Key(), Unit: ignored}
+			c := calculation.Calculation{
 				Output:     out.Key(),
-				Expression: "return in * 2.0",
-				Units:      []channel.UnitUse{{Channel: in.Key()}},
-			})).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("units: set by the Core")),
-			))
+				Expression: "return in + 50psi",
+				Units: []channel.UnitUse{
+					kept,
+					{Channel: other.Key(), Unit: ignored},
+				},
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
 		})
 	})
 

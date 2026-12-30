@@ -83,18 +83,9 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // Create creates the given Arc in the root directory. If the Arc does not have a key, a
 // new key will be generated. Create returns an error wrapping validate.ErrValidation
-// when an Arc with the key exists.
+// when an Arc with the key exists. It keeps the units of a, so the numbers of a
+// restored or copied Arc mean what they meant.
 func (w Writer) Create(ctx context.Context, a *Arc) error {
-	if a.Variant != nil && len(a.Base().Units) > 0 {
-		return errors.Wrap(
-			validate.ErrValidation, "units: set by the Core when a unit changes",
-		)
-	}
-	return w.create(ctx, a)
-}
-
-// create creates a as Create does, and keeps its units.
-func (w Writer) create(ctx context.Context, a *Arc) error {
 	if a.Variant == nil {
 		return errors.Wrap(
 			validate.ErrValidation, "an Arc must be an automation or a module",

@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Units", func() {
@@ -277,17 +276,19 @@ var _ = Describe("Units", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should refuse the units of a client", func(ctx SpecContext) {
-			a := newArc(arc.TypeAutomation, arc.Base{
-				Name:   "au_client",
-				Source: arc.Source{Variant: arc.TextSource{}},
-				Units:  []channel.UnitUse{{Channel: bar.Key()}},
-			})
-			Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })).
-				To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("units: set by the Core")),
-				))
+		It("Should keep the units of a restored Arc", func(ctx SpecContext) {
+			kept := channel.UnitUse{Channel: bar.Key(), Unit: ignored}
+			key := createDeleted(ctx, newArc(arc.TypeAutomation, arc.Base{
+				Name: "au_restored",
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Raw: "au_bar > 50K -> au_out"},
+				}},
+				Units: []channel.UnitUse{kept, {Channel: plain.Key(), Unit: ignored}},
+			})).Base().Key
+			MustSucceed(svc.CompileProgram(ctx, key))
+			By("Dropping the unit of a channel that the text does not name")
+			Eventually(func() []channel.UnitUse { return units(ctx, key) }).
+				Should(ConsistOf(kept))
 		})
 	})
 

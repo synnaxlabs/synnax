@@ -74,7 +74,8 @@ func (w Writer) channelWriter() channel.Writer {
 // query.ErrNotFound when the output does not exist. It fails as compile does, and sets
 // the data type of the output to the type of the expression. The commit broadcasts a
 // create action that holds the stored calculation, and to every reader of the output a
-// set of its calculated flag to true.
+// set of its calculated flag to true. It keeps the units of c for the channels that the
+// expression reads, so the numbers of a copy mean what they meant.
 func (w Writer) Create(ctx context.Context, c *Calculation) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -84,11 +85,6 @@ func (w Writer) Create(ctx context.Context, c *Calculation) error {
 
 // create creates c, which must be valid, as Create does.
 func (w Writer) create(ctx context.Context, c *Calculation) error {
-	if len(c.Units) > 0 {
-		return errors.Wrap(
-			validate.ErrValidation, "units: set by the Core when a unit changes",
-		)
-	}
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
 	}
