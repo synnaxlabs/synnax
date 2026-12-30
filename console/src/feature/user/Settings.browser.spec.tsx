@@ -9,6 +9,7 @@
 
 import { type auth, type Synnax, user } from "@synnaxlabs/client";
 import {
+  createTestAuthClient,
   createTestClient,
   createTestClientAs,
   createTestUser,
@@ -16,7 +17,14 @@ import {
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -337,6 +345,21 @@ describe("User.KeySettings", () => {
     await screen.findByText(name);
     const keys = await client.auth.apiKeys.retrieve([user.resourceID(u.key)]);
     expect(keys.map((k) => k.name)).toEqual([name]);
+  });
+
+  it("should show when each API key was last used", async () => {
+    const { as } = await logInAs("Engineer");
+    const { key: unused } = await as.auth.apiKeys.create({
+      name: uniqueName("unused"),
+    });
+    const { key, token } = await as.auth.apiKeys.create({ name: uniqueName("used") });
+    await createTestAuthClient({ apiKey: token }).sessions.retrieve();
+    await renderAs(as, <User.KeySettings />);
+    const row = await screen.findByLabelText(unused.name);
+    expect(within(row).getByText("Never used")).toBeTruthy();
+    expect(
+      within(screen.getByLabelText(key.name)).queryByText("Never used"),
+    ).toBeNull();
   });
 
   it("should delete an API key from its menu after confirming", async () => {

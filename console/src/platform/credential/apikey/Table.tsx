@@ -25,7 +25,8 @@ import { Modals } from "@/platform/modals";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
-  { name: "Created", width: "34rem" },
+  { name: "Created", width: "28rem" },
+  { name: "Last used", width: "28rem" },
   { name: "Expires", width: "24rem" },
   { name: "Live sessions", width: "14rem" },
 ];
@@ -48,6 +49,14 @@ const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement
     </Text.Text>
   );
 };
+
+const LastUsed = ({ lastUsed }: Pick<auth.apiKey.APIKey, "lastUsed">): ReactElement => (
+  <Text.Text color={9} overflow="fade">
+    {lastUsed == null
+      ? "Never used"
+      : new TimeStamp(lastUsed).toString("dateTime", "local")}
+  </Text.Text>
+);
 
 interface KeyItemProps extends List.ItemProps<auth.apiKey.Key> {
   sessions: number | null;
@@ -73,6 +82,9 @@ const KeyItem = ({ sessions, ...rest }: KeyItemProps): ReactElement | null => {
           <Text.Text color={9} overflow="fade">
             {new TimeStamp(k.created).toString("dateTime", "local")}
           </Text.Text>
+        </List.Cell>
+        <List.Cell>
+          <LastUsed lastUsed={k.lastUsed} />
         </List.Cell>
         <List.Cell>
           <Expires expires={k.expires} />

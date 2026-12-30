@@ -295,9 +295,10 @@ A script or a Driver can log in with an API key instead of a password.
 4. Click **Create**.
 5. Copy the key. The Core does not show it again.
 
-The key table shows when each key expires. The key acts as its user, with the same role.
-To use it, see [connect a client](/reference/client/connect). Deleting a key ends its
-sessions. To delete one, right-click it, select **Delete**, and confirm.
+The key table shows when each key expires and when it was last used. **Never used**
+means that the Core recorded no login with the key. The key acts as its user, with the
+same role. To use it, see [connect a client](/reference/client/connect). Deleting a key
+ends its sessions. To delete one, right-click it, select **Delete**, and confirm.
 
 A client that logged in with a key can rotate it: `client.auth.rotate_api_key()` in
 Python or `client.auth.rotateAPIKey()` in TypeScript. The Core gives the key a new
