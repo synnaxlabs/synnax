@@ -516,15 +516,33 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`, "use '<value> -> p' to write to 'p'"),
-			Entry("a new channel for a field of a struct variable", `
+			Entry("a value for a channel field of a struct variable", `
 				struct tank { p chan f64 }
 				sequence main() {
 					t := tank{p = pressure}
-					t.p = pressure
+					t.p = 5.0
 					stage s1 {
 					}
 				}
 			`, "use '<value> -> t.p' to write to 't.p'"),
+			Entry("a channel of another type for a field of a struct variable", `
+				struct tank { p chan f64 }
+				sequence main() {
+					t := tank{p = pressure}
+					t.p = abort_btn
+					stage s1 {
+					}
+				}
+			`, "type mismatch: cannot rebind 't.p' (chan f64) to 'abort_btn' (chan u8)"),
+			Entry("a new channel for a field of a top-level struct variable", `
+				struct tank { p chan f64 }
+				t := tank{p = pressure}
+				sequence main() {
+					t.p = valve_cmd
+					stage s1 {
+					}
+				}
+			`, "cannot reassign top-level variable 't.p'"),
 			Entry("a channel for a value field of a struct variable", `
 				struct tank { limit f64 }
 				sequence main() {

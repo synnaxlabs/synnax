@@ -843,6 +843,11 @@ start_b => b_run
   plain variable can: with `=` in a function, a stage, or a sequence, with an operator
   such as `+=` in a function, and with `->` in a flow. At the top level it can only be
   read.
+- In a stage or a sequence, `t.vlv = other_vlv` points a `chan` field of a local struct
+  variable at another channel, as it does for a plain channel variable, and `1 -> t.vlv`
+  writes the channel. A function can take a struct with a field that gets another
+  channel, but a stage or a sequence cannot. In a function, `t.vlv = 1` writes the
+  channel.
 - A function can give a value field of its parameter a new value. This changes only the
   copy of the function, never the struct of the caller. In a parameter of a stage or a
   sequence, a value field can only be read.

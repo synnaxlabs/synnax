@@ -19,7 +19,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Structs", func() {
@@ -34,6 +37,7 @@ var _ = Describe("Structs", func() {
 		channel("a_pt", types.F32(), 1048578),
 		channel("a_out", types.I64(), 1048579),
 		channel("a_level", types.F32(), 1048580),
+		channel("b_out", types.I64(), 1048581),
 	}
 	const tank = `
 struct tank {
@@ -263,5 +267,34 @@ sequence fill() {
 
 trig => fill()
 `),
+	)
+
+	DescribeTable("Should reject a struct variable as the argument of a sequence",
+		func(ctx SpecContext, source, want string) {
+			parsed := MustSucceed(text.Parse(text.Text{Raw: tank + `
+sequence fill(t tank) {
+    stage open {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+` + source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, channels...))
+			Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
+			Expect(diagnostics.Errors()[0].Message).To(ContainSubstring(want))
+		},
+		Entry("a channel field that gets another channel", `
+sequence main() {
+    t := tank{pt = a_pt, out = a_out, limit = 1}
+    stage first {
+        fill(t)
+        a_pt > 1 => next
+    }
+    stage second {
+        t.out = b_out
+    }
+}
+
+trig => main()
+`, "argument for parameter 't.out' of sequence 'fill' is not fixed at compile time"),
 	)
 })

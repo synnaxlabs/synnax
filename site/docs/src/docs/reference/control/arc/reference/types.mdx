@@ -370,3 +370,28 @@ func protect() {
     }
 }
 ```
+
+In a stage or a sequence, `=` points a channel field of a struct variable at another
+channel, as it does for a channel variable:
+
+```arc channels="a_pt, b_pt, a_vlv" bodies="main, first, second"
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+sequence main() {
+    t := tank{pt = a_pt, vlv = a_vlv, limit = 300}
+    stage first {
+        t.pt > t.limit => next       // reads a_pt
+    }
+    stage second {
+        t.pt = b_pt
+        t.pt < t.limit -> t.vlv      // reads b_pt
+    }
+}
+```
+
+A function can take a struct with a field that gets another channel, but a stage or a
+sequence cannot.

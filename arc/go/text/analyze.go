@@ -1118,7 +1118,19 @@ func bindStruct[T antlr.ParserRuleContext](
 		if value, given := values[f.Name]; given {
 			arg, ok = bindArg(ctx, value, body, name, field, kg, shell)
 		} else if holder != nil && holder.Field(f.Name) != nil {
-			arg, ok = bindNamed(ctx, expr, holder.Field(f.Name), sym, field, kg, shell)
+			named := holder.Field(f.Name)
+			if f.Type.Kind == types.KindChan && named.Reassigned {
+				ctx.Diagnostics.Add(codes.NotConstant.Atf(
+					expr,
+					"argument for parameter '%s' of %s '%s' is not fixed at compile time",
+					field.Name,
+					flow.BodyNoun(body),
+					name,
+				).WithNote("'" + named.Name + "' gets another channel with '='. Declare " +
+					"a second struct variable for the other channel"))
+				return false
+			}
+			arg, ok = bindNamed(ctx, expr, named, sym, field, kg, shell)
 		}
 		if !ok {
 			return false
