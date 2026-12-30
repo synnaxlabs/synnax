@@ -129,6 +129,7 @@ describe("unit", () => {
     ])("should give %s %d in %s with no stray digits", (from, value, to, want) => {
       expect(unit.Conversion.between(from, to)?.setting(value)).toBe(want);
     });
+
     it.each([
       ["psi", "bar"],
       ["bar", "psi"],
@@ -154,6 +155,7 @@ describe("unit", () => {
       const passed = settings.map((v) => back?.setting(conversion?.setting(v) ?? NaN));
       expect(passed).toEqual(settings);
     });
+
     it("should give a line with its slope and its offset", () => {
       const conversion = unit.Conversion.between("°C", "°F");
       expect(conversion?.slope).toBeCloseTo(1.8, 12);

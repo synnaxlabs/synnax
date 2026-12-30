@@ -436,10 +436,10 @@ follows its command channel before its state channel, since a wrong command is w
 than a wrong number. After psi, no unit, and then bar, the Core writes nothing: the psi
 of a symbol is then a unit, and its redline at 800 stays 800 psi. No number, redline, or
 command changes, and a label fix (§3.4) corrects both when the channel had the wrong
-label. `Rule.units` of a plot is the same kind of suffix, beside a position that is in
-the unit of its axis. It gets the unit of the axis in the same way, and follows it from
-then on. Phase 5 does this once for each channel that has a unit by then, and an import
-does it for a file from before phase 5.
+label. Phase 5 does this once for each channel that has a unit by then, and an import
+does it for a file from before phase 5. `Rule.units` of a plot is the same kind of
+suffix, beside a position that is in the unit of its axis. The Core writes nothing
+there: a plot shows the unit of the axis in place of that text while the axis has one.
 
 ### 3.8 Arc
 
