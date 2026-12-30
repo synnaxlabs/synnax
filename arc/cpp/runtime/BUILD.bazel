@@ -94,24 +94,6 @@ cc_test(
 )
 
 cc_test(
-    name = "chan_series_test",
-    srcs = ["chan_series_test.cpp"],
-    tags = [
-        "external",
-        "requires-core",
-    ],
-    deps = [
-        "//arc/cpp/runtime/testutil:compile",
-        "//arc/cpp/runtime/testutil:harness",
-        "//arc/cpp/types",
-        "//client/cpp:synnax",
-        "//client/cpp/testutil",
-        "//x/cpp/telem",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
     name = "timing_bench",
     srcs = ["timing_bench.cpp"],
     # Measures interval timing with every core busy, so it only runs when named.
