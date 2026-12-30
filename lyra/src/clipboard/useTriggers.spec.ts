@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { renderHook } from "@testing-library/react";
+import type { ComponentType, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clipboard } from "@/clipboard";
@@ -121,6 +122,39 @@ describe("clipboard.useTriggers", () => {
     const seen = pasted();
     use().paste();
     expect(seen).toEqual([]);
+  });
+
+  describe("two elements", () => {
+    const pasteInAnother = (
+      wrapper?: ComponentType<PropsWithChildren>,
+      otherMime = MIME,
+    ): string[] => {
+      const from = { current: document.createElement("div") };
+      const { result } = renderHook(
+        () => ({
+          first: clipboard.useTriggers({ mime: otherMime, container: from }),
+          second: clipboard.useTriggers({ mime: MIME, container: { current: el } }),
+        }),
+        { wrapper },
+      );
+      execCommand.mockReturnValue(false);
+      const seen = pasted();
+      result.current.first.remember("cells");
+      result.current.second.paste();
+      return seen;
+    };
+
+    it("should paste in one what another copied", () => {
+      expect(pasteInAnother(clipboard.Provider)).toEqual(["cells"]);
+    });
+
+    it("should not paste another kind of content", () => {
+      expect(pasteInAnother(clipboard.Provider, "web application/other")).toEqual([]);
+    });
+
+    it("should keep the copies apart without a provider", () => {
+      expect(pasteInAnother()).toEqual([]);
+    });
   });
 
   it("should leave the paste to a browser that allows it", () => {
