@@ -196,8 +196,8 @@ func cellPositions(rows []Row) map[string]cellPos {
 	return pos
 }
 
-// Handle replaces the config of the cell with the key p.Cell.Key, and keeps its fill
-// and borders. No-op if no row holds a cell with that key.
+// Handle replaces the config of the cell with the key p.Cell.Key, and keeps its format.
+// No-op if no row holds a cell with that key.
 func (p SetCellPayload) Handle(state Table) (Table, error) {
 	p.setIn(state.Rows, cellPositions(state.Rows))
 	return state, nil
@@ -255,7 +255,7 @@ func keepsCellPositions(t string) bool {
 
 // Handle erases the selected cells. Fully-selected rows and columns are removed
 // entirely; surviving cells in the selection take the template's config, keeping their
-// keys, fills, and borders. Keys that no row holds are skipped.
+// keys and format. Keys that no row holds are skipped.
 func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	if len(p.Cells) == 0 {
 		return state, nil
@@ -303,13 +303,13 @@ func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 }
 
 // Handle applies the set to the table's name, group, project, or gridlines, or to the
-// config, fill, or borders of a cell.
+// config, fill, borders, or alignment of a cell.
 func (p SetPayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Set(p))
 }
 
 // Handle applies the remove to the table's group, project, or gridlines, or to the
-// config, fill, or borders of a cell.
+// config, fill, borders, or alignment of a cell.
 func (p RemovePayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Remove(p))
 }

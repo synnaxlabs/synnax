@@ -198,6 +198,8 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_write(
         std::make_unique<WriteTaskSink>(
             eng,
             std::move(cfg),
+            task,
+            this->outputs,
             std::make_unique<StartSteps>(ctx, task)
         )
     );

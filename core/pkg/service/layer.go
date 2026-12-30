@@ -1657,6 +1657,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Rack:            l.Rack,
 		Signals:         l.Signals,
+		Channel:         l.Channel,
 		Scale:           l.Scale,
 	}); !ok(err, l.Logix) {
 		return nil, err
