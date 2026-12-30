@@ -190,4 +190,4 @@ export const NETWORK: Device.Network = {
 };
 
 /** The height with every choice shown, in pixels. */
-const FULL_HEIGHT = 608;
+const FULL_HEIGHT = 651;
