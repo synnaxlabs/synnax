@@ -126,7 +126,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
           />
         )
       }
-      renamable
+      renameable
     />
   );
 };

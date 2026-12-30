@@ -47,6 +47,7 @@ const START = TimeStamp.seconds(1_750_000_000);
 const NOW = START.add(TimeSpan.days(2)).add(TimeSpan.milliseconds(1));
 const CONTAINER = box.construct(0, 0, 1000, 500);
 const KEY = `${lineplot.LinePlot.TYPE}-plot`;
+const Y_AXIS = "y1";
 const SWEEP = TimeSpan.milliseconds(250);
 const POLL = { timeout: 5000, interval: 1 };
 // The samples that tell how often a channel sends.
@@ -99,7 +100,12 @@ const mount = (
   {
     feed: feedProps,
     plot: plotState,
-  }: { feed?: Partial<framer.FeedProps>; plot?: Record<string, unknown> } = {},
+    xAxis,
+  }: {
+    feed?: Partial<framer.FeedProps>;
+    plot?: Record<string, unknown>;
+    xAxis?: Record<string, unknown>;
+  } = {},
 ) => {
   const streams = vi.fn();
   // The channels of each read of the stamps.
@@ -164,8 +170,14 @@ const mount = (
       ...next,
     });
   setPlot();
-  driver.update([...path, "x1"], lineplot.XAxis.TYPE, { location: "bottom" });
-  driver.update([...path, "x1", "y1"], lineplot.YAxis.TYPE, { location: "left" });
+  driver.update([...path, "x1"], lineplot.XAxis.TYPE, {
+    location: "bottom",
+    ...xAxis,
+  });
+  driver.update([...path, "x1", "y1"], lineplot.YAxis.TYPE, {
+    axisKey: Y_AXIS,
+    location: "left",
+  });
   const linePath = (i: number) => [...path, "x1", "y1", `l${i}`];
   const lines = initial.map((options, i) => {
     driver.update(linePath(i), line.Line.TYPE, lineState(options));
@@ -217,6 +229,7 @@ const mount = (
   };
   return {
     ...m,
+    plot: driver.find<lineplot.LinePlot>(path),
     lines,
     setLine,
     removeLine,
@@ -300,6 +313,49 @@ describe("lines that lost data", () => {
       expect(m.lost()).toEqual([NONE]);
       core.pause([y], hour.mult(0.2));
       await m.becomes(STALE);
+    });
+  });
+
+  describe("a held view", () => {
+    const ZOOM = box.construct({ x: 0.2, y: 0.2 }, { x: 0.4, y: 0.8 });
+    const xAxis = { axisKey: "x1", type: "time" };
+
+    it("should tell that a line stopped and sends again, and keep the view", async () => {
+      const core = createCore(FAST);
+      const { key: y } = core.data[0];
+      const m = mount(core, [{ y }], { xAxis });
+      await m.loaded();
+      m.setPlot({ viewport: ZOOM });
+      await m.loaded();
+      const held = m.plot.getPersistedView(ZOOM);
+      expect(held).toMatchObject({
+        variant: "time",
+        y: { [Y_AXIS]: { lines: ["l0"] } },
+      });
+      core.pause([y], STOP);
+      await m.becomes(STALE);
+      expect(m.plot.getPersistedView(ZOOM)).toEqual(held);
+      core.advance(FAST);
+      await m.becomes(NONE);
+      expect(m.plot.getPersistedView(ZOOM)).toEqual(held);
+    });
+
+    it("should tell that a line stopped when the plot opens on the view", async () => {
+      const core = createCore(FAST, { end: NOW.sub(TimeSpan.minutes(1)) });
+      const open: lineplot.HeldView = {
+        variant: "time",
+        timeRange: {
+          start: Number(NOW.sub(TimeSpan.seconds(90)).valueOf()),
+          end: Number(NOW.sub(TimeSpan.seconds(80)).valueOf()),
+        },
+        y: { [Y_AXIS]: { lower: 2, upper: 4, lines: ["l0"] } },
+      };
+      const m = mount(core, [{ y: core.data[0].key }], {
+        xAxis,
+        plot: { resets: 1, open },
+      });
+      await m.becomes(STALE);
+      expect(m.plot.getPersistedView(box.DECIMAL)).toEqual(open);
     });
   });
 
