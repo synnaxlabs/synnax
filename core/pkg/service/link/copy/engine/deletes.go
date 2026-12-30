@@ -33,7 +33,7 @@ type Deletes struct {
 	mu   sync.Mutex
 	keys set.Set[channel.Key]
 	list []Delete
-	// count is how many deletes Add took.
+	// count is how many times Add took a delete.
 	count uint64
 	// added holds a value after an Add that no Engine has seen.
 	added chan struct{}
@@ -97,7 +97,8 @@ func (d *Deletes) restart() {
 	d.signal()
 }
 
-// Count returns how many deletes Add took, with those that the other Core made since.
+// Count returns how many times Add took a delete, once for each channel, with the
+// deletes that the other Core made since.
 func (d *Deletes) Count() uint64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()

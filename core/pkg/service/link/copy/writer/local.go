@@ -23,7 +23,8 @@ import (
 
 // Local returns a Stream of a Config that leads to a writer of this Core in svc. With
 // it, a Writer brings samples of another Core here. Copies then holds the channel here
-// of each channel there.
+// of each channel there. The Mode of the Config must store each sample or fail, as
+// framer.WriterModePersistOnly does, since the Stream does not tell of a full disk.
 func Local(svc *framer.Service) func(
 	context.Context, string, http.Codec,
 ) (freighter.ClientStream[Request, Response], error) {
@@ -45,8 +46,6 @@ func Local(svc *framer.Service) func(
 type localStream struct {
 	open   func(framer.WriterConfig) (*framer.Writer, error)
 	writer *framer.Writer
-	// unsaved is set once a write since the last commit stored nothing.
-	unsaved bool
 	// answers closes with the stream. ended then holds what ended it.
 	answers chan Response
 	ended   error
@@ -87,14 +86,12 @@ func (s *localStream) exec(req Request) (err error) {
 		if _, err = s.writer.Write(req.frame); err != nil {
 			return err
 		}
-		s.unsaved = s.unsaved || s.writer.Unsaved()
 		// The commit says what a write could not do.
 		return nil
 	case framer.WriterCommandCommit:
 		if _, res.Authorized, err = s.writer.Commit(); err != nil {
 			return err
 		}
-		res.Unsaved, s.unsaved = s.unsaved, false
 	case framer.WriterCommandEndDomain:
 		if res.Authorized, err = s.writer.EndDomain(req.Config.Keys); err != nil {
 			return err

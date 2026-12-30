@@ -117,7 +117,7 @@ const Progress = ({
     <PForm.Section title="Progress">
       <Status.Summary status={progress} center={false} />
       {newest.after(start) && <Newest>{newest}</Newest>}
-      <Flex.Box x>
+      <Flex.Box x wrap>
         <OpenButton link={target} clusterKey={there} />
         <ReadBackButton there={target.name} asked={readBack} />
       </Flex.Box>

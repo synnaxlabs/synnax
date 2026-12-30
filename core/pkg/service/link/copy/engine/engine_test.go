@@ -46,10 +46,12 @@ type remote struct {
 	lives int
 	// onLate is called before each writer of late spans opens.
 	onLate func()
-	// onLiveClose is called after each live writer ended its requests.
+	// onLiveClose is called after each live writer ended.
 	onLiveClose func()
 	// asked counts the questions for the times that to holds.
 	asked int
+	// askedBefore holds what asked was at each delete.
+	askedBefore []int
 	// onAnswer is called once to has an answer, before the Engine gets it.
 	onAnswer func(held []telem.TimeRange) []telem.TimeRange
 }
@@ -87,6 +89,7 @@ func (r *remote) DeleteTimeRange(
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
+	r.set(func() { r.askedBefore = append(r.askedBefore, r.asked) })
 	return r.to.Framer.DeleteTimeRange(ctx, keys, tr)
 }
 
@@ -124,21 +127,19 @@ func (s *stream) Send(req writer.Request) error {
 	return s.ClientStream.Send(req)
 }
 
-func (s *stream) CloseSend() error {
-	err := s.ClientStream.CloseSend()
-	s.remote.mu.Lock()
-	onLiveClose := s.remote.onLiveClose
-	s.remote.mu.Unlock()
-	if s.live && onLiveClose != nil {
-		onLiveClose()
-	}
-	return err
-}
-
 func (s *stream) Receive() (writer.Response, error) {
 	res, err := s.ClientStream.Receive()
-	if err != nil || res.Command != svcframer.WriterCommandCommit {
+	if err != nil {
+		s.remote.mu.Lock()
+		onLiveClose := s.remote.onLiveClose
+		s.remote.mu.Unlock()
+		if s.live && onLiveClose != nil {
+			onLiveClose()
+		}
 		return res, err
+	}
+	if res.Command != svcframer.WriterCommandCommit {
+		return res, nil
 	}
 	s.remote.mu.Lock()
 	defer s.remote.mu.Unlock()
@@ -648,8 +649,14 @@ var _ = Describe("Engine", func() {
 		}()
 		for range 5 {
 			e, stop := start(ctx)
-			Eventually(func() telem.TimeStamp { return e.State().Positions[keys[0]] }).
-				Should(BeNumerically(">", cfg.Positions[keys[0]]))
+			// A stop that cuts a late part can lose an answer, and then the next start
+			// asks what the other Core holds.
+			Eventually(func(g Gomega) {
+				g.Expect(e.State().Positions[keys[0]]).To(
+					BeNumerically(">", cfg.Positions[keys[0]]),
+				)
+				g.Expect(fills.All()).To(BeEmpty())
+			}).Should(Succeed())
 			stop()
 			cfg.Positions = e.State().Positions
 		}
@@ -740,6 +747,51 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, values...)
 		Expect(deletes.All()).To(BeEmpty())
 	})
+
+	It(
+		"Should ask for some channels at a time, and make a delete before the rest",
+		func(
+			ctx SpecContext,
+		) {
+			keys = append(keys, from.CreateChannels(ctx, engine.MaxAsks)...)
+			copies = append(copies, to.CreateChannels(ctx, engine.MaxAsks)...)
+			fills.Track(keys)
+			deletes.Track(keys)
+			for _, key := range keys {
+				cfg.Positions[key] = 0
+			}
+			// No scan opens the live writer again, so only the delete closes it.
+			cfg.ScanInterval = telem.Minute
+			var (
+				closed, goOn = make(chan struct{}), make(chan struct{})
+				release      = sync.OnceFunc(func() { close(goOn) })
+				waiting      atomic.Int32
+			)
+			line.onAnswer = func(held []telem.TimeRange) []telem.TimeRange {
+				defer GinkgoRecover()
+				waiting.Add(1)
+				Eventually(goOn).WithTimeout(time.Minute).Should(BeClosed())
+				return held
+			}
+			line.onLiveClose = sync.OnceFunc(func() { close(closed) })
+			store(ctx, svcframer.WriterModePersistStream, 10, 11)
+			storeThere(ctx, 10, 11)
+			start(ctx)
+			DeferCleanup(release)
+			Eventually(waiting.Load).WithTimeout(20 * time.Second).
+				Should(BeEquivalentTo(engine.MaxAsks))
+			Expect(from.Framer.DeleteTimeRange(
+				ctx, keys, (10 * telem.SecondTS).Range(11*telem.SecondTS),
+			)).To(Succeed())
+			Eventually(closed).WithTimeout(10 * time.Second).Should(BeClosed())
+			// The delete waits for the part once the live writer ended.
+			Consistently(waiting.Load).WithTimeout(300 * time.Millisecond).
+				Should(BeEquivalentTo(engine.MaxAsks))
+			release()
+			arrive(ctx, 11)
+			line.set(func() { Expect(line.askedBefore[0]).To(Equal(engine.MaxAsks)) })
+		},
+	)
 
 	It("Should make a delete from before the start", func(ctx SpecContext) {
 		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)

@@ -12,6 +12,8 @@ package readback_test
 import (
 	"context"
 	"io"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,6 +44,22 @@ type lab struct {
 	downloads atomic.Int32
 	// onDownload is called before each download, unless it is nil.
 	onDownload func(readback.ReadRequest)
+	// onEnd is called at the end of each download, unless it is nil.
+	onEnd func()
+}
+
+// body is the body of a download.
+type body struct {
+	io.Reader
+	io.Closer
+	onEnd func()
+}
+
+func (b *body) Close() error {
+	if b.onEnd != nil {
+		b.onEnd()
+	}
+	return b.Closer.Close()
 }
 
 func (l *lab) Download(
@@ -53,14 +71,15 @@ func (l *lab) Download(
 	if l.onDownload != nil {
 		l.onDownload(req)
 	}
-	body, err := l.Core.Download(ctx, path, contentType, req)
-	if err != nil || l.cutAfter == 0 {
-		return body, err
+	res, err := l.Core.Download(ctx, path, contentType, req)
+	if err != nil {
+		return nil, err
 	}
-	return struct {
-		io.Reader
-		io.Closer
-	}{io.LimitReader(body, l.cutAfter), body}, nil
+	b := &body{Reader: res, Closer: res, onEnd: l.onEnd}
+	if l.cutAfter > 0 {
+		b.Reader = io.LimitReader(res, l.cutAfter)
+	}
+	return b, nil
 }
 
 func (l *lab) TimesWithData(
@@ -84,7 +103,12 @@ func (l *lab) TimesWithData(
 }
 
 // open opens a writer of keys on c that share a clock.
-func open(ctx context.Context, c testutil.Core, keys channel.Keys) *framer.Writer {
+func open(
+	ctx context.Context,
+	c testutil.Core,
+	keys channel.Keys,
+	mode framer.WriterMode,
+) *framer.Writer {
 	GinkgoHelper()
 	return MustSucceed(c.Framer.OpenWriter(
 		context.WithoutCancel(ctx),
@@ -92,7 +116,7 @@ func open(ctx context.Context, c testutil.Core, keys channel.Keys) *framer.Write
 			Keys:             keys,
 			TimeGroups:       []channel.Keys{keys},
 			ControlSubject:   control.Subject{Name: "Recorder"},
-			Mode:             framer.WriterModePersistOnly,
+			Mode:             mode,
 			EnableAutoCommit: new(false),
 		},
 	))
@@ -126,7 +150,7 @@ func store(
 	values ...int64,
 ) {
 	GinkgoHelper()
-	w := open(ctx, c, keys)
+	w := open(ctx, c, keys, framer.WriterModePersistOnly)
 	write(w, keys, start, values...)
 	_, authorized := MustSucceed2(w.Commit())
 	Expect(authorized).To(BeTrue())
@@ -243,14 +267,68 @@ var _ = Describe("Run", func() {
 		))
 	})
 
-	It("Should store nothing from a Core that does not hold the copies", func(
+	It("Should not store what a person deletes after the last sample came", func(
 		ctx SpecContext,
 	) {
-		errOther := errors.New("the link leads to another Core")
-		cfg.CheckRemote = func(context.Context) error { return errOther }
+		store(ctx, other, copies, 1, 1, 2, 3)
+		from.onEnd = sync.OnceFunc(func() {
+			deletes.Add(keys[0], (2 * telem.SecondTS).Range(4*telem.SecondTS))
+		})
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1)))
+		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(
+			int64(1), int64(2), int64(3),
+		))
+	})
+
+	It("Should not ask for the time between two samples of both Cores", func(
+		ctx SpecContext,
+	) {
+		storeInOnePart(ctx)
+		store(ctx, here, keys, 10, 10)
+		store(ctx, here, keys, 30, 30)
+		var asked []telem.TimeRange
+		from.onDownload = func(req readback.ReadRequest) {
+			asked = append(asked, req.TimeRanges...)
+		}
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(asked).NotTo(BeEmpty())
+		Expect(asked).NotTo(ContainElement(SatisfyAll(
+			HaveField("Start", BeNumerically(">=", 10*telem.SecondTS)),
+			HaveField("End", BeNumerically("<=", 30*telem.SecondTS)),
+		)))
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3), int64(10), int64(20), int64(30),
+			int64(40), int64(41), int64(42), int64(80), int64(90),
+		))
+	})
+
+	errOther := errors.New("the link leads to another Core")
+
+	It("Should store nothing once the link leads to another Core", func(
+		ctx SpecContext,
+	) {
+		first := true
+		cfg.CheckRemote = func(context.Context) error {
+			if first {
+				first = false
+				return nil
+			}
+			return errOther
+		}
 		store(ctx, other, copies, 1, 1, 2, 3)
 		Expect(readback.Run(ctx, cfg)).Error().To(MatchError(errOther))
 		Expect(here.Stored(ctx, keys[0])).To(BeEmpty())
+	})
+
+	It("Should fail when the link leads to a Core without the copies", func(
+		ctx SpecContext,
+	) {
+		cfg.CheckRemote = func(context.Context) error { return errOther }
+		cfg.Copies = map[channel.Key]readback.Copy{
+			keys[0]: {Key: copies[1] + 1000, DataType: telem.Int64T},
+		}
+		Expect(readback.Run(ctx, cfg)).Error().To(MatchError(errOther))
 	})
 
 	It("Should end a part that takes long, and go on with the next", func(
@@ -342,8 +420,8 @@ var _ = Describe("Run", func() {
 		cfg.Copies[third[0]] = readback.Copy{Key: thirdCopy[0], DataType: telem.Int64T}
 		store(ctx, other, copies, 1, 1, 2, 3)
 		store(ctx, other, thirdCopy, 1, 1, 2, 3)
-		w := open(ctx, here, third)
-		write(w, third, 1, 10, 20)
+		w := open(ctx, here, third, framer.WriterModePersistStream)
+		write(w, third, 1, 10)
 		Expect(readback.Run(ctx, cfg)).To(SatisfyAll(
 			HaveField("Channels", HaveExactElements(third[0])),
 			HaveField("Err", MatchError(ContainSubstring("because writer [Recorder]"))),
@@ -351,11 +429,39 @@ var _ = Describe("Run", func() {
 		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
 			int64(1), int64(2), int64(3),
 		))
-		Expect(here.Stored(ctx, third[0])).NotTo(ContainElement(BeNumerically("<", 3)))
+		Expect(here.Stored(ctx, third[0])).To(BeEmpty())
 
 		By("Bringing it back once the writer closed")
 		Expect(w.Close()).To(Succeed())
 		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, third[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3),
+		))
+	})
+
+	It("Should not try a refused channel again with the rest of its part", func(
+		ctx SpecContext,
+	) {
+		third, thirdCopy := here.CreateChannels(ctx, 1), other.CreateChannels(ctx, 1)
+		cfg.Copies[third[0]] = readback.Copy{Key: thirdCopy[0], DataType: telem.Int64T}
+		store(ctx, other, copies, 1, 1, 2, 3)
+		store(ctx, other, thirdCopy, 1, 1, 2, 3)
+		w := open(ctx, here, keys, framer.WriterModePersistStream)
+		write(w, keys, 1, 10)
+		// The first download of the third channel alone comes after the refusal.
+		end := sync.OnceFunc(func() {
+			Expect(w.Close()).To(Succeed())
+			deletes.Add(keys[0], (50 * telem.SecondTS).Range(51*telem.SecondTS))
+		})
+		from.onDownload = func(req readback.ReadRequest) {
+			if slices.Equal(req.Keys, thirdCopy) {
+				end()
+			}
+		}
+		Expect(readback.Run(ctx, cfg)).To(HaveField(
+			"Channels", HaveExactElements(keys[0], keys[1]),
+		))
+		Expect(here.Stored(ctx, keys[0])).NotTo(ContainElement(int64(3)))
 		Expect(here.Stored(ctx, third[0])).To(HaveExactElements(
 			int64(1), int64(2), int64(3),
 		))

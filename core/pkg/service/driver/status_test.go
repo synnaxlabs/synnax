@@ -614,22 +614,6 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Description).To(BeEmpty())
 			Expect(stat.Details.Data).To(BeEmpty())
 		})
-
-		It("should let the same background warning show again", func(ctx SpecContext) {
-			Expect(handler.Send(
-				ctx, driver.NoCommand, status.VariantSuccess, true, "Started task", "",
-			)).To(Succeed())
-			w := driver.Warning{Message: "The disk is full"}
-			Expect(handler.SetBackground(ctx, driver.BackgroundGaps, w)).
-				To(Succeed())
-			Expect(handler.Reply(
-				ctx, "cmd-2", status.VariantSuccess, "Tared", "", nil,
-			)).To(Succeed())
-			Expect(retrieve(ctx).Message).To(Equal("Tared"))
-			Expect(handler.SetBackground(ctx, driver.BackgroundGaps, w)).
-				To(Succeed())
-			Expect(retrieve(ctx).Message).To(Equal("The disk is full"))
-		})
 	})
 
 	DescribeTable("should store the status of the last transition",

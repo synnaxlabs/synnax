@@ -428,6 +428,36 @@ var _ = Describe("Runner", func() {
 			Expect(answer(ctx)).To(HaveField("Message", "Cannot store"))
 		})
 
+		It("Should show that it works again after a command that failed", func(
+			ctx SpecContext,
+		) {
+			r := start()
+			Expect(r.Start(ctx, driver.NoCommand)).To(Succeed())
+			key := exec(ctx, r, "nope")
+			Eventually(answer).WithArguments(ctx).Should(SatisfyAll(
+				HaveField("Details.Cmd", key),
+				HaveField("Variant", status.VariantError),
+			))
+			r.Report(ctx, "", nil)
+			Expect(answer(ctx)).To(SatisfyAll(
+				HaveField("Details.Cmd", driver.NoCommand),
+				HaveField("Details.Running", BeTrue()),
+				HaveField("Variant", status.VariantSuccess),
+			))
+		})
+
+		It("Should keep the answer of a command while the task works", func(
+			ctx SpecContext,
+		) {
+			r := start()
+			Expect(r.Start(ctx, driver.NoCommand)).To(Succeed())
+			key := exec(ctx, r, "count")
+			Eventually(answer).WithArguments(ctx).
+				Should(HaveField("Details.Cmd", key))
+			r.Report(ctx, "", nil)
+			Expect(answer(ctx)).To(HaveField("Details.Cmd", key))
+		})
+
 		It("Should answer a command that the task does not know with an error", func(
 			ctx SpecContext,
 		) {

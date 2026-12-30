@@ -81,7 +81,8 @@ type Config struct {
 	// [REQUIRED]
 	Remote Remote
 	// CheckRemote returns an error when Remote does not lead to the Core that holds
-	// Copies any more. Run calls it at the start of each download.
+	// Copies any more. Run calls it after it asked for the times of Copies, and at the
+	// start of each download.
 	//
 	// [REQUIRED]
 	CheckRemote func(context.Context) error
@@ -172,8 +173,9 @@ func (c Config) Validate() error {
 
 // State is how far a Run is.
 type State struct {
-	// Done is the part of the times of the other Core, from 0 to 1, that this Core
-	// holds or that Run looked at.
+	// Done is the part of the times of the other Core, from 0 to 1, that this Core held
+	// before Run or that Run is done with. It changes at the end of a part, also when
+	// this Core stored some of the part before.
 	Done float64
 	// NoRoom is true while Run waits for free space on the disk of this Core.
 	NoRoom bool
@@ -189,8 +191,9 @@ type Refused struct {
 }
 
 // Run brings back each sample in cfg.TimeRange that the other Core holds and this Core
-// does not, newest first. After an error, or when ctx ends, a new Run goes on: it asks
-// both Cores again. A channel that this Core refuses does not hold up the others.
+// does not. It takes one part of the time after another, the newest first, and reads
+// each part from its start. After an error, or when ctx ends, a new Run goes on: it
+// asks both Cores again. A channel that this Core refuses does not hold up the others.
 func Run(ctx context.Context, cfgs ...Config) (Refused, error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
@@ -250,16 +253,16 @@ type run struct {
 func (r *run) find(ctx context.Context) error {
 	var mu sync.Mutex
 	r.left = make(map[channel.Key][]telem.TimeRange, len(r.cfg.Copies))
-	asks, ctx := errgroup.WithContext(ctx)
+	asks, askCtx := errgroup.WithContext(ctx)
 	asks.SetLimit(engine.MaxAsks)
 	for key, c := range r.cfg.Copies {
 		asks.Go(func() error {
-			held, err := r.cfg.Remote.TimesWithData(ctx, c.Key, r.cfg.TimeRange)
+			held, err := r.cfg.Remote.TimesWithData(askCtx, c.Key, r.cfg.TimeRange)
 			// Someone can delete the copy at any time.
 			if err = errors.Skip(err, query.ErrNotFound); err != nil {
 				return err
 			}
-			here, err := r.cfg.Channel.TimesWithData(ctx, key, r.cfg.TimeRange)
+			here, err := r.cfg.Channel.TimesWithData(askCtx, key, r.cfg.TimeRange)
 			if err != nil {
 				return err
 			}
@@ -270,7 +273,11 @@ func (r *run) find(ctx context.Context) error {
 			return nil
 		})
 	}
-	return asks.Wait()
+	if err := asks.Wait(); err != nil {
+		return err
+	}
+	// Another Core at the same address does not know the copies.
+	return r.cfg.CheckRemote(ctx)
 }
 
 // next returns the newest part still to read, or false when nothing is left.
@@ -344,11 +351,16 @@ func (r *run) readPart(ctx context.Context, part telem.TimeRange) error {
 	if err != nil {
 		return err
 	}
-	for key, ranges := range r.left {
-		r.left[key] = telem.SubtractTimeRanges(ranges, []telem.TimeRange{part})
-	}
+	r.settle(part, slices.Collect(maps.Keys(r.left)))
 	r.window.Took(time.Since(r.began))
 	return nil
+}
+
+// settle takes part out of what is left of keys.
+func (r *run) settle(part telem.TimeRange, keys channel.Keys) {
+	for _, key := range keys {
+		r.left[key] = telem.SubtractTimeRanges(r.left[key], []telem.TimeRange{part})
+	}
 }
 
 // read reads the samples of keys in part. When this Core refuses them twice, it reads
@@ -369,6 +381,8 @@ func (r *run) read(ctx context.Context, part telem.TimeRange, keys channel.Keys)
 	if len(groups) == 1 {
 		r.refused.Add(keys...)
 		r.why = err
+		// The rest of the part can end early, and then comes again without them.
+		r.settle(part, keys)
 		return nil
 	}
 	half := len(groups) / 2
@@ -392,7 +406,8 @@ func (r *run) groups(keys channel.Keys) []channel.Keys {
 
 // missing returns the copies of keys to read in part, by the time to read. A channel
 // that lacks anything in part gives all of its times that this Core does not hold, so
-// that channels which hold nothing here share one download.
+// that channels which hold nothing here share one download. The times of a delete that
+// the other Core has not made yet are not missing.
 func (r *run) missing(
 	ctx context.Context,
 	part telem.TimeRange,
@@ -410,7 +425,8 @@ func (r *run) missing(
 	for _, key := range keys {
 		// The times outside part.
 		out := []telem.TimeRange{{End: part.Start}, part.End.Range(telem.TimeStampMax)}
-		if len(telem.SubtractTimeRanges(r.left[key], out)) == 0 {
+		left := telem.SubtractTimeRanges(r.left[key], out)
+		if len(left) == 0 {
 			continue
 		}
 		held, err := r.cfg.Channel.TimesWithData(ctx, key, part)
@@ -420,7 +436,10 @@ func (r *run) missing(
 		for _, tr := range telem.SubtractTimeRanges(
 			[]telem.TimeRange{part}, slices.Concat(held, deleted[key]),
 		) {
-			reads[tr] = append(reads[tr], r.cfg.Copies[key].Key)
+			// The other Core can hold nothing between two times that this Core holds.
+			if lo.SomeBy(left, tr.OverlapsWith) {
+				reads[tr] = append(reads[tr], r.cfg.Copies[key].Key)
+			}
 		}
 	}
 	return reads, nil

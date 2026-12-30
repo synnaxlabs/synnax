@@ -512,7 +512,7 @@ describe("Copy form", () => {
       const tsk = await renderRunning();
       const { answered } = await answerNextCommand(client, tsk, { type });
       fireEvent.click(await screen.findByRole("button", { name: "Read samples back" }));
-      await screen.findByText(new RegExp(`the samples that ${target.name} has`));
+      await screen.findByText(`Read samples back from ${target.name}?`);
       fireEvent.click(screen.getByRole("button", { name: /^Read back/ }));
       const { args } = await answered;
       expect(link.copy.readBackArgsZ.parse(args).timeRange).toEqual(
