@@ -318,6 +318,7 @@ var _ = Describe("Units on screens", func() {
 			return MustSucceed(arc.HashProgram(*compiled.Program))
 		}
 		// The Core stores the channels that a program reads a moment after a save.
+		StartRun(l.Arc.Run)
 		Eventually(func() []channel.Key { return automation().Reads }).
 			WithTimeout(10 * time.Second).
 			Should(ConsistOf(key))
