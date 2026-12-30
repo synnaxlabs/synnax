@@ -488,14 +488,17 @@ func (s *State) LastChanged() (telem.Series, bool) {
 	var best *input
 	for i := range s.inputs {
 		in := &s.inputs[i]
-		if in.pending() && (best == nil || in.source.rev > best.source.rev) {
+		if !in.pending() {
+			continue
+		}
+		in.consume()
+		if best == nil || in.taken.rev > best.taken.rev {
 			best = in
 		}
 	}
 	if best == nil {
 		return telem.Series{}, false
 	}
-	s.AbsorbInputs()
 	return best.taken.data, true
 }
 
