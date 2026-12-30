@@ -680,7 +680,7 @@ var _ = Describe("ReadTask", func() {
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).To(Equal(fmt.Sprintf(
 						"channel %s: has no time in the write. Add \"time\", or "+
-							"open the writer with arrival_timed: validation error",
+							"open the writer with arrival_timed.",
 						name(dataCh),
 					)))
 					g.Expect(stat.Details.Running).To(BeFalse())
@@ -709,8 +709,7 @@ var _ = Describe("ReadTask", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).To(Equal(fmt.Sprintf(
-						"channel %s: expected data type float32, got int32: "+
-							"validation error",
+						"channel %s: expected data type float32, got int32",
 						name(dataCh),
 					)))
 					g.Expect(stat.Details.Running).To(BeFalse())

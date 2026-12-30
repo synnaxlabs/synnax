@@ -80,8 +80,9 @@ inline ChannelSlot ChannelSlot::parse(x::json::Parser parser) {
             std::vector<std::string>{}
         ),
         .name = parser.field<std::string>("name", ""),
-        .data_types = parser.field<std::vector<::x::telem::DataType>>(
-            "data_types",
+        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
+        .accepts = parser.field<std::vector<::x::telem::DataType>>(
+            "accepts",
             std::vector<::x::telem::DataType>{}
         ),
     };
@@ -91,7 +92,8 @@ inline x::json::json ChannelSlot::to_json() const {
     x::json::json j = x::json::json::object();
     j["path"] = this->path;
     j["name"] = this->name;
-    j["data_types"] = this->data_types;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
+    j["accepts"] = this->accepts;
     return j;
 }
 

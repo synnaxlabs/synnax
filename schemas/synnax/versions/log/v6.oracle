@@ -31,7 +31,7 @@ ChannelEntry struct extends v5.ChannelEntry {
 }
 
 Log struct extends v5.Log {
-    timestamp_precision uint8 = 0 {
+    timestamp_precision uint8 = 3 {
         @doc value "is the precision of displayed timestamps (0-9)."
     }
     text_style          text.Ref = {
