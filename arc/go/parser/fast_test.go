@@ -51,7 +51,7 @@ func (c *itemCounter) EnterBodyItem(*parser.BodyItemContext) { c.count++ }
 func countItems(src string) int {
 	GinkgoHelper()
 	c := &itemCounter{BaseArcParserListener: &parser.BaseArcParserListener{}}
-	antlr.ParseTreeWalkerDefault.Walk(c, MustSucceed(parser.Parse(src)))
+	antlr.ParseTreeWalkerDefault.Walk(c, MustSucceed(parser.Parse(src, freeLines)))
 	return c.count
 }
 

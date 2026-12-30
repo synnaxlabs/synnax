@@ -75,7 +75,7 @@ var _ = Describe("CodeAction", func() {
 			Expect(diags).To(HaveLen(2))
 			Expect(DiagnosticCode(diags[0])).To(Equal(code))
 			Expect(diags[0].Range.Start).To(Equal(at))
-			Expect(diags[1].Message).To(ContainSubstring("missing"))
+			Expect(diags[1].Message).To(BeEquivalentTo("undefined symbol: missing"))
 			actions := asCodeActions(
 				MustSucceed(server.CodeAction(ctx, codeActionParams(diags[:1]))),
 			)

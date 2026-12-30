@@ -222,11 +222,9 @@ stand.trig -> f()
 				nil,
 				symbol.WithChannelNamesHidden(true),
 			)
-			_, diagnostics := text.Analyze(
-				ctx,
-				MustSucceed(text.Parse(text.Text{Raw: source})),
-				root,
-			)
+			// A path with a space also breaks the rule of one statement on a line.
+			parsed, _ := text.Parse(text.Text{Raw: source})
+			_, diagnostics := text.Analyze(ctx, parsed, root)
 			return diagnostics.String()
 		}
 

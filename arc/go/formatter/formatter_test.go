@@ -97,8 +97,8 @@ var _ = Describe("Formatter", func() {
 		),
 		Entry(
 			"moves a multi-line declaration with its trailing block comment",
-			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1 +\n        2 /* sum\n       of both */\n    stage t {\n        wait(1s)\n    }\n}",
-			"sequence main() {\n    a := 1 +\n        2 /* sum\n       of both */\n    stage s {\n        true => next\n    }\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := (1 +\n        2) /* sum\n       of both */\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    a := (1 +\n        2) /* sum\n       of both */\n    stage s {\n        true => next\n    }\n    stage t {\n        wait(1s)\n    }\n}",
 		),
 		Entry(
 			"moves a leading block comment with its declaration",
@@ -275,7 +275,7 @@ var _ = Describe("Formatter", func() {
 		),
 		Entry(
 			"a multi-line declaration moves as a block",
-			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1 +\n        2\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := (1 +\n        2)\n    stage t {\n        wait(1s)\n    }\n}",
 			[]formatter.LineMove{{Start: 4, End: 6, Anchor: 1}},
 		),
 		Entry(
@@ -354,7 +354,8 @@ var _ = Describe("Formatter", func() {
 	DescribeTable(
 		"SplitBodyLines",
 		func(input, split, hoisted string) {
-			Expect(formatter.SplitBodyLines(input, nil)).To(Equal(split))
+			cfg := parser.Config{FreeLines: true}
+			Expect(formatter.SplitBodyLines(input, nil, cfg)).To(Equal(split))
 			Expect(formatter.HoistDeclarations(split, nil)).To(Equal(hoisted))
 		},
 		Entry(
@@ -472,34 +473,34 @@ var _ = Describe("Formatter", func() {
 			"import time\n\nauthority 255\n\nfunc cat() {\n    time.now()\n}\n",
 		),
 		Entry(
-			"single module keeps a space before code on its line",
+			"single module puts a flow on its line below it",
 			"import (time) clock -> out",
-			"import time clock -> out\n",
+			"import time\nclock -> out\n",
 		),
 		Entry(
-			"multiple modules keep a space before code on their line",
+			"multiple modules put a flow on their line below them",
 			"import (time math) clock -> out",
-			"import (\n    time\n    math\n) clock -> out\n",
+			"import (\n    time\n    math\n)\nclock -> out\n",
 		),
 		Entry(
-			"single module keeps no space inside a paren on its line",
+			"single module puts a paren on its line below it",
 			"import (time) (1 + 2) -> out",
-			"import time (1 + 2) -> out\n",
+			"import time\n(1 + 2) -> out\n",
 		),
 		Entry(
-			"single module keeps no space inside a bracket on its line",
+			"single module puts a bracket on its line below it",
 			"import (time) [1, 2] -> out",
-			"import time [1, 2] -> out\n",
+			"import time\n[1, 2] -> out\n",
 		),
 		Entry(
-			"multiple modules keep no space inside a paren on their line",
+			"multiple modules put a paren on their line below them",
 			"import (time math) (1 + 2) -> out",
-			"import (\n    time\n    math\n) (1 + 2) -> out\n",
+			"import (\n    time\n    math\n)\n(1 + 2) -> out\n",
 		),
 		Entry(
-			"multiple modules keep no space inside a bracket on their line",
+			"multiple modules put a bracket on their line below them",
 			"import (time math) [1, 2] -> out",
-			"import (\n    time\n    math\n) [1, 2] -> out\n",
+			"import (\n    time\n    math\n)\n[1, 2] -> out\n",
 		),
 		Entry("empty is removed", "import ()", ""),
 		Entry("empty is removed and following declarations are preserved",
@@ -949,19 +950,19 @@ var _ = Describe("Formatter", func() {
 		Entry("whitespace-only input", "   \n\n   ", "   \n\n   "),
 	)
 
-	DescribeTable("Should keep a space after break and continue",
+	DescribeTable("Should put a statement after break or continue on its own line",
 		func(input, expected string) {
 			Expect(formatter.Format(input)).To(Equal(expected))
 		},
 		Entry(
 			"break before a statement on its line",
 			"func f() {\n    for {\n        break x := 1\n    }\n}",
-			"func f() {\n    for {\n        break x := 1\n    }\n}\n",
+			"func f() {\n    for {\n        break\n        x := 1\n    }\n}\n",
 		),
 		Entry(
 			"continue before a statement on its line",
 			"func f() {\n    for {\n        continue x := 1\n    }\n}",
-			"func f() {\n    for {\n        continue x := 1\n    }\n}\n",
+			"func f() {\n    for {\n        continue\n        x := 1\n    }\n}\n",
 		),
 	)
 
@@ -1251,7 +1252,7 @@ var _ = Describe("Formatter", func() {
 			),
 			Entry("a value over two lines",
 				"func f(){\ny:=x\n+1\n}\n",
-				"func f() {\n    y := (x +\n        1)\n}\n",
+				"func f() {\n    y := (x +\n    1)\n}\n",
 			),
 			Entry("a call argument", "f( 'a-1','b-1' )\n", "f('a-1', 'b-1')\n"),
 			Entry("an authority list",

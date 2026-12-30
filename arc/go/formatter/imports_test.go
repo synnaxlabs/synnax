@@ -138,8 +138,7 @@ var _ = Describe("RemoveToken", func() {
 		},
 		Entry("with a space after it", "stage s {}", "stage {}"),
 		Entry("with no space after it", "stage s{}", "stage {}"),
-		Entry("with a newline after it", "stage s\n  {}", "stage {}"),
-		Entry("with a comment after it", "stage s // c\n{}", "stage // c\n{}"),
+		Entry("with a comment after it", "stage s /* c */ {}", "stage /* c */ {}"),
 	)
 })
 

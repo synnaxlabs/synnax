@@ -931,7 +931,9 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 		})
 
 		It("Should start a statement at a paren after a name", func() {
-			block := MustSucceed(parser.ParseBlock("{\n  n := twice\n  (2)\n}"))
+			block := MustSucceed(parser.ParseBlock(
+				"{\n  n := twice\n  (2)\n}", parser.Config{FreeLines: true},
+			))
 			Expect(block.AllStatement()).To(HaveLen(2))
 		})
 

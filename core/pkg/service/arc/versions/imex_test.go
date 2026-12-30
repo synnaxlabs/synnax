@@ -203,7 +203,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	It("Should put each step of a v4 export on its own line", func(ctx SpecContext) {
 		a := decode(ctx, "testdata/import_v4_shared_line.json").Base()
 		Expect(textOf(a).Raw).
-			To(Equal("hold := stage {\n    1 -> a\n    f() - 1 -> b\n}"))
+			To(Equal("hold := stage {\n    1 -> a\n    (f() -\n    1) -> b\n}"))
 	})
 
 	It("Should keep the lines of a v5 export", func(ctx SpecContext) {

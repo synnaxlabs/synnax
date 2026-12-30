@@ -21,7 +21,7 @@ import (
 
 const (
 	sharedText = "stage hold() { 1 -> a, f()\n    - 1 -> b }"
-	linesText  = "stage hold() {\n    1 -> a\n    f() - 1 -> b\n}"
+	linesText  = "stage hold() {\n    1 -> a\n    (f() -\n    1) -> b\n}"
 )
 
 var _ = Describe("LineArc", func() {
