@@ -95,7 +95,7 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 }
 
 func (w Writer) insert(ctx context.Context, s *Schematic) error {
-	if err := w.handled.Take(ctx, w.tx, s); err != nil {
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {

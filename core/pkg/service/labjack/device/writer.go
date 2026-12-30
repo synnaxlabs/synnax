@@ -88,7 +88,7 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	if err := w.checkGroup(ctx, *d); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, d); err != nil {
+	if err := w.handled.Take(ctx, w.tx, d, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, d); err != nil {

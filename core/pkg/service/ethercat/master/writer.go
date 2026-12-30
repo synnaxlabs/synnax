@@ -103,7 +103,7 @@ func (w Writer) Create(ctx context.Context, m *Master) error {
 	if err := w.checkGroup(ctx, *m); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, m); err != nil {
+	if err := w.handled.Take(ctx, w.tx, m, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, m); err != nil {

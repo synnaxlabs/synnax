@@ -28,8 +28,8 @@ export interface WriteOptions<T = void> {
 /** Options for a write that can name a record. */
 export interface NameOptions {
   /**
-   * Whether a record whose name is taken gets the first free number, such as "Overview
-   * (1)". Without it, a taken name fails the write.
+   * Whether a record whose name or handle is taken gets the first free number, such as
+   * "Overview (1)" or "overview_2". Without it, a taken one fails the write.
    */
   renameIfTaken?: boolean;
 }

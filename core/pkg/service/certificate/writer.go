@@ -72,7 +72,7 @@ func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) e
 		base.Key = uuid.New()
 		c.SetBase(base)
 	}
-	if err := w.handled.Take(ctx, w.tx, c); err != nil {
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := c.Validate(); err != nil {

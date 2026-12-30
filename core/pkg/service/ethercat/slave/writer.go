@@ -91,7 +91,7 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if s.Project, err = w.follow(ctx, *s, nil); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, s); err != nil {
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {

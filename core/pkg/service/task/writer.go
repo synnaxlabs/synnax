@@ -107,7 +107,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	if !ok {
 		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
 	}
-	if err := w.handled.Take(ctx, w.tx, t); err != nil {
+	if err := w.handled.Take(ctx, w.tx, t, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.TakeFreeName(ctx, w.tx, t); err != nil {

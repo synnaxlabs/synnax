@@ -379,7 +379,7 @@ func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := checkProjectParent(*g); err != nil {
 		return err
 	}
-	if err := w.handled(g.Scope).Take(ctx, w.tx, g); err != nil {
+	if err := w.handled(g.Scope).Take(ctx, w.tx, g, w.renameIfTaken); err != nil {
 		return err
 	}
 	named := w.named(g.Scope)

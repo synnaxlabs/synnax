@@ -11,6 +11,7 @@ package group_test
 
 import (
 	"context"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -91,7 +92,7 @@ var _ = Describe("HandledTable", func() {
 	// create takes a handle for p, creates it, and returns the handle.
 	create := func(ctx context.Context, p pump) (handle.Handle, error) {
 		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := pumps.Take(ctx, tx, &p); err != nil {
+			if err := pumps.Take(ctx, tx, &p, false); err != nil {
 				return err
 			}
 			return group.SiblingError(
@@ -124,7 +125,7 @@ var _ = Describe("HandledTable", func() {
 			first, second := named("1", "DAQ Read"), named("2", "DAQ Read")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				for _, p := range []*pump{&first, &second} {
-					if err := pumps.Take(ctx, tx, p); err != nil {
+					if err := pumps.Take(ctx, tx, p, false); err != nil {
 						return err
 					}
 					if err := pumps.Table.NewCreate().
@@ -171,6 +172,40 @@ var _ = Describe("HandledTable", func() {
 					"handle: a schematic with the handle daq already exists",
 				)),
 			))
+		})
+
+		Describe("With numberIfTaken", func() {
+			// takeBack takes a handle for a new entry that asks for h.
+			takeBack := func(ctx context.Context, h handle.Handle) (handle.Handle, error) {
+				p := named("9", "Restored")
+				p.Handle = h
+				err := pumps.Take(ctx, db, &p, true)
+				return p.Handle, err
+			}
+
+			It("Should keep a handle that is free", func(ctx SpecContext) {
+				Expect(takeBack(ctx, "daq")).To(Equal(handle.Handle("daq")))
+			})
+
+			It("Should number a handle that another entry holds", func(
+				ctx SpecContext,
+			) {
+				for i, h := range []handle.Handle{"daq", "daq_2"} {
+					p := named(strconv.Itoa(i), "Pump")
+					p.Handle = h
+					Expect(create(ctx, p)).To(Equal(h))
+				}
+				Expect(takeBack(ctx, "daq")).To(Equal(handle.Handle("daq_3")))
+			})
+
+			It("Should refuse a handle that cannot name a file", func(ctx SpecContext) {
+				Expect(pumps.Take(
+					ctx, db, &pump{view: view{Key: "9"}, Handle: "com1"}, true,
+				)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("handle: com1 is a reserved word")),
+				))
+			})
 		})
 
 		It("Should leave the handle empty for a fill that comes later", func(

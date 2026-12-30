@@ -58,7 +58,7 @@ func (w Writer) Create(ctx context.Context, p *Policy) error {
 	if p.Internal && !w.allowInternal {
 		return errors.Wrap(validate.ErrValidation, "cannot create internal policy")
 	}
-	if err := w.handled.Take(ctx, w.tx, p); err != nil {
+	if err := w.handled.Take(ctx, w.tx, p, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := p.Validate(); err != nil {

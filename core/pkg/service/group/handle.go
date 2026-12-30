@@ -86,22 +86,38 @@ func (s HandleSource) Clashed(t resource.Type) handle.Handle {
 // Take gives e a handle from its name when it has none. When another entry holds that
 // handle at the place of e, Take gives e the first number that is free, such as
 // daq_read_2. It leaves a handle that e has as it is, and the create of e fails when
-// that one is taken. With FillLater, it leaves an empty handle empty. It returns an
-// error wrapping validate.ErrValidation for a handle that cannot name a file.
-func (t HandledTable[K, E]) Take(ctx context.Context, tx gorp.Tx, e E) error {
+// that one is taken. With numberIfTaken, Take numbers that one too. With FillLater, it
+// leaves an empty handle empty. It returns an error wrapping validate.ErrValidation for
+// a handle that cannot name a file.
+func (t HandledTable[K, E]) Take(
+	ctx context.Context,
+	tx gorp.Tx,
+	e E,
+	numberIfTaken bool,
+) error {
 	s, ok := t.SiblingOf(e)
 	if !ok {
 		return nil
 	}
-	if s.Name != "" {
-		return validate.PathedError(handle.Check(s.Name), "handle")
-	}
-	if t.FillLater {
-		return nil
-	}
-	free, err := t.free(ctx, tx, e, s, func(s Sibling) (bool, error) {
+	taken := func(s Sibling) (bool, error) {
 		return withoutClash(t.Index.Taken(ctx, tx, s))
-	})
+	}
+	var (
+		free Sibling
+		err  error
+	)
+	switch {
+	case s.Name != "":
+		err = validate.PathedError(handle.Check(s.Name), "handle")
+		if err != nil || !numberIfTaken {
+			return err
+		}
+		free, err = firstFree(s, taken, numberedHandle(s.Name))
+	case t.FillLater:
+		return nil
+	default:
+		free, err = t.free(ctx, tx, e, s, taken)
+	}
 	if err != nil {
 		return err
 	}
@@ -153,12 +169,18 @@ func (t HandledTable[K, E]) free(
 		}
 		base = source.Clashed(t.Type)
 	}
-	return firstFree(s, taken, func(i int) string {
+	return firstFree(s, taken, numberedHandle(base))
+}
+
+// numberedHandle returns the texts that firstFree tries for the handle h: h, "h_2", and
+// so on.
+func numberedHandle(h handle.Handle) func(i int) string {
+	return func(i int) string {
 		if i == 0 {
-			return base
+			return h
 		}
-		return handle.Numbered(base, i+1)
-	})
+		return handle.Numbered(h, i+1)
+	}
 }
 
 // Fill gives each stored entry with no handle the one that Take gives it. The entries

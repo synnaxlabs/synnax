@@ -69,7 +69,7 @@ func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if err := w.checkTabs(ctx, nil, p); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, p); err != nil {
+	if err := w.handled.Take(ctx, w.tx, p, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, p); err != nil {
