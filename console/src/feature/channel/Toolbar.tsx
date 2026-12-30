@@ -12,10 +12,10 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Channel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { NoChannels } from "@/feature/channel/Create";
 import { Explorer } from "@/feature/channel/explorer";
 import { listTreeRoot } from "@/feature/channel/tree";
 import { Channel as PlatformChannel } from "@/platform/channel";
-import { Empty } from "@/platform/empty";
 import { Group } from "@/platform/group";
 import type { Nav } from "@/platform/nav";
 import { Toolbar } from "@/platform/toolbar";
@@ -103,20 +103,8 @@ const Body = ({ search }: BodyProps): ReactElement => {
       key={project}
       root={channel.TYPE_RESOURCE_ID}
       listRoot={(client) => listTreeRoot(client, project)}
-      emptyContent={<EmptyContent />}
+      emptyContent={<NoChannels />}
       search={search}
-    />
-  );
-};
-
-const EmptyContent = (): ReactElement => {
-  const openCreate = PlatformChannel.useCreateModal();
-  const hasCreatePermission = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
-  return (
-    <Empty.Action
-      message="No channels"
-      action={hasCreatePermission ? "Create channel" : undefined}
-      onClick={() => openCreate()}
     />
   );
 };

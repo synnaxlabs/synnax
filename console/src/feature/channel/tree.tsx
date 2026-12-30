@@ -15,28 +15,22 @@ import {
   impact,
   project,
   query,
-  status,
   type Synnax,
 } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import {
-  Access,
-  Calculation,
-  Channel as PChannel,
-  Synnax as PSynnax,
-  Telem,
-} from "@synnaxlabs/pluto";
+import { Channel as PChannel, Synnax as PSynnax, Telem } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Address } from "@/feature/channel/Address";
 import { ContextMenu } from "@/feature/channel/ContextMenu";
+import { CreateItems } from "@/feature/channel/Create";
+import { Fault } from "@/feature/channel/Fault";
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
@@ -144,13 +138,9 @@ const Newest = ({ channel: key }: NewestProps): ReactElement | null => {
 const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) => {
   const params = { key: Number(resource.id.key) };
   const { data: calculation } = PChannel.useResultCalculation(params);
-  const { data: calcStatus } = Calculation.useResultStatus(
-    calculation == null ? null : { key: calculation },
-  );
   const { data: kind } = PChannel.useResultKind(params);
   const { data: dataType } = PChannel.useResultDataType(params);
   const DataTypeIcon = kind?.icon ?? Icon.Channel;
-  const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
   const highlight = Tree.useHighlight();
   const { place } = resource;
   const address = addressOf(place?.addresses ?? []);
@@ -178,19 +168,7 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
       />
       <Tree.MatchGroup id={resource.id} />
       {place != null && Channel.isLongAddress(address) && <Port place={place} />}
-      {statusVariant != null && (
-        <Tooltip.Dialog location="right">
-          <Status.Summary
-            variant={statusVariant}
-            message={calcStatus?.message}
-            description={calcStatus?.description}
-            hideIcon
-            level="small"
-            weight={450}
-          />
-          <Status.Indicator variant={statusVariant} />
-        </Tooltip.Dialog>
-      )}
+      <Fault calculation={calculation} location="right" />
       {place != null && <Newest channel={params.key} />}
       {place == null && kind?.virtual === true && <Icon.Virtual color={9} />}
       {place == null && dataType != null && (
@@ -199,28 +177,6 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
         </Text.Text>
       )}
     </PTree.Item>
-  );
-};
-
-const CreateItems = ({ group }: Group.CreateItemsProps): ReactElement | null => {
-  const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
-  const create = Channel.useCreateModal();
-  const createCalculated = Channel.useCalculatedModal();
-  if (!granted) return null;
-  return (
-    <>
-      <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
-        <PChannel.CreateIcon />
-        Create channel
-      </Menu.Item>
-      <Menu.Item
-        itemKey="createCalculatedChannel"
-        onClick={() => createCalculated({ group })}
-      >
-        <PChannel.CreateCalculatedIcon />
-        Create calculated channel
-      </Menu.Item>
-    </>
   );
 };
 

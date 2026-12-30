@@ -56,6 +56,7 @@ import {
   captureBrowserDownloads,
   commitTextEdit,
   createTestClientWithGrants,
+  MONACO_TIMEOUT,
   openSubmenu,
   renderLazy,
   resolveFocusedTab,
@@ -750,6 +751,44 @@ describe("channel explorer", () => {
       await findLine(zulu);
       search("aloha");
       await waitFor(() => expect(listed()).toEqual([alpha.name]));
+    });
+  });
+
+  describe("create", () => {
+    it("should open the channel dialog from the create menu and close the menu", async () => {
+      await renderExplorer();
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Create channel" }));
+      await screen.findByPlaceholderText("Channel name");
+      expect(screen.getByRole("button", { name: "Virtual" })).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+    });
+
+    it(
+      "should open the calculated channel dialog from the create menu",
+      { timeout: MONACO_TIMEOUT },
+      async () => {
+        await renderExplorer();
+        fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+        const item = await screen.findByRole("menuitem", {
+          name: "Create calculated channel",
+        });
+        // The dialog suspends until Monaco loads, so the click needs an awaited act.
+        await act(async () => {
+          fireEvent.click(item);
+        });
+        expect(
+          await screen.findByText("Derivative", undefined, { timeout: MONACO_TIMEOUT }),
+        ).toBeTruthy();
+        await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+      },
+    );
+
+    it("should offer nothing to create when no channel matches a search", async () => {
+      await renderExplorer();
+      search(uniqueName("absent"));
+      expect(await screen.findByText("No channels match")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Create channel" })).toBeNull();
     });
   });
 

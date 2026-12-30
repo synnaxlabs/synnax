@@ -24,6 +24,7 @@ import { deep, destructor, location, search } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ContextMenu } from "@/feature/channel/ContextMenu";
+import { CreateItems, NoChannels } from "@/feature/channel/Create";
 import { TAB_TYPE } from "@/feature/channel/explorer/external";
 import { Filter } from "@/feature/channel/explorer/filter";
 import {
@@ -65,9 +66,7 @@ const WHERE_PATH = deep.path<{ where?: channel.Where }>().where;
  * The empty state. A filter offers to clear it. Otherwise, it offers to
  * create a channel.
  */
-const NoChannels = (): ReactElement => {
-  const openCreate = Channel.useCreateModal();
-  const canCreate = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
+const EmptyContent = (): ReactElement => {
   const { editable } = View.useContext();
   const { term } = View.useSearch();
   const where = Form.useFieldValue<channel.Where | undefined>(WHERE_PATH, {
@@ -82,16 +81,10 @@ const NoChannels = (): ReactElement => {
         onClick={() => set(WHERE_PATH, undefined)}
       />
     );
-  return (
-    <Empty.Action
-      message={term === "" ? "No channels" : "No channels match"}
-      action={canCreate && term === "" ? "Create channel" : undefined}
-      onClick={() => openCreate()}
-    />
-  );
+  return term === "" ? <NoChannels /> : <Empty.Action message="No channels match" />;
 };
 
-const NO_CHANNELS = <NoChannels />;
+const EMPTY_CONTENT = <EmptyContent />;
 
 interface ListMenuProps
   extends Menu.ContextMenuMenuProps, Pick<HeadingMenuProps, "onOpenAll"> {}
@@ -176,34 +169,11 @@ const GroupingSelect = ({
   </Select.Simple>
 );
 
-interface CreateMenuProps {
-  onCreate: () => void;
-  onCreateCalculated: () => void;
-}
-
-const CreateMenu = ({
-  onCreate,
-  onCreateCalculated,
-}: CreateMenuProps): ReactElement => {
+const CreateMenu = (): ReactElement => {
   const { close } = Dialog.useContext();
-  const select = (create: () => void) => (): void => {
-    close();
-    create();
-  };
   return (
-    <Menu.Menu
-      level="small"
-      gap="small"
-      onChange={{ create: select(onCreate), calculated: select(onCreateCalculated) }}
-    >
-      <Menu.Item itemKey="create">
-        <PChannel.CreateIcon />
-        Create channel
-      </Menu.Item>
-      <Menu.Item itemKey="calculated">
-        <PChannel.CreateCalculatedIcon />
-        Create calculated channel
-      </Menu.Item>
+    <Menu.Menu level="small" gap="small" onChange={close}>
+      <CreateItems />
     </Menu.Menu>
   );
 };
@@ -215,7 +185,7 @@ const BELOW_RIGHT: position.LocationPreference = {
   dialogCorner: location.TOP_RIGHT,
 };
 
-const CreateButton = (props: CreateMenuProps): ReactElement => (
+const CreateButton = (): ReactElement => (
   <Dialog.Frame variant="floating" location={BELOW_RIGHT}>
     <Dialog.Trigger
       hideCaret
@@ -228,7 +198,7 @@ const CreateButton = (props: CreateMenuProps): ReactElement => (
       <Icon.Add />
     </Dialog.Trigger>
     <Menu.Dialog aria-label="Create">
-      <CreateMenu {...props} />
+      <CreateMenu />
     </Menu.Dialog>
   </Dialog.Frame>
 );
@@ -290,7 +260,7 @@ const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement 
       <View.Items<EntryKey>
         ref={ref}
         contextMenu={(props) => <ListMenu {...props} onOpenAll={onOpenAll} />}
-        emptyContent={NO_CHANNELS}
+        emptyContent={EMPTY_CONTENT}
         className={CSS.BE(B, "list")}
         role="list"
         aria-label="Channels"
@@ -353,8 +323,6 @@ const Internal = (): ReactElement => {
   const channels = useHeld(result.data);
   const records = useRecords(channels);
   View.useReportLoading(result.variant === "loading");
-  const openCreate = Channel.useCreateModal();
-  const openCalculated = Channel.useCalculatedModal();
   const canCreate = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const lines = records == null ? [] : toLines(channels ?? NONE, records);
   const entries = arrange(lines, { grouping, term, closed });
@@ -387,12 +355,7 @@ const Internal = (): ReactElement => {
     >
       <View.Toolbar properties={Filter.PROPERTIES}>
         <GroupingSelect value={grouping} onChange={setGrouping} preview={!editable} />
-        {canCreate && (
-          <CreateButton
-            onCreate={() => openCreate()}
-            onCreateCalculated={() => openCalculated()}
-          />
-        )}
+        {canCreate && <CreateButton />}
       </View.Toolbar>
       {result.variant === "error" ? (
         <Status.Summary
