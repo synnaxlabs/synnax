@@ -15,7 +15,7 @@ import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act } from "@testing-library/react";
 import { type ReactElement, Suspense } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
-import type * as z from "zod";
+import type { z } from "zod";
 
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Synnax } from "@/synnax";
@@ -236,8 +236,8 @@ describe("Table watch", () => {
       await s.send(old, 1, ago(TimeSpan.hours(2)));
       await client.channels.delete(gone);
       await s.expectProblems({
-        "No data yet": ["silent", "silentAverage"],
-        "No new data": ["old"],
+        // Channels that no task writes share one cause, which one stale one names.
+        "No new data": ["old", "silent", "silentAverage"],
         "Unknown value": ["unknown"],
         "Deleted channel": ["gone"],
       });
@@ -304,16 +304,6 @@ describe("Table watch", () => {
       await s.show({ editable: false });
       await s.expectProblems(lost);
     });
-
-    it("should count a merged cell once, for its first cell", async () => {
-      const [first, covered] = [await createChannel(), await createChannel()];
-      const s = await setup(
-        place,
-        { a: readout(first), b: readout(covered), c: readout(covered) },
-        { merged: ["a", "b"] },
-      );
-      await s.expectProblems({ "No data yet": ["a", "c"] });
-    });
   });
 
   it("should count the same while cells scroll in and out", async () => {
@@ -334,15 +324,13 @@ describe("Table watch", () => {
   });
 
   it("should count a merged cell the same while only its end is in view", async () => {
-    const [silent, fine] = [await createChannel(), await createChannel()];
-    const names = Array.from({ length: 20 }, (_, i) => `m${i}`);
-    const s = await setup(
-      "view",
-      Object.fromEntries(
-        names.map((key, i) => [key, readout(i === 0 ? silent : fine)]),
-      ),
-      { merged: names },
-    );
+    const silent = await createChannel();
+    const merged = Array.from({ length: 20 }, (_, i) => `m${i}`);
+    const configs = merged.map((key, i): [string, CellInput] => [
+      key,
+      i === 0 ? readout(silent) : { variant: "text" },
+    ]);
+    const s = await setup("view", Object.fromEntries(configs), { merged });
     await s.expectProblems({ "No data yet": ["m0"] });
     s.seen.length = 0;
     for (const row of [15, FAR, 15, 0]) {

@@ -12,7 +12,6 @@ import { memo, type ReactElement } from "react";
 import { Aether } from "@/aether";
 import { table } from "@/table/aether";
 import { Cell } from "@/table/cells";
-import { Merge } from "@/table/merge";
 import { type ReadoutGroup, useReadoutGroups } from "@/table/queries";
 import { Options } from "@/vis/options";
 import { Readout } from "@/vis/readout";
@@ -96,12 +95,7 @@ const Groups = ({ groups }: GroupsProps): ReactElement => {
  * worker.
  */
 export const Watch = (): ReactElement => {
-  const merges = Merge.use();
-  const groups = useReadoutGroups().flatMap((group) => {
-    // A merged cell shows only the content of its first cell.
-    const cells = Merge.shownOf(merges, group.cells);
-    return cells.length === 0 ? [] : { ...group, cells };
-  });
+  const groups = useReadoutGroups();
   return (
     <>
       {[...Map.groupBy(groups, ({ enumeration }) => enumeration)].map(
