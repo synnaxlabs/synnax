@@ -25,9 +25,7 @@ import (
 // it, a Writer brings samples of another Core here. Copies then holds the channel here
 // of each channel there. The Mode of the Config must store each sample or fail, as
 // framer.WriterModePersistOnly does, since the Stream does not tell of a full disk.
-func Local(svc *framer.Service) func(
-	context.Context, string, http.Codec,
-) (freighter.ClientStream[Request, Response], error) {
+func Local(svc *framer.Service) Stream {
 	return func(
 		ctx context.Context, _ string, _ http.Codec,
 	) (freighter.ClientStream[Request, Response], error) {
