@@ -159,6 +159,12 @@ Channel struct {
         """
         @index unique
     }
+    reduced     bool = false {
+        @doc value """
+            is true for a copy that holds, or once held, averages, minimums, or maximums
+            of the samples of its origin.
+        """
+    }
 
     action Create {
         channel Channel
@@ -353,6 +359,14 @@ APIChannel struct {
         """
         @pb number 20
     }
+    reduced     bool = false {
+        @cpp omit
+        @doc value """
+            is true for a copy that holds, or once held, averages, minimums, or maximums
+            of the samples of its origin. Nothing takes it back.
+        """
+        @pb number 21
+    }
 
     @cpp name      "Channel"
     @create
@@ -375,6 +389,7 @@ New struct extends APIChannel {
     -builtin
     -path
     -origin
+    -reduced
     -units
     -unit_key
 

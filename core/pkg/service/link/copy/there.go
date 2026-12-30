@@ -58,6 +58,7 @@ type (
 		Group       *group.Key      `json:"group,omitempty"`
 		Project     *project.Key    `json:"project,omitempty"`
 		Origin      *channel.Origin `json:"origin,omitempty"`
+		Reduced     bool            `json:"reduced"`
 	}
 	channelRetrieveRequest struct {
 		Where      *channel.Where `json:"where,omitempty"`
@@ -398,9 +399,11 @@ func halve[T any](
 }
 
 // update gives the copies the names that p plans, and the data type and the description
-// of their channels. A copy that does not differ gets no call. A name or a description
-// that the other Core refuses goes to the taken paths of p. A data type that it refuses
-// is an error, since the copy cannot hold the samples then.
+// of their channels. It notes on a copy that gets averages or extremes that it does, so
+// that no read-back takes them for samples. A copy that does not differ gets no call. A
+// name or a description that the other Core refuses goes to the taken paths of p. A
+// data type or a note that it refuses is an error, since the copy cannot hold the
+// values then.
 func (t *there) update(
 	ctx context.Context,
 	p *placement,
@@ -432,11 +435,15 @@ func (t *there) update(
 		if held.Description != ch.Description {
 			edits = append(edits, setAction("description", ch.Description))
 		}
+		reduces := ch.isReduced() && !held.Reduced
+		if reduces {
+			edits = append(edits, setAction("reduced", true))
+		}
 		if len(edits) == 0 {
 			continue
 		}
 		err := t.edit(ctx, held.Key, edits...)
-		if err != nil && (held.DataType != ch.DataType ||
+		if err != nil && (held.DataType != ch.DataType || reduces ||
 			!errors.IsAny(err, validate.ErrValidation, access.ErrDenied)) {
 			return err
 		}

@@ -8,16 +8,62 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, link } from "@synnaxlabs/client";
+import { type Aggregation, DataType } from "@synnaxlabs/x";
 
 import { Channel } from "@/platform/channel";
 
-/** What a copy takes of a channel: one sample of every that many, or nothing. */
-export type Choice = number | "none";
+/** What a copy holds for each group of samples. */
+export interface Reduction {
+  /** How many samples each group has. */
+  every: number;
+  /** What stands for the samples of a group. */
+  aggregation: Aggregation;
+}
+
+/** What a copy takes of a channel: a reduction of its samples, or nothing. */
+export type Choice = Reduction | "none";
+
+/** The most samples that a group can have. */
+export const MAX_EVERY = 2 ** 32 - 1;
+
+export const EVERY_SAMPLE: Reduction = { every: 1, aggregation: "decimate" };
+
+// What stands for a group, before "of" and the number of its samples.
+const NAMES: Record<Aggregation, string> = {
+  decimate: "1",
+  average: "Average",
+  min_max: "Min/max",
+};
 
 /** @returns the choice as a person reads it, such as "1 of 10". */
 export const nameChoice = (choice: Choice): string => {
   if (choice === "none") return "Do not copy";
-  return choice === 1 ? "Every sample" : `1 of ${choice.toLocaleString()}`;
+  const { every, aggregation } = choice;
+  if (every === 1) return "Every sample";
+  return `${NAMES[aggregation]} of ${every.toLocaleString()}`;
+};
+
+/**
+ * @returns the aggregations that the channel has a value for, or each of them for what
+ * holds channels.
+ */
+export const aggregationsOf = (channel?: channel.Channel): Aggregation[] => {
+  if (channel == null) return ["decimate", "average", "min_max"];
+  if (!channel.dataType.isNumeric) return ["decimate"];
+  return channel.dataType.equals(DataType.BOOLEAN)
+    ? ["decimate", "min_max"]
+    : ["decimate", "average", "min_max"];
+};
+
+/**
+ * @returns the reduction that the Core takes. The two extremes take the place of two
+ * samples, so they need an even number of samples above 2.
+ */
+export const reductionOf = (every: number, aggregation: Aggregation): Reduction => {
+  if (every === 1) return EVERY_SAMPLE;
+  if (aggregation !== "min_max") return { every, aggregation };
+  const even = Math.min(every + (every % 2), MAX_EVERY - 1);
+  return { every: Math.max(4, even), aggregation };
 };
 
 /** The key of the line that stands for the whole Core. */
@@ -55,9 +101,9 @@ const itemOf = (key: string): link.copy.Item | undefined => {
 /** @returns the choices that the sources hold, by the key of the line. */
 export const choicesOf = (sources: readonly link.copy.Source[]): Map<string, Choice> =>
   new Map(
-    sources.map(({ item, every, excluded }) => [
+    sources.map(({ item, every, aggregation, excluded }) => [
       keyOf(item),
-      excluded ? "none" : every,
+      excluded ? "none" : { every, aggregation },
     ]),
   );
 
@@ -85,7 +131,7 @@ export const setChoice = (
   const item = itemOf(key);
   const next: link.copy.Source = {
     ...(item != null && { item }),
-    every: choice === "none" ? 1 : choice,
+    ...(choice === "none" ? EVERY_SAMPLE : choice),
     excluded: choice === "none",
   };
   return at < 0 ? [...sources, next] : sources.with(at, next);

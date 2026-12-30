@@ -1421,6 +1421,14 @@ func (t target) GorpKey() uuid.UUID { return t.Key }
 
 const targetTable = "config_target"
 
+// ownedTarget is a record that a target owns.
+type ownedTarget struct {
+	Key   uuid.UUID
+	Owner uuid.UUID
+}
+
+func (t ownedTarget) GorpKey() uuid.UUID { return t.Key }
+
 var _ = Describe("TableName", func() {
 	It("Should name the table after the task type", func() {
 		Expect(config.TableName("modbus_read")).To(Equal("modbus_read_config"))
@@ -1761,6 +1769,70 @@ var _ = Describe("With a detach reference", func() {
 				Expect(configHash(ctx, tx)).ToNot(Equal(before))
 				Expect(configHash(ctx, ldb)).To(Equal(before))
 			},
+		)
+	})
+
+	Describe("LinksAnyOwner", func() {
+		DescribeTable(
+			"Should say whether a record can use a target that another record owns",
+			func(ctx SpecContext, linksAny bool, stores OmegaMatcher) {
+				const table = "config_owned_target"
+				owned := MustOpen(gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[uuid.UUID, *ownedTarget]{
+						DB:   ldb,
+						Name: table,
+						References: []gorp.Reference[uuid.UUID, *ownedTarget]{
+							gorp.NewKeyReference(gorp.KeyReferenceConfig[
+								uuid.UUID, *ownedTarget, uuid.UUID,
+							]{
+								Name:     "owner",
+								Table:    targetTable,
+								OnDelete: gorp.Cascade,
+								Kind:     gorp.Place,
+								Owner:    true,
+								Targets: func(t *ownedTarget) []uuid.UUID {
+									return []uuid.UUID{t.Owner}
+								},
+							}),
+						},
+					},
+				))
+				t := ownedTarget{Key: uuid.New(), Owner: createTarget(ctx).Key}
+				Expect(owned.NewCreate().Entry(&t).Exec(ctx, ldb)).To(Succeed())
+				svc := openService(
+					ctx,
+					config.ServiceConfig[arctask.Config, *arctask.Config]{
+						LinksAnyOwner: linksAny,
+						References: []gorp.Reference[uuid.UUID, *arctask.Config]{
+							gorp.NewKeyReference(gorp.KeyReferenceConfig[
+								uuid.UUID, *arctask.Config, uuid.UUID,
+							]{
+								Name:     "arc_key",
+								Table:    table,
+								OnDelete: gorp.Restrict,
+								Kind:     gorp.Use,
+								Targets: func(c *arctask.Config) []uuid.UUID {
+									return []uuid.UUID{c.ArcKey}
+								},
+							}),
+						},
+					},
+				)
+				tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+					DB:     ldb,
+					Stores: []config.Store{svc},
+				}))
+				Expect(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+					"arc_key": t.Key.String(),
+				})).Error().To(stores)
+			},
+			Entry(
+				"by default",
+				false,
+				MatchError(ContainSubstring("cannot reference")),
+			),
+			Entry("with it", true, Succeed()),
 		)
 	})
 

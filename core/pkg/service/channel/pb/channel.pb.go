@@ -117,7 +117,10 @@ type Channel struct {
 	Units map[uint32]string `protobuf:"bytes,9,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// origin is the channel on another Core that this channel is a copy of. Absent for a
 	// channel that was made on this Core. Only a create sets it.
-	Origin        *Origin `protobuf:"bytes,10,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
+	Origin *Origin `protobuf:"bytes,10,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
+	// reduced is true for a copy that holds, or once held, averages, minimums, or
+	// maximums of the samples of its origin.
+	Reduced       bool `protobuf:"varint,11,opt,name=reduced,proto3" json:"reduced,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -220,6 +223,13 @@ func (x *Channel) GetOrigin() *Origin {
 		return x.Origin
 	}
 	return nil
+}
+
+func (x *Channel) GetReduced() bool {
+	if x != nil {
+		return x.Reduced
+	}
+	return false
 }
 
 type WhereList struct {
@@ -1000,7 +1010,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"6\n" +
 	"\x06Origin\x12\x12\n" +
 	"\x04core\x18\x01 \x01(\tR\x04core\x12\x18\n" +
-	"\achannel\x18\x02 \x01(\rR\achannel\"\xa8\x03\n" +
+	"\achannel\x18\x02 \x01(\rR\achannel\"\xc2\x03\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1012,7 +1022,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x04unit\x18\b \x01(\rR\x04unit\x12<\n" +
 	"\x05units\x18\t \x03(\v2&.service.channel.pb.Channel.UnitsEntryR\x05units\x127\n" +
 	"\x06origin\x18\n" +
-	" \x01(\v2\x1a.service.channel.pb.OriginH\x02R\x06origin\x88\x01\x01\x1a8\n" +
+	" \x01(\v2\x1a.service.channel.pb.OriginH\x02R\x06origin\x88\x01\x01\x12\x18\n" +
+	"\areduced\x18\v \x01(\bR\areduced\x1a8\n" +
 	"\n" +
 	"UnitsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +

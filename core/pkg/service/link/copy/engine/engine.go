@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package engine sends the stored and live samples of channels to copies of them on
-// another Core.
+// Package engine sends the stored and live samples of channels of this Core, or values
+// of groups of them, to their copies on another Core.
 package engine
 
 import (
@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -56,6 +58,16 @@ type Remote interface {
 	DeleteTimeRange(ctx context.Context, keys channel.Keys, tr telem.TimeRange) error
 }
 
+// Copy is the channel on another Core that gets the samples of a channel here, or
+// values of groups of them.
+type Copy struct {
+	// Copy holds the size of a group as Every.
+	writer.Copy
+	// Aggregation is what the copy holds of each group. The first sample of a group
+	// goes out at once, and any other value once this Core stored the group.
+	Aggregation telem.Aggregation
+}
+
 // Config is the configuration of an Engine.
 type Config struct {
 	alamos.Instrumentation
@@ -81,16 +93,26 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Deletes *Deletes
+	// KeepsDeleted is true when the copies keep the samples of the deletes here. The
+	// Engine then only looks again for what this Core stores after a delete.
+	//
+	// [OPTIONAL]
+	KeepsDeleted bool
 	// Copies returns the copy of each channel here that the other Core holds now. The
 	// Engine calls it for each attempt, and copies nothing while it returns none.
 	//
 	// [REQUIRED]
-	Copies func(context.Context) (map[channel.Key]writer.Copy, error)
+	Copies func(context.Context) (map[channel.Key]Copy, error)
 	// Positions holds, for each channel here, the time before which the other Core has
-	// each sample that Fills does not hold. It must hold each channel of Copies.
+	// each sample that Fills does not hold. It must hold each channel of Copies, and no
+	// time before Start.
 	//
 	// [REQUIRED]
 	Positions map[channel.Key]telem.TimeStamp
+	// Start is the time before which the Engine copies no sample.
+	//
+	// [OPTIONAL]
+	Start telem.TimeStamp
 	// Name is the name that the other Core shows for the writers of the Engine.
 	//
 	// [REQUIRED]
@@ -115,6 +137,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 5 s.
 	ScanInterval telem.TimeSpan
+	// QuietTime is how long a channel stores nothing before the value of its last group
+	// goes out, or the length of the group before it when that is longer.
+	//
+	// [OPTIONAL] - Defaults to 1 min.
+	QuietTime telem.TimeSpan
 }
 
 var (
@@ -124,6 +151,7 @@ var (
 		MaxLag:         2 * telem.Second,
 		CommitInterval: 5 * telem.Second,
 		ScanInterval:   5 * telem.Second,
+		QuietTime:      telem.Minute,
 		Retry: breaker.Config{
 			BaseInterval: 500 * time.Millisecond,
 			MaxInterval:  10 * time.Second,
@@ -141,12 +169,15 @@ func (c Config) Override(other Config) Config {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
+	c.KeepsDeleted = c.KeepsDeleted || other.KeepsDeleted
 	c.Copies = override.Nil(c.Copies, other.Copies)
 	c.Positions = override.Nil(c.Positions, other.Positions)
+	c.Start = override.Numeric(c.Start, other.Start)
 	c.Name = override.String(c.Name, other.Name)
 	c.MaxLag = override.Numeric(c.MaxLag, other.MaxLag)
 	c.CommitInterval = override.Numeric(c.CommitInterval, other.CommitInterval)
 	c.ScanInterval = override.Numeric(c.ScanInterval, other.ScanInterval)
+	c.QuietTime = override.Numeric(c.QuietTime, other.QuietTime)
 	c.Retry = c.Retry.Override(other.Retry)
 	return c
 }
@@ -180,31 +211,27 @@ type State struct {
 	Refused telem.TimeStamp
 	// Unsaved is the last time at which the disk of the other Core was full.
 	Unsaved telem.TimeStamp
-	// Err is why the last attempt failed, or why a late span waits. It is nil once an
-	// attempt stored samples, or found that the other Core has every one.
+	// Err is why samples wait for a writer on the other Core that holds their time.
+	// When none do, it is why the last attempt failed, until an attempt stored samples,
+	// or found that the other Core has every one.
 	Err error
 }
 
 // Engine copies samples to another Core.
 type Engine struct {
 	cfg Config
-	// copies holds the copies of the attempt that works, and keys their channels here.
-	copies map[channel.Key]writer.Copy
-	keys   channel.Keys
-	mu     sync.Mutex
-	// state is what State returns. mu guards it, holds, and waiting.
+	// mu guards the fields below.
+	mu sync.Mutex
+	// state is what State returns.
 	state State
-	// holds is, for each channel, the time for which the live writer keeps the late
-	// spans off the copy. That writer holds none of a channel that is not in holds.
-	holds map[channel.Key]writer.Hold
-	// waiting is, for each channel, the end of the late spans that holds kept back.
-	waiting map[channel.Key]telem.TimeStamp
-	// parts keeps a delete out of the time in which a part of a late span goes out,
-	// which could bring back what the delete removes.
-	parts sync.Mutex
-	// deleting closes when a delete waits for parts, which ends the part early. parts
-	// guards it.
-	deleting chan struct{}
+	// taken holds the late spans that no sender of the attempt took yet.
+	taken []late.Taken
+	// uncounted is how many senders of the attempt have not found each sample from
+	// before its start.
+	uncounted int
+	// blocked says for each sender why its samples wait for a writer on the other
+	// Core.
+	blocked map[string]error
 }
 
 // New returns an Engine that copies nothing until Run.
@@ -214,9 +241,9 @@ func New(cfgs ...Config) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		cfg:      cfg,
-		state:    State{Positions: maps.Clone(cfg.Positions)},
-		deleting: make(chan struct{}),
+		cfg:     cfg,
+		state:   State{Positions: maps.Clone(cfg.Positions)},
+		blocked: make(map[string]error),
 	}, nil
 }
 
@@ -227,6 +254,9 @@ func (e *Engine) State() State {
 	defer e.mu.Unlock()
 	s := e.state
 	s.Positions = maps.Clone(s.Positions)
+	if len(e.blocked) > 0 {
+		s.Err = e.blocked[slices.Min(lo.Keys(e.blocked))]
+	}
 	return s
 }
 
@@ -236,26 +266,40 @@ func (e *Engine) update(fn func(s *State)) {
 	fn(&e.state)
 }
 
-// hold notes that the live writer keeps the late spans of keys off the time of h.
-func (e *Engine) hold(keys channel.Keys, h writer.Hold) {
+// works notes that the attempt works, which ends the failure before it.
+func (e *Engine) works() { e.update(func(s *State) { s.Err = nil }) }
+
+// waits notes why samples of sender wait for a writer on the other Core. A nil err
+// notes that none do.
+func (e *Engine) waits(sender string, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, key := range keys {
-		e.holds[key] = h
+	if err == nil {
+		delete(e.blocked, sender)
+		return
 	}
+	e.blocked[sender] = err
 }
 
-// held returns whether late spans wait for a time that no answer to the live writer
-// frees.
-func (e *Engine) held() bool {
+// takeLate returns the new late spans of the channels of copies.
+func (e *Engine) takeLate(copies map[channel.Key]writer.Copy) []late.Taken {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for key, end := range e.waiting {
-		if h, ok := e.holds[key]; ok && h.Next < end {
-			return true
-		}
-	}
-	return false
+	_, taken := e.cfg.Fills.Take(nil)
+	own, rest := lo.FilterReject(
+		append(e.taken, taken...),
+		func(t late.Taken, _ int) bool { return lo.HasKey(copies, t.Channel) },
+	)
+	e.taken = rest
+	return own
+}
+
+// counted notes that a sender found each sample from before the start of the attempt.
+func (e *Engine) counted() {
+	e.update(func(s *State) {
+		e.uncounted--
+		s.Counted = e.uncounted == 0
+	})
 }
 
 // Run copies samples until ctx ends, and starts again after each failure. It returns
@@ -277,6 +321,7 @@ func (e *Engine) Run(ctx context.Context) error {
 					brk.Reset()
 				}
 				s.Err, s.Counted = err, false
+				clear(e.blocked)
 			})
 		}
 		if !brk.Wait(ctx) {
@@ -287,18 +332,19 @@ func (e *Engine) Run(ctx context.Context) error {
 
 // attempt copies samples until ctx ends or a call fails.
 func (e *Engine) attempt(ctx context.Context) (err error) {
-	if e.copies, err = e.cfg.Copies(ctx); err != nil {
+	copies, err := e.cfg.Copies(ctx)
+	if err != nil {
 		return err
 	}
-	e.keys = slices.Sorted(maps.Keys(e.copies))
-	if len(e.keys) == 0 {
+	if len(copies) == 0 {
 		e.update(func(s *State) { s.Counted = true })
 		<-ctx.Done()
 		return ctx.Err()
 	}
+	samples, groups := bySetting(copies)
 	e.cfg.Fills.Restart()
-	e.holds = make(map[channel.Key]writer.Hold, len(e.keys))
-	e.waiting = nil
+	e.cfg.Deletes.keep(set.New(lo.Keys(copies)...))
+	e.taken, e.uncounted = nil, len(groups)
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),
 	)
@@ -306,31 +352,74 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	frames := newQueue(e.cfg.MaxLag.Duration(), func() {
 		e.update(func(s *State) { s.Dropped = telem.Now() })
 	})
-	if err := e.openStreamer(sCtx, frames); err != nil {
-		cancel()
-		return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
+	start := func(key string, sender interface {
+		run(ctx context.Context) error
+	},
+	) {
+		sCtx.Go(
+			sender.run,
+			signal.CancelOnFail(),
+			signal.RecoverWithErrOnPanic(),
+			signal.WithKey(key),
+		)
 	}
-	sCtx.Go(func(ctx context.Context) error {
-		return (&liveSender{Engine: e, frames: frames}).run(ctx)
-	}, signal.CancelOnFail(), signal.RecoverWithErrOnPanic(), signal.WithKey("live"))
-	sCtx.Go(func(ctx context.Context) error {
-		s := &lateSender{
-			Engine: e, frames: frames,
-			window: Window{Span: telem.Second, Min: telem.Millisecond},
+	if len(samples) > 0 {
+		p := newPlain(samples)
+		e.uncounted++
+		if err := e.openStreamer(sCtx, p.keys, frames); err != nil {
+			cancel()
+			return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
 		}
-		return s.run(ctx)
-	}, signal.CancelOnFail(), signal.RecoverWithErrOnPanic(), signal.WithKey("late"))
+		start("live", &liveSender{Engine: e, plain: p, frames: frames})
+		start(plainLate, &lateSender{
+			Engine: e,
+			plain:  p,
+			owed:   e.owed(),
+			frames: frames,
+			window: Window{Span: telem.Second, Min: telem.Millisecond},
+		})
+	}
+	for with, copies := range groups {
+		start(with.String(), newGroupSender(e, frames, with, copies))
+	}
 	return sCtx.Wait()
+}
+
+// bySetting returns the copies that hold samples, and the others by what they hold.
+func bySetting(copies map[channel.Key]Copy) (
+	samples map[channel.Key]writer.Copy,
+	groups map[setting]map[channel.Key]writer.Copy,
+) {
+	samples = make(map[channel.Key]writer.Copy, len(copies))
+	groups = make(map[setting]map[channel.Key]writer.Copy)
+	for key, c := range copies {
+		if c.Every == 1 || c.Aggregation == telem.AggregationDecimate {
+			samples[key] = c.Copy
+			continue
+		}
+		with := setting{aggregation: c.Aggregation, size: c.Every}
+		if groups[with] == nil {
+			groups[with] = make(map[channel.Key]writer.Copy)
+		}
+		c.Every = 1
+		groups[with][key] = c.Copy
+	}
+	return samples, groups
+}
+
+func (e *Engine) owed() owed {
+	return owed{fills: e.cfg.Fills, channel: e.cfg.Channel}
 }
 
 // writerConfig returns the configuration of a writer of mode with groups.
 func (e *Engine) writerConfig(
 	mode framer.WriterMode,
+	copies map[channel.Key]writer.Copy,
 	groups []channel.Keys,
 ) writer.Config {
 	return writer.Config{
 		Stream:   e.cfg.Remote.Stream,
-		Copies:   e.copies,
+		Copies:   copies,
 		Groups:   groups,
 		Name:     e.cfg.Name,
 		Mode:     mode,
@@ -348,6 +437,12 @@ func (e *Engine) onRefuse(res writer.Response, fills []late.Fill) {
 			s.Refused = telem.Now()
 		}
 	})
+}
+
+// back returns the position of the channel with key once the other Core made its
+// deletes, which is pos or an earlier one.
+func (e *Engine) back(key channel.Key, pos telem.TimeStamp) telem.TimeStamp {
+	return max(e.cfg.Deletes.back(key, pos), e.cfg.Start)
 }
 
 // owe adds fills to the late spans.

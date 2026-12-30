@@ -207,11 +207,16 @@ class Source(BaseModel):
             Core leaves out virtual and built-in channels, the copies of other Cores,
             and the metrics of this Core, which no source can name.
         every: Copies one of this many samples of the clock of each channel.
+        aggregation: Is what the copy holds for each group of every samples: decimate
+            for the first sample, average for the mean, and min_max for the lowest and
+            the highest. An average and a min_max come only from stored samples, once
+            their group ended.
         excluded: Is true for channels that the task does not copy.
     """
 
     item: Item | None = None
     every: int = Field(default=1, ge=1, le=4294967295)
+    aggregation: telem.Aggregation = "decimate"
     excluded: bool = False
 
 
