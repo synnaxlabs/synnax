@@ -1,0 +1,237 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"context"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	directoryv0 "github.com/synnaxlabs/synnax/pkg/service/arc/directory/versions/v0"
+	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Struct name upgrade", func() {
+	open := func(ctx context.Context, n testutil.Node) *service.Layer {
+		GinkgoHelper()
+		return MustOpenContext(layer.Open(ctx, n))
+	}
+	arcOf := func(ctx context.Context, n testutil.Node, key arc.Key) arc.Arc {
+		GinkgoHelper()
+		var a arc.Arc
+		Expect(gorp.BindValue(gorp.NewRetrieve[arc.Key, *arc.Arc]().
+			Where(gorp.MatchKeys[arc.Key, *arc.Arc](key)), &a).
+			Exec(ctx, n.DB)).To(Succeed())
+		return a
+	}
+	noEdit := func([]channelv1.Channel) {}
+
+	DescribeTable("Should compile an upgraded Arc that used the name",
+		func(ctx SpecContext, src, expected string) {
+			n := testutil.NewNode(ctx)
+			storeV062(ctx, n, []string{"in", "out"}, noEdit)
+			key := storeArcV062(ctx, n, src)
+			l := open(ctx, n)
+			Expect(sourceOf(ctx, n, key)).To(Equal(expected))
+			MustSucceed(l.Arc.CompileProgram(ctx, key))
+		},
+		Entry("for a function with a space before its paren",
+			"func struct (x f32) f32 {\n    return x * 2\n}\nin -> struct() -> out",
+			"func struct_1(x f32) f32 {\n    return x * 2\n}\nin -> struct_1() -> out"),
+		Entry("for an input that a call names",
+			"func f(struct f32) {x f32} f32 {\n    return x * struct\n}\n"+
+				"in -> f(struct=2.0) -> out",
+			"func f(struct_1 f32) {x f32} f32 {\n    return x * struct_1\n}\n"+
+				"in -> f(struct_1=2.0) -> out"),
+		Entry("for a stage",
+			"stage struct {\n    1.0 -> out\n}\nin > 1 => struct",
+			"struct_1 := stage {\n    1.0 -> out\n}\nin > 1 => struct_1"),
+		Entry("for a variable that a comment names",
+			"struct := 2 // struct\nin * struct -> out",
+			"struct_1 := 2 // struct\nin * struct_1 -> out"),
+	)
+
+	It("Should put the channel in quotes, and rename a local of the name", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"struct", "out", "doubled"},
+			func(cs []channelv1.Channel) {
+				cs[2].Expression = "return struct * 2"
+			},
+		)
+		key := storeArcV062(
+			ctx, n,
+			"func f(struct f32) f32 {\n    return struct\n}\nstruct -> f() -> out",
+		)
+		l := open(ctx, n)
+		Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("struct"))
+		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return 'struct' * 2"))
+		Expect(sourceOf(ctx, n, key)).To(Equal(
+			"func f(struct_1 f32) f32 {\n    return struct_1\n}\n" +
+				"'struct' -> f() -> out",
+		))
+		program := MustSucceed(l.Arc.CompileProgram(ctx, key))
+		var reads []channel.Key
+		for _, node := range program.Program.Nodes {
+			for k := range node.Channels.Read {
+				reads = append(reads, channel.Key(k))
+			}
+		}
+		Expect(reads).To(ConsistOf(stored[0].Key()))
+	})
+
+	It("Should rename a local of a calculation", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"in", "doubled"},
+			func(cs []channelv1.Channel) {
+				cs[1].Expression = "struct := in * 2\nreturn struct"
+			},
+		)
+		open(ctx, n)
+		Expect(expressionOf(ctx, n, stored[1].Key())).
+			To(Equal("struct_1 := in * 2\nreturn struct_1"))
+	})
+
+	It("Should rename a module, its folder, an export, and each use of them", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"in", "out"}, noEdit)
+		automation := storeArcV062(
+			ctx, n, "import struct.struct\nin -> struct.struct() -> out",
+		)
+		root := directoryv0.Directory{Key: uuid.New(), Name: "root"}
+		folder := directoryv0.Directory{
+			Key: uuid.New(), Name: "struct", Parent: &root.Key,
+		}
+		inner := directoryv0.Directory{
+			Key: uuid.New(), Name: "inner", Parent: &folder.Key,
+		}
+		lone := directoryv0.Directory{
+			Key: uuid.New(), Name: "struct", Parent: &inner.Key,
+		}
+		Expect(gorp.WrapWriter[directoryv0.Key, *directoryv0.Directory](n.DB).
+			Set(ctx, &root, &folder, &inner, &lone)).To(Succeed())
+		module := uuid.New()
+		Expect(gorp.WrapWriter[arcv4.Key, *arcv4.Arc](n.DB).Set(ctx, &arcv4.Arc{
+			Variant: arcv4.ModuleArc{Base: arcv4.Base{
+				Key:       module,
+				Name:      "struct",
+				Directory: &folder.Key,
+				Source: arcv4.Source{Variant: arcv4.TextSource{
+					Text: text.Text{Doc: text.Create(
+						"export func struct(x f32) f32 {\n    return x * 2\n}",
+					)},
+				}},
+			}},
+		})).To(Succeed())
+		l := open(ctx, n)
+		Expect(arcOf(ctx, n, module).Base().Name).To(Equal("struct_1"))
+		Expect(sourceOf(ctx, n, module)).
+			To(Equal("export func struct_1(x f32) f32 {\n    return x * 2\n}"))
+		Expect(sourceOf(ctx, n, automation)).To(Equal(
+			"import struct_1.struct_1\nin -> struct_1.struct_1() -> out",
+		))
+		var after []directory.Directory
+		Expect(l.Arc.NewDirectoryRetrieve().Entries(&after).Exec(ctx, n.DB)).
+			To(Succeed())
+		names := make(map[directory.Key]string)
+		for _, d := range after {
+			names[d.Key] = d.Name
+		}
+		Expect(names).To(HaveKeyWithValue(folder.Key, "struct_1"))
+		Expect(names).To(HaveKeyWithValue(lone.Key, "struct"))
+		MustSucceed(l.Arc.CompileProgram(ctx, automation))
+	})
+
+	It("Should keep the name of an automation", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		key := storeNamedArcV062(ctx, n, "struct", arcv4.Source{
+			Variant: arcv4.TextSource{Text: text.Text{Doc: text.Create("x := 1")}},
+		})
+		open(ctx, n)
+		Expect(arcOf(ctx, n, key).Base().Name).To(Equal("struct"))
+	})
+
+	It("Should rename a function of a graph and its input", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		key := storeNamedArcV062(ctx, n, "graph", arcv4.Source{
+			Variant: arcv4.GraphSource{Graph: graph.Graph{Functions: ir.Functions{{
+				Key:     "struct",
+				Body:    ir.Body{Raw: "{ return struct }"},
+				Inputs:  types.Params{{Name: "struct", Type: types.F32()}},
+				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},
+			}}}},
+		})
+		open(ctx, n)
+		src, ok := arcOf(ctx, n, key).Base().Source.Variant.(arc.TextSource)
+		Expect(ok).To(BeTrue())
+		Expect(src.Text.Materialize().Raw).To(And(
+			ContainSubstring("func struct_1(struct_1 f32)"),
+			ContainSubstring("return struct_1"),
+		))
+	})
+
+	DescribeTable("Should upgrade the names of an imported v0.62 Arc file",
+		func(ctx SpecContext, fileType, name, raw, expectedName, expected string) {
+			n := testutil.NewNode(ctx)
+			storeV062(ctx, n, []string{"struct", "out"}, noEdit)
+			l := open(ctx, n)
+			env := imex.Envelope{Version: 4, Type: fileType, Name: name}
+			Expect(env.Encode(map[string]any{
+				"source": map[string]any{"mode": "text", "text": text.Text{Raw: raw}},
+			})).To(Succeed())
+			var id resource.ID
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
+					Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
+					Allows: func(access.Action, resource.ID) bool { return true },
+				})
+				return err
+			})).To(Succeed())
+			key := MustSucceed(uuid.Parse(id.Key))
+			Expect(sourceOf(ctx, n, key)).To(Equal(expected))
+			Expect(arcOf(ctx, n, key).Base().Name).To(Equal(expectedName))
+		},
+		Entry("with a use of the channel", "arc", "reader",
+			"struct * 2 -> out", "reader", "'struct' * 2 -> out"),
+		Entry("with a member of a module", "arc", "caller",
+			"import lib\nx := lib.struct()",
+			"caller", "import lib\nx := lib.struct_1()"),
+		Entry("of a module with the name", "arc-module", "struct",
+			"export func struct() f64 {\n    return 1.0\n}",
+			"struct_1", "export func struct_1() f64 {\n    return 1.0\n}"),
+	)
+})
