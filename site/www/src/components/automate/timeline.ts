@@ -190,7 +190,7 @@ press_pt -> check_pressure() -> stable.for(
       },
       // stable.for 500ms
       {
-        activeLines: [9],
+        activeLines: [8, 9, 10],
         duration: 1200,
         state: { activeNode: "stable", pressure: 400 },
       },
@@ -214,7 +214,7 @@ press_pt -> check_pressure() -> stable.for(
       },
       // stable.for 500ms
       {
-        activeLines: [9],
+        activeLines: [8, 9, 10],
         duration: 1200,
         state: { activeNode: "stable", pressure: 760 },
       },
