@@ -7763,6 +7763,8 @@ var _ = Describe("Repair", func() {
 				Reason:  "the repair places none of its samples",
 				Name:    name + ".unrecovered",
 			}}))
+			// No sample keeps the unknown unit of the segment.
+			Expect(rep.LostUnits).To(BeEmpty())
 			kept(ctx, name, b)
 		})
 

@@ -87,6 +87,7 @@ func (rp *repairer) repairGaps(ctx context.Context) error {
 	if err := rp.checkFiles(); err != nil {
 		return err
 	}
+	rp.listLostUnits()
 	rp.revive()
 	return nil
 }
@@ -137,11 +138,16 @@ func listedAgain(ranges []RepairExtent, spans []span) []RepairExtent {
 	})
 }
 
-// loseUnit lists key in LostUnits, once.
-func (rp *repairer) loseUnit(key channel.Key) {
-	if i, ok := slices.BinarySearch(rp.rep.LostUnits, key); !ok {
-		rp.rep.LostUnits = slices.Insert(rp.rep.LostUnits, i, key)
+// listLostUnits lists the channel of each segment that the repair gave the unknown unit
+// and that still holds a sample.
+func (rp *repairer) listLostUnits() {
+	for _, id := range rp.unitless {
+		if key, seg, ok := rp.state.ReplaySegment(id); ok && seg.Pointers.Len() > 0 {
+			rp.rep.LostUnits = append(rp.rep.LostUnits, key)
+		}
 	}
+	slices.Sort(rp.rep.LostUnits)
+	rp.rep.LostUnits = slices.Compact(rp.rep.LostUnits)
 }
 
 // unitOfCopy returns the unit of the copy that a later Replace makes of segment, and
@@ -185,7 +191,7 @@ func (rp *repairer) apply(sequence uint64, placed []placement, p *plan) error {
 			var ok bool
 			if c.Unit, ok = rp.unitOfCopy(pl.id); !ok {
 				c.Unit = telem.UnknownUnit
-				rp.loseUnit(pl.key)
+				rp.unitless = append(rp.unitless, pl.id)
 			}
 		}
 		rb.Creates = append(rb.Creates, c)
