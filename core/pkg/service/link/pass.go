@@ -88,6 +88,9 @@ func (s *Service) Pass(
 		}
 		return errors.Wrap(ErrDown, l.Name)
 	}
+	if err := p.refuse(target.EscapedPath()); err != nil {
+		return err
+	}
 	g, err := s.enterAsGuest(r.Context(), p, call.Session, isStream(r))
 	if err != nil {
 		return err

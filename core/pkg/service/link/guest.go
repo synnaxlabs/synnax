@@ -76,6 +76,15 @@ func (s *Service) enterAsGuest(
 	if err != nil {
 		return nil, err
 	}
+	if p.refusal.Load() != nil {
+		// The other Core can refuse a type that its release does not have.
+		scope.Permissions = lo.Filter(
+			scope.Permissions,
+			func(granted auth.Permission, _ int) bool {
+				return granted.Types[0] == resource.TypeBuiltin
+			},
+		)
+	}
 	for {
 		g, isNew, replaced := p.guests.join(session.Key, scope)
 		if replaced != nil {

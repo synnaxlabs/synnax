@@ -44,6 +44,9 @@ func (s *Service) Session(ctx context.Context, key Key) (*Session, error) {
 	if !ok {
 		return nil, ErrDown
 	}
+	if refusal := p.refusal.Load(); refusal != nil {
+		return nil, *refusal
+	}
 	client, err := s.client(p)
 	if err != nil {
 		return nil, err

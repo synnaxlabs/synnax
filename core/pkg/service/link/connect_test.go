@@ -658,6 +658,20 @@ func beDown(reason string) OmegaMatcher {
 	)
 }
 
+// passOnlyUpdate matches the status of a link that is up to the Core with the given name,
+// which runs another minor release.
+func passOnlyUpdate(name, release string) OmegaMatcher {
+	return SatisfyAll(
+		HaveField("Variant", status.VariantWarning),
+		HaveField("Message", "Needs an update"),
+		HaveField("Description", name+" runs "+release+" and this Core runs "+
+			version.Get()+". Between two minor releases, a link passes only an "+
+			"update. Update the Core that has the older release."),
+		HaveField("Details.State", link.StateOtherRelease),
+		HaveField("Details.Version", HaveValue(Equal(release))),
+	)
+}
+
 // beConnecting matches the status of a link that its Core has not tried yet.
 func beConnecting() OmegaMatcher {
 	return SatisfyAll(
@@ -988,17 +1002,86 @@ var _ = Describe("Connections", func() {
 				"the API key of the link is not the key of a user"),
 		)
 
-		It("Should refuse a Core of another release", func(ctx SpecContext) {
-			a.version.Store(new("9.41.0"))
-			key := b.dial(ctx, a, "Core A", false)
-			b.keep()
+		Describe("A Core of another minor release", func() {
+			// reason is what a refused call says.
 			reason := "Core A runs 9.41.0 and this Core runs " + version.Get()
-			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(reason))
-			Expect(b.get(ctx, key, "/name")).Error().To(SatisfyAll(
-				MatchError(link.ErrDown),
-				MatchError(ContainSubstring(reason)),
-				Not(MatchError(ContainSubstring("the link is down"))),
-			))
+			updated := func(ctx context.Context, key link.Key, release string) func() (
+				link.Status, error,
+			) {
+				a.version.Store(&release)
+				a.line.cut()
+				return func() (link.Status, error) {
+					b.clock.Advance(maxWait)
+					return b.statusOf(ctx, key)
+				}
+			}
+
+			It("Should be connected and take no other call than for an update",
+				func(ctx SpecContext) {
+					a.version.Store(new("9.41.0"))
+					key := b.dial(ctx, a, "Core A", false)
+					b.keep()
+					Eventually(b.statusOf).WithArguments(ctx, key).
+						Should(passOnlyUpdate("Core A", "9.41.0"))
+					Expect(b.get(ctx, key, "/name")).Error().To(SatisfyAll(
+						MatchError(link.ErrDown), MatchError(HavePrefix(reason)),
+					))
+				})
+
+			It("Should be connected when it opened the link", func(ctx SpecContext) {
+				b.version.Store(new("9.41.0"))
+				key := a.answer(ctx)
+				a.keep()
+				b.dial(ctx, a, "Core A", true)
+				b.keep()
+				Eventually(a.statusOf).WithArguments(ctx, key).
+					Should(passOnlyUpdate("Core B", "9.41.0"))
+				Expect(a.get(ctx, key, "/name")).Error().
+					To(MatchError(ContainSubstring("Core B runs 9.41.0")))
+			})
+
+			It("Should take each call again after its update", func(ctx SpecContext) {
+				a.version.Store(new("9.41.0"))
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(passOnlyUpdate("Core A", "9.41.0"))
+				Eventually(updated(ctx, key, version.Get())).Should(beConnected())
+				Expect(b.get(ctx, key, "/name")).To(Equal("Core A"))
+			})
+
+			It("Should take only an update after it got its release",
+				func(ctx SpecContext) {
+					key := b.dial(ctx, a, "Core A", false)
+					b.keep()
+					Eventually(b.statusOf).WithArguments(ctx, key).
+						Should(beConnected())
+					Eventually(updated(ctx, key, "9.41.0")).
+						Should(passOnlyUpdate("Core A", "9.41.0"))
+					Expect(b.get(ctx, key, "/name")).Error().
+						To(MatchError(HavePrefix(reason)))
+				})
+
+			It("Should name both releases when it refuses the link",
+				func(ctx SpecContext) {
+					a.version.Store(new("9.41.0"))
+					a.connecting = func(w http.ResponseWriter, _ *http.Request) {
+						a.refuse(w, errors.New("an answer of another release"))
+					}
+					key := b.dial(ctx, a, "Core A", false)
+					b.keep()
+					Eventually(b.statusOf).WithArguments(ctx, key).
+						Should(beDown(reason))
+				})
+
+			It("Should say that it refused the API key", func(ctx SpecContext) {
+				a.version.Store(new("9.41.0"))
+				a.apiKey = "another key"
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(beDown("Core A refused the API key"))
+			})
 		})
 
 		// anotherPatch returns another patch of the release of this Core.
@@ -1041,7 +1124,7 @@ var _ = Describe("Connections", func() {
 
 		It("Should wait longer before each try, and at most 10 seconds",
 			func(ctx SpecContext) {
-				a.version.Store(new("9.41.0"))
+				a.apiKey = "another key"
 				b.dial(ctx, a, "Core A", false)
 				b.keep()
 				for _, seconds := range []int{1, 2, 4, 8, 10, 10} {
@@ -1414,11 +1497,11 @@ var _ = Describe("Connections", func() {
 
 		DescribeTable("Should connect again after the connection ends",
 			func(ctx SpecContext, lived, wait time.Duration) {
-				a.version.Store(new("9.41.0"))
+				a.guests.refuseKey()
 				key := b.dial(ctx, a, "Core A", false)
 				b.keep()
 				Expect(waitOf()).To(Equal(time.Second))
-				a.version.Store(new(version.Get()))
+				a.guests.takeKey()
 				b.clock.Advance(time.Second)
 				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
 				b.clock.Advance(lived)
@@ -1710,26 +1793,27 @@ var _ = Describe("Connections", func() {
 		}
 
 		DescribeTable("Should warn when a Core that shut down opens the link again",
-			func(ctx SpecContext, connecting http.HandlerFunc, reason string) {
+			func(ctx SpecContext, connecting http.HandlerFunc, want OmegaMatcher) {
 				a.connecting = connecting
 				key := b.dial(ctx, a, "Core A", false)
 				storeShutDown(ctx, b, key, "Core A")
 				b.keep()
 				// A Core that answers no call has ten seconds.
 				Eventually(b.statusOf).WithTimeout(20*time.Second).
-					WithArguments(ctx, key).Should(beDown(reason))
+					WithArguments(ctx, key).Should(want)
 			},
-			Entry("and goes silent", openSilently, "The connection to Core A ended"),
+			Entry("and goes silent", openSilently,
+				beDown("The connection to Core A ended")),
 			Entry("and answers no call",
 				func(w http.ResponseWriter, r *http.Request) {
 					a.isStuck.Store(true)
 					a.connect(w, r)
-				}, "Core A did not answer in time. This link opens again"),
+				}, beDown("Core A did not answer in time. This link opens again")),
 			Entry("and runs another release by then",
 				func(w http.ResponseWriter, r *http.Request) {
 					a.version.Store(new("9.41.0"))
 					a.connect(w, r)
-				}, "Core A runs 9.41.0"),
+				}, passOnlyUpdate("Core A", "9.41.0")),
 		)
 
 		It("Should keep the status over a restart of a Core that answers", func(

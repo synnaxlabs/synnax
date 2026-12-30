@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -91,6 +92,12 @@ func (g *guestSessions) refuseKey() {
 	g.Lock()
 	defer g.Unlock()
 	g.refusesKey = true
+}
+
+func (g *guestSessions) takeKey() {
+	g.Lock()
+	defer g.Unlock()
+	g.refusesKey = false
 }
 
 func (g *guestSessions) fail(err error) {
@@ -353,6 +360,78 @@ var _ = Describe("Pass", func() {
 		_, got := MustSucceed2(c.ReadMessage())
 		Expect(string(got)).To(Equal(msg))
 	}
+
+	Describe("To a Core of another minor release", func() {
+		reason := "Core A runs 9.41.0 and this Core runs " + version.Get()
+		// give makes Core A come back with release.
+		give := func(ctx context.Context, release string, want OmegaMatcher) {
+			GinkgoHelper()
+			a.version.Store(&release)
+			a.line.cut()
+			Eventually(func() (link.Status, error) {
+				b.clock.Advance(maxWait)
+				return b.statusOf(ctx, key)
+			}).Should(want)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			give(ctx, "9.41.0", passOnlyUpdate("Core A", "9.41.0"))
+		})
+
+		DescribeTable("Should pass a call for an update",
+			func(ctx SpecContext, path string) {
+				got := send(newRequest(ctx, http.MethodPost, path, "{}"))
+				Expect(got.StatusCode).To(Equal(http.StatusOK))
+				Expect(string(got.Body)).To(SatisfyAll(
+					HavePrefix("POST /api/v1/"+path+" HTTP/1.1\r\n"), HaveSuffix("{}"),
+				))
+			},
+			Entry("that reads the state", "installation/retrieve"),
+			Entry("that starts it", "installation/update"),
+			Entry("that installs it now", "installation/update/resume"),
+			Entry("that cancels it", "installation/update/cancel"),
+		)
+
+		DescribeTable("Should refuse any other call before it logs in",
+			func(ctx SpecContext, path string) {
+				Expect(refusal(ctx, path)).To(SatisfyAll(
+					MatchError(link.ErrDown), MatchError(HavePrefix(reason)),
+				))
+				Expect(a.guests.count()).To(BeZero())
+			},
+			Entry("for data", "channel/retrieve"),
+			Entry("for a restart", "installation/restart"),
+			Entry("for the log", "installation/log/retrieve"),
+			Entry("for an update of a Core behind it",
+				"link/9ab1b7e5-1ad8-4a8c-9f5e-0a55a04cf0d6/installation/update"),
+			Entry("below an update", "installation/update/later"),
+			Entry("with an escaped path", "installation%2Fupdate"),
+		)
+
+		It("Should refuse a stream", func(ctx SpecContext) {
+			req := newRequest(ctx, http.MethodGet, "frame/stream", "")
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			Expect(refusalOf(req)).To(MatchError(HavePrefix(reason)))
+		})
+
+		It("Should ask only for the rights of an update", func(ctx SpecContext) {
+			grant(ctx, access.ActionUpdate, resource.ID{Type: resource.TypeBuiltin})
+			grant(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeChannel})
+			send(newRequest(ctx, http.MethodPost, "installation/update", "{}"))
+			Expect(a.guests.scopes()).To(ConsistOf(HaveField("Permissions",
+				HaveExactElements(HaveField(
+					"Types", HaveExactElements(resource.TypeBuiltin),
+				)),
+			)))
+			give(ctx, version.Get(), beConnected())
+			call(ctx)
+			Expect(a.guests.scopes()).To(ContainElement(HaveField("Permissions",
+				ContainElement(HaveField(
+					"Types", HaveExactElements(resource.TypeChannel),
+				)),
+			)))
+		})
+	})
 
 	Describe("The request", func() {
 		It("Should reach the other Core as the person sent it", func(ctx SpecContext) {
