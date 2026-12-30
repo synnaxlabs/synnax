@@ -13,6 +13,7 @@ import {
   panel,
   project as clientProject,
   table,
+  type text,
 } from "@synnaxlabs/client";
 import { createPanelProject } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
@@ -434,9 +435,11 @@ describe("Table cell menu", () => {
   });
 
   describe("properties", () => {
+    const LARGE: text.Ref = { type: "fixed", size: 27, weight: 400 };
+    const BOLD: text.Ref = { type: "fixed", size: 14, weight: 700 };
     const STYLED = {
-      a: { fillColor: RED, config: { value: "A", textColor: RED, level: "h2" } },
-      b: { borders: { bottom: LINE }, config: { value: "B", weight: 700 } },
+      a: { fillColor: RED, config: { value: "A", textColor: RED, textStyle: LARGE } },
+      b: { borders: { bottom: LINE }, config: { value: "B", textStyle: BOLD } },
     } as const satisfies Record<string, Cell>;
 
     const copyFrom = async (
@@ -463,7 +466,7 @@ describe("Table cell menu", () => {
         const [d] = await menu.cells("d");
         expect(d).toMatchObject({
           fillColor: RED,
-          config: { value: "D", textColor: RED, level: "h2" },
+          config: { value: "D", textColor: RED, textStyle: LARGE },
         });
       });
     });
@@ -525,10 +528,10 @@ describe("Table cell menu", () => {
       await menu.choose("All");
       await waitFor(async () => {
         const [d, e, f] = await menu.cells("d", "e", "f");
-        expect(d).toMatchObject({ fillColor: RED, config: { level: "h2" } });
+        expect(d).toMatchObject({ fillColor: RED, config: { textStyle: LARGE } });
         expect(e).toMatchObject({
           borders: { bottom: LINE },
-          config: { value: "", weight: 700 },
+          config: { value: "", textStyle: BOLD },
         });
         expect(f.fillColor).toBeUndefined();
         expect(f.borders).toEqual({});
@@ -543,7 +546,7 @@ describe("Table cell menu", () => {
       await menu.choose("All");
       await waitFor(async () => {
         const [f] = await menu.cells("f");
-        expect(f).toMatchObject({ fillColor: RED, config: { level: "h2" } });
+        expect(f).toMatchObject({ fillColor: RED, config: { textStyle: LARGE } });
       });
       const { rows, columns } = await menu.retrieve();
       expect([rows.length, columns.length]).toEqual([2, 3]);
@@ -574,6 +577,30 @@ describe("Table cell menu", () => {
       expect(readMenuLabels()[0]).toEqual(["Cut", "Copy", "Paste", "Select all"]);
     });
 
+    it("should paste the size and weight of a copied style that is deleted", async () => {
+      const style = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 31,
+        weight: 650,
+      });
+      const textStyle: text.Ref = { type: "named", key: style.key };
+      const menu = await renderMenu(
+        ["a"],
+        createGrid({ a: { config: { textStyle } } }),
+      );
+      await copyFrom(menu, "a", ["d"]);
+      await client.textStyles.delete(style.key);
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Style");
+      await waitFor(async () => {
+        const [d] = await menu.cells("d");
+        expect(d).toMatchObject({
+          config: { textStyle: { type: "fixed", size: 31, weight: 650 } },
+        });
+      });
+    });
+
     it("should copy and paste them with the keys", async () => {
       const menu = await renderMenu(["b"], createGrid(STYLED));
       await clickInPage(menu.elOf("a"));
@@ -582,7 +609,7 @@ describe("Table cell menu", () => {
       await userEvent.keyboard("{Control>}{Alt>}v{/Alt}{/Control}");
       await waitFor(async () => {
         const [f] = await menu.cells("f");
-        expect(f).toMatchObject({ fillColor: RED, config: { level: "h2" } });
+        expect(f).toMatchObject({ fillColor: RED, config: { textStyle: LARGE } });
       });
     });
   });
