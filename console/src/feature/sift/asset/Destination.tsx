@@ -143,9 +143,7 @@ const Field = ({ environmentPath, picked, ...rest }: FieldProps) => {
                     action: "Create",
                     icon: <Icon.Logo.Sift />,
                   });
-                  if (name == null) return;
-                  const trimmed = name.trim();
-                  if (trimmed !== "") onChange(trimmed);
+                  if (name != null) onChange(name.trim());
                 }, "Failed to name the new asset")
               }
             >

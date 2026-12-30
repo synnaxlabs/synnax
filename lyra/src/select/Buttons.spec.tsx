@@ -308,6 +308,29 @@ describe("picker button order", () => {
     expect(c.getByRole("button", { pressed: true }).textContent).toBe("700");
   });
 
+  it("should draw each weight button in the size it takes", () => {
+    const sizes = (size?: "small"): boolean[] => {
+      const c = render(
+        <Select.Text.Weight value={700} size={size} onChange={vi.fn()} />,
+      );
+      const small = c
+        .getAllByRole("button")
+        .map((b) => b.classList.contains("lyra--height-small"));
+      c.unmount();
+      return small;
+    };
+    expect(sizes("small")).toEqual([true, true, true, true, true]);
+    expect(sizes()).toEqual([false, false, false, false, false]);
+  });
+
+  it.each([
+    [400, "Normal"],
+    [600, "Bold"],
+    [700, "700"],
+  ])("should name the weight %i %s", (weight, name) =>
+    expect(Select.Text.weightName(weight)).toBe(name),
+  );
+
   it("should render alignments from start to end", () =>
     expect(
       ids(render(<Select.Flex.Alignment value="center" onChange={vi.fn()} />)),
