@@ -9,7 +9,7 @@
 import { DisconnectedError } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
-import type { TimeSpan } from "@synnaxlabs/x";
+import type { record, TimeSpan } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { useKey } from "@/platform/task/useKey";
@@ -22,11 +22,11 @@ import { useKey } from "@/platform/task/useKey";
  * @returns a function that sends the task the command with the given arguments, and
  * shows the error when it fails.
  */
-export const useCommand = <Args extends object>(
+export const useCommand = (
   type: string,
   failure: string,
   timeout: TimeSpan,
-): ((args: Args) => void) => {
+): ((args: record.Unknown) => void) => {
   const client = Synnax.use();
   const key = useKey();
   const addStatus = Status.useAdder();
@@ -39,7 +39,7 @@ export const useCommand = <Args extends object>(
         await client.tasks.executeCommandSync({
           task: key,
           type,
-          args: { ...args },
+          args,
           timeout,
           statusDataZ: z.unknown(),
         });

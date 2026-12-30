@@ -17,7 +17,7 @@ const useChannelCommand = (
   type: string,
   failure: string,
 ): ((channels: channel.Key[]) => void) => {
-  const send = useCommand<{ keys: channel.Key[] }>(type, failure, task.TARE_TIMEOUT);
+  const send = useCommand(type, failure, task.TARE_TIMEOUT);
   return (keys) => send({ keys });
 };
 

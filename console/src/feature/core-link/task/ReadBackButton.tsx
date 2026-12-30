@@ -6,7 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
-import { link } from "@synnaxlabs/client";
+import type { link } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -101,11 +101,8 @@ export const ReadBackButton = ({
   asked,
 }: ReadBackButtonProps): ReactElement | null => {
   const prompt = useModal();
-  const send = Task.useCommand<link.copy.ReadBackArgs>(
-    COMMAND,
-    "Failed to read samples back",
-    TIMEOUT,
-  );
+  const command = Task.useCommand(COMMAND, "Failed to read samples back", TIMEOUT);
+  const send = ({ timeRange }: link.copy.ReadBackArgs): void => command({ timeRange });
   if (!Task.useIsRunning()) return null;
   if (asked != null)
     return (
