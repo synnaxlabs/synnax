@@ -58,9 +58,7 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 	) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: name, DataType: dt, Virtual: true, Group: &g.Key}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, layer.Channel, &ch)
 		return ch
 	}
 	del := func(ctx SpecContext, key channel.Key) {
