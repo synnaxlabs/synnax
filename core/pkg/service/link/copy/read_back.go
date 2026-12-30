@@ -44,7 +44,11 @@ func (t *copyTask) exec(
 	if err := cmd.Args.Unmarshal(&args); err != nil {
 		return nil, err
 	}
-	if tr := args.TimeRange; tr != nil && tr.Start >= tr.End {
+	if args.TimeRange == nil {
+		t.progress.stopBack(ctx, t.task.Key)
+		return nil, nil
+	}
+	if args.TimeRange.Start >= args.TimeRange.End {
 		return nil, validate.PathedError(
 			errors.Wrap(validate.ErrValidation, "must end after its start"),
 			"time_range",
@@ -58,7 +62,7 @@ func (t *copyTask) exec(
 				"reaches the other Core, and try again.",
 		}
 	}
-	p.askBack(args.TimeRange)
+	p.askBack(*args.TimeRange)
 	p.save(ctx)
 	return nil, nil
 }
@@ -165,7 +169,7 @@ func (t *copyTask) tryReadBack(
 		Framer:    t.factoryCfg.Framer,
 		Channel:   t.factoryCfg.Channel,
 		Copies:    copies,
-		Deletes:   to.progress.deletes,
+		Deletes:   to.progress.backDeletes(),
 		Name:      t.task.Name,
 		TimeRange: tr,
 		OnState: func(s readback.State) {
