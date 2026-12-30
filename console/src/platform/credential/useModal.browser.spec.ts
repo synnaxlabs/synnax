@@ -49,7 +49,7 @@ import {
   CaptureStatuses,
   clickAndSettle,
   createTestClientWithGrants,
-  getIconButton,
+  getIconButtons,
   openContextMenu,
 } from "@/testutil";
 
@@ -1099,12 +1099,18 @@ describe("useModal", () => {
       methods?: string[];
       /** The user with the account. Defaults to the caller. */
       other?: resource.ID;
+      /** The issuer of the account. Defaults to that of the offered provider. */
+      issuer?: string;
+      /** The issuer of a second account of the user. */
+      second?: string;
     }
 
     const openWithLink = async ({
       current = false,
       methods = ["password", "api_key", "oidc"],
       other,
+      issuer = PROVIDER.issuer,
+      second,
     }: OpenWithLinkParams = {}) => {
       answerMethods(methods, [PROVIDER]);
       const client = createTestClient();
@@ -1115,16 +1121,22 @@ describe("useModal", () => {
       const link: auth.oidc.Link = {
         key: current ? session.credential : uuid.create(),
         user: subject.key,
-        issuer: PROVIDER.issuer,
+        issuer,
         account: "1234567890",
         label: "ada@example.com",
       };
-      vi.spyOn(client.auth.oidc, "retrieve").mockResolvedValue([link]);
+      const links = [link];
+      if (second != null)
+        links.push({ ...link, key: uuid.create(), issuer: second, label: "second" });
+      vi.spyOn(client.auth.oidc, "retrieve").mockResolvedValue(links);
       const unlink = vi.spyOn(client.auth.oidc, "unlink").mockResolvedValue();
       await openModal(Credential.useModal, { client, params: { subject } });
       await screen.findByText("ada@example.com");
-      await screen.findByText(PROVIDER.provider);
-      fireEvent.click(getIconButton(document.body, "delete"));
+      // the providers name an account, or offer to link one, once they load
+      await screen.findAllByText(
+        issuer === PROVIDER.issuer ? PROVIDER.provider : `Link ${PROVIDER.provider}`,
+      );
+      fireEvent.click(getIconButtons(document.body, "delete")[0]);
       await screen.findByText("Are you sure you want to unlink ada@example.com?");
       return { link, unlink };
     };
@@ -1162,9 +1174,30 @@ describe("useModal", () => {
       ).toBeTruthy();
     });
 
+    const WARNING = /^This is your only way to log in/;
+    const OIDC_ONLY = ["api_key", "oidc"];
+    const DROPPED = "https://dropped.example.com";
+
+    it("should not count an account of a provider the Core dropped", async () => {
+      await openWithLink({ methods: OIDC_ONLY, second: DROPPED });
+      expect(await screen.findByText(WARNING)).toBeTruthy();
+    });
+
+    it("should not warn when the user has another account that logs in", async () => {
+      await openWithLink({ methods: OIDC_ONLY, second: PROVIDER.issuer });
+      expect(screen.getByText(/can no longer log in with this/)).toBeTruthy();
+      expect(screen.queryByText(WARNING)).toBeNull();
+    });
+
+    it("should not warn about an account that could not log in", async () => {
+      await openWithLink({ methods: OIDC_ONLY, issuer: DROPPED });
+      expect(screen.getByText(/can no longer log in with this/)).toBeTruthy();
+      expect(screen.queryByText(WARNING)).toBeNull();
+    });
+
     it("should warn the caller when the Core accepts no passwords", async () => {
-      await openWithLink({ methods: ["api_key", "oidc"], current: true });
-      const warning = await screen.findByText(/^This is your only way to log in/);
+      await openWithLink({ methods: OIDC_ONLY, current: true });
+      const warning = await screen.findByText(WARNING);
       expect(warning.textContent).toContain("also ends this session");
     });
   });
