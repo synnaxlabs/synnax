@@ -12,4 +12,5 @@
 /* The reason wraps before it widens the dialog. */
 .console-connect-core__proxy-stopped {
     contain: inline-size;
+    width: calc(100% - 1rem);
 }

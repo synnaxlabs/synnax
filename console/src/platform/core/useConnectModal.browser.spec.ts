@@ -196,6 +196,7 @@ describe("useConnectModal", () => {
       expectProxyReason(reason);
       const dialog = screen.getByRole("dialog");
       const { width } = dialog.getBoundingClientRect();
+      expect(reason.offsetWidth).toBeGreaterThan(width / 2);
       reason.style.display = "none";
       expect(dialog.getBoundingClientRect().width).toBe(width);
       reason.style.display = "";
