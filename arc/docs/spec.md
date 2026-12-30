@@ -751,6 +751,9 @@ sensor -> window() -> peak() -> highest
 - The element type and its unit must match the input. A func that takes one value does
   not run for each element: `window() -> scale()` with `scale() {v f64}` is an error.
 - An empty series is a value. The func runs and gets `[]`.
+- An expression in a flow runs one time in each cycle, on the newest value of each
+  channel, for a series as for one value. So `sensor * [1.0, 2.0] -> f()` gives one
+  series for a cycle that brings many samples.
 - Each reader has its own series. A write to an element does not change what another
   reader gets.
 - A series is not a condition. It cannot trigger `=>`, and a step of a sequence cannot
