@@ -282,8 +282,8 @@ type BodyExporter interface {
 
 // Encode reduces data to a flat map and stamps it onto e as the body, merging in the
 // Version, Type, and Name headers. data wins for `type` and `name`; both must end up
-// non-empty. A top-level `key` is always dropped — importers mint a fresh one. On any
-// error e is left untouched.
+// non-empty. A top-level `key` or `handle` is always dropped: an import makes new ones.
+// On any error e is left untouched.
 //
 // data may be a map[string]any, which is merged flat; any other value must be a struct.
 // A BodyExporter is reduced through ExportBody instead of directly. references names
@@ -310,6 +310,8 @@ func (e *Envelope) Encode[T any](data T, references ...string) error {
 	// Importers mint a fresh key, so a key on the wire is noise at best and a collision
 	// hazard at worst.
 	delete(body, "key")
+	// The record that the file came from can still hold its handle.
+	delete(body, "handle")
 	typ := e.Type
 	if v, ok := body["type"]; ok {
 		s, ok := v.(string)
