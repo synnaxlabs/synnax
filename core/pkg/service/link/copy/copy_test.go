@@ -577,7 +577,7 @@ var _ = Describe("Copy", func() {
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
-				HaveField("Message", "1 channel left out"),
+				HaveField("Message", "Cannot copy everything in the task"),
 				HaveField("Description", ContainSubstring("p_01 is a metric")),
 			))
 		here.store(ctx, keys, 5)
@@ -590,6 +590,31 @@ var _ = Describe("Copy", func() {
 		DeferCleanup(here.start(ctx, t))
 		here.store(ctx, keys, 9)
 		here.arrive(ctx, other, keys[1:], 1, 5, 9)
+	})
+
+	It("Should go on with the others when the task names the metrics", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		cfg := everything()
+		cfg.Sources = append(cfg.Sources, linkcopy.Source{
+			Item: &linkcopy.Item{
+				Variant: linkcopy.GroupItem{Group: here.Metrics.Folder()},
+			},
+			Every: 1,
+		})
+		t := here.newTask(ctx, "Copy", cfg)
+		DeferCleanup(here.start(ctx, t))
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Cannot copy everything in the task"),
+				HaveField("Description", "The metrics of this Core stay on this Core. "+
+					"Take what cannot be copied out of the task."),
+			))
+		here.arrive(ctx, other, keys, 1)
 	})
 
 	Describe("A channel that was deleted there", func() {
