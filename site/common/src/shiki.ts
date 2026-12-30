@@ -17,33 +17,26 @@ import {
   splitTokens,
 } from "shiki";
 
-/** The Console's Arc colors that are too faint in the code of a page, made readable. */
-const READABLE: Record<string, string> = {
-  [tokens.keyword.dark]: "#e5508a",
-  [tokens.sequence.dark]: "#ad66ff",
-  [tokens.function.light]: "#2f66ba",
-  [tokens.type.light]: "#0b7a69",
-  [tokens.channel.light]: "#0070b1",
-  [tokens.string.light]: "#008000",
-};
-
-const readable = (hex: string): string => READABLE[hex] ?? hex;
-
 /** The CSS color of an Arc token in the light and dark themes. */
 export const color = ({ light, dark }: Token): string =>
-  `light-dark(${readable(light)}, ${readable(dark)})`;
+  `light-dark(${light}, ${dark})`;
 
-// The scope of a comment is common to all languages, so CSS sets its color.
-const { comment: _, ...arcTokens } = tokens;
-const arcRules = Object.values(arcTokens).flatMap((token) =>
-  token.scopes.map((scope) => ({ scope, settings: { foreground: color(token) } })),
+// The CSS of a site colors the comments of the other languages.
+const arcScope = (scope: string): string =>
+  scope === "comment" ? "source.arc comment" : scope;
+
+const arcRules = Object.values(tokens).flatMap((token) =>
+  token.scopes.map((scope) => ({
+    scope: arcScope(scope),
+    settings: { foreground: color(token) },
+  })),
 );
 
 /**
- * Astro's css-variables theme, extended with the Arc colors of the Console. Arc scopes
- * end in `.arc`, so the added rules outrank the generic ones and reach no other
- * language, except `constant.numeric`, which colors the numbers of every language.
- * `light-dark()` needs `color-scheme` on the root element.
+ * Astro's css-variables theme, extended with the Arc colors the Console uses. The added
+ * rules outrank the generic ones and reach only Arc, except `constant.numeric`, which
+ * colors the numbers of every language. `light-dark()` needs `color-scheme` on the root
+ * element.
  */
 export const theme = createCssVariablesTheme({ variablePrefix: "--astro-code-" });
 theme.tokenColors = [...(theme.tokenColors ?? []), ...arcRules];

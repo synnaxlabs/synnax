@@ -14,16 +14,13 @@ import { render } from "vitest-browser-react";
 
 import { contrast } from "@/testutil/contrast";
 
-// CSS sets the color of a comment.
-const { comment: _, ...arcTokens } = tokens;
-
 describe("Arc code", () => {
   // The code block of each theme.
   describe.each([
     ["light", "#f6f7f9"],
     ["dark", "#0a0b0d"],
   ])("in %s", (colorScheme, surface) => {
-    it.each(Object.entries(arcTokens))(
+    it.each(Object.entries(tokens))(
       "should keep a token of type %s readable",
       async (_, token) => {
         const { container } = await render(

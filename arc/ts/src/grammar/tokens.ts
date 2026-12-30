@@ -7,16 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Token types that share a color read as one group in the editor.
+// Token types that share a color read as one group in the editor. Every color reads at
+// 4.5:1 on each surface that shows Arc code. A selection in the Console is the hardest.
 const COLORS = {
   text: { dark: "#dadada", light: "#292929" },
-  comment: { dark: "#5C6370", light: "#9DA5B4" },
-  keyword: { dark: "#CC255F", light: "#B92048" },
-  body: { dark: "#9E49FF", light: "#903AFF" },
-  function: { dark: "#556BF8", light: "#3774D0" },
-  type: { dark: "#4EC9B0", light: "#0D8E7A" },
-  channel: { dark: "#61AFEF", light: "#0082CE" },
-  constant: { dark: "#98C379", light: "#009900" },
+  comment: { dark: "#b6becd", light: "#535a68" },
+  keyword: { dark: "#fea5b6", light: "#b11442" },
+  body: { dark: "#d8acff", light: "#7b11e5" },
+  function: { dark: "#a8bbfe", light: "#2955b2" },
+  type: { dark: "#57d1b7", light: "#006657" },
+  channel: { dark: "#61c9fd", light: "#03608a" },
+  constant: { dark: "#9fca80", light: "#016901" },
 };
 
 /**

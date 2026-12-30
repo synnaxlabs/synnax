@@ -11,7 +11,10 @@ import { grammar, tokens } from "@synnaxlabs/arc";
 import { createHighlighter } from "shiki";
 import { describe, expect, it } from "vitest";
 
-import { color, highlighter, symbols, theme } from "./shiki";
+import { highlighter, symbols, theme } from "./shiki";
+
+const color = ({ light, dark }: { light: string; dark: string }): string =>
+  `light-dark(${light}, ${dark})`;
 
 const ARC = `sequence main {
   stage press {
@@ -23,7 +26,7 @@ const ARC = `sequence main {
 
 describe("shiki", () => {
   describe("highlighter", () => {
-    it("should color Arc code by its tokens", async () => {
+    it("should color Arc code with the Console palette", async () => {
       const render = await highlighter([grammar]);
       const html = render(ARC, "arc");
       expect(html).toContain(`color:${color(tokens.keyword)}`);
@@ -84,12 +87,17 @@ describe("shiki", () => {
       expect(html).toContain(`color:${color(tokens.keyword)}">return</span>`);
     });
 
-    it.each([
-      ["arc", grammar, "// Note"],
-      ["python", "python", "# Note"],
-    ] as const)("should color a comment in %s from CSS", async (lang, load, code) => {
-      const html = (await highlighter([load]))(code, lang);
-      expect(html).toContain(`color:var(--astro-code-token-comment)">${code}</span>`);
+    it.each(["// Note", "/* Note */"])(
+      "should color the Arc comment %s with the Console palette",
+      async (code) => {
+        const html = (await highlighter([grammar]))(code, "arc");
+        expect(html).toContain(`color:${color(tokens.comment)}">${code}</span>`);
+      },
+    );
+
+    it("should leave the comments of other languages to CSS", async () => {
+      const html = (await highlighter(["python"]))("# Note", "python");
+      expect(html).toContain('color:var(--astro-code-token-comment)"># Note</span>');
     });
 
     it("should leave other languages on the CSS variable theme", async () => {

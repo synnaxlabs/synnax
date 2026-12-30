@@ -4,8 +4,10 @@
 
 - Code to copy in the Console colors keywords `--editor-token-keyword`, strings
   `--pluto-secondary-m1`, functions `--pluto-primary-z`, and comments `--pluto-gray-l7`.
-  The sites set more readable colors in `site/common/src/base.css`, and for Arc in
-  `site/common/src/shiki.ts`.
+  The sites set more readable colors in `site/common/src/base.css`.
+- Arc code has one palette for the Console and the sites, in
+  `arc/ts/src/grammar/tokens.ts`. Each color reads at 4.5:1 on every surface that shows
+  Arc code, a selection included.
 - The copy button sits at the top right, centered on the first line. A one-line block
   centers its line in the box.
 
