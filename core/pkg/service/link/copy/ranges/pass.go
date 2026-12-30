@@ -324,7 +324,7 @@ func (s *pass) plan() {
 			s.create(r)
 		}
 	}
-	s.progress.hold(s.batch, keysOf(s.updates)...)
+	s.progress.hold(s.batch, s.updates...)
 }
 
 func keysOf(ranges []ranger.Range) []ranger.Key {
@@ -434,7 +434,7 @@ func (s *pass) createRanges(ctx context.Context) error {
 		); err != nil {
 			return err
 		}
-		s.progress.hold(s.batch, keysOf(part)...)
+		s.progress.hold(s.batch, part...)
 		return nil
 	}, func(r ranger.Range, err error) { s.refuse(r.Key, err) })
 }

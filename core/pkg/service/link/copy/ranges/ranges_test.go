@@ -262,7 +262,6 @@ func (b *bench) settled(ctx context.Context) {
 	Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).Should(SatisfyAll(
 		HaveField("Details.Task", b.task.Key),
 		HaveField("Details.Walked", HaveValue(Equal(uuid.Max()))),
-		HaveField("Details.Ahead", BeEmpty()),
 		HaveField("Details.Added", BeEmpty()),
 		HaveField("Details.Changed", BeEmpty()),
 	))
@@ -718,11 +717,49 @@ var _ = Describe("Ranges", func() {
 			deleteRange(ctx, b.there, added.Key)
 			b.proxy.SetRoundTrip(0)
 			b.settled(ctx)
+			Expect(MustSucceed(b.progress(ctx)).Details.Sent).To(BeEmpty())
 			// The other Core deletes the child with its parent.
 			for _, key := range []ranger.Key{parent.Key, child.Key, added.Key} {
 				Expect(find(ctx, b.there, key)).
 					Error().To(MatchError(query.ErrNotFound))
 			}
+		})
+		It("Should not bring back a deleted parent that ended before the start", func(
+			ctx SpecContext,
+		) {
+			parent := createRange(ctx, b.here, ranger.Range{
+				Name: "Campaign", TimeRange: seconds(10, 20),
+			})
+			first := createRange(ctx, b.here, ranger.Range{
+				Name: "First", TimeRange: seconds(40, 50), Parent: &parent.Key,
+			})
+			stop := b.start(ctx, 30*telem.SecondTS)
+			b.held(ctx, first.Key)
+			b.settled(ctx)
+			// The other Core deletes the first child with its parent.
+			deleteRange(ctx, b.there, parent.Key)
+			second := createRange(ctx, b.here, ranger.Range{
+				Name: "Second", TimeRange: seconds(60, 70), Parent: &parent.Key,
+			})
+			Expect(b.held(ctx, second.Key).Parent).To(BeNil())
+			b.settled(ctx)
+			stop()
+			b.open(ctx)
+			Expect(MustSucceed(b.progress(ctx)).Details.Sent).
+				To(Equal([]ranger.Key{parent.Key}))
+			older := createRange(ctx, b.here, ranger.Range{
+				Name: "Older", TimeRange: seconds(5, 15), Parent: &parent.Key,
+			})
+			b.start(ctx, 2*telem.SecondTS)
+			Expect(b.held(ctx, older.Key).Parent).To(BeNil())
+			b.settled(ctx)
+			for _, key := range []ranger.Key{parent.Key, first.Key} {
+				Expect(find(ctx, b.there, key)).
+					Error().To(MatchError(query.ErrNotFound))
+			}
+			deleteRange(ctx, b.here, parent.Key)
+			Eventually(b.progress).WithArguments(ctx).
+				Should(HaveField("Details.Sent", BeEmpty()))
 		})
 		It("Should send the older ranges when the start moves back", func(
 			ctx SpecContext,
