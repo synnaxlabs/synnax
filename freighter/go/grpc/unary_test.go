@@ -175,7 +175,7 @@ var _ = Describe("Unary request", func() {
 		server  *fgrpc.UnaryServer[testutil.Request, *v1.Request, testutil.Response, *v1.Response]
 		decoder *countingCodec
 		conn    *grpc.ClientConn
-		methods []string
+		methods chan string
 	)
 
 	BeforeEach(func() {
@@ -187,7 +187,7 @@ var _ = Describe("Unary request", func() {
 			return testutil.Response(req), nil
 		})
 		decoder = &countingCodec{CodecV2: encoding.GetCodecV2(proto.Name)}
-		methods = nil
+		methods = make(chan string, 2)
 		var pool *Pool
 		addr := StartServer(func(reg grpc.ServiceRegistrar, p *Pool) {
 			server.BindTo(reg)
@@ -201,7 +201,7 @@ var _ = Describe("Unary request", func() {
 				info *grpc.UnaryServerInfo,
 				handler grpc.UnaryHandler,
 			) (any, error) {
-				methods = append(methods, info.FullMethod)
+				methods <- info.FullMethod
 				return handler(ctx, req)
 			}),
 		)
@@ -209,12 +209,12 @@ var _ = Describe("Unary request", func() {
 	})
 
 	It("Should decode the request once the middleware passes", func(ctx SpecContext) {
-		var before int32
+		before := make(chan int32, 1)
 		server.Use(freighter.MiddlewareFunc(func(
 			ctx freighter.Context,
 			next freighter.Next,
 		) (freighter.Context, error) {
-			before = decoder.decoded.Load()
+			before <- decoder.decoded.Load()
 			return next(ctx)
 		}))
 		res := MustSucceed(v1.NewTestUnaryServiceClient(conn).Exec(
@@ -223,7 +223,7 @@ var _ = Describe("Unary request", func() {
 		))
 		Expect(res.Id).To(Equal(int32(3)))
 		Expect(res.Message).To(Equal("hello"))
-		Expect(before).To(BeZero())
+		Expect(before).To(Receive(BeZero()))
 		Expect(decoder.decoded.Load()).To(Equal(int32(1)))
 	})
 
@@ -231,7 +231,8 @@ var _ = Describe("Unary request", func() {
 		ctx SpecContext,
 	) {
 		MustSucceed(v1.NewTestUnaryServiceClient(conn).Exec(ctx, &v1.Request{Id: 1}))
-		Expect(methods).To(Equal([]string{v1.TestUnaryService_Exec_FullMethodName}))
+		Expect(methods).To(Receive(Equal(v1.TestUnaryService_Exec_FullMethodName)))
+		Expect(methods).ToNot(Receive())
 	})
 
 	It("Should stay a unary method of the server", func() {
@@ -267,13 +268,14 @@ var _ = Describe("Unary request", func() {
 
 	DescribeTable("Should keep the status code of a request that it cannot decode",
 		func(ctx SpecContext, req []byte, code codes.Code) {
-			var seen error
+			seen := make(chan error, 1)
 			server.Use(freighter.MiddlewareFunc(func(
 				ctx freighter.Context,
 				next freighter.Next,
 			) (freighter.Context, error) {
-				ctx, seen = next(ctx)
-				return ctx, seen
+				ctx, err := next(ctx)
+				seen <- err
+				return ctx, err
 			}))
 			err := conn.Invoke(
 				ctx,
@@ -283,7 +285,7 @@ var _ = Describe("Unary request", func() {
 				grpc.ForceCodecV2(rawCodec{}),
 			)
 			Expect(status.Code(err)).To(Equal(code))
-			Expect(status.Code(seen)).To(Equal(code))
+			Expect(seen).To(Receive(WithTransform(status.Code, Equal(code))))
 		},
 		Entry("over the size limit", make([]byte, 1<<10+1), codes.ResourceExhausted),
 		Entry("not a protobuf message", []byte{0xff}, codes.Internal),
