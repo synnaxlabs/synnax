@@ -88,7 +88,8 @@ keeps the select.
 - A label is a noun phrase in sentence case. It is never a question, and it never
   changes with state: "Virtual channel", not "Is virtual".
 - An error message is a sentence about its field ("Name is required"), never a raw
-  schema message.
+  schema message. One sentence has no period at its end. In a message of two or more
+  sentences, each one ends with a period, the last too.
 - A placeholder shows what an empty field gets: the default of an optional field
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A
