@@ -82,8 +82,8 @@ in a color picker has no "+".
   (`Icon.Visualization`): columns of dots, 2, 4, 1, and 3 high. Do not use the icon of
   one kind of visualization, such as the line plot. Rejected: a bar chart, whose rising
   bars read as a signal meter.
-- A command that acts on one kind of thing shows that thing with a sign in it, so two
-  commands side by side never share a plain sign. Close tab is a tab with an X, and
+- Commands that close, zoom, or clear a selection never share a plain sign: each icon
+  shows what the command acts on, with a sign in it. Close tab is a tab with an X, and
   Close window is a window with an X. Clear selection is four selection corners around
   an X, and Zoom to selection is the same corners around a solid square. Zoom in and
   Zoom out are a magnifier with a plus or a minus. Close dialog keeps the plain X.
