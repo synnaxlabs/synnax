@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! Restarts the program on macOS without a second Dock icon. Tauri opens the new
-//! process while the old one still runs, and the Dock gives a second instance its own
-//! icon. The Dock follows the list of running programs that macOS keeps, and an old
-//! process can stay on it for about 0.1 seconds after its exit. Remove this module once
-//! Tauri waits for both: <https://github.com/tauri-apps/tauri/issues/16449>.
+//! Restarts the program on macOS in front and without a second Dock icon. Tauri opens
+//! the new process in the background while the old one still runs, and the Dock gives a
+//! second instance its own icon. The Dock follows the list of running programs that
+//! macOS keeps, and an old process can stay on it for about 0.1 seconds after its exit.
+//! Remove this module once Tauri waits for both and opens the new process in front:
+//! <https://github.com/tauri-apps/tauri/issues/16449>.
 
 use std::ffi::OsString;
 use std::io;
@@ -27,16 +28,16 @@ struct Tools<'a> {
     open: &'a Path,
 }
 
-/// Waits about 10 seconds at most for the process `$1` to exit and for `$2` to stop
-/// listing it, then opens the bundle `$4` with `$3`. When that fails, it starts the
-/// executable `$5`.
+/// Waits for the process `$1` to exit, about 10 seconds at most, then for `$2` to stop
+/// listing it, about 2 seconds at most. Then it opens the bundle `$4` with `$3`. When
+/// that fails, it starts the executable `$5`.
 const SCRIPT: &str = r#"pid=$1 lsappinfo=$2 open=$3 bundle=$4 exe=$5
 shift 5
-running() {
-  kill -0 "$pid" 2>/dev/null || [ -n "$("$lsappinfo" find "pid=$pid" 2>/dev/null)" ]
-}
+listed() { [ -n "$("$lsappinfo" find "pid=$pid" 2>/dev/null)" ]; }
 i=0
-while running && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+i=0
+while listed && [ "$i" -lt 40 ]; do sleep 0.05; i=$((i + 1)); done
 "$open" -n "$bundle" --args "$@" || exec "$exe" "$@""#;
 
 /// Takes over the restarts of the program from Tauri.
@@ -192,6 +193,29 @@ mod tests {
         assert!(!out.exists());
         fs::remove_file(listed).unwrap();
         assert!(waiter.wait().unwrap().success());
+        assert_eq!(fs::read_to_string(out).unwrap(), "opened\n");
+    }
+
+    #[test]
+    fn opens_the_bundle_when_macos_never_stops_listing_the_old_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        let mut old = Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = old.id();
+        old.wait().unwrap();
+        let open = script(
+            dir.path().join("open"),
+            &format!("echo opened > '{}'", out.display()),
+        );
+        let tools = Tools {
+            // Prints its arguments, so it lists the process at every poll.
+            lsappinfo: Path::new("/bin/echo"),
+            open: &open,
+        };
+        let start = std::time::Instant::now();
+        let mut waiter = spawn(&tools, pid, dir.path(), Path::new("/unused"), &[]).unwrap();
+        assert!(waiter.wait().unwrap().success());
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
         assert_eq!(fs::read_to_string(out).unwrap(), "opened\n");
     }
 
