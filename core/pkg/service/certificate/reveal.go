@@ -36,10 +36,10 @@ type PEM struct {
 // It is for Core code that connects with a certificate itself, which must never send
 // the private keys to a client. Reveal reads a file certificate of the Core's rack from
 // its path, and its private key from the Core's secrets folder. It returns
-// query.ErrNotFound when a certificate or the secret of its private key does not exist,
-// and a validation error for a file certificate of another rack. When it cannot read a
-// certificate from a path, it logs the cause, and returns one validation error that is
-// the same for each cause.
+// query.ErrNotFound when a certificate or the stored secret of its private key does not
+// exist, and a validation error for a file certificate of another rack. When it cannot
+// read a file, it logs the cause, and returns a validation error that is the same for
+// each cause.
 func (s *Service) Reveal(ctx context.Context, snap gorp.Snapshot, keys ...Key) (
 	map[Key]PEM,
 	error,
@@ -99,7 +99,7 @@ func (s *Service) reveal(c Certificate, values map[secret.Key][]byte) (PEM, erro
 				zap.Error(err),
 			)
 			return PEM{}, validate.Errorf(
-				"the Core cannot read a certificate from %s. Make sure that the file "+
+				"the Core cannot read a certificate from `%s`. Make sure that the file "+
 					"exists, that the user who runs the Core can read it, and that it "+
 					"is a PEM or DER certificate of at most 1 MiB. The log of the Core "+
 					"gives the cause",
@@ -111,7 +111,19 @@ func (s *Service) reveal(c Certificate, values map[secret.Key][]byte) (PEM, erro
 			if p.PrivateKey, err = s.cfg.Secret.ReadFile(
 				*v.PrivateKeyFile,
 			); err != nil {
-				return PEM{}, err
+				s.cfg.L.Warn(
+					"failed to read a private key file",
+					zap.String("name", v.Name),
+					zap.String("file", *v.PrivateKeyFile),
+					zap.Error(err),
+				)
+				return PEM{}, validate.Errorf(
+					"the Core cannot read the private key file `%s`. Make sure that "+
+						"the Core has a secrets folder, that the folder holds the "+
+						"file, and that the user who runs the Core can read it. The "+
+						"log of the Core gives the cause",
+					*v.PrivateKeyFile,
+				)
 			}
 		}
 		return p, nil

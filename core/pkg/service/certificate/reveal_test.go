@@ -12,8 +12,10 @@ package certificate_test
 import (
 	"encoding/pem"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing/fstest"
 	"time"
 	"uuid"
@@ -124,47 +126,87 @@ var _ = Describe("Reveal", func() {
 		data := "comment\n" + string(key) + pemText
 		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText)))
 	})
+	// expectLogged expects one log entry with message, with the string fields and an
+	// error that cause matches.
+	expectLogged := func(
+		message string,
+		fields map[string]string,
+		cause OmegaMatcher,
+	) {
+		GinkgoHelper()
+		matchers := []OmegaMatcher{
+			HaveField("Context", ContainElement(HaveField("Interface", cause))),
+		}
+		for k, v := range fields {
+			matchers = append(matchers,
+				HaveField("ContextMap()", HaveKeyWithValue(k, v)))
+		}
+		Expect(logs.FilterMessage(message).All()).To(ConsistOf(SatisfyAll(matchers...)))
+	}
 	DescribeTable(
 		"Should log why it cannot read a path, and return the same error for "+
 			"each cause",
-		func(ctx SpecContext, path func() string, cause string) {
+		func(ctx SpecContext, path func() string, cause OmegaMatcher) {
 			c := e.create(ctx, atPath(coreRack, path()), nil)
 			Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(fmt.Sprintf(
 					`read certificate "Plant": the Core cannot read a certificate from `+
-						"%s. Make sure that the file exists, that the user who runs the "+
-						"Core can read it, and that it is a PEM or DER certificate of at "+
-						"most 1 MiB. The log of the Core gives the cause",
+						"`%s`. Make sure that the file exists, that the user who runs "+
+						"the Core can read it, and that it is a PEM or DER certificate "+
+						"of at most 1 MiB. The log of the Core gives the cause",
 					fileOf(c).Path,
 				)),
 			))
-			Expect(logs.FilterMessage("failed to read a certificate file").All()).To(
-				ConsistOf(HaveField("ContextMap()", SatisfyAll(
-					HaveKeyWithValue("name", "Plant"),
-					HaveKeyWithValue("path", fileOf(c).Path),
-					HaveKeyWithValue("error", ContainSubstring(cause)),
-				))),
+			expectLogged(
+				"failed to read a certificate file",
+				map[string]string{"name": "Plant", "path": fileOf(c).Path},
+				cause,
 			)
 		},
 		Entry("a missing file", func() string {
 			return filepath.Join(GinkgoT().TempDir(), "missing.pem")
-		}, "no such file"),
+		}, MatchError(fs.ErrNotExist)),
 		Entry("a folder", func() string { return GinkgoT().TempDir() },
-			"is not a regular file"),
+			MatchError(ContainSubstring("is not a regular file"))),
 		Entry("a file with no permission", func() string {
+			if runtime.GOOS == "windows" {
+				Skip("Windows gives a file no read permission")
+			}
+			if os.Geteuid() == 0 {
+				Skip("root reads every file")
+			}
 			path := fileOf(holding([]byte(pemText))).Path
 			Expect(os.Chmod(path, 0)).To(Succeed())
 			return path
-		}, "permission denied"),
+		}, MatchError(fs.ErrPermission)),
 		Entry("a file with no certificate", func() string {
 			return fileOf(holding([]byte("not a certificate"))).Path
-		}, "holds no certificate"),
+		}, MatchError(ContainSubstring("holds no certificate"))),
 		Entry("a file larger than 1 MiB", func() string {
 			data := append([]byte(pemText), make([]byte, 1<<20)...)
 			return fileOf(holding(data)).Path
-		}, "is larger than 1048576 bytes"),
+		}, MatchError(ContainSubstring("is larger than 1048576 bytes"))),
 	)
+	It("Should log why it cannot read a private key file", func(ctx SpecContext) {
+		c := onDisk(coreRack)
+		variant := fileOf(c)
+		variant.PrivateKeyFile = new("missing.pem")
+		c.Variant = variant
+		c = e.create(ctx, c, nil)
+		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(`read certificate "Plant": the Core cannot read the private `+
+				"key file `missing.pem`. Make sure that the Core has a secrets "+
+				"folder, that the folder holds the file, and that the user who runs "+
+				"the Core can read it. The log of the Core gives the cause"),
+		))
+		expectLogged(
+			"failed to read a private key file",
+			map[string]string{"name": "Plant", "file": "missing.pem"},
+			MatchError(fs.ErrNotExist),
+		)
+	})
 	It("Should refuse a file certificate of another rack", func(ctx SpecContext) {
 		c := e.create(ctx, onDisk(otherRack), nil)
 		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
