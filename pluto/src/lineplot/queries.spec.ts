@@ -691,6 +691,30 @@ describe("lineplot queries", () => {
       });
     });
 
+    it("useRangeColors gives the reference to a library color once the color loads", async () => {
+      const created = await createPlot();
+      const { key } = await client.colors.create({
+        name: `lp_${uuid.create()}`,
+        light: "#112233",
+      });
+      const stored = { type: "named" as const, key };
+      const range = { variant: "key" as const, key: uuid.create(), color: stored };
+      await client.linePlots.dispatch(created.key, [lineplot.addRange({ range })]);
+      const cold = await createColdWrapper();
+      const { result: plot } = await renderHookSuspended(
+        () => LinePlot.use({ key: created.key }),
+        { wrapper: cold },
+      );
+      await waitFor(() => expect(plot.current?.ranges).toHaveLength(1));
+      const renders: LinePlot.ResolvedColor[] = [];
+      renderHook(() => renders.push(...LinePlot.useRangeColors({ key: created.key })), {
+        wrapper: cold,
+      });
+      await waitFor(() => expect(renders.at(-1)?.pickedColor).toEqual(stored));
+      expect(renders.at(-1)?.color).toEqual(color.construct("#112233"));
+      expect(renders[0].pickedColor).toBeUndefined();
+    });
+
     it("useYAxisChannels returns one axis's channels and updates after setChannels", async () => {
       const keys = [await createChannel(), await createChannel()];
       const created = await createPlot();
