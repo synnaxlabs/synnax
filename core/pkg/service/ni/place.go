@@ -209,17 +209,22 @@ func (p placer) numbered(
 	return config.Fit{Edits: sets}, nil
 }
 
-// typeOf returns the type tag of a channel, as configs store it.
-func typeOf[T ~string](ch any) (T, error) {
-	var tag struct {
-		Type T `json:"type"`
-	}
+// tagsOf returns the fields of T that a channel has, as configs store them.
+func tagsOf[T any](ch any) (tags T, err error) {
 	b, err := json.Marshal(ch)
 	if err != nil {
-		return "", err
+		return tags, err
 	}
-	err = json.Unmarshal(b, &tag)
-	return tag.Type, err
+	err = json.Unmarshal(b, &tags)
+	return tags, err
+}
+
+// typeOf returns the type tag of a channel, as configs store it.
+func typeOf[T ~string](ch any) (T, error) {
+	tags, err := tagsOf[struct {
+		Type T `json:"type"`
+	}](ch)
+	return tags.Type, err
 }
 
 // typeWords returns the words for the channels of a type, such as "thermocouple
@@ -283,11 +288,15 @@ func (p placer) analogRead(
 		}
 		return config.Fit{Edits: setDevice(aiDevice(ch), at.Device)}, nil
 	}
-	t, err := typeOf[device.AIChannelType](ch)
+	// Only some types, such as voltage, have a terminal configuration.
+	tags, err := tagsOf[struct {
+		Type           device.AIChannelType  `json:"type"`
+		TerminalConfig device.TerminalConfig `json:"terminal_config"`
+	}](ch)
 	if err != nil {
 		return config.Fit{}, err
 	}
-	terminal := aiField[device.TerminalConfig](ch, "TerminalConfig")
+	terminal := tags.TerminalConfig
 	if terminal == device.TerminalConfigCfgDefault {
 		terminal = ""
 	}
@@ -295,7 +304,7 @@ func (p placer) analogRead(
 		device: aiDevice(ch), port: aiField[uint16](ch, "Port"),
 	}, analogInputPorts, at, func(h *device.Hardware) []port {
 		return lo.Map(h.AnalogInputs, func(p device.AnalogInputPort, _ int) port {
-			refuses := refusesType(p.Types, t)
+			refuses := refusesType(p.Types, tags.Type)
 			if refuses == "" && terminal != "" && !takes(p.TerminalConfigs, terminal) {
 				refuses = string(terminal) + " inputs"
 			}

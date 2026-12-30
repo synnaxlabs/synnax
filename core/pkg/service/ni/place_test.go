@@ -203,7 +203,7 @@ var _ = Describe("Placement", func() {
 						{
 							Port: 1,
 							Types: []device.AIChannelType{
-								"ai_voltage", "ai_current", "ai_accel",
+								"ai_voltage", "ai_current", "ai_accel", "ai_rtd",
 							},
 							TerminalConfigs: []device.TerminalConfig{"RSE"},
 						},
@@ -259,6 +259,8 @@ var _ = Describe("Placement", func() {
 						"type": "ai_voltage", "terminal_config": "Cfg_Default",
 						"range": rng(0, 1),
 					}),
+				Entry("a type with no terminal configuration", "analog read", "ai1",
+					map[string]any{"type": "ai_rtd"}),
 				Entry("a current input with an external shunt, whatever its range",
 					"analog read", "ai1", map[string]any{
 						"type": "ai_current", "terminal_config": "RSE",
