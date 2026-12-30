@@ -19,8 +19,8 @@
 
 namespace driver::opcua::certificate {
 namespace {
-const std::string CURRENT_SUFFIX = " OPC UA Driver certificate";
-const std::string NEXT_SUFFIX = " next OPC UA Driver certificate";
+const std::string CURRENT_NAME = "OPC UA Driver certificate";
+const std::string NEXT_NAME = "next OPC UA Driver certificate";
 
 synnax::certificate::Details details_of(const x::x509::Certificate &cert) {
     return {
@@ -46,9 +46,10 @@ x::errors::Error Records::sync(const std::string &rack_name) {
     if (err) return err;
     std::vector<synnax::certificate::FileCertificate> wanted;
     std::vector<std::pair<std::string, std::string>> state;
+    const auto prefix = rack_name.empty() ? "" : rack_name + " ";
     for (std::size_t i = 0; i < ids.size(); i++) {
         synnax::certificate::FileCertificate file;
-        file.name = rack_name + (i == 0 ? CURRENT_SUFFIX : NEXT_SUFFIX);
+        file.name = prefix + (i == 0 ? CURRENT_NAME : NEXT_NAME);
         file.path = this->store->cert_path(ids[i]).string();
         file.details = details_of(ids[i].certificate);
         file.rack = this->rack;
