@@ -210,31 +210,33 @@ func (s *Symbol) Field(name string) *Symbol {
 	return s.Parent.FindChild(FieldName(s.Name, name))
 }
 
-// Values returns the symbols that hold the value of s: each field of the struct that s
-// holds, or s itself when it holds none.
-func (s *Symbol) Values() []*Symbol {
-	if !s.HoldsStruct() {
-		return []*Symbol{s}
+// InFunctionBody reports whether s is in the body of a func declaration. A flow
+// expression is also a function, but it is in no body.
+func (s *Symbol) InFunctionBody() bool {
+	fn, err := s.ClosestAncestorOfKind(KindFunction)
+	if err != nil {
+		return false
 	}
-	var fields []*Symbol
-	for _, f := range s.Struct.Type.Inputs {
-		if field := s.Field(f.Name); field != nil {
-			fields = append(fields, field)
-		}
+	_, ok := fn.AST.(parser.IFunctionDeclarationContext)
+	return ok
+}
+
+// Holder returns the variable or parameter whose struct has the field s, or nil when s
+// is no field.
+func (s *Symbol) Holder() *Symbol {
+	head, _, dotted := strings.Cut(s.Name, ".")
+	if !dotted || s.Parent == nil {
+		return nil
 	}
-	return fields
+	if holder := s.Parent.FindChild(head); holder != nil && holder.HoldsStruct() {
+		return holder
+	}
+	return nil
 }
 
 // IsField reports whether s is a field of the struct that a variable or parameter
 // holds.
-func (s *Symbol) IsField() bool {
-	head, _, dotted := strings.Cut(s.Name, ".")
-	if !dotted || s.Parent == nil {
-		return false
-	}
-	holder := s.Parent.FindChild(head)
-	return holder != nil && holder.HoldsStruct()
-}
+func (s *Symbol) IsField() bool { return s.Holder() != nil }
 
 // FlatParams returns params with each struct parameter replaced by its fields.
 func FlatParams(params types.Params) types.Params {

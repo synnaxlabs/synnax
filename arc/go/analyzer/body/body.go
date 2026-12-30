@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/function"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
@@ -159,6 +160,13 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 		}
 		analyzeRebind(ctx.Child(assign), sym, target)
 	case sym.IsValueVariable():
+		if holder := sym.Holder(); holder != nil && assign.Expression() != nil {
+			name := parser.AssignmentName(assign)
+			field := types.Param{Name: name.Tail, Type: sym.Type}
+			if !structs.CheckValue(ctx, holder.Struct, field, assign.Expression()) {
+				return
+			}
+		}
 		statement.AnalyzeAssignment(ctx.Child(assign))
 		if expr := assign.Expression(); expr != nil &&
 			statement.CastConstValue(ctx, expr, sym.Type) == nil {

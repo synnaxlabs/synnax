@@ -88,6 +88,7 @@ func declareField(
 	sym := ctx.Scope.FindChild(name)
 	// Only a variable outside a function is computed.
 	if sym != nil && sym.IsComputed() && sym.Type.IsValid() {
-		inferValueKind(fieldCtx, sym, expr)
+		// A post-pass rejects a value that follows a channel.
+		bindValue(fieldCtx, sym, expr)
 	}
 }
