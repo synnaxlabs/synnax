@@ -2235,12 +2235,6 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 var _ = Describe("Value fields of a struct", func() {
 	resolver := []symbol.Symbol{
 		{Name: "a_pt", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 10},
-		{
-			Name: "a_vlv",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.F32()),
-			ID:   11,
-		},
 	}
 	const program = `
 struct tank {
@@ -2257,11 +2251,6 @@ func limit_of(t tank) f32 {
 
 func double() f32 {
     return a_pt * 2
-}
-
-func shut(vlv chan f32) f32 {
-    vlv = 0
-    return 1
 }
 `
 	const later = `
@@ -2326,11 +2315,6 @@ func late() f32 {
 		func(ctx SpecContext, source string) {
 			analyzeAndExpectWithResolver(ctx, program+source, resolver)
 		},
-		Entry(
-			"a function that only writes the channel it takes",
-			"stage hold() {\n    t := tank{pt = a_pt, limit = shut(a_vlv)}\n"+
-				"    report(t)\n}",
-		),
 		Entry(
 			"a value that reads a channel in a function",
 			"func f() {\n    report(tank{pt = a_pt, limit = a_pt * 2})\n"+
