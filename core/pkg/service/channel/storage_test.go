@@ -475,7 +475,7 @@ var _ = Describe("Stored samples", func() {
 		Expect(svc.StoredUnits(
 			ctx,
 			data.Key(),
-			(2 * telem.SecondTS).Range(3*telem.SecondTS),
+			(2 * telem.SecondTS).Range(2*telem.SecondTS+1),
 		)).To(Equal([]channel.UnitKey{4}))
 	})
 

@@ -1825,13 +1825,6 @@ var _ = Describe("Engine", func() {
 					return channelSvc.NewWriter(tx).Create(ctx, &ch)
 				})).To(Succeed())
 				probe, waitLive := openProbe(ctx)
-				cfg, sent := liveConfig()
-				stop := stream(
-					ctx,
-					open(ctx, channel.Keys{ch.Key(), probe.Key()}, cfg),
-					ingest.Positions{ch.Key(): at(0), probe.Key(): at(0)},
-				)
-				waitLive(sent)
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Keys:             channel.Keys{ch.Key()},
 					Units:            map[channel.Key]string{ch.Key(): "bar"},
@@ -1843,8 +1836,19 @@ var _ = Describe("Engine", func() {
 				put(w, []int{1}, map[channel.Key]telem.Series{
 					ch.Key(): telem.NewSeriesV(2.0),
 				})
-				Eventually(points(ch)).
-					Should(Equal([]fake.Point{point(at(1), 200.0)}))
+				cfg, sent := liveConfig()
+				stop := stream(
+					ctx,
+					open(ctx, channel.Keys{ch.Key(), probe.Key()}, cfg),
+					ingest.Positions{ch.Key(): at(0), probe.Key(): at(0)},
+				)
+				waitLive(sent)
+				put(w, []int{2}, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeriesV(3.0),
+				})
+				Eventually(points(ch)).Should(Equal([]fake.Point{
+					point(at(1), 200.0), point(at(2), 300.0),
+				}))
 				Expect(w.Close()).To(Succeed())
 				Expect(stop()).To(Succeed())
 			})
