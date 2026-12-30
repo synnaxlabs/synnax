@@ -21,8 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // slotPrefix returns the prefix of the names of the channels that a deploy makes for an
@@ -33,10 +31,8 @@ func slotPrefix(
 	servers *server.Service,
 	key *server.Key,
 ) (func(ic icd.ICD, wm *icd.WriteMessage) string, error) {
-	if key == nil {
-		return nil, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a server"), "device",
-		)
+	if err := config.CheckChosen(key, "server"); err != nil {
+		return nil, err
 	}
 	var srv server.Server
 	if err := servers.NewRetrieve().

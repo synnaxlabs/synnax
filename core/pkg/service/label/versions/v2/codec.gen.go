@@ -16,6 +16,7 @@ import "github.com/synnaxlabs/x/encoding/orc"
 // EncodeOrc writes the value to w in the Orc binary format.
 func (lv Label) EncodeOrc(w *orc.Writer) error {
 	w.Write(lv.Key[:])
+	w.String(lv.Handle)
 	w.String(lv.Name)
 	if err := lv.Color.EncodeOrc(w); err != nil {
 		return err
@@ -27,6 +28,9 @@ func (lv Label) EncodeOrc(w *orc.Writer) error {
 func (lv *Label) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(lv.Key[:]); err != nil {
+		return err
+	}
+	if lv.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if lv.Name, err = r.String(); err != nil {
