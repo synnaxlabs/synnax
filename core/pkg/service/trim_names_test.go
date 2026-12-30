@@ -292,8 +292,12 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 		forgetApplied(ctx, n.DB, "Arc", "v63_trim_names")
 		forgetApplied(ctx, n.DB, "Composition", "v63_number_duplicate_names")
 		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(l.Arc.NewRetrieve().Entries(&stored).Exec(ctx, n.DB)).To(Succeed())
-		names := lo.Map(stored, func(a arc.Arc, _ int) string { return a.Base().Name })
+		var upgraded []arc.Arc
+		Expect(l.Arc.NewRetrieve().Entries(&upgraded).Exec(ctx, n.DB)).To(Succeed())
+		names := lo.Map(
+			upgraded,
+			func(a arc.Arc, _ int) string { return a.Base().Name },
+		)
 		Expect(names).To(ConsistOf("Pump", "Pump (1)"))
 	})
 
