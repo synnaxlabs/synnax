@@ -557,8 +557,11 @@ export class Client {
    * Gives another user a new password, deletes their API keys, provider links, and
    * invites, and ends every session they have.
    * @throws {AccessDeniedError} when the caller may not update and delete the user.
+   * @throws {NotFoundError} when the user does not exist.
    * @throws {ValidationError} when the user is the caller, when the password is missing
    * for a user that has one or given for a user that has none, or when it is too common.
+   * @throws {Error} when the password does not have 15 to 256 characters. The client
+   * checks it before it sends the request.
    */
   async resetCredentials(params: ResetCredentialsParams): Promise<void> {
     await this.client.send(

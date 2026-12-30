@@ -39,6 +39,8 @@ export const Reset = ({ subject, onMessage }: ResetProps): ReactElement | null =
   const refreshKeys = Credential.APIKey.useRefresh();
   const refreshLinks = Credential.OIDC.useRefresh();
   const refreshInvites = Credential.OIDC.Invite.useRefresh();
+  const refreshSessions = Credential.Session.useRefresh();
+  const refreshPasswords = Credential.Password.useRefresh();
   const [password, setPassword] = useState("");
   const confirm = Modals.useConfirm();
   const reset = Credential.useReset({
@@ -57,8 +59,11 @@ export const Reset = ({ subject, onMessage }: ResetProps): ReactElement | null =
       refreshKeys({ subject });
       refreshLinks({ subject });
       refreshInvites({ subject });
+      refreshSessions({ subject });
       onMessage("Successfully reset sign-in");
     },
+    // The Core refuses the reset when the user got or lost a password since this read.
+    afterFailure: () => refreshPasswords({ subject }),
   });
   Modals.useBusy(reset.variant === "loading");
   if (client == null || own || !canUpdate || !canDelete || passwords == null)
@@ -75,7 +80,7 @@ export const Reset = ({ subject, onMessage }: ResetProps): ReactElement | null =
       <Text.Text level="small" color={9}>
         {hasPassword
           ? "Sets a new password, deletes the API keys, provider links, and invite, and ends every session."
-          : "Deletes the API keys, provider links, and invite, and ends every session."}
+          : "Deletes the API keys, provider links, and invite, and ends every session. The user then needs a new invite to log in."}
       </Text.Text>
       <Flex.Box x wrap justify="end" align="end">
         {hasPassword && (

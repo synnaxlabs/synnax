@@ -204,6 +204,10 @@ The Core sets the password, deletes the user's API keys, provider links, and inv
 ends every session. A script or a Driver that uses one of the keys stops until you give
 it a new one. You cannot reset yourself.
 
+An account that the reset unlinked cannot log in until you create an
+[invite](#invite-a-user) for the user, or the user logs in with the new password and
+links it again.
+
 <Client.Tabs>
 
   <Fragment slot="python">
