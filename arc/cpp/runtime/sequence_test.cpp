@@ -2768,6 +2768,37 @@ TEST(ChannelBraceInputsTest, WritesEachValueToTheChannel) {
     %start_cmd% => main())");
 }
 
+/// @brief it should write a channel input with an arrow in a function body.
+TEST(ChannelBraceInputsTest, WritesEachValueToTheChannelWithAnArrow) {
+    channel_brace_inputs::run_write(R"(
+    func writer(channel chan f32) {value f32} {
+        value -> channel
+    }
+    sequence main() {
+        stage s1 {
+            %data_ch% -> writer(channel=%sink_ch%)
+        }
+    }
+    %start_cmd% => main())");
+}
+
+/// @brief it should write a channel field of a struct input with an arrow in a
+/// function body.
+TEST(ChannelBraceInputsTest, WritesEachValueToAStructFieldWithAnArrow) {
+    channel_brace_inputs::run_write(R"(
+    struct rig { sink chan f32, offset f32 }
+    rig_a := rig{sink = %sink_ch%, offset = 1.0}
+    func writer(r rig) {value f32} {
+        value + r.offset - 1.0 -> r.sink
+    }
+    sequence main() {
+        stage s1 {
+            %data_ch% -> writer(r=rig_a)
+        }
+    }
+    %start_cmd% => main())");
+}
+
 TEST(ChannelBraceInputsTest, WritesEachValueThroughAChannelAlias) {
     channel_brace_inputs::run_write(R"(
     func writer(channel chan f32) {value f32} {

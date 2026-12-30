@@ -237,6 +237,23 @@ trig -> f()
 		Expect(readAll[int32](fr, count)).To(Equal([]int32{8}))
 	})
 
+	It("Should write a channel field of a struct parameter", func(ctx SpecContext) {
+		h := newRuntimeHarness(
+			ctx,
+			"struct tank { cmd chan f64, gain f64 }\n"+
+				"tank_a := tank{cmd = out, gain = 2.0}\n"+
+				"func f(t tank) {\nx * t.gain -> t.cmd\n-1.0 -> t.cmd\n}\n"+
+				"trig -> f(t=tank_a)\n",
+			resolver, digests...,
+		)
+		defer h.Close(ctx)
+		h.Ingest(x, telem.NewSeriesV(4.0))
+		h.Ingest(trig, telem.NewSeriesV[uint8](1))
+		h.Tick(ctx, telem.Millisecond)
+		fr, _ := h.Flush()
+		Expect(readAll[float64](fr, out)).To(Equal([]float64{8, -1}))
+	})
+
 	// Old programs hold this, so a stage keeps its reading.
 	It("Should continue a call with the next line in a stage", func(ctx SpecContext) {
 		h := newRuntimeHarness(
