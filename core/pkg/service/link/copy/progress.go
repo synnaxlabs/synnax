@@ -177,16 +177,6 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 			p.kept.Add(c.Key, c.TimeRange, end)
 		}
 	case framer.HistoryLost, framer.HistoryExpired:
-		end := r.cfg.Channel.End(c.Key)
-		if end >= c.TimeRange.End {
-			// Storage still reports each older sample as late.
-			return
-		}
-		for _, p := range r.all() {
-			if p.deletes.AddKept(c.Key, c.TimeRange, end) {
-				p.unsaved.Store(true)
-			}
-		}
 	default:
 	}
 }
