@@ -332,40 +332,6 @@ describe("Input.Item", () => {
       }
     });
 
-    it("should keep the width of a short input and run its message under the row", () => {
-      const row = (helpText?: string): ReactElement => (
-        <div style={{ display: "flex", width: 600 }}>
-          <Input.Item label="Host" grow>
-            <Input.Text value="" onChange={vi.fn()} />
-          </Input.Item>
-          <Input.Item label="Port" helpText={helpText} status="error">
-            <Input.Numeric
-              value={1}
-              onChange={vi.fn()}
-              showDragHandle={false}
-              style={{ width: 80 }}
-              short
-            />
-          </Input.Item>
-        </div>
-      );
-      const { rerender } = render(row());
-      const rects = () =>
-        [textbox("Host"), textbox("Port")].map((el) =>
-          el.getBoundingClientRect().toJSON(),
-        );
-      const before = rects();
-      rerender(row("Port must be between 1 and 65535"));
-      expect(rects()).toEqual(before);
-      const range = document.createRange();
-      range.selectNodeContents(screen.getByText("Port must be between 1 and 65535"));
-      const text = range.getBoundingClientRect();
-      const [, port] = rects();
-      expect(range.getClientRects()).toHaveLength(1);
-      expect(text.left).toBeLessThan(port.left);
-      expect(text.right).toBeLessThanOrEqual(port.left + 80);
-    });
-
     it("should leave an input undescribed while it has no message", () => {
       render(item({ showLabel: true, showHelpText: true }));
       expect(textbox("Line").getAttribute("aria-describedby")).toBeNull();

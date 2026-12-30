@@ -49,7 +49,7 @@ export const formSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["localPort"],
-        message: "Local port is required when the device has no remote",
+        message: Address.PORT_REQUIRED_MESSAGE,
       });
   });
 

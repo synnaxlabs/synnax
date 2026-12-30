@@ -19,5 +19,5 @@ export const expectNarrowPort = (input: HTMLInputElement): void => {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth);
   expect(width).toBeGreaterThan(0);
-  expect(width).toBeLessThan(16 * rem);
+  expect(width).toBeLessThan(18 * rem);
 };

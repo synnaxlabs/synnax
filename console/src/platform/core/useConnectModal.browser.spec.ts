@@ -148,7 +148,22 @@ describe("useConnectModal", () => {
       await waitFor(() => expect(savedCore(store, "PortTest")?.port).toEqual(65535));
     });
 
-    it("should be only as wide as the top port", async () => {
+    it("should wrap the error of a stored port above the range under the input", async () => {
+      const alpha = createCore("Alpha", { port: 70000 });
+      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
+      const width = () => connectPortInput().getBoundingClientRect().width;
+      const before = width();
+      fireEvent.click(findButton("Save"));
+      const message = await screen.findByText("Port must be between 1 and 65535");
+      expect(width()).toEqual(before);
+      const frame = connectPortInput().closest(".lyra-input");
+      if (frame == null) throw new Error("the port input has no frame");
+      expect(message.getBoundingClientRect().right).toBeLessThanOrEqual(
+        frame.getBoundingClientRect().right,
+      );
+    });
+
+    it("should be narrow and fit the top port", async () => {
       await openConnect([]);
       fillConnectForm("PortTest", "localhost", "65535");
       const input = connectPortInput();
