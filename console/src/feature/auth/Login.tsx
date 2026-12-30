@@ -34,7 +34,7 @@ import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
-import { deep, errors, url } from "@synnaxlabs/x";
+import { deep, errors, strings, url } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type SubmitEvent,
@@ -77,7 +77,7 @@ const errorMessage = (status: connection.Status): string | undefined => {
   if (status.variant !== "error" || status.details.reason !== "auth") return undefined;
   const { error } = status.details;
   if (error == null || MissingCredentialsError.matches(error)) return undefined;
-  if (InvalidCredentialsError.matches(error)) return "Incorrect username or password.";
+  if (InvalidCredentialsError.matches(error)) return "Incorrect username or password";
   if (
     InvalidTokenError.matches(error) ||
     ExpiredTokenError.matches(error) ||
@@ -447,7 +447,7 @@ export const Login = (): ReactElement => {
           addStatus({
             variant: "error",
             message: "Failed to save session",
-            description: `Your username and password work now. Log in with them. ${errors.fromUnknown(e).message}`,
+            description: `Your username and password work now. Log in with them. ${strings.completeSentence(errors.fromUnknown(e).message)}`,
           });
           return;
         }

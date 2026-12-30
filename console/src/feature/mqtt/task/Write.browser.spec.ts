@@ -1168,7 +1168,7 @@ describe("MQTT Write form", () => {
         await renderPayload({ format: "binary", fields });
         const group = await fieldGroup(high.name);
         await group.findByText(
-          "A fixed multiplexor does not select this field, so the task does not send it.",
+          "A fixed multiplexor does not select this field, so the task does not send it",
         );
         expect(group.queryByText(/Sends its default/)).toBeNull();
         expect(group.queryByText(/needs a channel or a value/)).toBeNull();
@@ -1260,7 +1260,7 @@ describe("MQTT Write form", () => {
         await screen.findByText("Task cannot start");
         const group = await fieldGroup(low.name);
         await group.findByText(
-          "A fixed multiplexor does not select this field, so it cannot take a channel.",
+          "A fixed multiplexor does not select this field, so it cannot take a channel",
         );
         fireEvent.click(group.getByRole("button", { name: "Remove channel" }));
         await waitFor(async () => {
@@ -1315,14 +1315,14 @@ describe("MQTT Write form", () => {
         await screen.findByText("Task cannot start");
         const group = await fieldGroup(low.name);
         await group.findByText(
-          "A fixed multiplexor does not select this field, so it cannot take a channel.",
+          "A fixed multiplexor does not select this field, so it cannot take a channel",
         );
         expect(
           group
             .getByRole("button", { name: "Remove channel" })
             .getAttribute("aria-disabled"),
         ).toBe("true");
-        group.getByText("A message needs at least one field on a channel.");
+        group.getByText("A message needs at least one field on a channel");
         const lowItem = screen.getByRole("treeitem", {
           name: new RegExp(`^${low.name}`),
         });
@@ -1428,7 +1428,7 @@ describe("MQTT Write form", () => {
         expect(
           (
             await group.findByText(
-              "This field has no default, so it needs a channel or a value.",
+              "This field has no default, so it needs a channel or a value",
             )
           ).classList,
         ).toContain("lyra--status-error");
@@ -1465,12 +1465,12 @@ describe("MQTT Write form", () => {
         );
         const lowGroup = await fieldGroup(low.name);
         await lowGroup.findByText(
-          "A fixed multiplexor does not select this field, so it cannot take a channel.",
+          "A fixed multiplexor does not select this field, so it cannot take a channel",
         );
         expect(lowGroup.queryByRole("button", { name: "Remove channel" })).toBeNull();
         const countGroup = await fieldGroup(count.name);
         await countGroup.findByText(
-          "The type of this field changed, so its value no longer fits.",
+          "The type of this field changed, so its value no longer fits",
         );
         expect(countGroup.queryByRole("button", { name: "Reset value" })).toBeNull();
       });
@@ -1513,10 +1513,10 @@ describe("MQTT Write form", () => {
         await screen.findByText("Task cannot start");
         const group = await fieldGroup(high.name);
         await group.findByText(
-          "A fixed multiplexor does not select this field, so the task does not send it.",
+          "A fixed multiplexor does not select this field, so the task does not send it",
         );
         await group.findByText(
-          "The type of this field changed, so its value no longer fits.",
+          "The type of this field changed, so its value no longer fits",
         );
         fireEvent.click(group.getByRole("button", { name: "Reset value" }));
         await waitFor(async () => {
@@ -1622,7 +1622,7 @@ describe("MQTT Write form", () => {
       const { draft } = await renderWrite([target]);
       const modeGroup = await fieldGroup(mode.name);
       fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
-      const help = "This field has no default, so it needs a channel or a value.";
+      const help = "This field has no default, so it needs a channel or a value";
       expect((await modeGroup.findByText(help)).classList).toContain(
         "lyra--status-error",
       );
@@ -1791,7 +1791,7 @@ describe("MQTT Write form", () => {
         await retype(client, messageOf(target), mode, "float");
         await screen.findByText("Task cannot start");
         await group.findByText(
-          "The type of this field changed, so its value no longer fits.",
+          "The type of this field changed, so its value no longer fits",
         );
         fireEvent.click(group.getByRole("button", { name: "Reset value" }));
         await waitFor(async () =>
@@ -1900,11 +1900,11 @@ describe("MQTT Write form", () => {
           "true",
         );
       expect(
-        group.getByText("A message needs at least one field on a channel."),
+        group.getByText("A message needs at least one field on a channel"),
       ).toBeTruthy();
       const openGroup = await fieldGroup(open.name);
       expect(
-        openGroup.queryByText("A message needs at least one field on a channel."),
+        openGroup.queryByText("A message needs at least one field on a channel"),
       ).toBeNull();
       expect(openGroup.getByText("Sends its default, False.")).toBeTruthy();
     });
@@ -2005,7 +2005,7 @@ describe("MQTT Write form", () => {
     });
 
     describe("the conversion of a number field", () => {
-      const CONVERSION = "The task sends (value − offset) ÷ scale.";
+      const CONVERSION = "The task sends (value − offset) ÷ scale";
 
       it("should say how a command channel's value converts", async () => {
         const setpoint = createField("setpoint", "float");

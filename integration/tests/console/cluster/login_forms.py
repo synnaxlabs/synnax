@@ -31,7 +31,7 @@ class LoginForms(ConsoleCase):
         password.fill("wrong-password")
         login_button.click(timeout=5000)
         self.console.layout.wait_for_visible(
-            self.page.get_by_text("Incorrect username or password.")
+            self.page.get_by_text("Incorrect username or password")
         )
 
         self.log("Submitting good credentials")

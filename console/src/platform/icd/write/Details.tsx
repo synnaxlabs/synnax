@@ -88,21 +88,21 @@ const FIELD_SECTIONS: Record<
   ),
 };
 
-const ONLY_CHANNEL_HELP = "A message needs at least one field on a channel.";
+const ONLY_CHANNEL_HELP = "A message needs at least one field on a channel";
 
 const UNSENT_HELP =
-  "A fixed multiplexor does not select this field, so the task does not send it.";
+  "A fixed multiplexor does not select this field, so the task does not send it";
 
 const UNSELECTED_CHANNEL_HELP =
-  "A fixed multiplexor does not select this field, so it cannot take a channel.";
+  "A fixed multiplexor does not select this field, so it cannot take a channel";
 
-const STALE_VALUE_HELP = "The type of this field changed, so its value no longer fits.";
+const STALE_VALUE_HELP = "The type of this field changed, so its value no longer fits";
 
-const REFUSED_VALUE_HELP = `This value selects no field on a channel. ${ONLY_CHANNEL_HELP}`;
+const REFUSED_VALUE_HELP = `This value selects no field on a channel. ${ONLY_CHANNEL_HELP}.`;
 
-const REFUSED_DEFAULT_HELP = `The default of this field selects no field on a channel. ${ONLY_CHANNEL_HELP}`;
+const REFUSED_DEFAULT_HELP = `The default of this field selects no field on a channel. ${ONLY_CHANNEL_HELP}.`;
 
-const NO_DEFAULT_HELP = "This field has no default, so it needs a channel or a value.";
+const NO_DEFAULT_HELP = "This field has no default, so it needs a channel or a value";
 
 interface MultiplexorValueProps {
   value: string;
@@ -431,7 +431,7 @@ export const ChannelError = ({
       <Status.Summary
         variant="error"
         message="This message sends no field on a channel"
-        description={`${ONLY_CHANNEL_HELP} The task cannot start until one is.`}
+        description={`${ONLY_CHANNEL_HELP}. The task cannot start until one is.`}
         center={false}
       />
       {!isPreview && (
