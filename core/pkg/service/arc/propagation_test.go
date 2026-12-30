@@ -433,7 +433,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
 			Expect(write(ctx, func(w arc.Writer) error {
-				return w.RenameFolder(ctx, d.Key, "pt_lib2")
+				return renameFolder(ctx, w, d.Key, "pt_lib2")
 			})).To(Succeed())
 			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
 		})
@@ -921,7 +921,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			)
 			Expect(client.Diagnostics()).To(BeEmpty())
 			Expect(write(ctx, func(w arc.Writer) error {
-				return w.RenameFolder(ctx, d.Key, "pt_core")
+				return renameFolder(ctx, w, d.Key, "pt_core")
 			})).To(Succeed())
 			Eventually(client.Diagnostics).ShouldNot(BeEmpty())
 		})

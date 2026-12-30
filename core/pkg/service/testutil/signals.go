@@ -53,6 +53,8 @@ type Signals struct {
 	Rack *rack.Service
 	// Channel holds the change channels that the Provider declares.
 	Channel *channel.Service
+	// Calculation stores the calculations of the service under test.
+	Calculation *calculation.Service
 	// Framer streams the change channels.
 	Framer *framer.Service
 	// Provider publishes the changes of the service under test. It writes nothing until
@@ -111,13 +113,14 @@ func OpenSignals(ctx context.Context) *Signals {
 		Framer:  node.Framer,
 	}))
 	return &Signals{
-		Node:     node,
-		Status:   stat,
-		Group:    groups,
-		Rack:     rackSvc,
-		Channel:  channelSvc,
-		Framer:   framerSvc,
-		Provider: provider,
+		Node:        node,
+		Status:      stat,
+		Group:       groups,
+		Rack:        rackSvc,
+		Channel:     channelSvc,
+		Calculation: calcSvc,
+		Framer:      framerSvc,
+		Provider:    provider,
 	}
 }
 

@@ -50,17 +50,6 @@ func (w Writer) CreateFolder(
 	return nil
 }
 
-// RenameFolder gives the folder with key the given name.
-func (w Writer) RenameFolder(
-	ctx context.Context,
-	key folder.Key,
-	name string,
-) error {
-	return w.ApplyFolder(ctx, key, folder.NewSetAction(
-		folder.SetPayload{Path: []string{"name"}, Value: name},
-	))
-}
-
 // ApplyFolder applies acts to the folder with key and attaches them to the
 // transaction of w. A move into another folder takes the folder into the project
 // of its parent, and a new project alone moves it to the root. Everything below the

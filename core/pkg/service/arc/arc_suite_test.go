@@ -167,6 +167,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	StartRun(svc.Run)
 })
 
+// renameFolder gives the folder with key the given name.
+func renameFolder(
+	ctx context.Context,
+	w arc.Writer,
+	key folder.Key,
+	name string,
+) error {
+	return w.ApplyFolder(ctx, key, folder.NewSetAction(
+		folder.SetPayload{Path: []string{"name"}, Value: name},
+	))
+}
+
 // rootFolder returns the folder that holds every Arc.
 func rootFolder(ctx SpecContext, tx gorp.Tx) folder.Folder {
 	GinkgoHelper()

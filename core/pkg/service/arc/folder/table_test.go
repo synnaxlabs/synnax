@@ -209,18 +209,27 @@ var _ = Describe("Table", func() {
 			)).To(Equal([]resource.Resource{named(d)}))
 		})
 
-		It(
-			"Should return a validation error for a malformed key",
-			func(ctx SpecContext) {
-				Expect(table.Resources().Retrieve(
-					ctx,
-					db,
-					[]resource.ID{{Type: resource.TypeArcFolder, Key: "bad"}},
-				)).Error().To(And(
+		DescribeTable("Should reject an invalid resource ID", func(
+			ctx SpecContext,
+			id resource.ID,
+			msg string,
+		) {
+			Expect(table.Resources().Retrieve(ctx, db, []resource.ID{id})).Error().
+				To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(`invalid Arc folder key "bad"`)),
+					MatchError(ContainSubstring(msg)),
 				))
-			},
+		},
+			Entry(
+				"of another type",
+				resource.ID{Type: resource.TypeChannel, Key: uuid.New().String()},
+				`must be an Arc folder, got "channel"`,
+			),
+			Entry(
+				"with a key that is not a UUID",
+				resource.ID{Type: resource.TypeArcFolder, Key: "bad"},
+				`invalid Arc folder key "bad"`,
+			),
 		)
 
 		It("Should list each folder by its name", func(ctx SpecContext) {
@@ -269,33 +278,4 @@ var _ = Describe("Table", func() {
 			Entry("at the root", false, "top"),
 		)
 	})
-})
-
-var _ = Describe("ResourceID", func() {
-	It("Should round-trip a key through its resource ID", func() {
-		key := uuid.New()
-		id := folder.ResourceID(key)
-		Expect(id.Type).To(Equal(resource.TypeArcFolder))
-		Expect(folder.KeyFromResourceID(id)).To(Equal(key))
-	})
-
-	DescribeTable(
-		"Should reject an invalid resource ID",
-		func(id resource.ID, msg string) {
-			Expect(folder.KeyFromResourceID(id)).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(msg)),
-			))
-		},
-		Entry(
-			"of another type",
-			resource.ID{Type: resource.TypeChannel, Key: uuid.New().String()},
-			`must be an Arc folder, got "channel"`,
-		),
-		Entry(
-			"with a key that is not a UUID",
-			resource.ID{Type: resource.TypeArcFolder, Key: "bad"},
-			`invalid Arc folder key "bad"`,
-		),
-	)
 })

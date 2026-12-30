@@ -85,7 +85,7 @@ var _ = Describe("Folders", func() {
 
 	Describe("Root", func() {
 		It("Should reject renaming the root", func(ctx SpecContext) {
-			Expect(w.RenameFolder(ctx, root, "Automations")).
+			Expect(renameFolder(ctx, w, root, "Automations")).
 				To(MatchError(ContainSubstring("root Arcs folder cannot be changed")))
 		})
 		It("Should reject moving the root", func(ctx SpecContext) {
@@ -140,7 +140,7 @@ var _ = Describe("Folders", func() {
 	Describe("Rename", func() {
 		It("Should rename a folder", func(ctx SpecContext) {
 			lib := createFolder(ctx, "lib", root)
-			Expect(w.RenameFolder(ctx, lib.Key, "core")).To(Succeed())
+			Expect(renameFolder(ctx, w, lib.Key, "core")).To(Succeed())
 			var res folder.Folder
 			Expect(svc.NewFolderRetrieve().
 				Where(folder.MatchKeys(lib.Key)).
@@ -151,7 +151,7 @@ var _ = Describe("Folders", func() {
 		It("Should reject a name used in the folder", func(ctx SpecContext) {
 			createFolder(ctx, "taken", root)
 			lib := createFolder(ctx, "lib", root)
-			Expect(w.RenameFolder(ctx, lib.Key, "taken")).
+			Expect(renameFolder(ctx, w, lib.Key, "taken")).
 				To(MatchError(ContainSubstring("already used")))
 		})
 	})

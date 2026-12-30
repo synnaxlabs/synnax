@@ -321,27 +321,6 @@ var _ = Describe("Projects", func() {
 			Expect(seen).To(HaveLen(2))
 			Expect(seen[1].Actions).To(Equal([]arc.Action{setProject(stand3)}))
 		})
-
-		It("Should broadcast the change to each entry of a moved folder", func(
-			ctx SpecContext,
-		) {
-			parent := createFolder(ctx, "interlocks", root, nil)
-			child := createFolder(ctx, "valves", parent.Key, nil)
-			rec := &Recorder[folder.Key, folder.Action]{}
-			DeferCleanup(svc.OnFolderAction(rec.Record))
-			Expect(write(ctx, func(w arc.Writer) error {
-				return w.WithDispatchKey("move").
-					ApplyFolder(ctx, parent.Key, setFolderProject(stand3))
-			})).To(Succeed())
-			seen := rec.Snapshot()
-			Expect(seen).To(HaveLen(2))
-			Expect(seen[0].Key).To(Equal(parent.Key))
-			Expect(seen[0].DispatchKey).To(Equal("move"))
-			Expect(seen[1].Key).To(Equal(child.Key))
-			Expect(seen[1].DispatchKey).To(BeEmpty())
-			Expect(seen[1].Actions).
-				To(Equal([]folder.Action{setFolderProject(stand3)}))
-		})
 	})
 
 	Describe("Names", func() {

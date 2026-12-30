@@ -17,15 +17,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Folder dispatch", func() {
-	type frame = actions.Scoped[folder.Key, folder.Action]
 	var (
 		root    folder.Key
 		a, b    folder.Folder
@@ -80,11 +77,6 @@ var _ = Describe("Folder dispatch", func() {
 		return write(ctx, func(w arc.Writer) error {
 			return w.ApplyFolder(ctx, key, acts...)
 		})
-	}
-	record := func() *Recorder[folder.Key, folder.Action] {
-		rec := &Recorder[folder.Key, folder.Action]{}
-		DeferCleanup(svc.OnFolderAction(rec.Record))
-		return rec
 	}
 	retrieve := func(ctx context.Context) folder.Folder {
 		GinkgoHelper()
@@ -157,53 +149,4 @@ var _ = Describe("Folder dispatch", func() {
 		Expect(err).
 			To(MatchError(ContainSubstring("root Arcs folder cannot be changed")))
 	})
-
-	It("Should broadcast a create and an applied batch", func(ctx SpecContext) {
-		rec := record()
-		d := createFolder(ctx, "created", b.Key)
-		Expect(apply(ctx, lib.Key, set("name", "core"))).To(Succeed())
-		frames := rec.Snapshot()
-		Expect(frames).To(Equal([]frame{
-			{
-				Key:         d.Key,
-				DispatchKey: "dk",
-				Seq:         frames[0].Seq,
-				ID:          frames[0].ID,
-				Actions: []folder.Action{
-					folder.NewCreateAction(folder.CreatePayload{Folder: d}),
-				},
-			},
-			{
-				Key:         lib.Key,
-				DispatchKey: "dk",
-				Seq:         frames[1].Seq,
-				ID:          frames[1].ID,
-				Actions:     []folder.Action{set("name", "core")},
-			},
-		}))
-	})
-
-	DescribeTable("Should broadcast the set that an edit route applies", func(
-		ctx SpecContext,
-		edit func(context.Context, arc.Writer) error,
-		path string,
-		value func() any,
-	) {
-		rec := record()
-		Expect(write(ctx, func(w arc.Writer) error {
-			return edit(ctx, w)
-		})).To(Succeed())
-		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(1))
-		Expect(frames[0].Key).To(Equal(lib.Key))
-		Expect(frames[0].Actions).
-			To(Equal([]folder.Action{set(path, value())}))
-	},
-		Entry("for a rename", func(ctx context.Context, w arc.Writer) error {
-			return w.RenameFolder(ctx, lib.Key, "core")
-		}, "name", func() any { return "core" }),
-		Entry("for a move", func(ctx context.Context, w arc.Writer) error {
-			return w.Move(ctx, a.Key, b.Key, lib.ResourceID())
-		}, "parent", func() any { return b.Key }),
-	)
 })

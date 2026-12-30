@@ -1373,14 +1373,6 @@ func (s *Service) OnAction(
 	return s.state.OnChange(handler)
 }
 
-// OnFolderAction calls handler with each folder action batch that a transaction
-// attaches, after the transaction commits. It has the contract of OnAction.
-func (s *Service) OnFolderAction(
-	handler func(context.Context, actions.Scoped[folder.Key, folder.Action]),
-) observe.Disconnect {
-	return s.folderState.OnChange(handler)
-}
-
 // NewWriter opens a new writer for creating, updating, and deleting Arcs in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
