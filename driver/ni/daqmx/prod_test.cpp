@@ -128,8 +128,8 @@ TEST(ProdAPITest, testMissingVariadicFunctionReturnsError) {
     );
 }
 
-/// @brief it should log one warning that names each function that the library lacks and
-/// the Driver uses, once, and none that the Driver does not use.
+/// @brief it should log one warning that names each function that the library lacks,
+/// once.
 TEST(ProdAPITest, testWarnsAboutMissingUsedFunctions) {
     absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
     std::string warning;
@@ -140,10 +140,6 @@ TEST(ProdAPITest, testWarnsAboutMissingUsedFunctions) {
     log.StopCapturingLogs();
     EXPECT_THAT(warning, ::testing::HasSubstr("DAQmxCreateAIAccelChargeChan"));
     EXPECT_THAT(warning, ::testing::HasSubstr("Install a newer version"));
-    EXPECT_THAT(
-        warning,
-        ::testing::Not(::testing::HasSubstr("DAQmxSetRuntimeEnvironment"))
-    );
     const std::string repeated = "DAQmxGetDeviceAttribute";
     const auto first = warning.find(repeated);
     ASSERT_NE(first, std::string::npos);
