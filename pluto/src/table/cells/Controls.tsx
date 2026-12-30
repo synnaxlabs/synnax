@@ -419,7 +419,8 @@ export const Setpoint = (
     units,
   });
   const hasState = showsState(props, MIN_WIDTHS.setpoint);
-  const isNarrow = box.width(props.box) < MIN_WIDTHS.setpoint;
+  // Without its units, a converted number reads as one in the unit of the channel.
+  const hasUnits = conversion != null || box.width(props.box) >= MIN_WIDTHS.setpoint;
   return (
     <Frame
       {...props}
@@ -431,8 +432,7 @@ export const Setpoint = (
       <Command.NumberField
         value={value}
         onSend={send}
-        // Without its units, a converted number reads as one in the unit of the channel.
-        units={isNarrow && conversion == null ? undefined : units}
+        units={hasUnits ? units : undefined}
         fillColor={fillColor}
         size={Component.TEXT_LEVEL_SIZES[level]}
         level={level}
