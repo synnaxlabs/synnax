@@ -107,7 +107,7 @@ type Service struct {
 	cfg        ServiceConfig
 	table      *gorp.Table[SessionKey, *Session]
 	ended      *gorp.Table[SessionKey, *EndedSession]
-	origins    *gorp.Table[SessionKey, *SessionOrigin]
+	origins    *gorp.Table[SessionKey, *StoredOrigin]
 	indexes    indexes
 	disconnect observe.Disconnect
 	// guard orders Run against Close.
@@ -161,9 +161,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	}
 	if s.origins, err = gorp.OpenTable(
 		ctx,
-		gorp.TableConfig[SessionKey, *SessionOrigin]{
+		gorp.TableConfig[SessionKey, *StoredOrigin]{
 			DB:              cfg.DB,
-			References:      sessionOriginReferences(),
+			References:      storedOriginReferences(),
 			Instrumentation: cfg.Instrumentation,
 		},
 	); err != nil {
@@ -612,13 +612,13 @@ func (s *Service) LoadOrigins(
 		return nil
 	}
 	keys := lo.Map(sessions, func(e *Session, _ int) SessionKey { return e.Key })
-	var stored []SessionOrigin
+	var stored []StoredOrigin
 	if err := gorp.BindValues(s.origins.NewRetrieve().
-		Where(gorp.MatchKeys[SessionKey, *SessionOrigin](keys...)), &stored).
+		Where(gorp.MatchKeys[SessionKey, *StoredOrigin](keys...)), &stored).
 		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
 		return err
 	}
-	origins := lo.SliceToMap(stored, func(o SessionOrigin) (SessionKey, *Origin) {
+	origins := lo.SliceToMap(stored, func(o StoredOrigin) (SessionKey, *Origin) {
 		return o.Key, &o.Origin
 	})
 	for _, e := range sessions {
@@ -802,7 +802,7 @@ type Writer struct {
 // session that its own holder ends or replaces. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...SessionKey) error {
 	if err := w.svc.origins.NewDelete().
-		Where(gorp.MatchKeys[SessionKey, *SessionOrigin](keys...)).
+		Where(gorp.MatchKeys[SessionKey, *StoredOrigin](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -920,7 +920,7 @@ func (w Writer) open(
 	if err := w.svc.table.NewCreate().Entry(&session).Exec(ctx, w.tx); err != nil {
 		return Session{}, "", err
 	}
-	stored := SessionOrigin{
+	stored := StoredOrigin{
 		Key:     session.Key,
 		Subject: session.Subject,
 		Origin:  *session.Origin,

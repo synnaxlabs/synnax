@@ -111,18 +111,18 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v3.Session]()).To(Equal("Session"))
 		})
 	})
-	Describe("SessionOrigin", func() {
+	Describe("StoredOrigin", func() {
 		DescribeTable("should round-trip encode and decode",
-			func(original v3.SessionOrigin) {
+			func(original v3.StoredOrigin) {
 				w := orc.NewWriter(0)
 				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v3.SessionOrigin
+				var decoded v3.StoredOrigin
 				r := orc.NewReader(nil)
 				r.ResetBytes(w.Bytes())
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v3.SessionOrigin{
+			Entry("fully populated", v3.StoredOrigin{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Subject: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
 				Origin: v3.Origin{
@@ -131,7 +131,7 @@ var _ = Describe("Codec", func() {
 					Address: "test_8",
 				},
 			}),
-			Entry("zero values", v3.SessionOrigin{
+			Entry("zero values", v3.StoredOrigin{
 				Key:     uuid.Nil(),
 				Subject: resource.ID{Type: resource.Type(""), Key: ""},
 				Origin: v3.Origin{
@@ -142,8 +142,8 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 		It("should keep the stored name", func() {
-			Expect(types.Name[v3.SessionOrigin]()).To(Equal("SessionOrigin"))
-			Expect(types.Name[*v3.SessionOrigin]()).To(Equal("SessionOrigin"))
+			Expect(types.Name[v3.StoredOrigin]()).To(Equal("StoredOrigin"))
+			Expect(types.Name[*v3.StoredOrigin]()).To(Equal("StoredOrigin"))
 		})
 	})
 })
@@ -215,8 +215,8 @@ func BenchmarkEncodeDecodeSession(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeSessionOrigin(b *testing.B) {
-	seed := v3.SessionOrigin{
+func BenchmarkEncodeDecodeStoredOrigin(b *testing.B) {
+	seed := v3.StoredOrigin{
 		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Subject: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
 		Origin: v3.Origin{
@@ -232,7 +232,7 @@ func BenchmarkEncodeDecodeSessionOrigin(b *testing.B) {
 		if err := seed.EncodeOrc(w); err != nil {
 			b.Fatal(err)
 		}
-		var decoded v3.SessionOrigin
+		var decoded v3.StoredOrigin
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -389,9 +389,9 @@ func FuzzDecodeSession(f *testing.F) {
 	})
 }
 
-func FuzzDecodeSessionOrigin(f *testing.F) {
+func FuzzDecodeStoredOrigin(f *testing.F) {
 	{
-		seed := v3.SessionOrigin{
+		seed := v3.StoredOrigin{
 			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Subject: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
 			Origin: v3.Origin{
@@ -407,7 +407,7 @@ func FuzzDecodeSessionOrigin(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v3.SessionOrigin{
+		seed := v3.StoredOrigin{
 			Key:     uuid.Nil(),
 			Subject: resource.ID{Type: resource.Type(""), Key: ""},
 			Origin: v3.Origin{
@@ -423,7 +423,7 @@ func FuzzDecodeSessionOrigin(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v3.SessionOrigin
+		var decoded v3.StoredOrigin
 		r := orc.NewReader(nil)
 		r.ResetBytes(data)
 		if err := decoded.DecodeOrc(r); err != nil {
@@ -433,7 +433,7 @@ func FuzzDecodeSessionOrigin(f *testing.F) {
 		if err := decoded.EncodeOrc(w1); err != nil {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
-		var redecoded v3.SessionOrigin
+		var redecoded v3.StoredOrigin
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
