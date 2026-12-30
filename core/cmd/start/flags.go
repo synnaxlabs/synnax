@@ -106,7 +106,7 @@ func AddFlags(cmd *cobra.Command) {
 		FlagInsecure,
 		"i",
 		false,
-		"Disable encryption, authentication, and authorization",
+		"Turn off TLS. Users still log in. Do not use it in production",
 	)
 	cmd.Flags().Bool(
 		FlagFIPS,
