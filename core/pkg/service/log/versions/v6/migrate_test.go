@@ -42,6 +42,11 @@ var _ = Describe("Migrate", func() {
 		Expect(e.Color).To(BeNil())
 	})
 
+	It("Should keep a stored timestamp precision of 0", func(ctx SpecContext) {
+		l := MustSucceed(v6.MigrateLog(ctx, v5.Log{Name: "L", TimestampPrecision: 0}))
+		Expect(l.TimestampPrecision).To(BeZero())
+	})
+
 	It("Should lift logs that v0.62 stored to v6", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)

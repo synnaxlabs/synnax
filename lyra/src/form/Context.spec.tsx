@@ -57,6 +57,7 @@ const mockOverride: Form.ContextValue = {
   validateAsync: async () => false,
   has: () => false,
   setStatus: () => {},
+  clearDraft: () => {},
   clearStatus: () => {},
   clearStatuses: () => {},
   addCheck: () => () => {},

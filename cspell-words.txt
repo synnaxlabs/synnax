@@ -488,6 +488,7 @@ opcua
 opcuatls
 operationlimits
 opfs
+opkg
 oracleparser
 orientable
 ossl

@@ -128,9 +128,13 @@ keeps the select.
 - A field shows its error as text under it, also in a row or beside another field. An
   error is never only in a tooltip. The other controls of the row stay on the line of
   the input, and the text widens no input. Older rows, such as the password form, still
-  show the error on hover. Do not copy them. A control with a border gets a red border.
-  A control with no border, such as a text select or a button group, gets red text. This
-  rule does not cover grid cells.
+  show the error on hover. Do not copy them. This rule does not cover grid cells.
+- A control with a border gets a red border on an error, and the value typed in an input
+  with a border keeps its normal color. A control with no border, such as a text select
+  or a button group, gets red text.
+- The header row of a task form, with its rates and other numbers, grows by the lines of
+  a message. A message under one of these numbers leaves out the name that the label
+  shows: "Must be at least 0".
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
   (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
   starts at the first control.
@@ -190,7 +194,8 @@ bound, a log precision, or the line plot X channel.
 - Enter moves down, Shift+Enter moves up, and Tab moves right.
 - Esc puts back the value the cell held when it took focus. A second Esc leaves the
   cell. Esc never commits typed text.
-- A cell with an error has a red frame, and its message shows on hover.
+- A cell with an error has a red frame, and its message shows on hover. Its typed value
+  keeps its normal color.
 - In a column whose values must differ, a value that another item has stays in its cell,
   marked and not sent. It saves when the user's own edit frees it. When another user
   frees it, the cell shows the stored value again. A pasted item with such a value saves

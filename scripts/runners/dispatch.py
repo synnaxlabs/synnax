@@ -32,6 +32,8 @@ import ec2_on
 from aws import AWS
 from common import (
     Channels,
+    Creator,
+    Writes,
     add_connection_args,
     close_quietly,
     command_channels,
@@ -40,7 +42,7 @@ from common import (
     secret,
     shield,
 )
-from github import GitHub
+from github import GitHub, Send, send
 from heartbeat import Heartbeat
 from log import Log
 from registry import STATE_FILE, known_runners
@@ -79,6 +81,21 @@ class Client(Protocol):
     def channels(self) -> Retriever: ...
 
     def open_streamer(self, channels: list[str], /) -> Streamer: ...
+
+
+class Store(Retriever, Creator, Protocol):
+    """The channel calls that main() and what it builds make."""
+
+
+class Core(Writes, Protocol):
+    """The part of the Core that main() and what it builds use."""
+
+    @property
+    def channels(self) -> Store: ...
+
+    def open_streamer(self, channels: list[str], /) -> Streamer: ...
+
+    def close(self) -> object: ...
 
 
 def handlers(*, aws: AWS, github: GitHub, registry: Path) -> Handlers:
@@ -192,7 +209,13 @@ class Listener:
         self.streamer = None
 
 
-def main() -> None:
+def main(
+    *,
+    connect: Callable[..., Core] = connect,
+    create_aws: Callable[[], AWS] = AWS,
+    send: Send = send,
+    registry: Path = STATE_FILE,
+) -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     add_connection_args(p)
     args = p.parse_args()
@@ -200,10 +223,12 @@ def main() -> None:
     client = connect(args, store=store)
     creator = Channels(client=client, enabled=args.create_channels)
     log = Log(client=client, channels=creator, channel=LOG, echo=True)
-    github = GitHub(secret("GH_APP_ID", store=store), secret("GH_APP_KEY", store=store))
-    commands = handlers(aws=AWS(), github=github, registry=STATE_FILE)
+    github = GitHub(
+        secret("GH_APP_ID", store=store), secret("GH_APP_KEY", store=store), send=send
+    )
+    commands = handlers(aws=create_aws(), github=github, registry=registry)
     alive = Heartbeat(client=client, channels=creator, name=HEARTBEAT)
-    listener = Listener(client=client, commands=commands, log=log)
+    listener = Listener(client=client, commands=commands, log=log, registry=registry)
     try:
         while True:
             try:
