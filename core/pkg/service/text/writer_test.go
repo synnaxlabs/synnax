@@ -158,64 +158,74 @@ var _ = Describe("Writer", func() {
 			Expect(w.Delete(ctx, uuid.New())).To(Succeed())
 		})
 	})
+})
 
-	Describe("Named colors", func() {
-		var (
-			colors  *color.Service
-			coolant color.Named
-			s       text.Style
-		)
-		BeforeEach(func(ctx SpecContext) {
-			colors = MustOpen(color.OpenService(ctx, color.ServiceConfig{
-				DB:    db,
-				Group: channeltestutil.OpenGroups(ctx, db),
-			}))
-			coolant = color.Named{
-				Name:  "Coolant",
-				Light: MustSucceed(xcolor.Parse("#099BE9")),
+var _ = Describe("Writer with named colors", func() {
+	var (
+		db      *gorp.DB
+		svc     *text.Service
+		colors  *color.Service
+		coolant color.Named
+		s       text.Style
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		svc = MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
+		colors = MustOpen(color.OpenService(ctx, color.ServiceConfig{
+			DB:    db,
+			Group: channeltestutil.OpenGroups(ctx, db),
+		}))
+		coolant = color.Named{
+			Name:  "Coolant",
+			Light: MustSucceed(xcolor.Parse("#099BE9")),
+		}
+		s = text.Style{Name: "Banner", Size: 33, Weight: 600}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := colors.NewWriter(tx).Create(ctx, &coolant); err != nil {
+				return err
 			}
-			s = banner()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := colors.NewWriter(tx).Create(ctx, &coolant); err != nil {
-					return err
-				}
-				s.Color = &color.Ref{Variant: color.NamedRef{Key: coolant.Key}}
-				return createOne(ctx, svc.NewWriter(tx), &s)
-			})).To(Succeed())
-		})
+			s.Color = &color.Ref{Variant: color.NamedRef{Key: coolant.Key}}
+			return createOne(ctx, svc.NewWriter(tx), &s)
+		})).To(Succeed())
+	})
 
-		It("Should refuse a named color that does not exist", func(ctx SpecContext) {
-			bad := text.Style{
-				Name:   "Caption",
-				Size:   9,
-				Weight: 300,
-				Color:  &color.Ref{Variant: color.NamedRef{Key: uuid.New()}},
-			}
-			Expect(createOne(ctx, svc.NewWriter(db), &bad)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("does not exist")),
-			))
-		})
+	It("Should refuse a named color that does not exist", func(ctx SpecContext) {
+		bad := text.Style{
+			Name:   "Caption",
+			Size:   9,
+			Weight: 300,
+			Color:  &color.Ref{Variant: color.NamedRef{Key: uuid.New()}},
+		}
+		Expect(createOne(ctx, svc.NewWriter(db), &bad)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("does not exist")),
+		))
+	})
 
-		It("Should keep the look and broadcast it when the named color goes", func(
-			ctx SpecContext,
-		) {
-			rec := &Recorder[text.Key, text.Action]{}
-			DeferCleanup(svc.Actions().OnChange(rec.Record))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return colors.NewWriter(tx).Delete(ctx, coolant.Key)
-			})).To(Succeed())
-			s.Color = &color.Ref{Variant: coolant.Inline()}
-			Expect(retrieve(ctx, db, s.Key)).To(Equal(s))
-			frames := rec.Snapshot()
-			Expect(frames).To(ConsistOf(actions.Scoped[text.Key, text.Action]{
-				Key: s.Key,
-				Seq: frames[0].Seq,
-				ID:  frames[0].ID,
-				Actions: []text.Action{
-					text.NewCreateAction(text.CreatePayload{Style: s}),
-				},
-			}))
-		})
+	It("Should keep the look and broadcast it when the named color goes", func(
+		ctx SpecContext,
+	) {
+		rec := &Recorder[text.Key, text.Action]{}
+		DeferCleanup(svc.Actions().OnChange(rec.Record))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return colors.NewWriter(tx).Delete(ctx, coolant.Key)
+		})).To(Succeed())
+		s.Color = &color.Ref{Variant: coolant.Inline()}
+		var stored text.Style
+		Expect(svc.NewRetrieve().
+			Where(text.MatchKeys(s.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored).To(Equal(s))
+		frames := rec.Snapshot()
+		Expect(frames).To(ConsistOf(actions.Scoped[text.Key, text.Action]{
+			Key: s.Key,
+			Seq: frames[0].Seq,
+			ID:  frames[0].ID,
+			Actions: []text.Action{
+				text.NewCreateAction(text.CreatePayload{Style: s}),
+			},
+		}))
 	})
 })
