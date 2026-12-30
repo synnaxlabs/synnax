@@ -669,14 +669,15 @@ var _ = Describe("Ranges", func() {
 		It("Should not bring back what a person deleted there ahead of it", func(
 			ctx SpecContext,
 		) {
-			// One part of the walk holds 500 ranges, and these keys come after them.
+			// One part of the walk holds 500 ranges, and the walk starts at the last
+			// byte of a key. So the child is in the first part, and the others are not.
 			parent := ranger.Range{
-				Key:       uuid.MustParse("ffffffff-ffff-4fff-bfff-fffffffffff1"),
+				Key:       uuid.MustParse("00000000-0000-4000-8000-ffffffffffff"),
 				Name:      "Parent",
 				TimeRange: seconds(10, 20),
 			}
 			child := ranger.Range{
-				Key:       uuid.MustParse("00000000-0000-4000-8000-000000000001"),
+				Key:       uuid.MustParse("ffffffff-ffff-4fff-bfff-000000000000"),
 				Name:      "Child",
 				TimeRange: seconds(10, 20),
 				Parent:    &parent.Key,
@@ -700,7 +701,7 @@ var _ = Describe("Ranges", func() {
 			b.start(ctx, 0)
 			b.held(ctx, parent.Key)
 			added := ranger.Range{
-				Key:       uuid.MustParse("ffffffff-ffff-4fff-bfff-fffffffffff2"),
+				Key:       uuid.MustParse("00000000-0000-4000-8001-ffffffffffff"),
 				Name:      "New",
 				TimeRange: seconds(10, 20),
 			}

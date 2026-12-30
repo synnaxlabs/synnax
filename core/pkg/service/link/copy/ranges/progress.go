@@ -230,9 +230,7 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 }
 
 // isAfter reports whether a comes after b in the order of the walk.
-func isAfter(a, b ranger.Key) bool { return compareKeys(a, b) > 0 }
-
-func compareKeys(a, b ranger.Key) int { return bytes.Compare(a[:], b[:]) }
+func isAfter(a, b ranger.Key) bool { return gorp.CompareKeys(a, b) > 0 }
 
 // work sends ranges to t until ctx ends.
 func (p *progress) work(ctx context.Context, t Target) error {
@@ -471,10 +469,15 @@ func (p *progress) save(ctx context.Context) {
 	stored, working, s := p.stored, p.working, p.statusLocked()
 	p.unsaved = false
 	p.mu.Unlock()
-	// The lists have no bound, so no commit waits for the sorts.
-	slices.SortFunc(s.Details.Ahead, compareKeys)
-	slices.SortFunc(s.Details.Added, compareKeys)
-	slices.SortFunc(s.Details.Changed, compareKeys)
+	// The lists have no bound, so no commit waits for the sorts. Their order means
+	// nothing.
+	for _, keys := range [][]ranger.Key{
+		s.Details.Ahead, s.Details.Added, s.Details.Changed,
+	} {
+		slices.SortFunc(keys, func(a, b ranger.Key) int {
+			return bytes.Compare(a[:], b[:])
+		})
+	}
 	keep := s.Details.Task != (task.Key{})
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 		if keep {
