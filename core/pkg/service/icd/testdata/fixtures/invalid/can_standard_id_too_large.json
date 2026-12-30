@@ -4,7 +4,7 @@
   "problems": [
     {
       "path": "messages.0.payload.identifier.id",
-      "message": "id 0x800 exceeds the maximum 0x7FF"
+      "message": "ID 0x800 exceeds the maximum 0x7FF"
     }
   ],
   "icd": {
