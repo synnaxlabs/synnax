@@ -41,7 +41,7 @@ var _ = Describe("Units", func() {
 		for i := range chs {
 			chs[i].Virtual, chs[i].DataType = true, telem.Float64T
 		}
-		chs[3].DataType = telem.Uint8T
+		chs[3].DataType = telem.BooleanT
 		createChannels(ctx, chs)
 		bar, plain, out = chs[0], chs[2], chs[3]
 	})

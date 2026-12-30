@@ -291,7 +291,7 @@ var _ = Describe("Units on screens", func() {
 		calc := calculation.Calculation{Expression: "return " + name + " + 50psi"}
 		inTx(ctx, func(tx gorp.Tx) error {
 			if err := l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name: "over_out", DataType: telem.Uint8T, Virtual: true,
+				Name: "over_out", DataType: telem.BooleanT, Virtual: true,
 			}); err != nil {
 				return err
 			}
