@@ -135,7 +135,12 @@ func newUseDataCmd() *cobra.Command {
 		}
 		c.SilenceUsage = true
 		// The end of a terminal must not end this process while the Core is stopped.
-		ctx, end := signal.NotifyContext(c.Context(), os.Interrupt, syscall.SIGTERM)
+		ctx, end := signal.NotifyContext(
+			c.Context(),
+			os.Interrupt,
+			syscall.SIGTERM,
+			syscall.SIGHUP,
+		)
 		defer end()
 		if *id == "" {
 			return useFolder(ctx, c, args[0], *stop)
