@@ -16,7 +16,14 @@ import {
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -95,14 +102,20 @@ describe("User.ProfileSettings", () => {
       createTestClient({ username, password: PASSWORD, clientName }),
     );
     for (const other of others) await other.auth.sessions.retrieve();
-    await renderAs(as, <User.ProfileSettings />);
+    await renderAs(
+      as,
+      <>
+        <User.ProfileSettings />
+        <Modals.Stack />
+      </>,
+    );
     expect(await screen.findByText("Bench script")).toBeTruthy();
     expect(await screen.findByText("Night shift")).toBeTruthy();
     expect(screen.getAllByText("This session")).toHaveLength(1);
     await clickAndSettle("Log out other sessions");
     expect((await as.auth.sessions.retrieve()).length).toBe(3);
-    const confirm = await screen.findAllByRole("button", { name: /^Log out/ });
-    fireEvent.click(confirm[confirm.length - 1]);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Log out" }));
     expect(await screen.findByText("Logged out 2 sessions")).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("Bench script")).toBeNull());
     const left = await as.auth.sessions.retrieve();
