@@ -56,8 +56,6 @@ const enumerationZSchema = z.object({
   key: keyZ.default(uuid.create),
   /** name is the name of the enumeration. */
   name: resource.nameZ.min(1, "Name is required"),
-  /** project is the project that holds the enumeration. Absent when global. */
-  project: zod.nullToUndefined(project.keyZ),
   /** entries are the states of the enumeration. */
   entries: entryZ.array().default(() => []),
   /**
@@ -65,6 +63,8 @@ const enumerationZSchema = z.object({
    * filled only when a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
+  /** project is the project that holds the enumeration. Absent when global. */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type EnumerationZSchema = typeof enumerationZSchema;
 export interface EnumerationZ extends EnumerationZSchema {}

@@ -2794,6 +2794,8 @@ type ICD struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the ICD.
 	Name resource.Name `json:"name" msgpack:"name"`
+	// Messages are the messages the ICD holds.
+	Messages []Message `json:"messages" msgpack:"messages"`
 	// Framing is how a byte stream splits into the ICD's messages, or absent when each
 	// message arrives whole.
 	Framing *Framing `json:"framing,omitzero" msgpack:"framing,omitempty"`
@@ -2802,8 +2804,6 @@ type ICD struct {
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
 	// Project is the project that holds the ICD. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
-	// Messages are the messages the ICD holds.
-	Messages []Message `json:"messages" msgpack:"messages"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2814,11 +2814,11 @@ func (ic ICD) Validate() error {
 	if ic.Name != "" {
 		v.Ternary("name", !validatePattern0.MatchString(string(ic.Name)), "Name must contain text and must not start or end with a space")
 	}
-	if ic.Framing != nil {
-		v.Exec(func() error { return validate.PathedError(ic.Framing.Validate(), "framing") })
-	}
 	for i := range ic.Messages {
 		v.Exec(func() error { return validate.PathedError(ic.Messages[i].Validate(), "messages", strconv.Itoa(i)) })
+	}
+	if ic.Framing != nil {
+		v.Exec(func() error { return validate.PathedError(ic.Framing.Validate(), "framing") })
 	}
 	return v.Error()
 }
