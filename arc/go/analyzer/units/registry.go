@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 )
 
@@ -119,18 +120,39 @@ func Resolve(name string) (*types.Unit, bool) {
 	return &u, ok
 }
 
-// In returns the numeric type t in the unit that text names in the rest of Synnax, such
-// as pct for %, or t with no unit when text names none. A unit whose size Arc cannot
-// hold, such as °C or psig, has no scale, so it converts to no other unit.
+// plainNanoseconds names ns on a whole number, since an i64 in a unit with the name ns
+// is a timestamp in Arc.
+const plainNanoseconds = "nsec"
+
+// In returns the type t in the unit that text names in the rest of Synnax, such as pct
+// for %, or t with no unit when text names none. A timestamp stays one. A unit whose
+// size Arc cannot hold, such as °C or psig, has no scale, so it converts to no other
+// unit.
 func In(t types.Type, text string) types.Type {
+	if isTimestamp(t) {
+		return t
+	}
 	shared, ok := unit.Find(text)
 	if !ok {
 		return types.WithUnit(t, nil)
 	}
 	u := bySymbol[shared.Symbol]
-	// An i64 in a unit with the name ns is a timestamp in Arc.
-	if t.Kind == types.KindI64 && u.Name == types.TimeStamp().Unit.Name {
-		u.Name = shared.Name
+	if isTimestamp(types.WithUnit(t, &u)) {
+		u.Name = plainNanoseconds
 	}
 	return types.WithUnit(t, &u)
+}
+
+// InUnitOf returns the type t in the unit of the type of. A timestamp stays one, and
+// gives no unit.
+func InUnitOf(t, of types.Type) types.Type {
+	if of.Unit == nil || isTimestamp(of) {
+		return In(t, "")
+	}
+	return In(t, of.Unit.Name)
+}
+
+func isTimestamp(t types.Type) bool {
+	dt, ok := t.ToTelem()
+	return ok && dt == telem.TimestampT
 }

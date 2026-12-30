@@ -143,7 +143,27 @@ var _ = Describe("Registry", func() {
 			Expect(units.ScaleFactor(MustBeOK(units.Resolve("ms")), t.Unit)).
 				To(Equal(1e6))
 		})
+		It("Should keep a timestamp", func() {
+			Expect(units.In(types.TimeStamp(), "psi")).To(Equal(types.TimeStamp()))
+			Expect(units.In(types.TimeStamp(), "")).To(Equal(types.TimeStamp()))
+		})
 	})
+
+	DescribeTable("InUnitOf",
+		func(t, of, expected types.Type) {
+			Expect(units.InUnitOf(t, of)).To(Equal(expected))
+		},
+		Entry("a unit", types.I64(), units.In(types.F64(), "psi"),
+			units.In(types.I64(), "psi")),
+		Entry("no unit", units.In(types.F64(), "psi"), types.F64(), types.F64()),
+		Entry("ns for a whole number", types.I64(), units.In(types.F64(), "ns"),
+			units.In(types.I64(), "ns")),
+		Entry("ns of a whole number", types.F64(), units.In(types.I64(), "ns"),
+			units.In(types.F64(), "ns")),
+		Entry("a unit for a timestamp", types.TimeStamp(),
+			units.In(types.F64(), "psi"), types.TimeStamp()),
+		Entry("the ns of a timestamp", types.I64(), types.TimeStamp(), types.I64()),
+	)
 
 	DescribeTable(
 		"Exact conversion factors",

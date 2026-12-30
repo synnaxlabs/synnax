@@ -37,7 +37,7 @@ import (
 type cachingResolver struct {
 	arc.SymbolResolver
 	temp struct {
-		// stored holds the analyzed type of each stored channel by key.
+		// stored holds the analyzed type of the samples of each stored channel by key.
 		stored map[channel.Key]types.Type
 		// unstored holds analyzed channels that are not stored yet by place. A stored
 		// channel at the same path resolves first.
@@ -162,7 +162,7 @@ func (r *cachingResolver) Resolve(
 	}
 	if t, ok := r.temp.stored[channel.Key(sym.ID)]; ok {
 		analyzed := *sym
-		analyzed.Type = types.WithUnit(t, sym.Type.Unwrap().Unit)
+		analyzed.Type = types.Chan(arcunits.InUnitOf(t, sym.Type.Unwrap()))
 		return &analyzed, nil
 	}
 	return sym, nil
@@ -317,9 +317,7 @@ func (a *Analyzer) AnalyzeExpression(
 			root: root,
 		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
-	if err = a.place(
-		ctx, output, types.Chan(types.WithUnit(dataType, nil)),
-	); err != nil {
+	if err = a.place(ctx, output, arcunits.In(dataType, "")); err != nil {
 		return AnalysisResult{}, err
 	}
 	readNames := readsOf(aCtx, t)
@@ -337,7 +335,7 @@ func (a *Analyzer) AnalyzeExpression(
 	}, nil
 }
 
-// place makes later calls resolve output with the type t.
+// place makes later calls resolve output with samples of the type t.
 func (a *Analyzer) place(
 	ctx context.Context,
 	output channel.Channel,
@@ -432,7 +430,8 @@ func keysOf(names map[uint32]string) channel.Keys {
 	return keys
 }
 
-// placeUnstored makes output, which is not stored yet, resolve at its path with type t.
+// placeUnstored makes output, which is not stored yet, resolve at its path with samples
+// of the type t.
 // An output in a folder that does not exist has no path, so it places none.
 func (a *Analyzer) placeUnstored(
 	ctx context.Context,
@@ -460,7 +459,7 @@ func (a *Analyzer) placeUnstored(
 	a.resolver.temp.unstored[at] = &symbol.Symbol{
 		Name: path,
 		Kind: symbol.KindChannel,
-		Type: arcunits.In(t, channel.UnitOf(output, nil)),
+		Type: types.Chan(arcunits.In(t, channel.UnitOf(output, nil))),
 	}
 	return nil
 }
