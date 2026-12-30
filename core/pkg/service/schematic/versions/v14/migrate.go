@@ -316,16 +316,20 @@ func migrateLook(
 		n.FillColor = fixed(o.FillColor)
 		return n
 	case v13.TankNodeConfig:
-		n := as[TankNodeConfig](migrated)
-		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
-		n.LevelColor = fixed(o.LevelColor)
-		n.AxisColor = fixed(o.AxisColor)
-		n.TextColor = fixed(o.TextColor)
-		n.TextStyle = text.FromCanvasLevel(o.Level)
-		n.Bounds = spatial.Endpoints(o.Bounds)
-		n.StalenessTimeout = vis.MigrateStalenessTimeout(o.StalenessTimeout)
-		return n
+		return migrateTankLook(o, as[TankNodeConfig](migrated))
 	}
+	return migrated
+}
+
+func migrateTankLook(old v13.TankNodeConfig, migrated TankNodeConfig) TankNodeConfig {
+	migrated.StrokeColor = fixed(old.StrokeColor)
+	migrated.FillColor = fixed(old.FillColor)
+	migrated.LevelColor = fixed(old.LevelColor)
+	migrated.AxisColor = fixed(old.AxisColor)
+	migrated.TextColor = fixed(old.TextColor)
+	migrated.TextStyle = text.FromCanvasLevel(old.Level)
+	migrated.Bounds = spatial.Endpoints(old.Bounds)
+	migrated.StalenessTimeout = vis.MigrateStalenessTimeout(old.StalenessTimeout)
 	return migrated
 }
 
