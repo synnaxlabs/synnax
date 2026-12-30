@@ -62,7 +62,6 @@ export interface GridEntry extends Omit<grid.Region, "size"> {
 }
 
 export interface ContextValue {
-  id: string;
   setGridEntry: (meta: GridEntry) => void;
   removeGridEntry: (key: string) => void;
   setLine: (meta: LineSpec) => void;
@@ -584,8 +583,6 @@ export const Frame = ({
     [methods.getXBounds, methods.getXPositions, methods.getHomeViewport],
   );
 
-  const id = `line-plot-${aetherKey}`;
-
   const contextValue: ContextValue = {
     lines,
     setGridEntry,
@@ -605,14 +602,12 @@ export const Frame = ({
     openBreak,
     closeBreaks,
     selectBound,
-    id,
   };
 
   const fetchContextValue: FetchContextValue = { loading, fetching, loadingMessage };
 
   return (
     <div
-      id={id}
       className={CSS.B("line-plot")}
       style={frameStyle}
       ref={regionRef}
