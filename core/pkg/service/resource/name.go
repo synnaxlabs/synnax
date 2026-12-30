@@ -22,12 +22,15 @@ import (
 // NewNameMigration returns a migration that corrects each stored name that breaks the
 // rule of Name. It removes the whitespace at the ends of the name. When nothing is
 // left, the name becomes kind and the first eight characters of the key, such as "Range
-// 1a2b3c4d". name returns the name of a record, and setName sets it. Two records can
-// then share a name, so the migration that numbers duplicate names must run after it.
+// 1a2b3c4d". name returns the name of a record, and setName sets it. Each of renamed
+// then runs for each corrected record in the transaction of the migration. Two records
+// can then share a name, so the migration that numbers duplicate names must run after
+// it.
 func NewNameMigration[K gorp.Key, E gorp.Entry[K]](
 	kind string,
 	name func(E) Name,
 	setName func(E, Name),
+	renamed ...func(context.Context, gorp.Tx, E) error,
 ) gorp.Migration {
 	return migrate.New(
 		"v63_trim_names",
@@ -36,30 +39,40 @@ func NewNameMigration[K gorp.Key, E gorp.Entry[K]](
 			if err != nil {
 				return err
 			}
-			var renamed []E
+			var corrected []E
 			for e := range stored {
 				old := name(e)
-				if next := cleanName(
+				if next := CleanName(
 					old,
 					kind,
 					gorp.FormatKey(e.GorpKey()),
 				); next != old {
 					setName(e, next)
-					renamed = append(renamed, e)
+					corrected = append(corrected, e)
 				}
 			}
 			if err = closer.Close(); err != nil {
 				return errors.Wrapf(err, "read the names of %s records", kind)
 			}
-			return gorp.WrapWriter[K, E](tx).Set(ctx, renamed...)
+			if err = gorp.WrapWriter[K, E](tx).Set(ctx, corrected...); err != nil {
+				return err
+			}
+			for _, e := range corrected {
+				for _, f := range renamed {
+					if err = f(ctx, tx, e); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
 		},
 	)
 }
 
-// cleanName returns name in a form that the rule of Name accepts: with no whitespace at
+// CleanName returns name in a form that the rule of Name accepts: with no whitespace at
 // its ends, or, when nothing is left, kind and the first eight characters of key, such
 // as "Range 1a2b3c4d".
-func cleanName(name Name, kind, key string) Name {
+func CleanName(name Name, kind, key string) Name {
 	if name = strings.TrimSpace(name); name != "" {
 		return name
 	}

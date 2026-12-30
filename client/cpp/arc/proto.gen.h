@@ -193,16 +193,16 @@ inline std::pair<::service::arc::pb::Base, x::errors::Error> Base::to_proto() co
     ::service::arc::pb::Base pb;
     pb.set_key(this->key.to_string());
     pb.set_name(this->name);
+    for (const auto &item: this->reads)
+        pb.add_reads(item);
+    for (const auto &item: this->writes)
+        pb.add_writes(item);
     {
         auto [v, err] = ::synnax::arc::to_proto(this->source);
         if (err) return {{}, err};
         *pb.mutable_source() = v;
     }
     if (this->directory.has_value()) pb.set_directory(this->directory->to_string());
-    for (const auto &item: this->reads)
-        pb.add_reads(item);
-    for (const auto &item: this->writes)
-        pb.add_writes(item);
     return {pb, x::errors::NIL};
 }
 
@@ -215,6 +215,10 @@ Base::from_proto(const ::service::arc::pb::Base &pb) {
         cpp.key = v;
     }
     cpp.name = pb.name();
+    for (const auto &item: pb.reads())
+        cpp.reads.push_back(item);
+    for (const auto &item: pb.writes())
+        cpp.writes.push_back(item);
     {
         auto [v, err] = ::synnax::arc::source_from_proto(pb.source());
         if (err) return {{}, err};
@@ -225,10 +229,6 @@ Base::from_proto(const ::service::arc::pb::Base &pb) {
         if (err) return {{}, err};
         cpp.directory = v;
     }
-    for (const auto &item: pb.reads())
-        cpp.reads.push_back(item);
-    for (const auto &item: pb.writes())
-        cpp.writes.push_back(item);
     return {cpp, x::errors::NIL};
 }
 

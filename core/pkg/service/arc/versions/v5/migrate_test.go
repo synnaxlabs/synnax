@@ -90,3 +90,29 @@ var _ = Describe("Migration", func() {
 		}
 	})
 })
+
+var _ = DescribeTable("NameMigration", func(ctx SpecContext, name, expected string) {
+	db := DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
+	key := uuid.MustParse("1a2b3c4d-0000-4000-8000-000000000000")
+	base := v5.Base{
+		Key: key, Name: name, Source: v5.Source{Variant: v4.TextSource{}},
+	}
+	in := v5.Arc{Variant: v5.ModuleArc{Base: base}}
+	Expect(gorp.NewCreate[v5.Key, *v5.Arc]().Entry(&in).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+		DB:         db,
+		Namespace:  "Arc",
+		Migrations: []gorp.Migration{v5.NameMigration},
+	})).To(Succeed())
+	var out v5.Arc
+	Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.Arc]().
+		Where(gorp.MatchKeys[v5.Key, *v5.Arc](key)),
+		&out).Exec(ctx, db)).To(Succeed())
+	Expect(out.Base().Name).To(Equal(expected))
+	Expect(out.Variant).To(BeAssignableToTypeOf(v5.ModuleArc{}))
+},
+	Entry("Should keep a clean name", "Pump  control", "Pump  control"),
+	Entry("Should remove spaces at the ends", " Pump control ", "Pump control"),
+	Entry("Should name an Arc with only spaces", "  ", "Arc 1a2b3c4d"),
+)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp/migrate"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // MigrateBase lifts a v4 Base with no channel lists. The next compile of the Arc fills
@@ -31,3 +32,15 @@ func MigrateArc(ctx context.Context, old v4.Arc) (Arc, error) {
 
 // Migration lifts each stored Arc to v5.
 var Migration = migrate.NewEntry("v63_arc_compile_keys", MigrateArc)
+
+// NameMigration corrects the name of each stored Arc that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Arc",
+	func(a *Arc) string { return a.Base().Name },
+	func(a *Arc, name string) {
+		b := a.Base()
+		b.Name = name
+		a.SetBase(b)
+	},
+)

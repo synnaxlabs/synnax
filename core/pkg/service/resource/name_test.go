@@ -10,11 +10,14 @@
 package resource_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -73,6 +76,55 @@ var _ = Describe("NewNameMigration", func() {
 		Entry("with a space as the eighth character", "Chassis 1", "Range Chassis"),
 		Entry("with a character of two bytes", "Café 1234", "Range Café 123"),
 	)
+
+	Describe("With a function for each corrected record", func() {
+		run := func(
+			ctx SpecContext,
+			db *gorp.DB,
+			renamed func(context.Context, gorp.Tx, *named) error,
+		) error {
+			return gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        db,
+				Namespace: "named",
+				Migrations: []gorp.Migration{resource.NewNameMigration[string](
+					"Range",
+					func(n *named) string { return n.Name },
+					func(n *named, name string) { n.Name = name },
+					renamed,
+				)},
+			})
+		}
+		var db *gorp.DB
+		BeforeEach(func(ctx SpecContext) {
+			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+			StartRun(db.Run)
+			Expect(gorp.WrapWriter[string, *named](db).Set(
+				ctx,
+				&named{Key: "1", Name: "Tank "},
+				&named{Key: "2", Name: "Pump"},
+			)).To(Succeed())
+		})
+
+		It("Should call it with the corrected records alone", func(ctx SpecContext) {
+			var got []named
+			Expect(run(ctx, db, func(_ context.Context, _ gorp.Tx, n *named) error {
+				got = append(got, *n)
+				return nil
+			})).To(Succeed())
+			Expect(got).To(Equal([]named{{Key: "1", Name: "Tank"}}))
+		})
+
+		It("Should store nothing when it returns an error", func(ctx SpecContext) {
+			errRename := errors.New("rename")
+			Expect(run(ctx, db, func(context.Context, gorp.Tx, *named) error {
+				return errRename
+			})).To(MatchError(errRename))
+			var got []named
+			Expect(gorp.BindValues(gorp.NewRetrieve[string, *named](), &got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got).To(ContainElement(named{Key: "1", Name: "Tank "}))
+		})
+	})
 
 	It("Should keep every record when two names become equal", func(ctx SpecContext) {
 		Expect(migrate(

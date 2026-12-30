@@ -165,7 +165,9 @@ var _ = Describe("NewMigration", func() {
 		))
 	}
 
-	It("Should give the config hook the name of each task", func(ctx SpecContext) {
+	DescribeTable("Should give the config hook the clean name of each task", func(
+		ctx SpecContext, name, expected string,
+	) {
 		var names []string
 		store := openHookStore(
 			ctx,
@@ -174,15 +176,26 @@ var _ = Describe("NewMigration", func() {
 				return nil
 			},
 		)
+		key := uuid.MustParse("1a2b3c4d-0000-4000-8000-000000000000")
 		seed(ctx, v2.Task{
-			Key:    uuid.New(),
-			Name:   "Named Arc Task",
+			Key:    key,
+			Name:   name,
 			Type:   "arc",
 			Config: msgpack.EncodedJSON{"arcKey": createArc(ctx).String()},
 		})
 		run(ctx, store)
-		Expect(names).To(Equal([]string{"Named Arc Task"}))
-	})
+		Expect(names).To(Equal([]string{expected}))
+		var migrated v2.Task
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Task]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Task](key)),
+			&migrated).Exec(ctx, db)).To(Succeed())
+		Expect(migrated.Name).To(Equal(expected))
+	},
+		Entry("with a clean name", "Named Arc Task", "Named Arc Task"),
+		Entry("with spaces at the ends", " Named Arc Task ", "Named Arc Task"),
+		Entry("with an empty name", "", "arc 1a2b3c4d"),
+		Entry("with only spaces", "  ", "arc 1a2b3c4d"),
+	)
 
 	It(
 		"Should normalize the config into its record store under the task's key",
