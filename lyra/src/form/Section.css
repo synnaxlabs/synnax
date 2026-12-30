@@ -69,8 +69,9 @@
 
     /* A row (an x flex) of up to three fields stays on one line. The first label stays
        in the label column. Each later field takes a label and control column pair at
-       the end, at its control width, so the later fields of all rows line up. */
-    .lyra-form-section__body > .lyra-flex.lyra--direction-x {
+       the end, at its control width, so the later fields of all rows line up. The row
+       adds no specificity, so a narrow container can fold it. */
+    :where(.lyra-form-section__body > .lyra-flex.lyra--direction-x) {
         & > .lyra-input__item:first-child:nth-last-child(2) > .lyra-input-label + * {
             grid-column: 2 / -3;
         }
@@ -116,9 +117,12 @@
        after it, at the same place in every pair, with one width for its label. */
     .lyra-form-section__pair {
         display: grid;
-        grid-column: 1 / -1;
         grid-template-columns: subgrid;
         align-items: start;
+
+        & > .lyra-input__item > * {
+            grid-row: 1;
+        }
 
         & > .lyra-input__item > .lyra-input-label + * {
             width: 24rem;
@@ -130,7 +134,7 @@
             grid-column: 2 / -1;
             grid-template-columns: 13rem 24rem;
             gap: 2rem;
-            justify-content: start;
+            justify-self: start;
             margin-left: 27rem;
         }
     }
@@ -143,7 +147,7 @@
         gap: 2.5rem 2rem;
         align-items: start;
 
-        & * {
+        & > .lyra-input__item > * {
             grid-column: auto;
         }
 
@@ -152,10 +156,30 @@
         }
     }
 
-    @container form (width < 90rem) {
+    /* Narrow: every field has its own line, and a long group of buttons wraps. */
+    @container form (width < 100rem) {
+        grid-template-columns:
+            var(--pluto-form-label-column, max-content)
+            minmax(0, 1fr);
+
+        .lyra-form-section__body > .lyra-flex.lyra--direction-x > .lyra-input__item {
+            & > .lyra-input-label {
+                grid-column: 1;
+                margin-right: 0;
+            }
+
+            & > .lyra-input-label + * {
+                grid-column: 2;
+            }
+        }
+
         .lyra-form-section__pair,
         .lyra-form-section__pair > .lyra-input__item:nth-child(2) {
             display: contents;
+        }
+
+        .lyra-form-section__pair > .lyra-input__item > * {
+            grid-row: auto;
         }
 
         .lyra-form-section__halves {
@@ -168,6 +192,10 @@
             & > .lyra-input__item > .lyra-input-label {
                 margin-left: 0;
             }
+        }
+
+        .lyra-select-btns {
+            flex-wrap: wrap;
         }
     }
 }

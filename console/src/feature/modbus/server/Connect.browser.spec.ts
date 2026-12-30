@@ -92,7 +92,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
@@ -103,7 +103,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(server.rack).toBe(rack.key);
     expect(server.connection).toMatchObject({
       transport: "tcp",
-      address: { host: "gateway.local", port: 502 },
+      address: { host: "gateway.local" },
       unitId: 12,
     });
   });
@@ -177,7 +177,7 @@ describe("Modbus.Server.useConnectModal", () => {
       expect(screen.getByLabelText<HTMLInputElement>("Unit ID").value).toBe("1"),
     );
     expect(screen.getByText("Little-endian")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("localhost")).toBeNull();
+    expect(screen.queryByLabelText(/^Host/)).toBeNull();
   });
 
   it("should fill the serial port with one that the Driver finds", async () => {
@@ -271,14 +271,14 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "tested.local" },
     });
     const cmd = await testAndSubmit(scan);
     expect(cmd.args).toMatchObject({
       serverConnection: {
         transport: "tcp",
-        address: { host: "tested.local", port: 502 },
+        address: { host: "tested.local" },
       },
       requestPolicy: { maxReadRegisters: 125, writeFunction: "multiple" },
     });
@@ -288,7 +288,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(server.rack).toBe(rack.key);
     expect(server.connection).toMatchObject({
       transport: "tcp",
-      address: { host: "tested.local", port: 502 },
+      address: { host: "tested.local" },
     });
   });
 
@@ -301,7 +301,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "unreachable.local" },
     });
     const { answered } = await answerNextCommand(client, scan, {

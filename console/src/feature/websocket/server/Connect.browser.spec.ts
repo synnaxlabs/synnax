@@ -10,7 +10,7 @@
 import { type secret, websocket } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { WebSocket } from "@/feature/websocket";
@@ -18,6 +18,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
+import { getInputItem } from "@/testutil";
 
 const client = createTestClient();
 
@@ -160,17 +161,17 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
-  it("should hide the TLS fields over plain text", async () => {
+  it("should hide the TLS fields with no encryption", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
-    expect(await screen.findByText("Server trust")).toBeTruthy();
-    fireEvent.click(screen.getByText("Plain text"));
-    await waitFor(() => expect(screen.queryByText("Server trust")).toBeNull());
+    expect(await screen.findByText("Trust")).toBeTruthy();
+    fireEvent.click(within(getInputItem("Encryption")).getByText("None"));
+    await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
   });
 
   it("should show the default port of the transport", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
     await screen.findByPlaceholderText("443");
-    fireEvent.click(screen.getByText("Plain text"));
+    fireEvent.click(within(getInputItem("Encryption")).getByText("None"));
     expect(await screen.findByPlaceholderText("80")).toBeTruthy();
   });
 
@@ -211,7 +212,7 @@ describe("WebSocket.Server.useConnectModal", () => {
     );
     await screen.findByDisplayValue("X-API-Key");
     fireEvent.click(screen.getByText("Query parameter"));
-    fireEvent.change(await screen.findByLabelText(/^Parameter/), {
+    fireEvent.change(await screen.findByLabelText(/^Name \*/), {
       target: { value: "token" },
     });
     pressSubmit();

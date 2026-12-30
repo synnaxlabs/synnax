@@ -18,7 +18,6 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
-import { selectFromDropdown } from "@/platform/task/testutil";
 import { findDialogTriggerByText, getInputBounds } from "@/testutil";
 
 const client = createTestClient();
@@ -107,7 +106,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     const cluster = await createTypedCluster(client, rack.key);
     await openEdit(cluster.key);
     await screen.findByDisplayValue(cluster.name);
-    await selectFromDropdown("Plaintext", "TLS");
+    fireEvent.click(screen.getByRole("button", { name: "TLS" }));
     pressSubmit();
     await waitFor(async () =>
       expect(await client.kafka.clusters.retrieve({ key: cluster.key })).toMatchObject({
@@ -124,7 +123,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     const password = await createSecret(client, []);
     await openEdit(cluster.key);
     await screen.findByDisplayValue(cluster.name);
-    await selectFromDropdown("None", "SCRAM-SHA-512");
+    fireEvent.click(screen.getByRole("button", { name: "SCRAM-SHA-512" }));
     fireEvent.change(await screen.findByLabelText(/^Username/), {
       target: { value: "operator" },
     });
@@ -145,7 +144,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
   it("should lay out the login equally wide on one line", async () => {
     await renderModalOpener(Kafka.Cluster.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    await selectFromDropdown("None", "PLAIN");
+    fireEvent.click(screen.getByRole("button", { name: "PLAIN" }));
     const passwordSelect = await findDialogTriggerByText("Select a secret");
     // The modal moves as it grows, so both boxes are read at one time.
     const password = passwordSelect.getBoundingClientRect();

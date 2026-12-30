@@ -17,7 +17,7 @@ import * as z from "zod";
 
 import { selectFromDropdown } from "@/platform/task/testutil";
 import { TLS } from "@/platform/tls";
-import { findDialogTriggerByText, renderWithConsole } from "@/testutil";
+import { getBySelector, getInputItem, renderWithConsole } from "@/testutil";
 
 const schema = z.object({ transport: tls.transportZ });
 
@@ -106,8 +106,11 @@ describe("TLS.EncryptionField", () => {
 
   it("should leave a cleared client certificate out of the values", async () => {
     const onChange = await renderField({ ...SYSTEM_ROOTS, clientCertificate: "key" });
-    const clientCertificate = await findDialogTriggerByText(/certificate$/);
-    fireEvent.keyDown(clientCertificate, { key: "Delete" });
+    const trigger = getBySelector(
+      getInputItem("Client certificate"),
+      '[aria-haspopup="dialog"]',
+    );
+    fireEvent.keyDown(trigger, { key: "Delete" });
     await waitFor(() => expect(lastValues(onChange).transport).toEqual(SYSTEM_ROOTS));
     expect(await screen.findByText("No certificate")).toBeTruthy();
     expect(schema.safeParse(lastValues(onChange)).success).toBe(true);

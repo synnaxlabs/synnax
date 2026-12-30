@@ -18,7 +18,6 @@ import { createCamera } from "@/feature/rtsp/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
-import { selectFromDropdown } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
@@ -81,7 +80,7 @@ describe("RTSP.Camera.useConnectModal", () => {
       { client },
     );
     await fill(uniqueName("camera"), "camera.example.com");
-    await selectFromDropdown("None", "Username");
+    fireEvent.click(screen.getByRole("button", { name: "Username" }));
     fireEvent.change(await screen.findByLabelText(/^Username/, { selector: "input" }), {
       target: { value: "viewer" },
     });
@@ -157,7 +156,7 @@ describe("RTSP.Camera.useConnectModal", () => {
     fireEvent.change(screen.getByDisplayValue("viewer"), {
       target: { value: "operator" },
     });
-    await selectFromDropdown("Plaintext", "TLS");
+    fireEvent.click(screen.getByRole("button", { name: "TLS" }));
     pressSubmit();
     expect(await result()).toBe(camera.key);
     const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
@@ -184,7 +183,7 @@ describe("RTSP.Camera.useConnectModal", () => {
       client,
     });
     expect(await screen.findByPlaceholderText("554")).toBeTruthy();
-    await selectFromDropdown("Plaintext", "TLS");
+    fireEvent.click(screen.getByRole("button", { name: "TLS" }));
     expect(await screen.findByPlaceholderText("322")).toBeTruthy();
   });
 });

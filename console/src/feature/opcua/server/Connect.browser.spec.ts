@@ -347,10 +347,10 @@ describe("OPCUA.Server.useConnectModal", () => {
     const username = getInputBounds(screen.getByLabelText(/^Username/));
     const endpoint = getInputBounds(screen.getByLabelText(/^Endpoint/));
     const label = screen.getByText("Password").getBoundingClientRect();
-    const login = screen
-      .getByRole("button", { name: "Anonymous" })
+    const authentication = screen
+      .getByRole("button", { name: "None" })
       .getBoundingClientRect();
-    const rack = getBySelector(
+    const driver = getBySelector(
       getInputItem("Connect from"),
       "button",
     ).getBoundingClientRect();
@@ -360,7 +360,10 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(password.right).toBeCloseTo(endpoint.right, 0);
     expect(label.left).toBeGreaterThan(username.right);
     expect(label.right).toBeLessThan(password.left);
-    expect(username.top - login.bottom).toBeCloseTo(rack.top - endpoint.bottom, 0);
+    expect(username.top - authentication.bottom).toBeCloseTo(
+      endpoint.top - driver.bottom,
+      0,
+    );
   });
 
   it("should lay out the user certificate as its own field under the login", async () => {

@@ -28,8 +28,8 @@ export interface SectionsProps extends Flex.BoxProps {}
  * column sized to the widest label and every control fills the rest. A `Flex.Box x` of
  * up to three fields is a row: it stays on one line, and its later fields line up with
  * the later fields of every other row. `--pluto-form-label-column` sets the label
- * column's track size, and `--pluto-form-row-label-gap` the space between the label of a
- * later field and its control. In a narrow container named `form`, a {@link Pair} and
+ * column's track size, and `--pluto-form-row-label-gap` the space between the label of
+ * a later field and its control. In a narrow container named `form`, a {@link Pair} and
  * {@link Halves} put each field on its own line. Side by side (`x`), each section is as
  * wide as its content: fields fill three rows, then continue in a further label and
  * control column pair. The side-by-side strip scrolls horizontally under a vertical
@@ -116,13 +116,11 @@ export const Aligned = ({ className, ...rest }: AlignedProps): ReactElement => (
 export interface PairProps extends PropsWithChildren {}
 
 /**
- * Up to two short fields on one line of stacked sections. The second starts at the same
- * place in every pair.
+ * Up to two short fields on one line of stacked sections. The second starts at the
+ * same place in every pair.
  */
 export const Pair = ({ children }: PairProps): ReactElement => (
-  <Flex.Box x className={CSS.BE("form-section", "pair")}>
-    {children}
-  </Flex.Box>
+  <div className={CSS.BE("form-section", "pair")}>{children}</div>
 );
 
 export interface HalvesProps extends PropsWithChildren {}

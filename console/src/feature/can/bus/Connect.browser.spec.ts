@@ -80,7 +80,7 @@ describe("CAN.Bus.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("can0"), {
+    fireEvent.change(screen.getByLabelText(/^Interface/), {
       target: { value: " can1\n" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("500000"), "250000");
@@ -170,7 +170,7 @@ describe("CAN.Bus.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
       target: { value: uniqueName("can_bus") },
     });
-    fireEvent.change(screen.getByPlaceholderText("can0"), {
+    fireEvent.change(screen.getByLabelText(/^Interface/), {
       target: { value: "   " },
     });
     pressSubmit();
@@ -258,7 +258,7 @@ describe("CAN.Bus.useConnectModal", () => {
       });
       await screen.findByDisplayValue("Kvaser · SN 21728 · CH 1");
       await pickBackend("Kvaser", "SocketCAN");
-      expect(await screen.findByPlaceholderText("can0")).toHaveProperty("value", "");
+      expect(await screen.findByLabelText(/^Interface/)).toHaveProperty("value", "");
     });
 
     it("should keep the interface when its own backend is picked again", async () => {
