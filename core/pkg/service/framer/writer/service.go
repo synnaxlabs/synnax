@@ -204,6 +204,9 @@ func (s *Service) addUnits(
 	units map[channel.Key]string,
 	channels []channel.Channel,
 ) error {
+	if len(units) == 0 {
+		return nil
+	}
 	added := make(map[channel.Key]string)
 	for _, ch := range channels {
 		text := unit.Normalize(units[ch.Key()])

@@ -110,20 +110,22 @@ func (k Keys) Unique() Keys { return lo.Uniq(k) }
 
 // Channel is the minimal, distribution-layer representation of a channel. It carries
 // only the storage and routing metadata the distribution layer needs to route frames.
+// The small fields sit beside the key, so that a record takes 48 bytes. An open copies
+// the record of each of its channels several times.
 type Channel struct {
 	// RawKey is the key of the channel. In a create, 0 asks for a key and FreeKey asks
 	// for the key of a free channel.
 	RawKey Key
+	// Unit is the key of the unit of new samples. Storage keeps it with the samples and
+	// never reads its meaning.
+	Unit uint16
+	// Virtual is true if this channel does not persist data and is used only for
+	// streaming.
+	Virtual bool
 	// Name is the human-readable channel name.
 	Name string
 	// DataType is the data type of samples stored in this channel.
 	DataType telem.DataType
-	// Virtual is true if this channel does not persist data and is used only for
-	// streaming.
-	Virtual bool
-	// Unit is the key of the unit of new samples. Storage keeps it with the samples and
-	// never reads its meaning.
-	Unit uint16
 	// Units holds the text of each unit that the samples of the channel have, by its
 	// key. It is nil for a channel that never had a unit, and no caller may change it.
 	Units map[uint16]string

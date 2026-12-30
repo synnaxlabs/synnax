@@ -21,6 +21,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
@@ -128,8 +129,12 @@ func (s Selection) source(ch channel.Channel) (source, error) {
 // not safe for concurrent use.
 type Reader struct {
 	resolver channel.Resolver
-	// channels holds each channel of the reader, with nil for one that had no unit.
+	// channels holds each channel of the reader that had a unit, and each other one
+	// that
+	// brought a series in a unit.
 	channels map[channel.Key]*source
+	// unitless holds the channels of the reader that had no unit.
+	unitless set.Set[channel.Key]
 	// keys holds the unit of each channel in a unit other than key 0.
 	keys   map[channel.Key]uint16
 	stored bool
@@ -141,6 +146,7 @@ func NewReader(resolver channel.Resolver) *Reader {
 	return &Reader{
 		resolver: resolver,
 		channels: make(map[channel.Key]*source),
+		unitless: make(set.Set[channel.Key]),
 		keys:     make(map[channel.Key]uint16),
 	}
 }
@@ -155,11 +161,12 @@ func (r *Reader) Set(s Selection, channels map[channel.Key]channel.Channel) erro
 	r.stored = s.Stored
 	if s.Stored {
 		clear(r.channels)
+		clear(r.unitless)
 		clear(r.keys)
 		return nil
 	}
-	if len(r.channels) == 0 {
-		r.channels = make(map[channel.Key]*source, len(channels))
+	if len(r.unitless) == 0 {
+		r.unitless = make(set.Set[channel.Key], len(channels))
 	}
 	for key, ch := range channels {
 		if err := r.set(s, key, ch); err != nil {
@@ -178,8 +185,10 @@ func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
 	if src.key != 0 {
 		r.keys[key] = src.key
 	}
+	delete(r.channels, key)
+	r.unitless.Remove(key)
 	if src.key == 0 && len(src.units) == 0 {
-		r.channels[key] = nil
+		r.unitless.Add(key)
 		return nil
 	}
 	// The copy allocates only for a channel that has a unit.
@@ -192,22 +201,26 @@ func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
 // unit when s does not name one. It returns the errors of Set and of the resolver.
 func (r *Reader) Update(ctx context.Context, s Selection, keys channel.Keys) error {
 	changed := make(channel.Keys, 0, len(keys))
-	kept := make(map[channel.Key]*source, len(keys))
+	kept := make(set.Set[channel.Key], len(keys))
 	if !s.Stored {
 		for _, key := range keys {
-			src, ok := r.channels[key]
-			if ok {
-				kept[key] = src
+			had := r.has(key)
+			if had {
+				kept.Add(key)
 			}
-			if !ok || s.names(key) {
+			if !had || s.names(key) {
 				changed = append(changed, key)
 			}
 		}
 	}
-	r.channels = kept
+	maps.DeleteFunc(r.channels, func(key channel.Key, _ *source) bool {
+		return !kept.Contains(key)
+	})
 	maps.DeleteFunc(r.keys, func(key channel.Key, _ uint16) bool {
-		_, ok := kept[key]
-		return !ok
+		return !kept.Contains(key)
+	})
+	maps.DeleteFunc(r.unitless, func(key channel.Key, _ struct{}) bool {
+		return !kept.Contains(key)
 	})
 	var channels map[channel.Key]channel.Channel
 	if len(changed) > 0 {
@@ -224,15 +237,15 @@ func (r *Reader) Selection() Selection {
 	s := Selection{
 		Stored: r.stored,
 		Texts:  make(map[channel.Key]string),
-		Keys:   make(map[channel.Key]uint16, len(r.channels)),
+		Keys:   make(map[channel.Key]uint16, len(r.channels)+len(r.unitless)),
+	}
+	for key := range r.unitless {
+		s.Keys[key] = 0
 	}
 	for key, src := range r.channels {
-		switch {
-		case src == nil:
-			s.Keys[key] = 0
-		case src.key == telem.NamedUnit:
+		if src.key == telem.NamedUnit {
 			s.Texts[key] = src.text
-		default:
+		} else {
 			s.Keys[key] = src.key
 		}
 	}
@@ -346,11 +359,13 @@ func (r *Reader) differs(fr frame.Frame) bool {
 
 // differsFrom reports whether the reader has the channel with key in another unit.
 func (r *Reader) differsFrom(key channel.Key, unit uint16) bool {
-	if unit == r.keys[key] {
-		return false
-	}
+	return unit != r.keys[key] && r.has(key)
+}
+
+// has reports whether the reader has the channel with key.
+func (r *Reader) has(key channel.Key) bool {
 	_, ok := r.channels[key]
-	return ok
+	return ok || r.unitless.Contains(key)
 }
 
 func (r *Reader) convert(
