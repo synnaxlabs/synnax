@@ -130,7 +130,10 @@ const Connect = ({
   };
 
   return (
-    <PlatformDevice.ConnectFrame className={CSS.B("modbus-connect")}>
+    <PlatformDevice.ConnectFrame
+      className={CSS.B("modbus-connect")}
+      fullHeight={PlatformDevice.CONNECT_FULL_HEIGHT}
+    >
       <Modal.Header icon={<Icon.Logo.Modbus />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>

@@ -26,6 +26,7 @@ export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
   extends
     Pick<Flux.UseFormReturn<Schema>, "form" | "save" | "status" | "variant">,
     Pick<ConnectFooterProps, "reason" | "onCancel" | "onBack">,
+    Pick<Modal.FrameProps, "fullHeight">,
     PropsWithChildren {
   icon: Icon.ReactElement;
   header: string[];
@@ -48,9 +49,10 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   reason,
   onCancel,
   onBack,
+  fullHeight,
   children,
 }: ConnectFormProps<Schema>): ReactElement => (
-  <ConnectFrame>
+  <ConnectFrame fullHeight={fullHeight}>
     <Modal.Header icon={icon}>{header}</Modal.Header>
     <Modal.Body gap="large" justify="start">
       <Form.Form<Schema> {...form}>

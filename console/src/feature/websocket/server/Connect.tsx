@@ -48,7 +48,7 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
   const name = Form.useFieldValue(formPath.name, { ctx: form });
   const transportType = Form.useFieldValue(formPath.transport.type, { ctx: form });
   return (
-    <Device.ConnectFrame>
+    <Device.ConnectFrame fullHeight={Device.CONNECT_FULL_HEIGHT}>
       <Modal.Header icon={<Icon.Network />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large" justify="start">
         <Form.Form<typeof formSchema> {...form}>

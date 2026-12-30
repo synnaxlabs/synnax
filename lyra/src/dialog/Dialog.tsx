@@ -26,6 +26,7 @@ import { SURFACE_CLASS, useContext, useInternalContext } from "@/dialog/Frame";
 import { trapTab } from "@/dialog/tabOrder";
 import { PORTAL_OWNER_ATTR } from "@/dialog/useClickOutside";
 import { useDropdownFocus } from "@/dialog/useDropdownFocus";
+import { useModalPlacement } from "@/dialog/useModalPlacement";
 import { Flex } from "@/flex";
 import { useCombinedRefs, usePopover } from "@/hooks";
 import { Portal } from "@/portal";
@@ -136,7 +137,13 @@ const Modal = ({
 };
 
 /** Props for {@link Dialog}. */
-export interface DialogProps extends Flex.BoxProps<"div"> {}
+export interface DialogProps extends Flex.BoxProps<"div"> {
+  /**
+   * The tallest a modal gets in normal use, in pixels. Set it on a modal that grows, so
+   * it opens where it fits at that height. Defaults to its height when it opens.
+   */
+  fullHeight?: number;
+}
 
 interface CancelProps {
   onCancel: () => void;
@@ -162,6 +169,7 @@ export const Dialog = ({
   bordered = true,
   rounded = "small",
   children,
+  fullHeight,
   onKeyDown,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
@@ -174,7 +182,6 @@ export const Dialog = ({
     targetCorner,
     dialogCorner,
     style: ctxStyle,
-    modalPosition,
     trigger,
     pending,
     openOnFocusOutside,
@@ -184,7 +191,14 @@ export const Dialog = ({
   const surfaceRef = useRef<HTMLDivElement>(null);
   const portalTarget = Portal.useTarget();
   const dropdown = useDropdownFocus(!modal, trigger, close);
-  const combinedRef = useCombinedRefs(propsRef, ref, surfaceRef, dropdown.ref);
+  const placementRef = useModalPlacement(modal, pending, fullHeight);
+  const combinedRef = useCombinedRefs(
+    propsRef,
+    ref,
+    surfaceRef,
+    dropdown.ref,
+    placementRef,
+  );
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     onKeyDown?.(e);
     dropdown.onKeyDown(e);
@@ -215,7 +229,6 @@ export const Dialog = ({
         CSS.BEM("dialog", "dialog", dialogCorner.y),
         CSS.visible(placed),
         CSS.M(variant),
-        modal && CSS.BM("dialog", "modal", "position", modalPosition.toString()),
         className,
       )}
       rounded={rounded}
