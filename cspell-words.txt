@@ -667,8 +667,10 @@ nmake
 nmea
 noautostart
 nobrowse
+nodesource
 nodesselection
 nodiscard
+nodistro
 nodrag
 nohup
 nolint
