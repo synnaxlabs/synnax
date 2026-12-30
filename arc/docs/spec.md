@@ -223,7 +223,8 @@ timeout = 1s + 5 // holds 6000
 
 A channel can have a unit too. A read gives a value in that unit. A write converts to
 it, as a write to a variable does. When the channel or the value has no unit, a write
-takes the number as it is.
+takes the number as it is. A `chan` parameter with no unit takes a channel in any unit,
+and its values have none in the function.
 
 An integer that converts to a unit in which it does not fit its type wraps, as integer
 math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
