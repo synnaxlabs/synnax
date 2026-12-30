@@ -11,8 +11,15 @@ import { control, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { type Action, rename, type Stored } from "@/channel/actions";
+import {
+  type Action,
+  labelUnit,
+  rename,
+  setUnit,
+  type Stored,
+} from "@/channel/actions";
 import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
+import { findUnit, nextUnit } from "@/channel/unit";
 import { group } from "@/group";
 import type { node } from "@/node";
 import { project } from "@/project";
@@ -30,6 +37,8 @@ const fromStored = (stored: Stored, leaseholder: node.Key): Payload =>
     payloadZ,
     {
       ...stored,
+      unit: stored.units[stored.unit],
+      unitKey: stored.unit,
       leaseholder,
       concurrency: stored.virtual
         ? control.Concurrency.shared
@@ -83,6 +92,29 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       if (prev === action.rename.name) return actions.NO_OP_RESULT;
       state.name = action.rename.name;
       return { inverse: [rename({ name: prev })], targets: ["name"] };
+    }
+    case "set_unit": {
+      const { unit: prev = "", units = {} } = state;
+      const { unit } = action.setUnit;
+      if (prev === unit) return actions.NO_OP_RESULT;
+      const found = findUnit(units, unit);
+      const key = found ?? nextUnit(units);
+      state.unit = unit;
+      state.unitKey = key;
+      state.units = { ...units, [key]: unit };
+      // The Core takes no unit off, so the inverse of a new one empties its label.
+      const inverse =
+        found == null ? labelUnit({ key, unit: prev }) : setUnit({ unit: prev });
+      return { inverse: [inverse], targets: ["unit"] };
+    }
+    case "label_unit": {
+      const { unitKey, units = {} } = state;
+      const { key, unit } = action.labelUnit;
+      const prev = units[key] ?? "";
+      if (prev === unit) return actions.NO_OP_RESULT;
+      if (key === unitKey) state.unit = unit;
+      state.units = { ...units, [key]: unit };
+      return { inverse: [labelUnit({ key, unit: prev })], targets: ["unit"] };
     }
     default:
       return actions.applyField(state, action, documentZ);

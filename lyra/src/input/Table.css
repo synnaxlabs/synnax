@@ -258,6 +258,15 @@
         --pluto-hover-border-color: var(--pluto-warning-p1);
     }
 
+    /* The frame shows the status, so the value keeps the normal text color. */
+    &
+        tbody
+        .lyra-input:is(.lyra--status-error, .lyra--status-warning):not(
+            .lyra--disabled
+        ) {
+        color: var(--pluto-text-color);
+    }
+
     & .lyra-input__table-gutter > .lyra-input__table-handle {
         margin-left: auto;
         cursor: grab;

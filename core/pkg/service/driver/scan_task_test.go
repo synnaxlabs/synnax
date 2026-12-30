@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // mapScanner is a driver.Scanner whose check results a spec sets per device.
@@ -297,7 +298,10 @@ var _ = Describe("ScanTask", func() {
 				other := createBroker(ctx)
 				other.Rack = otherRack.Key
 				setBroker(ctx, other)
-				scanner.setUnreachable(down.Key, errors.New("dial timeout"))
+				scanner.setUnreachable(
+					down.Key,
+					errors.Wrap(validate.ErrValidation, "dial timeout"),
+				)
 				st := open(time.Hour)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(func(g Gomega) {

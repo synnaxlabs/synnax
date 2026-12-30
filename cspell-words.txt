@@ -7,6 +7,7 @@ actool
 adaptert
 addf
 addopts
+admindir
 advapi
 advfirewall
 adyen
@@ -50,6 +51,7 @@ backplane
 backticked
 badc
 basex
+bazelbuild
 bazelignore
 bazelrc
 bazelversion
@@ -93,6 +95,7 @@ chans
 checkpointer
 ches
 choco
+chrony
 chst
 cigps
 CISA
@@ -112,8 +115,10 @@ coldflow
 collab
 colorpb
 colorv
+confdef
 configdc
 configmarker
+confold
 copyrightignore
 coredumpctl
 coverprofile
@@ -308,6 +313,7 @@ icds
 icdv
 idents
 iepe
+imagebuilder
 imager
 imds
 imex
@@ -341,6 +347,7 @@ keycaps
 keyout
 keyspace
 kfake
+kinfo
 kolkata
 krat
 kratos
@@ -416,6 +423,7 @@ modicon
 monostate
 mosquitto
 mqtts
+msiexec
 mstcpip
 multiedit
 multiplexor
@@ -429,12 +437,14 @@ navigations
 nbirth
 ncmd
 ndeath
+needrestart
 neondatabase
 nestif
 nethttp
 netsh
 networkidle
 newermt
+nicaiu
 nichassis
 nico
 nidaqmx
@@ -456,8 +466,10 @@ nodrag
 nohup
 nolint
 nolintnextline
+nologo
 nonroot
 norecursedirs
+norestart
 noservice
 nosniff
 nosystem
@@ -466,6 +478,7 @@ npcap
 nport
 nprocessors
 nptdms
+nrconf
 nrse
 nsis
 ntdll
@@ -487,6 +500,7 @@ opcua
 opcuatls
 operationlimits
 opfs
+opkg
 oracleparser
 orientable
 ossl
@@ -530,6 +544,7 @@ prefault
 prerendered
 prerenders
 pressurant
+procthrottlemin
 projectv
 prosys
 prrt
@@ -640,6 +655,7 @@ simdaq
 sizekind
 sizeversions
 skia
+sntp
 socketcan
 soem
 sparkline
@@ -711,6 +727,7 @@ testonly
 testpackage
 testpass
 testpaths
+testuser
 testutil
 testuuidentry
 textutil
@@ -756,6 +773,7 @@ undoable
 undoables
 undos
 undraggable
+undrawn
 undurable
 unfavoriting
 unfetched
@@ -816,6 +834,7 @@ vlat
 vmsgpack
 volname
 vsym
+vulns
 vxcan
 wago
 warningf
@@ -825,6 +844,7 @@ wdac
 webglcontextlost
 webglcontextrestored
 wght
+windir
 wita
 withcount
 withresolvers
@@ -844,6 +864,7 @@ xmsgpack
 xstg
 xtce
 xtest
+xtext
 xtime
 xtypes
 xyflow

@@ -10,6 +10,7 @@
 import type { text } from "@synnaxlabs/x";
 
 import { Component } from "@/component";
+import { fontSize } from "@/theme/fontSize";
 import type { ThemeSpec } from "@/theme/theme";
 
 /** The canvas face: Inter, Inter with tabular digits ("Inter Tabular"), or code. */
@@ -64,10 +65,7 @@ export const fontString = (
   theme: ThemeSpec,
   { level, size, weight, variant = "prose" }: FontStringOptions,
 ): string => {
-  const {
-    typography,
-    sizes: { base },
-  } = theme;
+  const { typography } = theme;
   let fmly = typography.family;
   if (variant === "code") fmly = typography.codeFamily;
   else if (variant === "numeric") fmly = NUMERIC_FAMILY;
@@ -78,9 +76,10 @@ export const fontString = (
   }
   const px =
     size ??
-    base *
-      typography[Component.isSize(level) ? Component.SIZE_TEXT_LEVELS[level] : level]
-        .size;
+    fontSize(
+      theme,
+      Component.isSize(level) ? Component.SIZE_TEXT_LEVELS[level] : level,
+    );
   const sizePx = px.toFixed(1);
   const [family, serif] = fmly.split(", ");
   if (weight != null) return ` ${weight} ${sizePx}px ${family}, ${serif}`;

@@ -1018,6 +1018,7 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
 class ReadingSource final : public Source {
     std::vector<Input> bound;
     std::vector<std::pair<double, x::errors::Error>> script;
+    std::shared_ptr<std::atomic<bool>> held;
     size_t reads = 0;
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
@@ -1030,14 +1031,17 @@ class ReadingSource final : public Source {
     [[nodiscard]] std::vector<Input> inputs() const override { return this->bound; }
 
 public:
+    /// @param held while true, a read gives no reading. Null never holds one.
     ReadingSource(
         std::vector<Input> bound,
-        std::vector<std::pair<double, x::errors::Error>> script
+        std::vector<std::pair<double, x::errors::Error>> script,
+        std::shared_ptr<std::atomic<bool>> held = nullptr
     ):
-        bound(std::move(bound)), script(std::move(script)) {}
+        bound(std::move(bound)), script(std::move(script)), held(std::move(held)) {}
 
     ReadResult read(x::breaker::Breaker &, x::telem::Frame &fr) override {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (this->held != nullptr && this->held->load()) return {};
         if (this->reads >= this->script.size()) return {};
         const auto &[value, err] = this->script[this->reads++];
         for (const auto &in: this->bound)
@@ -1150,12 +1154,20 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     x::breaker::Breaker cancel;
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
     const Input in{
-        .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::FLOAT32_T},
+        .ch =
+            {
+                .key = 1,
+                .name = "PT-1",
+                .data_type = x::telem::FLOAT32_T,
+                .unit = "psi",
+                .unit_key = 3,
+            },
         .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
         .raw_ch = synnax::channel::Channel{
             .key = 2,
             .name = "PT-1_raw",
             .data_type = x::telem::FLOAT64_T,
+            .unit = "V",
         },
     };
     const TaredTask tared({{.channel = 1, .offset = 6, .input = hash(in)}});
@@ -1182,6 +1194,13 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     EXPECT_EQ(factory->config.channels, (Keys{1, 2}));
     EXPECT_EQ(factory->config.time_groups, (std::vector<Keys>{{1, 2}}));
     EXPECT_EQ(factory->config.data_types.at(2), x::telem::FLOAT64_T);
+    EXPECT_EQ(
+        factory->config.units,
+        (synnax::framer::Units{
+            {1, {.key = 3, .text = "psi"}},
+            {2, {.key = 0, .text = "V"}},
+        })
+    );
     const auto &writes = *factory->writes;
     EXPECT_EQ(writes.at(0).at<float>(1, 0), 0);
     EXPECT_EQ(writes.at(0).at<double>(2, 0), 0.5);
@@ -1303,6 +1322,7 @@ TEST(TestCommonReadTask, testWarnsOfScaledValuesTheChannelDoesNotHold) {
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = create_context();
+    const auto held = std::make_shared<std::atomic<bool>>(true);
     ReadTask read_task(
         t,
         ctx,
@@ -1312,7 +1332,8 @@ TEST(TestCommonReadTask, testWarnsOfScaledValuesTheChannelDoesNotHold) {
                 .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::UINT8_T},
                 .curve = x::curve::LinearCurve{.slope = 1000, .offset = 0},
             }},
-            std::vector<std::pair<double, x::errors::Error>>{{2.5, x::errors::NIL}}
+            std::vector<std::pair<double, x::errors::Error>>{{2.5, x::errors::NIL}},
+            held
         ),
         factory
     );
@@ -1321,6 +1342,7 @@ TEST(TestCommonReadTask, testWarnsOfScaledValuesTheChannelDoesNotHold) {
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(ctx->snapshot()[1].message, "Scaled values lose their fraction");
+    held->store(false);
     // The status changes at most once per second.
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         ctx->snapshot().back().message,
@@ -1530,13 +1552,40 @@ TEST(BaseReadTaskConfigTest, testNegativeStreamRate) {
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should return validation error when sample_rate is less than stream_rate.
+/// @brief it should reject a stream rate above the sample rate on the stream rate.
 TEST(BaseReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     const x::json::json j{{"sample_rate", 25.0}, {"stream_rate", 50.0}};
 
     auto p = x::json::Parser(j);
-    [[maybe_unused]] auto _ = BaseReadTaskConfig(p);
+    const auto cfg = BaseReadTaskConfig(p);
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(p.field_has_err("stream_rate"));
+    EXPECT_FALSE(p.field_has_err("sample_rate"));
+    EXPECT_EQ(cfg.sample_rate, x::telem::Rate(25));
+    EXPECT_EQ(cfg.stream_rate, x::telem::Rate(50));
+}
+
+/// @brief it should move only the default of a rate that is absent.
+TEST(BaseReadTaskConfigTest, testFitsAbsentRate) {
+    struct Case {
+        x::json::json config;
+        double sample_rate, stream_rate;
+    };
+    const std::vector<Case> cases{
+        {x::json::json::object(), 10, 5},
+        {{{"sample_rate", 2.0}}, 2, 2},
+        {{{"sample_rate", 100.0}}, 100, 5},
+        {{{"stream_rate", 50.0}}, 50, 50},
+        {{{"sample_rate", 2.0}, {"stream_rate", 2.0}}, 2, 2},
+    };
+    for (const auto &[config, sample_rate, stream_rate]: cases) {
+        SCOPED_TRACE(config.dump());
+        auto p = x::json::Parser(config);
+        const auto cfg = BaseReadTaskConfig(p);
+        ASSERT_NIL(p.error());
+        EXPECT_EQ(cfg.sample_rate, x::telem::Rate(sample_rate));
+        EXPECT_EQ(cfg.stream_rate, x::telem::Rate(stream_rate));
+    }
 }
 
 /// @brief it should refuse a sample rate too many times the stream rate.
@@ -1663,9 +1712,9 @@ TEST(TestCommonReadTask, testTransferBufIntegerType) {
 /// clear it once the writer has stayed open for the warning delay.
 TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
     x::breaker::Breaker cancel;
-    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    // Enough failed opens that the wait outlasts the status flusher.
-    factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->refusal = synnax::errors::LICENSE_MISSING;
+    factory->refusing = true;
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
@@ -1698,6 +1747,7 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
+    factory->refusing = false;
     // A status that answers no command goes out at most once per second.
     ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
         shows("Waiting for a license"),
@@ -1710,8 +1760,9 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
 /// open for the warning delay.
 TEST(TestCommonReadTask, WarnsAfterTheDelayWhileTheCoreFails) {
     x::breaker::Breaker cancel;
-    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    factory->open_errors = std::vector(400, freighter::TRANSPORT);
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->refusal = freighter::TRANSPORT;
+    factory->refusing = true;
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = std::make_shared<task::MockContext>(nullptr);

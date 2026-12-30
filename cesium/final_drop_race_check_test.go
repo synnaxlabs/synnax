@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -28,9 +29,8 @@ var _ = Describe("Check: a write of data at the last stamps while the clock ends
 		ctx SpecContext,
 		end func(context.Context, *cesium.DB, *cesium.Writer, cesium.ChannelKey),
 	) {
-		hold := newSegReadHold()
-		db, _ := waitCheckOpen(ctx, segReadHoldFS{FS: xfs.NewMem(), h: hold})
-		DeferCleanup(hold.unhold)
+		disk := fstestutil.Intercept(xfs.NewMem())
+		db, _ := waitCheckOpen(ctx, disk)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		types := testutil.Types(
 			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
@@ -52,7 +52,7 @@ var _ = Describe("Check: a write of data at the last stamps while the clock ends
 
 		// The write finds one stamp, and stops at its first read of a segment. The
 		// clock stamps the other two samples and ends its stretch meanwhile.
-		hold.arm()
+		held := disk.Hold(nth(1, segmentRead))
 		written := make(chan error, 1)
 		go func() {
 			_, _, err := w.Write(
@@ -62,10 +62,10 @@ var _ = Describe("Check: a write of data at the last stamps while the clock ends
 			)
 			written <- err
 		}()
-		Eventually(hold.held).Should(BeClosed())
+		Eventually(held.Held).Should(BeClosed())
 		writeStamps(ctx, clock, idx, 11, 12)
 		end(ctx, db, clock, idx)
-		hold.unhold()
+		held.Release()
 		Eventually(written).Should(Receive(BeNil()))
 
 		MustSucceed2(w.Commit(ctx, nil))

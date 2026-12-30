@@ -100,7 +100,8 @@ x::errors::Error parse(const UA_StatusCode &status);
 /// parse, except that a refused Session is errors::SESSION_REJECTED.
 x::errors::Error parse_connect(const UA_StatusCode &status);
 
-/// @returns a sentence that names the channel and the status of its value, followed by
-/// the reason when the status is bad.
-std::string channel_status(const std::string &name, const UA_StatusCode &status);
+/// @param subject what the value belongs to, such as "Channel valve".
+/// @returns a sentence with the subject and the status of its value, followed by the
+/// reason when the status is bad.
+std::string value_status(const std::string &subject, const UA_StatusCode &status);
 }

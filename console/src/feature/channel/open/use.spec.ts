@@ -108,7 +108,9 @@ describe("Open.use", () => {
     const { open, findView } = await renderOpen();
     open(ch);
     const key = await findView("log");
-    expect((await client.logs.retrieve(key)).name).toBe("Log");
+    const opened = await client.logs.retrieve(key);
+    expect(opened.name).toBe("Log");
+    expect(opened.timestampPrecision).toBe(3);
     expect(await logged(key)).toEqual([ch.key]);
   });
 

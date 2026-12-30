@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"go.uber.org/zap"
@@ -166,7 +167,9 @@ var _ = Describe("Secrets key reset", func() {
 			}
 			return l.Secret.NewWriter(tx).Create(ctx, &stored, []byte("hunter2"))
 		})).To(Succeed())
-		b = newBroker(rk.Key)
+		b.SetDefaults()
+		b.Rack, b.Name = rk.Key, "Plant broker"
+		b.Address = net.Address{Host: "localhost"}
 		b.Auth = broker.Auth{Variant: broker.UsernameAuth{
 			Username: "plant",
 			Password: new(stored.Base().Key),

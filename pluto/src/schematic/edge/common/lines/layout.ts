@@ -124,9 +124,8 @@ export interface Pipe {
   /** rank sets which pipe passes over where two pipes cross: the higher rank. Pipes of
    * equal rank cross by the default rule. Defaults to 0. */
   rank?: number;
-  /** label is the text written along the pipe, and where a person placed each copy of
-   * it. Absent or blank text writes none. */
-  label?: { text: string; size: number; positions: schematic.EdgeLabelPosition[] };
+  /** label is what is written along the pipe. Absent or blank text writes none. */
+  label?: Labels.Content;
 }
 
 /** Line is a pipe laid out for drawing. */

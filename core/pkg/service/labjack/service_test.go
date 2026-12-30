@@ -395,7 +395,7 @@ var _ = Describe("Service", func() {
 				for _, s := range found {
 					Expect(s.DataType).To(Equal(telem.Float64T))
 					Expect(s.Accepts).To(Equal(config.AnalogTypes()))
-					Expect(s.AnyKind).To(BeTrue())
+					Expect(s.Misfit).To(Equal(config.MisfitKeep))
 				}
 			},
 		)
@@ -1212,6 +1212,12 @@ var _ = Describe("Service", func() {
 			"sample_rate: must be greater than 0",
 		),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
+		Entry(
+			"stream rate above the sample rate",
+			2.0,
+			5.0,
+			"stream_rate: must be less than or equal to the sample rate",
+		),
 		Entry(
 			"negative stream rate",
 			10.0,

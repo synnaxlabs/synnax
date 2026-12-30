@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -60,6 +61,9 @@ type Provider struct {
 		// observed holds the pipelines of PublishFromObservable that Run has not
 		// started.
 		observed []*observed
+		// observedKeys holds the channels of every pipeline of PublishFromObservable,
+		// also a closed one.
+		observedKeys set.Set[channel.Key]
 		// observedEnded is true once Run returns or Close is called, so that
 		// PublishFromObservable fails.
 		observedEnded bool
@@ -119,7 +123,7 @@ func New(cfgs ...Config) (*Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Provider{
+	p := &Provider{
 		cfg:     cfg,
 		records: make(map[channel.Key]Record),
 		ready:   make(chan struct{}),
@@ -127,5 +131,7 @@ func New(cfgs ...Config) (*Provider, error) {
 		checkCommits: cfg.Framer.StreamerBufferSize() +
 			streamer.BufferSize +
 			requestBufferSize,
-	}, nil
+	}
+	p.mu.observedKeys = set.New[channel.Key]()
+	return p, nil
 }

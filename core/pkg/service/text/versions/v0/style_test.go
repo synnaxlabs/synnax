@@ -40,4 +40,21 @@ var _ = Describe("Style", func() {
 		Entry("tiny", text.LevelTiny, 11, 400),
 		Entry("a level that is not valid", text.Level("h9"), 13, 400),
 	)
+
+	DescribeTable("FromCanvasLevel",
+		func(l text.Level, size int) {
+			Expect(v0.FromCanvasLevel(l)).To(Equal(v0.Ref{
+				Variant: v0.FixedRef{Size: uint8(size), Weight: 400},
+			}))
+		},
+		Entry("h1", text.LevelH1, 33),
+		Entry("h2", text.LevelH2, 27),
+		Entry("h3", text.LevelH3, 21),
+		Entry("h4", text.LevelH4, 16),
+		Entry("h5", text.LevelH5, 14),
+		Entry("p", text.LevelP, 13),
+		Entry("small", text.LevelSmall, 12),
+		Entry("tiny", text.LevelTiny, 11),
+		Entry("a level that is not valid", text.Level("h9"), 13),
+	)
 })

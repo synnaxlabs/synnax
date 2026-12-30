@@ -69,27 +69,19 @@ const channelName = (
 
 interface ChannelListItemProps extends Task.ChannelListItemProps {
   model: Device.Model;
-  /** The device's identifier, escaped for channel names. */
-  identifier: string;
 }
 
-const ChannelListItem = ({ model, identifier, ...rest }: ChannelListItemProps) => {
+const ChannelListItem = ({ model, ...rest }: ChannelListItemProps) => {
   const entry = root.config.channels[rest.itemKey];
   const channel = PForm.useFieldValue(entry.channel);
-  const name = PForm.useFieldValue(entry.name);
   const port = PForm.useFieldValue(entry.port);
   const skipped = PForm.useFieldValue(entry.disabled);
-  const defaultName = Task.usePlannedChannelName(
-    entry.channel,
-    channelName({ name, port }, identifier),
-  );
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...rest}
       port={terminalOf(model, port)}
       path={entry}
       channel={channel}
-      defaultName={defaultName}
       skipped={skipped}
       portMaxChars={maxTerminalChars(model)}
     />
@@ -118,16 +110,14 @@ const TEMPERATURE_UNITS: Record<TemperatureUnits, string> = {
 
 interface ScalingProps {
   path: deep.Path<ReadChannel>;
-  identifier: string;
 }
 
 /** The scale of the channel at path. A digital channel takes none. */
-const Scaling = ({ path, identifier }: ScalingProps) => {
+const Scaling = ({ path }: ScalingProps) => {
   const ch = PForm.useFieldValue(path);
   const scales = Scale.keysOf(PForm.useFieldValue(root.config.channels));
   const shared = {
-    channel: ch.channel,
-    defaultName: channelName(ch, identifier),
+    channelPath: path.channel,
     scales,
     tareable: true,
     skipped: ch.disabled,
@@ -219,10 +209,9 @@ const ChannelDetails = ({ path, device }: ChannelDetailsProps) => {
           rawPath={
             ch.type === "digital" ? undefined : deep.variant(path, "type", ch.type).raw
           }
-          defaultName={channelName({ name: "", port: ch.port }, identifier)}
         />
       </PForm.Section>
-      <Scaling path={path} identifier={identifier} />
+      <Scaling path={path} />
     </PForm.Sections>
   );
 };
@@ -291,7 +280,7 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
   const createChannel = (channels: ReadChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
   const listItem = ({ key, ...p }: Task.ChannelListItemProps) => (
-    <ChannelListItem key={key} {...p} model={model} identifier={identifier} />
+    <ChannelListItem key={key} {...p} model={model} />
   );
   const details = (p: Task.Views.DetailsProps<ReadChannel>) => (
     <ChannelDetails {...p} device={device} />
@@ -325,7 +314,6 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
       createChannel={createChannel}
       tareable
       contextMenuItems={Task.readChannelContextMenuItem}
-      resolve={null}
       ports={ports}
     />
   );
@@ -358,6 +346,7 @@ export const Read = Task.wrapForm({
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "labjack_read",
   checkDevice,
   useRedeployTooltip,

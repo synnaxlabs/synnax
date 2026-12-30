@@ -42,9 +42,9 @@ Synnax, an OPC UA server is one endpoint with its login and security settings. T
    `opc.tcp://192.168.1.50:4840`.
 4. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has OPC UA enabled, the Console selects it for you.
-5. In **Login**, select **Anonymous**, **User name**, or **Certificate**. For **User
-   name**, enter the user name. Under **Password**, select the secret that holds the
-   password. To add one, select **Create secret** and paste it. For **Certificate**,
+5. In **Login**, select **Anonymous**, **Username**, or **Certificate**. For
+   **Username**, enter the username. Under **Password**, select the secret that holds
+   the password. To add one, select **Create secret** and paste it. For **Certificate**,
    select a **User certificate** that has a private key.
 6. Set the [security](#security).
 7. Click **Connect**.
@@ -276,7 +276,7 @@ device shows the warning "Connected without certificate validation". Set it back
 
 ### Login
 
-The Driver logs in to the server as an anonymous user, with a **User name** and
+The Driver logs in to the server as an anonymous user, with a **Username** and
 **Password**, or with a user certificate that has a private key. Synnax keeps the
 password as a secret, never in plain text.
 
@@ -300,7 +300,7 @@ password as a secret, never in plain text.
 | `connection.client_timeout`                    | 5 s                     | The wait for a reply to each request and connection attempt.                  |
 | `connection.session_timeout`                   | 20 minutes              | How long the server keeps a session that gets no requests.                    |
 | `connection.secure_channel_lifetime`           | 10 minutes              | How long the keys of the connection last before the Driver renews them.       |
-| `connection.read_node_timeout`                 |                         | The longest time to read the details of one node. Code only. Unset uses 20 s. |
+| `connection.read_node_timeout`                 | 20 s                    | The longest time to read the details of one node. Code only.                  |
 
 The other timeouts are in the **Advanced** section of the dialog. In code, they are
 `TimeSpan` values, such as `5 * sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(5)`
@@ -512,13 +512,13 @@ Create a certificate whose URI matches the server configuration.
 <Problem.Item message={"User does not have permission to perform the requested operation."}>
 <Problem.Cause>
 
-The server rejected the **User name** or the **Password**. Some servers show "The user
+The server rejected the **Username** or the **Password**. Some servers show "The user
 identity token is valid but the server has rejected it." for the same cause.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Enter a **User name** and a **Password** that the server accepts.
+Enter a **Username** and a **Password** that the server accepts.
 
 </Problem.Fix>
 </Problem.Item>
@@ -531,7 +531,7 @@ The server does not accept an anonymous login.
 </Problem.Cause>
 <Problem.Fix>
 
-Enter a **User name** and a **Password**.
+Enter a **Username** and a **Password**.
 
 </Problem.Fix>
 </Problem.Item>

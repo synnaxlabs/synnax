@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // openRack opens a rack service whose embedded rack runs Logix.
@@ -197,6 +198,16 @@ var _ = Describe("Service", func() {
 			)))
 		})
 
+		It("Should fit the default stream rate to a lower sample rate", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"sample_rate": 2,
+			}))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["stream_rate"]).To(BeNumerically("==", 2))
+		})
+
 		It("Should apply write channel schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
@@ -297,6 +308,12 @@ var _ = Describe("Service", func() {
 		},
 		Entry("zero sample rate", 0.0, 0.0, "sample_rate: must be greater than 0"),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
+		Entry(
+			"stream rate above the sample rate",
+			2.0,
+			5.0,
+			"stream_rate: must be less than or equal to the sample rate",
+		),
 	)
 
 	Describe("Points", func() {
@@ -425,11 +442,14 @@ var _ = Describe("Service", func() {
 				config.FloatTypes()),
 		)
 
-		It("Should take only a float for a tag with a scale", func(ctx SpecContext) {
+		DescribeTable("Should take only a float for a tag with a scale", func(
+			ctx SpecContext,
+			dataType telem.DataType,
+		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"device": plc.Key,
 				"channels": []any{map[string]any{
-					"key": "a", "tag": "Level", "data_type": "int16",
+					"key": "a", "tag": "Level", "data_type": dataType,
 					"scale": MustSucceed(scaletestutil.Create(ctx, db, scales, "")),
 				}},
 			}))
@@ -438,7 +458,10 @@ var _ = Describe("Service", func() {
 			Expect(found[0].DataType).To(Equal(telem.Float64T))
 			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
 			Expect(found[0].Converts).To(BeFalse())
-		})
+		},
+			Entry("int16", telem.Int16T),
+			Entry("boolean", telem.BooleanT),
+		)
 
 		It("Should return the slots of a write task", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
@@ -460,18 +483,43 @@ var _ = Describe("Service", func() {
 			}}))
 		})
 
-		It("Should refuse the slots of a task with no controller or no tag", func(
+		It("Should refuse the slots of a task with no controller", func(
 			ctx SpecContext,
 		) {
 			for _, store := range []config.Store{svc.Read, svc.Write} {
 				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{}))
 				Expect(store.Slots(ctx, db, key)).Error().
 					To(MatchError(ContainSubstring("device: choose a controller")))
-				key = MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
-					"device": plc.Key, "channels": []any{map[string]any{"key": "a"}},
+			}
+		})
+
+		It("Should keep the names of the other entries when one has no tag", func(
+			ctx SpecContext,
+		) {
+			for store, suffix := range map[config.Store]string{
+				svc.Read: "", svc.Write: "_cmd",
+			} {
+				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
+					"device": plc.Key,
+					"channels": []any{
+						map[string]any{"key": "a"},
+						map[string]any{"key": "b", "disabled": true},
+						map[string]any{"key": "c", "name": "level"},
+						map[string]any{"key": "d", "tag": "Speed"},
+					},
 				}))
-				Expect(store.Slots(ctx, db, key)).Error().
-					To(MatchError(ContainSubstring("channels.0.tag: choose a tag")))
+				found := MustSucceed(store.Slots(ctx, db, key))
+				Expect(found).To(HaveExactElements(
+					HaveField("Name", BeEmpty()),
+					HaveField("Name", BeEmpty()),
+					HaveField("Name", "level"),
+					HaveField("Name", "Speed"+suffix),
+				))
+				Expect(found[0].NotReady).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("channels.0.tag: choose a tag")),
+				))
+				Expect(found[3].NotReady).ToNot(HaveOccurred())
 			}
 		})
 
