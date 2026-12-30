@@ -11,6 +11,12 @@ load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
+# The Driver runs these specs again in FIPS mode.
+exports_files(
+    ["tls_test.cpp"],
+    visibility = ["//driver/fips:__pkg__"],
+)
+
 cc_library(
     name = "grpc",
     srcs = [],

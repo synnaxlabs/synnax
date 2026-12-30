@@ -34,6 +34,7 @@
 #include "x/cpp/fs/fs.h"
 
 #include "openssl/err.h"
+#include "openssl/evp.h"
 #include "openssl/pem.h"
 #include "openssl/x509.h"
 
@@ -43,16 +44,22 @@ const std::string PROTOCOL = "grpc";
 const std::string ERROR_KEY = "error";
 /// @brief the gRPC environment variable naming a PEM file of trust anchors.
 const std::string ROOTS_FILE_ENV = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH";
-/// @brief the key exchange groups that TLS credentials offer, most preferred first.
-/// OpenSSL sends a key share for the first group only, so a Core that accepts only
-/// MLKEM1024 asks for it in one more round trip.
-const std::vector<grpc_tls_key_exchange_group> KEY_EXCHANGE_GROUPS = {
-    GRPC_TLS_GROUP_X25519_MLKEM768,
-    GRPC_TLS_GROUP_MLKEM1024,
-    GRPC_TLS_GROUP_X25519,
-    GRPC_TLS_GROUP_SECP256R1,
-    GRPC_TLS_GROUP_SECP384R1,
-};
+/// @brief returns the key exchange groups that TLS credentials offer, most preferred
+/// first. OpenSSL sends a key share for the first group only, so a Core that accepts
+/// only MLKEM1024 asks for it in one more round trip.
+/// @param fips whether OpenSSL uses only a FIPS module. It then refuses a whole list
+/// that holds X25519 alone.
+inline std::vector<grpc_tls_key_exchange_group> key_exchange_groups(const bool fips) {
+    std::vector groups = {
+        GRPC_TLS_GROUP_X25519_MLKEM768,
+        GRPC_TLS_GROUP_MLKEM1024,
+        GRPC_TLS_GROUP_X25519,
+        GRPC_TLS_GROUP_SECP256R1,
+        GRPC_TLS_GROUP_SECP384R1,
+    };
+    if (fips) std::erase(groups, GRPC_TLS_GROUP_X25519);
+    return groups;
+}
 
 /// @brief returns the reason OpenSSL gives for refusing the first certificate in pem
 /// that it cannot read, such as " (invalid utf8string)" for a name that is not valid
@@ -169,7 +176,9 @@ ssl_credentials(const std::string &ca_cert) {
     opts.set_certificate_verifier(
         std::make_shared<::grpc::experimental::HostNameCertificateVerifier>()
     );
-    opts.set_key_exchange_groups(priv::KEY_EXCHANGE_GROUPS);
+    opts.set_key_exchange_groups(
+        priv::key_exchange_groups(EVP_default_properties_is_fips_enabled(nullptr) == 1)
+    );
     return {::grpc::experimental::TlsCredentials(opts), x::errors::NIL};
 }
 

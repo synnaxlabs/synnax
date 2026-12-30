@@ -137,6 +137,19 @@ protected:
     }
 
     [[nodiscard]] static Security security() { return Security{.identity = client_id}; }
+
+    void connect_with_each_mode(const std::vector<std::string> &policies) {
+        this->start_server(server_id);
+        for (const auto &policy: policies)
+            for (const std::string mode: {"Sign", "SignAndEncrypt"}) {
+                SCOPED_TRACE(policy + " " + mode);
+                auto cfg = this->config(policy);
+                cfg.security_mode = mode;
+                cfg.server_certificate = server_id.certificate;
+                const auto client = ASSERT_NIL_P(connect(cfg, security(), "test"));
+                ASSERT_TRUE(activated(client.get()));
+            }
+    }
 };
 }
 
@@ -150,23 +163,17 @@ TEST_F(SecurityTest, TrustedCertificate) {
     ASSERT_EQ(server_certificate(client.get()), server_id.certificate);
 }
 
-/// @brief it should connect with each security policy and mode that the Console offers.
+/// @brief it should connect with each current security policy and each mode that the
+/// Console offers.
 TEST_F(SecurityTest, EachSecurityPolicy) {
-    this->start_server(server_id);
-    for (const std::string policy:
-         {"Basic128Rsa15",
-          "Basic256",
-          "Basic256Sha256",
-          "Aes128_Sha256_RsaOaep",
-          "Aes256_Sha256_RsaPss"})
-        for (const std::string mode: {"Sign", "SignAndEncrypt"}) {
-            SCOPED_TRACE(policy + " " + mode);
-            auto cfg = config(policy);
-            cfg.security_mode = mode;
-            cfg.server_certificate = server_id.certificate;
-            const auto client = ASSERT_NIL_P(connect(cfg, security(), "test"));
-            ASSERT_TRUE(activated(client.get()));
-        }
+    this->connect_with_each_mode(
+        {"Basic256Sha256", "Aes128_Sha256_RsaOaep", "Aes256_Sha256_RsaPss"}
+    );
+}
+
+/// @brief it should connect with each SHA-1 policy, which old servers need.
+TEST_F(SecurityTest, EachSha1SecurityPolicy) {
+    this->connect_with_each_mode({"Basic128Rsa15", "Basic256"});
 }
 
 /// @brief it should reject a server that presents another certificate than the

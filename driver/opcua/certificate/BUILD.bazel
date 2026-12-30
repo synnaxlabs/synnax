@@ -81,3 +81,21 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# The same specs with the module of FIPS mode.
+cc_test(
+    name = "certificate_fips_test",
+    srcs = [
+        "certificate_test.cpp",
+        "store_test.cpp",
+    ],
+    deps = [
+        ":certificate",
+        "//driver/fips:main",
+        "//driver/opcua/errors",
+        "//x/cpp/fs/testutil",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest",
+    ],
+)
