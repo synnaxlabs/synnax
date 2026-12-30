@@ -40,6 +40,12 @@ func Describe(err error) string {
 	return Sentences(err) + " Change the config, then deploy the task."
 }
 
+// ErrorText returns the message of err with no validation suffix. Use it for a task
+// status that shows the message as it is or inside a longer text.
+func ErrorText(err error) string {
+	return errors.MessageWithout(err, validate.ErrValidation)
+}
+
 // Sentences returns err as a sentence with no config path and no validation suffix, one
 // line for each member of a joined err.
 func Sentences(err error) string {
@@ -50,7 +56,7 @@ func Sentences(err error) string {
 		}
 		return strings.Join(lines, "\n")
 	}
-	text := errors.MessageWithout(err, validate.ErrValidation)
+	text := ErrorText(err)
 	if p, ok := errors.AsType[validate.PathError](err); ok {
 		// The text that wraps p, such as the target it names, stays.
 		text = strings.Replace(text, strings.Join(p.Path, ".")+": ", "", 1)

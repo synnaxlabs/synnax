@@ -9,7 +9,7 @@
 
 import "@/feature/http/task/Form.css";
 
-import { channel, DisconnectedError, http, icd } from "@synnaxlabs/client";
+import { DisconnectedError, http, icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
@@ -22,7 +22,7 @@ import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { Server } from "@/feature/http/server";
 import { DEFAULT_WRITE_NAME } from "@/feature/http/task/create";
 import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
-import { heldOf, type Line, messageName } from "@/feature/http/task/request";
+import { type Line, messageName } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
 import {
   deployWriteConfigZ,
@@ -32,7 +32,6 @@ import {
   type WriteSchemas,
 } from "@/feature/http/task/types";
 import { CSS } from "@/platform/css";
-import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -61,17 +60,6 @@ const sendsICD = (ep: WriteEndpoint): ep is ICDEndpoint =>
   ep.icd != null && ep.message != null;
 
 const icdPath = (key: string) => root.config.endpoints[key] as deep.Path<ICDEndpoint>;
-
-/** @returns the prefix of the names of the command channels of an endpoint. */
-const commandPrefix = (
-  server: string,
-  ep: WriteEndpoint,
-  messages: ICD.Messages,
-): string => {
-  const held = heldOf(messages, ep.icd, ep.message);
-  const { path } = Server.requestOf(held, ep.message?.bindings);
-  return channel.escapeInvalidName(server) + channel.escapeInvalidName(path);
-};
 
 const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const path = icdPath(itemKey);
@@ -228,7 +216,6 @@ const EndpointDetails = ({ epKey, onAddField }: DetailsProps) => {
 };
 
 interface EndpointsProps {
-  device: http.server.Server;
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
   expanded: string[];
@@ -236,18 +223,11 @@ interface EndpointsProps {
 }
 
 /** The endpoints of the task as a tree, beside the details of the selected item. */
-const Endpoints = ({
-  device,
-  selected,
-  onSelect,
-  expanded,
-  onExpand,
-}: EndpointsProps) => {
+const Endpoints = ({ selected, onSelect, expanded, onExpand }: EndpointsProps) => {
   const client = Synnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
-  const messages = ICD.useMessages();
   const list = PForm.useFieldListUtils(root.config.endpoints);
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const sending = endpoints.filter(sendsICD);
@@ -255,12 +235,10 @@ const Endpoints = ({
   const treeRef = useRef<HTMLDivElement>(null);
   const messageOf = (ep: WriteEndpoint): ICD.Write.TargetMessage | null => {
     if (!sendsICD(ep)) return null;
-    const prefix = commandPrefix(device.name, ep, messages);
     return {
       icd: ep.icd,
       message: ep.message.message,
       path: icdPath(ep.key).message,
-      channelName: (field) => ICD.Write.commandName(prefix, field),
     };
   };
   const { tree, handleSelect, contextMenu, renderItem, pane } = ICD.Write.useTree({
@@ -346,7 +324,7 @@ const Endpoints = ({
   );
 };
 
-const Content = ({ device }: Device.TaskFormContentProps<http.server.Server>) => {
+const Content = () => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -356,7 +334,6 @@ const Content = ({ device }: Device.TaskFormContentProps<http.server.Server>) =>
   return (
     <ICD.WithFormats icdKeys={icds}>
       <Endpoints
-        device={device}
         selected={selected}
         onSelect={setSelected}
         expanded={expanded}

@@ -660,6 +660,8 @@ jobs:
       directory: console
       package: console
       shards: 5
+      # A slow runner can take 20 minutes for a shard that usually takes 12.
+      test_timeout: 30
       webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

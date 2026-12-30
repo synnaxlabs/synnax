@@ -847,7 +847,7 @@ func (t *impl) exit(run int, e program.Exit) {
 
 // describe returns the text of err for a status, with the channels of err named.
 func (t *impl) describe(ctx context.Context, err error) string {
-	return t.factoryCfg.Channel.NameErrors(ctx, err, nil).Error()
+	return task.ErrorText(t.factoryCfg.Channel.NameErrors(ctx, err, nil))
 }
 
 func (t *impl) reporter() taskreporter.Reporter {
@@ -1085,7 +1085,9 @@ func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 		))
 		return
 	}
-	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, err))
+	t.warn(ctx, "Node failed", fmt.Sprintf(
+		"The %s node failed: %s", nodeType, task.ErrorText(err),
+	))
 }
 
 func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {

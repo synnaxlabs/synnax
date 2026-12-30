@@ -26,6 +26,7 @@ export * from "@/filename";
 export * from "@/filter";
 export * from "@/fractional";
 export * from "@/grid";
+export * from "@/handle";
 export * from "@/http";
 export * from "@/id";
 export * from "@/json";

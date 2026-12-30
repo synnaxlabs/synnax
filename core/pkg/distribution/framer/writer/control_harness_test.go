@@ -359,6 +359,16 @@ func (db *testDB) dropRecord(key cesium.ChannelKey) {
 	delete(db.stored, channel.Key(key))
 }
 
+// setUnit gives the record of the stored channel key the unit, as a committed change
+// does.
+func (db *testDB) setUnit(key channel.Key, unit uint16) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	ch := db.stored[key]
+	ch.Unit = unit
+	db.stored[key] = ch
+}
+
 // Resolve implements channel.Resolver.
 func (db *testDB) Resolve(
 	_ context.Context,

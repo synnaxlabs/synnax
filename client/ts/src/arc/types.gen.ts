@@ -174,7 +174,7 @@ const baseZSchema = z.object({
   /** key is the unique identifier for this module. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the module. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** source is the Arc's source code, written as text or drawn as a graph. */
   source: sourceZ.prefault({ mode: "text" }),
   /** directory is the key of the directory that holds the Arc. */

@@ -339,6 +339,20 @@ again. It also takes the new type when the Driver or Core that runs it restarts.
 integer channel becomes a float, the automation drops the fraction of each sample until
 then, and its status shows a warning.
 
+### Can I change the unit of a channel?
+
+You can give a unit to a channel that has none, and correct a wrong unit. In the
+Console, right-click the channel, select **Open**, and enter the unit under **Details**.
+No number changes.
+
+- **The first unit**: If the channel stores samples, the Console asks if they are in
+  that unit too.
+- **A wrong unit**: The correction covers every sample that the channel has in that
+  unit.
+
+You cannot give a channel that has a unit another one for its new samples. When a sensor
+starts to send another unit, write its samples to another channel.
+
 ### What happens when I rename a channel?
 
 Plots, schematics, and tasks refer to channels by key, so they continue to work. Synnax

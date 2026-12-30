@@ -136,6 +136,11 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
+	for _, st := range steps {
+		if st.err != nil {
+			return task.Task{}, st.err
+		}
+	}
 	if err = errors.Join(
 		checkKeys(steps), checkTypes(steps), checkShared(steps),
 	); err != nil {

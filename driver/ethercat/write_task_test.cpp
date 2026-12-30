@@ -473,9 +473,12 @@ TEST_F(EtherCATWriteTest, SinkHoldsItsEntriesUntilItStops) {
     );
     ASSERT_NIL_P(this->outputs.claim(
         press,
-        this->saved_slave.key.to_string(),
-        this->saved_slave.name,
-        {{.key = "0x7000:01", .name = "entry 0x7000:01"}}
+        {{
+            .serial = this->saved_slave.key.to_string(),
+            .device = this->saved_slave.name,
+            .key = "0x7000:01",
+            .name = "entry 0x7000:01",
+        }}
     ));
     ASSERT_NIL(first.stop());
     ASSERT_NIL(second.start("start_cmd", this->cancel));

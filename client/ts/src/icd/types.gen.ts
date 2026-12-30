@@ -1471,7 +1471,7 @@ const icdZSchema = z.object({
   /** key is the unique identifier for the ICD. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the ICD. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** messages are the messages the ICD holds. */
   messages: messageZ.array().default(() => []),
   /**

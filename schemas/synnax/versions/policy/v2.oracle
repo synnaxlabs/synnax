@@ -14,10 +14,6 @@ import "schemas/synnax/versions/role/v0"
 Key = v0.Key
 
 Policy struct extends v1.Policy {
-    name     resource.Name {
-        @doc value           "is a human-readable name for the policy."
-        @validate min_length 1
-    }
     objects  resource.ID[] {
         @doc value "is the list of resources this policy applies to."
     }

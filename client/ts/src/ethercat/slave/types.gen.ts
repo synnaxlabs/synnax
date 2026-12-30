@@ -553,7 +553,7 @@ const slaveZSchema = z.object({
   /** rack is the key of the rack the slave is connected to. */
   rack: rack.keyZ,
   /** name is a human-readable name for the slave. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * serial is the serial number of the slave. 0 when the slave reports none. At most
    * 2^53 - 1, so that TypeScript reads it exactly.

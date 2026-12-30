@@ -307,6 +307,12 @@ const cellZSchema = z.object({
    * cell, so it has no place.
    */
   align: zod.nullToUndefined(spatial.locationXYZ),
+  /**
+   * merge is the same for each cell of a merged cell. The cells that share it show as
+   * one cell when they fill a rectangle and only the first one has content. Else each
+   * one shows on its own.
+   */
+  merge: zod.nullToUndefined(z.string().min(1, "Merge is required")),
 });
 type CellZSchema = typeof cellZSchema;
 export interface CellZ extends CellZSchema {}
@@ -343,7 +349,7 @@ const tableZSchema = z.object({
   /** key is the unique identifier for this table. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the table. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** rows are the table rows in display order, top to bottom. */
   rows: rowZ.array().default(() => []),
   /** columns are the table columns in display order, left to right. */

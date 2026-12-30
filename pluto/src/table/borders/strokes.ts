@@ -10,8 +10,9 @@
 import type { color, table } from "@synnaxlabs/client";
 import { color as xcolor, deep, type direction, xy } from "@synnaxlabs/x";
 
-import { type Edge, edges, isDrawn, lineOf } from "@/table/borders/borders";
-import type { RowFormat } from "@/table/format";
+import { type Edge, edges, isDrawn, isInside, lineOf } from "@/table/borders/borders";
+import type { CellFormat, RowFormat } from "@/table/format";
+import type { Merge } from "@/table/merge";
 import { type Sizes, totalOf } from "@/table/sizing";
 
 /** What the overlay draws on one edge. */
@@ -22,12 +23,18 @@ export interface Stroke extends table.Line {
   edge?: boolean;
 }
 
+/** An edge inside a merged cell, which never draws. */
+const INSIDE = null;
+
 /** The strokes of a table, by the index and then the span of their edge. */
-export type Strokes = Record<direction.Direction, Array<Array<Stroke | undefined>>>;
+export type Strokes = Record<
+  direction.Direction,
+  Array<Array<Stroke | typeof INSIDE | undefined>>
+>;
 
 const collect = (
   rows: RowFormat[],
-  strokeOf: (edge: Edge) => Stroke | undefined,
+  strokeOf: (edge: Edge) => Stroke | typeof INSIDE | undefined,
 ): Strokes => {
   const strokes: Strokes = { x: [], y: [] };
   for (const edge of edges(rows)) {
@@ -49,22 +56,30 @@ export interface ConstructOptions {
    * and the left of the cells.
    */
   indicators: boolean;
+  merges: Merge.Merges;
 }
 
 /** @returns the lines and the gridlines of a table. A fill hides the ones round it. */
 export const construct = (
   rows: RowFormat[],
-  { gridlines, indicators }: ConstructOptions,
-): Strokes =>
-  collect(rows, (edge) => {
+  { gridlines, indicators, merges }: ConstructOptions,
+): Strokes => {
+  // A merged cell shows the fill of its first cell.
+  const isCellFilled = (cell?: CellFormat): boolean => {
+    const start = merges.get(cell?.key ?? "")?.start;
+    const shown = start == null ? cell : rows[start.y]?.cells[start.x];
+    return isFilled(shown?.fillColor);
+  };
+  return collect(rows, (edge) => {
+    if (isInside(merges, edge)) return INSIDE;
     const line = lineOf(edge);
     if (isDrawn(line)) return { ...line, grid: false };
     const { index, before, after } = edge;
     if (line != null || !gridlines || (indicators && index === 0)) return undefined;
-    if (isFilled(before?.cell.fillColor) || isFilled(after?.cell.fillColor))
-      return undefined;
+    if (isCellFilled(before?.cell) || isCellFilled(after?.cell)) return undefined;
     return GRIDLINE;
   });
+};
 
 /** The first column (x) and row (y) after the frozen ones, when they are hidden. */
 export type Covered = Partial<xy.XY>;
@@ -76,7 +91,9 @@ const EDGE: Stroke = { ...GRIDLINE, width: 2, edge: true };
 export const showEdges = ({ x, y }: Strokes, covered: Covered): Strokes => {
   const mark = (lanes: Strokes["x"], at?: number): Strokes["x"] =>
     lanes.map((lane, i) =>
-      i === at ? lane.map((s) => (s == null || s.grid ? EDGE : s)) : lane,
+      i === at
+        ? lane.map((s) => (s === undefined || s?.grid === true ? EDGE : s))
+        : lane,
     );
   return { x: mark(x, covered.y), y: mark(y, covered.x) };
 };

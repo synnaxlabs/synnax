@@ -33,7 +33,7 @@ const groupZSchema = z.object({
   /** key is the unique identifier for this group. */
   key: keyZ,
   /** name is a human-readable name for the group. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * scope is the type of resource the group's tree holds. It stays the same down a
    * chain of groups.

@@ -7,21 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v2_test
+package v3_test
 
 import (
+	"testing"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	v2 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v2"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Validate", func() {
-	It("Should accept a named policy", func() {
-		Expect(v2.Policy{Name: "Named"}.Validate()).To(Succeed())
-	})
-	It("Should reject an empty name", func() {
-		Expect(
-			v2.Policy{}.Validate(),
-		).To(MatchError(ContainSubstring("name: required")))
-	})
-})
+func TestPolicyV3(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "Service Access RBAC Policy v3 Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()

@@ -242,13 +242,13 @@ class WriteSink final : public common::Sink {
         std::vector<common::OutputClaims::Output> outs;
         outs.reserve(ports.size());
         for (std::size_t i = 0; i < ports.size(); i++)
-            outs.push_back({.key = std::to_string(addrs[i]), .name = ports[i]});
-        auto [taken, err] = this->outputs.claim(
-            this->task,
-            this->cfg.serial,
-            this->cfg.device_name,
-            outs
-        );
+            outs.push_back({
+                .serial = this->cfg.serial,
+                .device = this->cfg.device_name,
+                .key = std::to_string(addrs[i]),
+                .name = ports[i],
+            });
+        auto [taken, err] = this->outputs.claim(this->task, outs);
         this->claims = std::move(taken);
         return err;
     }

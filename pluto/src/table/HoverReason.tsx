@@ -16,6 +16,8 @@ import { Control } from "@/telem/control";
 import { Problem } from "@/vis/problem";
 
 const CELL_SELECTOR = `.${CSS.BE("table", "cell")}`;
+// The content is over all of a merged cell. The cell itself is only its first part.
+const CONTENT_SELECTOR = `.${CSS.BEM("table", "cell", "content")}`;
 const CONTROL_ICON_SELECTOR = `.${Control.Parts.ICON_CLASS}`;
 
 const PREFER: Tooltip.FrameProps["prefer"] = [
@@ -23,7 +25,8 @@ const PREFER: Tooltip.FrameProps["prefer"] = [
   { targetCorner: location.TOP_CENTER, dialogCorner: location.BOTTOM_CENTER },
 ];
 
-const keyOf = ({ id }: HTMLElement): string => id;
+const keyOf = (content: HTMLElement): string =>
+  content.closest(CELL_SELECTOR)?.id ?? "";
 
 export interface HoverReasonProps {
   tableRef: RefObject<HTMLElement | null>;
@@ -39,7 +42,7 @@ export const HoverReason = ({ tableRef }: HoverReasonProps): ReactElement | null
   return (
     <Problem.HoverReason
       root={table}
-      selector={CELL_SELECTOR}
+      selector={CONTENT_SELECTOR}
       keyOf={keyOf}
       ignored={CONTROL_ICON_SELECTOR}
       prefer={PREFER}

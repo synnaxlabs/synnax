@@ -1005,6 +1005,29 @@ describe("Table editing", () => {
       expect(previews()).toHaveLength(0);
     });
 
+    it("should fill a merged cell and select all of it", async () => {
+      const { channels, items } = await createChannels("_a");
+      const { onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses: allow(),
+      });
+      const t = await retrieve();
+      const row = ["a2", "b2"];
+      await client.tables.dispatch(t.key, Table.Merge.merge(t, row));
+      const widthOf = (el: Element) => box.width(box.construct(el));
+      const width = widthOf(cellOf("a2")) + widthOf(cellOf("b2"));
+      await expect
+        .poll(() => widthOf(get("#a2 > .pluto-table__cell--content")))
+        .toBeCloseTo(width, 0);
+      startDrag();
+      fireDragEvent(cellOf("a2"), "drop", dragOver(cellOf("a2")));
+      await expect
+        .poll(async () => (await retrieve()).rows[1].cells[0].config)
+        .toMatchObject({ variant: "readout", channel: channels[0].key });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(row);
+      expect(Table.Merge.mergesOf(await retrieve()).get("a2")?.cells).toEqual(row);
+    });
+
     it("should add a row below the table, with the name of the channel", async () => {
       const { channels, items } = await createChannels("_a");
       const { onSelectionChange, retrieve } = await setup({

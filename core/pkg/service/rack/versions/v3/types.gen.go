@@ -14,7 +14,7 @@ package v3
 import (
 	"regexp"
 
-	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
+	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"

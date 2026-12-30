@@ -16,7 +16,6 @@ import (
 	"path"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,66 +51,6 @@ func (h *handledErrors) list() []error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return slices.Clone(h.errs)
-}
-
-// rootSyncHookFS calls the hook in after the next sync of its root that succeeds.
-type rootSyncHookFS struct {
-	xfs.FS
-	sub   bool
-	after *atomic.Pointer[func()]
-}
-
-func (f rootSyncHookFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	f.FS, f.sub = sub, f.sub || name != ""
-	return f, err
-}
-
-func (f rootSyncHookFS) SyncDir(name string) error {
-	if err := f.FS.SyncDir(name); err != nil || f.sub || name != "" {
-		return err
-	}
-	if hook := f.after.Swap(nil); hook != nil {
-		(*hook)()
-	}
-	return nil
-}
-
-// failSyncFS fails each sync of a file in a directory of the root that fail names, with
-// the error that it names.
-type failSyncFS struct {
-	xfs.FS
-	dir  string
-	fail *sync.Map
-}
-
-func (f failSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	return failSyncFS{FS: sub, dir: path.Join(f.dir, name), fail: f.fail}, err
-}
-
-func (f failSyncFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return failSyncFile{File: file, fs: f, name: path.Join(f.dir, name)}, nil
-}
-
-type failSyncFile struct {
-	xfs.File
-	fs   failSyncFS
-	name string
-}
-
-func (f failSyncFile) Sync() error {
-	top, _, _ := strings.Cut(f.name, "/")
-	if v, ok := f.fs.fail.Load(top); ok {
-		if err, ok := v.(error); ok {
-			return err
-		}
-	}
-	return f.File.Sync()
 }
 
 var _ = Describe("Pause moves", func() {
@@ -276,7 +215,7 @@ var _ = Describe("Pause moves", func() {
 		var refuse *atomic.Bool
 		BeforeEach(func(ctx SpecContext) {
 			refuse = &atomic.Bool{}
-			fs = refuseRootSyncFS{FS: fs, refuse: refuse}
+			fs = failWhile(fs, rootSync, refuse, errRootRefused)
 			start(ctx)
 			create()
 		})
@@ -1786,8 +1725,8 @@ var _ = Describe("Pause moves", func() {
 
 		It("Should lose at open the directory of a move that a crash left before the "+
 			"log named a segment in it", func(ctx SpecContext) {
-			hook := &atomic.Pointer[func()]{}
-			fs = rootSyncHookFS{FS: disk, after: hook}
+			calls := fstestutil.Intercept(disk)
+			fs = calls
 			start(ctx)
 			create()
 			w := open(ctx, cesium.WriterConfig{}, d1, d2)
@@ -1798,9 +1737,9 @@ var _ = Describe("Pause moves", func() {
 			Expect(w.Sync(ctx)).To(Succeed())
 			synced1, synced2 := all(ctx, d1), all(ctx, d2)
 			var image *fault.FS
-			hook.Store(new(func() {
+			calls.After(nth(1, rootSync), func() {
 				image = MustSucceed(disk.Crash(fault.CrashConfig{}))
-			}))
+			})
 			moved := firstLeased + 1
 			fr := step(ctx, w, d1, d2)
 			Expect(clockOf(fr, d1)).To(Equal(moved))
@@ -1817,10 +1756,11 @@ var _ = Describe("Pause moves", func() {
 	})
 
 	Describe("A failed sync of a writer with a move", func() {
-		var fail *sync.Map
+		var calls *fstestutil.Interceptor
 		BeforeEach(func(ctx SpecContext) {
-			fail = &sync.Map{}
-			fs = failSyncFS{FS: fs, fail: fail}
+			DeferCleanup(func() { calls = nil })
+			calls = fstestutil.Intercept(fs)
+			fs = calls
 			start(ctx)
 			create()
 		})
@@ -1843,12 +1783,13 @@ var _ = Describe("Pause moves", func() {
 				synced1, synced2 := all(ctx, d1), all(ctx, d2)
 				step(ctx, w, d1, d2)
 				mustCommit(ctx, w)
-				fail.Store(channelKeyToPath(declared), errOld)
-				fail.Store(channelKeyToPath(moved), errNew)
+				oldFails := failEach(calls, syncsIn(declared), errOld)
+				newFails := failEach(calls, syncsIn(moved), errNew)
 				Expect(
 					call(ctx, w, declared),
 				).To(And(MatchError(errOld), MatchError(errNew)))
-				fail.Clear()
+				oldFails.Stop()
+				newFails.Stop()
 				Expect(all(ctx, d1)).To(Equal(synced1))
 				Expect(all(ctx, d2)).To(Equal(synced2))
 				if !closed {

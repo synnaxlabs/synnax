@@ -269,11 +269,12 @@ func (s *Service) rejectDefinition(
 	message string,
 	err error,
 ) {
+	err = s.cfg.Channel.NameErrors(ctx, err, nil)
 	st := &Status{
 		Name:        ch.Name,
 		Variant:     status.VariantError,
 		Message:     message,
-		Description: s.cfg.Channel.NameErrors(ctx, err, nil).Error(),
+		Description: errors.MessageWithout(err, validate.ErrValidation),
 		Time:        telem.Now(),
 	}
 	s.cfg.L.Warn(st.String())

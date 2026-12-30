@@ -252,7 +252,7 @@ var _ = Describe("Writer time groups", func() {
 		)
 		Expect(MustSucceed(client.Receive()).Err.Data).To(ContainSubstring(
 			"channel %q: is in the write: channel %q: is not in the write. A "+
-				"write holds all or none of the channels of a time group",
+				"write holds all or none of the channels of a time group.",
 			a.Name, b.Name,
 		))
 		Expect(client.CloseSend()).To(Succeed())

@@ -1328,7 +1328,7 @@ const schematicZSchema = z.object({
   /** key is the unique identifier for this schematic. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the schematic. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /** nodes contains all diagram nodes in the schematic. */
   nodes: nodeZ.array().default(() => []),
   /** edges contains all connections between nodes. */

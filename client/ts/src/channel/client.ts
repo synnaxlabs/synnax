@@ -55,9 +55,11 @@ import {
   retrieveRequestZ,
   retrieveResponseZ,
   TYPE_RESOURCE_ID,
+  type UnitKey,
   type Use,
   type Where,
 } from "@/channel/types.gen";
+import { UNLABELED_UNIT } from "@/channel/unit";
 import { checksUses, createLines } from "@/channel/where";
 import {
   compareCursors,
@@ -147,6 +149,15 @@ export class Channel {
   readonly description: string;
   /** The project that holds the channel, if any. A global channel has none. */
   readonly project?: project.Key;
+  /** The unit of new samples and of reads, such as psi. Empty when it has none. */
+  readonly unit: string;
+  /**
+   * The text of each unit that the channel has had. {@link UNLABELED_UNIT} is for the
+   * samples from before it had one.
+   */
+  readonly units?: Record<UnitKey, string>;
+  /** The entry of {@link units} that new samples are in. */
+  readonly unitKey: UnitKey;
 
   constructor({
     dataType,
@@ -165,6 +176,9 @@ export class Channel {
     path,
     description = "",
     project: projectKey,
+    unit = "",
+    units,
+    unitKey = UNLABELED_UNIT,
   }: Omit<z.input<typeof payloadZ>, "uses"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
@@ -184,6 +198,9 @@ export class Channel {
     this.path = path;
     this.description = description;
     this.project = projectKey;
+    this.unit = unit;
+    this.units = units ?? undefined;
+    this.unitKey = unitKey;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
@@ -216,6 +233,9 @@ export class Channel {
         uses: this.uses,
         description: this.description,
         project: this.project,
+        unit: this.unit,
+        units: this.units,
+        unitKey: this.unitKey,
       },
       { label: "channel payload" },
     );

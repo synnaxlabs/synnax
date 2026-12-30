@@ -355,13 +355,13 @@ func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 }
 
 // Handle applies the set to the table's name, group, project, gridlines, or frozen row
-// or column, or to the config, fill, borders, or alignment of a cell.
+// or column, or to the config, fill, borders, alignment, or merge of a cell.
 func (p SetPayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Set(p))
 }
 
 // Handle applies the remove to the table's group, project, gridlines, or frozen row or
-// column, or to the config, fill, borders, or alignment of a cell.
+// column, or to the config, fill, borders, alignment, or merge of a cell.
 func (p RemovePayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Remove(p))
 }

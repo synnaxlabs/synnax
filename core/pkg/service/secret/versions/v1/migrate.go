@@ -21,7 +21,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v0"
 )
 
-// MigrateBase lifts the base of a v0 secret to v1, which has the same fields.
+// MigrateBase lifts the base of a v0 secret to v1, with no handle.
 func MigrateBase(ctx context.Context, old v0.Base) (Base, error) {
 	return autoMigrateBase(ctx, old)
 }

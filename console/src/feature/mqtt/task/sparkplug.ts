@@ -7,26 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, mqtt } from "@synnaxlabs/client";
+import { mqtt } from "@synnaxlabs/client";
 
-import type { SparkplugDataType, SparkplugTagID } from "@/feature/mqtt/task/types";
+import type { SparkplugDataType } from "@/feature/mqtt/task/types";
 
 const NAMESPACE = "spBv1.0";
 
 /** @returns true when a topic belongs to the Sparkplug B namespace. */
 export const isSparkplugTopic = (topic: string): boolean =>
   topic === NAMESPACE || topic.startsWith(`${NAMESPACE}/`);
-
-const levels = ({ group, edgeNode, device, tag }: SparkplugTagID): string[] => [
-  group,
-  edgeNode,
-  ...(device === "" ? [] : [device]),
-  tag,
-];
-
-/** @returns the name prefix of the channels that a configure creates for a tag. */
-export const sparkplugChannelName = (deviceName: string, id: SparkplugTagID): string =>
-  channel.escapeInvalidName([deviceName, ...levels(id)].join("_"));
 
 const DATA_TYPES: Record<SparkplugDataType, string> = {
   int8: "int8",
