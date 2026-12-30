@@ -328,6 +328,10 @@ describe("Panel Slice", () => {
     it.each<[string, Panel.Action]>([
       ["another tab is selected", selectTab(OTHER_TAB)],
       ["another panel is selected", Panel.select({ key: OTHER_PANEL })],
+      [
+        "its tab is closed",
+        Panel.reconcileSelection({ key: PANEL, leaves: [[OTHER_TAB]] }),
+      ],
     ])("should end the flash when %s", (_, action) => {
       expect(flashing(run(...FLASHING, action))).toBeUndefined();
     });
@@ -773,15 +777,17 @@ describe("Panel Slice", () => {
       expect(Object.keys(windows)).toHaveLength(2);
     });
 
-    it("should drop a flash", () => {
-      const { windows } = purge(
+    // The next write is compared with the stored JSON, which holds no undefined key.
+    it("should drop a flash and its key", () => {
+      const slice = purge(
         Panel.flashTab({ tabKey: TAB }),
         Panel.flashTab({ windowKey: "other", tabKey: TAB }),
       )[Panel.SLICE_NAME];
-      expect(Object.values(windows).map((win) => win.flashing)).toEqual([
+      expect(Object.values(slice.windows).map((win) => win.flashing)).toEqual([
         undefined,
         undefined,
       ]);
+      expect(deep.equal(slice, JSON.parse(JSON.stringify(slice)))).toBe(true);
     });
 
     it("should leave the selection and per-panel tab state persisted", () => {

@@ -225,7 +225,9 @@ const { actions, reducer } = createSlice({
         const focused = pan.selectedTabs[0];
         if (win.selected === key && focused != null && !leafOf.has(focused))
           win.isOverlaid = false;
-        if (!array.equal(pan.selectedTabs, next)) pan.selectedTabs = next;
+        if (array.equal(pan.selectedTabs, next)) return;
+        pan.selectedTabs = next;
+        win.flashing = undefined;
       },
     ),
     stopOverlaying: withWindowKey<Window.OptionalKeyParams, SliceState>((win) => {
@@ -321,7 +323,6 @@ export {
 };
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
-export type Payload = Action["payload"];
 
 export const MIDDLEWARE = [
   Window.createInjectKeyMiddleware([
@@ -344,7 +345,9 @@ export const MIDDLEWARE = [
 const purgeSliceState = <S extends StoreState>(state: S): S => {
   Object.values(state[SLICE_NAME].windows).forEach((win) => {
     win.mounted = [];
-    win.flashing = undefined;
+    // Stored JSON drops an undefined key. One left here never matches what is stored,
+    // so each launch would write an idle partition again.
+    delete win.flashing;
   });
   return state;
 };
