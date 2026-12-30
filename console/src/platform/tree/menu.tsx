@@ -113,7 +113,7 @@ export const useMenu = ({
       rightClickedButNotSelected != null ? [rightClickedButNotSelected] : chosen;
     const ids = Store.parseKeys(keys);
     // A menu acts on the Core that has the items.
-    const cores = unique.unique(keys.map(Store.coreOf));
+    const cores = unique.unique(keys.map(CoreScope.coreOf));
     const partner = partners.find(({ core }) => core === cores[0]);
     const { client, root } = partner ?? { client: windowClient, root: windowRoot };
     // A selected node's own children do not count, since an action on the node carries

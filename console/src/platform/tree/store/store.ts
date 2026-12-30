@@ -11,10 +11,9 @@ import { resource } from "@synnaxlabs/client";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { array, compare, type destructor, map } from "@synnaxlabs/x";
 
+import { CoreScope } from "@/platform/core-scope";
 import type { Source, Window } from "@/platform/tree/children";
 import {
-  coreOf,
-  createCoreKey,
   createMoreKey,
   folderOf,
   isMoreKey,
@@ -146,7 +145,7 @@ const join = (
       if (!isFolder(r.id.type)) return true;
       const name = `${r.id.type}/${r.name}`;
       const node = first.get(name);
-      if (node == null || coreOf(node.key) === coreOf(r.key)) {
+      if (node == null || CoreScope.coreOf(node.key) === CoreScope.coreOf(r.key)) {
         if (node == null) first.set(name, r);
         return true;
       }
@@ -259,7 +258,7 @@ export class Store {
     const gone = this.partners.filter((p) => !kept.has(p)).map(({ core }) => core);
     this.partners = partners;
     this.folders.forEach((folder, key) => {
-      const core = coreOf(key);
+      const core = CoreScope.coreOf(key);
       if (core == null || !gone.includes(core)) return;
       this.pause(folder);
       this.folders.delete(key);
@@ -279,7 +278,7 @@ export class Store {
 
   /** Returns the ID of the node's folder on the Core, or undefined if it has none. */
   partOn(key: string, core: string | null): resource.ID | undefined {
-    const part = this.getParts(key).find((p) => coreOf(p) === core);
+    const part = this.getParts(key).find((p) => CoreScope.coreOf(p) === core);
     return part == null ? undefined : parseKey(part);
   }
 
@@ -287,13 +286,13 @@ export class Store {
     return [
       this.rootKey,
       ...this.partners.map(({ core, root }) =>
-        createCoreKey(core, resource.idToString(root)),
+        CoreScope.createKey(core, resource.idToString(root)),
       ),
     ];
   }
 
   // A menu names a record by its ID alone.
-  private resolve(key: string): string {
+  resolve(key: string): string {
     return this.parents.has(key) ? key : (this.aliases.get(key) ?? key);
   }
 
@@ -347,7 +346,7 @@ export class Store {
    */
   getAncestors(node: string): resource.ID[] {
     const key = this.resolve(node);
-    const core = coreOf(key);
+    const core = CoreScope.coreOf(key);
     const ancestors: resource.ID[] = [];
     let top = key;
     for (
@@ -480,7 +479,7 @@ export class Store {
   }
 
   private createFolder(key: string): Folder {
-    const core = coreOf(key);
+    const core = CoreScope.coreOf(key);
     const { list } =
       core == null
         ? this.config
@@ -616,7 +615,7 @@ export class Store {
           window?.resources.forEach((r) => {
             listedKeys.add(r.key);
             resources.set(r.key, r);
-            const linked = coreOf(r.key) != null;
+            const linked = CoreScope.coreOf(r.key) != null;
             if (r.place == null && !linked) return;
             const id = resource.idToString(r.id);
             if (linked) aliases.set(id, r.key);
@@ -733,7 +732,7 @@ export class Store {
     } catch (error) {
       folder.failed = true;
       // A Core that is away is no failure of this folder.
-      if (coreOf(key) == null) this.config.onError(error);
+      if (CoreScope.coreOf(key) == null) this.config.onError(error);
       else console.warn("failed to list the folder of a linked Core", error);
     }
     if (folder.loading) {

@@ -111,12 +111,23 @@ export const useDeep = (
         // against the new Core's session, so drop it.
         if (Session.Core.selectSelectedKey(store.getState()) !== coreKey) return;
 
-        // Only the tab knows how to reach another Core, so no handler looks up the item.
-        if (target.core != null) {
+        const active = clientRef.current ?? connected;
+        if (active == null) throw new Error("Lost the connection to the Core.");
+        const { core } = target;
+        // A key names a record of one Core only, so a missing link never falls back to
+        // this Core.
+        if (core != null && core !== active.connection.status.details.clusterKey) {
+          const { records } = await active.links
+            .watch({ includeStatus: true })
+            .retrieve();
+          if (!records.some(({ status }) => status?.details.cluster === core))
+            throw new Error(
+              "The item is on another Core, and this Core has no link to it.",
+            );
           openTabRef.current({
             variant: "resource",
             resource: resource.idZ.parse(target.resource),
-            core: target.core,
+            core,
           });
           return;
         }
@@ -125,8 +136,6 @@ export const useDeep = (
         const handle = handlersRef.current[type];
         if (handle == null)
           throw new Error(`Resource type "${type}" is unknown to Synnax.`);
-        const active = clientRef.current ?? connected;
-        if (active == null) throw new Error("Lost the connection to the Core.");
         await handle({ client: active, key: resourceKey });
       },
       {

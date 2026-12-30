@@ -229,7 +229,7 @@ interface CoreOfProps {
 // Points its children at the Core that has the record of the node.
 const CoreOf = ({ itemKey, children }: CoreOfProps): ReactNode => {
   const { partners } = useContext("Tree.CoreOf");
-  const core = Store.coreOf(itemKey);
+  const core = CoreScope.coreOf(itemKey);
   const partner = partners.find((p) => p.core === core);
   if (partner == null) return children;
   return (
@@ -515,13 +515,13 @@ const Internal = ({
     getResource,
     subscribeResource: store.subscribeKey,
     setSelection: setSelected,
-    expand,
+    expand: (key) => expand(store.resolve(key)),
     contract,
   };
 
   const partsOf = (id: resource.ID): Part[] =>
     store.getParts(resource.idToString(id)).flatMap((key): Part[] => {
-      const core = Store.coreOf(key);
+      const core = CoreScope.coreOf(key);
       const at =
         core == null ? { client, root } : partners.find((p) => p.core === core);
       if (at == null) return [];
@@ -580,7 +580,7 @@ const Internal = ({
     if (Item.droppable) return { key, Item };
     const [parentID] = store.getAncestors(key);
     if (parentID == null) return null;
-    const core = Store.coreOf(key);
+    const core = CoreScope.coreOf(key);
     const shown = store.getParent(key);
     const parent =
       core == null || shown == null ? resource.idToString(parentID) : shown;

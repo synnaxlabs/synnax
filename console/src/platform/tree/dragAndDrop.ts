@@ -15,6 +15,7 @@ import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access, Color } from "@synnaxlabs/pluto";
 import type { DragEvent, RefObject } from "react";
 
+import { CoreScope } from "@/platform/core-scope";
 import type { CanDropProps, Drop, Item } from "@/platform/tree/item";
 import { Store } from "@/platform/tree/store";
 import type { GetResource } from "@/platform/tree/types";
@@ -70,7 +71,7 @@ export const useDragAndDrop = ({
   const atCore = (core: string | null) =>
     core == null ? { client, root } : partners.find((p) => p.core === core);
 
-  const byCore = (keys: string[]) => Map.groupBy(keys, Store.coreOf);
+  const byCore = (keys: string[]) => Map.groupBy(keys, CoreScope.coreOf);
 
   // Returns the folder of the node on the Core, and makes its path there when it is
   // missing. An item moves on the Core that has it.
@@ -155,7 +156,7 @@ export const useDragAndDrop = ({
     contract(...keys);
     // A folder moves on every Core that has it.
     const parts = keys.flatMap((k) => store.getParts(k));
-    const linked = parts.some((k) => Store.coreOf(k) != null);
+    const linked = parts.some((k) => CoreScope.coreOf(k) != null);
     if (linked || store.partOn(key, null) == null) {
       handleError(async () => {
         const groups = [...byCore(parts)];
@@ -194,7 +195,7 @@ export const useDragAndDrop = ({
     ).filter((k) => !Store.isMoreKey(k));
     const items = getResource(dragged).flatMap((res) => [
       Tree.createHaulItem(
-        Store.coreOf(res.key) == null ? resource.idToString(res.id) : res.key,
+        CoreScope.coreOf(res.key) == null ? resource.idToString(res.id) : res.key,
       ),
       ...resolveItem(res.id.type).haulItems(res, client),
     ]);

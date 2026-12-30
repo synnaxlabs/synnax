@@ -10,6 +10,7 @@
 import { type query, resource, type Synnax } from "@synnaxlabs/client";
 import type { destructor, record } from "@synnaxlabs/x";
 
+import { CoreScope } from "@/platform/core-scope";
 import { Store } from "@/platform/tree/store";
 import type { Place, Resource } from "@/platform/tree/types";
 
@@ -152,7 +153,7 @@ export const fromCore = (core: string, source: Source): Source => {
   const convert = (r: Resource): Resource => {
     let converted = resources.get(r);
     if (converted == null) {
-      converted = { ...r, key: Store.createCoreKey(core, r.key) };
+      converted = { ...r, key: CoreScope.createKey(core, r.key) };
       resources.set(r, converted);
     }
     return converted;

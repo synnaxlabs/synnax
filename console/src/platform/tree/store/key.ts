@@ -10,27 +10,11 @@
 import { resource } from "@synnaxlabs/client";
 import { unique } from "@synnaxlabs/x";
 
+import { CoreScope } from "@/platform/core-scope";
+
 const MORE_PREFIX = "more/";
 
 const PLACED_PREFIX = "placed/";
-
-const CORE_PREFIX = "core/";
-
-/** Returns the key of the node that shows a record of a linked Core. */
-export const createCoreKey = (core: string, key: string): string =>
-  `${CORE_PREFIX}${core}/${key}`;
-
-/** Returns the cluster key of the linked Core that has the record of a node, or null. */
-export const coreOf = (key: string): string | null =>
-  key.startsWith(CORE_PREFIX)
-    ? key.slice(CORE_PREFIX.length, key.indexOf("/", CORE_PREFIX.length))
-    : null;
-
-/** Returns the key that the node has on the Core of its record. */
-export const stripCore = (key: string): string =>
-  key.startsWith(CORE_PREFIX)
-    ? key.slice(key.indexOf("/", CORE_PREFIX.length) + 1)
-    : key;
 
 /** Returns the key of the node that loads the next page of the folder. */
 export const createMoreKey = (folder: string): string => `${MORE_PREFIX}${folder}`;
@@ -56,7 +40,7 @@ export const toKey = (node: resource.ID | string): string =>
 
 /** Returns the ID of the record that the node of the key shows. */
 export const parseKey = (node: string): resource.ID => {
-  const key = stripCore(node);
+  const key = CoreScope.stripKey(node);
   return resource.parseID(
     key.startsWith(PLACED_PREFIX)
       ? key.slice(key.indexOf("/", PLACED_PREFIX.length) + 1)

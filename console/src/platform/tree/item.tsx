@@ -18,6 +18,7 @@ import { Tree } from "@synnaxlabs/lyra/tree";
 import type { color as xcolor } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
+import { CoreScope } from "@/platform/core-scope";
 import { CSS } from "@/platform/css";
 import type { Children } from "@/platform/tree/children";
 import { MatchGroup, useHighlight } from "@/platform/tree/search";
@@ -165,7 +166,7 @@ const DefaultRow = ({
     <Tree.Item {...rest} onDoubleClick={onDoubleClick}>
       {icon}
       <Text.MaybeEditable
-        id={List.itemNameID(Store.stripCore(resource.key))}
+        id={List.itemNameID(CoreScope.stripKey(resource.key))}
         value={resource.name}
         onChange
         allowDoubleClick={false}
