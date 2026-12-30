@@ -95,8 +95,8 @@ struct Config {
     /// series runs in slices that fit.
     std::uint32_t batch_capacity = wasm::DEFAULT_BATCH_CAPACITY;
     /// @brief returns true when the cycle that just ran asked to stop the task. The
-    /// runtime calls it on its thread after it pushes the outputs of each cycle, and
-    /// on true closes its queues and ends without a wait for stop. Optional.
+    /// runtime calls it on its thread after each cycle, and on true pushes the outputs,
+    /// closes its queues, and ends without a wait for stop. Optional.
     std::function<bool()> exited;
     /// @brief makes avg, min, and max reduce by sample time, as a calculation does. See
     /// stl::math::Module.
@@ -155,6 +155,23 @@ class Runtime {
         const auto highest = this->channels->flush_writes(out, now);
         this->state->clear_transients();
         return highest;
+    }
+
+    /// @brief moves out into the output queue, unless it is empty.
+    /// @returns false when the queue is closed.
+    bool send(Output &out) {
+        if (out.frame.empty() && out.authority_changes.empty()) return true;
+        const auto pushed = this->outputs.push(std::move(out));
+        out = Output{};
+        if (pushed) return true;
+        if (this->outputs.closed()) return false;
+        this->error_handler(
+            x::errors::Error(
+                errors::QUEUE_FULL_OUTPUT,
+                "The output queue is full, so the program dropped output data."
+            )
+        );
+        return true;
     }
 
     /// @brief warns of each channel whose samples now lose their fraction.
@@ -249,18 +266,21 @@ public:
                  wake_reason == loop::WakeReason::Timeout);
             x::telem::Frame frame;
             bool first = true;
-            // True while a source holds a series of the last frame for one more cycle.
+            // True while the last frame holds series for one more cycle.
             bool held = false;
+            Output out;
             while (held || this->inputs.try_pop(frame) || first) {
                 const auto elapsed = this->stopwatch.elapsed();
                 // A due timer fires on any cycle, so steady input cannot starve it.
                 const bool timer_tick = (first && is_timer) || elapsed >= deadline.at;
                 first = false;
-                if (!held) {
-                    this->channels->ingest(frame);
-                    this->channels->join_series();
-                    this->report_truncations();
-                }
+                if (held)
+                    this->channels->ingest_held();
+                else
+                    this->channels->ingest_arrival(frame);
+                held = this->channels->holds_series();
+                this->channels->join_series();
+                this->report_truncations();
                 const node::Cycle cycle{
                     .now = this->clock.now(),
                     .elapsed = elapsed,
@@ -274,30 +294,27 @@ public:
                 this->channels->set_reserved(reserved);
                 // The node that ran out reported the error, so the runtime only stops.
                 if (this->mod != nullptr && this->mod->loop_budget_used()) {
+                    this->send(out);
                     this->inputs.close();
                     return;
                 }
                 deadline = this->scheduler->next_deadline();
-                held = this->channels->take_held();
-                Output out;
-                if (this->used.try_pop(out.frame)) out.frame.clear();
-                out.authority_changes = this->state->flush_authority_changes();
-                if (!held) this->channels->clear_reads(cycle.now);
+                // The cycles of one frame share an output, so that they do not fill the
+                // queue. A frame holds one time for each group, and the changes of an
+                // output apply before its frame.
+                auto changes = this->state->flush_authority_changes();
+                if ((out.frame.has_times() || !changes.empty()) && !this->send(out))
+                    break;
+                if (out.frame.series == nullptr && this->used.try_pop(out.frame))
+                    out.frame.clear();
+                if (!changes.empty()) out.authority_changes = std::move(changes);
+                this->channels->clear_reads(cycle.now);
                 this->clock.advance(this->flush(out.frame, cycle.now));
                 this->report_skips();
-                if ((!out.frame.empty() || !out.authority_changes.empty()) &&
-                    (!this->outputs.push(std::move(out)))) {
-                    if (this->outputs.closed()) break;
-                    this->error_handler(
-                        x::errors::Error(
-                            errors::QUEUE_FULL_OUTPUT,
-                            "The output queue is full, so the program dropped "
-                            "output data."
-                        )
-                    );
-                }
+                if (!held && !this->send(out)) break;
                 // A consumer drains the closed outputs before it sees the close.
                 if (this->exited && this->exited()) {
+                    this->send(out);
                     this->inputs.close();
                     this->outputs.close();
                     return;

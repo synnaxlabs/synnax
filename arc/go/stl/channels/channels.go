@@ -434,7 +434,6 @@ func (s *source) Next(ctx node.Context) {
 			continue
 		}
 		if given.series > 0 && (!s.state.joins || ser.Clock == 0) {
-			s.state.held = true
 			break
 		}
 		ab := ser.AlignmentBounds()

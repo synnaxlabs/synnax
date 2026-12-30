@@ -1319,4 +1319,22 @@ TEST(RuntimeSeriesTest, ReadsEachSeriesWithNoClock) {
     copy_frames(std::move(frames), copied);
     EXPECT_EQ(copied, std::vector<double>({1, 2, 3, 4, 5}));
 }
+
+/// @brief it should pass on more series of a frame than its output queue has room for.
+TEST(RuntimeSeriesTest, SendsTheSeriesOfAFrameTogether) {
+    const auto count = runtime_config().output_queue_capacity * 2;
+    x::telem::Frame frame(count);
+    std::vector<double> expected;
+    for (std::size_t i = 0; i < count; i++) {
+        x::telem::Series series(static_cast<double>(i));
+        series.alignment = x::telem::Alignment(i);
+        frame.emplace(1, std::move(series));
+        expected.push_back(static_cast<double>(i));
+    }
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(std::move(frame));
+    std::vector<double> copied;
+    copy_frames(std::move(frames), copied);
+    EXPECT_EQ(copied, expected);
+}
 }

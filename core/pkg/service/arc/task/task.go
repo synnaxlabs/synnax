@@ -1152,28 +1152,33 @@ func (d *dataRuntime) next(
 	res framer.StreamerResponse,
 	reason node.RunReason,
 ) error {
-	d.state.channel.Ingest(res.Frame.ToStorage())
+	d.state.channel.IngestArrival(res.Frame.ToStorage())
+	for {
+		if err := d.cycle(ctx, reason); err != nil {
+			return err
+		}
+		if _, ok := d.state.exit.Requested(); ok || !d.state.channel.IngestHeld() {
+			return nil
+		}
+		reason = d.inputReason()
+	}
+}
+
+// inputReason returns the reason of a cycle that reads input. A due timer fires on this
+// cycle, not on a later timer wake.
+func (d *dataRuntime) inputReason() node.RunReason {
+	if d.elapsed() >= d.scheduler.NextDeadline() {
+		return node.ReasonTimerTick
+	}
+	return node.ReasonChannelInput
+}
+
+// cycle runs one cycle on the ingested reads and sends its writes.
+func (d *dataRuntime) cycle(ctx context.Context, reason node.RunReason) error {
 	d.state.channel.JoinSeries()
 	for _, tr := range d.state.channel.TakeTruncations() {
 		d.warnTruncated(ctx, tr)
 	}
-	// A source gives one series with no clock each cycle, so a frame with several gets
-	// more cycles.
-	for {
-		held, err := d.cycle(ctx, reason)
-		if err != nil || !held {
-			return err
-		}
-		if _, ok := d.state.exit.Requested(); ok {
-			return nil
-		}
-		reason = node.ReasonChannelInput
-	}
-}
-
-// cycle runs one cycle on the reads and sends its writes. It reports whether a source
-// holds a series for one more cycle. If not, it clears the reads.
-func (d *dataRuntime) cycle(ctx context.Context, reason node.RunReason) (bool, error) {
 	cycle := node.Cycle{
 		Now:     d.clock.Now(),
 		Elapsed: d.elapsed(),
@@ -1186,18 +1191,15 @@ func (d *dataRuntime) cycle(ctx context.Context, reason node.RunReason) (bool, e
 	d.clock.Advance(reserved)
 	d.state.channel.SetReserved(reserved)
 	if err := d.budget.Err(); err != nil {
-		return false, err
+		return err
 	}
-	held := d.state.channel.TakeHeld()
-	if !held {
-		d.state.channel.ClearReads()
-	}
+	d.state.channel.ClearReads()
 	for _, skip := range d.state.channel.TakeSkips() {
 		d.warnSkipped(ctx, skip)
 	}
 	if d.Out != nil {
 		if err := d.flushAuthorityChanges(ctx); err != nil {
-			return false, err
+			return err
 		}
 	}
 	d.state.series.Clear()
@@ -1209,9 +1211,9 @@ func (d *dataRuntime) cycle(ctx context.Context, reason node.RunReason) (bool, e
 			Frame:   frame.NewFromStorage(fr),
 			Command: framer.WriterCommandWrite,
 		}
-		return held, signal.SendUnderContext(ctx, d.Out.Inlet(), req)
+		return signal.SendUnderContext(ctx, d.Out.Inlet(), req)
 	}
-	return held, nil
+	return nil
 }
 
 // elapsed returns the time since the runtime started.
@@ -1309,16 +1311,12 @@ func (r *tickerRuntime) run(ctx context.Context, t *timer.Timer) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-			runReason = node.ReasonTimerTick
+			res, runReason = framer.StreamerResponse{}, node.ReasonTimerTick
 		case res, ok = <-r.In.Outlet():
 			if !ok {
 				return nil
 			}
-			runReason = node.ReasonChannelInput
-			// A due timer fires on this cycle, not on a later timer wake.
-			if r.elapsed() >= r.scheduler.NextDeadline() {
-				runReason = node.ReasonTimerTick
-			}
+			runReason = r.inputReason()
 		}
 		if err := r.next(ctx, res, runReason); err != nil {
 			if errors.Is(err, runtime.ErrLoopBudget) {

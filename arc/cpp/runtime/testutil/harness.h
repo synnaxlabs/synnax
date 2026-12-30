@@ -183,16 +183,16 @@ public:
         const x::telem::TimeSpan elapsed,
         const node::RunReason reason = node::RunReason::TimerTick
     ) {
-        node::Cycle cycle{.elapsed = elapsed, .reason = reason};
-        do {
-            cycle.now = this->clock.now();
-            this->cycle_now = cycle.now;
-            this->time_mod->set_now(cycle.now);
-            const auto reserved = this->sched->next(cycle);
-            this->clock.advance(reserved);
-            this->channel_state->set_reserved(reserved);
-            cycle.reason = node::RunReason::ChannelInput;
-        } while (this->channel_state->take_held());
+        const node::Cycle cycle{
+            .now = this->clock.now(),
+            .elapsed = elapsed,
+            .reason = reason,
+        };
+        this->cycle_now = cycle.now;
+        this->time_mod->set_now(cycle.now);
+        const auto reserved = this->sched->next(cycle);
+        this->clock.advance(reserved);
+        this->channel_state->set_reserved(reserved);
     }
 
     /// @brief the stamp the last tick ran with.
