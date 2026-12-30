@@ -229,7 +229,7 @@ describe("password", () => {
       });
       expect(resumed.token).not.toEqual(token);
       await resumed.sessions.retrieve();
-      await expect(opener.sessions.retrieve()).rejects.toThrow(PasswordChangedError);
+      await expect(opener.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
     });
 
     it("should keep and own its new session when a login on the old one fails late", async () => {
