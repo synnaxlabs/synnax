@@ -36,6 +36,7 @@ interface LiveProps {
   createStatus: status.Variant;
   changing: boolean;
   onCreate: () => void;
+  onReplace: () => void;
   onRevoke: (key: string) => void;
 }
 
@@ -45,6 +46,7 @@ const Live = ({
   createStatus,
   changing,
   onCreate,
+  onReplace,
   onRevoke,
 }: LiveProps): ReactElement => {
   const invites = Credential.OIDC.Invite.useResult({ subject });
@@ -80,7 +82,7 @@ const Live = ({
           justify="center"
           status={status.keepVariants(createStatus, "loading")}
           disabled={changing}
-          onClick={onCreate}
+          onClick={live == null ? onCreate : onReplace}
         >
           {live == null ? "Create invite" : "Replace invite"}
         </Button.Button>
@@ -220,7 +222,26 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
     onMessage(null);
     create.update(subject.key);
   };
-  const handleRevoke = (key: string) => {
+  const confirm = Modals.useConfirm();
+  const handleReplace = async (): Promise<void> => {
+    const confirmed = await confirm({
+      message: "Are you sure you want to replace this invite?",
+      description:
+        "The link and the code of the current invite stop working. Send the person the new one.",
+      confirm: { variant: "error", label: "Replace" },
+      title: "Invite.Replace",
+    });
+    if (confirmed === true) handleCreate();
+  };
+  const handleRevoke = async (key: string): Promise<void> => {
+    const confirmed = await confirm({
+      message: "Are you sure you want to revoke this invite?",
+      description:
+        "Its link and its code stop working, so the person cannot log in with them.",
+      confirm: { variant: "error", label: "Revoke" },
+      title: "Invite.Revoke",
+    });
+    if (confirmed !== true) return;
     onMessage(null);
     revoke.update(key);
   };
@@ -234,7 +255,8 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
         createStatus={create.variant}
         changing={create.variant === "loading" || revoke.variant === "loading"}
         onCreate={handleCreate}
-        onRevoke={handleRevoke}
+        onReplace={() => void handleReplace()}
+        onRevoke={(key) => void handleRevoke(key)}
       />
       {token != null && (
         <Issued core={core} token={token} passwordAccepted={passwordAccepted} />

@@ -89,7 +89,11 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
   const openCredentials = Credential.useModal();
-  const confirm = Modals.useConfirmDelete({ type: "User" });
+  const confirm = Modals.useConfirmDelete({
+    type: "User",
+    description:
+      "This logs them out, and deletes their password, API keys, provider accounts, and invite. This action cannot be undone.",
+  });
   const { update: remove } = User.useDelete({
     beforeUpdate: async () => await confirm(users),
   });
