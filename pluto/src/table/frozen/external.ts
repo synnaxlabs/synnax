@@ -9,3 +9,4 @@
 
 export * from "@/table/frozen/frozen";
 export * from "@/table/frozen/Part";
+export * from "@/table/frozen/use";

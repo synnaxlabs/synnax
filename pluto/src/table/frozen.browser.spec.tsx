@@ -10,7 +10,7 @@
 import type { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { box, type dimensions, id, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { fireEvent } from "@testing-library/react";
@@ -54,13 +54,27 @@ const scrollTo = async (x: number, y: number): Promise<void> => {
   await nextFrame();
 };
 
+const POINTER = { pointerId: 1, button: 0, buttons: 1, isPrimary: true };
+
+/** A point in the space that shows the table, for a pointer event. */
+const at = (left: number, top: number): { clientX: number; clientY: number } => {
+  const { x, y } = box.topLeft(box.construct(view()));
+  return { clientX: x + left, clientY: y + top };
+};
+
 interface SetupOptions extends Pick<Partial<table.New>, "frozenRow" | "frozenColumn"> {
   start?: string[];
   size?: dimensions.Dimensions;
+  showIndicators?: boolean;
 }
 
 // Twelve rows of eight cells. The key of a cell is its column and its row, as in x2y5.
-const setup = async ({ start = [], size = VIEW, ...frozen }: SetupOptions = {}) => {
+const setup = async ({
+  start = [],
+  size = VIEW,
+  showIndicators,
+  ...frozen
+}: SetupOptions = {}) => {
   const project = await client.projects.create({ name: id.create() });
   const { key } = await client.tables.create({
     project: project.key,
@@ -88,6 +102,7 @@ const setup = async ({ start = [], size = VIEW, ...frozen }: SetupOptions = {}) 
       <Table.Table
         visible
         editable
+        showIndicators={showIndicators}
         selected={selected}
         onSelectionChange={(cells) => {
           onSelectionChange(cells);
@@ -140,20 +155,27 @@ describe("Frozen rows and columns", () => {
       expect(placeOf("#x3y5")).toEqual({ x: INSET + 150, y: INSET + 70 });
     });
 
+    it("should keep them at the edge with the letters and the numbers hidden", async () => {
+      await setup({ ...FROZEN, showIndicators: false });
+      await scrollTo(150, 130);
+      expect(placeOf("#x0y1")).toEqual({ x: 0, y: ROW });
+      expect(placeOf("#x3y5")).toEqual({ x: 150, y: 70 });
+    });
+
     it("should show what is frozen over what scrolls", async () => {
       await setup(FROZEN);
       await scrollTo(150, 130);
       const { x, y } = box.topLeft(box.construct(view()));
-      const at = (left: number, top: number): string | undefined =>
+      const idAt = (left: number, top: number): string | undefined =>
         document
           .elementFromPoint(x + left, y + top)
           ?.closest("td, .pluto-table__resizer")?.id;
-      expect(at(INSET + 20, INSET + 20)).toBe("x0y0");
-      expect(at(INSET + 160, INSET + 20)).toBe("x3y0");
-      expect(at(INSET + 20, INSET + 100)).toBe("x0y5");
-      expect(at(INSET + 160, INSET + 100)).toBe("x3y5");
-      expect(at(INSET + 20, 5)).toBe("resizer-x-c0");
-      expect(at(5, INSET + 20)).toBe("resizer-y-r0");
+      expect(idAt(INSET + 20, INSET + 20)).toBe("x0y0");
+      expect(idAt(INSET + 160, INSET + 20)).toBe("x3y0");
+      expect(idAt(INSET + 20, INSET + 100)).toBe("x0y5");
+      expect(idAt(INSET + 160, INSET + 100)).toBe("x3y5");
+      expect(idAt(INSET + 20, 5)).toBe("resizer-x-c0");
+      expect(idAt(5, INSET + 20)).toBe("resizer-y-r0");
     });
 
     it("should keep them only while enough can scroll beside them", async () => {
@@ -188,6 +210,22 @@ describe("Frozen rows and columns", () => {
       await expect.poll(edges).toEqual({ right: true, bottom: false });
     });
 
+    it("should draw the line stronger than the grid", async () => {
+      await setup(FROZEN);
+      await scrollTo(50, 50);
+      const styleOf = (selector: string): [string, number] => {
+        const { stroke, strokeWidth } = getComputedStyle(get(selector));
+        return [stroke, Number.parseFloat(strokeWidth)];
+      };
+      const line = ".pluto-table-borders__line";
+      await expect.poll(() => document.querySelector(`${line}--edge`)).not.toBeNull();
+      const [color, width] = styleOf(`${line}--edge`);
+      const [gridColor, gridWidth] = styleOf(`${line}:not(${line}--edge)`);
+      expect(color).toBe(resolve("var(--pluto-gray-l8)"));
+      expect(color).not.toBe(gridColor);
+      expect(width).toBeGreaterThan(gridWidth);
+    });
+
     // Cells that go under a round corner show beside its curve.
     it("should square the corners of the strips only while cells go under them", async () => {
       await setup();
@@ -215,18 +253,34 @@ describe("Frozen rows and columns", () => {
     });
   });
 
-  describe("selection", () => {
-    const centerOf = (left: number, top: number) => {
-      const { x, y } = box.topLeft(box.construct(view()));
-      return { clientX: x + left, clientY: y + top };
-    };
-    const POINTER = { pointerId: 1, button: 0, buttons: 1, isPrimary: true };
+  describe("moves", () => {
+    const keysOf = ({ rows }: table.Table, count: number): string[] =>
+      rows.slice(0, count).map(({ key }) => key);
 
+    it("should freeze a row that moves in among the frozen ones", async () => {
+      const { retrieve } = await setup(FROZEN);
+      await scrollTo(0, 130);
+      const start = at(5, INSET + 80);
+      const end = at(5, INSET + 5);
+      const label = get("#resizer-y-r5 .pluto-table__label");
+      fireEvent.pointerDown(label, { ...POINTER, ...start });
+      fireEvent.pointerMove(window, { ...POINTER, ...end });
+      // It shows among them before the release.
+      await expect.poll(() => placeOf("#x3y5").y).toBeLessThan(INSET + ROW);
+      fireEvent.pointerUp(window, { ...POINTER, buttons: 0, ...end });
+      await expect.poll(async () => keysOf(await retrieve(), 3)).toContain("r5");
+      const moved = await retrieve();
+      expect(keysOf(moved, 3).toSorted()).toEqual(["r0", "r1", "r5"]);
+      expect(moved.frozenRow).toBe(moved.rows[2].key);
+    });
+  });
+
+  describe("selection", () => {
     it("should reach the cells out of view in a drag from a heading", async () => {
       const { onSelectionChange } = await setup(FROZEN);
       await scrollTo(0, 130);
-      const start = centerOf(INSET + 150, INSET + 20);
-      const end = centerOf(INSET + 150, INSET + 100);
+      const start = at(INSET + 150, INSET + 20);
+      const end = at(INSET + 150, INSET + 100);
       fireEvent.pointerDown(get("#x1y0"), { ...POINTER, ...start });
       fireEvent.pointerMove(window, { ...POINTER, ...end });
       await nextFrame();

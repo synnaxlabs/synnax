@@ -218,7 +218,7 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
       x: Math.max(origin.x, corner.x + inset),
       y: Math.max(origin.y, corner.y + inset),
     };
-    // Where a row or a column is on the canvas, and where what it can scroll under ends.
+    // Where a row or a column is on the canvas, and where what covers it ends.
     const place = (dir: direction.Direction, { start }: Span) =>
       start < frozen[dir]
         ? { start: held[dir] + start, edge: held[dir] }

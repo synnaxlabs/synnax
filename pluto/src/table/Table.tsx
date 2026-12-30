@@ -32,10 +32,10 @@ import {
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
 import { SCROLL_CLASS } from "@/table/drag";
+import { useDrawn } from "@/table/drawn";
 import { Drop } from "@/table/drop";
 import { useCanEditText, useEdits } from "@/table/edits";
 import { Fill } from "@/table/fill";
-import type { RowFormat } from "@/table/format";
 import { useFreeze } from "@/table/freeze";
 import { Frozen } from "@/table/frozen";
 import { HoverReason } from "@/table/HoverReason";
@@ -164,7 +164,7 @@ export const Table = ({
     onFreeSpaceChange,
   });
   const { count: frozenCount } = useFreeze();
-  const frozen = Frozen.construct({ sizes, count: frozenCount, view, inset });
+  const frozen = Frozen.use({ sizes, count: frozenCount, view, inset });
   // The caller can still hold cells that are gone. An undo brings them back selected,
   // unless the person clears the selection first.
   const present = new Set(rows.flatMap(({ cells }) => cells));
@@ -226,67 +226,28 @@ export const Table = ({
     container: tableElRef,
   });
 
-  // Each call needs options of its own. The compiler ties calls that share an object to
-  // each other, and every row would render again for each new selection.
-  const strokesOf = (rows: RowFormat[]): Borders.Strokes =>
-    Borders.construct(rows, {
-      gridlines: gridlines === "always" || (gridlines === "editing" && editable),
-      indicators: showIndicators,
-    });
-  const strokes = strokesOf(formats);
-  const bottomInsets = Borders.bottomInsets(strokes, frozen.count.y);
-  // The lines take the order that a move previews, as its cells do.
-  const drawnSizes = {
-    x: Move.arrange(sizes.x, movedColumns),
-    y: Move.arrange(sizes.y, movedRows),
-  };
-  const drawnFormats = isMoving
-    ? Move.arrange(formats, movedRows).map((row) => ({
-        ...row,
-        cells: Move.arrange(row.cells, movedColumns),
-      }))
-    : formats;
-  const drawnStrokes = isMoving ? strokesOf(drawnFormats) : strokes;
-
+  const drawn = useDrawn({
+    sizes,
+    formats,
+    frozen,
+    count: frozenCount,
+    view,
+    inset,
+    scrolled,
+    gridlines: gridlines === "always" || (gridlines === "editing" && editable),
+    indicators: showIndicators,
+    radius: border.radius.small * base,
+    movedRows,
+    movedColumns,
+  });
+  const { corners, lefts, tops } = drawn;
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
   const hidden = Move.displaced(rows, movedRows?.shifts, movedColumns?.shifts);
-  // A move can carry a row or a column across the edge of the frozen ones.
-  const shown = isMoving
-    ? Frozen.construct({
-        sizes: drawnSizes,
-        count: {
-          x: Move.countAfter(frozenCount.x, movedColumns),
-          y: Move.countAfter(frozenCount.y, movedRows),
-        },
-        view,
-        inset,
-      })
-    : frozen;
-  const lefts = Frozen.placesOf(
-    sizes.x,
-    Move.firstOf(columns.length, shown.count.x, movedColumns),
-    inset,
-  );
-  const tops = Frozen.placesOf(
-    sizes.y,
-    Move.firstOf(rows.length, shown.count.y, movedRows),
-    inset,
-  );
-  useShown({ send, hidden, frozen: shown.size });
+  useShown({ send, hidden, frozen: drawn.frozen.size });
   const previewAt = { offset, inset, frozen, scroll };
   // Not a transform, which a sticky element does not count.
   const frameStyle = { marginLeft: offset.x, marginTop: offset.y };
-  const covered: Borders.Covered = {
-    x: scrolled.x && shown.count.x > 0 ? shown.count.x : undefined,
-    y: scrolled.y && shown.count.y > 0 ? shown.count.y : undefined,
-  };
-  const shownStrokes = Borders.showEdges(drawnStrokes, covered);
-  const corners = Borders.corners(strokes, {
-    indicators: showIndicators,
-    radius: border.radius.small * base,
-    covered,
-  });
 
   const filling = fill.extent?.count === 0 ? null : fill.extent;
   const previewing = filling != null || drop.hover != null;
@@ -455,7 +416,7 @@ export const Table = ({
                           editable={editable}
                           last={rowIndex === rows.length - 1}
                           corners={corners}
-                          bottomInsets={bottomInsets[rowIndex]}
+                          bottomInsets={drawn.bottomInsets[rowIndex]}
                           showIndicator={showIndicators}
                           onSelect={handleRowSelect}
                           onResizeStart={resize.startRow}
@@ -472,17 +433,17 @@ export const Table = ({
               </tbody>
             </table>
           </LyraMenu.ContextMenu>
-          {Frozen.partsOf(shown).map((stays) => (
+          {Frozen.partsOf(drawn.frozen).map((stays) => (
             <Frozen.Part
               key={`${stays.x}-${stays.y}`}
               stays={stays}
-              frozen={shown}
+              frozen={drawn.frozen}
               total={total}
               inset={inset}
               over={
                 fill.block != null &&
                 !isMoving &&
-                deep.equal(Frozen.staysOf(shown, fill.block.end), stays) && (
+                deep.equal(Frozen.staysOf(drawn.frozen, fill.block.end), stays) && (
                   <Fill.Handle
                     block={fill.block}
                     sizes={sizes}
@@ -492,22 +453,22 @@ export const Table = ({
               }
             >
               <Borders.Overlay
-                strokes={shownStrokes}
+                strokes={drawn.strokes}
                 corners={corners}
-                sizes={drawnSizes}
-                frozen={shown.count}
+                sizes={drawn.sizes}
+                frozen={drawn.frozen.count}
               />
               {selected.length > 0 && (
                 <Borders.Overlay
                   className={CSS.BM("table-borders", "selection")}
                   strokes={Borders.outline(
-                    drawnFormats,
+                    drawn.formats,
                     selected,
-                    stays.x || stays.y ? covered : undefined,
+                    stays.x || stays.y ? drawn.covered : undefined,
                   )}
                   corners={corners}
-                  sizes={drawnSizes}
-                  frozen={shown.count}
+                  sizes={drawn.sizes}
+                  frozen={drawn.frozen.count}
                 />
               )}
               {drop.droppable && (

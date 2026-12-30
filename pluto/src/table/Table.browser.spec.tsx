@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
-import { table as aetherTable } from "@/table/aether";
+import { table } from "@/table/aether";
 import { Indicator } from "@/table/indicator";
 import { ValueFactory } from "@/table/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
@@ -29,8 +29,8 @@ const client = createTestClient();
 const COLUMN_COUNT = 30;
 const COLUMN_SIZE = 72;
 
-// The canvas x of the first column that starts after the row numbers at a scroll offset.
-// The numbers stay in view, and cover the value of the column before it.
+// The canvas x of the first column that starts after the row numbers at a scroll
+// offset. The numbers stay in view, and cover the value of the column before it.
 const firstX = (scroll: number): number =>
   Indicator.SIZE - scroll + Math.ceil(scroll / COLUMN_SIZE) * COLUMN_SIZE;
 
@@ -60,7 +60,7 @@ describe("Table in a tab", () => {
     const wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: {
-        ...aetherTable.REGISTRY,
+        ...table.REGISTRY,
         ...value.REGISTRY,
         ...bandStrip.REGISTRY,
         ...setpoint.REGISTRY,
