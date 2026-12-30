@@ -64,7 +64,7 @@ func (s *liveSender) run(ctx context.Context) (err error) {
 	}
 	defer func() { err = errors.Combine(err, s.close()) }()
 	s.skipStored()
-	s.update(func(st *State) { st.Counted = true })
+	s.counted()
 	return s.serve(ctx, wCtx)
 }
 
@@ -146,7 +146,7 @@ func (s *liveSender) open(
 	if err != nil {
 		return err
 	}
-	cfg := s.writerConfig(framer.WriterModePersistStream, groups)
+	cfg := s.writerConfig(framer.WriterModePersistStream, s.copies, groups)
 	cfg.OnSkip = s.onSkip
 	cfg.OnStore = s.onStore
 	cfg.OnHold = s.hold
@@ -179,6 +179,9 @@ func (s *liveSender) close() error {
 // sample of its channels, so it closes the writer first, once that wrote the samples
 // from before the deletes.
 func (s *liveSender) deleteThere(ctx, wCtx context.Context) error {
+	if _, ok := s.cfg.Deletes.first(s.keys); !ok {
+		return nil
+	}
 	for range s.frames.len() {
 		fr, ok := s.frames.take()
 		if !ok {
@@ -208,7 +211,7 @@ func (s *liveSender) makeDeletes(
 	defer s.parts.Unlock()
 	s.deleting = make(chan struct{})
 	for {
-		d, ok := s.cfg.Deletes.first()
+		d, ok := s.cfg.Deletes.first(s.keys)
 		if !ok {
 			return nil
 		}
@@ -217,11 +220,7 @@ func (s *liveSender) makeDeletes(
 			since []late.Fill
 		)
 		for _, key := range d.Channels {
-			copied, ok := s.copies[key]
-			if !ok {
-				continue
-			}
-			there = append(there, copied.Key)
+			there = append(there, s.copies[key].Key)
 			tr := d.TimeRange
 			tr.End = min(tr.End, positions[key])
 			if tr.Start < tr.End {

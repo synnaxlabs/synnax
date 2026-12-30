@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -48,10 +49,22 @@ func (d *Deletes) Track(keys channel.Keys) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.keys = set.New(keys...)
+	d.drop(d.keys)
+}
+
+// keep drops the deletes of the channels that have no copy to delete from.
+func (d *Deletes) keep(copied set.Set[channel.Key]) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.drop(copied)
+}
+
+// drop drops the deletes of every channel not in keys. d.mu must be held.
+func (d *Deletes) drop(keys set.Set[channel.Key]) {
 	for i := range d.list {
 		d.list[i].Channels = slices.DeleteFunc(
 			slices.Clone(d.list[i].Channels),
-			func(key channel.Key) bool { return !d.keys.Contains(key) },
+			func(key channel.Key) bool { return !keys.Contains(key) },
 		)
 	}
 	d.list = slices.DeleteFunc(
@@ -116,16 +129,17 @@ func (d *Deletes) All() []Delete {
 	return all
 }
 
-// first returns the oldest delete, and false when there is none.
-func (d *Deletes) first() (Delete, bool) {
+// first returns the part for keys of the oldest delete that has one, and false when
+// there is none.
+func (d *Deletes) first(keys channel.Keys) (Delete, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.list) == 0 {
-		return Delete{}, false
+	for _, del := range d.list {
+		if own := lo.Intersect(del.Channels, keys); len(own) > 0 {
+			return Delete{Channels: own, TimeRange: del.TimeRange}, true
+		}
 	}
-	del := d.list[0]
-	del.Channels = slices.Clone(del.Channels)
-	return del, true
+	return Delete{}, false
 }
 
 // made drops made from the deletes. A channel that joined it since first stays.

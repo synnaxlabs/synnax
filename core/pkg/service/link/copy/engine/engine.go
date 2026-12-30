@@ -13,11 +13,13 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -54,6 +57,16 @@ type Remote interface {
 	// DeleteTimeRange deletes the samples in tr of the channels of the other Core with
 	// keys.
 	DeleteTimeRange(ctx context.Context, keys channel.Keys, tr telem.TimeRange) error
+}
+
+// Copy is the channel on another Core that gets the samples of a channel here, or
+// values of groups of them.
+type Copy struct {
+	// Copy holds the size of a group as Every.
+	writer.Copy
+	// Aggregation is what the copy holds of each group. The first sample of a group
+	// goes out at once, and any other value once this Core stored the group.
+	Aggregation telem.Aggregation
 }
 
 // Config is the configuration of an Engine.
@@ -85,7 +98,7 @@ type Config struct {
 	// Engine calls it for each attempt, and copies nothing while it returns none.
 	//
 	// [REQUIRED]
-	Copies func(context.Context) (map[channel.Key]writer.Copy, error)
+	Copies func(context.Context) (map[channel.Key]Copy, error)
 	// Positions holds, for each channel here, the time before which the other Core has
 	// each sample that Fills does not hold. It must hold each channel of Copies.
 	//
@@ -115,6 +128,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 5 s.
 	ScanInterval telem.TimeSpan
+	// QuietTime is how long a channel stores nothing before the value of its last group
+	// goes out, or the length of the group before it when that is longer.
+	//
+	// [OPTIONAL] - Defaults to 1 min.
+	QuietTime telem.TimeSpan
 }
 
 var (
@@ -124,6 +142,7 @@ var (
 		MaxLag:         2 * telem.Second,
 		CommitInterval: 5 * telem.Second,
 		ScanInterval:   5 * telem.Second,
+		QuietTime:      telem.Minute,
 		Retry: breaker.Config{
 			BaseInterval: 500 * time.Millisecond,
 			MaxInterval:  10 * time.Second,
@@ -147,6 +166,7 @@ func (c Config) Override(other Config) Config {
 	c.MaxLag = override.Numeric(c.MaxLag, other.MaxLag)
 	c.CommitInterval = override.Numeric(c.CommitInterval, other.CommitInterval)
 	c.ScanInterval = override.Numeric(c.ScanInterval, other.ScanInterval)
+	c.QuietTime = override.Numeric(c.QuietTime, other.QuietTime)
 	c.Retry = c.Retry.Override(other.Retry)
 	return c
 }
@@ -188,12 +208,18 @@ type State struct {
 // Engine copies samples to another Core.
 type Engine struct {
 	cfg Config
-	// copies holds the copies of the attempt that works, and keys their channels here.
+	// copies holds the copies of the attempt that works, without those that hold values
+	// of groups, and keys their channels here.
 	copies map[channel.Key]writer.Copy
 	keys   channel.Keys
 	mu     sync.Mutex
-	// state is what State returns. mu guards it, holds, and waiting.
+	// state is what State returns. mu guards it, and each field up to waiting.
 	state State
+	// taken holds the late spans that no sender of the attempt took yet.
+	taken []late.Taken
+	// uncounted is how many senders of the attempt have not found each sample from
+	// before its start.
+	uncounted int
 	// holds is, for each channel, the time for which the live writer keeps the late
 	// spans off the copy. That writer holds none of a channel that is not in holds.
 	holds map[channel.Key]writer.Hold
@@ -234,6 +260,27 @@ func (e *Engine) update(fn func(s *State)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	fn(&e.state)
+}
+
+// takeLate returns the new late spans of the channels of copies.
+func (e *Engine) takeLate(copies map[channel.Key]writer.Copy) []late.Taken {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	_, taken := e.cfg.Fills.Take(nil)
+	own, rest := lo.FilterReject(
+		append(e.taken, taken...),
+		func(t late.Taken, _ int) bool { return lo.HasKey(copies, t.Channel) },
+	)
+	e.taken = rest
+	return own
+}
+
+// counted notes that a sender found each sample from before the start of the attempt.
+func (e *Engine) counted() {
+	e.update(func(s *State) {
+		e.uncounted--
+		s.Counted = e.uncounted == 0
+	})
 }
 
 // hold notes that the live writer keeps the late spans of keys off the time of h.
@@ -287,18 +334,22 @@ func (e *Engine) Run(ctx context.Context) error {
 
 // attempt copies samples until ctx ends or a call fails.
 func (e *Engine) attempt(ctx context.Context) (err error) {
-	if e.copies, err = e.cfg.Copies(ctx); err != nil {
+	copies, err := e.cfg.Copies(ctx)
+	if err != nil {
 		return err
 	}
-	e.keys = slices.Sorted(maps.Keys(e.copies))
-	if len(e.keys) == 0 {
+	if len(copies) == 0 {
 		e.update(func(s *State) { s.Counted = true })
 		<-ctx.Done()
 		return ctx.Err()
 	}
+	var groups map[setting]map[channel.Key]writer.Copy
+	e.copies, groups = split(copies)
+	e.keys = slices.Sorted(maps.Keys(e.copies))
 	e.cfg.Fills.Restart()
+	e.cfg.Deletes.keep(set.New(lo.Keys(copies)...))
 	e.holds = make(map[channel.Key]writer.Hold, len(e.keys))
-	e.waiting = nil
+	e.waiting, e.taken, e.uncounted = nil, nil, len(groups)
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),
 	)
@@ -306,31 +357,73 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	frames := newQueue(e.cfg.MaxLag.Duration(), func() {
 		e.update(func(s *State) { s.Dropped = telem.Now() })
 	})
-	if err := e.openStreamer(sCtx, frames); err != nil {
-		cancel()
-		return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
+	start := func(key string, sender interface{ run(context.Context) error }) {
+		sCtx.Go(
+			sender.run,
+			signal.CancelOnFail(),
+			signal.RecoverWithErrOnPanic(),
+			signal.WithKey(key),
+		)
 	}
-	sCtx.Go(func(ctx context.Context) error {
-		return (&liveSender{Engine: e, frames: frames}).run(ctx)
-	}, signal.CancelOnFail(), signal.RecoverWithErrOnPanic(), signal.WithKey("live"))
-	sCtx.Go(func(ctx context.Context) error {
-		s := &lateSender{
-			Engine: e, frames: frames,
-			window: Window{Span: telem.Second, Min: telem.Millisecond},
+	if len(e.keys) > 0 {
+		e.uncounted++
+		if err := e.openStreamer(sCtx, frames); err != nil {
+			cancel()
+			return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
 		}
-		return s.run(ctx)
-	}, signal.CancelOnFail(), signal.RecoverWithErrOnPanic(), signal.WithKey("late"))
+		start("live", &liveSender{Engine: e, frames: frames})
+		start("late", &lateSender{
+			Engine: e,
+			owed:   e.owed(),
+			frames: frames,
+			window: Window{Span: telem.Second, Min: telem.Millisecond},
+		})
+	}
+	for with, copies := range groups {
+		start(
+			fmt.Sprintf("%s of %d", with.aggregation, with.size),
+			newGroupSender(e, frames, with, copies),
+		)
+	}
 	return sCtx.Wait()
+}
+
+// split returns the copies that hold samples, and the others by what they hold.
+func split(copies map[channel.Key]Copy) (
+	plain map[channel.Key]writer.Copy,
+	groups map[setting]map[channel.Key]writer.Copy,
+) {
+	plain = make(map[channel.Key]writer.Copy, len(copies))
+	groups = make(map[setting]map[channel.Key]writer.Copy)
+	for key, c := range copies {
+		if c.Every == 1 || c.Aggregation == telem.AggregationDecimate ||
+			c.Aggregation == "" {
+			plain[key] = c.Copy
+			continue
+		}
+		with := setting{aggregation: c.Aggregation, size: c.Every}
+		if groups[with] == nil {
+			groups[with] = make(map[channel.Key]writer.Copy)
+		}
+		c.Every = 1
+		groups[with][key] = c.Copy
+	}
+	return plain, groups
+}
+
+func (e *Engine) owed() owed {
+	return owed{fills: e.cfg.Fills, channel: e.cfg.Channel}
 }
 
 // writerConfig returns the configuration of a writer of mode with groups.
 func (e *Engine) writerConfig(
 	mode framer.WriterMode,
+	copies map[channel.Key]writer.Copy,
 	groups []channel.Keys,
 ) writer.Config {
 	return writer.Config{
 		Stream:   e.cfg.Remote.Stream,
-		Copies:   e.copies,
+		Copies:   copies,
 		Groups:   groups,
 		Name:     e.cfg.Name,
 		Mode:     mode,

@@ -41,23 +41,12 @@ const (
 	chunkSize = 1000
 )
 
-// span is a late span that a lateSender took.
-type span struct {
-	late.Taken
-	// ranges holds the times still to send, in time order. It is nil until load.
-	ranges []telem.TimeRange
-	// asked is set once the other Core said which times of the span it holds, and held
-	// is what it said last.
-	asked bool
-	held  []telem.TimeRange
-}
-
 // lateSender sends the late spans of an Engine, newest part first, while no live frame
 // waits.
 type lateSender struct {
 	*Engine
+	owed
 	frames *queue
-	spans  []*span
 	// window is the length of the next part.
 	window Window
 	// committed is the time of the last commit inside a part.
@@ -70,7 +59,7 @@ func (s *lateSender) run(ctx context.Context) error {
 		if err := s.frames.wait(ctx, nil); err != nil {
 			return err
 		}
-		s.take()
+		s.add(s.takeLate(s.copies))
 		if err := s.load(ctx); err != nil {
 			return err
 		}
@@ -87,87 +76,6 @@ func (s *lateSender) run(ctx context.Context) error {
 		case <-time.After(lateWait):
 		}
 	}
-}
-
-// take takes the new late spans of the copies. One that holds an older one replaces it.
-func (s *lateSender) take() {
-	_, taken := s.cfg.Fills.Take(nil)
-	taken = slices.DeleteFunc(taken, func(t late.Taken) bool {
-		_, copied := s.copies[t.Channel]
-		return !copied
-	})
-	if len(taken) == 0 {
-		return
-	}
-	added := make(map[channel.Key][]telem.TimeRange, len(taken))
-	for _, t := range taken {
-		added[t.Channel] = append(added[t.Channel], t.TimeRange)
-	}
-	for _, sp := range s.spans {
-		if slices.ContainsFunc(added[sp.Channel], func(tr telem.TimeRange) bool {
-			return tr.ContainsRange(sp.TimeRange)
-		}) {
-			sp.ranges = []telem.TimeRange{}
-		}
-	}
-	s.confirm()
-	for _, t := range taken {
-		s.spans = append(s.spans, &span{Taken: t})
-	}
-}
-
-// load reads the times that this Core stores for each new span, without those that
-// another span still sends, so that no two spans hold the same time of a channel. The
-// Engine makes a span only of samples that this Core stored before, so nothing in it
-// comes later.
-func (s *lateSender) load(ctx context.Context) error {
-	for _, sp := range s.spans {
-		if sp.ranges != nil {
-			continue
-		}
-		ranges, err := s.cfg.Channel.TimesWithData(ctx, sp.Channel, sp.TimeRange)
-		if err != nil {
-			return err
-		}
-		ranges = within(ranges, sp.TimeRange)
-		for _, other := range s.spans {
-			if other.Channel == sp.Channel {
-				ranges = without(ranges, other.ranges)
-			}
-		}
-		sp.ranges = ranges
-	}
-	s.confirm()
-	return nil
-}
-
-// within returns the parts of ranges in tr, and never nil.
-func within(ranges []telem.TimeRange, tr telem.TimeRange) []telem.TimeRange {
-	parts := []telem.TimeRange{}
-	for _, r := range ranges {
-		r.Start, r.End = max(r.Start, tr.Start), min(r.End, tr.End)
-		if r.Start < r.End {
-			parts = append(parts, r)
-		}
-	}
-	return parts
-}
-
-// confirm drops the times after the last one still to send of each span.
-func (s *lateSender) confirm() {
-	through := make(map[uint64]telem.TimeStamp)
-	s.spans = slices.DeleteFunc(s.spans, func(sp *span) bool {
-		if sp.ranges == nil {
-			return false
-		}
-		if len(sp.ranges) == 0 {
-			through[sp.Key] = sp.TimeRange.Start
-			return true
-		}
-		through[sp.Key] = sp.ranges[len(sp.ranges)-1].End
-		return false
-	})
-	s.cfg.Fills.ConfirmFrom(through)
 }
 
 // sendPart sends the newest part of the spans. It returns false when there is nothing
@@ -268,7 +176,7 @@ func (s *lateSender) write(
 		return false, err
 	}
 	whole = true
-	cfg := s.writerConfig(framer.WriterModePersistOnly, groups)
+	cfg := s.writerConfig(framer.WriterModePersistOnly, s.copies, groups)
 	// The time before a sample that does not follow the last one holds no samples. The
 	// writer leaves no sample out as older than one that it wrote: the reads of a
 	// channel do not overlap, and go out in time order.
@@ -405,25 +313,4 @@ func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
 	}
 	s.confirm()
 	return nil
-}
-
-// without returns the parts of ranges outside held. Both are in time order.
-func without(ranges, held []telem.TimeRange) []telem.TimeRange {
-	parts := []telem.TimeRange{}
-	for _, r := range ranges {
-		start := r.Start
-		for _, h := range held {
-			if h.End <= start || h.Start >= r.End {
-				continue
-			}
-			if h.Start > start {
-				parts = append(parts, telem.TimeRange{Start: start, End: h.Start})
-			}
-			start = h.End
-		}
-		if start < r.End {
-			parts = append(parts, telem.TimeRange{Start: start, End: r.End})
-		}
-	}
-	return parts
 }
