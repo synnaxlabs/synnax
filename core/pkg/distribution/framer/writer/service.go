@@ -136,6 +136,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to the unit of each channel at the open.
 	Units map[channel.Key]string
+	// UnitKeys names the unit as Units does, by its key in the units of the channel. A
+	// label that is corrected keeps its key, so a writer that opens again with a key
+	// writes the unit that it wrote before.
+	//
+	// [OPTIONAL] - Defaults to the unit of each channel at the open.
+	UnitKeys map[channel.Key]uint16
 	// Aligned marks a calculation session, a writer whose caller sets the alignment,
 	// the time range, and the clock of each series of a free channel. The writer keeps
 	// them, where it otherwise numbers and stamps each series in a domain of its own.
@@ -274,13 +280,23 @@ func (c Config) validateDataTypes() error {
 	return nil
 }
 
-// validateUnits checks that each entry of c.Units names a channel of c.Keys.
+// validateUnits checks that each entry of c.Units and c.UnitKeys names a channel of
+// c.Keys, and that no channel has an entry in both.
 func (c Config) validateUnits() error {
+	const notOpen = "has a unit, but the writer does not open it"
 	for _, key := range slices.Sorted(maps.Keys(c.Units)) {
 		if !c.Keys.Contains(key) {
+			return validate.PathedError(channelInvalid(key, notOpen), "units")
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(c.UnitKeys)) {
+		if !c.Keys.Contains(key) {
+			return validate.PathedError(channelInvalid(key, notOpen), "unit_keys")
+		}
+		if _, ok := c.Units[key]; ok {
 			return validate.PathedError(
-				channelInvalid(key, "has a unit, but the writer does not open it"),
-				"units",
+				channelInvalid(key, "has a unit by text and by key"),
+				"unit_keys",
 			)
 		}
 	}
@@ -308,6 +324,7 @@ func (c Config) Override(other Config) Config {
 	c.SkipsLate = override.Nil(c.SkipsLate, other.SkipsLate)
 	c.DataTypes = override.If(c.DataTypes, other.DataTypes, len(other.DataTypes) > 0)
 	c.Units = override.If(c.Units, other.Units, len(other.Units) > 0)
+	c.UnitKeys = override.If(c.UnitKeys, other.UnitKeys, len(other.UnitKeys) > 0)
 	return c
 }
 
@@ -502,7 +519,7 @@ func (s *Service) NewTimedStream(
 	if err != nil {
 		return nil, nil, err
 	}
-	if err = nameUnits(cfg.Units, r.virtual, r.free); err != nil {
+	if err = nameUnits(cfg, r.virtual, r.free); err != nil {
 		return nil, nil, err
 	}
 	virtualKeys := keysOf(r.virtual)
@@ -713,16 +730,29 @@ func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error)
 	return s.newFree(p.cfg, a, g, release), nil
 }
 
-// nameUnits sets the unit of each of channels to the one that units names for it, so
-// that its samples carry the unit that the writer writes. It returns an error wrapping
+// nameUnits sets the unit of each of channels to the one that cfg names for it, so that
+// its samples carry the unit that the writer writes. It returns an error wrapping
 // validate.ErrValidation when a channel never had its unit.
-func nameUnits(units map[channel.Key]string, channels ...[]channel.Channel) error {
-	if len(units) == 0 {
+func nameUnits(cfg Config, channels ...[]channel.Channel) error {
+	if len(cfg.Units) == 0 && len(cfg.UnitKeys) == 0 {
 		return nil
 	}
 	for _, group := range channels {
 		for i, ch := range group {
-			text := unit.Normalize(units[ch.Key()])
+			if key, ok := cfg.UnitKeys[ch.Key()]; ok {
+				if _, had := ch.Units[key]; !had && key != 0 {
+					return validate.PathedError(
+						channelInvalid(
+							ch.Key(),
+							"never had the unit "+strconv.FormatUint(uint64(key), 10),
+						),
+						"unit_keys",
+					)
+				}
+				group[i].Unit = key
+				continue
+			}
+			text := unit.Normalize(cfg.Units[ch.Key()])
 			if text == "" {
 				continue
 			}

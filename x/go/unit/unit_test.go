@@ -145,7 +145,7 @@ var sizes = map[unit.Kind]map[string]float64{
 	},
 }
 
-// readCases reads the cases of a file that the TypeScript specs read too.
+// readCases reads the cases of a file that the TypeScript or C++ specs read too.
 func readCases[T any](file string) []T {
 	GinkgoHelper()
 	var cases []T

@@ -321,7 +321,11 @@ type WriterConfig struct {
 	ControlSubject *pb1.WriterSubject `protobuf:"bytes,15,opt,name=control_subject,json=controlSubject,proto3" json:"control_subject,omitempty"`
 	// units names the unit of the samples that the writer writes to a channel, by key. A
 	// channel with no entry takes its unit at the open.
-	Units         map[uint32]string `protobuf:"bytes,16,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Units map[uint32]string `protobuf:"bytes,16,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// unit_keys names the unit as units does, by its key in the units of the channel. A
+	// label that is corrected keeps its key, so a writer that opens again with a key
+	// writes the unit that it wrote before.
+	UnitKeys      map[uint32]uint32 `protobuf:"bytes,17,rep,name=unit_keys,json=unitKeys,proto3" json:"unit_keys,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -450,6 +454,13 @@ func (x *WriterConfig) GetControlSubject() *pb1.WriterSubject {
 func (x *WriterConfig) GetUnits() map[uint32]string {
 	if x != nil {
 		return x.Units
+	}
+	return nil
+}
+
+func (x *WriterConfig) GetUnitKeys() map[uint32]uint32 {
+	if x != nil {
+		return x.UnitKeys
 	}
 	return nil
 }
@@ -991,7 +1002,7 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x03ack\x18\x04 \x01(\bR\x03ack\x12'\n" +
 	"\x05error\x18\x05 \x01(\v2\x11.errors.PBPayloadR\x05error\x12\x16\n" +
 	"\x06buffer\x18\x06 \x01(\fR\x06buffer\x120\n" +
-	"\x05units\x18\a \x01(\v2\x1a.grpc.framer.UnitSelectionR\x05units\"\xf0\x05\n" +
+	"\x05units\x18\a \x01(\v2\x1a.grpc.framer.UnitSelectionR\x05units\"\xf3\x06\n" +
 	"\fWriterConfig\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\rR\x04keys\x12 \n" +
 	"\vauthorities\x18\x02 \x03(\rR\vauthorities\x12\x14\n" +
@@ -1010,14 +1021,18 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\n" +
 	"skips_late\x18\x0e \x01(\bR\tskipsLate\x12D\n" +
 	"\x0fcontrol_subject\x18\x0f \x01(\v2\x1b.x.control.pb.WriterSubjectR\x0econtrolSubject\x12:\n" +
-	"\x05units\x18\x10 \x03(\v2$.grpc.framer.WriterConfig.UnitsEntryR\x05units\x1a<\n" +
+	"\x05units\x18\x10 \x03(\v2$.grpc.framer.WriterConfig.UnitsEntryR\x05units\x12D\n" +
+	"\tunit_keys\x18\x11 \x03(\v2'.grpc.framer.WriterConfig.UnitKeysEntryR\bunitKeys\x1a<\n" +
 	"\x0eDataTypesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a8\n" +
 	"\n" +
 	"UnitsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\t\x10\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
+	"\rUnitKeysEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\t\x10\n" +
 	"\"\x1f\n" +
 	"\tTimeGroup\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\rR\x04keys\"\x9d\x01\n" +
@@ -1080,7 +1095,7 @@ func file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP() []byte {
 	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_framer_framer_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_core_pkg_transport_grpc_framer_framer_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_core_pkg_transport_grpc_framer_framer_proto_goTypes = []any{
 	(*UnitSelection)(nil),     // 0: grpc.framer.UnitSelection
 	(*IteratorRequest)(nil),   // 1: grpc.framer.IteratorRequest
@@ -1096,41 +1111,43 @@ var file_core_pkg_transport_grpc_framer_framer_proto_goTypes = []any{
 	nil,                       // 11: grpc.framer.UnitSelection.KeysEntry
 	nil,                       // 12: grpc.framer.WriterConfig.DataTypesEntry
 	nil,                       // 13: grpc.framer.WriterConfig.UnitsEntry
-	(*pb.TimeRange)(nil),      // 14: x.telem.pb.TimeRange
-	(*pb.Frame)(nil),          // 15: x.telem.pb.Frame
-	(*errors.PBPayload)(nil),  // 16: errors.PBPayload
-	(*pb1.WriterSubject)(nil), // 17: x.control.pb.WriterSubject
+	nil,                       // 14: grpc.framer.WriterConfig.UnitKeysEntry
+	(*pb.TimeRange)(nil),      // 15: x.telem.pb.TimeRange
+	(*pb.Frame)(nil),          // 16: x.telem.pb.Frame
+	(*errors.PBPayload)(nil),  // 17: errors.PBPayload
+	(*pb1.WriterSubject)(nil), // 18: x.control.pb.WriterSubject
 }
 var file_core_pkg_transport_grpc_framer_framer_proto_depIdxs = []int32{
 	10, // 0: grpc.framer.UnitSelection.texts:type_name -> grpc.framer.UnitSelection.TextsEntry
 	11, // 1: grpc.framer.UnitSelection.keys:type_name -> grpc.framer.UnitSelection.KeysEntry
-	14, // 2: grpc.framer.IteratorRequest.bounds:type_name -> x.telem.pb.TimeRange
+	15, // 2: grpc.framer.IteratorRequest.bounds:type_name -> x.telem.pb.TimeRange
 	0,  // 3: grpc.framer.IteratorRequest.units:type_name -> grpc.framer.UnitSelection
-	15, // 4: grpc.framer.IteratorResponse.frame:type_name -> x.telem.pb.Frame
-	16, // 5: grpc.framer.IteratorResponse.error:type_name -> errors.PBPayload
+	16, // 4: grpc.framer.IteratorResponse.frame:type_name -> x.telem.pb.Frame
+	17, // 5: grpc.framer.IteratorResponse.error:type_name -> errors.PBPayload
 	0,  // 6: grpc.framer.IteratorResponse.units:type_name -> grpc.framer.UnitSelection
 	4,  // 7: grpc.framer.WriterConfig.time_groups:type_name -> grpc.framer.TimeGroup
 	12, // 8: grpc.framer.WriterConfig.data_types:type_name -> grpc.framer.WriterConfig.DataTypesEntry
-	17, // 9: grpc.framer.WriterConfig.control_subject:type_name -> x.control.pb.WriterSubject
+	18, // 9: grpc.framer.WriterConfig.control_subject:type_name -> x.control.pb.WriterSubject
 	13, // 10: grpc.framer.WriterConfig.units:type_name -> grpc.framer.WriterConfig.UnitsEntry
-	3,  // 11: grpc.framer.WriterRequest.config:type_name -> grpc.framer.WriterConfig
-	15, // 12: grpc.framer.WriterRequest.frame:type_name -> x.telem.pb.Frame
-	16, // 13: grpc.framer.WriterResponse.error:type_name -> errors.PBPayload
-	7,  // 14: grpc.framer.WriterResponse.late:type_name -> grpc.framer.LateSamples
-	0,  // 15: grpc.framer.StreamerRequest.units:type_name -> grpc.framer.UnitSelection
-	15, // 16: grpc.framer.StreamerResponse.frame:type_name -> x.telem.pb.Frame
-	0,  // 17: grpc.framer.StreamerResponse.units:type_name -> grpc.framer.UnitSelection
-	1,  // 18: grpc.framer.FrameIteratorService.Exec:input_type -> grpc.framer.IteratorRequest
-	5,  // 19: grpc.framer.FrameWriterService.Exec:input_type -> grpc.framer.WriterRequest
-	8,  // 20: grpc.framer.FrameStreamerService.Exec:input_type -> grpc.framer.StreamerRequest
-	2,  // 21: grpc.framer.FrameIteratorService.Exec:output_type -> grpc.framer.IteratorResponse
-	6,  // 22: grpc.framer.FrameWriterService.Exec:output_type -> grpc.framer.WriterResponse
-	9,  // 23: grpc.framer.FrameStreamerService.Exec:output_type -> grpc.framer.StreamerResponse
-	21, // [21:24] is the sub-list for method output_type
-	18, // [18:21] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	14, // 11: grpc.framer.WriterConfig.unit_keys:type_name -> grpc.framer.WriterConfig.UnitKeysEntry
+	3,  // 12: grpc.framer.WriterRequest.config:type_name -> grpc.framer.WriterConfig
+	16, // 13: grpc.framer.WriterRequest.frame:type_name -> x.telem.pb.Frame
+	17, // 14: grpc.framer.WriterResponse.error:type_name -> errors.PBPayload
+	7,  // 15: grpc.framer.WriterResponse.late:type_name -> grpc.framer.LateSamples
+	0,  // 16: grpc.framer.StreamerRequest.units:type_name -> grpc.framer.UnitSelection
+	16, // 17: grpc.framer.StreamerResponse.frame:type_name -> x.telem.pb.Frame
+	0,  // 18: grpc.framer.StreamerResponse.units:type_name -> grpc.framer.UnitSelection
+	1,  // 19: grpc.framer.FrameIteratorService.Exec:input_type -> grpc.framer.IteratorRequest
+	5,  // 20: grpc.framer.FrameWriterService.Exec:input_type -> grpc.framer.WriterRequest
+	8,  // 21: grpc.framer.FrameStreamerService.Exec:input_type -> grpc.framer.StreamerRequest
+	2,  // 22: grpc.framer.FrameIteratorService.Exec:output_type -> grpc.framer.IteratorResponse
+	6,  // 23: grpc.framer.FrameWriterService.Exec:output_type -> grpc.framer.WriterResponse
+	9,  // 24: grpc.framer.FrameStreamerService.Exec:output_type -> grpc.framer.StreamerResponse
+	22, // [22:25] is the sub-list for method output_type
+	19, // [19:22] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_framer_framer_proto_init() }
@@ -1144,7 +1161,7 @@ func file_core_pkg_transport_grpc_framer_framer_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_framer_framer_proto_rawDesc), len(file_core_pkg_transport_grpc_framer_framer_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
