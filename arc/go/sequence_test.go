@@ -878,7 +878,7 @@ var _ = Describe("Sequence", func() {
 	Describe("Reactive re-expression", func() {
 		src := `
     sequence main() {
-        rx f32 := rx_src + 1
+        rx := rx_src + 1
         stage rx_entry {
             rx -> rx_out
             e_to_b >= 1 => rx_b

@@ -106,6 +106,9 @@ func (r *Renames) symbol(name string, key Key) *symbol.Symbol {
 	}
 }
 
+// Names returns a resolver that also resolves the new name of each renamed channel.
+func (r *Renames) Names() symbol.Resolver { return names{renames: r} }
+
 // Search implements symbol.Resolver. It finds nothing, since no pass completes names.
 func (r *Renames) Search(context.Context, string) ([]*symbol.Symbol, error) {
 	return nil, nil
@@ -211,6 +214,9 @@ type Rewriter struct {
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
+	// Modules resolves the modules that the text imports. With nil, each import of a
+	// module that a user wrote fails.
+	Modules symbol.ModuleResolver
 	// OldNames holds each name that a PathRename keeps in every text, since the name no
 	// longer binds the channel that the text read (StagedOldNames).
 	OldNames set.Set[string]
@@ -939,7 +945,7 @@ func (w Rewriter) parse(
 	raw string,
 	names symbol.Resolver,
 ) (parsed, bool, error) {
-	root := symbol.NewRoot(names, w.Ambient)
+	root := symbol.NewRoot(names, w.Ambient, symbol.WithModules(w.Modules))
 	switch src.Form {
 	case FormCalculation:
 		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {

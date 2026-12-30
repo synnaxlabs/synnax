@@ -185,6 +185,12 @@
     "problem": "A struct value does not give each field of its struct one time, or a struct is in a place that does not accept it.",
     "example": "struct tank {\n    pt    chan f32,\n    limit f32,\n}\n\ntank_a := tank{pt = tank_pt}"
   },
+  "E3013": {
+    "severity": "error",
+    "message": "invalid live value",
+    "problem": "Outside a function, a variable with a type such as `f32` gets a value that reads a channel. An `f32` does not change by itself. A variable with no type follows the channel.",
+    "example": "sequence main() {\n    limit f64 := sensor * 2\n}"
+  },
   "E4000": {
     "severity": "error",
     "message": "import failed",

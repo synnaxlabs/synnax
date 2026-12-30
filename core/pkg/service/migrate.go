@@ -149,6 +149,69 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
+// newTypedReadMigration returns the migration that removes the type of each variable of
+// an Arc that follows a channel (arc.Service.RemoveReadTypes). It keeps and logs an
+// Arc whose text does not analyze. It runs before every pass that needs the text of an
+// Arc to compile, and after dashedArcMigration, since the text must analyze.
+func newTypedReadMigration(arcs *arc.Service) gorp.Migration {
+	return migrate.New(
+		"v63_remove_channel_read_types",
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
+			channels, err := storedChannels(ctx, tx)
+			if err != nil {
+				return err
+			}
+			renames, err := channelv1.TextRename(tx, channels)
+			if err != nil {
+				return err
+			}
+			if renames == nil {
+				renames = channelv1.PathRename(channels, nil)
+			}
+			// An Arc analyzes only once each module that it imports does.
+			for modules := true; modules; {
+				modules = false
+				all, err := storedArcs(ctx, tx)
+				if err != nil {
+					return err
+				}
+				var rewritten []*arc.Arc
+				var kept []arc.Arc
+				for _, a := range all {
+					changed, analyzed, err := arcs.RemoveReadTypes(
+						ctx, tx, &a, renames,
+					)
+					if err != nil {
+						return err
+					}
+					if changed {
+						rewritten = append(rewritten, &a)
+						modules = modules || a.Type() == arc.TypeModule
+					}
+					if !analyzed {
+						kept = append(kept, a)
+					}
+				}
+				if err := gorp.WrapWriter[arc.Key, *arc.Arc](tx).
+					Set(ctx, rewritten...); err != nil {
+					return err
+				}
+				if modules {
+					continue
+				}
+				for _, a := range kept {
+					ins.L.Warn(
+						"left the types of the variables of an Arc that has an error",
+						zap.Stringer("arc", a.Base().Key),
+						zap.String("name", a.Base().Name),
+					)
+				}
+			}
+			return nil
+		},
+	)
+}
+
 // arcTextMigration writes the new name of each renamed channel into the text of each
 // Arc and into the function bodies of each graph (channelv1.TextRename). It runs before
 // newRenameReport deletes the staged renames, and before anything compiles an Arc.

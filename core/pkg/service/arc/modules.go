@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -104,6 +105,37 @@ func (s *Service) checkedModuleSource(
 		},
 		func(a, b arctext.Text) bool { return a.Raw == b.Raw },
 	)
+}
+
+// RemoveReadTypes removes the type of each variable of the text of a that follows a
+// channel (channelv1.TypedReads). renames binds the channel names of the text and of
+// the modules that it imports from snap. It reports whether it changed a. It returns
+// false for analyzed when it kept a text that does not analyze.
+func (s *Service) RemoveReadTypes(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	a *Arc,
+	renames *channelv1.Renames,
+) (changed, analyzed bool, err error) {
+	b := a.Base()
+	w := channelv1.TypedReads{
+		Renames: renames,
+		Ambient: standardSymbols(),
+		Modules: arctext.NewLoader(arctext.LoaderConfig{
+			Source:   s.moduleSource(snap, b.Project),
+			Channels: renames.Names(),
+			Ambient:  standardSymbols,
+		}),
+	}
+	analyzed = true
+	done := func(_ channelv1.Source, res channelv1.Result) error {
+		analyzed = analyzed && res.Parsed
+		return nil
+	}
+	if changed, err = RewriteSource(ctx, w, a.Type(), &b.Source, done); changed {
+		a.SetBase(b)
+	}
+	return changed, analyzed, err
 }
 
 func (s *Service) retrieveModuleText(

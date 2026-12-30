@@ -411,6 +411,19 @@ func b() {
 
 tank_a := tank{pt = tank_pt}`,
 	}
+	// LiveValue is a value that follows a channel in a variable that holds a plain
+	// value, outside a function.
+	LiveValue = diagnostics.Kind{
+		Code:     "E3013",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "invalid live value",
+		Problem: "Outside a function, a variable with a type such as `f32` gets a " +
+			"value that reads a channel. An `f32` does not change by itself. A " +
+			"variable with no type follows the channel.",
+		Example: `sequence main() {
+    limit f64 := sensor * 2
+}`,
+	}
 	// OutputNeverAssigned is a named output that no path of its function sets.
 	OutputNeverAssigned = diagnostics.Kind{
 		Code:     "W3000",
@@ -883,6 +896,7 @@ var All = []diagnostics.Kind{
 	AssignmentTarget,
 	CircularCall,
 	StructValue,
+	LiveValue,
 	OutputNeverAssigned,
 	ImportFailed,
 	ImportOrder,

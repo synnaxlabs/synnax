@@ -33,6 +33,12 @@ variable holds depends on its value:
 | An expression that reads channels | `kpa := tank_pt * 6.895`    | Is read-only. It gets a new value each time one of the channels does.                                   |
 | A stage or sequence               | `tank_a := pressurize(...)` | Names one instance of it. See [named instances](/reference/control/arc/reference/flow#named-instances). |
 
+Outside a function, a variable with a type does not follow a channel, so
+`kpa f32 := tank_pt * 6.895` fails with
+`invalid live value: 'kpa' has the type f32, which cannot follow a channel`. Remove the
+type. To give the value a different unit, cast it: `kpa := f32 kPa(tank_pt * 1psi)`. In
+a function, the variable takes the latest value one time, and it can have a type.
+
 A literal written to a channel alias, such as `1 -> vlv`, takes the type of the channel,
 as a write to the channel name, such as `1 -> press_vlv_cmd`, does. It needs no cast.
 
