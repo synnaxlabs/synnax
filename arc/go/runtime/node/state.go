@@ -12,7 +12,6 @@ package node
 import (
 	"fmt"
 	"math"
-	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
@@ -380,21 +379,16 @@ func (s *State) InputStale(paramIndex int) bool {
 	return paramIndex >= 0 && paramIndex < len(s.inputs) && s.inputs[paramIndex].stale
 }
 
-// hasComputedArgument reports whether a node computes an argument of this node.
-func (s *State) hasComputedArgument() bool {
-	return slices.ContainsFunc(s.inputs, func(in input) bool { return in.computed })
-}
-
-// argumentsReady reports whether each computed argument has a value. An argument has
-// none after a runtime error in the node that computes it.
-func (s *State) argumentsReady() bool {
+// computedArguments returns the outputs of the nodes that compute the arguments of this
+// node.
+func (s *State) computedArguments() []*value {
+	var arguments []*value
 	for i := range s.inputs {
-		in := &s.inputs[i]
-		if in.computed && in.source != nil && in.source.data.Len() == 0 {
-			return false
+		if in := &s.inputs[i]; in.computed && in.source != nil {
+			arguments = append(arguments, in.source)
 		}
 	}
-	return true
+	return arguments
 }
 
 // RefSourced reports whether the reference input at paramIndex is edge-fed.

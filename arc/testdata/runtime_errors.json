@@ -45,6 +45,18 @@
       "source": ["%x% -> math.avg(count=10 / i64(%x%)) -> %out%"],
       "inputs": [[10], [0], [10]],
       "expected": [[10], [], [10]]
+    },
+    {
+      "name": "a step of a sequence waits for its argument",
+      "source": [
+        "sequence main() {",
+        "    set_authority(value=100 / u8(%x%), channel=%out%)",
+        "    1.0 -> %out%",
+        "}",
+        "%x% >= 0.0 => main()"
+      ],
+      "inputs": [[0], [0], [5]],
+      "expected": [[], [], [1]]
     }
   ]
 }

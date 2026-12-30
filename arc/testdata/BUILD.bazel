@@ -16,5 +16,5 @@ filegroup(
 filegroup(
     name = "runtime_errors",
     srcs = ["runtime_errors.json"],
-    visibility = ["//arc/cpp/runtime:__pkg__"],
+    visibility = ["//arc/cpp/runtime/wasm:__pkg__"],
 )
