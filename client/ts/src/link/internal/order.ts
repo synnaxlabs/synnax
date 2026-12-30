@@ -11,14 +11,14 @@ import { type CrudeTimeSpan, errors, semver, sleep, TimeSpan } from "@synnaxlabs
 
 import { isRefusal, LinkError, LinkReleaseError } from "@/errors";
 import { installation } from "@/installation/internal";
-import { type LinkedCaller, type UpdateCaller } from "@/link/internal/caller";
+import type { LinkedCaller, UpdateCaller } from "@/link/internal/caller";
 import {
   type PlannedCore,
   type PlannedDriver,
   sortUpdates,
 } from "@/link/internal/plan";
-import { type Key } from "@/link/types.gen";
-import { type rack } from "@/rack";
+import type { Key } from "@/link/types.gen";
+import type { rack } from "@/rack";
 
 /**
  * Why the order stopped at a Core:
@@ -310,9 +310,9 @@ const updateDriver = async (
 const withCaller = async (
   client: UpdateCaller,
   [first, ...rest]: Key[],
-  use: (client: UpdateCaller) => Promise<void>,
+  act: (client: UpdateCaller) => Promise<void>,
 ): Promise<void> => {
-  if (first == null) return await use(client);
+  if (first == null) return await act(client);
   let linked: LinkedCaller;
   try {
     linked = await client.links.open(first);
@@ -320,7 +320,7 @@ const withCaller = async (
     throw new Stop("unreachable", messageOf(error));
   }
   try {
-    await withCaller(linked, rest, use);
+    await withCaller(linked, rest, act);
   } finally {
     await linked.close();
   }
@@ -328,13 +328,13 @@ const withCaller = async (
 
 /**
  * Updates linked Cores one at a time, each with its Drivers: the farthest Core first,
- * and the Core of the client last. It stops at the first Core that is not healthy, which
- * is one that does not serve with the new release or has a Driver that did not update.
- * The Cores before it keep the new release.
+ * and the Core of the client last. It stops at the first Core that is not healthy. Such
+ * a Core does not serve with the new release, or has a Driver that did not update. The
+ * Cores before it keep the new release.
  *
- * It asks each Core only once. When the answer is lost, it reads the state of the Core to
- * find out what happened. To go on after a stop, make a new plan: a Core that has the
- * release is done at once, and only its Drivers can still update.
+ * It asks each Core only once. When the answer is lost, it reads the state of the Core
+ * to find out what happened. To go on after a stop, make a new plan: a Core that has
+ * the release is done at once, and only its Drivers can still update.
  * @returns where each Core is at the end, in order.
  */
 export const updateInOrder = async (
@@ -378,7 +378,7 @@ export const updateInOrder = async (
           } catch (error) {
             if (error instanceof Stop)
               changeDriver(driver.key, { stage: "stopped", detail: error.detail });
-            throw error;
+            throw errors.fromUnknown(error);
           }
         }
       });
@@ -391,7 +391,7 @@ export const updateInOrder = async (
           detail: error.detail,
           drivers,
         });
-      throw error;
+      throw errors.fromUnknown(error);
     }
   };
 
@@ -401,7 +401,8 @@ export const updateInOrder = async (
       await updateAt(at, core);
     }
   } catch (error) {
-    if (!(error instanceof Stop) && !(error instanceof Aborted)) throw error;
+    if (!(error instanceof Stop) && !(error instanceof Aborted))
+      throw errors.fromUnknown(error);
   }
   return progress;
 };

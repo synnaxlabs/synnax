@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type FileTransport, type UnaryClient } from "@synnaxlabs/freighter";
+import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
 import { TimeStamp } from "@synnaxlabs/x";
-import type * as z from "zod";
+import type { z } from "zod";
 
 import { LinkDownError, NotFoundError } from "@/errors";
 import { installation } from "@/installation/internal";
-import { type LinkedCaller, type OwnCaller } from "@/link/internal/caller";
-import { type rack } from "@/rack";
+import type { LinkedCaller, OwnCaller } from "@/link/internal/caller";
+import type { rack } from "@/rack";
 
 type Step = () => void;
 

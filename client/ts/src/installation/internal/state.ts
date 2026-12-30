@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { telem } from "@synnaxlabs/x";
+import { TimeStamp } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { Client } from "@/installation/client";
@@ -21,7 +21,7 @@ const updateStateZ = z.object({
       .object({
         type: z.string(),
         name: z.string(),
-        started: telem.timeStampZ,
+        started: TimeStamp.z,
         autoStart: z.boolean().optional(),
       })
       .array()
@@ -34,7 +34,7 @@ const updateStateZ = z.object({
       phase: z.string(),
       step: z.string(),
       undo: z.boolean(),
-      started: telem.timeStampZ,
+      started: TimeStamp.z,
       error: z.string().optional(),
     })
     .optional(),
@@ -59,8 +59,7 @@ export interface UpdateState extends z.infer<typeof updateStateZ> {}
  * @throws {AccessDeniedError} if the caller is no administrator of the Core.
  */
 export const retrieveUpdate = async (client: Client): Promise<UpdateState | null> => {
-  // The public client does not show this read, and only the client can send it.
-  const { installation } = await client["unary"].send(
+  const { installation } = await client.unary.send(
     "/installation/retrieve",
     undefined,
     z.void(),

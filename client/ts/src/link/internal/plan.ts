@@ -16,18 +16,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { semver } from "@synnaxlabs/x";
+import { errors, semver } from "@synnaxlabs/x";
 
 import { AccessDeniedError, LinkReleaseError } from "@/errors";
 import { installation } from "@/installation/internal";
-import {
-  type LinkedCaller,
-  type OwnCaller,
-  type UpdateCaller,
-} from "@/link/internal/caller";
-import { type Key } from "@/link/types.gen";
-import { type rack } from "@/rack";
-import { type task } from "@/task";
+import type { LinkedCaller, OwnCaller, UpdateCaller } from "@/link/internal/caller";
+import type { Key } from "@/link/types.gen";
+import type { rack } from "@/rack";
+import type { task } from "@/task";
 
 /** A Driver that its Core does not hold inside it, and that checks for updates. */
 export interface PlannedDriver {
@@ -65,7 +61,7 @@ export interface PlannedCore {
   activities: installation.UpdateState["state"]["activities"];
   /**
    * The Drivers that are on now. Null when the client cannot read them, as over a link
-   * between two minor releases.
+   * between two minor releases, or when the Core does not run as a service.
    */
   drivers: PlannedDriver[] | null;
   /** Why the Core cannot update from here. Empty when it can. */
@@ -100,7 +96,7 @@ const readDrivers = async (client: UpdateCaller): Promise<PlannedDriver[] | null
   } catch (error) {
     if (LinkReleaseError.matches(error) || AccessDeniedError.matches(error))
       return null;
-    throw error;
+    throw errors.fromUnknown(error);
   }
 };
 
@@ -168,7 +164,7 @@ export const planUpdate = async (
     const links = await client.links
       .retrieve({ includeStatus: true })
       .catch((error: unknown) => {
-        if (core.path.length === 0) throw error;
+        if (core.path.length === 0) throw errors.fromUnknown(error);
         return [];
       });
     return await Promise.all(

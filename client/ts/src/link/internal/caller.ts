@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type installation } from "@/installation";
-import { type Key } from "@/link/types.gen";
-import { type rack } from "@/rack";
-import { type task } from "@/task";
+import type { installation } from "@/installation";
+import type { Key } from "@/link/types.gen";
+import type { rack } from "@/rack";
+import type { task } from "@/task";
 
 interface Named<K> {
   key: K;

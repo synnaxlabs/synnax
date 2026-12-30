@@ -40,7 +40,11 @@ export interface ClientParams {
  * Core.
  */
 export class Client {
-  private readonly unary: UnaryClient;
+  /**
+   * Sends the reads of `@synnaxlabs/client/installation/internal`.
+   * @internal
+   */
+  readonly unary: UnaryClient;
   private readonly file: FileTransport;
 
   constructor({ unary, file }: ClientParams) {

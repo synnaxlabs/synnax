@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { LinkDownError, LinkReleaseError, ValidationError } from "@/index";
 import { link } from "@/link/internal";
 import { ScriptedCore } from "@/link/internal/testutil";
-import { type rack } from "@/rack";
+import type { rack } from "@/rack";
 
 const OLD = "0.64.0";
 const NEW = "0.65.0";
