@@ -89,28 +89,29 @@ const withoutStatus = (): Synnax => {
 const withOtherRelease = (): Synnax => {
   const client = createTestClient();
   const watch = client.links.watch.bind(client.links);
-  const change = <L extends link.Link>(held: L): L => {
-    const { status } = held;
-    if (status?.details.state !== "connected") return held;
-    return {
-      ...held,
-      status: {
-        ...status,
-        variant: "warning",
-        message: "Needs an update",
-        details: { ...status.details, state: "other_release" },
-      },
-    };
-  };
+  const change = (status?: link.Status): link.Status | undefined =>
+    status?.details.state !== "connected"
+      ? status
+      : {
+          ...status,
+          variant: "warning",
+          message: "Needs an update",
+          details: { ...status.details, state: "other_release" },
+        };
   vi.spyOn(client.links, "watch").mockImplementation((params) => {
     const live = watch(params);
     const { retrieve, onChange } = live;
-    vi.spyOn(live, "retrieve").mockImplementation(async (...args) =>
-      change(await retrieve.apply(live, args)),
-    );
+    vi.spyOn(live, "retrieve").mockImplementation(async (...args) => {
+      const held = await retrieve.apply(live, args);
+      return { ...held, status: change(held.status) };
+    });
     vi.spyOn(live, "onChange").mockImplementation((handler) =>
       onChange.call(live, (changed) =>
-        handler(query.isLive(changed) ? change(changed) : changed),
+        handler(
+          query.isLive(changed)
+            ? { ...changed, status: change(changed.status) }
+            : changed,
+        ),
       ),
     );
     return live;
