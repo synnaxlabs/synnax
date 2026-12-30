@@ -1559,6 +1559,9 @@ var _ = Describe("Engine", func() {
 				} else {
 					cfg.QuietTime = telem.Hour
 					start(ctx)
+					// No value goes out before the delete.
+					there := openOn(ctx, to, copies, svcframer.WriterModePersistOnly)
+					MustSucceed(there.Write(frameFor(there, copies, 11)))
 					w := open(ctx, svcframer.WriterModePersistStream)
 					write(w, ticks(10, 16)...)
 					// Storage keeps what is not durable yet, so one try can be too
@@ -1568,6 +1571,7 @@ var _ = Describe("Engine", func() {
 						g.Expect(from.Stored(ctx, keys[0])).
 							To(HaveExactElements(lo.Without(ticks(10, 16), hole)))
 					}).WithTimeout(10 * time.Second).Should(Succeed())
+					Expect(there.Close()).To(Succeed())
 					write(w, ticks(16, 23)...)
 				}
 				arrive(ctx, values...)
