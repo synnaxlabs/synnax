@@ -50,6 +50,24 @@ describe("Kafka.Cluster.useConnectModal", () => {
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
+  it("should keep Remove broker on the line of the host when it needs a host", async () => {
+    const rack = await createRack();
+    await renderModalOpener(Kafka.Cluster.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Add broker"));
+    const [host] = await screen.findAllByLabelText(/^Host/);
+    const [remove] = screen.getAllByRole("button", { name: "Remove broker" });
+    const offset = (): number =>
+      remove.getBoundingClientRect().top - host.getBoundingClientRect().top;
+    const before = offset();
+    pressSubmit();
+    await waitFor(() =>
+      expect(screen.getAllByText("Host is required").length).toBeGreaterThan(0),
+    );
+    expect(offset()).toBe(before);
+  });
+
   it("should create a cluster with two brokers and report it", async () => {
     const rack = await createRack();
     const analytics = createTestSink();

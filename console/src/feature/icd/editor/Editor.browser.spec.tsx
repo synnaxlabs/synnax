@@ -133,6 +133,11 @@ const renderWithoutUses = async (ic: icd.ICD): Promise<void> => {
   await waitFor(() => expect(failed()).toBeGreaterThan(0));
 };
 
+const middle = (el: HTMLElement): number => {
+  const { top, height } = el.getBoundingClientRect();
+  return top + height / 2;
+};
+
 const cell = (column: string, row: number): HTMLInputElement =>
   screen.getByLabelText(`${column} ${row}`);
 
@@ -304,6 +309,23 @@ const expectFocusedAndSelected = async (value: string): Promise<void> => {
 };
 
 describe("ICD editor", () => {
+  it("should keep the header controls on the line of the name when it needs a name", async () => {
+    const { ic } = await createUsedICD();
+    await renderEditor(ic);
+    const name = await screen.findByLabelText("Name");
+    const controls = [
+      await screen.findByRole("button", { name: "Used by 1" }),
+      screen.getByRole("button", { name: "Import" }),
+    ];
+    const offsets = (): number[] => controls.map((c) => middle(c) - middle(name));
+    const before = offsets();
+    before.forEach((offset) => expect(Math.abs(offset)).toBeLessThan(1));
+    fireEvent.change(name, { target: { value: "" } });
+    fireEvent.blur(name);
+    await screen.findByText("Name is required");
+    expect(offsets()).toEqual(before);
+  });
+
   it("should add a message with a unique name, its name focused and selected", async () => {
     const ic = await createICD([createMessage([], "Message 1")]);
     await renderEditor(ic);
