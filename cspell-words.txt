@@ -4,6 +4,7 @@ acontext
 acst
 actiongraph
 actool
+addf
 addopts
 advapi
 advfirewall
@@ -22,6 +23,8 @@ anypb
 anys
 apiauth
 apikey
+apitestutil
+apiunit
 appindicator
 approvable
 aqid
@@ -186,6 +189,7 @@ emptiable
 emptyable
 endable
 endgroup
+enumerationv
 errgroup
 errmatch
 errort
@@ -201,6 +205,7 @@ favorited
 favoriting
 fctx
 feedthrough
+feff
 ffdxq
 fflate
 fgrpc
@@ -208,6 +213,7 @@ fieldtest
 findstr
 fipsinstall
 fipsmodule
+flatnonzero
 flippable
 flowmeters
 forbidigo
@@ -240,6 +246,8 @@ ginkgosuite
 gitdir
 githubcli
 gitlinks
+gitremoteversions
+gleak
 globex
 glog
 glpat
@@ -349,6 +357,7 @@ libwebkit
 lifecycles
 lineplot
 lineplots
+lineplotversions
 linkobj
 linkopt
 linkopts
@@ -381,9 +390,11 @@ mbar
 Mbed
 mbedtls
 mbxprot
+megasecond
 memkv
 memprofilerate
 memtable
+millihertz
 minh
 minisign
 mjson
@@ -406,6 +417,7 @@ multiplexors
 musllinux
 muxed
 muxes
+namedcolor
 navigations
 nbirth
 ncmd
@@ -468,6 +480,7 @@ opcua
 opcuatls
 operationlimits
 opfs
+oracleparser
 orientable
 ossl
 overlayable
@@ -502,6 +515,7 @@ plctag
 plottable
 pointee
 pointwise
+policyversions
 preadv
 precheck
 prefault
@@ -521,6 +535,7 @@ pytestmark
 pythonioencoding
 qslen
 qstr
+qualifiedname
 quser
 rackless
 racktask
@@ -595,6 +610,7 @@ sddl
 sdset
 sdshow
 seccomp
+secrettestutil
 SECUREBITS
 sedosaur
 seldon
@@ -634,6 +650,7 @@ statused
 statusv
 steinhart
 stljoin
+stlop
 stlstrings
 storer
 straightenable
@@ -650,6 +667,8 @@ superproject
 suspendable
 svcauth
 svcs
+svcserver
+svctestutil
 swaggo
 swiftshader
 symboltest
@@ -714,6 +733,7 @@ udint
 uform
 ulint
 unacked
+unaddressable
 unaries
 unban
 unbuilt
