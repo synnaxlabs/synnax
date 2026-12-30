@@ -65,6 +65,10 @@ const Control = ({
         allowNone: true as const,
       }
     : { value, onChange, allowNone: false as const };
+  const onOtherRack =
+    result.variant === "success" &&
+    result.data.source === "file" &&
+    result.data.rack !== rack;
   return (
     <Flex.Box y gap="small" grow>
       <Picker.Select<certificate.Certificate>
@@ -85,6 +89,7 @@ const Control = ({
             : undefined
         }
         preview={preview}
+        status={onOtherRack ? Secret.OTHER_RACK_DESCRIPTION.status : undefined}
         {...selection}
       />
       {result.variant === "success" && (

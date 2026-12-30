@@ -705,6 +705,7 @@ describe("Certificate.Field", () => {
     setRack(other.key);
     const shown = await screen.findByText("File on another Driver");
     expect(shown.classList).toContain("lyra--status-error");
+    expect(trigger.classList).toContain("lyra--status-error");
     expect(trigger.contains(shown)).toBe(false);
     screen.getByText("·");
     screen.getByText("/etc/synnax/client.crt");

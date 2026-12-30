@@ -275,7 +275,7 @@ describe("Editor", () => {
     async (status) => {
       await renderThemed(
         <Input.Item label="Expression" status={status} helpText="Bad">
-          <Code.Provider openLink={vi.fn()}>
+          <Code.Provider openLink={openLink}>
             <Code.Editor
               language="plaintext"
               initialValue={CODE}

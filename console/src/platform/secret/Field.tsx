@@ -92,6 +92,7 @@ export const Select = ({
             : undefined
         }
         preview={preview}
+        status={onOtherRack ? OTHER_RACK_DESCRIPTION.status : undefined}
         {...selection}
       />
       {onOtherRack && (

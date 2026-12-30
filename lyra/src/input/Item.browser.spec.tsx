@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -336,6 +336,11 @@ describe("Input.Item", () => {
           <Input.TimeSpan key="typed" inline value={1000} onChange={vi.fn()} />,
           "lyra-input",
         ],
+        [
+          "a date input",
+          <Input.DateTime key="date" value={0} onChange={vi.fn()} />,
+          "lyra-time-editor__trigger",
+        ],
         ["a select", ports(), "lyra-dialog__trigger"],
         [
           "a multi select",
@@ -355,9 +360,17 @@ describe("Input.Item", () => {
           <Color.Swatch key="swatch" value="#000000" onChange={vi.fn()} />,
           "lyra-color-swatch",
         ],
-      ])("should show on %s", async (_, control, className) => {
+      ])("should show on %s, not on its value", async (_, control, className) => {
+        const { container } = await renderThemed(control);
+        const colors = (root: Element): string[] =>
+          [...root.querySelectorAll(`.${className} *`)].map((el) =>
+            computed(el, "color"),
+          );
+        const plain = colors(container);
+        cleanup();
         await show(control);
         expect(border(byClass(className))).toBe(marked());
+        expect(colors(document.body)).toEqual(plain);
       });
 
       it("should stay on a focused input, with its text color and the focus ring", async () => {

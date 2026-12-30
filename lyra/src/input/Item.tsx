@@ -67,9 +67,9 @@ const isMarked = (variant?: Status.Variant): boolean =>
  * comes or goes never remounts the control.
  *
  * @param props - The status props of the control.
- * @param bordered - Whether the control has a border at rest. A bordered control always
- * takes the item's error or warning as its own status. A control with no border takes it
- * only when the item has no help text.
+ * @param bordered - Whether the control has a border at rest. A bordered control takes
+ * the item's error or warning as its own status. A control with no border takes it only
+ * when the item has no help text.
  */
 export const useItemStatus = (
   props: ItemStatusProps,

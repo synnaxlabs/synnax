@@ -301,6 +301,7 @@ export const Editor = <V,>({
         </Text>
       ) : (
         <Dialog.Trigger
+          field
           hideCaret
           variant={variant === "outlined" ? "outlined" : "text"}
           // Below the field, the tooltip would cover the help text of its item.
