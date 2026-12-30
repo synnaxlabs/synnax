@@ -11,7 +11,8 @@ import { tcp } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { page } from "vitest/browser";
 
 import { TCP } from "@/feature/tcp";
 import { expectNarrowPort } from "@/platform/address/testutil";
@@ -185,6 +186,9 @@ describe("TCP.Server.useConnectModal", () => {
   });
 
   it("should show a long port error on one line and keep the input widths", async () => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(1280, 800);
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
     const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
     await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
       client,
