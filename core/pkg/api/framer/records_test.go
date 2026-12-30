@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctext "github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -55,16 +56,13 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// fixedText points at no text style, so its holder sends no change for one.
-var fixedText = svctext.Ref{Variant: svctext.FixedRef{Size: 14, Weight: 400}}
-
 // newReadout returns a readout that points at the channel and at nothing else.
 func newReadout(key channel.Key) schematic.ReadoutNodeConfig {
 	var readout schematic.ReadoutNodeConfig
 	readout.SetDefaults()
 	readout.Channel = key
-	readout.TextStyle = fixedText
-	readout.Label.TextStyle = fixedText
+	readout.TextStyle = texttestutil.Fixed(14, 400)
+	readout.Label.TextStyle = texttestutil.Fixed(14, 400)
 	return readout
 }
 
@@ -767,7 +765,7 @@ var _ = Describe("Change channels", func() {
 			var setpoint schematic.SetpointNodeConfig
 			setpoint.SetDefaults()
 			setpoint.CommandChannel = used.Key()
-			setpoint.Label.TextStyle = fixedText
+			setpoint.Label.TextStyle = texttestutil.Fixed(14, 400)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.Schematic.NewWriter(tx).Apply(
 					ctx,
