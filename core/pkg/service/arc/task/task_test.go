@@ -1354,10 +1354,11 @@ var _ = Describe("Task", func() {
 					if err != nil {
 						return svcarc.AutomationArc{}, err
 					}
-					// A series has no density, so the creation of the node panics.
+					// A channel type has no density, so the creation of the node
+					// panics.
 					for _, f := range module.Functions {
 						if f.Key == "double" {
-							f.Outputs[0].Type = arctypes.Series(arctypes.F32())
+							f.Outputs[0].Type = arctypes.Chan(arctypes.F32())
 						}
 					}
 					return svcarc.AutomationArc{
