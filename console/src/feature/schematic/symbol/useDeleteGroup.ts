@@ -17,6 +17,7 @@ export const useDeleteGroup = (): ((group: group.Group) => void) => {
   const handleError = Status.useErrorHandler();
   const confirmDelete = Modals.useConfirmDelete({
     type: "Folder",
+    icon: "Group",
     title: "Schematic.Symbol.Folder.Delete",
   });
   const { update } = Schematic.Symbol.useDeleteGroup();
