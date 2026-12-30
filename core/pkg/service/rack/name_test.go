@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	v3 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -44,7 +43,5 @@ var _ = svctestutil.DescribeNames(func(
 				rack.SetPayload{Path: []string{"name"}, Value: name},
 			))
 		},
-		NameMigration: v3.NewNameMigration(s.status),
-		EmptyName:     "Rack",
 	}
 })

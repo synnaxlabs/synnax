@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
-	v6 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v6"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/defaults"
 )
@@ -43,7 +42,5 @@ var _ = svctestutil.DescribeNames(func(
 			return err
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		NameMigration:        v6.NameMigration,
-		EmptyName:            "Log",
 	}
 })

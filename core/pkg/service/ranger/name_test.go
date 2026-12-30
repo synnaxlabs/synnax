@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	v5 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -43,7 +42,5 @@ var _ = svctestutil.DescribeNames(func(
 				ranger.SetPayload{Path: []string{"name"}, Value: name},
 			))
 		},
-		NameMigration: v5.NameMigration,
-		EmptyName:     "Range",
 	}
 })

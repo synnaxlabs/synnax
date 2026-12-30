@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	v1 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 )
 
 var _ = svctestutil.DescribeNames(func(
@@ -39,7 +38,5 @@ var _ = svctestutil.DescribeNames(func(
 				user.SetPayload{Path: []string{"name"}, Value: name},
 			))
 		},
-		NameMigration: v1.NameMigration,
-		EmptyName:     "User",
 	}
 })

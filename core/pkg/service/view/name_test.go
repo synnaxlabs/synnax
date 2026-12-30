@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
-	v4 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v4"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -43,7 +42,5 @@ var _ = svctestutil.DescribeNames(func(
 				view.SetPayload{Path: []string{"name"}, Value: name},
 			))
 		},
-		NameMigration: v4.NameMigration,
-		EmptyName:     "View",
 	}
 })
