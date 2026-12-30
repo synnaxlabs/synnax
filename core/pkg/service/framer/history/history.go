@@ -60,6 +60,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
+	// Channel reports the changes of the units of channels.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 	// Signals opens the publisher that writes to the sy_history_change channel.
 	//
 	// [REQUIRED]
@@ -91,6 +95,7 @@ func (c Config) Validate() error {
 	v.NotNil("framer", c.Framer)
 	v.NotNil("db", c.DB)
 	v.NotNil("calculation", c.Calculation)
+	v.NotNil("channel", c.Channel)
 	v.NotNil("signals", c.Signals)
 	v.Positive("flush_interval", c.FlushInterval)
 	v.NotNil("clock", c.Clock)
@@ -102,6 +107,7 @@ func (c Config) Override(other Config) Config {
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.FlushInterval = override.Numeric(c.FlushInterval, other.FlushInterval)
 	c.Clock = override.Nil(c.Clock, other.Clock)
@@ -112,9 +118,11 @@ func (c Config) Override(other Config) Config {
 // Publisher writes the history changes of channels stored on this Core to the
 // sy_history_change channel. A new, changed, or deleted calculation changes the whole
 // history of its output, and of each calculation that depends on the output. A change
-// to a stored channel also changes the calculations that depend on it. Such changes to
-// one calculation collect, and publish at most once per second. Each sample is a JSON
-// list of framer.HistoryChange with at most one change per channel.
+// to a stored channel also changes the calculations that depend on it. A new unit of a
+// channel, or a new label of one, changes its whole history, since a reader then gets
+// other numbers. Such changes to one calculation collect, and publish at most once per
+// second. Each sample is a JSON list of framer.HistoryChange with at most one change
+// per channel.
 type Publisher struct {
 	coalescer  *coalescer
 	publisher  io.Closer
@@ -132,9 +140,9 @@ type Publisher struct {
 }
 
 // NewPublisher declares the sy_history_change channel and subscribes to the history
-// changes of the Framer and to the changes of calculations. Run publishes them. A
-// change before Run starts waits, and Run publishes it after the flush interval. The
-// Publisher must be closed after use.
+// changes of the Framer, to the changes of calculations, and to those of units. Run
+// publishes them. A change before Run starts waits, and Run publishes it after the
+// flush interval. The Publisher must be closed after use.
 func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
@@ -162,9 +170,11 @@ func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 	}
 	disconnectStored := cfg.Framer.OnHistoryChange(c.add)
 	disconnectCalculations := cfg.DB.Observe().OnChange(c.addCalculations)
+	disconnectUnits := cfg.DB.Observe().OnChange(c.addUnits)
 	disconnect := func() {
 		disconnectStored()
 		disconnectCalculations()
+		disconnectUnits()
 	}
 	return &Publisher{
 		coalescer:  c,
@@ -276,6 +286,20 @@ func (c *coalescer) addCalculations(_ context.Context, commit gorp.Commit) {
 	defer c.mu.Unlock()
 	c.mu.calculated.Add(outputs...)
 	c.signal()
+}
+
+// addUnits records the whole history of each channel that commit changes a unit of.
+func (c *coalescer) addUnits(ctx context.Context, commit gorp.Commit) {
+	for _, batch := range c.cfg.Channel.Actions().Of(commit) {
+		if slices.ContainsFunc(batch.Actions, func(a channel.Action) bool {
+			return a.SetUnit != nil || a.LabelUnit != nil
+		}) {
+			c.add(ctx, framer.HistoryChange{
+				Key:       batch.Key,
+				TimeRange: telem.TimeRangeMax,
+			})
+		}
+	}
 }
 
 func (c *coalescer) signal() {

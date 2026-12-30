@@ -22,8 +22,9 @@ import (
 type (
 	Frame = frame.Frame
 
-	UnitReader    = units.Reader
-	UnitSelection = units.Selection
+	MixedUnitsError = units.MixedError
+	UnitReader      = units.Reader
+	UnitSelection   = units.Selection
 
 	Iterator                = iterator.Iterator
 	StreamIterator          = iterator.StreamIterator

@@ -57,6 +57,7 @@ func openPublisher(ctx context.Context, overrides ...history.Config) (
 		DB:            db,
 		Framer:        distFramer,
 		Calculation:   calcSvc,
+		Channel:       channelSvc,
 		Signals:       sigs,
 		FlushInterval: flushInterval,
 		Clock:         clock,
@@ -690,13 +691,15 @@ var _ = Describe("History", func() {
 			"without a framer or signals",
 			history.Config{},
 			"framer: must be non-nil\ndb: must be non-nil\n"+
-				"calculation: must be non-nil\nsignals: must be non-nil",
+				"calculation: must be non-nil\nchannel: must be non-nil\n"+
+				"signals: must be non-nil",
 		),
 		Entry(
 			"with a negative flush interval",
 			history.Config{FlushInterval: -telem.Millisecond},
 			"framer: must be non-nil\ndb: must be non-nil\n"+
-				"calculation: must be non-nil\nsignals: must be non-nil\n"+
+				"calculation: must be non-nil\nchannel: must be non-nil\n"+
+				"signals: must be non-nil\n"+
 				"flush_interval: must be positive",
 		),
 	)

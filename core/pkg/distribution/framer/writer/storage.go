@@ -53,6 +53,10 @@ func (s *Service) newStorage(
 		return nil, nil, err
 	}
 	withDataTypes(cfg, channels)
+	if err = nameUnits(cfg.Units, channels); err != nil {
+		releaseStored()
+		return nil, nil, err
+	}
 	source, err := s.timeSource(ctx, cfg.TimeOf)
 	if err != nil {
 		releaseStored()

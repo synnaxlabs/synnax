@@ -57,6 +57,8 @@ type (
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
+	MixedUnitsError         = framer.MixedUnitsError
+	UnitReader              = framer.UnitReader
 	UnitSelection           = framer.UnitSelection
 	Usage                   = framer.Usage
 	// ControlState is the control state of a channel: the subject that controls it, and
@@ -280,6 +282,17 @@ func (s *Service) LatestClockGroups(
 	keys channel.Keys,
 ) ([]channel.Keys, error) {
 	return s.cfg.Framer.LatestClockGroups(ctx, keys)
+}
+
+// NewUnitReader returns a reader that converts the samples of keys, each into the unit
+// that selection names, or the unit that the channel has now. It fails as
+// framer.Service.NewUnitReader does.
+func (s *Service) NewUnitReader(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (*UnitReader, error) {
+	return s.cfg.Framer.NewUnitReader(ctx, selection, keys)
 }
 
 // FixUnits returns a selection that names the unit of each of keys: the one that

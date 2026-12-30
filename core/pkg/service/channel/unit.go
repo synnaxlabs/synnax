@@ -10,8 +10,11 @@
 package channel
 
 import (
+	"context"
 	"maps"
+	"slices"
 
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
@@ -44,16 +47,61 @@ func setUnit(c Channel, text string) (Channel, error) {
 	found, ok := c.Distribution().FindUnit(text)
 	key := UnitKey(found)
 	if !ok {
-		if key = nextUnit(c.Units); key > maxUnit {
-			return Channel{}, validate.PathedError(
-				validate.Errorf("channel %q has had too many units", c.Name),
-				"unit",
-			)
+		var err error
+		if c, key, err = addUnit(c, text); err != nil {
+			return Channel{}, err
 		}
-		c.Units = withUnit(c.Units, key, text)
 	}
 	c.Unit = key
 	return c, nil
+}
+
+// addUnit returns c with a new entry of c.Units for text, and the key of the entry. It
+// returns an error wrapping validate.ErrValidation when c has no entry left.
+func addUnit(c Channel, text string) (Channel, UnitKey, error) {
+	key := nextUnit(c.Units)
+	if key > maxUnit {
+		return Channel{}, 0, validate.PathedError(
+			validate.Errorf("channel %q has had too many units", c.Name),
+			"unit",
+		)
+	}
+	c.Units = withUnit(c.Units, key, text)
+	return c, key, nil
+}
+
+// AddUnits gives each channel of units an entry of Channel.Units for the unit that its
+// text names, unless the channel has one or the text is empty. The new samples of the
+// channel keep their unit. It returns an error wrapping query.ErrNotFound when no
+// channel has a key, and one wrapping validate.ErrValidation when a channel has no
+// entry left.
+func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
+	var channels []Channel
+	if err := w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](slices.Sorted(maps.Keys(units))...)).
+		Entries(&channels).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	for _, c := range channels {
+		text := unit.Normalize(units[c.Key()])
+		if _, ok := c.Distribution().FindUnit(text); ok || text == "" {
+			continue
+		}
+		next, key, err := addUnit(c, text)
+		if err != nil {
+			return err
+		}
+		if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+			return err
+		}
+		w.dispatcher.Attach(
+			w.tx,
+			c.Key(),
+			NewLabelUnitAction(LabelUnitPayload{Key: key, Unit: text}),
+		)
+	}
+	return nil
 }
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never

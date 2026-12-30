@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -129,6 +130,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to the data type of each channel at the open.
 	DataTypes map[channel.Key]telem.DataType
+	// Units names the unit of the samples that the writer writes to a channel of Keys,
+	// by key. The channel must have, or have had, the unit. A channel with no entry, or
+	// with an empty one, takes its unit at the open.
+	//
+	// [OPTIONAL] - Defaults to the unit of each channel at the open.
+	Units map[channel.Key]string
 	// Aligned marks a calculation session, a writer whose caller sets the alignment,
 	// the time range, and the clock of each series of a free channel. The writer keeps
 	// them, where it otherwise numbers and stamps each series in a domain of its own.
@@ -237,6 +244,7 @@ func (c Config) Validate() error {
 	)
 	v.Exec(c.validateTime)
 	v.Exec(c.validateDataTypes)
+	v.Exec(c.validateUnits)
 	return v.Error()
 }
 
@@ -266,6 +274,19 @@ func (c Config) validateDataTypes() error {
 	return nil
 }
 
+// validateUnits checks that each entry of c.Units names a channel of c.Keys.
+func (c Config) validateUnits() error {
+	for _, key := range slices.Sorted(maps.Keys(c.Units)) {
+		if !c.Keys.Contains(key) {
+			return validate.PathedError(
+				channelInvalid(key, "has a unit, but the writer does not open it"),
+				"units",
+			)
+		}
+	}
+	return nil
+}
+
 // Override implements config.Config.
 func (c Config) Override(other Config) Config {
 	c.ControlSubject = c.ControlSubject.Override(other.ControlSubject)
@@ -286,6 +307,7 @@ func (c Config) Override(other Config) Config {
 	c.Aligned = override.Nil(c.Aligned, other.Aligned)
 	c.SkipsLate = override.Nil(c.SkipsLate, other.SkipsLate)
 	c.DataTypes = override.If(c.DataTypes, other.DataTypes, len(other.DataTypes) > 0)
+	c.Units = override.If(c.Units, other.Units, len(other.Units) > 0)
 	return c
 }
 
@@ -481,6 +503,9 @@ func (s *Service) NewTimedStream(
 
 	r, err := s.resolve(ctx, cfg.Keys)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err = nameUnits(cfg.Units, r.virtual, r.free); err != nil {
 		return nil, nil, err
 	}
 	virtualKeys := keysOf(r.virtual)
@@ -700,6 +725,32 @@ func withDataTypes(cfg Config, stored []channel.Channel) {
 			stored[i].DataType = dt
 		}
 	}
+}
+
+// nameUnits sets the unit of each of channels to the one that units names for it, so
+// that its samples carry the unit that the writer writes. It returns an error wrapping
+// validate.ErrValidation when a channel never had its unit.
+func nameUnits(units map[channel.Key]string, channels ...[]channel.Channel) error {
+	if len(units) == 0 {
+		return nil
+	}
+	for _, group := range channels {
+		for i, ch := range group {
+			text := unit.Normalize(units[ch.Key()])
+			if text == "" {
+				continue
+			}
+			key, ok := ch.FindUnit(text)
+			if !ok {
+				return validate.PathedError(
+					channelInvalid(ch.Key(), "never had the unit "+strconv.Quote(text)),
+					"units",
+				)
+			}
+			group[i].Unit = key
+		}
+	}
+	return nil
 }
 
 // newSegment connects the sequencer to routeSequencerTo and the receivers to the
