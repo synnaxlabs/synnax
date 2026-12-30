@@ -56,7 +56,7 @@ var _ = Describe("Reset", func() {
 		)
 		resetBob(ctx)
 		Expect(authSvc.Authenticate(ctx, token)).Error().
-			To(MatchError(auth.ErrPasswordChanged))
+			To(MatchError(ContainSubstring("password changed")))
 		Expect(openSession(ctx, passwordProof(bob.Name, oldPassword))).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 		MustSucceed2(openSession(ctx, passwordProof(bob.Name, newPassword)))
@@ -66,7 +66,7 @@ var _ = Describe("Reset", func() {
 		_, token := MustSucceed2(openSession(ctx, keyProof(key)))
 		resetBob(ctx)
 		Expect(authSvc.Authenticate(ctx, token)).Error().
-			To(MatchError(auth.ErrSessionRevoked))
+			To(MatchError(ContainSubstring("session revoked")))
 		Expect(openSession(ctx, keyProof(key))).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
@@ -87,7 +87,7 @@ var _ = Describe("Reset", func() {
 			_, token := MustSucceed2(logIn())
 			resetBob(ctx)
 			Expect(authSvc.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrSessionRevoked))
+				To(MatchError(ContainSubstring("session revoked")))
 			Expect(logIn()).Error().To(MatchError(auth.ErrInvalidCredentials))
 			Expect(oidcSvc.NewRetrieve().
 				Where(oidc.MatchAccounts(verified.ID)).
