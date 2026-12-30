@@ -132,13 +132,16 @@ export const useDrawn = ({
   const covered = useCovered(scrolled, frozen);
   const still = useStrokes(given, gridlines, indicators, merges);
   const isMoving = movedRows != null || movedColumns != null;
+  const { merges: landed = merges, lines } = movedRows ?? movedColumns ?? {};
   const formats = isMoving
     ? Move.arrange(given, movedRows).map((row) => ({
         ...row,
-        cells: Move.arrange(row.cells, movedColumns),
+        cells: Move.arrange(row.cells, movedColumns).map((cell) => ({
+          ...cell,
+          borders: lines?.get(cell.key) ?? cell.borders,
+        })),
       }))
     : given;
-  const landed = movedRows?.merges ?? movedColumns?.merges ?? merges;
   const strokes = isMoving
     ? Borders.construct(formats, { gridlines, indicators, merges: landed })
     : still;

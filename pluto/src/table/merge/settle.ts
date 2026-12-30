@@ -37,8 +37,7 @@ interface Outcome {
 interface Kept {
   mark: string;
   cells: string[];
-  /** Where all of its cells were, with the lines that the edit gave them. */
-  before: Place[];
+  outline: Outline;
 }
 
 // movedBy returns whether a move carried the row or the column of a cell.
@@ -71,21 +70,26 @@ const isAt = (side: location.Outer, { x, y }: xy.XY, { start, end }: Block): boo
     bottom: y === end.y,
   })[side];
 
-// keepLines returns the actions that leave the lines round a merged cell round it. The
-// cells of a side with more than one line keep their own.
-const keepLines = (before: Place[], now: Place[]): table.Action[] => {
-  const was = boundsOf(before);
-  const is = boundsOf(now);
-  return location.OUTER_LOCATIONS.flatMap((side) => {
-    const lines = before.flatMap((place) =>
-      isAt(side, place, was) ? [place.cell.borders[side]] : [],
+/** The line of each side of a merged cell that has the same one along all of it. */
+type Outline = [side: location.Outer, line?: table.Line][];
+
+const outlineOf = (places: Place[]): Outline => {
+  const block = boundsOf(places);
+  return location.OUTER_LOCATIONS.flatMap((side): Outline => {
+    const [line, ...others] = places.flatMap((place) =>
+      isAt(side, place, block) ? [place.cell.borders[side]] : [],
     );
-    if (lines.some((line) => !deep.equal(line, lines[0]))) return [];
-    return now.flatMap((place) =>
-      isAt(side, place, is) ? setCellLine(place.row, place.cell, side, lines[0]) : [],
-    );
+    return others.every((other) => deep.equal(other, line)) ? [[side, line]] : [];
   });
 };
+
+// draw returns the actions that give the cells at each side of a block its line.
+const draw = (places: Place[], block: Block, outline: Outline): table.Action[] =>
+  outline.flatMap(([side, line]) =>
+    places.flatMap((place) =>
+      isAt(side, place, block) ? setCellLine(place.row, place.cell, side, line) : [],
+    ),
+  );
 
 const isErasedBy = (actions: table.Action[], { cells }: Merged): boolean =>
   actions.some(
@@ -111,17 +115,29 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
       continue;
     }
     const staying = stayingOf(places, isMoved);
-    changes.push(...unmark(places.filter((place) => !staying.includes(place))));
+    const leaving = places.filter((place) => !staying.includes(place));
+    changes.push(...unmark(leaving));
     if (staying.length === 0) continue;
+    // Where all of its cells were, with the lines that the edit gave them.
+    const before = placesIn(t, merged).map((place) => ({
+      ...place,
+      cell: placesAfter.get(place.cell.key)?.cell ?? place.cell,
+    }));
+    const outline = outlineOf(before);
     kept.push({
       mark: merged.mark,
       cells: staying.map(({ cell }) => cell.key),
-      before: merged.cells.flatMap((key) => {
-        const place = placesBefore.get(key);
-        if (place == null) return [];
-        return [{ ...place, cell: placesAfter.get(key)?.cell ?? place.cell }];
-      }),
+      outline,
     });
+    // The lines belong to the merged cell, so a cell that leaves does not take them.
+    const gone = new Set(leaving.map(({ cell }) => cell.key));
+    changes.push(
+      ...draw(
+        before.filter(({ cell }) => gone.has(cell.key)),
+        merged,
+        outline.map(([side]) => [side]),
+      ),
+    );
     const [first] = staying.toSorted((a, b) => a.y - b.y || a.x - b.x);
     const [key] = merged.cells;
     if (first.cell.key === key || !Cell.isEmpty(first.cell.config)) continue;
@@ -138,7 +154,7 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
   const left = after(edited, changes);
   const ready = placesOf(left);
   let cuts = false;
-  for (const { mark, cells, before } of kept) {
+  for (const { mark, cells, outline } of kept) {
     const places = cells.flatMap((key) => ready.get(key) ?? []);
     const inside = placesIn(left, boundsOf(places));
     const isWhole = inside.every(
@@ -151,7 +167,7 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
       ...(isWhole && inside.length > 1
         ? inside.flatMap(({ row, cell }) => setCellMerge(row, cell, mark))
         : unmark(places)),
-      ...(isWhole ? keepLines(before, inside) : []),
+      ...(isWhole ? draw(inside, boundsOf(inside), outline) : []),
     );
   }
   return { actions: [...actions, ...changes], cuts };
