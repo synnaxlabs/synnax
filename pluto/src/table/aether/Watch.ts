@@ -58,8 +58,8 @@ const release = ({ source, staleness, stopListening }: Entry): void => {
 };
 
 /**
- * Tells which channels of a large table have no good data, for all of its readouts. Only
- * a change crosses to the page, so a new sample costs it nothing.
+ * Tells which channels of a large table have no good data, for all of its readouts.
+ * Only a change crosses to the page, so a new sample costs it nothing.
  */
 export class Watch extends aether.Leaf<typeof watchStateZ, InternalState> {
   static readonly TYPE = "TableWatch";
