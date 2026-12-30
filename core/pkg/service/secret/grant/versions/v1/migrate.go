@@ -24,10 +24,7 @@ var Migration = migrate.NewEntry(
 	"v63_grant_command",
 	func(ctx context.Context, old v0.Grant) (Grant, error) {
 		g, err := autoMigrateGrant(ctx, old)
-		if err != nil {
-			return Grant{}, err
-		}
 		g.Expires = old.ExpiresAt
-		return g, nil
+		return g, err
 	},
 )
