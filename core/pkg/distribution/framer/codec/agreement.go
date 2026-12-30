@@ -589,8 +589,8 @@ func (c *Codec) readKinds(ordinal uint32) (byte, error) {
 	return kinds, nil
 }
 
-// readOverride reads the override of the series at ordinal, whose key is at pos in
-// the keys of the state, and returns how the series decodes. A clock or a unit override
+// readOverride reads the override of the series at ordinal, whose key is at pos in the
+// keys of the state, and returns how the series decodes. A clock or a unit override
 // becomes the agreed clock or unit of the key.
 func (c *Codec) readOverride(h *decodeHeader, ordinal uint32, pos int) (agreed, error) {
 	ag := &h.state.dec

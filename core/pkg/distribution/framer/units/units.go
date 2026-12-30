@@ -44,8 +44,8 @@ func (s Selection) IsZero() bool {
 	return !s.Stored && len(s.Texts) == 0 && len(s.Keys) == 0
 }
 
-// Validate returns an error wrapping validate.ErrValidation when s names a unit with
-// no text, or names two units for one channel. Its path starts at units, the field that
+// Validate returns an error wrapping validate.ErrValidation when s names a unit with no
+// text, or names two units for one channel. Its path starts at units, the field that
 // holds a Selection in every request.
 func (s Selection) Validate() error {
 	v := validate.New()
@@ -234,10 +234,10 @@ func (r *Reader) Selection() Selection {
 }
 
 // Convert returns fr with each series in the unit of the reader, and that unit in its
-// Unit. A series that does not convert, such as one in volts for a reader in psi,
-// comes back as it is, with its own unit. So does one with no unit, one for a reader
-// with none, and one of a channel that the reader does not have. Convert does not
-// change fr, whose series other readers can hold.
+// Unit. A series that does not convert, such as one in volts for a reader in psi, comes
+// back as it is, with its own unit. So does one with no unit, one for a reader with
+// none, and one of a channel that the reader does not have. Convert does not change fr,
+// whose series other readers can hold.
 func (r *Reader) Convert(ctx context.Context, fr frame.Frame) (frame.Frame, error) {
 	if !r.differs(fr) {
 		return fr, nil

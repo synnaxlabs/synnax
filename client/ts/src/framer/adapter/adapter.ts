@@ -179,10 +179,10 @@ export class ReadAdapter {
   }
 
   /**
-   * Keeps the series of the requested channels, gives each its unit, and adds the
-   * time series of each of their clocks. The first lookup picks how every column is
-   * keyed. A key keys every column by key. A path keys each column by the text that
-   * names it, and a key lookup by its channel's path.
+   * Keeps the series of the requested channels, gives each its unit, and adds the time
+   * series of each of their clocks. The first lookup picks how every column is keyed. A
+   * key keys every column by key. A path keys each column by the text that names it, and
+   * a key lookup by its channel's path.
    */
   adapt(frm: Frame): Frame {
     this.readUnits.label(frm);
