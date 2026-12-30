@@ -16,9 +16,7 @@ modules that NIST validated under FIPS 140-3. Every customer gets the same progr
 
 The Core uses the Go Cryptographic Module v1.26.0 (certificate 5581). The Driver moves
 from BoringSSL and Mbed TLS to OpenSSL, and uses the OpenSSL FIPS provider 3.5.9
-(certificate 5586). The desktop Console uses the same one. Once a certificate covers Red
-Hat's module on Red Hat Enterprise Linux 10, an operator can select that module for the
-Driver there (§2.7).
+(certificate 5586). The desktop Console uses the same OpenSSL FIPS provider 3.5.9.
 
 ## 1 Motivation
 
@@ -194,29 +192,10 @@ holds X25519 (`freighter/cpp/grpc/grpc.h:49`).
 | Other Linux                    | OpenSSL 3.5.9, with a log line           |
 | NI Linux Real-Time             | None, because no module was tested on it |
 
-The log line says that NIST did not test the module on that system.
-
-The shipped module is the default on every system. Red Hat has its own module, and an
-assessor can prefer a module that NIST tested on the operating system. Its certificate
-(5573) covers only Red Hat Enterprise Linux 9, whose glibc is too old for the Driver.
-Red Hat lists version 10 as pending (https://access.redhat.com/compliance/fips).
-
-Phase 20 waits for a certificate that covers version 10. It then adds a setting that
-selects Red Hat's module, and chooses the name of the setting. An upgrade changes
-nothing for an operator who does not set it. With the setting:
-
-- **Start**: The Driver refuses to start when the system is not Red Hat Enterprise Linux
-  10, when system FIPS mode is off, or when Red Hat's module does not load. That module
-  counts as validated only in system FIPS mode. The Driver never changes to the shipped
-  module by itself.
-- **Connection**: Red Hat's module has no ML-KEM or ML-DSA, so the Driver offers a group
-  list without ML-KEM. A Core with `hybrid`, `cnsa2`, or an ML-DSA certificate then
-  fails the TLS handshake. The Driver learns this only from the handshake, so its error
-  for a failed handshake names the setting as a possible cause.
-- **Embedded Driver**: The Core has the same setting and passes it in the config file
-  that it writes for the Driver (`core/pkg/driver/driver.go:1090`). When the Driver
-  refuses to start or cannot connect, the Core does not start and gives the Driver's
-  error, as for any failed start of its Driver.
+The log line says that NIST did not test the module on that system. The Driver does not
+use Red Hat's own module, because its certificate (5573) does not cover Red Hat
+Enterprise Linux 10. If a certificate comes, SY-8004 designs that module as an explicit
+choice that changes nothing for an operator who does not make it.
 
 The shipped module is one library file, built from the 3.5.9 source as its security
 policy says, and then frozen. The rest of OpenSSL still gets updates. The policy
@@ -230,14 +209,13 @@ command `driver openssl fipsinstall`. It adds about 0.1 MB. It always ends its p
 so the Driver runs it as a second process, with absolute paths and with `OPENSSL_CONF`
 set to an empty file.
 
-- **Unpacking**: In FIPS mode, the Driver writes the shipped module to disk and runs the
-  setup. Several Drivers can share the folder. OpenSSL finds a provider by its file
-  name, so the module and its `fipsmodule.cnf` get a folder of their own, and the folder
-  name holds a hash of the module. On Windows, the folder also holds the
-  `vcruntime140.dll` that the module needs. Each file is written under a temporary name
-  and renamed, as `extractBinary` does (`core/pkg/driver/driver.go:1106`). The setup
-  runs again when the checksum does not match. The cleanup of old binaries removes the
-  folder as one.
+- **Unpacking**: In FIPS mode, the Driver writes the module to disk and runs the setup.
+  Several Drivers can share the folder. OpenSSL finds a provider by its file name, so
+  the module and its `fipsmodule.cnf` get a folder of their own, and the folder name
+  holds a hash of the module. On Windows, the folder also holds the `vcruntime140.dll`
+  that the module needs. Each file is written under a temporary name and renamed, as
+  `extractBinary` does (`core/pkg/driver/driver.go:1152`). The setup runs again when the
+  checksum does not match. The cleanup of old binaries removes the folder as one.
 - **Loading on Windows**: Windows does not search the folder of `fips.dll` for the DLLs
   that it needs, so phase 18 must load `vcruntime140.dll` by its full path first.
 - **Standalone Driver**: `install_service` runs the setup (`driver/daemon/daemon.h`).
@@ -247,8 +225,8 @@ set to an empty file.
   confirm both. If another program may not, the Driver embeds the `openssl` program,
   unpacks it beside the module, and runs that.
 
-The Driver ignores system OpenSSL settings, and exits when the module that it uses is
-missing or fails its self-test.
+The Driver ignores system OpenSSL settings, and exits when the module is missing or
+fails its self-test.
 
 ### 2.8 The Console
 
@@ -337,19 +315,15 @@ A Console in a plain browser, and the Python and TypeScript clients, are not cov
 ## 4 Implementation phases
 
 Phases 1 to 7 ship in one stable release. Phases 11, 12, 18, 19, 21, 23, and 25 refuse
-something, so they merge for the next release or later. Phase 26 merges two minor
-releases after phase 3. Phase 20 waits for Red Hat's certificate (§2.7), so phase 18
-writes the log line and no phase depends on 20. Phase 20 also waits for phases 22 and
-24, because it adds Red Hat's module to the report of §2.9 and to the FIPS docs. The
-table can name only earlier phases, so its row shows 18 alone. Phase 20 refuses only
-what its new setting selects, so it needs no warning release. Phases 8 to 10, 14 to 17,
-and 27 to 29 can merge at any time. Phases 14 to 16 each run the Driver's tests on
-Windows and Linux, and measure the cost on the real Driver, before they merge. Phase 14
-moves every user of BoringSSL at once, and Mbed TLS does not clash with OpenSSL, so no
-binary links two libraries with the same names. Phase 15 removes Mbed TLS, since its
-last users move to OpenSSL there. The weekly OSV scan checks each Bazel module in
-`security_osv.py`: phase 14 adds OpenSSL to it, phase 16 removes BoringSSL, and phase 17
-adds the FIPS module.
+something, so they merge for the next release or later. Phase 20 is withdrawn, and phase
+18 writes the log line of §2.7. Phase 26 merges two minor releases after phase 3. Phases
+8 to 10, 14 to 17, and 27 to 29 can merge at any time. Phases 14 to 16 each run the
+Driver's tests on Windows and Linux, and measure the cost on the real Driver, before
+they merge. Phase 14 moves every user of BoringSSL at once, and Mbed TLS does not clash
+with OpenSSL, so no binary links two libraries with the same names. Phase 15 removes
+Mbed TLS, since its last users move to OpenSSL there. The weekly OSV scan checks each
+Bazel module in `security_osv.py`: phase 14 adds OpenSSL to it, phase 16 removes
+BoringSSL, and phase 17 adds the FIPS module.
 
 | Phase | Scope                                                        | Touches                                                                                                                                                                                                                                                                                      | Depends on    |
 | ----- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -372,7 +346,7 @@ adds the FIPS module.
 | 17    | Build and ship the OpenSSL FIPS module                       | `MODULE.bazel`, `vendor/openssl_fips.bzl`, `driver/fips`, `x/cpp/process`, `.github/workflows/build.openssl-fips.yaml`, `.github/workflows/release.openssl-fips.yaml`, `.github/scripts/security_osv.py`, `.github/scripts/tests/test_security_osv.py`                                       | 16            |
 | 18    | Start the Driver in FIPS mode                                | `driver/fips`, `driver/cmd`, `driver/daemon`, `freighter/cpp/grpc`                                                                                                                                                                                                                           | 7, 17         |
 | 19    | Run the embedded Driver in FIPS mode                         | `core/pkg/driver`                                                                                                                                                                                                                                                                            | 11, 18        |
-| 20    | Use the module of Red Hat Enterprise Linux 10                | `driver/cmd`, `driver/daemon`, `driver/fips`, `driver/rack`, `freighter/cpp/grpc`, `core/cmd/start`, `core/pkg/driver`, `site/docs/src/docs/reference/enterprise`                                                                                                                            | 18            |
+| 20    | Withdrawn (§2.7)                                             | `docs/tech/rfc/0133-fips-mode.md`                                                                                                                                                                                                                                                            | -             |
 | 21    | Refuse old OPC UA policies and MD5 in FIPS mode              | `driver/opcua`, `driver/http`                                                                                                                                                                                                                                                                | 18            |
 | 22    | Report the FIPS state of the Core and the Driver             | `core/pkg/api/connectivity`, `schemas/synnax/rack.oracle`, `driver/rack`                                                                                                                                                                                                                     | 19, 21        |
 | 23    | Turn on FIPS mode from the operating system                  | `core/cmd/start`                                                                                                                                                                                                                                                                             | 7, 12, 22     |
