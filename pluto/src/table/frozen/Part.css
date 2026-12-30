@@ -1,0 +1,52 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/*
+ * The levels of the frame, from the back: the cells that scroll (0) and their lines (1),
+ * the back (2), the cells (3), and the lines (4) of what stays in view on one axis, the
+ * same for the corner (5 to 7), the letters and numbers (8 to 10), and a move (11).
+ */
+.pluto-table-part {
+    /* In the flow, it makes WebKit drop frames in the first scroll of a table. */
+    position: absolute;
+    z-index: 1;
+    grid-area: 1 / 1;
+    place-self: start;
+    pointer-events: none;
+
+    &.pluto-table-part--frozen {
+        position: sticky;
+        z-index: 4;
+    }
+
+    &.pluto-table-part--corner {
+        z-index: 7;
+    }
+
+    /* Hides the cells that scroll under a cell with no fill, or with a clear one. */
+    &.pluto-table-part--back {
+        z-index: 2;
+        background: var(--pluto-gray-l0);
+
+        &.pluto-table-part--corner {
+            z-index: 5;
+        }
+    }
+}
+
+.pluto-table-part__content {
+    position: absolute;
+    inset: 0;
+
+    .pluto-table-part--frozen > & {
+        overflow: hidden;
+    }
+}

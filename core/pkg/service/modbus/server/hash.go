@@ -31,7 +31,6 @@ func (s *Service) Hash(
 ) error {
 	_, err := s.table.HashEntry(ctx, snap, h, key, func(srv *Server) {
 		srv.Name, srv.Status, srv.Group = "", nil, nil
-		srv.Reads, srv.Writes = nil, nil
 	})
 	return err
 }

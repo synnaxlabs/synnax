@@ -188,7 +188,7 @@ func (c *deleteCount) add(
 	bytes := int64(seg.Pointers.Size())
 	left := bytes - int64(read.Scale(uint64(bytes), uint64(taken), uint64(live)))
 	if seg.File == 0 {
-		c.preview.Freed += freedBy(c.e, key, seg, left, split.Left(seg.Pointers))
+		c.preview.Freed += freedBy(c.e, key, seg, left, split.LeftEnd(seg.Pointers))
 		return true
 	}
 	f := store.OldFile{Key: key, N: seg.File}

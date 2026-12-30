@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Timeout, Unreachable } from "@synnaxlabs/freighter";
+import {
+  RequestTooLarge,
+  Timeout,
+  type UnaryClient,
+  Unreachable,
+} from "@synnaxlabs/freighter";
 import {
   type destructor,
   errors,
@@ -40,6 +45,7 @@ import {
   NotCachedError,
   NotFoundError,
   QueryError,
+  TooLargeError,
   ValidationError,
 } from "@/index";
 import { query } from "@/query";
@@ -127,6 +133,7 @@ const setupStore = (
   const send = vi.fn<actions.SendDispatch<string, Action>>(
     opts.send ?? (async () => []),
   );
+  Object.assign(send, { check: opts.send?.check });
   const controller = new actions.Controller<string, Doc, Action>({
     store: docs,
     onError,
@@ -259,6 +266,76 @@ describe("actions.Controller", () => {
       expect(docs.get("k")).toEqual({ values: { a: 9 } });
       expect(send).toHaveBeenCalledWith("k", [set("a", 9)], expect.any(String));
       expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 5)]);
+    });
+
+    describe("an edit too large to send", () => {
+      // refusing returns a sender whose transport refuses a value over 100.
+      const refusing = () => {
+        const refuse = (req: unknown) => {
+          const { actions } = req as { actions: Action[] };
+          if (actions.some((a) => a.type === "set" && a.value > 100))
+            throw new RequestTooLarge("too large", { size: 2, limit: 1 });
+        };
+        const unary: UnaryClient = {
+          use: () => {},
+          checkSize: (_, req) => refuse(req),
+          send: async (_, req, __, resZ) => {
+            refuse(req);
+            return resZ.parse({ actions: [] });
+          },
+        };
+        return actions.sender<string, Action>(
+          unary,
+          "/dispatch",
+          z.any(),
+          z.object({ actions: z.array(z.any()) }),
+        );
+      };
+
+      it("is refused before the doc or the undo stack changes", async () => {
+        const { docs, controller, send } = setupStore({ send: refusing() });
+        prime(docs, "k", { a: 5 });
+        const changed = vi.fn();
+        docs.subscribe(changed, "k");
+        const error = await controller
+          .dispatch("k", [set("a", 101)])
+          .catch((e: unknown) => e);
+        expect(TooLargeError.matches(error)).toBe(true);
+        expect(changed).not.toHaveBeenCalled();
+        expect(docs.get("k")).toEqual({ values: { a: 5 } });
+        expect(controller.hasUndo("k")).toBe(false);
+        expect(controller.hasPending("k")).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+      });
+
+      it("is refused by send before the doc changes", async () => {
+        const { docs, controller, send } = setupStore({ send: refusing() });
+        prime(docs, "k", { a: 5 });
+        const changed = vi.fn();
+        docs.subscribe(changed, "k");
+        await expect(controller.send("k", [set("a", 101)])).rejects.toThrow(
+          TooLargeError,
+        );
+        expect(changed).not.toHaveBeenCalled();
+        expect(controller.hasPending("k")).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+      });
+
+      it("keeps the undo entry when the undo is refused", async () => {
+        const { docs, controller } = setupStore({ send: refusing() });
+        prime(docs, "k", { a: 200 });
+        await controller.dispatch("k", [set("a", 1)]);
+        await expect(controller.undo("k")).rejects.toThrow(TooLargeError);
+        expect(docs.get("k")).toEqual({ values: { a: 1 } });
+        expect(controller.hasUndo("k")).toBe(true);
+        expect(controller.hasRedo("k")).toBe(false);
+      });
+
+      it("throws a TooLargeError when only the send refuses it", async () => {
+        const send = refusing();
+        await expect(send("k", [set("a", 101)], "d")).rejects.toThrow(TooLargeError);
+        expect(await send("k", [set("a", 1)], "d")).toEqual([]);
+      });
     });
 
     it("sends nothing when no action changes the doc", async () => {
@@ -775,6 +852,36 @@ describe("actions.Controller", () => {
       expect(controller.hasRedo("k")).toBe(false);
     });
 
+    it("brings back what another writer put inside the value", async () => {
+      // A set replaces the value and all that is inside it.
+      const replace: actions.Reducer<Doc, Action> = (state, acts) => {
+        const inside = Object.entries(state.values).filter(([key]) =>
+          acts.some((a) => a.type === "set" && key === `${a.key}.child`),
+        );
+        const { next, inverse, targets } = reducer(state, acts);
+        const values = { ...next.values };
+        inside.forEach(([key]) => delete values[key]);
+        const restored = inside.map(([key, value]): Action => ({
+          type: "child",
+          key: key.replace(".child", ""),
+          value,
+        }));
+        return { next: { values }, inverse: [...inverse, ...restored], targets };
+      };
+      const { docs, controller } = setupStore({ reduce: replace });
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      await controller.dispatch("k", [{ type: "child", key: "a", value: 7 }], {
+        unrecorded: true,
+      });
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0 });
+      expect(await controller.redo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 1, "a.child": 7 });
+      expect(await controller.undo("k")).toBe(true);
+      expect(docs.get("k")?.values).toEqual({ a: 0 });
+    });
+
     it("ignores a remote touch older than the redo entry", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -834,7 +941,7 @@ describe("actions.Controller", () => {
         reducer(
           state,
           acts.flatMap((a) =>
-            a.type === "set"
+            a.type === "child"
               ? keysOf(state, a.key).map((key) => set(key, a.value))
               : [a],
           ),
@@ -843,7 +950,7 @@ describe("actions.Controller", () => {
         const store = setupStore({ reduce: setAll });
         const { docs, controller } = store;
         prime(docs, "k", { a: 1 });
-        await controller.dispatch("k", [set("all", 0)]);
+        await controller.dispatch("k", [{ type: "child", key: "all", value: 0 }]);
         expect(await controller.undo("k")).toBe(true);
         await controller.dispatch("k", [set("b", 2)], { unrecorded: true });
         expect(await controller.redo("k")).toBe(true);

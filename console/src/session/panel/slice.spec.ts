@@ -49,6 +49,8 @@ const mounted = (state: TestState): panel.Key[] => activeWindow(state).mounted;
 
 const overlaid = (state: TestState): boolean => activeWindow(state).isOverlaid;
 
+const flashing = (state: TestState) => activeWindow(state).flashing;
+
 const PANEL = uuid.create();
 const OTHER_PANEL = uuid.create();
 const TAB = uuid.create();
@@ -277,7 +279,7 @@ describe("Panel Slice", () => {
       expect(store.getState()[Panel.SLICE_NAME]).toBe(before);
     });
 
-    // withSelectedState must create the panel's state on first touch rather than no-op
+    // selectTab must create the panel's state on first touch rather than no-op
     // against a missing panel.
     it("should lazily create panel state for a not-yet-seen panel", () => {
       const state = run(
@@ -302,6 +304,48 @@ describe("Panel Slice", () => {
       const before = store.getState()[Panel.SLICE_NAME];
       reselect();
       expect(store.getState()[Panel.SLICE_NAME]).toBe(before);
+    });
+  });
+
+  describe("flashTab / endFlash", () => {
+    const selectTab = (tabKey: panel.TabKey) =>
+      Panel.internalSelectTab({ key: PANEL, tabKey, otherTabKeys: [TAB, OTHER_TAB] });
+    const FOCUSED = [Panel.select({ key: PANEL }), selectTab(TAB)];
+    const FLASHING = [...FOCUSED, Panel.flashTab({ tabKey: TAB })];
+
+    it("should flash the tab in the active window alone", () => {
+      const state = run(...FLASHING, Panel.select({ windowKey: "other", key: PANEL }));
+      expect(flashing(state)?.tabKey).toEqual(TAB);
+      expect(state[Panel.SLICE_NAME].windows.other.flashing).toBeUndefined();
+    });
+
+    it("should start a new flash when the tab that flashes flashes again", () => {
+      const again = flashing(run(...FLASHING, Panel.flashTab({ tabKey: TAB })));
+      expect(again?.tabKey).toEqual(TAB);
+      expect(again?.count).not.toEqual(flashing(run(...FLASHING))?.count);
+    });
+
+    it("should end the flash", () => {
+      expect(flashing(run(...FLASHING, Panel.endFlash({})))).toBeUndefined();
+    });
+
+    // A flash cut short would otherwise start again when its tab comes back.
+    it.each<[string, Panel.Action]>([
+      ["another tab is selected", selectTab(OTHER_TAB)],
+      ["another panel is selected", Panel.select({ key: OTHER_PANEL })],
+      [
+        "its tab is closed",
+        Panel.reconcileSelection({ key: PANEL, leaves: [[OTHER_TAB]] }),
+      ],
+    ])("should end the flash when %s", (_, action) => {
+      expect(flashing(run(...FLASHING, action))).toBeUndefined();
+    });
+
+    it.each<[string, Panel.Action]>([
+      ["tab", selectTab(TAB)],
+      ["panel", Panel.select({ key: PANEL })],
+    ])("should keep the flash when the %s in focus is selected again", (_, action) => {
+      expect(flashing(run(...FLASHING, action))?.tabKey).toEqual(TAB);
     });
   });
 
@@ -736,6 +780,19 @@ describe("Panel Slice", () => {
       )[Panel.SLICE_NAME];
       Object.values(windows).forEach((win) => expect(win.mounted).toEqual([]));
       expect(Object.keys(windows)).toHaveLength(2);
+    });
+
+    // The next write is compared with the stored JSON, which holds no undefined key.
+    it("should drop a flash and its key", () => {
+      const slice = purge(
+        Panel.flashTab({ tabKey: TAB }),
+        Panel.flashTab({ windowKey: "other", tabKey: TAB }),
+      )[Panel.SLICE_NAME];
+      expect(Object.values(slice.windows).map((win) => win.flashing)).toEqual([
+        undefined,
+        undefined,
+      ]);
+      expect(deep.equal(slice, JSON.parse(JSON.stringify(slice)))).toBe(true);
     });
 
     it("should leave the selection and per-panel tab state persisted", () => {

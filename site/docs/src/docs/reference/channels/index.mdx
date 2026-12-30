@@ -202,8 +202,8 @@ A read gives the time of each channel with its samples. See
 
 ## Names
 
-A channel name can hold any visible text except a `.`, which separates the groups of a
-path. Each name is unique in its [group](#groups-and-paths), and names are
+A channel name can hold any visible text except a `.`, which separates the folders of a
+path. Each name is unique in its [folder](#folders-and-paths), and names are
 case-sensitive. Arc automations and calculated channels use names to refer to channels.
 In them, a name that is not an Arc
 [identifier](/reference/control/arc/reference/syntax#identifiers), such as one with a
@@ -227,37 +227,38 @@ These rules give names that are easy to find:
 | `OxTankPressure` | `ox_tank_pressure`     | One style makes names easy to type and match.           |
 | `tc_3_hotfire_7` | `tc_3_degc`            | One channel holds data from all runs. Ranges mark runs. |
 
-### Groups and paths
+### Folders and paths
 
-A group holds channels and other groups, as a folder holds files. A name is unique in
-its group, and the top level counts as one group. So two channels in different groups
-can have the same name, but a channel and a group in the same group cannot.
+A folder holds channels and other folders. A name is unique in its folder, and the top
+level counts as one folder. So two channels in different folders can have the same name,
+but a channel and a folder in the same folder cannot. In the client libraries, a folder
+is a `group`.
 
-The path of a channel is the names of its groups from the top, then its name, joined by
+The path of a channel is the names of its folders from the top, then its name, joined by
 `.`. Scripts, Arc automations, and calculated channels use a path to refer to a channel
-in a group:
+in a folder:
 
-| Refer to        | Finds                                       |
-| --------------- | ------------------------------------------- |
-| `pt_01`         | The channel `pt_01` at the top level only.  |
-| `stand_a.pt_01` | The channel `pt_01` in the group `stand_a`. |
+| Refer to        | Finds                                        |
+| --------------- | -------------------------------------------- |
+| `pt_01`         | The channel `pt_01` at the top level only.   |
+| `stand_a.pt_01` | The channel `pt_01` in the folder `stand_a`. |
 
-When a channel moves into another group, or a group in its path gets a new name, the
+When a channel moves into another folder, or a folder in its path gets a new name, the
 path changes. Synnax changes the calculated channels and the Arc automations that use
 the old path to use the new path. A script that uses the old path no longer finds the
 channel. Update it to the new path.
 
-A group name can hold spaces, but it needs at least one visible character, and no `.` or
-invisible character, such as a tab or a zero-width space. In Arc, put a path in single
-quotes when a name in it holds a space, a `-`, or another character that an Arc
+A folder name can hold spaces, but it needs at least one visible character, and no `.`
+or invisible character, such as a tab or a zero-width space. In Arc, put a path in
+single quotes when a name in it holds a space, a `-`, or another character that an Arc
 identifier cannot hold: `'Stand A.pt_01'`.
 
 ### Channels in a project
 
 A channel belongs to one [project](/reference/visualize/projects), or to Global, which
-every project can use. A channel in a group is in the project of the group. A channel
-that you make in the Console is global, unless you put it in a group of a project. To
-put a channel or a group at the top level of a project,
+every project can use. A channel in a folder is in the project of the folder. A channel
+that you make in the Console is global, unless you put it in a folder of a project. To
+put a channel or a folder at the top level of a project,
 [use a script](/reference/channels/create#in-a-project).
 
 Two projects can each have a channel at the path `pressure.pt_01`. A name at the top
@@ -275,7 +276,7 @@ and a channel of the project.
 
 ## Channels that tasks create
 
-When you start a task in the Console, the Console creates its channels. The names start
+When you start a task in the Console, the Core creates its channels. The names start
 with the device identifier, such as `dev1`:
 
 | Task       | Channels                                            | Example names     |
@@ -293,7 +294,7 @@ from Python or TypeScript, you create its channels yourself.
 ## Channels in the Console
 
 The <Icon.Channel /> channels toolbar shows all of the channels in Synnax. To open it,
-click its icon or press **C**.
+click its icon or press **Alt+C** (**Option+C** on macOS).
 
 - Click <Icon.Search /> in the toolbar header and type part of a name to filter the
   channels.
@@ -304,10 +305,11 @@ click its icon or press **C**.
   always opens in a new [video view](/reference/visualize/video).
 - Drag a channel onto a Y axis of a line plot, or onto a schematic to
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
-- Right-click a channel to edit, rename, or delete it. To move channels into a group,
-  drag them onto the group, or right-click them and select **Group selection** to make a
-  new group for them. To move channels to the top level, drag them onto the empty space
-  below the last row. A move changes the [path](#groups-and-paths) of the channel.
+- Right-click a channel to edit, rename, or delete it. To move channels into a folder,
+  drag them onto the folder, or right-click them and select **Move to new folder** to
+  make a folder for them. To move channels to the top level, drag them onto the empty
+  space below the last row. A move changes the [path](#folders-and-paths) of the
+  channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
 
@@ -336,6 +338,20 @@ A running Arc automation reads and writes the old type until you deploy or start
 again. It also takes the new type when the Driver or Core that runs it restarts. When an
 integer channel becomes a float, the automation drops the fraction of each sample until
 then, and its status shows a warning.
+
+### Can I change the unit of a channel?
+
+You can give a unit to a channel that has none, and correct a wrong unit. In the
+Console, right-click the channel, select **Open**, and enter the unit under **Details**.
+No number changes.
+
+- **The first unit**: If the channel stores samples, the Console asks if they are in
+  that unit too.
+- **A wrong unit**: The correction covers every sample that the channel has in that
+  unit.
+
+You cannot give a channel that has a unit another one for its new samples. When a sensor
+starts to send another unit, write its samples to another channel.
 
 ### What happens when I rename a channel?
 

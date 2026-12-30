@@ -80,9 +80,7 @@ var _ = Describe("Writer breaker", func() {
 				DataType: telem.BooleanT,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &second)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channels, &second)
 			first := calculation.Calculation{
 				Output:     createVirtual(ctx, "first").Key(),
 				Expression: "return base * 2",

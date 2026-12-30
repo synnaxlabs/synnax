@@ -99,7 +99,7 @@ func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) e
 	return validate.WithCause(
 		cause,
 		"%s named %s already exists%s",
-		kindOf(resource.Type(clash.Holder.Table)),
+		holderKind(clash),
 		s.Name,
 		where,
 	)
@@ -145,6 +145,16 @@ var vowelTypes = set.New(
 	resource.TypeOPCUAServer,
 	resource.TypeRTSPCamera,
 )
+
+// holderKind returns the words for the holder of the clashing name, with their article.
+// A group of named colors is a palette.
+func holderKind(clash gorp.UniqueError) string {
+	t := resource.Type(clash.Holder.Table)
+	if t == resource.TypeGroup && clash.Space == siblingSpace(resource.TypeColor) {
+		return "a palette"
+	}
+	return kindOf(t)
+}
 
 // kindOf returns the words for a record of type t, with their article.
 func kindOf(t resource.Type) string {

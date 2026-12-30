@@ -15,6 +15,7 @@
 #include "client/cpp/labjack/device/types.gen.h"
 #include "x/cpp/lib/lazy.h"
 
+#include "driver/common/holders.h"
 #include "driver/common/sample_clock.h"
 #include "driver/labjack/device/device.h"
 #include "driver/labjack/names.h"
@@ -33,6 +34,8 @@ const std::string T8 = synnax::labjack::device::MODEL_T_8;
 class Factory final : public task::Factory {
     std::shared_ptr<x::lib::Lazy<device::Manager>> dev_manager;
     common::TimingConfig timing_cfg;
+    /// @brief the claims of the write tasks on their outputs.
+    common::OutputClaims outputs;
 
 public:
     explicit Factory(

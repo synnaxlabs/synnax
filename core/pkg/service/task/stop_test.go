@@ -12,6 +12,7 @@ package task_test
 import (
 	"context"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -180,6 +181,13 @@ var _ = Describe("Stopper", func() {
 			setRunning(ctx, t, running)
 			return t
 		}
+		It("Should name only the tasks that report running", func(ctx SpecContext) {
+			on, off := createTask(ctx, true), createTask(ctx, false)
+			s := withClock(&timetestutil.Clock{})
+			Expect(s.Running(ctx, []task.Key{on.Key, off.Key, uuid.New()})).
+				To(Equal([]task.Key{on.Key}))
+			Expect(s.Running(ctx, []task.Key{off.Key})).To(BeEmpty())
+		})
 		It("Should return when a running task reports that it stopped", func(
 			ctx SpecContext,
 		) {
@@ -254,11 +262,11 @@ var _ = Describe("Stopper", func() {
 			on, off := createTask(ctx, true), createTask(ctx, false)
 			other := createTask(ctx, true)
 			s := withClock(&timetestutil.Clock{})
-			Expect(s.Running(ctx, node.DB, []task.Key{on.Key, off.Key})).
+			Expect(s.RunningIn(ctx, node.DB, []task.Key{on.Key, off.Key})).
 				To(Equal([]task.Key{on.Key}))
-			Expect(s.Running(ctx, node.DB, []task.Key{on.Key, other.Key})).
+			Expect(s.RunningIn(ctx, node.DB, []task.Key{on.Key, other.Key})).
 				To(ConsistOf(on.Key, other.Key))
-			Expect(s.Running(ctx, node.DB, nil)).To(BeEmpty())
+			Expect(s.RunningIn(ctx, node.DB, nil)).To(BeEmpty())
 		})
 		It("Should read the statuses as the snapshot holds them", func(
 			ctx SpecContext,
@@ -273,8 +281,8 @@ var _ = Describe("Stopper", func() {
 					Time:    telem.Now(),
 					Details: task.StatusDetails{Running: false},
 				})).To(Succeed())
-				Expect(s.Running(ctx, tx, []task.Key{t.Key})).To(BeEmpty())
-				Expect(s.Running(ctx, node.DB, []task.Key{t.Key})).
+				Expect(s.RunningIn(ctx, tx, []task.Key{t.Key})).To(BeEmpty())
+				Expect(s.RunningIn(ctx, node.DB, []task.Key{t.Key})).
 					To(Equal([]task.Key{t.Key}))
 				return nil
 			})).To(Succeed())

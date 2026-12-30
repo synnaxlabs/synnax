@@ -784,8 +784,8 @@ func migrateSteps(
 
 // migrateStepExists reports whether the version package at dir declares the scaffolded
 // per-bump lift Migrate<goName>. An unparsable file is an error: treating it as
-// stepless would silently drop that bump from the ladder, so an envelope stamped below
-// it would lift to the current shape without ever running the migration.
+// having no step would silently drop that bump from the ladder, so an envelope stamped
+// below it would lift to the current shape without ever running the migration.
 func migrateStepExists(dir, goName string) (bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

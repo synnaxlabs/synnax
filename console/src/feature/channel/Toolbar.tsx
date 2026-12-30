@@ -20,6 +20,7 @@ import { Group } from "@/platform/group";
 import type { Nav } from "@/platform/nav";
 import { Toolbar } from "@/platform/toolbar";
 import { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 
 const toHit = (ch: channel.Channel) => Group.toHit("channel")(ch.payload);
 
@@ -95,14 +96,18 @@ interface BodyProps {
   search: Tree.Search;
 }
 
-const Body = ({ search }: BodyProps): ReactElement => (
-  <Tree.Tree
-    root={channel.TYPE_RESOURCE_ID}
-    listRoot={listTreeRoot}
-    emptyContent={<EmptyContent />}
-    search={search}
-  />
-);
+const Body = ({ search }: BodyProps): ReactElement => {
+  const project = Session.Project.useSelectSelected();
+  return (
+    <Tree.Tree
+      key={project}
+      root={channel.TYPE_RESOURCE_ID}
+      listRoot={(client) => listTreeRoot(client, project)}
+      emptyContent={<EmptyContent />}
+      search={search}
+    />
+  );
+};
 
 const EmptyContent = (): ReactElement => {
   const openCreate = PlatformChannel.useCreateModal();
@@ -122,7 +127,7 @@ export const TOOLBAR: Nav.Toolbar = {
   content: <Content />,
   tooltip: "Channels",
   name: "channels",
-  keys: ["C"],
+  keys: ["Alt+C"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
   useVisible: () => Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID),

@@ -44,9 +44,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			Virtual:  true,
 			Group:    &stand,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch
 	}
 	analyze := func(
@@ -90,10 +88,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 		db = node.DB
 		var groups *group.Service
 		svc, groups = openService(ctx, node)
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groups.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
+		g := CreateFolder(ctx, db, groups, UniqueChannelName())
 		stand, standDir = g.Key, g.Name
 	})
 

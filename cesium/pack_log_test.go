@@ -48,19 +48,21 @@ var _ = Describe("Packing on the pointer log", func() {
 		far = 1 << 22
 	)
 	var (
-		fs        xfs.FS
-		db        *cesium.DB
-		stop      func()
-		errs      *errorLog
-		clock     xtime.Clock
-		gc        rewrite.GCConfig
-		checked   bool
+		fs      xfs.FS
+		db      *cesium.DB
+		stop    func()
+		errs    *errorLog
+		clock   xtime.Clock
+		gc      rewrite.GCConfig
+		checked bool
+		// extra holds the options that a spec adds.
+		extra     []cesium.Option
 		room      atomic.Int64
 		idx, data cesium.ChannelKey
 	)
 	BeforeEach(func() {
 		fs, errs, clock, checked = xfs.NewMem(), &errorLog{}, xtime.Real, false
-		gc = rewrite.GCConfig{Rate: 1 << 30}
+		gc, extra = rewrite.GCConfig{Rate: 1 << 30}, nil
 		room.Store(math.MaxInt64)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
@@ -80,7 +82,7 @@ var _ = Describe("Packing on the pointer log", func() {
 		if checked {
 			opts = append(opts, cesium.WithReadsChecked())
 		}
-		db = MustOpenContext(cesium.Open(ctx, "", opts...))
+		db = MustOpenContext(cesium.Open(ctx, "", append(opts, extra...)...))
 		stop = StartRun(db.Run)
 	}
 	closeDB := func(ctx context.Context) {
@@ -256,10 +258,11 @@ var _ = Describe("Packing on the pointer log", func() {
 				DataType: dt, Data: make([]byte, 3*block*int(dt.Density())),
 			}
 			write(ctx, 0, 1<<16, samples)
-			seal(ctx, far, dt)
-			encoded(1)
+			write(ctx, far, 1<<16, samples)
+			seal(ctx, 2*far, dt)
+			encoded(2)
 			closeDB(ctx)
-			Expect(counted.creates.Load()).To(BeEquivalentTo(2))
+			Expect(counted.creates.Load()).To(BeEquivalentTo(3))
 		},
 		Entry("UUIDs", telem.UUIDT),
 	)
@@ -381,12 +384,110 @@ var _ = Describe("Packing on the pointer log", func() {
 		})
 	})
 
-	DescribeTable("Should read faster while more bytes wait, at most 4 times, and at "+
-		"its rate once none do",
-		func(ctx SpecContext, rate, both, one telem.Size) {
+	Describe("Off", func() {
+		off := func(ctx context.Context) {
+			GinkgoHelper()
+			closeDB(ctx)
+			extra = []cesium.Option{cesium.WithEncodingDisabled()}
+			open(ctx)
+		}
+		on := func(ctx context.Context) {
+			GinkgoHelper()
+			closeDB(ctx)
+			extra = nil
+			open(ctx)
+		}
+
+		It("Should leave each new segment raw, and pack them once it is on again",
+			func(ctx SpecContext) {
+				counted := countFS{
+					FS:      fs,
+					counted: strconv.FormatUint(uint64(data), 10),
+					reads:   &atomic.Int64{},
+					creates: &atomic.Int64{},
+				}
+				fs = counted
+				off(ctx)
+				values := slow(20 * block)
+				write(ctx, 0, 1<<16, values)
+				seal(ctx, far, telem.Float64T)
+				raw := ContainElement(int64(20 * 65_540))
+				Consistently(files(data)).Should(raw)
+				Expect(files(idx)()).To(raw, "the clock stays raw too")
+				Expect(counted.creates.Load()).To(BeEquivalentTo(2), "no copy")
+				expectSamples(ctx, 0, 20*block, values.Data)
+				on(ctx)
+				Eventually(files(data)).ShouldNot(raw)
+				encoded(1)
+				expectSamples(ctx, 0, 20*block, values.Data)
+				Expect(errs.sent()).To(BeEmpty())
+			})
+
+		It("Should read packed samples, and pack what a delete leaves of them",
+			func(ctx SpecContext) {
+				r := rand.New(rand.NewPCG(1, 2))
+				values := packedSamples(20*block, func(int) float64 {
+					return float64(r.IntN(1 << 10))
+				})
+				write(ctx, 0, 1<<16, values)
+				seal(ctx, far, telem.Float64T)
+				encoded(1)
+				Eventually(largest).Should(BeNumerically("<", 20*65_540/2))
+				packed := largest()
+				off(ctx)
+				expectSamples(ctx, 0, 20*block, values.Data)
+				deleteRange(ctx, 0, 10*block, data)
+				Eventually(largest).
+					Should(BeNumerically("~", packed/2, 2*65_540))
+				expectSamples(ctx, 10*block, 20*block, values.Data[10*block*8:])
+				Expect(errs.sent()).To(BeEmpty())
+			})
+
+		It("Should free the space of a delete from a raw segment with a raw copy",
+			func(ctx SpecContext) {
+				off(ctx)
+				values := slow(20 * block)
+				write(ctx, 0, 1<<16, values)
+				seal(ctx, far, telem.Float64T)
+				deleteRange(ctx, 0, 10*block, data)
+				Eventually(files(data)).Should(ConsistOf(
+					BeEquivalentTo(10*65_540), BeNumerically("<=", 65_540),
+				))
+				on(ctx)
+				Eventually(largest).Should(BeNumerically("<", 10*65_540/2))
+				expectSamples(ctx, 10*block, 20*block, values.Data[10*block*8:])
+				Expect(errs.sent()).To(BeEmpty())
+			})
+
+		It("Should give up the segments with the most pointers once those that wait "+
+			"take too much memory", func(ctx SpecContext) {
+			gc.Waiting = 4 * telem.Kilobyte
+			off(ctx)
+			// Each segment takes 32 bytes, and 36 for each of its pointers.
+			cut := slow(4 * block)
+			write(ctx, 0, 1<<16, cut)
+			for i := range 200 {
+				deleteRange(ctx, 10*i, 10*i+1, idx, data)
+			}
+			write(ctx, far, 1<<16, slow(5*block))
+			seal(ctx, 2*far, telem.Float64T)
+			on(ctx)
+			encoded(1)
+			Eventually(files(data)).ShouldNot(ContainElement(int64(5 * 65_540)))
+			Consistently(files(data)).Should(ContainElement(int64(4 * 65_540)))
+			Expect(errs.sent()).To(BeEmpty())
+		})
+	})
+
+	DescribeTable("Should read faster while more bytes wait, up to the top rate, and "+
+		"at its rate once none do",
+		func(ctx SpecContext, rate, top, both, one, last telem.Size) {
 			closeDB(ctx)
 			fake := timetestutil.NewClock(time.Unix(1, 0))
 			clock, gc.Rate = fake, rate
+			if top != 0 {
+				extra = []cesium.Option{cesium.WithMaxRewriteRate(top)}
+			}
 			room.Store(0)
 			open(ctx)
 			awaitSwitchArmed(fake)
@@ -428,12 +529,22 @@ var _ = Describe("Packing on the pointer log", func() {
 			expectRead(5*65_536, one)
 			advanceUntil(func() bool { return raw() == 0 && len(all()) == 4 })
 			deleteRange(ctx, 0, 4*block, data)
-			expectRead(65_536, rate)
+			expectRead(65_536, last)
 			Expect(errs.sent()).To(BeEmpty())
 		},
 		// Each 5 blocks add 320 bytes a second.
-		Entry("below the limit", telem.Size(1000), telem.Size(1640), telem.Size(1320)),
-		Entry("at the limit", telem.Size(100), telem.Size(400), telem.Size(400)),
+		Entry("below 4 times the rate, the default",
+			telem.Size(1000), telem.Size(0),
+			telem.Size(1640), telem.Size(1320), telem.Size(1000)),
+		Entry("at 4 times the rate, the default",
+			telem.Size(100), telem.Size(0),
+			telem.Size(400), telem.Size(400), telem.Size(100)),
+		Entry("at a top rate above 4 times the rate",
+			telem.Size(100), telem.Size(500),
+			telem.Size(500), telem.Size(420), telem.Size(100)),
+		Entry("at a top rate below the rate",
+			telem.Size(1000), telem.Size(300),
+			telem.Size(300), telem.Size(300), telem.Size(300)),
 	)
 })
 
@@ -444,7 +555,7 @@ var _ = Describe("Check: a crash at each disk call of a pack", func() {
 		im := &rewriteImages{disk: disk}
 		w := &waitDB{
 			disk:  disk,
-			fs:    &rewriteFS{FS: disk, im: im},
+			fs:    im.watch(),
 			clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 			rate:  1,
 		}

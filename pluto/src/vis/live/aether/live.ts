@@ -99,6 +99,11 @@ export class Live<V extends number | string, S extends State = State> {
     this.requestRender("layout");
   }
 
+  /** Starts the stream of the source, for a component that has nothing to lay out. */
+  start(): void {
+    this.source.value();
+  }
+
   /** Asks for the next frame of a fade that is not over. Call it after each draw. */
   continueFade(): void {
     if (this.fade.easing) this.requestRender("tool");
