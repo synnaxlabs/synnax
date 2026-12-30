@@ -362,12 +362,106 @@ TEST(TestAuth, LoginRetryGivesUp) {
     ASSERT_EQ(create->requests.size(), 4);
 }
 
-/// @brief it should return a session-ended error instead of retrying, and log in again
-/// on the next request.
-TEST(TestAuth, SessionEndedReturnsWithoutRetry) {
+/// @brief it should not log in again with a password after a revocation, until the
+/// caller does.
+TEST(TestAuth, RevocationStopsPassword) {
+    for (const auto &revoked: REVOKED_ERRORS) {
+        auto mock_create_client = two_login_client();
+        auto *create = mock_create_client.get();
+        const auto mw = middleware_with(std::move(mock_create_client));
+        auto mock_client = freighter::testutil::UnaryClient<int, int>{
+            {1, 1},
+            {x::errors::Error(revoked, "ended"), x::errors::NIL}
+        };
+        mock_client.use(mw);
+        auto v = 1;
+        ASSERT_OCCURRED_AS_P(mock_client.send("", v), revoked);
+        ASSERT_OCCURRED_AS_P(mock_client.send("", v), revoked);
+        ASSERT_EQ(create->requests.size(), 1);
+        ASSERT_NIL(mw->authenticate());
+        ASSERT_NIL_P(mock_client.send("", v));
+        ASSERT_EQ(create->requests.size(), 2);
+    }
+}
+
+/// @brief it should log in again with an API key after a revocation, as a Driver does.
+TEST(TestAuth, RevocationKeepsAPIKey) {
+    for (const auto &revoked: REVOKED_ERRORS) {
+        auto mock_create_client = two_login_client();
+        auto *create = mock_create_client.get();
+        const auto mw = std::make_shared<Middleware>(
+            std::move(mock_create_client),
+            nullptr,
+            api_key_proof("syk_key")
+        );
+        auto mock_client = freighter::testutil::UnaryClient<int, int>{
+            {1, 1},
+            {x::errors::Error(revoked, "ended"), x::errors::NIL}
+        };
+        mock_client.use(mw);
+        auto v = 1;
+        ASSERT_NIL_P(mock_client.send("", v));
+        ASSERT_EQ(create->requests.size(), 2);
+    }
+}
+
+/// @brief fails every request as revoked.
+class RevokeAll final : public freighter::PassthroughMiddleware {
+public:
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(freighter::Context context, freighter::Next &) override {
+        return {context, x::errors::Error(ERR_SESSION_REVOKED, "ended")};
+    }
+};
+
+/// @brief it should return an error that a caller retries when a stream of a client
+/// with an API key ends, so that a rack comes back.
+TEST(TestAuth, RevocationIsTransientWithAPIKey) {
+    const auto mw = std::make_shared<Middleware>(
+        std::make_unique<MockCreateClient>(
+            std::vector(10, session_response("abc")),
+            std::vector(10, x::errors::NIL)
+        ),
+        nullptr,
+        api_key_proof("syk_key")
+    );
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    mock_client.use(mw);
+    mock_client.use(std::make_shared<RevokeAll>());
+    auto v = 1;
+    const auto [_, err] = mock_client.send("", v);
+    ASSERT_TRUE(err.matches(ERR_INVALID_TOKEN));
+    ASSERT_FALSE(err.matches(REVOKED_ERRORS));
+}
+
+/// @brief it should ask why the session ended with the same token before it logs in
+/// again with a password.
+TEST(TestAuth, SessionEndedAsksWhyWithPassword) {
     auto mock_create_client = two_login_client();
     auto *create = mock_create_client.get();
     const auto mw = middleware_with(std::move(mock_create_client));
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{
+        {1, 1},
+        {x::errors::Error(ERR_SESSION_ENDED, ""),
+         x::errors::Error(ERR_SESSION_REVOKED, "")}
+    };
+    mock_client.use(mw);
+    auto v = 1;
+    ASSERT_OCCURRED_AS_P(mock_client.send("", v), ERR_SESSION_ENDED);
+    ASSERT_OCCURRED_AS_P(mock_client.send("", v), ERR_SESSION_REVOKED);
+    ASSERT_EQ(create->requests.size(), 1);
+}
+
+/// @brief it should return a session-ended error instead of retrying, and log in again
+/// with an API key on the next request.
+TEST(TestAuth, SessionEndedReturnsWithoutRetry) {
+    auto mock_create_client = two_login_client();
+    auto *create = mock_create_client.get();
+    const auto mw = std::make_shared<Middleware>(
+        std::move(mock_create_client),
+        nullptr,
+        api_key_proof("syk_key")
+    );
     auto mock_client = freighter::testutil::UnaryClient<int, int>{
         {1, 1},
         {x::errors::Error(ERR_SESSION_ENDED, ""), x::errors::NIL}
