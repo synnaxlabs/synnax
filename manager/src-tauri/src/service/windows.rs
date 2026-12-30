@@ -645,14 +645,15 @@ mod tests {
         let contract = &contract()["windows"];
         assert_eq!(contract["state_folder"], state_dir().to_str().unwrap());
         assert_eq!(contract["pipe"], PIPE);
-        let commands: Vec<_> = changes().iter().map(command).collect();
+        let reads = [FIND.to_owned(), older::SEND.to_owned()];
+        let commands: Vec<_> = changes().iter().map(command).chain(reads.clone()).collect();
         assert_eq!(contract["commands"], serde_json::json!(commands));
         let user_commands: Vec<_> = changes()
             .iter()
             // Windows starts the service for this tool with no command.
             .filter(|change| **change != Change::Start && !needs_administrator(change))
             .map(command)
-            .chain([FIND.to_owned(), older::SEND.to_owned()])
+            .chain(reads)
             .collect();
         assert_eq!(contract["user_commands"], serde_json::json!(user_commands));
     }
