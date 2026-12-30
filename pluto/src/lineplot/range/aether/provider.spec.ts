@@ -216,6 +216,39 @@ describe("Provider", () => {
     expect(provider.state.hovered?.key).toEqual(ranges[1].key);
   });
 
+  describe("tooltip of a range in another year", () => {
+    const tooltipOf = async (span: TimeSpan) => {
+      const [{ timeRange }] = await createRanges(createAnchor(), [[0, span.seconds]]);
+      const recorder = canvasTest.record();
+      const { provider, point } = mount(recorder);
+      point({ x: 500, y: -14 });
+      const texts = (): string[] => {
+        recorder.upper2d.calls.length = 0;
+        draw(provider, renderProps(timeRange));
+        return recorder.upper2d.calls
+          .filter((c) => c.op === "fillText")
+          .map((c) => c.args[0] as string);
+      };
+      return { ...timeRange, texts };
+    };
+    const dateOf = (t: TimeStamp): string =>
+      `${t.toString("date", "local")}, ${t.localYear}`;
+
+    it("shows the year of the start and of the end", async () => {
+      const { start, end, texts } = await tooltipOf(TimeSpan.days(2));
+      const [from, to] = [start, end].map(
+        (t) => `${dateOf(t)} ${t.toString("time", "local")}`,
+      );
+      await pollDrawn(texts).toContain(`${from} to ${to}`);
+    });
+
+    it("shows the date of the start alone for a range within a day", async () => {
+      const { start, end, texts } = await tooltipOf(TimeSpan.seconds(10));
+      const [from, to] = [start, end].map((t) => t.toString("preciseTime", "local"));
+      await pollDrawn(texts).toContain(`${dateOf(start)} ${from} to ${to}`);
+    });
+  });
+
   it("keeps the range of an open menu hovered as the cursor leaves it", async () => {
     const start = createAnchor();
     const ranges = await createRanges(start, [

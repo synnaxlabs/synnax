@@ -9,10 +9,11 @@
 
 import type { framer, ranger } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { useSpinner } from "@synnaxlabs/lyra/hooks";
+import { useNow, useSpinner } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { compare, type Size, type TimeRange, TimeStamp } from "@synnaxlabs/x";
 import pluralize from "pluralize";
@@ -31,20 +32,21 @@ const LARGEST_FIRST = compare.reverse(
   compare.by<framer.RangeLoss, number>(({ size }) => size.valueOf(), compare.numbers),
 );
 
-const describeSpan = ({ start, end }: TimeRange): string => {
-  const [first, last] = [start, end].map((t) => t.toString("date", "local"));
+const describeSpan = ({ start, end }: TimeRange, now: TimeStamp): string => {
+  const [first, last] = [start, end].map((t) => Telem.Text.formatDate(t, now));
   return first === last ? `on ${first}` : `from ${first} to ${last}`;
 };
 
 const describeSource = (
   { channels, withData, size }: Source,
   stored: TimeRange,
+  now: TimeStamp,
 ): string => {
   const all = pluralize("channel", channels.length, true);
   const holders =
     withData === channels.length ? all : `${withData.toLocaleString()} of ${all}`;
   const saved = `${size.toString("semantic")} of saved data`;
-  return `${holders} with ${saved}, ${describeSpan(stored)}.`;
+  return `${holders} with ${saved}, ${describeSpan(stored, now)}.`;
 };
 
 /** The sizes beside the channels leave out the timestamps that the channels share. */
@@ -102,6 +104,7 @@ export const Outcome = ({
   timeRange,
   ...rest
 }: OutcomeProps): ReactElement => {
+  const now = useNow(Telem.Text.nextMidnight);
   if (timeRange != null && !timeRange.isValid)
     return (
       <SavedData.Outcome>
@@ -117,7 +120,7 @@ export const Outcome = ({
       <SavedData.Outcome>
         <Flex.Box y gap="small">
           <Text.Text>
-            {describeSource(source, source.stored)}
+            {describeSource(source, source.stored, now)}
             {describeTimestamps(source)}
           </Text.Text>
           <Text.Text color={9}>Choose a time to see what will be deleted.</Text.Text>

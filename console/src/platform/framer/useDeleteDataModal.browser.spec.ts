@@ -113,6 +113,15 @@ describe("useDeleteDataModal", () => {
     expect((await findSizedDelete()).textContent).toContain("Delete 160 B");
   });
 
+  it("should show the year of data from another year", async () => {
+    const { ch, at } = await createWritten();
+    await open({ channels: [ch.key] });
+    const day = `${at(1).toString("date", "local")}, ${at(1).localYear}`;
+    expect(
+      await screen.findByText(new RegExp(`saved data, on ${day}\\.`)),
+    ).toBeTruthy();
+  });
+
   it("should delete all the data of the chosen channels alone", async () => {
     const [{ ch }, { ch: other }] = await Promise.all([
       createWritten(),
