@@ -746,6 +746,11 @@ func (a *attachment) subscribe(ctx context.Context, filter string, qos byte) err
 	}
 	token := client.Subscribe(filter, qos, nil)
 	if err := wait(ctx, token, c.operationTimeout); err != nil {
+		// The next connect subscribes to every filter, also when the connection closes
+		// during this subscribe.
+		if ctx.Err() == nil && !client.IsConnectionOpen() {
+			return nil
+		}
 		return err
 	}
 	c.mu.Lock()

@@ -215,6 +215,61 @@ func (c *subscribeStallingClient) Subscribe(
 	return stalledToken{}
 }
 
+// heldSubscribe holds the first subscribe of its factory's clients until the connection
+// of that client closes, so the subscribe fails as it does when the connection closes
+// under it.
+type heldSubscribe struct {
+	taken atomic.Bool
+	// client receives the client whose subscribe is held.
+	client chan paho.Client
+	// release closes to let the held subscribe go on.
+	release chan struct{}
+}
+
+func newHeldSubscribe() *heldSubscribe {
+	return &heldSubscribe{
+		client:  make(chan paho.Client, 1),
+		release: make(chan struct{}),
+	}
+}
+
+func (s *heldSubscribe) factory() driver.Factory {
+	GinkgoHelper()
+	cfg := factoryConfig(64)
+	cfg.NewClient = func(opts *paho.ClientOptions) paho.Client {
+		return &subscribeHoldingClient{Client: paho.NewClient(opts), held: s}
+	}
+	return runFactory(cfg)
+}
+
+// closeUnder waits for the held subscribe, calls closeConn, and lets the subscribe go
+// on once the connection of its client is closed.
+func (s *heldSubscribe) closeUnder(closeConn func()) {
+	GinkgoHelper()
+	var client paho.Client
+	Eventually(s.client).Should(Receive(&client))
+	closeConn()
+	Eventually(client.IsConnectionOpen).Should(BeFalse())
+	close(s.release)
+}
+
+type subscribeHoldingClient struct {
+	paho.Client
+	held *heldSubscribe
+}
+
+func (c *subscribeHoldingClient) Subscribe(
+	topic string,
+	qos byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	if c.held.taken.CompareAndSwap(false, true) {
+		c.held.client <- c.Client
+		<-c.held.release
+	}
+	return c.Client.Subscribe(topic, qos, callback)
+}
+
 // createRack creates a rack that runs the MQTT integration, for the brokers and tasks
 // of one spec.
 func createRack(ctx context.Context) rack.Key {

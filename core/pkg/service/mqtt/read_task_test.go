@@ -872,6 +872,41 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
+		DescribeTable("Should start when the connection closes under its subscribe",
+			func(ctx SpecContext, closeConn func(context.Context)) {
+				data := createChannels(ctx, telem.Float64T)
+				held := newHeldSubscribe()
+				t := newTask(
+					ctx,
+					rackKey,
+					mqtt.ReadTaskType,
+					readConfig(ctx, dev, plainEntry(
+						"plant/line10", field("v", data[0], ""),
+					)),
+				)
+				configured := configure(ctx, held.factory(), t)
+				started := make(chan error, 1)
+				go func() {
+					started <- configured.Exec(
+						ctx, task.Command{Type: "start", Key: "start"},
+					)
+				}()
+				held.closeUnder(func() { closeConn(ctx) })
+				Eventually(started).Should(Receive(BeNil()))
+				Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
+				Eventually(broker.subscriptions).Should(Equal(1))
+				broker.publish("plant/line10", "5", false)
+				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
+					Should(BeEquivalentTo(1))
+			},
+			Entry("for an edit of the broker", func(ctx context.Context) {
+				editBroker(ctx, dev, "client_id", "line-10")
+			}),
+			Entry("for a dropped connection", func(context.Context) {
+				broker.dropClients()
+			}),
+		)
+
 		It("Should fail to start when the broker refuses a topic",
 			func(ctx SpecContext) {
 				data := createChannels(ctx, telem.Float64T)
