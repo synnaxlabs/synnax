@@ -237,8 +237,8 @@ set to an empty file.
   confirm both. If another program may not, the Driver embeds the `openssl` program,
   unpacks it beside the module, and runs that.
 
-The Driver ignores system OpenSSL settings, and exits when the module is missing or
-fails its self-test.
+The Driver ignores system OpenSSL settings, and exits when the shipped module is missing
+or fails its self-test.
 
 ### 2.8 The Console
 
