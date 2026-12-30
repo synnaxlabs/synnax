@@ -19,6 +19,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
+	arcunits "github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	arcjoin "github.com/synnaxlabs/arc/join"
@@ -104,12 +105,22 @@ const (
 )
 
 // outputType returns the type of the output of the calculation of cfg, which result
-// analyzes: the expression's type, or the output channel's when they differ.
+// analyzes: the expression's type, or the output channel's when they differ. An
+// expression with a unit gives the unit of the output channel when that has one, so a
+// result in psi converts to a channel in bar. After a derivative, the channel does not
+// have the unit of the expression.
 func outputType(cfg Config, result AnalysisResult) types.Type {
 	if cfg.Channel.DataType != result.ChanDataType {
 		return types.FromTelem(cfg.Channel.DataType)
 	}
-	return result.ExpressionReturnType
+	t := result.ExpressionReturnType
+	if t.Unit == nil || HasDerivative(cfg.Calculation.Operations) {
+		return t
+	}
+	if in := arcunits.In(t, channel.UnitOf(cfg.Channel, nil)); in.Unit != nil {
+		return in
+	}
+	return t
 }
 
 // Check compiles the calculation of cfg, which result analyzes, against snap, as

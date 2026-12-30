@@ -329,6 +329,29 @@ var _ = Describe("Output", func() {
 		}
 	})
 
+	It("Should give the result in the unit of the output", func(ctx SpecContext) {
+		input := virtual(ctx, telem.Float32T)
+		label := func(ch channel.Channel, unit string) {
+			GinkgoHelper()
+			commit(ctx, func(tx gorp.Tx) error {
+				_, err := svcs.Channel.NewWriter(tx).Apply(
+					ctx,
+					ch.Key(),
+					channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: unit}),
+				)
+				return err
+			})
+		}
+		label(input, "psi")
+		output := calculate(ctx, "return %s", input)
+		label(output, "kPa")
+		openRequest(ctx, live, output)
+		w := openSource(ctx, []channel.Channel{input})
+		out := openStream(output)
+		w.writeOnce(input, floats(0, 100))
+		out.expect(output, floats(0, 689.4757))
+	})
+
 	It("Should take the clock and stamps of its stored primary", func(
 		ctx SpecContext,
 	) {

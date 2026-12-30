@@ -313,9 +313,11 @@ calculated one, so its unit changes at any time. A label has no such limit, beca
 changes no key. Neither has a deploy: until the task restarts, its old writer does send
 the old unit.
 
-**A calculation**: A new unit on its output says that the expression now gives that
-unit. Synnax works the data out at each read, so all of it is in the current unit, and
-each automation of the output keeps the old one (§3.5).
+**A calculation**: A new unit on its output says that the calculation now gives that
+unit. When the expression has a unit of its own, such as psi from its inputs, the result
+converts to the one of the output, and a unit that does not convert is an error. Synnax
+works the data out at each read, so all of it is in the current unit, and each
+automation of the output keeps the old one (§3.5).
 
 **A first unit** on a channel with none converts nothing. The old data stays unlabeled,
 and the channel page offers to label it. It makes the plan of §3.5 too, which lists each
