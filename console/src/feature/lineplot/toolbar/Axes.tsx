@@ -125,9 +125,9 @@ const BoundInput = ({
     grow
     status={refused ? "error" : undefined}
     helpText={refused ? REFUSALS[edge] : undefined}
-    showHelpText={false}
   >
     <Input.Numeric
+      status={refused ? "error" : undefined}
       value={manual ? value : undefined}
       placeholder="Enter a value to override"
       endContent={manual ? undefined : <Input.AutoBadge />}

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { installation } from "@synnaxlabs/client";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -188,9 +189,11 @@ describe("useConnectModal", () => {
       await openConnect([]);
       const trigger = await findDialogTriggerByText("None");
       expect(trigger.getAttribute("aria-invalid")).toBeNull();
-      fireEvent.pointerOver(trigger, { pointerType: "mouse" });
-      const tooltip = await screen.findByRole("tooltip");
-      expectProxyReason(tooltip);
+      const reason = document.getElementById(
+        trigger.getAttribute("aria-describedby") ?? "",
+      );
+      assertDefined(reason, "The reason does not show");
+      expectProxyReason(reason);
       expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
     });
 
