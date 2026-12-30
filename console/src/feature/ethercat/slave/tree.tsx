@@ -90,7 +90,7 @@ const TreeItem = Tree.createItem({
   useRename: useRenameSlave,
   icon: <Icon.Logo.EtherCAT />,
   typeName: "EtherCAT slave",
-  haulItems: PlatformDevice.haulItems,
+  haulItems: Device.haulItems,
   linkable: true,
   children: Device.listChannels,
   Content,
