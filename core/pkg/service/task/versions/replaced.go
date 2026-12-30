@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
@@ -141,7 +142,7 @@ func ImportReplaced[E any](
 		if len(names) == 0 {
 			return nil
 		}
-		return opts.Report(ctx, tx, statuses, ins, status.Status[any]{
+		return report.Write(ctx, tx, opts, statuses, ins, status.Status[any]{
 			Name:    name,
 			Variant: status.VariantWarning,
 			Message: "Imported a task with some outputs disabled",
