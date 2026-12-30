@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -1541,7 +1542,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Table](
 			"search",
 			func(e *Table) []string {
-				return []string{e.Name}
+				return []string{string(e.Name)}
 			},
 		),
 		sibling: group.NewNameIndex(tableName, siblingOf),
@@ -1632,7 +1633,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Table] {

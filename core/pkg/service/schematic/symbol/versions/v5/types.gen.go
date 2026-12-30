@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
@@ -29,6 +30,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a schematic symbol.
 type Key = v4.Key
@@ -1694,16 +1697,16 @@ type Symbol struct {
 	// Key is the unique identifier for this symbol.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the symbol.
-	Name string `json:"name" msgpack:"name"`
-	// Data is the complete symbol specification.
-	Data Spec `json:"data" msgpack:"data"`
-	// Group is the group the symbol sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Project is the project that holds the symbol. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Uses are the schematics that use the symbol and that the caller can read, filled
 	// only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	// Data is the complete symbol specification.
+	Data Spec `json:"data" msgpack:"data"`
+	// Group is the group the symbol sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1735,6 +1738,9 @@ func (s *Symbol) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (s Symbol) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", s.Name)
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(s.Data.Validate(), "data") })
 	return v.Error()
 }

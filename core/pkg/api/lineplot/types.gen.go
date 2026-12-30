@@ -12,11 +12,15 @@
 package lineplot
 
 import (
+	"regexp"
 	"strconv"
 
 	servicelineplot "github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Cursor is a position in an order of line plots: the sort value and the key of a line
 // plot.
@@ -24,7 +28,17 @@ type Cursor struct {
 	// Key is the key of the line plot at the position.
 	Key servicelineplot.Key `json:"key" msgpack:"key"`
 	// Name is the name of the line plot at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *resource.Name `json:"name,omitzero" msgpack:"name,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Cursor) Validate() error {
+	v := validate.New()
+	if c.Name != nil {
+		v.Ternary("name", !validatePattern0.MatchString(string(*c.Name)), "Name must contain text and must not start or end with a space")
+	}
+	return v.Error()
 }
 
 // OrderField is a field that line plots can be sorted by.
@@ -80,6 +94,9 @@ func (r RetrieveRequest) Validate() error {
 	v := validate.New()
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
+	}
+	if r.After != nil {
+		v.Exec(func() error { return validate.PathedError(r.After.Validate(), "after") })
 	}
 	return v.Error()
 }

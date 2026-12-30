@@ -106,7 +106,7 @@ const cursorZSchema = z.object({
   /** key is the key of the log at the position. */
   key: keyZ,
   /** name is the name of the log at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -117,7 +117,7 @@ const logZSchema = z.object({
   /** key is the unique identifier for this log. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the log. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ.min(1, "Name is required"),
   /** channels are the channels displayed in this log. */
   channels: channelEntryZ.array().default(() => []),
   /** timestampPrecision is the precision of displayed timestamps (0-9). */

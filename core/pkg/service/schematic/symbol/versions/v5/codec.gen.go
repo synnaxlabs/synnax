@@ -1139,18 +1139,18 @@ func (s *State) DecodeOrc(r *orc.Reader) error {
 func (s Symbol) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
 	w.String(s.Name)
+	if s.Project != nil {
+		w.Bool(true)
+		w.Write((*s.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	if err := s.Data.EncodeOrc(w); err != nil {
 		return err
 	}
 	if s.Group != nil {
 		w.Bool(true)
 		w.Write((*s.Group)[:])
-	} else {
-		w.Bool(false)
-	}
-	if s.Project != nil {
-		w.Bool(true)
-		w.Write((*s.Project)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -1166,6 +1166,19 @@ func (s *Symbol) DecodeOrc(r *orc.Reader) error {
 	if s.Name, err = r.String(); err != nil {
 		return err
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Project = &hv
+		}
+	}
 	if err = s.Data.DecodeOrc(r); err != nil {
 		return err
 	}
@@ -1180,19 +1193,6 @@ func (s *Symbol) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Group = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv project.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			s.Project = &hv
 		}
 	}
 	return nil

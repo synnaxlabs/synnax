@@ -155,6 +155,8 @@ func (s *Schematic) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":
 		return patch.Value(&s.Name, c.Next())
+	case "ends":
+		return patch.OptionalValue(&s.Ends, c.Next())
 	case "nodes":
 		return patch.EntryFields(&s.Nodes, c.Next())
 	case "edges":
@@ -163,8 +165,6 @@ func (s *Schematic) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&s.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&s.Project, c.Next())
-	case "ends":
-		return patch.OptionalValue(&s.Ends, c.Next())
 	default:
 		return c.UnknownField()
 	}

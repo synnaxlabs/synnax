@@ -95,7 +95,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
   );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name", "group", "project"];
+export const LIST_FIELDS: readonly string[] = ["key", "name", "project", "group"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Symbol): Cursor => ({ key: record.key }),

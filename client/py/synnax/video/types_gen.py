@@ -16,7 +16,13 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, group as group_, project as project_, ranger
+from synnax import (
+    channel as channel_,
+    group as group_,
+    project as project_,
+    ranger,
+    resource,
+)
 from synnax.resource import ID
 from x import filter
 from x.filter import shorthand
@@ -54,7 +60,7 @@ class Video(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     range: ranger.Key | None = None
     group: group_.Key | None = None
@@ -120,7 +126,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class RetrieveResponse(BaseModel):

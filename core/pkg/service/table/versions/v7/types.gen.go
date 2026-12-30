@@ -15,12 +15,14 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/errors"
@@ -30,6 +32,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = v6.Key
@@ -675,7 +679,9 @@ type Table struct {
 	// Key is the unique identifier for this table.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the table.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
+	// Gridlines is when the table shows the thin lines between its cells.
+	Gridlines Gridlines `json:"gridlines" msgpack:"gridlines"`
 	// Rows are the table rows in display order, top to bottom.
 	Rows []Row `json:"rows" msgpack:"rows"`
 	// Columns are the table columns in display order, left to right.
@@ -684,8 +690,6 @@ type Table struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the table.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
-	// Gridlines is when the table shows the thin lines between its cells.
-	Gridlines Gridlines `json:"gridlines" msgpack:"gridlines"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -718,6 +722,9 @@ func (t Table) Validate() error {
 	v := validate.New()
 	v.Ternaryf("gridlines", !t.Gridlines.IsValid(), "invalid gridlines: %v", t.Gridlines)
 	v.NotEmptyString("name", t.Name)
+	if t.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(t.Name)), "Name must contain text and must not start or end with a space")
+	}
 	for i := range t.Rows {
 		v.Exec(func() error { return validate.PathedError(t.Rows[i].Validate(), "rows", strconv.Itoa(i)) })
 	}

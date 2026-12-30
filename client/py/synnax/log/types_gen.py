@@ -21,6 +21,7 @@ from synnax import (
     color as color_,
     group as group_,
     project as project_,
+    resource,
 )
 from synnax.resource import ID
 from x import filter, notation as notation_, telem
@@ -113,7 +114,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class ChannelEntry(BaseModel):
@@ -178,7 +179,7 @@ class Log(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     channels: list[ChannelEntry] = Field(default_factory=list)
     timestamp_precision: int = Field(default=0, ge=0, le=9)
     channel_names_hidden: bool = False

@@ -294,7 +294,7 @@ const cursorZSchema = z.object({
   /** key is the key of the table at the position. */
   key: keyZ,
   /** name is the name of the table at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -351,7 +351,9 @@ const tableZSchema = z.object({
   /** key is the unique identifier for this table. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the table. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ.min(1, "Name is required"),
+  /** gridlines is when the table shows the thin lines between its cells. */
+  gridlines: gridlinesZ.default("always"),
   /** rows are the table rows in display order, top to bottom. */
   rows: rowZ.array().default(() => []),
   /** columns are the table columns in display order, left to right. */
@@ -360,8 +362,6 @@ const tableZSchema = z.object({
   group: zod.nullToUndefined(group.keyZ),
   /** project is the project that holds the table. */
   project: zod.nullToUndefined(project.keyZ),
-  /** gridlines is when the table shows the thin lines between its cells. */
-  gridlines: gridlinesZ.default("always"),
 });
 type TableZSchema = typeof tableZSchema;
 export interface TableZ extends TableZSchema {}

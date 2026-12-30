@@ -534,7 +534,7 @@ const cursorZSchema = z.object({
   /** key is the key of the symbol at the position. */
   key: keyZ,
   /** name is the name of the symbol at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -750,11 +750,7 @@ const symbolZSchema = z.object({
   /** key is the unique identifier for this symbol. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the symbol. */
-  name: z.string().min(1, "Name is required"),
-  /** data is the complete symbol specification. */
-  data: specZ,
-  /** group is the group the symbol sits in, if any. */
-  group: group.keyZ.optional(),
+  name: resource.nameZ.min(1, "Name is required"),
   /** project is the project that holds the symbol. Absent when global. */
   project: project.keyZ.optional(),
   /**
@@ -762,6 +758,10 @@ const symbolZSchema = z.object({
    * only when a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
+  /** data is the complete symbol specification. */
+  data: specZ,
+  /** group is the group the symbol sits in, if any. */
+  group: group.keyZ.optional(),
 });
 type SymbolZSchema = typeof symbolZSchema;
 export interface SymbolZ extends SymbolZSchema {}

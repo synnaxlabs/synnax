@@ -12,14 +12,18 @@
 package v0
 
 import (
+	"regexp"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a video view, represented as a UUID.
 type Key = uuid.UUID
@@ -29,7 +33,7 @@ type Video struct {
 	// Key is the unique identifier for this video view.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the video view.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Channel is the channel whose video the view shows, if any.
 	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
 	// Range is the range that the view opens at. Absent opens at live video.
@@ -45,5 +49,8 @@ type Video struct {
 func (vi Video) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", vi.Name)
+	if vi.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(vi.Name)), "Name must contain text and must not start or end with a space")
+	}
 	return v.Error()
 }

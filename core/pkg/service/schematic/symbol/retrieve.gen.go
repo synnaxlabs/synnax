@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -41,8 +42,8 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 	name                    *gorp.SortedIndex[Key, *Symbol, string]
-	group                   *gorp.KeyReference[Key, *Symbol, group.Key]
 	project                 *gorp.KeyReference[Key, *Symbol, project.Key]
+	group                   *gorp.KeyReference[Key, *Symbol, group.Key]
 	dataStatesEnumeration   *gorp.KeyReference[Key, *Symbol, enumeration.Key]
 	dataLooksFillValueKey   *gorp.KeyReference[Key, *Symbol, color.Key]
 	dataLooksStrokeValueKey *gorp.KeyReference[Key, *Symbol, color.Key]
@@ -59,32 +60,6 @@ func newIndexes() indexes {
 			"name",
 			func(e *Symbol) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Symbol, group.Key]{
-			Name:     "group",
-			Table:    "group",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Place,
-			Targets: func(e *Symbol) []group.Key {
-				if e.Group == nil {
-					return nil
-				}
-				return []group.Key{*e.Group}
-			},
-			Detach: func(e *Symbol, _ group.Key) { e.Group = nil },
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Symbol,
-				to map[group.Key]group.Key,
-			) error {
-				if e.Group != nil {
-					if t, ok := to[*e.Group]; ok {
-						*e.Group = t
-					}
-				}
-				return nil
-			},
-		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Symbol, project.Key]{
 			Name:     "project",
 			Table:    "project",
@@ -106,6 +81,32 @@ func newIndexes() indexes {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Symbol, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Symbol) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Symbol, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Symbol,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
 					}
 				}
 				return nil
@@ -367,7 +368,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Symbol](
 			"search",
 			func(e *Symbol) []string {
-				return []string{e.Name}
+				return []string{string(e.Name)}
 			},
 		),
 		sibling: group.NewNameIndex(tableName, siblingOf),
@@ -413,8 +414,8 @@ func (i indexes) all() []gorp.Index[Key, *Symbol] {
 // gorp.TableConfig.References when opening the underlying table.
 func (i indexes) references() []gorp.Reference[Key, *Symbol] {
 	return []gorp.Reference[Key, *Symbol]{
-		i.group,
 		i.project,
+		i.group,
 		i.dataStatesEnumeration,
 		i.dataLooksFillValueKey,
 		i.dataLooksStrokeValueKey,
@@ -449,7 +450,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Symbol] {
@@ -512,6 +513,23 @@ func MatchKeys(keys ...Key) Filter {
 	}
 }
 
+// MatchProjects returns a filter for symbols
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Symbol] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for symbols whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Symbol] {
+		return r.indexes.project.FilterHolding(has)
+	}
+}
+
 // MatchGroups returns a filter for symbols
 // whose Group matches any of the provided
 // values.
@@ -542,23 +560,6 @@ func setGroup(
 			e.Group = v
 			return e
 		})
-}
-
-// MatchProjects returns a filter for symbols
-// whose Project matches any of the provided
-// values.
-func MatchProjects(vals ...project.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Symbol] {
-		return r.indexes.project.Filter(vals...)
-	}
-}
-
-// MatchHasProject returns a filter for symbols whose
-// Project holds a target when has is true, and holds none when has is false.
-func MatchHasProject(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Symbol] {
-		return r.indexes.project.FilterHolding(has)
-	}
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

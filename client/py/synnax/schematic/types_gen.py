@@ -22,6 +22,7 @@ from synnax import (
     enumeration as enumeration_,
     group as group_,
     project as project_,
+    resource,
     vis,
 )
 from synnax.resource import ID
@@ -478,7 +479,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class EdgeLabel(BaseModel):
@@ -1089,21 +1090,21 @@ class Schematic(BaseModel):
     Attributes:
         key: Is the unique identifier for this schematic.
         name: Is a human-readable name for the schematic.
+        ends: Is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
         nodes: Contains all diagram nodes in the schematic.
         edges: Contains all connections between nodes.
         group: Is the group the schematic sits in, if any.
         project: Is the project that holds the schematic.
-        ends: Is how pipes join a symbol or tank that sets no ends of its own. Absent
-            draws plain ends.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
+    ends: Ends | None = None
     nodes: list[Node] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
-    ends: Ends | None = None
 
     @_override
     def __hash__(self) -> int:

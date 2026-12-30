@@ -467,7 +467,7 @@ const cursorZSchema = z.object({
   /** key is the key of the schematic at the position. */
   key: keyZ,
   /** name is the name of the schematic at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -1299,7 +1299,12 @@ const schematicZSchema = z.object({
   /** key is the unique identifier for this schematic. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the schematic. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ.min(1, "Name is required"),
+  /**
+   * ends is how pipes join a symbol or tank that sets no ends of its own. Absent draws
+   * plain ends.
+   */
+  ends: zod.nullToUndefined(endsZ),
   /** nodes contains all diagram nodes in the schematic. */
   nodes: nodeZ.array().default(() => []),
   /** edges contains all connections between nodes. */
@@ -1308,11 +1313,6 @@ const schematicZSchema = z.object({
   group: zod.nullToUndefined(group.keyZ),
   /** project is the project that holds the schematic. */
   project: zod.nullToUndefined(project.keyZ),
-  /**
-   * ends is how pipes join a symbol or tank that sets no ends of its own. Absent draws
-   * plain ends.
-   */
-  ends: zod.nullToUndefined(endsZ),
 });
 type SchematicZSchema = typeof schematicZSchema;
 export interface SchematicZ extends SchematicZSchema {}

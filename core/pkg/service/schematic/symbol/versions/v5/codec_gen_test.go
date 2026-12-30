@@ -437,69 +437,70 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v5.Symbol{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name:    "test_2",
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Data: v5.Spec{
-					Drawing: v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_5"}},
+					Drawing: v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_6"}},
 					Parts: []v5.Part{
 						{
-							Key:       "test_7",
-							Name:      "test_8",
-							Selectors: []string{"test_9"},
-							Pivot:     new(spatial.XY{X: 11.5, Y: 12.5}),
+							Key:       "test_8",
+							Name:      "test_9",
+							Selectors: []string{"test_10"},
+							Pivot:     new(spatial.XY{X: 12.5, Y: 13.5}),
 						},
 					},
 					Handles: []v5.Handle{
 						{
-							Key:         "test_14",
-							Position:    spatial.XY{X: 16.5, Y: 17.5},
+							Key:         "test_15",
+							Position:    spatial.XY{X: 17.5, Y: 18.5},
 							Orientation: spatial.OuterLocation("top"),
 						},
 					},
 					States: []v5.State{
 						{Variant: v5.EnumerationState{
 							BaseState:   fullyPopulatedBaseState,
-							Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
+							Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
 							Match:       v5.Matcher{Variant: v5.ExactMatcher{}},
-							Default:     22.5,
+							Default:     23.5,
 						}},
 					},
 					Commands: []v5.Command{
 						{
-							Key:   "test_24",
-							Name:  "test_25",
-							State: new(string("test_26")),
-							Value: v5.CommandValue{Variant: v5.FixedCommandValue{Value: 28.5}},
+							Key:   "test_25",
+							Name:  "test_26",
+							State: new(string("test_27")),
+							Value: v5.CommandValue{Variant: v5.FixedCommandValue{Value: 29.5}},
 						},
 					},
 					Looks: []v5.Look{
 						{
-							Key:    "test_30",
-							Part:   new(string("test_31")),
-							When:   new(v5.Condition{Variant: v5.EqualsCondition{State: "test_33", Values: []float64{34.5}}}),
-							Fill:   new(v5.Paint{Variant: v5.EntryPaint{State: "test_36"}}),
-							Stroke: new(v5.Paint{Variant: v5.EntryPaint{State: "test_38"}}),
-							Hidden: new(bool(true)),
-							Motion: new(v5.Motion{Variant: v5.SpinMotion{Rate: 41.5, State: new(string("test_42"))}}),
-							Blink:  new(v5.Blink{Period: telem.TimeSpan(45)}),
+							Key:    "test_31",
+							Part:   new(string("test_32")),
+							When:   new(v5.Condition{Variant: v5.EqualsCondition{State: "test_34", Values: []float64{35.5}}}),
+							Fill:   new(v5.Paint{Variant: v5.EntryPaint{State: "test_37"}}),
+							Stroke: new(v5.Paint{Variant: v5.EntryPaint{State: "test_39"}}),
+							Hidden: new(bool(false)),
+							Motion: new(v5.Motion{Variant: v5.SpinMotion{Rate: 42.5, State: new(string("test_43"))}}),
+							Blink:  new(v5.Blink{Period: telem.TimeSpan(46)}),
 						},
 					},
 					Interactions: []v5.Interaction{
 						{Variant: v5.FireInteraction{
 							BaseInteraction: fullyPopulatedBaseInteraction,
-							Command:         "test_46",
+							Command:         "test_47",
 						}},
 					},
-					Scale:           47.5,
-					StrokeScaled:    false,
-					PreviewViewport: new(spatial.Viewport{Zoom: 50.5, Position: spatial.XY{X: 52.5, Y: 53.5}}),
+					Scale:           48.5,
+					StrokeScaled:    true,
+					PreviewViewport: new(spatial.Viewport{Zoom: 51.5, Position: spatial.XY{X: 53.5, Y: 54.5}}),
 				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567836"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"))),
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"))),
 			}),
 			Entry("zero values", v5.Symbol{
-				Key:  uuid.Nil(),
-				Name: "",
+				Key:     uuid.Nil(),
+				Name:    "",
+				Project: nil,
 				Data: v5.Spec{
 					Drawing:         v5.Drawing{Variant: v5.SVGDrawing{Markup: ""}},
 					Parts:           []v5.Part{},
@@ -512,26 +513,25 @@ var _ = Describe("Codec", func() {
 					StrokeScaled:    false,
 					PreviewViewport: nil,
 				},
-				Group:   nil,
-				Project: nil,
+				Group: nil,
 			}),
 			Entry("empty collections", v5.Symbol{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name:    "test_2",
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Data: v5.Spec{
-					Drawing:         v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_5"}},
+					Drawing:         v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_6"}},
 					Parts:           []v5.Part{},
 					Handles:         []v5.Handle{},
 					States:          []v5.State{},
 					Commands:        []v5.Command{},
 					Looks:           []v5.Look{},
 					Interactions:    []v5.Interaction{},
-					Scale:           12.5,
-					StrokeScaled:    true,
-					PreviewViewport: new(spatial.Viewport{Zoom: 15.5, Position: spatial.XY{X: 17.5, Y: 18.5}}),
+					Scale:           13.5,
+					StrokeScaled:    false,
+					PreviewViewport: new(spatial.Viewport{Zoom: 16.5, Position: spatial.XY{X: 18.5, Y: 19.5}}),
 				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -896,65 +896,65 @@ func BenchmarkEncodeDecodeState(b *testing.B) {
 
 func BenchmarkEncodeDecodeSymbol(b *testing.B) {
 	seed := v5.Symbol{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Name:    "test_2",
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Data: v5.Spec{
-			Drawing: v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_5"}},
+			Drawing: v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_6"}},
 			Parts: []v5.Part{
 				{
-					Key:       "test_7",
-					Name:      "test_8",
-					Selectors: []string{"test_9"},
-					Pivot:     new(spatial.XY{X: 11.5, Y: 12.5}),
+					Key:       "test_8",
+					Name:      "test_9",
+					Selectors: []string{"test_10"},
+					Pivot:     new(spatial.XY{X: 12.5, Y: 13.5}),
 				},
 			},
 			Handles: []v5.Handle{
 				{
-					Key:         "test_14",
-					Position:    spatial.XY{X: 16.5, Y: 17.5},
+					Key:         "test_15",
+					Position:    spatial.XY{X: 17.5, Y: 18.5},
 					Orientation: spatial.OuterLocation("top"),
 				},
 			},
 			States: []v5.State{
 				{Variant: v5.EnumerationState{
 					BaseState:   fullyPopulatedBaseState,
-					Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
+					Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
 					Match:       v5.Matcher{Variant: v5.ExactMatcher{}},
-					Default:     22.5,
+					Default:     23.5,
 				}},
 			},
 			Commands: []v5.Command{
 				{
-					Key:   "test_24",
-					Name:  "test_25",
-					State: new(string("test_26")),
-					Value: v5.CommandValue{Variant: v5.FixedCommandValue{Value: 28.5}},
+					Key:   "test_25",
+					Name:  "test_26",
+					State: new(string("test_27")),
+					Value: v5.CommandValue{Variant: v5.FixedCommandValue{Value: 29.5}},
 				},
 			},
 			Looks: []v5.Look{
 				{
-					Key:    "test_30",
-					Part:   new(string("test_31")),
-					When:   new(v5.Condition{Variant: v5.EqualsCondition{State: "test_33", Values: []float64{34.5}}}),
-					Fill:   new(v5.Paint{Variant: v5.EntryPaint{State: "test_36"}}),
-					Stroke: new(v5.Paint{Variant: v5.EntryPaint{State: "test_38"}}),
-					Hidden: new(bool(true)),
-					Motion: new(v5.Motion{Variant: v5.SpinMotion{Rate: 41.5, State: new(string("test_42"))}}),
-					Blink:  new(v5.Blink{Period: telem.TimeSpan(45)}),
+					Key:    "test_31",
+					Part:   new(string("test_32")),
+					When:   new(v5.Condition{Variant: v5.EqualsCondition{State: "test_34", Values: []float64{35.5}}}),
+					Fill:   new(v5.Paint{Variant: v5.EntryPaint{State: "test_37"}}),
+					Stroke: new(v5.Paint{Variant: v5.EntryPaint{State: "test_39"}}),
+					Hidden: new(bool(false)),
+					Motion: new(v5.Motion{Variant: v5.SpinMotion{Rate: 42.5, State: new(string("test_43"))}}),
+					Blink:  new(v5.Blink{Period: telem.TimeSpan(46)}),
 				},
 			},
 			Interactions: []v5.Interaction{
 				{Variant: v5.FireInteraction{
 					BaseInteraction: fullyPopulatedBaseInteraction,
-					Command:         "test_46",
+					Command:         "test_47",
 				}},
 			},
-			Scale:           47.5,
-			StrokeScaled:    false,
-			PreviewViewport: new(spatial.Viewport{Zoom: 50.5, Position: spatial.XY{X: 52.5, Y: 53.5}}),
+			Scale:           48.5,
+			StrokeScaled:    true,
+			PreviewViewport: new(spatial.Viewport{Zoom: 51.5, Position: spatial.XY{X: 53.5, Y: 54.5}}),
 		},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567836"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"))),
+		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1797,65 +1797,65 @@ func FuzzDecodeState(f *testing.F) {
 func FuzzDecodeSymbol(f *testing.F) {
 	{
 		seed := v5.Symbol{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name:    "test_2",
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Data: v5.Spec{
-				Drawing: v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_5"}},
+				Drawing: v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_6"}},
 				Parts: []v5.Part{
 					{
-						Key:       "test_7",
-						Name:      "test_8",
-						Selectors: []string{"test_9"},
-						Pivot:     new(spatial.XY{X: 11.5, Y: 12.5}),
+						Key:       "test_8",
+						Name:      "test_9",
+						Selectors: []string{"test_10"},
+						Pivot:     new(spatial.XY{X: 12.5, Y: 13.5}),
 					},
 				},
 				Handles: []v5.Handle{
 					{
-						Key:         "test_14",
-						Position:    spatial.XY{X: 16.5, Y: 17.5},
+						Key:         "test_15",
+						Position:    spatial.XY{X: 17.5, Y: 18.5},
 						Orientation: spatial.OuterLocation("top"),
 					},
 				},
 				States: []v5.State{
 					{Variant: v5.EnumerationState{
 						BaseState:   fullyPopulatedBaseState,
-						Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
+						Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
 						Match:       v5.Matcher{Variant: v5.ExactMatcher{}},
-						Default:     22.5,
+						Default:     23.5,
 					}},
 				},
 				Commands: []v5.Command{
 					{
-						Key:   "test_24",
-						Name:  "test_25",
-						State: new(string("test_26")),
-						Value: v5.CommandValue{Variant: v5.FixedCommandValue{Value: 28.5}},
+						Key:   "test_25",
+						Name:  "test_26",
+						State: new(string("test_27")),
+						Value: v5.CommandValue{Variant: v5.FixedCommandValue{Value: 29.5}},
 					},
 				},
 				Looks: []v5.Look{
 					{
-						Key:    "test_30",
-						Part:   new(string("test_31")),
-						When:   new(v5.Condition{Variant: v5.EqualsCondition{State: "test_33", Values: []float64{34.5}}}),
-						Fill:   new(v5.Paint{Variant: v5.EntryPaint{State: "test_36"}}),
-						Stroke: new(v5.Paint{Variant: v5.EntryPaint{State: "test_38"}}),
-						Hidden: new(bool(true)),
-						Motion: new(v5.Motion{Variant: v5.SpinMotion{Rate: 41.5, State: new(string("test_42"))}}),
-						Blink:  new(v5.Blink{Period: telem.TimeSpan(45)}),
+						Key:    "test_31",
+						Part:   new(string("test_32")),
+						When:   new(v5.Condition{Variant: v5.EqualsCondition{State: "test_34", Values: []float64{35.5}}}),
+						Fill:   new(v5.Paint{Variant: v5.EntryPaint{State: "test_37"}}),
+						Stroke: new(v5.Paint{Variant: v5.EntryPaint{State: "test_39"}}),
+						Hidden: new(bool(false)),
+						Motion: new(v5.Motion{Variant: v5.SpinMotion{Rate: 42.5, State: new(string("test_43"))}}),
+						Blink:  new(v5.Blink{Period: telem.TimeSpan(46)}),
 					},
 				},
 				Interactions: []v5.Interaction{
 					{Variant: v5.FireInteraction{
 						BaseInteraction: fullyPopulatedBaseInteraction,
-						Command:         "test_46",
+						Command:         "test_47",
 					}},
 				},
-				Scale:           47.5,
-				StrokeScaled:    false,
-				PreviewViewport: new(spatial.Viewport{Zoom: 50.5, Position: spatial.XY{X: 52.5, Y: 53.5}}),
+				Scale:           48.5,
+				StrokeScaled:    true,
+				PreviewViewport: new(spatial.Viewport{Zoom: 51.5, Position: spatial.XY{X: 53.5, Y: 54.5}}),
 			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567836"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"))),
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1865,8 +1865,9 @@ func FuzzDecodeSymbol(f *testing.F) {
 	}
 	{
 		seed := v5.Symbol{
-			Key:  uuid.Nil(),
-			Name: "",
+			Key:     uuid.Nil(),
+			Name:    "",
+			Project: nil,
 			Data: v5.Spec{
 				Drawing:         v5.Drawing{Variant: v5.SVGDrawing{Markup: ""}},
 				Parts:           []v5.Part{},
@@ -1879,8 +1880,7 @@ func FuzzDecodeSymbol(f *testing.F) {
 				StrokeScaled:    false,
 				PreviewViewport: nil,
 			},
-			Group:   nil,
-			Project: nil,
+			Group: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1890,22 +1890,22 @@ func FuzzDecodeSymbol(f *testing.F) {
 	}
 	{
 		seed := v5.Symbol{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name:    "test_2",
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Data: v5.Spec{
-				Drawing:         v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_5"}},
+				Drawing:         v5.Drawing{Variant: v5.SVGDrawing{Markup: "test_6"}},
 				Parts:           []v5.Part{},
 				Handles:         []v5.Handle{},
 				States:          []v5.State{},
 				Commands:        []v5.Command{},
 				Looks:           []v5.Look{},
 				Interactions:    []v5.Interaction{},
-				Scale:           12.5,
-				StrokeScaled:    true,
-				PreviewViewport: new(spatial.Viewport{Zoom: 15.5, Position: spatial.XY{X: 17.5, Y: 18.5}}),
+				Scale:           13.5,
+				StrokeScaled:    false,
+				PreviewViewport: new(spatial.Viewport{Zoom: 16.5, Position: spatial.XY{X: 18.5, Y: 19.5}}),
 			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

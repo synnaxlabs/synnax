@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -23,12 +24,15 @@ import (
 	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a line plot, represented as a UUID.
 type Key = v10.Key
@@ -631,7 +635,7 @@ type LinePlot struct {
 	// Key is the unique identifier for this line plot.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the line plot.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Title is the plot title configuration.
 	Title Title `json:"title" msgpack:"title"`
 	// Legend is the plot legend configuration.
@@ -685,6 +689,9 @@ func (l *LinePlot) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (l LinePlot) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", l.Name)
+	if l.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(l.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(l.Title.Validate(), "title") })
 	v.Exec(func() error { return validate.PathedError(l.Legend.Validate(), "legend") })
 	v.Exec(func() error { return validate.PathedError(l.Channels.Validate(), "channels") })

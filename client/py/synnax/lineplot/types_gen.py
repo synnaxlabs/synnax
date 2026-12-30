@@ -22,6 +22,7 @@ from synnax import (
     group as group_,
     project as project_,
     ranger,
+    resource,
 )
 from synnax.resource import ID
 from x import filter, spatial, text
@@ -310,7 +311,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class YAxis(BaseModel):
@@ -423,7 +424,7 @@ class LinePlot(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     title: Title = Field(default_factory=lambda: Title())
     legend: Legend = Field(default_factory=lambda: Legend())
     channels: Channels = Field(default_factory=lambda: Channels())

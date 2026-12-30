@@ -720,6 +720,13 @@ Schematic struct {
         @patch
         @search
     }
+    ends    Ends?         {
+        @doc value """
+            is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
+        """
+        @patch
+    }
     nodes   Node[] = [] {
         @doc value "contains all diagram nodes in the schematic."
         @patch
@@ -741,13 +748,6 @@ Schematic struct {
         @ref kind      place
         @ref on_delete cascade
         @ref owner
-    }
-    ends    Ends?         {
-        @doc value """
-            is how pipes join a symbol or tank that sets no ends of its own. Absent
-            draws plain ends.
-        """
-        @patch
     }
 
     action Create {

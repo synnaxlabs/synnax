@@ -176,6 +176,10 @@ Table struct {
         @patch
         @search
     }
+    gridlines Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+        @patch
+    }
     rows      Row[] = [] {
         @doc value "are the table rows in display order, top to bottom."
         @patch
@@ -196,10 +200,6 @@ Table struct {
         @ref kind      place
         @ref on_delete cascade
         @ref owner
-    }
-    gridlines Gridlines = GridlinesAlways {
-        @doc value "is when the table shows the thin lines between its cells."
-        @patch
     }
 
     action Create {
