@@ -34,7 +34,7 @@ import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
-import { deep, errors, url } from "@synnaxlabs/x";
+import { deep, errors, strings, url } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type SubmitEvent,
@@ -447,7 +447,7 @@ export const Login = (): ReactElement => {
           addStatus({
             variant: "error",
             message: "Failed to save session",
-            description: `Your username and password work now. Log in with them. ${errors.fromUnknown(e).message}`,
+            description: `Your username and password work now. Log in with them. ${strings.completeSentence(errors.fromUnknown(e).message)}`,
           });
           return;
         }

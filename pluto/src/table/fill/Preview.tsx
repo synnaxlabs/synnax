@@ -11,7 +11,7 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
-import { byName } from "@/table/fill/useFill";
+import { byName } from "@/table/names";
 import { Preview as Base } from "@/table/preview";
 import { useCurrent } from "@/table/queries";
 import { sizesOf } from "@/table/sizing";
@@ -52,6 +52,6 @@ export const Preview = ({
     named: found == null ? NONE : byName(names, found),
   });
   if (held == null || plan == null) return null;
-  const { grown, cells } = plan;
-  return <Base.Cells cells={cells} sizes={sizesOf(grown)} at={at} />;
+  const { grown, merges, cells } = plan;
+  return <Base.Cells cells={cells} merges={merges} sizes={sizesOf(grown)} at={at} />;
 };

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -55,6 +56,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	UntimedKeys channel.Keys
+	// Units names the unit that the iterator sends each channel in.
+	//
+	// [OPTIONAL] - Defaults to the unit of each channel at the open.
+	Units units.Selection
 }
 
 // Validate ensures that Keys is non-empty and contains no free channels, which cannot

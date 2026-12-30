@@ -84,6 +84,21 @@ var _ = Describe("Units", func() {
 		return out
 	}
 
+	// span returns the range of samples of unit at each second from start to end.
+	span := func(unit uint16, start, end telem.TimeStamp) cesium.UnitRange {
+		return cesium.UnitRange{
+			Unit:      unit,
+			TimeRange: telem.TimeRange{Start: start * s, End: (end-1)*s + 1},
+		}
+	}
+	// goOn returns a span that starts at the end of the one before it, a second before
+	// its first sample.
+	goOn := func(unit uint16, start, end telem.TimeStamp) cesium.UnitRange {
+		u := span(unit, start, end)
+		u.TimeRange.Start = (start-1)*s + 1
+		return u
+	}
+
 	Describe("On a small DB", func() {
 		var (
 			fs        xfs.FS
@@ -132,6 +147,30 @@ var _ = Describe("Units", func() {
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
 			Expect(fr.Get(idx).Series).To(HaveEach(HaveField("Unit", BeZero())))
 		})
+
+		It("Should give the unit of the writer to each series that a write returns",
+			func(ctx SpecContext) {
+				keys := []cesium.ChannelKey{idx, data}
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    testutil.Types(withIndex(idx, data, telem.Float64T)...),
+					Units:    map[cesium.ChannelKey]uint16{idx: bar, data: psi},
+					Clock:    idx,
+					Channels: keys,
+					Start:    10 * s,
+				}))
+				values := telem.NewSeriesV(1.0, 2)
+				values.Unit = bar
+				written, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					keys,
+					[]telem.Series{telem.NewSeriesSecondsTSV(10, 11), values},
+				), nil))
+				Expect(written.Get(data).Series).
+					To(ConsistOf(HaveField("Unit", Equal(psi))))
+				Expect(written.Get(idx).Series).
+					To(ConsistOf(HaveField("Unit", BeZero())))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
 
 		DescribeTable("Should reduce each side of a change of unit alone",
 			func(
@@ -200,6 +239,69 @@ var _ = Describe("Units", func() {
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(fr.Get(data).Series).To(ConsistOf(HaveField("Unit", BeZero())))
 		})
+
+		Describe("DB.Units", func() {
+			BeforeEach(func(ctx SpecContext) {
+				write(ctx, psi, 10, telem.NewSeriesV(1.0, 2, 3))
+				write(ctx, psi, 20, telem.NewSeriesV(4.0, 5))
+				write(ctx, bar, 30, telem.NewSeriesV(6.0, 7))
+				write(ctx, 0, 40, telem.NewSeriesV(8.0))
+				write(ctx, psi, 50, telem.NewSeriesV(9.0))
+			})
+
+			DescribeTable("Should give the stretches of a time range in time order",
+				func(ctx SpecContext, tr telem.TimeRange, want ...cesium.UnitRange) {
+					Expect(db.Units(ctx, data, tr)).To(HaveExactElements(want))
+				},
+				Entry("over every sample", telem.TimeRangeMax,
+					span(psi, 10, 22),
+					span(bar, 30, 32),
+					span(0, 40, 41),
+					span(psi, 50, 51),
+				),
+				Entry("cut at both ends", (11*s).Range(31*s),
+					span(psi, 11, 22),
+					cesium.UnitRange{Unit: bar, TimeRange: (30 * s).Range(31 * s)},
+				),
+				Entry("with no sample", (32*s).Range(40*s)),
+				Entry("of no length", (30*s).Range(30*s)),
+			)
+
+			It("Should give a unit between two stretches of another", func(
+				ctx SpecContext,
+			) {
+				write(ctx, bar, 15, telem.NewSeriesV(3.5))
+				Expect(db.Units(ctx, data, (0 * s).Range(25*s))).
+					To(Equal([]cesium.UnitRange{
+						span(psi, 10, 13),
+						span(bar, 15, 16),
+						span(psi, 20, 22),
+					}))
+			})
+
+			It("Should give nothing for a channel with no samples", func(
+				ctx SpecContext,
+			) {
+				Expect(db.Units(ctx, GenerateChannelKey(), telem.TimeRangeMax)).
+					To(BeEmpty())
+			})
+
+			It("Should return the error of a context that ended", func(
+				ctx SpecContext,
+			) {
+				ended, cancel := context.WithCancel(ctx)
+				cancel()
+				Expect(db.Units(ended, data, telem.TimeRangeMax)).Error().
+					To(MatchError(context.Canceled))
+			})
+		})
+	})
+
+	It("Should fail DB.Units after Close", func(ctx SpecContext) {
+		db := openDBOnFS(ctx, xfs.NewMem())
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(db.Units(ctx, 1, telem.TimeRangeMax)).Error().
+			To(MatchError(cesium.ErrDBClosed))
 	})
 
 	Describe("In a log, a head, and parts", func() {
@@ -275,6 +377,129 @@ var _ = Describe("Units", func() {
 			Entry("in the log", false),
 			Entry("in parts", true),
 		)
+
+		It(
+			"Should leave out a unit whose first sample comes after the time range",
+			func(
+				ctx SpecContext,
+			) {
+				expectUnits := func() {
+					GinkgoHelper()
+					Expect(r.db.Units(ctx, data, (10 * s).Range(13*s))).
+						To(Equal([]cesium.UnitRange{span(psi, 10, 13)}))
+					Expect(r.db.Units(ctx, data, (12*s + 1).Range(13*s))).To(BeEmpty())
+				}
+				expectUnits()
+				park(ctx)
+				r.reopen(ctx)
+				expectUnits()
+			},
+		)
+
+		It("Should return the error of a part that it cannot read", func(
+			ctx SpecContext,
+		) {
+			park(ctx)
+			r.reopen(ctx)
+			r.hook.set(0, nil, errPartLoad)
+			Expect(r.db.Units(ctx, data, telem.TimeRangeMax)).Error().To(SatisfyAll(
+				MatchError(errPartLoad),
+				MatchError(ContainSubstring("channel 2 in parts")),
+			))
+			r.hook.set(0, nil, nil)
+			Expect(
+				r.db.Units(ctx, data, telem.TimeRangeMax),
+			).To(Equal([]cesium.UnitRange{
+				span(psi, 10, 13), goOn(bar, 13, 16), goOn(0, 16, 19),
+			}))
+		})
+	})
+
+	It("Should keep the unit of each group over a rewrite and a reopen", func(
+		ctx SpecContext,
+	) {
+		const (
+			n   = 4 << 13
+			raw = n * 8
+			// far is past the span bound of a segment, so a stamp there seals it.
+			far = 1 << 22
+		)
+		var (
+			fs    = xfs.NewMem()
+			lease = &clockLease{}
+			a, b  = GenerateChannelKey(), GenerateChannelKey()
+			db    *cesium.DB
+			stop  func()
+		)
+		open := func() {
+			GinkgoHelper()
+			db = openDBOnFS(ctx, fs,
+				cesium.WithClockKeys(lease.take),
+				cesium.WithGCConfig(rewrite.GCConfig{Rate: 1 << 30}),
+				cesium.WithRewriteRoom(func() telem.Size { return math.MaxInt64 }),
+			)
+			db.SetRecordedClocks(nil)
+			stop = StartRun(db.Run)
+		}
+		closeDB := func() {
+			GinkgoHelper()
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+		}
+		open()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{
+				{Keys: []cesium.ChannelKey{a}},
+				{Keys: []cesium.ChannelKey{b}},
+			},
+			Types: map[cesium.ChannelKey]telem.DataType{
+				a: telem.Float64T,
+				b: telem.Float64T,
+			},
+			Units: map[cesium.ChannelKey]uint16{a: psi, b: bar},
+			Start: s,
+		}))
+		clocks := map[cesium.ChannelKey]cesium.ChannelKey{
+			a: w.Clocks()[0],
+			b: w.Clocks()[1],
+		}
+		write := func(start, count int, keys ...cesium.ChannelKey) {
+			GinkgoHelper()
+			var fr cesium.Frame
+			for _, key := range keys {
+				fr = fr.Append(
+					clocks[key],
+					packedSamples(count, func(i int) telem.TimeStamp {
+						return telem.TimeStamp(start+i) * s
+					}),
+				)
+				fr = fr.Append(key, packedSamples(count, func(i int) float64 {
+					return float64(i / 4096)
+				}))
+			}
+			mustWrite(ctx, w, fr)
+			mustCommit(ctx, w)
+		}
+		write(1, n, a, b)
+		write(1+n, n, b)
+		write(far, 1, a, b)
+		// Only a durable segment can be rewritten.
+		Expect(w.Sync(ctx)).To(Succeed())
+		for _, key := range []cesium.ChannelKey{a, b} {
+			Eventually(func() int64 { return slices.Max(segmentSizes(fs, key)) }).
+				Should(BeNumerically("<", raw/2))
+		}
+		Expect(w.Close(ctx)).To(Succeed())
+		for range 2 {
+			closeDB()
+			open()
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, a, b))
+			Expect(fr.Get(a).Series).To(HaveEach(HaveField("Unit", psi)))
+			Expect(fr.Get(a).Len()).To(Equal(int64(n + 1)))
+			Expect(fr.Get(b).Series).To(HaveEach(HaveField("Unit", bar)))
+			Expect(fr.Get(b).Len()).To(Equal(int64(2*n + 1)))
+		}
+		closeDB()
 	})
 
 	DescribeTable("Should keep the unit of a segment that a rewrite copies",

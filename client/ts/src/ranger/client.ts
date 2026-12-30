@@ -356,6 +356,8 @@ export class Client extends query.Retriever<
     // last child leaves.
     cache.listen({
       ...listener,
+      // onChange below reads the actions of every range.
+      skim: undefined,
       onChange: (frames) => {
         listener.onChange(frames);
         frames.forEach(({ actions }) =>

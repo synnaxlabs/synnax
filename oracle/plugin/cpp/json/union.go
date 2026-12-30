@@ -101,8 +101,7 @@ func (p *Plugin) variantSerializer(
 	if payload, ok := v.Type.Resolve(data.table); ok {
 		if v.Inline {
 			pform := resolution.MustForm[resolution.StructForm](payload)
-			fields := append(slices.Clone(declared), pform.Fields...)
-			for _, f := range fields {
+			for _, f := range slices.Concat(declared, pform.Fields) {
 				s.Fields = append(s.Fields, p.processField(f, payload, data))
 			}
 			checked := variantChecked(form, pform, declared, data)
@@ -131,8 +130,10 @@ func variantChecked(
 	declared []resolution.Field,
 	data *templateData,
 ) []resolution.Field {
-	bases := append(slices.Clone(form.Extends), pform.Extends...)
-	parents := resolution.InheritedFields(bases, data.table)
+	parents := resolution.InheritedFields(
+		slices.Concat(form.Extends, pform.Extends),
+		data.table,
+	)
 	checked := slices.Clone(declared)
 	for _, f := range pform.Fields {
 		if pf, ok := parents[f.Name]; ok {

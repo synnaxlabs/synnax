@@ -199,6 +199,8 @@ Channel::to_proto() const {
     }
     if (this->path.has_value()) pb.set_path(*this->path);
     pb.set_description(this->description);
+    pb.set_unit(this->unit);
+    pb.set_unit_key(this->unit_key);
     return {pb, x::errors::NIL};
 }
 
@@ -222,6 +224,12 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     }
     if (pb.has_path()) cpp.path = pb.path();
     cpp.description = pb.description();
+    cpp.unit = pb.unit();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());
+        if (err) return {{}, err};
+        cpp.unit_key = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

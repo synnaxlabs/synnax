@@ -58,12 +58,6 @@ const commandName = (c: WriteChannel, identifier: string): string =>
     ? c.cmdChannelName
     : `${identifier}_${c.port}_cmd`;
 
-/** The name a channel's state channel shows by. */
-const stateName = (c: WriteChannel, identifier: string): string =>
-  primitive.isNonZero(c.stateChannelName)
-    ? c.stateChannelName
-    : `${identifier}_${c.port}_state`;
-
 interface ChannelListItemProps extends Task.ChannelListItemProps {
   device: Device.View;
 }
@@ -84,22 +78,12 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
   const [scaling, setScaling] = useState(false);
   const scalePath =
     type === "analog" ? deep.variant(entry, "type", type).scale : undefined;
-  const defaultName = Task.usePlannedChannelName(
-    entry.cmdChannel,
-    commandName(item, identifier),
-  );
-  const stateDefaultName = Task.usePlannedChannelName(
-    entry.stateChannel,
-    stateName(item, identifier),
-  );
   const listItem = (
     <Task.Views.ListChannelItem
       {...rest}
       path={entry}
       channel={cmdChannel}
-      defaultName={defaultName}
       stateChannel={stateChannel}
-      stateDefaultName={stateDefaultName}
       skipped={disabled}
       selectable
     >
@@ -161,9 +145,8 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
       {scaling && scalePath != null && (
         <Scale.Drawer
           path={scalePath}
-          channel={cmdChannel}
+          channelPath={entry.cmdChannel}
           stateChannel={stateChannel}
-          defaultName={defaultName}
           channels={path.config.channels}
           unit="V"
           range={Device.DAC_RANGES[model]}
@@ -257,7 +240,6 @@ const ChannelList = ({ device }: ChannelListProps) => {
       channelColumns={Task.Views.LIST_WRITE_CHANNEL_COLUMNS}
       checkable
       contextMenuItems={Task.writeChannelContextMenuItems}
-      resolve={null}
       map={map}
     />
   );

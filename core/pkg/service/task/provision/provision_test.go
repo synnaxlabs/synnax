@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -209,10 +210,22 @@ func apply(
 
 func plan(ctx SpecContext, t task.Task) (slots []task.ChannelSlot, err error) {
 	err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		slots, err = svc.Plan(ctx, snap, t)
+		planned, err := svc.Plan(ctx, snap, t)
+		slots = lo.Map(
+			planned,
+			func(p provision.PlannedSlot, _ int) task.ChannelSlot { return p.Slot },
+		)
 		return err
 	})
 	return slots, err
+}
+
+// store saves t with no deploy.
+func store(ctx SpecContext, t *task.Task) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return tasks.NewWriter(tx).Create(ctx, t)
+	})).To(Succeed())
 }
 
 // setAt returns the action that sets the field at path of the config.
@@ -596,7 +609,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.1.channel")),
 					MatchError(ContainSubstring(
 						"AIN0 and AIN2 both use channel "+ch.Name+
-							". Give each its own channel, or switch one off, then deploy the task",
+							". Give each its own channel, or switch one off, then deploy the task.",
 					)),
 				))
 			})
@@ -700,7 +713,8 @@ var _ = Describe("Service", func() {
 					sameKey,
 					MatchError(ContainSubstring("AIN0 ("+ch.Name+") and AIN2 (")),
 					MatchError(ContainSubstring(
-						"Remove both, add them again with the channels they had",
+						"Remove both, add them again with the channels they had, then deploy "+
+							"the task.",
 					)),
 				))
 				var after task.Task
@@ -946,7 +960,7 @@ var _ = Describe("Service", func() {
 		) {
 			t := writeTask(dev, digital("a", "DIO4"), analog("b", "DAC0"))
 			Expect(create(ctx, &t)).To(Succeed())
-			offers := HaveField("DataTypes", ContainElement(telem.BooleanT))
+			offers := HaveField("Accepts", ContainElement(telem.BooleanT))
 			Expect(
 				plan(ctx, t),
 			).To(HaveExactElements(offers, offers, Not(offers), Not(offers)))
@@ -955,7 +969,7 @@ var _ = Describe("Service", func() {
 		It("Should not offer a channel that holds no numbers", func(ctx SpecContext) {
 			t := writeTask(dev, digital("a", "DIO4"), analog("b", "DAC0"))
 			Expect(create(ctx, &t)).To(Succeed())
-			Expect(plan(ctx, t)).To(HaveEach(HaveField("DataTypes", Not(ContainElement(
+			Expect(plan(ctx, t)).To(HaveEach(HaveField("Accepts", Not(ContainElement(
 				BeElementOf(telem.StringT, telem.JSONT, telem.VideoT, telem.TimestampT),
 			)))))
 		})
@@ -978,8 +992,8 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.0."+path)),
 					MatchError(ContainSubstring(
 						"channel "+ch.Name+" holds "+string(ch.DataType)+", but "+
-							reason+". Pick another channel or New channel, then "+
-							"deploy the task",
+							reason+". Pick another channel or Create channel, then "+
+							"deploy the task.",
 					)),
 				))
 				Expect(retrieveChannel(ctx, ch.Key())).To(Equal(ch))
@@ -1310,8 +1324,8 @@ var _ = Describe("Service", func() {
 			).To(Equal([]string{"config", "channels", "a", "channel"}))
 			Expect(slots[1].Path).
 				To(Equal([]string{"config", "channels", "a", "raw", "channel"}))
-			Expect(slots[0].DataTypes).ToNot(ContainElement(telem.Uint8T))
-			Expect(slots[2].DataTypes).To(ContainElements(telem.Uint8T, telem.Float32T))
+			Expect(slots[0].Accepts).ToNot(ContainElement(telem.Uint8T))
+			Expect(slots[2].Accepts).To(ContainElements(telem.Uint8T, telem.Float32T))
 			names := []string{slots[0].Name, slots[1].Name, slots[2].Name}
 			Expect(names).
 				To(Equal([]string{id + "_AIN0_2", id + "_AIN0_2_raw", id + "_DIO4"}))
@@ -1343,10 +1357,160 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			slots := MustSucceed(plan(ctx, t))
 			Expect(slots).To(HaveLen(3))
-			Expect(slots[0].DataTypes).To(ContainElement(telem.Float32T))
-			Expect(slots[1].DataTypes).To(ContainElement(telem.Float32T))
+			Expect(slots[0].Accepts).To(ContainElement(telem.Float32T))
+			Expect(slots[1].Accepts).To(ContainElement(telem.Float32T))
 			Expect(slots[2].Name).To(Equal(id + "_AIN4"))
 			Expect(apply(ctx, t.Key)).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		// answer is what a slot says of its channel.
+		type answer struct {
+			name     string
+			dataType telem.DataType
+		}
+		answers := func(ctx SpecContext, t task.Task) []answer {
+			GinkgoHelper()
+			return lo.Map(
+				MustSucceed(plan(ctx, t)),
+				func(s task.ChannelSlot, _ int) answer {
+					return answer{s.Name, lo.FromPtr(s.DataType)}
+				},
+			)
+		}
+
+		It("Should say what each slot has after the deploy", func(ctx SpecContext) {
+			id := newIdentifier()
+			hold := func(dataType telem.DataType) entry {
+				return entry{
+					"channel": createChannel(
+						ctx,
+						channel.Channel{DataType: dataType},
+					).Key(),
+				}
+			}
+			off := entry{"disabled": true}
+			t := readTask(
+				createDevice(ctx, id),
+				analog("new", "AIN0"),
+				analog("kept", "AIN1", hold(telem.Float64T)),
+				analog("changed", "AIN2", hold(telem.Int16T)),
+				analog("refused", "AIN3", hold(telem.StringT)),
+				analog("off, held", "AIN4", hold(telem.Int16T), off),
+				analog("off", "AIN5", off),
+			)
+			store(ctx, &t)
+			Expect(answers(ctx, t)).To(Equal([]answer{
+				{id + "_AIN0", telem.Float32T},
+				{"", telem.Float64T},
+				{"", telem.Float32T},
+				{"", telem.StringT},
+				{"", telem.Int16T},
+				{id + "_AIN5", ""},
+			}))
+		})
+
+		It("Should say what is known of an entry that is not ready", func(
+			ctx SpecContext,
+		) {
+			held := createChannel(ctx, channel.Channel{DataType: telem.Float64T})
+			typed := "c" + uuid.New().String()[:8]
+			t := task.Task{
+				Name: uuid.New().String(),
+				Type: "ni_analog_read",
+				Config: msgpack.EncodedJSON{"channels": []entry{
+					{"key": "a", "type": "ai_voltage", "raw": entry{"channel": 0}},
+					{
+						"key": "b", "type": "ai_voltage", "name": typed,
+						"raw": entry{"channel": 0},
+					},
+					{"key": "c", "type": "ai_voltage", "channel": held.Key()},
+				}},
+			}
+			store(ctx, &t)
+			Expect(answers(ctx, t)).To(Equal([]answer{
+				{}, {}, {name: typed}, {name: typed + "_raw"}, {"", telem.Float64T},
+			}))
+			Expect(apply(ctx, t.Key)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("config.channels.0.device: choose a device"),
+				),
+			))
+		})
+
+		It("Should number the names of disabled entries after the others", func(
+			ctx SpecContext,
+		) {
+			id := newIdentifier()
+			off := entry{"disabled": true, "raw": entry{"channel": 0}}
+			t := readTask(
+				createDevice(ctx, id),
+				analog("a", "AIN0", off),
+				analog("b", "AIN0"),
+				analog("c", "AIN0", off),
+			)
+			store(ctx, &t)
+			Expect(answers(ctx, t)).To(Equal([]answer{
+				{name: id + "_AIN0_2"},
+				{name: id + "_AIN0_2_raw"},
+				{id + "_AIN0", telem.Float32T},
+				{name: id + "_AIN0_2"},
+				{name: id + "_AIN0_2_raw"},
+			}))
+			after := MustSucceed(apply(ctx, t.Key))
+			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Name).
+				To(Equal(id + "_AIN0"))
+		})
+
+		It("Should give each slot of one channel the type that the last one sets", func(
+			ctx SpecContext,
+		) {
+			held := createChannel(ctx, channel.Channel{DataType: telem.Int16T}).Key()
+			t := readTask(
+				createDevice(ctx, newIdentifier()),
+				digital("a", "DIO4", entry{"channel": held}),
+				analog("b", "AIN0", entry{"channel": held}),
+			)
+			store(ctx, &t)
+			Expect(answers(ctx, t)).To(Equal([]answer{
+				{"", telem.Float32T}, {"", telem.Float32T},
+			}))
+		})
+
+		It("Should keep the slots with no names when the folder takes no channel", func(
+			ctx SpecContext,
+		) {
+			t := readTask(
+				createDevice(ctx, newIdentifier()),
+				analog("a", "AIN0"), analog("b", "AIN1", entry{"disabled": true}),
+			)
+			store(ctx, &t)
+			t.ChannelGroup = createFolder(ctx, createProject(ctx))
+			Expect(answers(ctx, t)).To(Equal([]answer{{}, {}}))
+		})
+
+		It("Should plan the edit of a transaction, with the key of each channel", func(
+			ctx SpecContext,
+		) {
+			id := newIdentifier()
+			held := createChannel(ctx, channel.Channel{}).Key()
+			t := readTask(createDevice(ctx, id), analog("a", "AIN0"))
+			store(ctx, &t)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				MustSucceed(tasks.NewWriter(tx).Apply(ctx, t.Key, setAt([]entry{
+					analog("a", "AIN0", entry{"channel": held}), analog("b", "AIN1"),
+				}, "channels")))
+				var edited task.Task
+				Expect(tasks.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&edited).
+					Exec(ctx, tx)).To(Succeed())
+				planned := MustSucceed(svc.Plan(ctx, tx, edited))
+				Expect(planned).To(HaveLen(2))
+				Expect(planned[0].Channel).To(Equal(held))
+				Expect(planned[0].Slot.Name).To(BeEmpty())
+				Expect(planned[1].Channel).To(BeZero())
+				Expect(planned[1].Slot.Name).To(Equal(id + "_AIN1"))
+				return nil
+			})).To(Succeed())
 		})
 	})
 })

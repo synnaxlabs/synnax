@@ -182,7 +182,13 @@ protected:
 /// @brief it should pair each state channel with the command channel that names it, not
 /// with the channel at the same position.
 TEST_F(EtherCATWriteTest, StateChannelPairsWithItsOwnCommandChannel) {
-    auto cmd_1 = this->create_cmd_channel("cmd_1", x::telem::INT16_T);
+    synnax::channel::Channel cmd_1{
+        .name = make_unique_channel_name("cmd_1"),
+        .data_type = x::telem::INT16_T,
+        .is_virtual = true,
+        .unit = "psi",
+    };
+    ASSERT_NIL(this->client->channels.create(cmd_1));
     auto cmd_2 = this->create_cmd_channel("cmd_2", x::telem::INT32_T);
     auto state_2 = this->create_cmd_channel("state_2", x::telem::INT32_T);
 
@@ -201,6 +207,8 @@ TEST_F(EtherCATWriteTest, StateChannelPairsWithItsOwnCommandChannel) {
     ASSERT_EQ(outs.size(), 2);
     EXPECT_EQ(outs[0].command, cmd_1.key);
     EXPECT_EQ(outs[0].name, cmd_1.name);
+    EXPECT_EQ(outs[0].unit.text, "psi");
+    EXPECT_EQ(outs[0].unit.key, cmd_1.unit_key);
     EXPECT_EQ(outs[0].data_type, x::telem::INT16_T);
     EXPECT_FALSE(outs[0].state.has_value());
     EXPECT_EQ(outs[1].command, cmd_2.key);
@@ -473,9 +481,12 @@ TEST_F(EtherCATWriteTest, SinkHoldsItsEntriesUntilItStops) {
     );
     ASSERT_NIL_P(this->outputs.claim(
         press,
-        this->saved_slave.key.to_string(),
-        this->saved_slave.name,
-        {{.key = "0x7000:01", .name = "entry 0x7000:01"}}
+        {{
+            .serial = this->saved_slave.key.to_string(),
+            .device = this->saved_slave.name,
+            .key = "0x7000:01",
+            .name = "entry 0x7000:01",
+        }}
     ));
     ASSERT_NIL(first.stop());
     ASSERT_NIL(second.start("start_cmd", this->cancel));

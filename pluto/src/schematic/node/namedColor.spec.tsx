@@ -65,12 +65,12 @@ const REGISTRY = {
     stringValue.StringValue.z,
   ),
   ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) =>
-    drawn.set("value text", s.color),
+    drawn.set("value text", s.look.color),
   ),
   ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) => {
     drawn.set("scale level", s.color);
     drawn.set("scale axis", s.axisColor);
-    drawn.set("scale text", s.textColor);
+    drawn.set("scale text", s.look.color);
   }),
 };
 

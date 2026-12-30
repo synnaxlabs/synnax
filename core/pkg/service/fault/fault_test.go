@@ -339,7 +339,7 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("clean the files, or the ends of files, that"),
 				ContainSubstring("or for old logs a later log switch"),
 				ContainSubstring("clears at the next start that does not report"),
-				ContainSubstring("disk failed a removal"),
+				HaveSuffix("disk failed a removal."),
 			),
 		),
 		Entry(
@@ -371,7 +371,7 @@ var _ = Describe("Reporter", func() {
 			SatisfyAll(
 				ContainSubstring("Storage failed to sync its log"),
 				ContainSubstring("until the next restart of the Core"),
-				ContainSubstring("the log failed a sync"),
+				ContainSubstring("The log failed a sync"),
 			),
 		),
 		Entry(
@@ -396,7 +396,7 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("stop the Core and run `synnax repair`"),
 				ContainSubstring("keeps each record of the part that reads"),
 				ContainSubstring("lists the channels that can lack samples"),
-				ContainSubstring("chunk at 4096 fails its check"),
+				HaveSuffix("chunk at 4096 fails its check."),
 			),
 		),
 		Entry(
@@ -412,7 +412,7 @@ var _ = Describe("Reporter", func() {
 				),
 				ContainSubstring("Check the free space and the health of the disk"),
 				ContainSubstring("that succeeds clears this status"),
-				ContainSubstring("disk failed a sync"),
+				HaveSuffix("disk failed a sync."),
 			),
 		),
 		Entry(
@@ -463,7 +463,7 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("their samples are not in the new storage layout"),
 				ContainSubstring("Keep the files to read them"),
 				ContainSubstring("then delete this status"),
-				ContainSubstring("1/index.domain (channel 1, time range unknown)"),
+				HaveSuffix("1/index.domain (channel 1, time range unknown)."),
 			),
 		),
 		Entry(
@@ -479,8 +479,8 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("no Core reads them"),
 				ContainSubstring("and from each channel directory in it"),
 				ContainSubstring("clears once they are gone"),
-				ContainSubstring("end with .00000000000000ab.undone or "+
-					".00000000000000cd.undone"),
+				HaveSuffix("end with .00000000000000ab.undone or "+
+					".00000000000000cd.undone."),
 			),
 		),
 	)

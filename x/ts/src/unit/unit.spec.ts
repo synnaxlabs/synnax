@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { DataType } from "@/telem";
 import { unit } from "@/unit";
 
 // The Core gives the same answers. The canonical copies live in x/testdata/unit.
@@ -40,6 +41,42 @@ describe("unit", () => {
         expect(unit.find(text)?.symbol ?? null).toBe(symbol);
       },
     );
+  });
+
+  describe("normalize", () => {
+    it.each([
+      { text: " PSI ", expected: "psi" },
+      { text: "pounds per square inch", expected: "psi" },
+      { text: " widgets ", expected: "widgets" },
+      { text: "", expected: "" },
+    ])("should turn '$text' into '$expected'", ({ text, expected }) => {
+      expect(unit.normalize(text)).toBe(expected);
+    });
+  });
+
+  describe("measures", () => {
+    it.each([
+      DataType.FLOAT32,
+      DataType.FLOAT64,
+      DataType.INT8,
+      DataType.INT64,
+      DataType.UINT8,
+      DataType.UINT64,
+    ])("should be true for %s", (dataType) => {
+      expect(unit.measures(dataType)).toBe(true);
+    });
+
+    it.each([
+      DataType.BOOLEAN,
+      DataType.TIMESTAMP,
+      DataType.UUID,
+      DataType.STRING,
+      DataType.JSON,
+      DataType.BYTES,
+      DataType.VIDEO,
+    ])("should be false for %s", (dataType) => {
+      expect(unit.measures(dataType)).toBe(false);
+    });
   });
 
   describe("differ", () => {

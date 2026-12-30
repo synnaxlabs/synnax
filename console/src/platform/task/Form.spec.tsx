@@ -85,8 +85,16 @@ const INITIAL_VALUES = {
   config: { channels: [] },
 };
 
-/** Deploys with no device, since the Core makes no channels for a task of its type. */
-const DEPLOYABLE_VALUES = { ...INITIAL_VALUES, type: "http_read" };
+/** @returns values that deploy: a task on a server, with no endpoint. */
+const deployableOn = (device: string) => ({
+  ...INITIAL_VALUES,
+  type: "http_read",
+  config: { channels: [], device },
+});
+
+const HTTP_SERVER = uuid.create();
+
+const DEPLOYABLE_VALUES = deployableOn(HTTP_SERVER);
 
 const createRenderer = ({
   showControls = true,
@@ -146,12 +154,31 @@ const createServers = async (client: Synnax, rack: rack.Key, keys: string[]) =>
     })),
   );
 
+/**
+ * Creates an HTTP server on a new rack. The Core puts a task on the rack of its server.
+ * @returns the rack, and the values of a task that deploys.
+ */
+const createHTTPServer = async (client: Synnax, key: string = uuid.create()) => {
+  const rack = await client.racks.create({
+    name: uniqueName("rack"),
+    integrations: ["http"],
+  });
+  await client.http.servers.create({
+    key,
+    rack: rack.key,
+    name: uniqueName("server"),
+    address: { host: "http.example.com" },
+  });
+  return { rack, values: deployableOn(key) };
+};
+
 describe("wrapForm", () => {
   // The Core refuses a config that names a device it does not hold.
   beforeAll(async () => {
     const client = createTestClient();
     const rack = await client.racks.create({ name: uniqueName("rack") });
     await createServers(client, rack.key, Object.values(DEVICES));
+    await createHTTPServer(client, HTTP_SERVER);
   });
 
   it("should produce a renderer whose displayName references the child form", () => {
@@ -848,9 +875,9 @@ describe("wrapForm", () => {
         vi.useRealTimers();
       });
       const client = createTestClient();
-      const running = await client.racks.create({ name: uniqueName("rack") });
+      const { rack: running, values } = await createHTTPServer(client);
       const draft = await client.tasks.create(
-        { ...DEPLOYABLE_VALUES, rack: running.key },
+        { ...values, rack: running.key },
         undefined,
         { renameIfTaken: true },
       );
@@ -1035,9 +1062,8 @@ describe("wrapForm", () => {
     describe("while the Driver starts", () => {
       const startWhileDriverStarts = async (coreMakesChannels: boolean) => {
         const client = createTestClient();
-        const { key: rackKey } = await client.racks.create({
-          name: uniqueName("starting"),
-        });
+        const { rack: starting, values } = await createHTTPServer(client);
+        const rackKey = starting.key;
         const setDriver = async (running: boolean) =>
           await client.statuses.set({
             owner: rack.resourceID(rackKey),
@@ -1048,14 +1074,8 @@ describe("wrapForm", () => {
             details: { running },
           });
         await setDriver(false);
-        const server = uuid.create();
-        await createServers(client, rackKey, [server]);
         const draft = await client.tasks.create(
-          {
-            ...INITIAL_VALUES,
-            rack: coreMakesChannels ? rackKey : undefined,
-            config: { ...INITIAL_VALUES.config, device: server },
-          },
+          { ...values, rack: coreMakesChannels ? rackKey : undefined },
           undefined,
           { renameIfTaken: true },
         );
@@ -1105,8 +1125,8 @@ describe("wrapForm", () => {
   it("should log no failed read of the channel slots once the form closes", async () => {
     const client = createTestClient();
     const { key: taskKey } = await createTask(client);
-    const answer = Promise.withResolvers<task.ChannelSlot[]>();
-    const read = vi.spyOn(client.tasks, "retrieveChannelSlots");
+    const answer = Promise.withResolvers<task.ChannelSlots | null>();
+    const read = vi.spyOn(client.tasks.channelSlots, "retrieve");
     onTestFinished(() => read.mockRestore());
     read.mockReturnValue(answer.promise);
     await renderTaskFormTab(createRenderer({ onConfigure: null }), { client, taskKey });
@@ -1353,8 +1373,8 @@ describe("deploy with the form closed", () => {
 
   it("should store what onConfigure fills and pin that config", async () => {
     const client = createTestClient();
-    const rack = await client.racks.create({ name: uniqueName("rack") });
-    const { key } = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
+    const { rack, values } = await createHTTPServer(client);
+    const { key } = await client.tasks.create(values, undefined, {
       renameIfTaken: true,
     });
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);

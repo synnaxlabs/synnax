@@ -660,6 +660,8 @@ jobs:
       directory: console
       package: console
       shards: 5
+      # A slow runner can take 20 minutes for a shard that usually takes 12.
+      test_timeout: 30
       webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -954,7 +956,7 @@ jobs:
         run: cargo llvm-cov --features desktop --lcov --output-path lcov.info
 
       - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
@@ -1607,7 +1609,7 @@ jobs:
         run: cargo llvm-cov --lcov --output-path lcov.info
 
       - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
@@ -2325,7 +2327,7 @@ jobs:
 
       - name: Send the Codecov statuses
         if: env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         timeout-minutes: 5
         continue-on-error: true
         env:

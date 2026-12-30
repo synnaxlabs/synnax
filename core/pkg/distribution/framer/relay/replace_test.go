@@ -36,9 +36,9 @@ var _ = Describe("Replaces", func() {
 	BeforeEach(func() {
 		writes = confluence.NewStream[relay.Response](10)
 		// The buffer of each streamer holds every frame, so the relay drops none.
-		r = MustSucceed(relay.Open(relay.Config{
+		r = openRelay(relay.Config{
 			Writes: writes, StreamerBufferSize: samples,
-		}))
+		})
 		StartRun(r.Run)
 	})
 	type stream struct {
@@ -155,9 +155,9 @@ var _ = Describe("Replaces", func() {
 	})
 
 	It("Should refuse to replace a streamer of another relay", func() {
-		other := MustSucceed(relay.Open(relay.Config{
+		other := openRelay(relay.Config{
 			Writes: confluence.NewStream[relay.Response](1),
-		}))
+		})
 		DeferCleanup(other.Close)
 		old := MustSucceed(other.NewStreamer(relay.StreamerConfig{}))
 		Expect(r.NewStreamer(relay.StreamerConfig{Replaces: []relay.Streamer{old}})).

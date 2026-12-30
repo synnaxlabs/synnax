@@ -113,6 +113,24 @@ other.
   copy could show a wrong unit.
 - The table draws each result, new rows included, before the release.
 
+## Copy and paste with a spreadsheet
+
+- A copy gives other programs what each cell shows: its text, its value, the name of its
+  state, or the label of its button. In a table, a paste of it still brings the whole
+  cell.
+- Other programs give a table plain text. A table never reads their formats, so a paste
+  keeps the look that a person gave the cells.
+- A text cell takes the text. A readout or a control takes the channel that the text
+  names, and one with no content becomes a text cell when the text names none.
+- **A paste never guesses a channel.** A cell with a channel keeps it when the text
+  names no channel, or several, and a warning lists the names.
+- A list of one column in which each line names one channel can mean two things, so the
+  table asks: **Channels** or **Text**. One name alone goes in as text.
+- A list that goes in as channels goes down from the selected cell, as a drop does. Each
+  line keeps its own row, so a command and its state make two readouts, not one control.
+  An empty line leaves its row alone.
+- A paste of text fills up to 5,000 cells.
+
 ## The fill handle
 
 - A selected block has a handle at its lower right corner while a person edits the
@@ -127,6 +145,30 @@ other.
 - A fill replaces content with no question, as in a spreadsheet: the person sees each
   cell that it covers, and one undo brings the content back.
 - An outer line of the table stays at the edge and does not repeat.
+
+## Merged cells
+
+- **Merge cells** and **Unmerge cells** are in the right-click menu and in the size
+  settings of the panel. They have no key.
+- A merge keeps the first content of the block, and asks first only when more than one
+  cell has content. The rule is the one of a type change.
+- A merged cell never locks its rows and columns. A person can add, delete, and move
+  them under a title. A move that would cut a merged cell lands at the nearest place
+  that cuts none, and the drag shows it there. When columns with a gap between them
+  leave no such place, the move lands where it was asked to.
+- The lines round a merged cell belong to it. They stay round it when a column or a row
+  in it moves, goes, or comes, and the drag shows them there. A cell that moves out
+  takes none of them, and shows again only a line that the merged cell hid. A side with
+  no line stays open. A side with more than one line keeps each one in its row or
+  column.
+- Content is never hidden. When a covered cell gets content, the cells show on their own
+  again.
+- A merged cell is one stop for the arrows, Tab, and Enter. It is one cell in a count, a
+  type change, and a paste. Delete clears it and never removes its row.
+- A paste of one cell keeps a merged cell. A paste of a block brings its own merged
+  cells, and splits the ones that it covers in part.
+- Across the frozen edge it gets shorter while the table scrolls, and its content stays
+  in the middle of what shows.
 
 ## Fills and lines
 
@@ -162,6 +204,9 @@ and there is no fixed set of looks.
   height. So a heading stays over its numbers.
 - A number at the left leaves room for its minus sign, so its first digit stays in place
   for any sign.
+- A row keeps its stored height, whatever its cells hold. Text that does not fit is cut
+  as other text is: one line fades at its end, more lines end with "…", and a tooltip
+  gives all of it.
 - The panel sets both directions with one control. The **Align** menu has only **Left**,
   **Center**, and **Right**, the ones that a column of numbers needs.
 - A change in one direction keeps the place of each cell in the other one.

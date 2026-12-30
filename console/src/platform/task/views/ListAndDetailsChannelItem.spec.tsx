@@ -49,7 +49,6 @@ const renderTareable = async (
     <Task.Views.List<Task.Channel>
       path={path.config.channels}
       createChannel={() => null}
-      resolve={() => null}
       tareable={tareable}
       listItem={Component.renderProp((p) => (
         <Task.Views.ListAndDetailsChannelItem
@@ -93,7 +92,6 @@ const renderItem = (
     <Task.Views.List<Task.Channel>
       path={path.config.channels}
       createChannel={() => null}
-      resolve={() => null}
       listItem={Component.renderProp(ChannelItem)}
     />,
     { values: { config: { channels: [{ key: "a", disabled: false }] } } },
@@ -164,28 +162,9 @@ describe("layouts.ListAndDetailsChannelItem", () => {
     await waitFor(() => expect(screen.getAllByText("No channel")).toHaveLength(1));
   });
 
-  it("should show the name deploying gives a channel that does not exist yet", async () => {
-    await renderItem({ channel: 0, defaultName: "dev1_ai_0" });
-    await waitFor(() => expect(screen.getByText("dev1_ai_0")).toBeTruthy());
-    expect(screen.queryByText("No channel")).toBeNull();
-  });
-
-  it("should show the names deploying gives the command and state channels", async () => {
-    await renderItem({
-      channel: 0,
-      stateChannel: 0,
-      defaultName: "dev1_ao_0_cmd",
-      stateDefaultName: "dev1_ao_0_state",
-    });
-    await waitFor(() => expect(screen.getByText("dev1_ao_0_cmd")).toBeTruthy());
-    expect(screen.getByText("dev1_ao_0_state")).toBeTruthy();
-    expect(screen.queryByText("No channel")).toBeNull();
-  });
-
   it("should show no channel names when the item has no channel", async () => {
-    await renderItem({ channel: undefined, defaultName: "dev1_ao_0" });
+    await renderItem({ channel: undefined });
     await waitFor(() => expect(screen.getByText("AI0")).toBeTruthy());
     expect(screen.queryByText("No channel")).toBeNull();
-    expect(screen.queryByText("dev1_ao_0")).toBeNull();
   });
 });

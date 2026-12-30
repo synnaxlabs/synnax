@@ -135,14 +135,14 @@ class EraseCellsPayload(BaseModel):
 
 
 # Replaces the value at a path in the table's name, group, project, gridlines,
-# or frozen row or column, or in the config, fill, borders, or alignment of a
-# cell. No-op when no row holds the cell.
+# or frozen row or column, or in the config, fill, borders, alignment, or
+# merge of a cell. No-op when no row holds the cell.
 SetPayload = patch.Set
 
 
 # Removes the table's group, project, gridlines, or frozen row or column, or
-# an entry or field in the config, fill, borders, or alignment of a cell.
-# No-op when no row holds the cell.
+# an entry or field in the config, fill, borders, alignment, or merge of a
+# cell. No-op when no row holds the cell.
 RemovePayload = patch.Remove
 
 

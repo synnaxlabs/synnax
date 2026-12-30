@@ -61,7 +61,7 @@ describe("Sift stream form", () => {
     expect(await screen.findByRole("button", { name: /Create asset/ })).toBeTruthy();
     expect(await screen.findByPlaceholderText("Search channels...")).toBeTruthy();
     expect(
-      screen.getByText("A range with one of these labels becomes a Sift run."),
+      screen.getByText("A range with one of these labels becomes a Sift run"),
     ).toBeTruthy();
   });
 
@@ -268,7 +268,7 @@ describe("Sift stream form", () => {
     const { container } = await renderStream();
     const box = container.firstElementChild;
     assert(box instanceof HTMLElement);
-    const channels = screen.getByRole("tree", { name: "Channels" });
+    const channels = await screen.findByRole("tree", { name: "Channels" });
     const runs = screen.getByText("Runs");
     const boundsOf = (el: HTMLElement) => el.getBoundingClientRect();
     expect(boundsOf(runs).left).toBeGreaterThan(boundsOf(channels).right);

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color, text } from "@synnaxlabs/client";
-import { deep, verbs } from "@synnaxlabs/x";
+import { array, deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Flux } from "@/flux";
@@ -21,13 +21,16 @@ export type RetrieveQuery = text.RetrieveSingleParams;
 
 const retrieveSingle = Flux.createRetrieve<RetrieveQuery, text.Style>({
   name: RESOURCE_NAME,
-  retrieve: async ({ client, query: { key } }) => await client.textStyles.retrieve(key),
-  onChange: ({ client, query: { key } }, handler) =>
-    client.textStyles.watch(key).onChange(handler),
-  getCached: ({ client, query: { key } }) => client.textStyles.watch(key).getCached(),
+  retrieve: async ({ client, query }) => await client.textStyles.retrieve(query),
+  onChange: ({ client, query }, handler) =>
+    client.textStyles.watch(query).onChange(handler),
+  getCached: ({ client, query }) => client.textStyles.watch(query).getCached(),
 });
 
 const { useEnsure } = retrieveSingle;
+
+/** One text style, kept live. */
+export const { useResult } = retrieveSingle;
 
 /** Returns the tombstone of a deleted text style, or null while it is present. */
 export const { useTombstone } = retrieveSingle;
@@ -43,6 +46,29 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.textStyles.watch(query)),
 });
 
+const ALL: ListQuery = {};
+
+export interface AmongQuery {
+  keys: text.Key[];
+}
+
+// Every caller shares the one list of all text styles and selects its own slice.
+const { createResultSelector } = Flux.createRetrieve<Partial<AmongQuery>, text.Style[]>(
+  {
+    name: PLURAL_RESOURCE_NAME,
+    ...flux.listReads(({ client }) => client.textStyles.watch(ALL)),
+  },
+);
+
+/**
+ * The loaded text styles among the keys, kept live. The caller re-renders only when one
+ * of them changes.
+ */
+export const useResultAmong = createResultSelector((all, { keys }: AmongQuery) => {
+  const wanted = new Set(keys);
+  return all.filter((s) => wanted.has(s.key));
+}, array.equal);
+
 /** The text styles that the Core ships, with their shipped values. */
 export const { useResult: useResultBuiltins } = Flux.createRetrieve<
   Record<string, never>,
@@ -55,6 +81,7 @@ export const { useResult: useResultBuiltins } = Flux.createRetrieve<
 const nameZ = z.string().refine((name) => name.trim() !== "", "Name is required");
 
 export const createFormSchema = text.styleZ
+  .omit({ uses: true })
   .partial({ key: true })
   .extend({ name: nameZ });
 

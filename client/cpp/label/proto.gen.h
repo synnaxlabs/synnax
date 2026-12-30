@@ -28,6 +28,7 @@ inline std::pair<::service::label::pb::Label, x::errors::Error>
 Label::to_proto() const {
     ::service::label::pb::Label pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_name(this->name);
     {
         auto [v, err] = ::synnax::color::to_proto(this->color);
@@ -45,6 +46,7 @@ Label::from_proto(const ::service::label::pb::Label &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.name = pb.name();
     {
         auto [v, err] = ::synnax::color::ref_from_proto(pb.color());

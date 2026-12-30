@@ -10,10 +10,7 @@
 package port_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -67,20 +64,4 @@ var _ = Describe("Signals", Ordered, func() {
 			}
 		},
 	)
-
-	It("Should publish a create when a channel that a port holds is deleted", func(
-		ctx SpecContext,
-	) {
-		svctestutil.ExpectCreateOnChannelDelete(
-			ctx,
-			env,
-			"sy_serial_port_action_set",
-			func(ch channel.Key) *port.Port {
-				p := newPort()
-				p.Key = uuid.New()
-				p.Writes = map[string]port.WriteChannel{"m#s": {Channel: ch}}
-				return &p
-			},
-		)
-	})
 })

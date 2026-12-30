@@ -65,6 +65,14 @@ describe("Select.Multiple", () => {
     };
   };
 
+  it("should name its dialog and its list after the trigger", () => {
+    const { SelectMultiple } = createSelectMultiple();
+    const c = render(<SelectMultiple initialVisible />);
+    const name = "Options for Test Items";
+    expect(c.getByRole("dialog", { name })).toBeTruthy();
+    expect(c.getByRole("listbox", { name })).toBeTruthy();
+  });
+
   it("should show the missing text of a tag whose key names no item", () => {
     const { SelectMultiple } = createSelectMultiple(["1", "gone"]);
     const c = render(

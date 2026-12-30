@@ -357,7 +357,8 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 			}
 		`, "label", loader)
 		Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
-			"@index sibling goes on a required string called name, not on name",
+			"@index sibling goes on a required string called name or on a required " +
+				"handle, not on name",
 		)))
 	},
 		Entry("an alias of a number", "Name = uint32", "Name"),
@@ -365,7 +366,7 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 		Entry("an optional alias of string", "Name = string", "Name?"),
 	)
 
-	It("Should refuse the mark on a field that is not the name", func() {
+	It("Should refuse the mark on a field that is not the name or the handle", func() {
 		req := MustGenerateRequest(`
 			@go output "core/pkg/service/label"
 
@@ -382,7 +383,8 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 			}
 		`, "label", loader)
 		Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
-			"@index sibling goes on a required string called name, not on title",
+			"@index sibling goes on a required string called name or on a required " +
+				"handle, not on title",
 		)))
 	})
 
@@ -425,5 +427,182 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 		Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
 			"@index sibling needs a group record in the schemas",
 		)))
+	})
+
+	Describe("on a handle", func() {
+		// schematic returns the schema of a record whose handle and name have the
+		// marks.
+		schematic := func(handle, name string) string {
+			return `
+				import "schemas/group"
+				import "schemas/project"
+
+				@go output "core/pkg/service/schematic"
+
+				Handle = string
+
+				Schematic struct {
+					key      uuid {
+						@key
+					}
+					handle   Handle = "" {
+						` + handle + `
+					}
+					name     string {
+						` + name + `
+					}
+					internal bool = false
+					group    group.Key? {
+						@group scope project
+					}
+					project  project.Key?
+
+					@resource type "schematic"
+					@retrieve
+				}
+			`
+		}
+
+		It("Should index the handle and build a handled table", func() {
+			resp := MustGenerate(
+				schematic("@index sibling project", ""),
+				"schematic",
+				loader,
+				p,
+			)
+			ExpectContent(resp, "retrieve.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"handleSibling *gorp.UniqueIndex[uuid.UUID, *Schematic, group.Sibling]",
+					"handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),",
+					"i.handleSibling,",
+					`func handleSiblingOf(e *Schematic) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}`,
+					") group.HandledTable[uuid.UUID, *Schematic] {",
+					"NameOf:    func(e *Schematic) string { return e.Name },",
+					"SetHandle: func(e *Schematic, handle Handle) { e.Handle = handle },",
+				).
+				ToNotContain("NewNameIndex", "NamedTable")
+		})
+
+		It("Should keep the marks of the handle apart from those of the name", func() {
+			resp := MustGenerate(
+				schematic(
+					"@index sibling\n@index space \"view\"",
+					"@index sibling project\n@index exempt internal",
+				),
+				"schematic",
+				loader,
+				p,
+			)
+			ExpectContent(resp, "retrieve.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"sibling: group.NewNameIndex(tableName, siblingOf),",
+					`handleSibling: group.NewHandleIndex("view", handleSiblingOf),`,
+					"s := group.Sibling{Name: string(e.Handle)}\n\treturn s, true",
+					"if e.Internal {\n\t\treturn group.Sibling{}, false",
+				)
+		})
+
+		It("Should read and set the handle of a union through its base", func() {
+			resp := MustGenerate(`
+				import "schemas/group"
+
+				@go output "core/pkg/service/secret"
+
+				Handle = string
+
+				Base struct {
+					key    uuid {
+						@key
+					}
+					handle Handle = "" {
+						@index sibling
+					}
+					name   string
+				}
+
+				View struct {
+					key   uuid {
+						@key
+					}
+					group group.Key? {
+						@group scope project
+					}
+
+					@resource type "schematic"
+				}
+
+				Source enum {
+					stored = "stored"
+				}
+
+				Secret union on source Source extends Base {
+					stored {
+						value string
+					}
+
+					@resource type "secret"
+					@retrieve
+				}
+			`, "secret", loader, p)
+			ExpectContent(resp, "retrieve.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"s := group.Sibling{Name: string(e.Base().Handle)}",
+					"func(e *Secret) string { return e.Base().Name },",
+					"base := e.Base()\n\t\t\tbase.Handle = handle\n\t\t\te.SetBase(base)",
+				)
+		})
+
+		It("Should refuse the mark on an optional handle", func() {
+			schema := strings.Replace(
+				schematic("@index sibling", ""), `Handle = ""`, "Handle?", 1,
+			)
+			req := MustGenerateRequest(schema, "schematic", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				"or on a required handle, not on handle",
+			)))
+		})
+
+		It("Should refuse a handle of a record with no name", func() {
+			req := MustGenerateRequest(`
+				import "schemas/group"
+
+				@go output "core/pkg/service/label"
+
+				View struct {
+					key   uuid {
+						@key
+					}
+					group group.Key? {
+						@group scope project
+					}
+
+					@resource type "schematic"
+				}
+
+				Label struct {
+					key    uuid {
+						@key
+					}
+					handle string {
+						@index sibling
+					}
+
+					@resource type "label"
+					@retrieve
+				}
+			`, "label", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				`@index sibling names "name", which is not a field`,
+			)))
+		})
 	})
 })

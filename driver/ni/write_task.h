@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <condition_variable>
 #include <functional>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -143,6 +142,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             const auto it = this->channels.find(c.key);
             if (it == this->channels.end()) continue;
             it->second->cmd_ch_name = c.name;
+            it->second->cmd_ch_unit = common::unit_of(c);
             if (const auto &scale = it->second->scale; scale.has_value())
                 scaled.push_back({c, *scale, it->second->range()});
         }
@@ -159,7 +159,13 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->channels.size());
         for (const auto &[_, ch]: this->channels)
-            outs.push_back({ch->cmd_ch_key, ch->state_ch, data_type, ch->cmd_ch_name});
+            outs.push_back(
+                {ch->cmd_ch_key,
+                 ch->state_ch,
+                 data_type,
+                 ch->cmd_ch_name,
+                 ch->cmd_ch_unit}
+            );
         return outs;
     }
 
@@ -233,7 +239,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             out.path,
             "the device " + out.dev_loc +
                 " names more than one physical channel. Give the device an NI-MAX "
-                "alias with no comma, colon, or slash"
+                "alias with no comma, colon, or slash."
         );
     }
 
@@ -416,23 +422,21 @@ private:
     /// @brief writes at the ticks of the hardware clock.
     std::thread loop;
 
-    /// @brief claims each output of the task, generators included. It claims all of
-    /// them or none.
+    /// @brief claims each output of the task, generators included.
     x::errors::Error claim_outputs() {
-        std::vector<std::unique_ptr<common::Holders::Claim>> taken;
+        std::vector<common::OutputClaims::Output> outs;
         for (const auto *out: this->cfg.outputs()) {
             const auto port = out->port_name();
-            auto [claims, err] = this->outputs.claim(
-                this->task,
-                out->dev_key.value().to_string(),
-                out->dev_loc,
-                {{.key = port, .name = port}}
-            );
-            if (err) return err;
-            std::ranges::move(claims, std::back_inserter(taken));
+            outs.push_back({
+                .serial = out->dev_key.value().to_string(),
+                .device = out->dev_loc,
+                .key = port,
+                .name = port,
+            });
         }
+        auto [taken, err] = this->outputs.claim(this->task, outs);
         this->claims = std::move(taken);
-        return x::errors::NIL;
+        return err;
     }
 
     /// @brief implements common::Sink to claim the outputs and the hardware, and start

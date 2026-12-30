@@ -344,6 +344,64 @@ describe("openStreamer", () => {
       await closeStreamer();
     });
 
+    it("gives onChange the skimmed value, and parses the samples that skim leaves", async () => {
+      const onChange = vi.fn();
+      const parsed = vi.fn();
+      const schema = z
+        .object({ fullName: z.string() })
+        .superRefine((value) => parsed(value));
+      const skim = vi.fn((raw: unknown) =>
+        (raw as { full_name: string }).full_name === "short"
+          ? { fullName: "skimmed" }
+          : undefined,
+      );
+      const samples = new Series({
+        data: [{ full_name: "short" }, { full_name: "whole" }],
+        dataType: DataType.JSON,
+      });
+      const close = await openStreamer(
+        createCacheArgs({
+          openStreamer: createFrameStreamer([new framer.Frame({ test: samples })]),
+          listeners: [
+            { channel: "test", records: "documents", schema, skim, onChange },
+          ],
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(1);
+      expect(skim).toHaveBeenCalledWith({ full_name: "short" });
+      expect(onChange).toHaveBeenCalledWith([
+        { fullName: "skimmed" },
+        { fullName: "whole" },
+      ]);
+      expect(parsed).toHaveBeenCalledExactlyOnceWith({ fullName: "whole" });
+      await close();
+    });
+
+    it("gives each listener of a channel the same decoded sample", async () => {
+      const skims = [vi.fn((raw: unknown) => raw), vi.fn((raw: unknown) => raw)];
+      const onChange = vi.fn();
+      const close = await openStreamer(
+        createCacheArgs({
+          openStreamer: createFrameStreamer([
+            new framer.Frame({
+              test: new Series({ data: [{ key: "k" }], dataType: DataType.JSON }),
+            }),
+          ]),
+          listeners: skims.map((skim) => ({
+            channel: "test",
+            records: "documents",
+            schema: z.unknown(),
+            skim,
+            onChange,
+          })),
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(2);
+      expect(skims[0].mock.calls[0][0]).toEqual({ key: "k" });
+      expect(skims[1].mock.calls[0][0]).toBe(skims[0].mock.calls[0][0]);
+      await close();
+    });
+
     it("should continue streaming after a listener throws an error", async () => {
       const listener1 = vi.fn().mockImplementation(() => {
         throw new Error("Listener 1 error");

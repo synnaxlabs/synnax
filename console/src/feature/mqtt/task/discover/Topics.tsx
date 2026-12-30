@@ -159,8 +159,6 @@ export interface Held {
 export interface Reads {
   /** @returns what the shapes of topic read, or undefined when no held message can. */
   readingOf: (topic: ListedTopic) => Reading | undefined;
-  /** @returns whether a search for the ICDs of the stored messages of topic runs. */
-  searching: (topic: string) => boolean;
   /** The choices of each topic, by topic. */
   choices: Map<string, Choices>;
   onChoiceChange: (topic: string, shape: string, choice: icd.MessageKey | null) => void;
@@ -401,8 +399,6 @@ interface TopicValuesProps {
   held?: Held;
   /** What the shapes of the topic read, by position, when a held message can. */
   reading?: Reading;
-  /** Whether a search for the ICDs that the shapes can read runs. */
-  searching?: boolean;
   choices?: Choices;
   onChoiceChange?: (shape: string, choice: icd.MessageKey | null) => void;
   onChange: (value: TopicPick) => void;
@@ -421,7 +417,6 @@ const TopicValues = ({
   whole,
   held,
   reading,
-  searching = false,
   choices = NO_CHOICES,
   onChoiceChange,
   onChange,
@@ -454,7 +449,6 @@ const TopicValues = ({
     const block = own?.block;
     const locked = lockedIndex(shape.leaves, indexOf(shape, own, indexed));
     let note = block?.note;
-    if (note == null && searching) note = ICD.Reuse.SEARCHING;
     if (note == null && shape === format) note = "Used for the format";
     let control: ReactNode;
     const resolved = reading?.resolved[i];
@@ -783,7 +777,6 @@ export const TopicPicker = ({
         whole={whole}
         held={held}
         reading={reads?.readingOf(activeTopic)}
-        searching={reads?.searching(activeTopic.topic)}
         choices={reads?.choices.get(activeTopic.topic)}
         onChoiceChange={(shape, choice) =>
           reads?.onChoiceChange(activeTopic.topic, shape, choice)
