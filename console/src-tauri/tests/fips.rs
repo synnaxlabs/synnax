@@ -24,10 +24,11 @@ use std::sync::LazyLock;
 use std::{env, fs, ptr, thread};
 
 use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
-use desktop::fips;
+use desktop::{crypto, fips};
 use openssl::hash::{MessageDigest, hash};
 use openssl::pkey::{KeyType, PKey};
 use openssl::sign::Verifier;
+use rustls::NamedGroup;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_synnax-console");
 
@@ -75,6 +76,17 @@ fn serves_each_algorithm_from_the_module() {
         assert!(EVP_MD_fetch(ctx, c"MD5".as_ptr(), props).is_null());
         assert!(EVP_CIPHER_fetch(ctx, c"ChaCha20-Poly1305".as_ptr(), props).is_null());
     }
+}
+
+#[test]
+fn gives_tls_only_the_algorithms_of_the_module() {
+    LazyLock::force(&MODULE);
+    assert!(crypto::cnsa2_provider().fips());
+    let provider = crypto::default_provider();
+    assert!(provider.fips());
+    let groups: Vec<_> = provider.kx_groups.iter().map(|g| g.name()).collect();
+    assert!(groups.contains(&NamedGroup::X25519MLKEM768));
+    assert!(!groups.contains(&NamedGroup::X25519));
 }
 
 #[test]

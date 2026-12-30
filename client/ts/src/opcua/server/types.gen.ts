@@ -357,9 +357,8 @@ const connectionZSchema = z.object({
     .default(1200000000000),
   /**
    * readNodeTimeout is the longest time that reading the details of one node may take.
-   * Absent for the Driver default of 20 seconds.
    */
-  readNodeTimeout: zod.nullToUndefined(telem.numericTimeSpanZ.check(z.gt(0))),
+  readNodeTimeout: telem.numericTimeSpanZ.check(z.gt(0)).default(20000000000),
 });
 type ConnectionZSchema = typeof connectionZSchema;
 export interface ConnectionZ extends ConnectionZSchema {}

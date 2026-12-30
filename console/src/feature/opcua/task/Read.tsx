@@ -196,7 +196,7 @@ const Properties = (): ReactElement => {
         <TimeField />
         <Task.Fields.SampleRate />
         {samplingType === "array" ? (
-          <Form.NumericField
+          <Task.Fields.Numeric
             label="Array size"
             path={deep.variant(path.config.sampling, "type", "array").size}
             className={CSS.B("opc-array-size-field")}

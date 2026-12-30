@@ -666,6 +666,7 @@ class TestGoldenFrames:
                         data=bytes.fromhex(s["data"]),
                         data_type=s["data_type"],
                         clock=s.get("clock", 0),
+                        unit_key=s.get("unit_key", 0),
                         time_range=_time_range_of(s),
                         alignment=_alignment_of(s),
                     )
@@ -680,6 +681,7 @@ class TestGoldenFrames:
                     "decoded_data_type", want["data_type"]
                 ), f["name"]
                 assert got.clock == want.get("clock", 0), f["name"]
+                assert got.unit_key == want.get("unit_key", 0), f["name"]
                 assert got.time_range == _time_range_of(want), f["name"]
                 assert got.alignment == _alignment_of(want), f["name"]
                 assert got.data.hex() == want["data"], f["name"]
@@ -788,8 +790,8 @@ class TestAgreement:
             ),
             (_set(15, 0), "remote sent override kinds of 0 for series 0"),
             (
-                _or(15, 0b100),
-                "remote sent override kinds 00000110 for series 0, which hold a "
+                _or(15, 0b1000),
+                "remote sent override kinds 00001010 for series 0, which hold a "
                 "reserved bit",
             ),
             (_u32(20, 0), "remote sent next override 0, which is not after series 0"),
