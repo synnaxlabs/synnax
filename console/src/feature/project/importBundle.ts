@@ -32,7 +32,8 @@ export const importProject = async (
   try {
     return await client.projects.import(bundle, { filename, renameIfTaken: true });
   } catch (e) {
-    throw PathError.matchExact(e) ? Arc.toFailure(e) : e;
+    if (PathError.matchExact(e)) throw Arc.toFailure(e);
+    throw e;
   }
 };
 
