@@ -9,7 +9,6 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import {
@@ -17,25 +16,17 @@ import {
   useDownloadModal,
 } from "@/platform/framer/useDownloadModal";
 
-/** What the download starts from. The user sets the times in its dialog. */
-const SPAN = TimeSpan.HOUR;
-
 export interface DownloadDataMenuItemProps extends Omit<
   DownloadModalParams,
-  "timeRanges"
+  "ranges" | "timeRanges"
 > {}
 
-/** Opens the download dialog on the last hour. */
 export const DownloadDataMenuItem = (
   props: DownloadDataMenuItemProps,
 ): ReactElement => {
   const open = useDownloadModal();
-  const handleClick = (): void => {
-    const now = TimeStamp.now();
-    open({ ...props, timeRanges: [new TimeRange(now.sub(SPAN), now)] });
-  };
   return (
-    <Menu.Item itemKey="download" onClick={handleClick}>
+    <Menu.Item itemKey="download" onClick={() => open(props)}>
       <Icon.DownloadData />
       Download data
     </Menu.Item>

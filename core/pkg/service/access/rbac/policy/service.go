@@ -122,6 +122,7 @@ func (s *Service) NewWriter(tx gorp.Tx, allowInternal bool) Writer {
 		allowInternal: allowInternal,
 		table:         s.table,
 		named:         s.indexes.named(s.table),
+		handled:       s.indexes.handled(s.table),
 		roles:         s.cfg.Role,
 		dispatcher:    s.state.Dispatcher(),
 	}
@@ -134,6 +135,13 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored policy with no handle one from its name. A built-in
+// policy chooses first.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).
+		Fill(ctx, tx, func(p *Policy) bool { return p.Internal })
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

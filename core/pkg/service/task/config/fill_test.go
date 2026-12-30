@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Filler", Ordered, func() {
@@ -195,6 +196,27 @@ var _ = Describe("Slot", func() {
 		Entry("no type and no channel", nil, telem.DataType(""), telem.Float32T),
 	)
 
+	It("Should name an entry by its key in one path and by its position in the others",
+		func() {
+			Expect(
+				config.EntrySlot("a", 2, "cmd_channel", "name"),
+			).To(Equal(config.Slot{
+				Path:         []string{"channels", "a", "cmd_channel"},
+				Position:     []string{"channels", "2", "cmd_channel"},
+				NamePosition: []string{"channels", "2", "name"},
+			}))
+		},
+	)
+
+	It("Should put the error of a config that names no device on its field", func() {
+		var key *string
+		Expect(config.CheckChosen(key, "server")).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("device: choose a server")),
+		))
+		Expect(config.CheckChosen(new("a"), "server")).To(Succeed())
+	})
+
 	It("Should give the raw slot the paths beside its channel", func() {
 		s := config.Slot{
 			Name:     "pressure",
@@ -227,10 +249,11 @@ var _ = Describe("Slot", func() {
 	}
 
 	DescribeTable("Should accept only a float for decimals", func(dt telem.DataType) {
-		Expect(input(dt).Decimals()).To(Equal(config.Slot{
-			Name:     "pressure",
-			DataType: dt,
-			Accepts:  []telem.DataType{telem.Float32T, telem.Float64T},
+		Expect(input(dt).Input(false)).To(Equal(config.Slot{
+			Name:      "pressure",
+			DataType:  dt,
+			Accepts:   []telem.DataType{telem.Float32T, telem.Float64T},
+			Exclusive: true,
 		}))
 	},
 		Entry("a float32", telem.Float32T),
@@ -239,7 +262,9 @@ var _ = Describe("Slot", func() {
 
 	DescribeTable("Should keep an input that sends no decimals",
 		func(dt telem.DataType) {
-			Expect(input(dt).Decimals()).To(Equal(input(dt)))
+			expected := input(dt)
+			expected.Exclusive = true
+			Expect(input(dt).Input(false)).To(Equal(expected))
 		},
 		Entry("an integer", telem.Int16T),
 		Entry("a boolean", telem.BooleanT),
@@ -248,7 +273,7 @@ var _ = Describe("Slot", func() {
 
 	DescribeTable("Should make the numbers of a scale a float64",
 		func(dt telem.DataType) {
-			Expect(input(dt).Scaled()).To(Equal(input(telem.Float64T).Decimals()))
+			Expect(input(dt).Input(true)).To(Equal(input(telem.Float64T).Input(false)))
 		},
 		Entry("an integer", telem.Int16T),
 		Entry("a uint8", telem.Uint8T),
@@ -256,7 +281,8 @@ var _ = Describe("Slot", func() {
 	)
 
 	It("Should keep the values of a scaled entry that are no numbers", func() {
-		Expect(input(telem.StringT).Scaled()).To(Equal(input(telem.StringT)))
+		Expect(input(telem.StringT).Input(true)).
+			To(Equal(input(telem.StringT).Input(false)))
 	})
 
 	It("Should accept uint8 only for a digital entry or a uint8 value", func() {

@@ -13,12 +13,29 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// Misfit is what a deploy does with a channel whose data type its slot does not list.
+type Misfit uint8
+
+const (
+	// MisfitChange sets the channel to the data type of the slot when both are numbers,
+	// and refuses any other channel.
+	MisfitChange Misfit = iota
+	// MisfitRefuse refuses the channel, as for a command, and never changes one.
+	MisfitRefuse
+	// MisfitKeep keeps the channel, also one that holds no numbers, because the task
+	// starts with it.
+	MisfitKeep
 )
 
 // Slot is a place in a config that holds the key of a channel, with what a deploy needs
@@ -30,29 +47,31 @@ type Slot struct {
 	// NamePosition is the path of the field that stores Name, in the form of Position.
 	// An error about the name goes there. It is empty when the config stores no name.
 	NamePosition []string
+	// NotReady is the error of a deploy while the entry lacks what the task needs to
+	// run, such as its device, whether or not the slot holds a channel. A deploy
+	// ignores it when Disabled is set.
+	NotReady error
 	// Unnamed is the error of a deploy that must make a channel for the slot while the
 	// integration has no name for it. It is nil when Name is set.
 	Unnamed error
 	// DataType is the data type of a channel made for the slot.
 	DataType telem.DataType
 	// Path is the path of the key in the config, in the form of the path of a set
-	// action: a segment into a list names the key of the entry.
+	// action: a segment into a list names the key of the entry, or its position when
+	// the entry has no key of its own.
 	Path []string
 	// Position is Path with the position of each list entry in place of its key, as the
 	// path of a validation error has it.
 	Position []string
-	// Accepts holds the data types that a channel of the slot may have. A deploy sets a
-	// channel with another type to DataType when both are numbers, and refuses any
-	// other channel.
+	// Accepts holds the data types that a channel of the slot may have. Misfit says
+	// what a deploy does with a channel of another type.
 	Accepts []telem.DataType
 	// Converts is whether a channel of any number type works in the slot, because the
 	// Driver converts its samples. A deploy then keeps a virtual channel of a number
-	// type that Accepts lacks, and still sets a stored one to DataType.
+	// type that Accepts lacks. Misfit still holds for a stored one.
 	Converts bool
-	// AnyKind is whether the task starts with a channel of any kind in the slot, also
-	// one that holds no numbers. A deploy then keeps the data type of each channel,
-	// and refuses none for it.
-	AnyKind bool
+	// Misfit is what a deploy does with a channel of a data type that Accepts lacks.
+	Misfit Misfit
 	// Channel is the key in the slot, or zero when it holds none yet.
 	Channel channel.Key
 	// Virtual is whether a channel made for the slot streams its samples and stores
@@ -66,6 +85,12 @@ type Slot struct {
 	// enabled entry holds the same channel. The deploy then refuses it too. A command
 	// and a state may share a channel.
 	Exclusive bool
+	// Set returns the set action that puts the key of a new channel in the config: its
+	// path, and the whole value there. A slot has it when no path can name the key,
+	// since an entry on the way has no key of its own. The deploy calls Set in slot
+	// order and sets only the last value of a path, so each value must also hold the
+	// keys that earlier calls put there. It is nil for a slot that Path names.
+	Set func(channel.Key) (path []string, value any)
 	// RawOf is whether the slot saves the readings of the slot before it in the list,
 	// before the scale and the tare. The deploy then takes Name, DataType, Accepts, and
 	// Virtual from the channel of that slot, and leaves out the slot when that channel
@@ -109,22 +134,39 @@ func NumberTypes(dt telem.DataType) []telem.DataType {
 	return AnalogTypes()
 }
 
-// Decimals returns s, which accepts only a float when its DataType is a float. Call it
-// for each input that sends decimals.
-func (s Slot) Decimals() Slot {
+// CheckChosen returns a path error at the field "device" of a config when key, the
+// record that the field names, is nil. what is what an error calls the record.
+func CheckChosen[K any](key *K, what string) error {
+	if key != nil {
+		return nil
+	}
+	return validate.PathedError(
+		errors.Wrapf(validate.ErrValidation, "choose a %s", what), "device",
+	)
+}
+
+// EntrySlot returns the slot of field in the entry of "channels" at i, which has the
+// given key. nameField is the field of the entry that stores the name of its channel.
+func EntrySlot(key string, i int, field, nameField string) Slot {
+	position := strconv.Itoa(i)
+	return Slot{
+		Path:         []string{"channels", key, field},
+		Position:     []string{"channels", position, field},
+		NamePosition: []string{"channels", position, nameField},
+	}
+}
+
+// Input returns s for an entry that reads, which shares its channel with no other. A
+// scale makes its numbers a float64, and an input of decimals accepts only a float.
+func (s Slot) Input(scaled bool) Slot {
+	s.Exclusive = true
+	if scaled && IsNumber(s.DataType) {
+		s.DataType = telem.Float64T
+	}
 	if slices.Contains(FloatTypes(), s.DataType) {
 		s.Accepts, s.Converts = FloatTypes(), false
 	}
 	return s
-}
-
-// Scaled returns s for an entry with a scale, which makes its numbers decimals of type
-// float64.
-func (s Slot) Scaled() Slot {
-	if IsNumber(s.DataType) {
-		s.DataType = telem.Float64T
-	}
-	return s.Decimals()
 }
 
 // Raw returns the slot of the channel key held, which saves the readings of the input

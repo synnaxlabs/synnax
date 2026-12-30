@@ -29,6 +29,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Channel } from "@/feature/channel";
 import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Panel } from "@/platform/panel";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
@@ -506,7 +507,7 @@ describe("Channel.ContextMenu", () => {
         { client },
       );
       fireEvent.click(await screen.findByText("Download data"));
-      expect(await screen.findByText("Download data for 2 channels")).toBeTruthy();
+      await findDownloadDialog();
       expect(await screen.findByText("2 selected")).toBeTruthy();
     });
   });

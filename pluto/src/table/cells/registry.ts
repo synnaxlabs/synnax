@@ -253,16 +253,28 @@ const CONTENT = new Map<Field, string>([
   ["sparkline", "sparkline"],
 ]);
 
+// filledIn returns the fields that a person put something into.
+const filledIn = (config: Config): Field[] => {
+  const held: record.Unknown = { ...config };
+  const empty: record.Unknown = { ...defaultConfig(config.variant) };
+  return [...CONTENT.keys()].filter((field) => !deep.equal(held[field], empty[field]));
+};
+
+const wordsFor = (fields: Field[]): string[] =>
+  fields.flatMap((field) => CONTENT.get(field) ?? []);
+
+/** @returns the words for all that a person put into a cell. */
+export const contentOf = (config: Config): string[] => wordsFor(filledIn(config));
+
 /** @returns the words for what a cell loses in a change to another variant. */
 export const lossesOf = (config: Config, variant: Variant): string[] => {
-  const before: record.Unknown = { ...config };
-  const empty: record.Unknown = { ...defaultConfig(config.variant) };
   const after = changeConfig(config, variant);
   // The channel that a readout shows and the state of a control become each other.
   const reads = "channel" in after || "stateChannel" in after;
-  return [...CONTENT].flatMap(([field, name]) => {
-    if (field in after || deep.equal(before[field], empty[field])) return [];
-    if (reads && (field === "channel" || field === "stateChannel")) return [];
-    return [name];
-  });
+  return wordsFor(
+    filledIn(config).filter((field) => {
+      if (reads && (field === "channel" || field === "stateChannel")) return false;
+      return !(field in after);
+    }),
+  );
 };

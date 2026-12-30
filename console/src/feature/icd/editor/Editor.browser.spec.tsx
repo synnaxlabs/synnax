@@ -1815,7 +1815,9 @@ describe("ICD editor", () => {
       await renderEditor(ic);
       await openOptions(1);
       await openPicker();
-      fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+      fireEvent.click(
+        await screen.findByRole("option", { name: "Create enumeration" }),
+      );
       const input = await screen.findByLabelText<HTMLInputElement>("Enumeration name");
       expect(input.value).toBe(name);
       fireEvent.click(findLastButton("Create"));

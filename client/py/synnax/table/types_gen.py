@@ -292,6 +292,9 @@ class Cell(BaseModel):
         align: Is where the cell places its content. Absent places a number beside a
             visible sparkline at the left center, and centers any other content. A
             control fills its cell, so it has no place.
+        merge: Is the same for each cell of a merged cell. The cells that share it show
+            as one cell when they fill a rectangle and only the first one has content.
+            Else each one shows on its own.
     """
 
     key: str
@@ -299,6 +302,7 @@ class Cell(BaseModel):
     fill_color: color_.Ref | None = None
     borders: Borders = Field(default_factory=lambda: Borders())
     align: spatial.LocationXY | None = None
+    merge: str | None = Field(default=None, min_length=1)
 
 
 class Row(BaseModel):
@@ -327,6 +331,12 @@ class Table(BaseModel):
         group: Is the group the table sits in, if any.
         project: Is the project that holds the table.
         gridlines: Is when the table shows the thin lines between its cells.
+        frozen_row: Is the key of the last row that stays in view while the other rows
+            scroll. The rows above it stay too. Absent, or the key of no row, keeps
+            none.
+        frozen_column: Is the key of the last column that stays in view while the other
+            columns scroll. The columns to the left of it stay too. Absent, or the key
+            of no column, keeps none.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -336,6 +346,8 @@ class Table(BaseModel):
     group: group_.Key | None = None
     project: project_.Key | None = None
     gridlines: Gridlines = "always"
+    frozen_row: str | None = Field(default=None, min_length=1)
+    frozen_column: str | None = Field(default=None, min_length=1)
 
     @_override
     def __hash__(self) -> int:

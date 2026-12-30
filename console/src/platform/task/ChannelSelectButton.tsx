@@ -13,10 +13,15 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import type { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
-import { type ChannelPaths, ChannelSelect } from "@/platform/task/ChannelField";
+import {
+  type ChannelPaths,
+  ChannelSelect,
+  type ChannelSelectProps,
+} from "@/platform/task/ChannelField";
 
 interface ClosedProps {
   "aria-label": string;
@@ -40,7 +45,13 @@ const Closed = ({ preview, ...rest }: ClosedProps): ReactElement => (
   </Button.Button>
 );
 
-export interface ChannelSelectButtonProps extends ChannelPaths {
+export interface ChannelSelectButtonProps
+  extends ChannelPaths, Pick<ChannelSelectProps, "onPick"> {
+  /**
+   * The field that shows an error of the channel. Defaults to path, which a form that
+   * does not keep the bare key can lack.
+   */
+  fieldPath?: deep.Target<unknown>;
   "aria-label": string;
 }
 
@@ -50,19 +61,27 @@ export interface ChannelSelectButtonProps extends ChannelPaths {
  */
 export const ChannelSelectButton = ({
   path,
+  fieldPath = path,
   namePath,
   rawPath,
+  onPick,
   ...rest
 }: ChannelSelectButtonProps): ReactElement => {
   const [opened, setOpened] = useState(false);
   return (
-    <Form.Field path={path} showLabel={false} showHelpText={false} padHelpText={false}>
+    <Form.Field
+      path={fieldPath}
+      showLabel={false}
+      showHelpText={false}
+      padHelpText={false}
+    >
       {({ preview }) =>
         opened ? (
           <ChannelSelect
             path={path}
             namePath={namePath}
             rawPath={rawPath}
+            onPick={onPick}
             preview={preview}
             initialVisible
             dialogProps={{ className: CSS.BE("channel-select-button", "options") }}

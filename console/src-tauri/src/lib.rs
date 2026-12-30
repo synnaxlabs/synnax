@@ -11,6 +11,7 @@
 
 pub mod certificate;
 pub mod discovery;
+pub mod fips;
 pub mod tls_proxy;
 #[cfg(target_os = "linux")]
 pub mod webkit;

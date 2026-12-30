@@ -20,7 +20,7 @@ import synnax as sy
 from freighter import StreamClosed
 from synnax.framer.iterator import AsyncIterator
 from tests.channel import create_stored
-from tests.fake_core import FakeCore, connect
+from tests.fake_core import FakeCore, connect, end_open
 from tests.framer import SlowUnaryClient
 from x.strings import random_name
 from x.telem import CrudeSeries, seconds_linspace
@@ -416,18 +416,8 @@ class TestAsyncIteratorLoop:
             opening = asyncio.create_task(
                 client.open_async_iterator(sy.TimeRange.MAX, 1)
             )
-            async with asyncio.timeout(5):
-                await core.opened.wait()
-            if hangs:
-                core.stall()
-            opening.cancel()
-            # Less than the time that the closing handshake waits for the Core.
-            _, waiting = await asyncio.wait([opening], timeout=5)
-            core.resume()
-            assert not waiting
+            await end_open(core, opening, hangs=hangs)
             assert opening.cancelled()
-            async with asyncio.timeout(5):
-                await core.closed.wait()
 
     async def test_failed_open(self) -> None:
         """Should free the connection at once when the answer to the open is not valid
@@ -437,17 +427,8 @@ class TestAsyncIteratorLoop:
             opening = asyncio.create_task(
                 client.open_async_iterator(sy.TimeRange.MAX, 1)
             )
-            async with asyncio.timeout(5):
-                await core.opened.wait()
-            await core.send({})
-            core.stall()
-            # Less than the time that the closing handshake waits for the Core.
-            _, waiting = await asyncio.wait([opening], timeout=5)
-            core.resume()
-            assert not waiting
+            await end_open(core, opening, invalid=True)
             assert isinstance(opening.exception(), pydantic.ValidationError)
-            async with asyncio.timeout(5):
-                await core.closed.wait()
 
     async def test_close_during_loop(self) -> None:
         """Should let the waiting read finish, then fail the loop and close."""
