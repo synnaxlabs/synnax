@@ -18,7 +18,7 @@ export interface UseStaticDataReturn<
   E extends record.Keyed<K> | undefined = record.Keyed<K> | undefined,
 > extends Required<Pick<FrameProps<K, E>, "getItem">> {
   data: K[];
-  /** Narrows the data to the entries that match the term. A blank term ends it. */
+  /** Narrows the data to the entries that match the term. An empty term ends it. */
   search: (term: string) => void;
 }
 
@@ -128,6 +128,6 @@ export const useStaticData = <
     }
     return filteredData.find((d) => d.key === key);
   }) as GetItem<K, E>;
-  const keys = search.isBlank(term) ? filteredData.map(({ key }) => key) : find(term);
+  const keys = term.length > 0 ? find(term) : filteredData.map(({ key }) => key);
   return { getItem, data: keys, search: setTerm };
 };

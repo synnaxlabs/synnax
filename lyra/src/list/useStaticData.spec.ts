@@ -202,14 +202,14 @@ describe("useStaticData", () => {
       expect(result.current.data).toEqual(["1", "5", "2"]);
     });
 
-    it("should keep every item for a term with no words", () => {
+    it("should treat a search of only spaces as a search", () => {
       const { result } = renderHook(() =>
         List.useStaticData<string, TestItem>({ data: mockData }),
       );
       act(() => {
         result.current.search(" ");
       });
-      expect(result.current.data).toEqual(mockData.map(({ key }) => key));
+      expect(result.current.data).toEqual([]);
     });
 
     it("should put the closest match of a search before the sort order", () => {
