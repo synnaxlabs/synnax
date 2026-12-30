@@ -241,6 +241,10 @@ var _ = Describe("Service", func() {
 					svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).Entry(&stored).
 						Exec(ctx, db),
 				).To(Succeed())
+				Expect(stored.Origin).To(BeNil())
+				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+					return svc.LoadOrigins(ctx, snap, &stored)
+				})).To(Succeed())
 				Expect(stored).To(Equal(session))
 				var p password.Password
 				Expect(pw.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
@@ -254,16 +258,44 @@ var _ = Describe("Service", func() {
 				proof(username, "synnax-password"),
 				auth.Origin{Client: "Console on macOS", Address: "192.0.2.7"},
 			))
-			opened := telem.NewTimeStamp(clock.Now())
+			origin := &auth.Origin{
+				Created: telem.NewTimeStamp(clock.Now()),
+				Client:  "Console on macOS",
+				Address: "192.0.2.7",
+			}
+			Expect(session.Origin).To(Equal(origin))
 			clock.Advance(idle / 2)
-			Expect(MustSucceed(svc.Authenticate(ctx, token))).To(SatisfyAll(
-				HaveField("Key", session.Key),
-				HaveField("Created", opened),
-				HaveField("LastActive", BeNumerically(">", opened)),
-				HaveField("Client", "Console on macOS"),
-				HaveField("Address", "192.0.2.7"),
-			))
+			used := MustSucceed(svc.Authenticate(ctx, token))
+			Expect(used.LastActive).To(BeNumerically(">", origin.Created))
+			Expect(used.Origin).To(BeNil())
+			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				return svc.LoadOrigins(ctx, snap, &used)
+			})).To(Succeed())
+			Expect(used.Origin).To(Equal(origin))
 		})
+		It("Should delete the origin with its session", func(ctx SpecContext) {
+			ended, _ := logIn(ctx)
+			live, _ := logIn(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, ended.Key)
+			})).To(Succeed())
+			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				return svc.LoadOrigins(ctx, snap, &ended, &live)
+			})).To(Succeed())
+			Expect(ended.Origin).To(BeNil())
+			Expect(live.Origin).ToNot(BeNil())
+		})
+		It(
+			"Should delete the origin with the user of its session",
+			func(ctx SpecContext) {
+				session, _ := logIn(ctx)
+				deleteSubject(ctx, alice)
+				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+					return svc.LoadOrigins(ctx, snap, &session)
+				})).To(Succeed())
+				Expect(session.Origin).To(BeNil())
+			},
+		)
 		DescribeTable("Should clean the name that a client gives",
 			func(ctx SpecContext, name, expected string) {
 				session, _ := MustSucceed2(svc.LogIn(
@@ -271,7 +303,7 @@ var _ = Describe("Service", func() {
 					proof(username, "synnax-password"),
 					auth.Origin{Client: name},
 				))
-				Expect(session.Client).To(Equal(expected))
+				Expect(session.Origin.Client).To(Equal(expected))
 			},
 			Entry("control characters", "a\x1b[31m\nb\u202e", "a[31mb"),
 			Entry("invalid UTF-8", "a\xffb", "ab"),
@@ -332,6 +364,7 @@ var _ = Describe("Service", func() {
 	Describe("Authenticate", func() {
 		It("Should return the session a token belongs to", func(ctx SpecContext) {
 			session, token := logIn(ctx)
+			session.Origin = nil
 			Expect(svc.Authenticate(ctx, token)).To(Equal(session))
 		})
 		Describe("With a SHA-256 hash from an earlier release", func() {
@@ -1256,6 +1289,7 @@ var _ = Describe("Service", func() {
 					})).To(Succeed())
 					Expect(session.Subject).To(Equal(alice))
 					Expect(session.Credential).To(Equal(old.Credential))
+					session.Origin = nil
 					Expect(svc.Authenticate(ctx, token)).To(Equal(session))
 					Expect(svc.Authenticate(ctx, oldToken)).Error().
 						To(MatchError(auth.ErrInvalidToken))

@@ -150,9 +150,15 @@ var _ = Describe("Create", func() {
 			Proof:  passwordProof(creds.Username, creds.Password),
 			Client: "Console on macOS",
 		}))
-		Expect(res.Session.Client).To(Equal("Console on macOS"))
-		Expect(res.Session.Address).To(Equal("192.0.2.7"))
-		Expect(res.Session.Created).ToNot(BeZero())
+		Expect(res.Session.Origin.Client).To(Equal("Console on macOS"))
+		Expect(res.Session.Origin.Address).To(Equal("192.0.2.7"))
+		Expect(res.Session.Origin.Created).ToNot(BeZero())
+		renewed := MustSucceed(apiSvc.Renew(authed(ctx, res.Token), struct{}{}))
+		Expect(renewed.Session.Origin).To(Equal(res.Session.Origin))
+		Expect(MustSucceed(retrieveSessions(
+			authed(ctx, res.Token),
+			session.RetrieveRequest{},
+		)).Sessions).To(ContainElement(HaveField("Origin", Equal(res.Session.Origin))))
 	})
 	It("Should send the user fields that 0.60 clients require", func(ctx SpecContext) {
 		res := MustSucceed(apiSvc.Create(

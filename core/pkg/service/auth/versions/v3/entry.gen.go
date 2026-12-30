@@ -12,6 +12,9 @@
 package v3
 
 // GorpKey implements gorp.Entry.
+func (s SessionOrigin) GorpKey() SessionKey { return s.Key }
+
+// GorpKey implements gorp.Entry.
 func (s Session) GorpKey() SessionKey { return s.Key }
 
 // GorpKey implements gorp.Entry.

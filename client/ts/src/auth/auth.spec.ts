@@ -371,7 +371,7 @@ describe("auth", () => {
         { method: "password", ...TEST_CREDENTIALS },
         "Test bench",
       );
-      expect(session.client).toEqual("Test bench");
+      expect(session.origin?.client).toEqual("Test bench");
     });
 
     it("should reject a wrong password", async () => {
@@ -447,7 +447,7 @@ describe("auth", () => {
           name: "Test bench",
         },
       );
-      expect(session.client).toEqual("Test bench");
+      expect(session.origin?.client).toEqual("Test bench");
     });
 
     it("should refuse a short password before it sends the invite", async () => {
