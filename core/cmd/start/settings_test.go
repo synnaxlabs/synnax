@@ -79,7 +79,7 @@ var _ = Describe("Setting types", func() {
 			`invalid --insecure: "plenty" is not true or false`),
 		Entry("a boolean that YAML reads as text", "fips: yes",
 			`invalid --fips: "yes" is not true or false`),
-		Entry("a key in place of a boolean", "reset-secrets-key: c2VjcmV0",
+		Entry("a key in place of a boolean", "reset-secrets-key: the-key",
 			"invalid --reset-secrets-key: the value is not true or false"),
 		Entry("a text", "password: [secret-password]",
 			"invalid --password: the value is not text"),

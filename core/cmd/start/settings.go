@@ -34,7 +34,7 @@ func convertWith[T any](f func(any) (T, error)) func(any) error {
 	}
 }
 
-// settingTypes holds the type of each start flag, by the name that pflag gives it.
+// settingTypes holds the type of each start flag, by the name of the type.
 var settingTypes = map[string]settingType{
 	"bool":        {name: "true or false", convert: convertWith(cast.ToBoolE)},
 	"int":         {name: "a number", convert: convertWith(cast.ToIntE)},
