@@ -340,6 +340,7 @@ fctx
 fdata
 feedthrough
 feff
+femtokelvins
 ffdxq
 fflate
 ffunction
@@ -609,6 +610,7 @@ microfortnights
 milliday
 millidays
 millihertz
+millikelvins
 minh
 minimumsamplinginterval
 minisign
@@ -641,6 +643,7 @@ musllinux
 muxed
 muxes
 namedcolor
+nanokelvins
 navigations
 nbirth
 ncmd
