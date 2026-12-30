@@ -21,13 +21,13 @@ import {
   type Handles,
   placeChips,
   snap,
-} from "@/platform/framer/deletion/edges";
+} from "@/platform/framer/time/edges";
 import {
   BarMarks,
-  COLORS,
   IN_RANGES,
+  type Marks,
   RangeMarks,
-} from "@/platform/framer/deletion/marks";
+} from "@/platform/framer/time/marks";
 import { SavedData } from "@/platform/saved-data";
 
 /** How close in pixels the pointer takes an edge or a handle. */
@@ -52,10 +52,15 @@ export interface TimelineProps {
   ranges: SavedData.DrawnRange[];
   /** The size of the data in each range. */
   sizes: ReadonlyMap<ranger.Key, Size>;
-  timeRange: TimeRange | null;
-  keepRanges: boolean;
+  /** The chosen times. One alone has handles at its ends. */
+  timeRanges: TimeRange[];
+  marks: Marks;
+  /** The chosen ranges. The others fade. Without it, none does. */
+  picked?: ReadonlySet<ranger.Key>;
+  /** Whether the data in ranges is left out of what is chosen. Absent, it never is. */
+  keepRanges?: boolean;
   /** Whether a press sets only the end of the time. */
-  setsEnd: boolean;
+  setsEnd?: boolean;
   /** The range to zoom to. Without it, the timeline shows all the data. */
   focus?: TimeRange;
   /** The edge whose field is under the pointer or has the focus. */
@@ -64,30 +69,36 @@ export interface TimelineProps {
   hovered?: ranger.Key;
   onHover: (key?: ranger.Key) => void;
   onPick: (key: ranger.Key) => void;
+  /** Adds or takes out a range, for a click with Shift, Ctrl, or Cmd. */
+  onToggle?: (key: ranger.Key) => void;
   /** Called with the new time, and with the edge that moved when only one did. */
   onChange: (timeRange: TimeRange, edge?: Edge) => void;
 }
 
 /**
- * Chooses the time that a delete takes: with a drag on the timeline, or a click on a
- * range or a bar.
+ * Chooses a time of saved data: with a drag on the timeline, or a click on a range or a
+ * bar.
  */
 export const Timeline = ({
   channels,
   stored,
   ranges,
   sizes,
-  timeRange,
+  timeRanges,
+  marks,
+  picked,
   keepRanges,
-  setsEnd,
+  setsEnd = false,
   focus,
   lit,
   hovered,
   onHover,
   onPick,
+  onToggle,
   onChange,
 }: TimelineProps): ReactElement => {
   const now = useNow(Telem.Text.nextMidnight);
+  const timeRange = timeRanges.length === 1 ? timeRanges[0] : null;
   const [dragging, setDragging] = useState(false);
   const drag = useRef<Drag>(null);
   const inRanges = SavedData.union(ranges.map((r) => SavedData.viewOf(r.timeRange)));
@@ -97,7 +108,8 @@ export const Timeline = ({
     // A short range is a hairline in months of data, so the view follows the pick.
     focus,
     ranges,
-    pieces: inRanges.map((view) => ({ ...view, kind: IN_RANGES })),
+    pieces:
+      keepRanges == null ? [] : inRanges.map((view) => ({ ...view, kind: IN_RANGES })),
   });
   const { layout, bars, pointer } = timeline;
   const { view } = layout;
@@ -128,10 +140,12 @@ export const Timeline = ({
           left,
           text: SavedData.nameTime(chosen[edge], SavedData.perPixel(layout), now),
         }));
-  const taken =
-    chosen == null
-      ? []
-      : SavedData.without([SavedData.clamp(chosen, view)], keepRanges ? inRanges : []);
+  const taken = SavedData.without(
+    SavedData.union(timeRanges.map(SavedData.viewOf))
+      .filter(({ start, end }) => end > view.start && start < view.end)
+      .map((chunk) => SavedData.clamp(chunk, view)),
+    keepRanges === true ? inRanges : [],
+  );
 
   const handleAt = ({ x }: SavedData.Point): Edge | undefined =>
     EDGES.find((edge) => {
@@ -184,12 +198,14 @@ export const Timeline = ({
     setDragging(false);
     timeline.release();
   };
-  const handlePointerUp: SavedData.PointerHandler = (point) => {
+  const handlePointerUp: SavedData.PointerHandler = (point, e) => {
     const { current } = drag;
     endDrag();
     if (current == null || current.moved || current.edge != null) return;
     const range = timeline.rangeAt(point);
     if (range != null) {
+      if (onToggle != null && (e.shiftKey || e.ctrlKey || e.metaKey))
+        return onToggle(range.key);
       // As on a plot, a second click on a range zooms out again.
       if (focus == null || !range.timeRange.equals(focus)) onPick(range.key);
       else timeline.toggleZoom();
@@ -201,25 +217,38 @@ export const Timeline = ({
 
   const { overRange, overBar } = timeline;
   const resizes = pointer != null && handleAt(pointer) != null;
+  let hint = "Drag to choose a time, or click a range or a bar";
+  if (setsEnd) hint = "Click the timeline to set the date";
+  else if (onToggle != null) hint = "Shift-click a range to add it";
   let cursor: SavedData.TimelineProps["cursor"] = "select";
   if (resizes) cursor = "resize";
   else if (overRange != null && !dragging) cursor = "pick";
-  const isBounded = timeRange != null && !timeRange.equals(TimeRange.MAX);
+  const isBounded = timeRange == null || !timeRange.equals(TimeRange.MAX);
   return (
     <SavedData.Timeline
       timeline={timeline}
       cursor={cursor}
       over={dragging ? undefined : overBar}
       hovered={hovered}
-      isDimmed={({ key }) => hovered != null && key !== hovered}
+      isDimmed={({ key }) =>
+        hovered == null ? picked?.has(key) === false : key !== hovered
+      }
       behind={
         <RangeMarks
           timeline={timeline}
           hovered={hovered}
           taken={isBounded ? taken : []}
+          marks={marks}
         />
       }
-      bars={<BarMarks timeline={timeline} taken={taken} keepRanges={keepRanges} />}
+      bars={
+        <BarMarks
+          timeline={timeline}
+          taken={taken}
+          keepRanges={keepRanges === true}
+          marks={marks}
+        />
+      }
       handles={EDGES.map((edge) => {
         const x = handles[edge];
         if (x == null) return null;
@@ -228,29 +257,29 @@ export const Timeline = ({
             key={edge}
             layout={layout}
             x={x}
-            color={COLORS.goes}
+            color={marks.chosen.color}
             lit={lit === edge}
           />
         );
       })}
       chips={chips}
       legend={
-        chosen != null && (
+        timeRanges.length > 0 && (
           <>
             <Text.Text level="small" color={9}>
-              <SavedData.Swatch color={COLORS.goes}>Will be deleted</SavedData.Swatch>
+              <SavedData.Swatch color={marks.chosen.color}>
+                {marks.chosen.name}
+              </SavedData.Swatch>
             </Text.Text>
             <Text.Text level="small" color={9}>
-              <SavedData.Swatch color={COLORS.stays}>Stays</SavedData.Swatch>
+              <SavedData.Swatch color={marks.rest.color}>
+                {marks.rest.name}
+              </SavedData.Swatch>
             </Text.Text>
           </>
         )
       }
-      hint={
-        setsEnd
-          ? "Click the timeline to set the date"
-          : "Drag to choose a time, or click a range or a bar"
-      }
+      hint={hint}
       onHover={onHover}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}

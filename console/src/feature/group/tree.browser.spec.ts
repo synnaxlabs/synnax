@@ -22,6 +22,7 @@ import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
 import { searchChooser } from "@/platform/channel/testutil";
 import { Device } from "@/platform/device";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 import {
@@ -209,7 +210,7 @@ describe("group tree item", () => {
       resources: [groupResource(outer)],
     });
     fireEvent.click(await screen.findByText("Download data"));
-    expect(await screen.findByText(`Download data for ${outer.name}`)).toBeTruthy();
+    await findDownloadDialog();
     expect(await screen.findByText("3 selected")).toBeTruthy();
     await searchChooser(prefix);
     const isChecked = async ({ name }: channel.Channel): Promise<boolean> =>
@@ -239,7 +240,7 @@ describe("group tree item", () => {
       resources: folders.map(groupResource),
     });
     fireEvent.click(await screen.findByText("Download data"));
-    expect(await screen.findByText("Download data for 2 folders")).toBeTruthy();
+    await findDownloadDialog();
     expect(await screen.findByText("2 selected")).toBeTruthy();
   });
 
