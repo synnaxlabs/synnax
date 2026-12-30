@@ -75,7 +75,7 @@ type judged struct {
 }
 
 // same returns whether e is the entry that j judges.
-func (j judged) same(e *entry) bool { return e.task == j.task && e.key == j.key }
+func (j *judged) same(e *entry) bool { return e.task == j.task && e.key == j.key }
 
 // Refit changes the enabled entries of the tasks that use r.Device to fit the ports of
 // r.Replacement. An entry that fits keeps its address. It writes no device, so call it
