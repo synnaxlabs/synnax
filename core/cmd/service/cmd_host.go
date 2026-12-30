@@ -305,7 +305,8 @@ func newStatusCmd() *cobra.Command {
 // syncFlagsToViper gives viper the flags of the install command, with the folders of
 // the service as the defaults of the paths. With --copy-data, the data and certificates
 // folders keep the defaults of a Core that a person starts in a terminal, and a
-// relative path is an error, because the folder of that terminal is not known.
+// relative path that no flag sets is an error, because the folder of that terminal is
+// not known.
 func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 	if err := viper.BindPFlags(cmd.Flags()); err != nil {
 		return err
@@ -319,7 +320,8 @@ func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 			viper.Set(instrumentation.FlagLogFilePath, log)
 		}
 		for _, key := range pathKeys {
-			if p := viper.GetString(key); p != "" && !filepath.IsAbs(p) {
+			p := viper.GetString(key)
+			if p != "" && !filepath.IsAbs(p) && !cmd.Flags().Changed(key) {
 				cmd.SilenceUsage = true
 				return errors.Mark(errors.Newf(
 					"write the full path of %s in %s. %q is not a full path",

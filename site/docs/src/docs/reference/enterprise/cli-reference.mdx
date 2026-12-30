@@ -1060,7 +1060,8 @@ These flags are only for `install`:
 - `--copy-data` -> on macOS, give the service a copy of the `--data` folder. The old
   folder does not change. No Core can use the data during the install, and the folder
   must be on the same disk as the service. `--certs-dir` then defaults to
-  `/usr/local/synnax/certs`, the folder of a Core that you start in a terminal.
+  `/usr/local/synnax/certs`, the folder of a Core that you start in a terminal. Set the
+  data folder with `--data`, or with a full path in the config file.
 
 On Linux, `install` also creates the `synnax` system user. On macOS, it also copies the
 Core into the folder of the service, and makes `/usr/local/bin/synnax` a link to the

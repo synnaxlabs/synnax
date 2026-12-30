@@ -121,6 +121,14 @@ var _ = Describe("macOS service", func() {
 		Entry("license", "data: /old\nlicense-file: key", "license-file", "key"),
 	)
 
+	It("Should take a relative path of a flag", func() {
+		if os.Geteuid() == 0 {
+			Skip("root can change the service of this computer")
+		}
+		Expect(execute("install", "--copy-data", "--data=./old")).Error().
+			To(MatchError("run this command as an administrator, with sudo"))
+	})
+
 	It("Should save a support file for each user", func() {
 		dir := GinkgoT().TempDir()
 		path := filepath.Join(dir, "support.zip")

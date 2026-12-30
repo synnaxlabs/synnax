@@ -552,6 +552,11 @@ takes_over() {
     curl --silent --max-time 5 "http://$address:$PORT" > /dev/null \
         || fail "other computers cannot connect as before"
     uninstall_core
+    # The old config file is still there, but the service has data of its own now.
+    install_core "$NEW"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "a second install lost the data"
+    uninstall_core
     sudo rm -rf "$DIR"
     # The old data did not change, so the old Core still opens it.
     "$LINK" start > "$WORK/old.log" 2>&1 &
