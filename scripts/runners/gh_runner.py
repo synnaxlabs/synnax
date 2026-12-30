@@ -204,11 +204,11 @@ class Runner:
             self.log(f"gh_cmd=True ({why}): held stopped ({self.held})")
             return
         self.pending = None
-        # On Windows the task can be up with no listener yet, while start-runner.ps1
-        # waits for the boot jobs, so a stop always stops the task.
-        if enabled == self.process(LISTENER) and (enabled or sys.platform != "win32"):
+        # The service or task can start with no listener yet, while it waits for the
+        # security updates or the boot jobs, so a stop always goes through.
+        if enabled and self.process(LISTENER):
             self.state = enabled
-            self.log(f"gh_cmd={enabled} ({why}): runner already {done}")
+            self.log(f"gh_cmd={enabled} ({why}): runner already started")
             return
         if not enabled and self.busy():
             self.pending = False
@@ -227,7 +227,9 @@ class Runner:
             )
             cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
         else:
-            cmd = ["systemctl", verb, SERVICE]
+            # The start waits for the security updates of the boot, which can take
+            # longer than SERVICE_TIMEOUT.
+            cmd = ["systemctl", verb, *(["--no-block"] if enabled else []), SERVICE]
         try:
             out = subprocess.run(
                 cmd,
