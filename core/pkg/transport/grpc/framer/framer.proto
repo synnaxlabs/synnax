@@ -30,8 +30,8 @@ service FrameStreamerService {
   rpc Exec(stream StreamerRequest) returns (stream StreamerResponse) {}
 }
 
-// UnitSelection names the unit that a reader gets each channel in. A channel that it does
-// not name comes in the unit that the channel has when the reader opens.
+// UnitSelection names the unit that a reader gets each channel in. A channel that it
+// does not name comes in the unit that the channel has when the reader opens.
 message UnitSelection {
   // stored gives each sample in the unit that it was recorded in.
   bool stored = 1;
