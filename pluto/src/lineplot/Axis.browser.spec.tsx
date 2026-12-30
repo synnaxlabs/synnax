@@ -34,12 +34,16 @@ const LAYOUT: lineplot.YAxisLayoutContext = {
   container: REGION,
   hold: false,
   resets: 0,
+  open: null,
+  yFrame: 0,
   breaksHidden: false,
   openBreaks: [],
   region: REGION,
   canvases: ["lower2d"],
   pointer: null,
   coordinates: new lineplot.Coordinates([{ lower: 0, upper: 1 }], box.DECIMAL),
+  held: false,
+  wasHeld: false,
 };
 
 // The size and the weight of each level that a plot of 0.62 can hold.
