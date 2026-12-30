@@ -52,8 +52,9 @@ READY_AT = 150
 # run that always fails then slows one boot an hour, not each one.
 INTERVAL = 24 * 60 * 60
 RETRY = 60 * 60
-# Packages in one apt-get install, which nothing stops. 20 took 11 s.
-GROUP = 20
+# Packages in one apt-get install, which nothing stops. One that starts at STOP_AT must
+# end by READY_AT.
+GROUP = 10
 # Keeps the changed config files of the machine, with no question.
 KEEP_CONFIG = ("--force-confdef", "--force-confold")
 INSTALL = (
@@ -144,28 +145,44 @@ class Updates:
         it short again, so nothing stops it."""
         subprocess.run(["dpkg", *KEEP_CONFIG, "--configure", "-a"], check=False)
 
+    def apt_install(self, *arguments: str) -> bool:
+        """Installs packages. A stop ends the download, but not the install: a SIGTERM
+        would end apt-get and leave its dpkg behind.
+
+        :returns: whether it ended with no error."""
+        if not self.step(*INSTALL, "--download-only", *arguments):
+            return False
+        command = [*INSTALL, "--no-download", *arguments]
+        return subprocess.run(command, check=False).returncode == 0
+
+    def available(self) -> list[str] | None:
+        """The packages that have a security update, in the order apt-get installs them.
+        None when apt-get cannot tell, even after a repair."""
+        if (names := available()) is None and not self.stopped:
+            # A package that failed partway. dpkg finishes it, or apt-get gets what it
+            # needs.
+            self.repair()
+            self.apt_install("--fix-broken")
+            names = available()
+        return names
+
     def install_groups(self) -> bool:
         """Installs the security updates, a group at a time. Tries each package once, so
         one that fails does not hold back the others.
 
         :returns: whether every group ended with no error, and none is left."""
-        if self.stopped or not (names := available()):
-            return not self.stopped
-        # A stop ends the download, and the next run goes on with it. If it fails, each
-        # group downloads its own packages.
-        self.step(*INSTALL, "--download-only", *names)
         ok = True
         tried: set[str] = set()
         while not self.stopped and self.left() > 0:
             # Read again for each group, as a group installs what its packages need. An
             # install of a package that is up to date marks it as manually installed.
-            group = [name for name in available() if name not in tried][:GROUP]
+            if (names := self.available()) is None:
+                return False
+            group = [name for name in names if name not in tried][:GROUP]
             if not group:
                 return ok
             tried.update(group)
-            # A SIGTERM would end apt-get and leave its dpkg behind, so none is sent.
-            done = subprocess.run([*INSTALL, *group], check=False)
-            ok = ok and done.returncode == 0
+            ok = self.apt_install(*group) and ok
         return False
 
     def install(self) -> bool:
@@ -178,15 +195,11 @@ class Updates:
         return self.step("unattended-upgrade") and ok
 
 
-def available() -> list[str]:
-    """The packages that have a security update, in the order apt-get installs them."""
-    result = subprocess.run(
-        ["apt-get", "upgrade", "-s", "-qq", "--with-new-pkgs"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return UPDATE.findall(result.stdout)
+def available() -> list[str] | None:
+    """The packages that have a security update, or None when apt-get fails."""
+    command = ["apt-get", "upgrade", "-s", "-qq", "--with-new-pkgs"]
+    result = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=False)
+    return UPDATE.findall(result.stdout) if result.returncode == 0 else None
 
 
 def pending(apt_check: str = APT_CHECK) -> int:
@@ -211,8 +224,14 @@ def identity() -> dict[str, str]:
         return dict(json.loads(response.read()))
 
 
-def report(ssm: Compliance, *, instance: str, count: int, now: datetime) -> None:
-    """Replaces the report of the instance, which SSM keeps while it is stopped."""
+def describe(count: int | None) -> str:
+    return "an unknown number of" if count is None else str(count)
+
+
+def report(ssm: Compliance, *, instance: str, count: int | None, now: datetime) -> None:
+    """Replaces the report of the instance, which SSM keeps while it is stopped.
+
+    :param count: The security updates left, or None when they cannot be counted."""
     ssm.put_compliance_items(
         ResourceId=instance,
         ResourceType="ManagedInstance",
@@ -222,9 +241,9 @@ def report(ssm: Compliance, *, instance: str, count: int, now: datetime) -> None
             {
                 "Id": "pending",
                 # SSM refuses a detail with a name of our own, so the count goes here.
-                "Title": f"{count} security updates left",
+                "Title": f"{describe(count)} security updates left",
                 "Severity": "HIGH",
-                "Status": "NON_COMPLIANT" if count else "COMPLIANT",
+                "Status": "COMPLIANT" if count == 0 else "NON_COMPLIANT",
             }
         ],
     )
@@ -264,8 +283,13 @@ def main(
         timer.cancel()
         ready()
     # The runner starts now, so nothing below delays it.
-    left = count()
-    print(f"{left} security updates left", flush=True)
+    left: int | None = None
+    try:
+        left = count()
+    except subprocess.CalledProcessError as e:
+        # A broken package fails the count too, and the report must still tell.
+        print(f"cannot count the security updates: {e}", flush=True)
+    print(f"{describe(left)} security updates left", flush=True)
     me = whoami()
     report(
         connect(me["region"]),

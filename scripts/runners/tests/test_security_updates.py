@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -60,7 +60,9 @@ echo configured >> "$CALLS"
 DPKG = "dpkg --force-confdef --force-confold --configure -a"
 UPDATE = "apt-get update -qq"
 LIST = "apt-get upgrade -s -qq --with-new-pkgs"
-INSTALL = " ".join(security_updates.INSTALL)
+DOWNLOAD = f"{' '.join(security_updates.INSTALL)} --download-only"
+INSTALL = f"{' '.join(security_updates.INSTALL)} --no-download"
+FIX = "--fix-broken"
 # An apt-get with a backlog. An install takes its packages off the list.
 BACKLOG = """case "$1 $*" in
 upgrade*) while read -r name; do
@@ -110,7 +112,7 @@ class Host:
         return [
             call.removeprefix(INSTALL).split()
             for call in self.calls
-            if call.startswith(INSTALL) and "--download-only" not in call
+            if call.startswith(INSTALL)
         ]
 
     def wait_until_runs(self) -> None:
@@ -193,7 +195,10 @@ class TestUpdates:
         host.backlog(*names)
         assert Updates(lambda: 30).install()
         assert host.groups == [names[:GROUP], names[GROUP:]]
-        assert host.calls[2] == f"{INSTALL} --download-only {' '.join(names)}"
+        assert host.calls[2:4] == [
+            f"{DOWNLOAD} {' '.join(names[:GROUP])}",
+            f"{INSTALL} {' '.join(names[:GROUP])}",
+        ]
         assert host.calls[-1] == "unattended-upgrade"
 
     def test_should_keep_the_groups_of_a_run_that_was_cut_short(
@@ -225,9 +230,61 @@ class TestUpdates:
         assert host.calls[-1] == "configured"
         assert host.left.read_text().strip() == ""
 
+    def test_should_name_no_package_that_an_earlier_group_brought(
+        self, host: Host
+    ) -> None:
+        """apt-get marks a named package that is up to date as manually installed."""
+        names = [f"lib{i}" for i in range(GROUP + 2)]
+        # The last package comes with the first group, as a dependency.
+        host.backlog(
+            *names, body=f'[[ "$*" == *" lib0 "* ]] && set -- "$@" {names[-1]}'
+        )
+        assert Updates(lambda: 30).install()
+        assert host.groups == [names[:GROUP], [names[GROUP]]]
+
+    def test_should_end_the_download_of_a_group_at_a_stop(self, host: Host) -> None:
+        host.backlog(
+            "tar", body=f'[[ "$*" == *--download-only* ]] && {{\n{UPGRADE}\n}}'
+        )
+
+        def machine() -> None:
+            host.wait_until_runs()
+            updates.stop()
+
+        updates = Updates(lambda: 30)
+        thread = threading.Thread(target=machine, daemon=True)
+        thread.start()
+        assert not updates.install()
+        thread.join(5)
+        assert host.calls[-1] == "finished"
+        assert host.groups == []
+
+    def test_should_not_install_a_group_whose_download_fails(self, host: Host) -> None:
+        host.backlog("tar", body='[[ "$*" == *--download-only* ]] && exit 100')
+        assert not Updates(lambda: 30).install()
+        assert host.groups == []
+        assert host.calls[-1] == "unattended-upgrade"
+
+    def test_should_repair_apt_when_it_cannot_list_the_updates(
+        self, host: Host
+    ) -> None:
+        host.backlog(
+            "tar",
+            body=f"""[[ "$*" == *--no-download*{FIX} ]] && echo > "$LEFT.fixed"
+[[ "$1" == upgrade && ! -e "$LEFT.fixed" ]] && exit 100""",
+        )
+        assert Updates(lambda: 30).install()
+        assert host.calls[2:6] == [DPKG, f"{DOWNLOAD} {FIX}", f"{INSTALL} {FIX}", LIST]
+        assert host.groups[1:] == [["tar"]]
+
+    def test_should_go_on_when_apt_stays_broken(self, host: Host) -> None:
+        host.set("apt-get", '[[ "$1" != upgrade ]] || exit 100')
+        assert not Updates(lambda: 30).install()
+        assert host.calls[-1] == "unattended-upgrade"
+
     def test_should_go_on_after_a_group_that_fails(self, host: Host) -> None:
         names = [f"lib{i}" for i in range(GROUP + 5)]
-        host.backlog(*names, body='[[ "$*" == *" lib0 "* ]] && exit 1')
+        host.backlog(*names, body='[[ "$*" == *"-download lib0 "* ]] && exit 1')
         assert not Updates(lambda: 30).install()
         assert host.groups == [names[:GROUP], names[GROUP:]]
         assert host.calls[-1] == "unattended-upgrade"
@@ -286,6 +343,11 @@ class TestAvailable:
         host.set("apt-get", "\n".join(f"echo '{line}'" for line in lines))
         assert available() == ["tar", "libc6:i386"]
 
+    def test_should_tell_an_error_from_no_updates(self, host: Host) -> None:
+        assert available() == []
+        host.set("apt-get", "exit 100")
+        assert available() is None
+
 
 class TestPending:
     def test_should_count_only_the_security_updates(self, host: Host) -> None:
@@ -314,17 +376,19 @@ class TestIdentity:
 
 class TestReport:
     @pytest.mark.parametrize(
-        ("count", "status"), [(0, "COMPLIANT"), (3, "NON_COMPLIANT")]
+        ("count", "status"),
+        [(0, "COMPLIANT"), (3, "NON_COMPLIANT"), (None, "NON_COMPLIANT")],
     )
     def test_should_replace_the_report_of_the_instance(
-        self, count: int, status: str
+        self, count: int | None, status: str
     ) -> None:
         ssm = SSM()
         report(ssm, instance="i-0f44", count=count, now=NOW)
         assert ssm.items[0]["ResourceId"] == "i-0f44"
         assert ssm.items[0]["ExecutionSummary"] == {"ExecutionTime": NOW}
         assert ssm.items[0]["Items"][0]["Status"] == status
-        assert ssm.items[0]["Items"][0]["Title"] == f"{count} security updates left"
+        number = "an unknown number of" if count is None else count
+        assert ssm.items[0]["Items"][0]["Title"] == f"{number} security updates left"
 
     def test_should_match_the_aws_api(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """botocore checks the arguments against the API model before it sends them."""
@@ -357,12 +421,12 @@ class Boot:
             self.reports_at_ready = len(self.ssm.items)
         self.ready.set()
 
-    def run(self, *, uptime: float = 10, count: int = 0) -> int:
+    def run(self, *, uptime: float = 10, count: int | Callable[[], int] = 0) -> int:
         return main(
             ready=self.on_ready,
             stamp=self.stamp,
             uptime=lambda: uptime,
-            count=lambda: count,
+            count=count if callable(count) else lambda: count,
             whoami=lambda: ME,
             connect=self.ssm.connect,
         )
@@ -386,6 +450,13 @@ class TestMain:
         assert boot.ssm.region == "us-east-2"
         assert boot.ssm.items[0]["ResourceId"] == "i-0f44"
         assert boot.ssm.items[0]["Items"][0]["Title"] == "2 security updates left"
+
+    def test_should_report_when_apt_is_broken(self, host: Host, boot: Boot) -> None:
+        host.set("apt-get", '[[ "$1" != upgrade ]] || exit 100')
+        tool = host.set("apt-check", "exit 255")
+        assert boot.run(count=lambda: pending(str(tool))) == 0
+        assert boot.ssm.items[0]["Items"][0]["Status"] == "NON_COMPLIANT"
+        assert boot.next_run <= RETRY
 
     def test_should_run_once_in_the_interval(self, host: Host, boot: Boot) -> None:
         boot.run()
@@ -472,7 +543,18 @@ class TestMain:
 
 
 class TestService:
-    """Tests for the unit that agent_install.sh writes."""
+    """Tests for the files that agent_install.sh writes."""
+
+    def test_should_not_let_apt_restart_services(self) -> None:
+        """The apt hook of Ubuntu ignores restart unless a UI is set."""
+        folder = Path(security_updates.__file__).parent
+        script = (folder / "agent_install.sh").read_text()
+        config = script[script.index("runners.conf << 'EOF'\n") :]
+        assert config.splitlines()[1:4] == [
+            "$nrconf{restart} = 'l';",
+            "$nrconf{ui} = 'NeedRestart::UI::stdio';",
+            "EOF",
+        ]
 
     def test_should_start_the_runner_before_the_scaler_stops_the_instance(self) -> None:
         folder = Path(security_updates.__file__).parent
