@@ -400,7 +400,7 @@ const Endpoints: FC<EndpointsProps> = ({
     treeRef,
     copyMenuItems: (key) => {
       const ep = ctx.get(root.config.endpoints[key]).value;
-      const message = requestMessage(messages, ep);
+      const message = requestMessage(ICD.messagesOf(formats), ep);
       if (message == null) return null;
       const request = toCurl(message, ep.request?.bindings, true);
       return <Curl.CopyMenuItem server={device} request={request} />;
