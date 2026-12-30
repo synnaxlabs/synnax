@@ -275,9 +275,9 @@ The `{` of a body and an `else` go on the line above:
 ```arc channels="tank_pt, press_vlv_cmd" bodies="press"
 func press() {
     if tank_pt < 300 {
-        1 -> press_vlv_cmd
+        press_vlv_cmd = 1
     } else {
-        0 -> press_vlv_cmd
+        press_vlv_cmd = 0
     }
 }
 ```
