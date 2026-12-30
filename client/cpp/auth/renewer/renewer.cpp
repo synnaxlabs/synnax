@@ -16,6 +16,16 @@
 #include "x/cpp/thread/thread.h"
 
 namespace synnax::auth::renewer {
+x::telem::TimeSpan until_due(
+    const apikey::APIKey &key,
+    const double lead,
+    const x::telem::Timestamp now,
+    const x::telem::TimeSpan clock_skew
+) {
+    const auto lifetime = key.expires - key.created;
+    return key.expires - lifetime * lead - (now - clock_skew);
+}
+
 Renewer::Renewer(
     const Config &cfg,
     std::shared_ptr<Synnax> client,
@@ -116,13 +126,25 @@ Renewer::save_rotated(const std::string &token, const apikey::APIKey &key) {
     return x::errors::CANCELLED;
 }
 
+void Renewer::wait_until_due(const apikey::APIKey &key) {
+    while (this->breaker.running()) {
+        const auto left = until_due(
+            key,
+            this->cfg.renew_lead,
+            x::telem::Timestamp::now(),
+            this->client->connectivity->state().clock_skew
+        );
+        if (left <= x::telem::TimeSpan::ZERO()) return;
+        // A later connectivity check can measure another skew.
+        this->breaker.wait_for(std::min(left, x::telem::TimeSpan(x::telem::MINUTE)));
+    }
+}
+
 void Renewer::run() {
     x::thread::set_name("api_key");
     auto key = this->own_key();
     while (key && key->expires != x::telem::TIMESTAMP_MAX) {
-        const auto lifetime = key->expires - key->created;
-        const auto renew_at = key->expires - lifetime * this->cfg.renew_lead;
-        this->breaker.wait_for(renew_at - x::telem::Timestamp::now());
+        this->wait_until_due(*key);
         if (!this->breaker.running()) return;
         if (!this->save) {
             LOG(WARNING) << "[api_key] the API key expires at "

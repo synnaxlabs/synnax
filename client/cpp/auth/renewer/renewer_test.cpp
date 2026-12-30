@@ -170,6 +170,22 @@ x::errors::Error log_in(const std::string &token) {
 }
 }
 
+/// @brief it should wait until the lead by the clock of the Core, also when the clock
+/// of this host differs.
+TEST(RenewerTest, WaitsByTheClockOfTheCore) {
+    const auto created = x::telem::Timestamp(1700000000 * x::telem::SECOND);
+    const apikey::APIKey key{
+        .created = created,
+        .expires = created + 100 * x::telem::SECOND,
+    };
+    const auto wait = [&](const x::telem::TimeSpan &skew) {
+        return until_due(key, 0.2, created + 10 * x::telem::SECOND + skew, skew);
+    };
+    ASSERT_EQ(wait(x::telem::TimeSpan(0)), 70 * x::telem::SECOND);
+    ASSERT_EQ(wait(x::telem::HOUR), 70 * x::telem::SECOND);
+    ASSERT_EQ(wait(x::telem::TimeSpan(0) - x::telem::HOUR), 70 * x::telem::SECOND);
+}
+
 /// @brief it should rotate the key before it expires, save the new token, and keep its
 /// session. The old token should log in until the new token does, and later logins
 /// should use the new token.

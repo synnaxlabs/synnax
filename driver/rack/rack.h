@@ -9,7 +9,6 @@
 
 #pragma once
 #include "driver/arc/arc.h"
-#include "driver/rack/key/key.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -34,6 +33,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/auth/auth.h"
+#include "client/cpp/auth/renewer/renewer.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/rack/types.gen.h"
 #include "freighter/cpp/freighter.h"

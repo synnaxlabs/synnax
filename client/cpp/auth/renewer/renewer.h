@@ -94,6 +94,18 @@ enum class Event : std::uint8_t {
 using Observe = std::function<
     void(Event event, const apikey::APIKey &key, const x::errors::Error &err)>;
 
+/// @brief returns how long to wait before the key is due for renewal.
+/// @param key the key, with times from the clock of the Core.
+/// @param lead the part of the lifetime of the key that is left when it is renewed.
+/// @param now the time by the clock of this host.
+/// @param clock_skew how far the clock of this host is ahead of the clock of the Core.
+[[nodiscard]] x::telem::TimeSpan until_due(
+    const apikey::APIKey &key,
+    double lead,
+    x::telem::Timestamp now,
+    x::telem::TimeSpan clock_skew
+);
+
 /// @brief rotates the API key that a client logged in with before the key expires, so
 /// its session and streams stay open. A key that never expires is never rotated. Give
 /// each process its own key: the first login with a new token ends the use of the old
@@ -107,6 +119,8 @@ class Renewer {
     std::thread thread;
 
     void run();
+    /// @brief waits until the key is due for renewal, or until the renewer stops.
+    void wait_until_due(const apikey::APIKey &key);
     void notify(Event event, const apikey::APIKey &key, const x::errors::Error &err);
     /// @brief returns the key the client logged in with, retrying until it succeeds.
     /// Returns nothing when stopped first.

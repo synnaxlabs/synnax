@@ -23,6 +23,7 @@
 #include "driver/common/common.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
+#include "driver/rack/key/key.h"
 #include "driver/rack/state.h"
 #include "driver/version/version.h"
 #include "rack.h"
