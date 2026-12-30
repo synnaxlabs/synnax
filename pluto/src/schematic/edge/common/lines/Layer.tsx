@@ -267,6 +267,8 @@ export const Paths = ({
 }: PathsProps): ReactElement => {
   const id = useId().replaceAll(":", "");
   const lookOf = (ln: Line): Look => {
+    // Every copy of a label draws alike.
+    const ink = ln.labels.at(0)?.look.color;
     if (ln.key === DRAFT && draftInvalid) {
       const error = "var(--pluto-error-z)";
       return { fill: undefined, stroke: error, label: error, faded: false };
@@ -276,14 +278,14 @@ export const Paths = ({
       return {
         fill: undefined,
         stroke: Lens.ink("var(--pluto-gray-l7)", isFaded),
-        label: Lens.ink(TEXT, isFaded),
+        label: Lens.ink(ink ?? TEXT, isFaded),
         faded: isFaded,
       };
     const fill = resolve?.(ln.color);
     return {
       fill,
       stroke: Lens.ink(fill ?? INK, isFaded),
-      label: Lens.ink(fill ?? TEXT, isFaded),
+      label: Lens.ink(ink ?? fill ?? TEXT, isFaded),
       faded: isFaded,
     };
   };
@@ -494,7 +496,11 @@ export const Paths = ({
             ? undefined
             : `rotate(${label.angle} ${label.at.x} ${label.at.y})`
         }
-        style={{ fill: look.label, fontSize: label.size }}
+        style={{
+          fill: look.label,
+          fontSize: label.look.size,
+          fontWeight: label.look.weight,
+        }}
         className={CSS.BE("lines", "label")}
       >
         {label.text}
