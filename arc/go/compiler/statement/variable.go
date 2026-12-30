@@ -137,17 +137,14 @@ func resolveChannelSource(
 		return nil, nil
 	}
 	scope, err := ctx.Scope.ResolveName(ctx, n)
-	if err != nil {
-		return nil, err
+	if err != nil || scope.Kind == symbol.KindChannel {
+		return scope, err
 	}
 	// The declared name hides a channel of the same name, which only its key finds.
 	if scope.AST == ctx.AST && variable.SourceID != nil {
 		return ctx.Scope.ResolveChannelKey(
 			ctx, xmath.MustNarrow[uint32](*variable.SourceID),
 		)
-	}
-	if scope.Kind == symbol.KindChannel {
-		return scope, nil
 	}
 	if scope.Type.Kind != types.KindChan ||
 		(scope.Kind != symbol.KindInput && scope.Kind != symbol.KindVariable) {

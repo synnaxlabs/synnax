@@ -173,6 +173,8 @@ var _ = Describe("Context", func() {
 				Name: "t.pt",
 				Kind: symbol.KindVariable,
 				Type: types.Chan(types.F32()),
+				// The field aliases a channel.
+				SourceID: new(100),
 			}))
 			limit = MustSucceed(scope.Add(specCtx, symbol.Symbol{
 				Name: "t.limit", Kind: symbol.KindVariable, Type: types.F32(),

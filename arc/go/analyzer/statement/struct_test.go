@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -130,14 +131,19 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("a call of a function", "f32(len(\"abc\"))"),
 	)
 
-	DescribeTable("Should accept a value that is no constant below the top level",
-		func(ctx SpecContext, value string) {
-			for _, head := range []string{"func f", "stage s", "sequence s"} {
-				diags := analyze(ctx, "base f32 := 300\n"+head+"() {\n    y f32 := 2\n"+
-					"    x := tank{log = a_log, pt = a_pt, limit = "+value+"}\n}",
-				).Diagnostics
-				Expect(diags.Ok()).To(BeTrue(), head+": "+diags.String())
-			}
+	DescribeTableSubtree("A value that is no constant below the top level",
+		func(value string) {
+			DescribeTable("Should be accepted",
+				func(ctx SpecContext, head string) {
+					Expect(analyze(ctx, "base f32 := 300\n"+head+
+						"() {\n    y f32 := 2\n"+
+						"    x := tank{log = a_log, pt = a_pt, limit = "+value+"}\n}",
+					).Diagnostics).To(HaveNoDiagnostics())
+				},
+				Entry("in a function", "func f"),
+				Entry("in a stage", "stage s"),
+				Entry("in a sequence", "sequence s"),
+			)
 		},
 		Entry("a calculation", "2 * 150"),
 		Entry("a local variable", "y"),
