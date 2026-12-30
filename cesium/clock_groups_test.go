@@ -277,13 +277,18 @@ var _ = Describe("ClockGroups", func() {
 			shut(ctx, wrote(ctx, 10, d1))
 			shut(ctx, wrote(ctx, 50, d1))
 			switchTwice(clock, taken)
+		})
+
+		remove := func(ctx SpecContext) {
+			GinkgoHelper()
 			Expect(db.DeleteTimeRange(
 				ctx, keys(d1), nil, (30 * telem.SecondTS).Range(60*telem.SecondTS),
 			)).To(Succeed())
-		})
+		}
 
 		It("Should tell which samples the DB reports as late after a delete in a part",
 			func(ctx SpecContext) {
+				remove(ctx)
 				Expect(db.End(d1)).To(Equal(10*telem.SecondTS + 1))
 				var late []telem.TimeRange
 				DeferCleanup(db.OnHistoryChange(func(
@@ -309,6 +314,7 @@ var _ = Describe("ClockGroups", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			start(ctx)
+			remove(ctx)
 			disk.SetOptions(WithFailReadAt(partNames(disk)...))
 			Expect(db.End(d1)).To(Equal(30 * telem.SecondTS))
 			Eventually(faults).Should(Receive(SatisfyAll(
