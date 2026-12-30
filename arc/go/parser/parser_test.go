@@ -924,9 +924,11 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			Expect(prog.AllTopLevelItem()).To(HaveLen(2))
 		})
 
-		It("Should start a stage item at a paren after an expression", func() {
-			prog := mustParseProgram("stage a() {\n  p > limit\n  (p > 5) => next\n}")
-			body := prog.TopLevelItem(0).StageDeclaration().Body()
+		It("Should start a step at a paren after an expression", func() {
+			prog := mustParseProgram(
+				"sequence a() {\n  p > limit\n  (p > 5) => next\n}",
+			)
+			body := prog.TopLevelItem(0).SequenceDeclaration().Body()
 			Expect(body.AllBodyItem()).To(HaveLen(2))
 		})
 

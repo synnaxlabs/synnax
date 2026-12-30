@@ -17,9 +17,11 @@ import (
 
 // markLineEnds ends the item above each line that starts with '-' or '[' outside
 // brackets, which could else continue into that line: `f()` and then `-1 -> cmd`. It
-// gives the type LINE_END to the hidden token before the line, so no other token moves.
-// Every other line end needs no mark, because the layout check rejects an item that
-// continues past it.
+// does the same for a number above a line that starts with a name, which prediction
+// takes for the unit of the number: `x * 2` and then `a -> b`. It gives the type
+// LINE_END to the hidden token before the line, so no other token moves. Every other
+// line end needs no mark, because the layout check rejects an item that continues past
+// it.
 func markLineEnds(tokens []antlr.Token) {
 	var (
 		prev antlr.Token
@@ -31,8 +33,8 @@ func markLineEnds(tokens []antlr.Token) {
 			continue
 		}
 		kind := t.GetTokenType()
-		if (kind == ArcLexerMINUS || kind == ArcLexerLBRACKET) && prev != nil &&
-			endsItem(prev.GetTokenType()) && endLine(prev) < t.GetLine() &&
+		if prev != nil && continues(prev.GetTokenType(), kind) &&
+			endLine(prev) < t.GetLine() &&
 			(len(open) == 0 || !open[len(open)-1]) {
 			tokens[i-1] = lineEnd(tokens[i-1])
 		}
@@ -70,6 +72,18 @@ func lineEnd(t antlr.Token) antlr.Token {
 	)
 	marked.SetTokenIndex(t.GetTokenIndex())
 	return marked
+}
+
+// continues reports whether a token of the type kind after one of the type prev could
+// continue an item that ends with prev.
+func continues(prev, kind int) bool {
+	switch kind {
+	case ArcLexerMINUS, ArcLexerLBRACKET:
+		return endsItem(prev)
+	case ArcLexerIDENTIFIER:
+		return prev == ArcLexerINTEGER_LITERAL || prev == ArcLexerFLOAT_LITERAL
+	}
+	return false
 }
 
 // endsItem reports whether an item can end with a token of the type kind.

@@ -15,7 +15,7 @@ options {
 
 // The lexer never makes these tokens. The parser marks a '(' that touches its operand,
 // and the fast parse shows a '[' after a postfix expression to prediction as the other.
-// A LINE_END ends the item above a line that starts with '-' or '['.
+// A LINE_END ends the item above a line that could else continue it (markLineEnds).
 tokens {
     CALL_LPAREN,
     INDEX_LBRACKET,

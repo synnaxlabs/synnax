@@ -3111,13 +3111,15 @@ sequence main() {
 			},
 		)
 
-		It("Should allow standalone expression in stage", func(bCtx SpecContext) {
+		It("Should allow a standalone expression in a stage of a v0.62 text", func(
+			bCtx SpecContext,
+		) {
 			ast := MustSucceed(parser.Parse(`
 			sequence main() {
 			    stage start {
 			        1 + 1
 			    }
-			}`))
+			}`, parser.Config{FreeLines: true}))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())

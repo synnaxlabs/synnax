@@ -9766,7 +9766,9 @@ time.wait(duration=500ms) -> output`
 			stage {
 			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+			parsedText := MustSucceed(text.Parse(
+				text.Text{Raw: source}, parser.Config{FreeLines: true},
+			))
 			inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
 			Expect(diagnostics).To(HaveNoDiagnostics())
 
