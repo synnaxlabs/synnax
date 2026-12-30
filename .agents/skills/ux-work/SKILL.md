@@ -127,7 +127,7 @@ are in `docs/agents/ux/forms.md`.
 2. **Question each field.** Drop one that the product can find out or default. Keep one
    name for one kind of field across all forms.
 3. **Decide what stays in view.** A field stays when the task might fail on a typical
-   case if nobody touches it. The rest is optional.
+   case if nobody touches it. The rest goes in closed sections (`Form.OptionalSection`).
 4. **Group by topic, and name each group after what is in it.** "Advanced" and "Other"
    name nothing.
 5. **Order the groups as the person meets the facts,** and the fields inside each group

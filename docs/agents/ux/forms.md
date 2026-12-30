@@ -120,6 +120,15 @@ keeps the select.
   Security, Authentication comes before Encryption, and None is the first choice of
   both. A timeout is always under Timing. Use the shared fields: `TLS.EncryptionField`,
   `HTTP.AuthenticationField`, `Secret.LoginField`, and `Address.Field`.
+- A connect form shows a field when Connect might fail on a typical device if nobody
+  touches it: the address, the login, the encryption, and what the device dictates, such
+  as a baud rate. Every other field sits in a closed section (`Form.OptionalSection`),
+  so each form opens at 1280x800 with no scroll.
+- The header of a closed section shows the values of its fields and how many differ from
+  the defaults. The section opens when one of its fields has an error.
+- Only those sections open and close. Connection and Security have no caret, so a caret
+  always means "you can skip this". The caret hangs in the margin, so every title and
+  label starts on one edge.
 - In a window too narrow for its lines, a connect form puts each field on its own line
   and wraps its button groups. It never scrolls sideways.
 - A row never starts with a checkbox, except a checkbox that reveals the field beside

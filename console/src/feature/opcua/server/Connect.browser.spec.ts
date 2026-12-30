@@ -1092,6 +1092,7 @@ describe("OPCUA.Server.useConnectModal", () => {
 
   it("should wait twice the request timeout and a margin for the connection test", async () => {
     await openOnRunningRack();
+    await openSection("Timing");
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5s"), "100ms");
     pressSubmit();
     const message = `timed out after ${TimeSpan.milliseconds(2200).toString()}`;
