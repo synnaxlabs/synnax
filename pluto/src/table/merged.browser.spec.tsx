@@ -102,6 +102,8 @@ interface SetupOptions extends Pick<Partial<table.New>, "frozenRow" | "frozenCol
   /** The fill of the first cell of each merged cell. */
   fillColor?: clientColor.Ref;
   start?: string[];
+  /** How many rows the table has. */
+  count?: number;
 }
 
 const TEXT: Table.Cell.Config = table.cellConfigZ.parse({
@@ -111,12 +113,14 @@ const TEXT: Table.Cell.Config = table.cellConfigZ.parse({
 const NUMBER: Table.Cell.Config = table.cellConfigZ.parse({ variant: "readout" });
 const EMPTY: Table.Cell.Config = table.cellConfigZ.parse({ variant: "text" });
 
-// Twelve rows of eight cells. The key of a cell is its column and its row, as in x2y5.
+// Rows of eight cells, twelve by default. The key of a cell is its column and its row,
+// as in x2y5.
 const setup = async ({
   merged = [TITLE],
   holds = TEXT,
   fillColor,
   start = [],
+  count = 12,
   ...frozen
 }: SetupOptions = {}) => {
   const marks = new Map(merged.flatMap((keys, i) => keys.map((k) => [k, `m${i}`])));
@@ -133,7 +137,7 @@ const setup = async ({
   const { key } = await client.tables.create({
     project: project.key,
     name: "merged",
-    rows: Array.from({ length: 12 }, (_, y) => ({
+    rows: Array.from({ length: count }, (_, y) => ({
       key: `r${y}`,
       size: ROW,
       cells: Array.from({ length: 8 }, (_, x) => createCell(`x${x}y${y}`)),
@@ -243,6 +247,28 @@ describe("Merged cells", () => {
       const moved = { ...place, x: place.x - 50, y: place.y - 60 };
       expect(rectOf(contentOf(keys[0]))).toEqual(moved);
       await expect.poll(drawn).toEqual(moved);
+    });
+
+    it("should stay on the page while a part of it is in view in a large table", async () => {
+      const title = block({ x: 1, y: 1 }, { x: 7, y: 1 });
+      const tall = block({ x: 0, y: 3 }, { x: 0, y: 15 });
+      await setup({ merged: [title, tall], count: 330 });
+      await scrollTo(450, 0);
+      expect(rectOf(contentOf("x1y1"))).toEqual({
+        x: INSET + 100 - 450,
+        y: INSET + 40,
+        width: 700,
+        height: 40,
+      });
+      expect(cellAt(200, INSET + 60)).toBe("x1y1");
+      await scrollTo(0, 500);
+      expect(rectOf(contentOf("x0y3"))).toEqual({
+        x: INSET,
+        y: INSET + 120 - 500,
+        width: 100,
+        height: 520,
+      });
+      expect(cellAt(INSET + 50, 100)).toBe("x0y3");
     });
 
     it("should show nothing of the cells that it covers", async () => {
