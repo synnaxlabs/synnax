@@ -20,7 +20,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
-  box,
   color,
   deep,
   type location,
@@ -78,11 +77,12 @@ import { useKey } from "@/lineplot/Suspended";
 import { Title as BaseTitle } from "@/lineplot/Title";
 import { Tooltip } from "@/lineplot/tooltip";
 import type { tooltip } from "@/lineplot/tooltip/aether";
-import { Viewport as BaseViewport } from "@/lineplot/Viewport";
+import { Viewport as BaseViewport, type ViewportProps } from "@/lineplot/Viewport";
 import { Ranger } from "@/ranger";
 import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
 import type { Viewport } from "@/viewport";
+import { Problem } from "@/vis/problem";
 
 export const axisLabel = (key: lineplot.AxisKey): string => key.toUpperCase();
 
@@ -238,12 +238,14 @@ interface HoverContextValue {
   byChannel?: boolean;
   hiddenRanges?: Set<string>;
   hiddenTraces?: Set<string>;
+  /** The only stored lines that stay bright, as while a person points at a cause. */
+  focused?: ReadonlySet<string> | null;
 }
 
 const HoverContext = createContext<HoverContextValue>({ hover: null });
 HoverContext.displayName = "LinePlot.HoverContext";
 
-// The opacity of the lines that the hovered legend entry does not name.
+// The opacity of the lines that the hovered legend entry or cause does not name.
 const DIMMED_OPACITY = 0.25;
 
 interface LineProps {
@@ -282,6 +284,11 @@ const createTelemetry = (
         ? telem.channelData({ ...props, channel: xChannel })
         : telem.timeOf(y),
     y: telem.channelData(y),
+    spacing: {
+      // With no x channel, x is the time of y.
+      x: xChannel != null ? telem.channelSpacing({ channel: xChannel }) : undefined,
+      y: telem.channelSpacing({ channel: yChannel }),
+    },
   };
 };
 
@@ -298,7 +305,8 @@ const Line = ({
 }: LineProps): ReactElement => {
   const line = useLine({ key: pKey, lineKey });
   const xChannel = useXAxisChannel({ key: pKey, axisKey: "x1" });
-  const { hover, byChannel, hiddenRanges, hiddenTraces } = use(HoverContext);
+  const { hover, byChannel, hiddenRanges, hiddenTraces, focused } = use(HoverContext);
+  const faded = focused != null && !focused.has(line.key);
   if (!relative) {
     const hovered = hover?.line === line.key;
     return (
@@ -314,7 +322,7 @@ const Line = ({
             legend={i === 0}
             legendGroup={line.yAxis.toUpperCase()}
             visible={visible}
-            opacity={hover != null && !hovered ? DIMMED_OPACITY : 1}
+            opacity={faded || (hover != null && !hovered) ? DIMMED_OPACITY : 1}
             raised={hovered}
           />
         ))}
@@ -351,7 +359,7 @@ const Line = ({
             tooltipGroup={line.key}
             tooltipLabel={range.label ?? range.key}
             color={c}
-            opacity={dimmed ? DIMMED_OPACITY : 1}
+            opacity={faded || dimmed ? DIMMED_OPACITY : 1}
             raised={hovered}
           />
         );
@@ -403,6 +411,9 @@ const Trace = ({
       aetherKey={aetherKey}
       x={telemetry.x}
       y={telemetry.y}
+      spacing={telemetry.spacing}
+      xChannel={xChannel}
+      problemGroup={key}
       visible={visible}
       legend={legend}
       groupsPerColumn={GROUPS_PER_COLUMN[detail]}
@@ -456,6 +467,8 @@ interface LegendProps extends Pick<
   pKey: lineplot.Key;
   editable: boolean;
   onLineVisibleChange?: BaseLegendProps["onLineVisibleChange"];
+  /** The only stored lines whose entries stay bright, or null for all. */
+  focused: ReadonlySet<string> | null;
 }
 
 const DEFAULT_LEGEND_POSITION = lineplot.legendZ.parse({}).position;
@@ -478,6 +491,7 @@ const Legend = ({
   editable,
   onLineVisibleChange,
   ranges,
+  focused,
   ...rest
 }: LegendProps): ReactElement | null => {
   const { dispatch } = useDispatch();
@@ -507,10 +521,15 @@ const Legend = ({
     if (!editable || line == null) return;
     dispatch({ key, actions: [lineplot.setLineLabel({ key: line, label })] });
   };
+  const isFaded = (entryKey: string): boolean => {
+    const line = parseLine(entryKey);
+    return focused != null && (line == null || !focused.has(line));
+  };
   if (legend.hidden) return null;
   const moved = !isDefaultPosition(legend.position);
   return (
     <BaseLegend
+      isFaded={isFaded}
       onLineColorChange={handleLineColorChange}
       onLineLabelChange={handleLineLabelChange}
       onLineVisibleChange={onLineVisibleChange}
@@ -810,7 +829,8 @@ export interface LinePlotProps extends FrameProps {
   enableMeasure?: boolean;
   measureMode?: measure.Mode;
   onMeasureModeChange?: (mode: measure.Mode) => void;
-  initialViewport?: Viewport.UseProps["initial"];
+  /** The view when the plot mounts. A new one resets the plot to it. */
+  initialView?: ViewportProps["initial"];
   viewportGestures?: Viewport.Gestures;
   rangeProviderProps?: Range.ProviderProps;
   onSelectRule?: (key: string) => void;
@@ -872,6 +892,15 @@ const parseHover = (
   return hover;
 };
 
+// linesOf returns the stored lines of the legend entries of keys.
+const linesOf = (
+  keys: ReadonlySet<string> | null,
+  { relative, ranges }: Pick<HoverParams, "relative" | "ranges">,
+): ReadonlySet<string> | null => {
+  if (keys == null || !relative) return keys;
+  return new Set([...keys].flatMap((key) => parseTraceKey(key, ranges)?.line ?? []));
+};
+
 // isCompared returns whether two or more ranges draw on a relative axis. A hidden range
 // counts, so an eye recolors no line.
 const isCompared = (ranges: RangeSpec[]): boolean =>
@@ -909,7 +938,7 @@ export const LinePlot = ({
   enableMeasure = false,
   measureMode,
   onMeasureModeChange,
-  initialViewport = box.DECIMAL,
+  initialView,
   onViewportChange,
   viewportGestures,
   rangeProviderProps,
@@ -952,6 +981,7 @@ export const LinePlot = ({
     hiddenRanges,
     hiddenTraces,
   });
+  const focused = linesOf(Problem.useFocused(), { relative, ranges });
   const plotDropProps = usePlotDrop(key, editable);
   return (
     <Frame
@@ -962,7 +992,7 @@ export const LinePlot = ({
       tracksPointer={enableTooltip || enableMeasure}
       {...rest}
     >
-      <HoverContext value={{ hover, byChannel, hiddenRanges, hiddenTraces }}>
+      <HoverContext value={{ hover, byChannel, hiddenRanges, hiddenTraces, focused }}>
         {xAxisKeys.map((xAxisKey) => (
           <XAxis
             key={xAxisKey}
@@ -985,11 +1015,12 @@ export const LinePlot = ({
         onRangeVisibleChange={onRangeVisibleChange}
         onRangeColorChange={onRangeColorChange}
         onHoverChange={setHoverKey}
+        focused={focused}
       />
       <Title pKey={key} editable={editable} />
       {editable && <UndoRedo pKey={key} />}
       <BaseViewport
-        initial={initialViewport}
+        initial={initialView}
         gestures={viewportGestures}
         ref={viewportRef}
         {...plotDropProps}

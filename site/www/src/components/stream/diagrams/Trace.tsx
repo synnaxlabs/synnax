@@ -16,6 +16,7 @@ import {
   PARTICLE_COUNT,
   resolveTraceColor,
 } from "@/components/stream/diagrams/theme";
+import type { Direction } from "@/components/stream/diagrams/types";
 
 const TRANSITION = "stroke 0.3s ease";
 
@@ -25,6 +26,7 @@ interface TraceProps {
   y1: number;
   x2: number;
   y2: number;
+  direction: Direction;
   flowing: boolean;
   excluded: boolean;
 }
@@ -35,10 +37,11 @@ export const Trace = ({
   y1,
   x2,
   y2,
+  direction,
   flowing,
   excluded,
 }: TraceProps): ReactElement => {
-  const d = manhattanPath(x1, y1, x2, y2);
+  const d = manhattanPath(x1, y1, x2, y2, direction);
   const color = resolveTraceColor(flowing, excluded);
   const mid = manhattanMidpoint(x1, y1, x2, y2);
   return (

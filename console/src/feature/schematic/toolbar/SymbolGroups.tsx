@@ -38,12 +38,16 @@ export const useCreateGroup = (): ((
     const name = await rename({
       initialValue: "",
       allowEmpty: false,
-      title: "Schematic.Symbol.Group.Create",
-      label: "Group name",
+      title: "Schematic.Symbol.Folder.Create",
+      label: "Folder name",
       icon: <Icon.Group />,
       action: "Create",
       alternative: offerImport
-        ? { label: "Import group", icon: <Icon.Import />, onClick: () => importGroup() }
+        ? {
+            label: "Import folder",
+            icon: <Icon.Import />,
+            onClick: () => importGroup(),
+          }
         : undefined,
     });
     if (name == null || name.length === 0) return undefined;
