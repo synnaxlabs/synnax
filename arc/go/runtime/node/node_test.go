@@ -207,7 +207,7 @@ var _ = Describe("Node", func() {
 
 		DescribeTable(
 			"Should run a node with a referenced argument",
-			func(sourceType string, runsWithNoValue bool) {
+			func(sourceType string, runsWithNoValue int) {
 				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{
 					{
 						Key:  "source",
@@ -235,16 +235,15 @@ var _ = Describe("Node", func() {
 					State: state.Node("call"),
 				}))
 				n.Next(node.Context{})
-				Expect(inner.nextCalled == 1).To(Equal(runsWithNoValue))
+				Expect(inner.nextCalled).To(Equal(runsWithNoValue))
 				*state.Node("source").Output(0) = telem.NewSeriesV[int32](5)
-				before := inner.nextCalled
 				n.Next(node.Context{})
-				Expect(inner.nextCalled).To(Equal(before + 1))
+				Expect(inner.nextCalled).To(Equal(runsWithNoValue + 1))
 			},
-			Entry("only when a computed argument has a value", "expression", false),
-			Entry("also when a variable has no value", "variable", true),
+			Entry("only when a computed argument has a value", "expression", 0),
+			Entry("also when a variable has no value", "variable", 1),
 			Entry(
-				"also when a stateful variable has no value", "stateful_variable", true,
+				"also when a stateful variable has no value", "stateful_variable", 1,
 			),
 		)
 
