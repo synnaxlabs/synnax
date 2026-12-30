@@ -32,6 +32,7 @@ from synnax.channel.types_gen import (
     Order,
     Payload,
     UnitKey,
+    UnitUse,
     Where,
     WhereInput,
 )
@@ -56,6 +57,7 @@ __all__ = [
     "SetPayload",
     "SetUnitPayload",
     "UnitKey",
+    "UnitUse",
     "Where",
     "WhereInput",
     "Writer",
