@@ -59,23 +59,33 @@ jobs:
         run: .github/scripts/hitl_busy.sh | tee -a "$GITHUB_OUTPUT"
 
       # GITHUB_TOKEN cannot read the runners. The runner of synnax-server-1 belongs to
-      # the organization, and those of synnax-server-3 belong to the repository.
-      - name: Create an App token
-        id: token
+      # the organization.
+      - name: Create an App token for the organization
+        id: org-token
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RUNNERS_GH_CLIENT_ID }}
           private-key: ${{ secrets.RUNNERS_GH_APP_KEY }}
           owner: ${{ github.repository_owner }}
-          permission-administration: read
           permission-organization-self-hosted-runners: read
+
+      # The runners of synnax-server-3 belong to the repository. With an owner, this
+      # token would reach the other repositories of the App too.
+      - name: Create an App token for the repository
+        id: repo-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RUNNERS_GH_CLIENT_ID }}
+          private-key: ${{ secrets.RUNNERS_GH_APP_KEY }}
+          permission-administration: read
 
       # A job for an offline runner would wait for a day and hold back the report.
       - name: Find the online runners
         id: runners
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ORG_TOKEN: ${{ steps.org-token.outputs.token }}
+          REPO_TOKEN: ${{ steps.repo-token.outputs.token }}
           ORG: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
         run: |
@@ -85,8 +95,8 @@ jobs:
               awk -v label="$2" '$0 == label { found = 1 }
                 END { print found ? "true" : "false" }'
           }
-          network=$(online "orgs/$ORG" hitl)
-          mac=$(online "repos/$REPO" macos-build-bot)
+          network=$(GH_TOKEN=$ORG_TOKEN online "orgs/$ORG" hitl)
+          mac=$(GH_TOKEN=$REPO_TOKEN online "repos/$REPO" macos-build-bot)
           echo "network=$network" | tee -a "$GITHUB_OUTPUT"
           echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
 
