@@ -1107,6 +1107,40 @@ var _ = Describe("Reference", func() {
 			},
 		)
 
+		It(
+			"Should match no entry that a concurrent write moved off the target",
+			func(ctx SpecContext) {
+				done := make(chan struct{})
+				go func() {
+					defer GinkgoRecover()
+					defer close(done)
+					for i := range 2000 {
+						Expect(createDevice(
+							ctx,
+							&refDevice{Key: "a", Rack: uint32(1 + i%2)},
+						)).To(Succeed())
+					}
+				}()
+				matched := set.New[uint32]()
+				for writing := true; writing; {
+					select {
+					case <-done:
+						writing = false
+					default:
+					}
+					var res []*refDeviceRack
+					Expect(gorp.NewRetrieve[string, *refDeviceRack]().
+						Where(deviceRef.rack.FilterAs[*refDeviceRack](2)).
+						Entries(&res).
+						Exec(ctx, db)).To(Succeed())
+					for _, d := range res {
+						matched.Add(d.Rack)
+					}
+				}
+				Expect(matched).To(Equal(set.New[uint32](2)))
+			},
+		)
+
 		It("Should see writes staged in the same transaction", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			Expect(devices.NewCreate().

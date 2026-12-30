@@ -767,7 +767,8 @@ func (r *reference[K, E, T]) FilterHolding(holding bool) Filter[K, E] {
 // Status[D] read from a table of Status[any]. It sees the changes staged in the
 // transaction it runs in. Unlike Filter, it leaves out the commits in flight.
 func (r *reference[K, E, T]) FilterAs[F Entry[K]](targets ...T) Filter[K, F] {
-	captured := slices.Clone(targets)
+	captured := lo.Uniq(targets)
+	in := index.AnyOf(captured)
 	return Filter[K, F]{
 		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, F], error) {
 			if err := r.store.Wait(ctx); err != nil {
@@ -779,8 +780,14 @@ func (r *reference[K, E, T]) FilterAs[F Entry[K]](targets ...T) Filter[K, F] {
 			}
 			return resolved[K, F]{
 				keys: keyset.Hashed(keys),
-				eval: func(Context, F, []byte, []byte) (bool, error) {
-					return true, nil
+				// The index can lag a commit, so eval reads the targets from the
+				// stored entry.
+				eval: func(ctx Context, _ F, _, value []byte) (bool, error) {
+					var e E
+					if err := decode(ctx.Snapshot, value, &e); err != nil {
+						return false, err
+					}
+					return r.holds(e, in), nil
 				},
 			}, nil
 		},
