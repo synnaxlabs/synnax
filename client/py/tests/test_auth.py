@@ -126,6 +126,7 @@ class TestAuthRetry:
             ("sy.auth.expired_token", sy.ExpiredToken),
             ("sy.auth.access_denied", sy.AccessDenied),
             ("sy.auth.session_ended", sy.SessionEnded),
+            ("sy.auth.user_disabled", sy.UserDisabled),
             ("sy.auth.busy", sy.Busy),
             ("sy.auth.repeated-username", sy.AuthError),
         ],
