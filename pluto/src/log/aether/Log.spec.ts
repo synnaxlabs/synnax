@@ -689,6 +689,23 @@ describe("log/aether/Log", () => {
       expect(source.resumeCalls).toBe(0);
     });
 
+    it("should stay paused when no stored line matches the filter", () => {
+      const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
+      const { leaf, source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 2000, scrolling: true });
+      source.setEntries([]);
+      const filtered = { ...base, wheelPos: 2000, scrolling: true, search: FILTERED };
+      updateState(filtered);
+      source.exhausted = true;
+      source.notify();
+      updateState(filtered);
+      expect(leaf.state.scrolling).toBe(true);
+      expect(source.resumeCalls).toBe(0);
+    });
+
     it("should resume on a scroll down after a reload lands on the newest entry", () => {
       const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
       const { leaf, source, updateState } = setup(entries);

@@ -591,7 +591,10 @@ export class Log
     const readPast = readTo != null && readTo <= time;
     const waiting = !readPast && wrapped.exhausted === false;
     if (entries.length === 0) {
-      if (!waiting) this.seeking = null;
+      if (waiting) return;
+      this.seeking = null;
+      // With no lines to scroll, the view is at its end but did not return to it.
+      rebase(view);
       return;
     }
     const reached = time >= entries[0].timestamp.valueOf();
