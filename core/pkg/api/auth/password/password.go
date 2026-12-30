@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
@@ -272,7 +273,7 @@ func (s *Service) PrepareSet(
 		Password: req.CurrentPassword,
 	}
 	var hash password.Hash
-	err := s.throttle.Check(
+	err = s.throttle.Check(
 		freighter.MDFromContext(ctx),
 		current.Username,
 		func() (err error) {
