@@ -7,37 +7,55 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { createRequire } from "node:module";
+
 import { describe, expect, it } from "vitest";
 
 import vercel from "../../vercel.json";
 
+interface Route {
+  src: string;
+  headers: { Location: string };
+  status: number;
+}
+
+// The adapter brings the package that Vercel compiles vercel.json with.
+const adapter = createRequire(import.meta.url).resolve("@astrojs/vercel");
+const { getTransformedRoutes } = createRequire(adapter)("@vercel/routing-utils");
+const routes: Route[] = getTransformedRoutes({ redirects: vercel.redirects }).routes;
+
 const WWW = "https://www.synnaxlabs.com";
 
-/** The first redirect that Vercel applies to a path, as the sources below write it. */
-const redirect = (source: string) =>
-  vercel.redirects.find((entry) => entry.source === source);
+/** The status and target of the first redirect that matches a path. */
+const redirect = (path: string) => {
+  for (const { src, headers, status } of routes) {
+    const match = new RegExp(src).exec(path);
+    if (match == null) continue;
+    const target = headers.Location.replace(
+      /\$(\d)/g,
+      (_, i) => match[Number(i)] ?? "",
+    );
+    return { status, target };
+  }
+  return null;
+};
 
 describe("vercel.json redirects", () => {
-  it("should send the blog, its posts, and its feed to the website for good", () => {
-    expect(redirect("/blog/:path*")).toEqual({
-      source: "/blog/:path*",
-      destination: `${WWW}/blog/:path*`,
-      permanent: true,
-    });
+  it.each([
+    ["/blog", "/blog/"],
+    ["/blog/", "/blog/"],
+    ["/blog/rigetti", "/blog/rigetti"],
+    ["/blog/rigetti/", "/blog/rigetti"],
+    ["/blog/rss.xml", "/blog/rss.xml"],
+    ["/blog/rigetti.md", "/blog/rigetti.md"],
+    ["/blog/rigetti.md/", "/blog/rigetti.md"],
+    ["/guides/comparison/performance/one-billion-rows", "/blog/one-billion-rows"],
+    ["/guides/comparison/performance/one-billion-rows/", "/blog/one-billion-rows"],
+  ])("should send %s to the website for good", (path, target) => {
+    expect(redirect(path)).toEqual({ status: 308, target: `${WWW}${target}` });
   });
 
-  it("should send the old benchmark guide to its post in one hop", () => {
-    expect(redirect("/guides/comparison/performance/one-billion-rows")).toEqual({
-      source: "/guides/comparison/performance/one-billion-rows",
-      destination: `${WWW}/blog/one-billion-rows`,
-      permanent: true,
-    });
-  });
-
-  it("should match the benchmark guide before the redirect of all guides", () => {
-    const sources = vercel.redirects.map(({ source }) => source);
-    expect(
-      sources.indexOf("/guides/comparison/performance/one-billion-rows"),
-    ).toBeLessThan(sources.indexOf("/guides/:slug*"));
+  it("should leave a path that only starts like the blog", () => {
+    expect(redirect("/blogs")).toBeNull();
   });
 });
