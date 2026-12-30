@@ -93,17 +93,5 @@ func declareField(
 		declarePlaceholder(ctx, variable, field)
 		return
 	}
-	var (
-		fieldCtx = ctx.Child(field.Value)
-		expr     = field.Value.Expression()
-	)
-	declareLocal(fieldCtx, name, field.Type, expr)
-	// A function cannot read a value that the compiler does not fold.
-	if sym := ctx.Scope.FindChild(name); sym != nil && sym.IsComputed() &&
-		sym.Type.IsValid() {
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			field.Value, "the value of field '%s' of struct '%s' must be a constant",
-			field.Param.Name, variable.Struct.Name,
-		))
-	}
+	declareLocal(ctx.Child(field.Value), name, field.Type, field.Value.Expression())
 }
