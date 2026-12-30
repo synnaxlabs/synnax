@@ -32,7 +32,7 @@ var _ = svctestutil.DescribeNames(func(
 	}))
 	return svctestutil.Names[group.Key, *group.Group]{
 		DB:   db,
-		Kind: "a group",
+		Kind: "a palette",
 		New: func(name string) *group.Group {
 			return &group.Group{Key: uuid.New(), Name: name, Scope: resource.TypeColor}
 		},
