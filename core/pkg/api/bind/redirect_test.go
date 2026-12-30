@@ -35,7 +35,6 @@ import (
 	wsserver "github.com/synnaxlabs/synnax/pkg/service/websocket/server"
 	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // connector is a stored record that sends a secret to an address.
