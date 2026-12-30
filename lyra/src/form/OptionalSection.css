@@ -32,7 +32,6 @@
         height: 2.5rem;
         margin-right: -0.5rem;
         margin-left: -3.5rem;
-        color: var(--pluto-gray-l9);
     }
 
     & > .lyra-form-optional-section__summary {

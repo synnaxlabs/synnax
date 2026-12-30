@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 import { deep } from "@synnaxlabs/x";
 import { act } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -40,13 +41,22 @@ const summarizeTiming = (get: Get): string =>
 
 const summarizeRequests = (get: Get): string => `${get(path.limit).value} at once`;
 
-const renderForm = async (values: Partial<Values> = {}, width = 800) => {
+interface RenderOptions {
+  width?: number;
+  /** Makes the form scroll past this height. */
+  height?: number;
+}
+
+const renderForm = async (
+  values: Partial<Values> = {},
+  { width = 800, height }: RenderOptions = {},
+) => {
   let form: Form.UseReturn<typeof schema> | undefined;
   const Harness = (): ReactElement => {
     form = Form.use<typeof schema>({ values: { ...DEFAULTS, ...values }, schema });
     return (
       <Form.Form<typeof schema> {...form}>
-        <Form.Sections style={{ width, padding: 40 }}>
+        <Form.Sections style={{ width, height, padding: 40, overflow: "auto" }}>
           <Form.Section title="Connection">
             <Form.TextField path={path.name} label="A long name" />
           </Form.Section>
@@ -86,7 +96,7 @@ describe("Form.OptionalSection", () => {
   it("should start closed and say what its fields hold", async () => {
     const { timing, getByLabelText } = await renderForm();
     await expect.element(timing).toHaveAttribute("aria-expanded", "false");
-    await expect.element(timing).toHaveTextContent("Timing1s timeout, 3 retries");
+    await expect.element(timing).toHaveAccessibleName("Timing 1s timeout, 3 retries");
     expect(getByLabelText("Timeout").query()).toBeNull();
   });
 
@@ -94,7 +104,7 @@ describe("Form.OptionalSection", () => {
     const { timing, getByLabelText } = await renderForm({ retries: 5 });
     await timing.click();
     await expect.element(getByLabelText("Timeout")).toBeVisible();
-    await expect.element(timing).toHaveTextContent("Timing");
+    await expect.element(timing).toHaveAccessibleName("Timing");
     await timing.click();
     expect(getByLabelText("Timeout").query()).toBeNull();
   });
@@ -103,8 +113,8 @@ describe("Form.OptionalSection", () => {
     const { timing, requests } = await renderForm({ timeout: 2, retries: 5 });
     await expect
       .element(timing)
-      .toHaveTextContent("Timing2s timeout, 5 retries2 changed");
-    await expect.element(requests).toHaveTextContent("Requests6 at once");
+      .toHaveAccessibleName("Timing 2s timeout, 5 retries 2 changed");
+    await expect.element(requests).toHaveAccessibleName("Requests 6 at once");
   });
 
   it("should follow a change to one of its fields", async () => {
@@ -112,7 +122,7 @@ describe("Form.OptionalSection", () => {
     act(() => form().set(path.retries, 4));
     await expect
       .element(timing)
-      .toHaveTextContent("Timing1s timeout, 4 retries1 changed");
+      .toHaveAccessibleName("Timing 1s timeout, 4 retries 1 changed");
   });
 
   it("should open on an error, and stay open after the fix", async () => {
@@ -129,6 +139,16 @@ describe("Form.OptionalSection", () => {
     act(() => void form().validate());
     await timing.click();
     await expect.element(timing).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("should scroll its fields, and room under them, into view", async () => {
+    const { requests } = await renderForm({}, { height: 200 });
+    await requests.click();
+    const form = requests.element().closest(`.${CSS.B("form-sections")}`)!;
+    const fields = requests.element().nextElementSibling!;
+    const room = parseFloat(getComputedStyle(fields).scrollMarginBottom);
+    expect(room).toBeGreaterThan(0);
+    expect(rectOf(form).bottom - rectOf(fields).bottom).toBeCloseTo(room, 0);
   });
 
   it("should start its title on the edge of the other titles, the caret before it", async () => {
@@ -160,7 +180,7 @@ describe("Form.OptionalSection", () => {
   });
 
   it("should cut the summary, never the count, when the header is short", async () => {
-    const { timing, getByText } = await renderForm({ retries: 4 }, 260);
+    const { timing, getByText } = await renderForm({ retries: 4 }, { width: 260 });
     const summary = getByText(/s timeout/).element();
     expect(summary.scrollWidth).toBeGreaterThan(summary.clientWidth);
     const count = rectOf(getByText("1 changed").element());

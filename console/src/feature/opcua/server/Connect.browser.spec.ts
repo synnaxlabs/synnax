@@ -283,6 +283,18 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(server.connection.endpoint).toBe("opc.tcp://plc:4840");
   });
 
+  it("should say what the closed section of a server holds", async () => {
+    await openStored(async () => ({
+      ...STORED,
+      clientTimeout: TimeSpan.seconds(2).nanoseconds,
+      sessionTimeout: TimeSpan.minutes(30).nanoseconds,
+      secureChannelLifetime: TimeSpan.minutes(5).nanoseconds,
+    }));
+    screen.getByRole("button", {
+      name: "Timing 2s request, 30min session, 5min channel 3 changed",
+    });
+  });
+
   it("should start the cursor on the name", async () => {
     await renderModalOpener(OPCUA.Server.useConnectModal, [{}], { client });
     expect(await screen.findByLabelText("Name")).toHaveFocus();

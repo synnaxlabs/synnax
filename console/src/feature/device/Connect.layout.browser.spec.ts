@@ -41,6 +41,26 @@ describe("the layout of the connect forms", () => {
     expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight);
   });
 
+  it.each([
+    ["http", ["Timing 1s timeout", "Requests 6 at once"]],
+    [
+      "modbus",
+      [
+        "Timing 1s timeout, 1 retry, no delay",
+        "Requests 125 registers, gaps up to 125, multiple writes",
+      ],
+    ],
+    [
+      "mqtt",
+      ["Client ID auto", "Timing 30s keep alive", "Sparkplug B passive, all groups"],
+    ],
+    ["opc", ["Timing 5s request, 20min session, 10min channel"]],
+    ["websocket", ["Headers and query parameters none", "Messages up to 16 MiB"]],
+  ])("should say what the closed sections of a new %s hold", async (key, sections) => {
+    await open(key);
+    sections.forEach((name) => screen.getByRole("button", { name }));
+  });
+
   describe.each([1280, 900, 480])("in a window %i px wide", (width) => {
     it.each(FORMS)("should fit every field of %s in the width", async (integration) => {
       await setViewport(width, 800);

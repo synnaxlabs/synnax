@@ -58,6 +58,18 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("/v2")).toBeTruthy();
   });
 
+  it("should say what the closed sections of a server hold", async () => {
+    const server = await createServer({
+      timeout: TimeSpan.milliseconds(100),
+      maxConcurrentRequests: 1,
+    });
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    await screen.findByRole("button", { name: "Timing 100ms timeout 1 changed" });
+    screen.getByRole("button", { name: "Requests 1 at once 1 changed" });
+  });
+
   it("should start the cursor on the name", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
     expect(await screen.findByLabelText("Name")).toHaveFocus();
