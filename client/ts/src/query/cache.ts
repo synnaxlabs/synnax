@@ -130,7 +130,7 @@ interface SpaceLifecycle {
   reset: () => void;
 }
 
-/** What replaces a reference to a record that a table holds, or held until its delete. */
+/** What replaces a reference to a record that a table holds, or last held. */
 interface HeldInline extends Inline {
   live: boolean;
 }

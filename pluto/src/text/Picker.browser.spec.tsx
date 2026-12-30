@@ -24,8 +24,8 @@ import { type FC, type PropsWithChildren, type ReactElement, useState } from "re
 import { beforeAll, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Project } from "@/project";
+import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Text } from "@/text";
 
 const client = createTestClient();

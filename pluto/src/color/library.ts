@@ -45,7 +45,8 @@ const projectOf = (
 /**
  * Returns the named colors as the palettes of a color picker: the palettes by name,
  * then the colors in no palette under "No palette". Each palette lists its colors in
- * palette order. In a document, it leaves out the palettes and colors of other projects.
+ * palette order. In a document, it leaves out the palettes and colors of other
+ * projects.
  */
 export const usePalettes = (): Color.Palette[] => {
   const all = useAll();

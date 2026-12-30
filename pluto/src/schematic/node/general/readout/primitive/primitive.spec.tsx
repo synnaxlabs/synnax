@@ -9,7 +9,7 @@
 
 import { Component } from "@synnaxlabs/lyra/component";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { color, text } from "@synnaxlabs/x";
+import { color, type text } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
