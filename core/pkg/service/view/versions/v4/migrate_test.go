@@ -68,18 +68,18 @@ var _ = Describe("Migration", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(out).To(ConsistOf(
 			v4.View{Variant: v4.RangeView{
-				Base:   ranges,
+				Base:   v4.Base(ranges),
 				Where:  &ranger.Where{Labels: labels},
 				Sort:   v4.RangeSortName,
 				Layout: v4.RangeLayoutTimeline,
 			}},
 			v4.View{Variant: v4.StatusView{
-				Base:  statuses,
+				Base:  v4.Base(statuses),
 				Where: &status.Where{Labels: labels},
 				Sort:  v4.StatusSortSeverity,
 			}},
 			v4.View{Variant: v4.ChannelView{
-				Base:     channels,
+				Base:     v4.Base(channels),
 				Where:    &channel.Where{Calculated: new(true)},
 				Grouping: v4.ChannelGroupingDevice,
 			}},
