@@ -8,23 +8,26 @@
 // included in the file licenses/APL.txt.
 
 import type { optional } from "@synnaxlabs/x";
-import { memo, type ReactElement } from "react";
 
 import { Aether } from "@/aether";
 import { line } from "@/vis/line/aether";
 
-export interface LineProps
+export type Loss = line.Loss;
+export type Lost = line.Lost;
+
+export interface UseProps
   extends
-    optional.Optional<Omit<line.State, "key">, "strokeWidth">,
+    optional.Optional<Omit<line.State, "key" | "lost">, "strokeWidth">,
     Aether.ComponentProps {}
 
-export const Line = memo(({ aetherKey, ...rest }: LineProps): ReactElement | null => {
-  Aether.useUnidirectional({
+const selectLost = ({ lost }: line.ParsedState): Lost => lost;
+
+/** Draws a line in its plot. @returns what the line lost. */
+export const use = ({ aetherKey, ...props }: UseProps): Lost =>
+  Aether.useControlled({
     aetherKey,
     type: line.Line.TYPE,
     schema: line.stateZ,
-    state: rest,
-  });
-  return null;
-});
-Line.displayName = "Line";
+    props,
+    select: selectLost,
+  }).reported;
