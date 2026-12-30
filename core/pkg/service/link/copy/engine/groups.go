@@ -64,8 +64,7 @@ type groupSender struct {
 	// next one waits from then on, so that late spans also go out on a slow line.
 	scanned time.Time
 	// waiting holds the channels with a time that a writer there holds. The sender
-	// leaves
-	// them out until the next search.
+	// leaves them out until the next search.
 	waiting set.Set[channel.Key]
 }
 
@@ -393,8 +392,7 @@ func (s *groupSender) batches(
 }
 
 // deleteValues deletes the values in batches from the copies, but not those of times
-// for
-// which this Core has no samples, as it cannot make them again.
+// for which this Core has no samples, as it cannot make them again.
 func (s *groupSender) deleteValues(ctx context.Context, batches []batch) error {
 	for _, b := range batches {
 		if err := s.closeBefore(b.keys, b.held[len(b.held)-1].End); err != nil {

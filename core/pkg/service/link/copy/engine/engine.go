@@ -229,9 +229,8 @@ type Engine struct {
 	// uncounted is how many senders of the attempt have not found each sample from
 	// before its start.
 	uncounted int
-	// blocked is, for each sender with samples that wait for a writer on the other
-	// Core,
-	// why they do.
+	// blocked says for each sender why its samples wait for a writer on the other
+	// Core.
 	blocked map[string]error
 }
 
