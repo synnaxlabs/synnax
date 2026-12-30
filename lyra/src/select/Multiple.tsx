@@ -16,7 +16,7 @@ import { Body, type BodyProps } from "@/select/Body";
 import { Dialog, type DialogProps } from "@/select/Dialog";
 import { Frame, type MultipleFrameProps } from "@/select/Frame";
 import { MultipleTrigger, type MultipleTriggerProps } from "@/select/MultipleTrigger";
-import { plural, usePlaceholder } from "@/select/placeholder";
+import { dialogLabel, plural, usePlaceholder } from "@/select/placeholder";
 
 export interface MultipleProps<
   K extends record.Key,
@@ -97,6 +97,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
   ...rest
 }: MultipleProps<K, E>): ReactElement => {
   const placeholder = usePlaceholder(plural(resourceName));
+  const label = strings.capitalize(plural(resourceName));
   return (
     <BaseDialog.Frame variant={variant} {...rest}>
       <Frame<K, E>
@@ -127,7 +128,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
           createHaulItem={createHaulItem}
           icon={icon}
           placeholder={placeholder}
-          aria-label={strings.capitalize(plural(resourceName))}
+          aria-label={label}
           resourceName={resourceName}
           disabled={disabled}
           preview={preview}
@@ -136,6 +137,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
           {renderTag}
         </MultipleTrigger>
         <Dialog
+          aria-label={dialogLabel(triggerProps?.["aria-label"] ?? label)}
           {...dialogProps}
           menu={menu}
           hasMenu={hasMenu}
