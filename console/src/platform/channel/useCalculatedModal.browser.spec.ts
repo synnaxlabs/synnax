@@ -21,7 +21,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
@@ -38,7 +38,7 @@ import {
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { CaptureStatuses, getInputItem, MONACO_TIMEOUT } from "@/testutil";
+import { CaptureStatuses, getInputItem, MONACO_TIMEOUT, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -133,13 +133,6 @@ const pressRename = async (): Promise<void> => {
 
 /** Appends " + 1" to the expression in the open editor. */
 const appendToExpression = async (): Promise<void> => await typeExpression("{End} + 1");
-
-/** Resizes the window until the test finishes. */
-const setSize = async (width: number, height: number): Promise<void> => {
-  const { innerWidth, innerHeight } = window;
-  await page.viewport(width, height);
-  onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
-};
 
 /** @returns the pixels of the form that its body hides below the fold. */
 const hiddenHeight = (): number => {
@@ -274,7 +267,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
 
   describe("size", () => {
     it("should show every field and error without a scroll in a default window", async () => {
-      await setSize(1080, 810);
+      await resizePage(1080, 810);
       await openModal();
       expect(hiddenHeight()).toBe(0);
       await pressCreate();
@@ -287,7 +280,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should scroll its fields in a small window", async () => {
-      await setSize(1080, 500);
+      await resizePage(1080, 500);
       await openModal();
       expect(hiddenHeight()).toBeGreaterThan(0);
     });
