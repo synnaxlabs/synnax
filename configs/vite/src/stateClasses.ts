@@ -28,6 +28,8 @@ const compoundOf = (node: Node): Node[] => {
 // A class that the rule asks of the element that the node applies to.
 const findClass = (node: Node, rule: Rule): string | undefined => {
   const compound = compoundOf(node);
+  // A state after a pseudo-element is the state of that part, which has no class.
+  if (compound.some(parser.isPseudoElement)) return undefined;
   const name = compound.find(parser.isClassName);
   if (name != null) return name.toString().trim();
   if (compound.some(parser.isNesting) && rule.parent?.type === "rule") {

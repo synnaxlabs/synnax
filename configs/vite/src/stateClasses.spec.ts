@@ -56,6 +56,8 @@ describe("stateClasses", () => {
     ".a:has(:focus-within) .c {}",
     ":not(:focus-within) .c {}",
     ".x .a, .b { &:focus-within .c {} }",
+    ".x .a { &::-webkit-slider-thumb:active {} }",
+    ".a::part(b):not(:active) {}",
   ])("should leave %s as it is", (css) => {
     expect(process(css)).toEqual(css);
   });
