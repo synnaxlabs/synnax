@@ -317,7 +317,7 @@ describe("video subscriptions", () => {
     await expect.poll(() => sub.value(KEY).status.variant, POLL).toBe("error");
     expect(sub.value(KEY).status).toMatchObject({
       message: "Failed to stream channel",
-      description: "channel 1 not found",
+      description: "Channel 1 not found",
     });
   });
 

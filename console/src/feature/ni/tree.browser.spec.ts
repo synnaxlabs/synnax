@@ -218,7 +218,7 @@ describe("NI device tree item", async () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to delete NI device",
-          description: `cannot delete ni_device ${dev.name} because task ${tsk.name} uses it`,
+          description: `Cannot delete ni_device ${dev.name} because task ${tsk.name} uses it`,
         }),
       ),
     );

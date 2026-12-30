@@ -19,6 +19,7 @@ import {
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { PathError } from "@/errors";
 import type { label } from "@/label";
 import type { resource } from "@/resource";
 import type { Status, Variant } from "@/status/types.gen";
@@ -201,6 +202,18 @@ const causeChain = (err: Error): string | undefined => {
   return parts.join(": ");
 };
 
+// The path of a field, such as "data_type" or "records.0.name", at the start of the
+// message of a path error. A path of one plain word reads as a word.
+const FIELD_PATH_REGEX = /^\w+(?:[_.][\w-]+)+(?=: )/;
+
+/** The message of err and of its cause chain as a sentence with a capital. */
+const sentenceOf = (err: Error): string => {
+  const message = PathError.matches(err)
+    ? err.message.replace(FIELD_PATH_REGEX, 'Field "$&"')
+    : err.message;
+  return strings.startSentence(joinParts([message, causeChain(err)], ": "));
+};
+
 /**
  * The text a status built by {@link fromException} leads with: a message, or a message,
  * the name of what the status is about, and an optional description that comes before
@@ -229,9 +242,7 @@ export const fromException = (
   // Probe the original (pre-coercion) value so a non-Error throwable with a custom
   // `toStatus()` method still contributes its status fields.
   const custom = safeToStatus(exc);
-  const reason =
-    custom?.description ??
-    strings.startSentence(joinParts([err.message, causeChain(err)], ": "));
+  const reason = custom?.description ?? sentenceOf(err);
   const lead = custom?.message === message ? undefined : custom?.message;
   return create<typeof exceptionDetailsSchema, "error">({
     variant: "error",

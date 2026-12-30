@@ -230,7 +230,7 @@ describe("Recording", () => {
     camera.failure = new Error("the disk is gone");
     const sub = open(102.05);
     await expect.poll(() => sub.value(camera.key).status.variant, POLL).toBe("error");
-    expect(sub.value(camera.key).status.description).toContain("the disk is gone");
+    expect(sub.value(camera.key).status.description).toContain("The disk is gone");
     camera.failure = null;
     expect(await load(sub)).toEqual([20]);
   });

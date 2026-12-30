@@ -1212,7 +1212,7 @@ describe("Plot", () => {
       const points = h.subscribe(core.data[0].key, LIVE, RAW);
       await expect
         .poll(() => points.value().status, POLL)
-        .toMatchObject({ variant: "error", description: "stream closed unexpectedly" });
+        .toMatchObject({ variant: "error", description: "Stream closed unexpectedly" });
       await sleep.sleep(TimeSpan.milliseconds(100));
       points.value();
       expect(retrieves).toBe(2);
@@ -1277,7 +1277,7 @@ describe("Plot", () => {
       const failure = {
         variant: "error",
         message: "Failed to read channel data",
-        description: "reduction rejected",
+        description: "Reduction rejected",
       };
       await expect.poll(() => points.value().status, POLL).toMatchObject(failure);
       // A history change reads the other tiles again, and the reads succeed.

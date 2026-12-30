@@ -351,7 +351,7 @@ describe("Feed.subscribe", () => {
       expect(sub.value(key).status).toMatchObject({
         variant: "error",
         message: "Failed to read channel data",
-        description: "read failed",
+        description: "Read failed",
       });
       const pairs = pairsOf(sub.value(index), sub.value(key));
       expect(pairs.length).toBeGreaterThan(0);
@@ -1978,7 +1978,7 @@ describe("Feed.subscribe", () => {
         .toMatchObject({
           variant: "error",
           message: "Failed to read channel data",
-          description: "channel 99 not found",
+          description: "Channel 99 not found",
         });
       await sleep.sleep(TimeSpan.milliseconds(50));
       expect(sub.value(99).series.length).toBe(0);

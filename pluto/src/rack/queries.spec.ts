@@ -337,7 +337,7 @@ describe("queries", () => {
       await act(async () => {
         expect(await result.current.updateAsync({ name })).toBe(false);
       });
-      expect(result.current.status.description).toContain("no key");
+      expect(result.current.status.description).toContain("No key");
       const left = await client.racks.retrieve({ where: { name: { eq: name } } });
       expect(left).toHaveLength(0);
     });
@@ -353,7 +353,7 @@ describe("queries", () => {
       await act(async () => {
         expect(await result.current.updateAsync({ name })).toBe(false);
       });
-      expect(result.current.status.description).toContain("no delete");
+      expect(result.current.status.description).toContain("No delete");
       expect(result.current.status).toMatchObject({
         details: { error: { cause: { message: "no key" } } },
       });

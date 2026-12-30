@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { DataType, NotFoundError, ValidationError } from "@/index";
+import { DataType, NotFoundError, PathError, ValidationError } from "@/index";
 import type { query } from "@/query";
 import { status } from "@/status";
 import {
@@ -1285,6 +1285,15 @@ describe("fromException", () => {
     expect(s.description).toBe('"pump" is taken');
   });
 
+  it.each([
+    [["name"], "Name: required"],
+    [["data_type"], 'Field "data_type": required'],
+    [["records", "0", "name"], 'Field "records.0.name": required'],
+  ])("should start the text of an error at the path %j with a word", (path, text) => {
+    const err = new PathError(path, new Error("required"));
+    expect(status.fromException(err, HEADING).description).toBe(text);
+  });
+
   it("should keep the text of a status that a person or a script wrote", () => {
     const written = status.create({
       variant: "error",
@@ -1373,7 +1382,7 @@ describe("fromException", () => {
       new Error("", { cause: new Error("inner") }),
       HEADING,
     );
-    expect(s.description).toBe("inner");
+    expect(s.description).toBe("Inner");
   });
 
   it("should merge custom toStatus() details with the stack and original error", () => {

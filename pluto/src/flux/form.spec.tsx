@@ -603,7 +603,7 @@ describe("useForm", () => {
       expect(await result.current.saveAsync()).toBe(false);
       await waitFor(() =>
         expect(result.current.notifications).toMatchObject([
-          { message: "Failed to create test", description: "refused" },
+          { message: "Failed to create test", description: "Refused" },
         ]),
       );
     });

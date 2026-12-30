@@ -136,7 +136,7 @@ describe("synnax.aether.Provider", () => {
     const [stat] = agg.state.statuses;
     expect(stat.name).toBe("Lab Core");
     expect(stat.message).toBe("Failed to sync with Core");
-    expect(stat.description).toBe("stream broke");
+    expect(stat.description).toBe("Stream broke");
   });
 
   it("reports an InternalError with its own message and description", () => {

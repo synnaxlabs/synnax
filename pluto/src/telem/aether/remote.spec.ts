@@ -479,7 +479,7 @@ describe("remote", () => {
       expect(statuses[0]).toMatchObject({
         variant: "error",
         message: "Failed to stream channel value",
-        description: "connection refused",
+        description: "Connection refused",
       });
     });
 
@@ -530,7 +530,7 @@ describe("remote", () => {
       expect(statuses[0]).toMatchObject({
         variant: "error",
         message: "Failed to stream channel value",
-        description: "bad channel",
+        description: "Bad channel",
       });
     });
 
@@ -1083,7 +1083,7 @@ describe("remote", () => {
       await expect.poll(() => x.value().status.variant, POLL).toBe("error");
       expect(x.value().status).toMatchObject({
         message: "Failed to read channel data",
-        description: "virtual channel virtual has no samples to draw",
+        description: "Virtual channel virtual has no samples to draw",
       });
     });
 
@@ -1660,7 +1660,7 @@ describe("remote", () => {
       expect(statuses[0]).toMatchObject({
         variant: "error",
         message: "Failed to read channel data",
-        description: "connection refused",
+        description: "Connection refused",
       });
     });
 

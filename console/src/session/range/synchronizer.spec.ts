@@ -215,7 +215,7 @@ describe("Range.SYNCHRONIZERS", () => {
             variant: "error",
             name: "Line plot",
             message: "Failed to update static ranges",
-            description: "send failed",
+            description: "Send failed",
           }),
         ]);
         expect(rewritten()).toBe(false);
