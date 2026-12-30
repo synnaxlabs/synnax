@@ -112,13 +112,13 @@ SegmentedEdgeConfig struct extends vis.StalenessConfig {
 }
 
 EdgeLabel struct {
-    text      string = "" {
+    text       string = "" {
         @doc value """
             is the text that the label draws in place of the edge's name. Empty draws
             the name.
         """
     }
-    hidden    bool = false {
+    hidden     bool = false {
         @doc value "hides the label."
     }
     text_style text.Ref = {
@@ -127,13 +127,13 @@ EdgeLabel struct {
     } {
         @doc value "is the size and weight of the label text."
     }
-    text_color color.Ref? {
+    text_color color.Ref?          {
         @doc value """
-            is the color of the label text, a named color or a fixed color. Absent uses the
-            color of the text style, or else the text color of the theme.
+            is the color of the label text, a named color or a fixed color. Absent uses
+            the color of the text style, or else the text color of the theme.
         """
     }
-    positions EdgeLabelPosition[] = [] {
+    positions  EdgeLabelPosition[] = [] {
         @doc value """
             are the copies of the label that a person placed. Empty places one copy
             automatically.
@@ -217,7 +217,7 @@ LabelConfig struct extends v13.LabelConfig {
             the color of the text style, or else the text color of the theme.
         """
     }
-    hidden bool = false {
+    hidden     bool = false {
         @doc value "hides the label."
     }
 }
