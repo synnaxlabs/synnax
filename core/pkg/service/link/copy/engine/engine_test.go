@@ -803,23 +803,46 @@ var _ = Describe("Engine", func() {
 		Expect(e.State().Positions).To(HaveEach(at(10) + 1))
 	})
 
-	It("Should send late samples of one channel at times that the others hold", func(
-		ctx SpecContext,
-	) {
-		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12, 13, 14)
-		Expect(
-			from.Framer.DeleteTimeRange(ctx, keys[:1], at(12).Range(at(13))),
-		).To(Succeed())
-		start(ctx)
-		Eventually(func(g Gomega) {
-			g.Expect(to.Stored(ctx, copies[0])).To(HaveExactElements(
-				int64(10), int64(11), int64(13), int64(14),
-			))
-			g.Expect(fills.All()).To(BeEmpty())
-		}).WithTimeout(20 * time.Second).Should(Succeed())
-		storeLate(ctx, keys[:1], 12)
-		arrive(ctx, 10, 11, 12, 13, 14)
-	})
+	DescribeTable("Should send late samples of one channel where the others have some",
+		func(ctx SpecContext, live, copied bool) {
+			holds := func(values ...int64) {
+				GinkgoHelper()
+				Eventually(func(g Gomega) {
+					g.Expect(to.Stored(ctx, copies[0])).To(Equal(values))
+					g.Expect(fills.All()).To(BeEmpty())
+					g.Expect(deletes.All()).To(BeEmpty())
+				}).WithTimeout(20 * time.Second).Should(Succeed())
+			}
+			remove := func() {
+				GinkgoHelper()
+				Expect(from.Framer.DeleteTimeRange(
+					ctx, keys[:1], at(12).Range(at(13)),
+				)).To(Succeed())
+			}
+			if live {
+				start(ctx)
+			}
+			store(ctx, svcframer.WriterModePersistStream, 10, 11, 12, 13, 14)
+			if !copied {
+				remove()
+			}
+			if !live {
+				start(ctx)
+			}
+			if copied {
+				arrive(ctx, 10, 11, 12, 13, 14)
+				remove()
+			}
+			holds(10, 11, 13, 14)
+			storeLate(ctx, keys[:1], 12)
+			arrive(ctx, 10, 11, 12, 13, 14)
+			store(ctx, svcframer.WriterModePersistStream, 20, 21)
+			arrive(ctx, 10, 11, 12, 13, 14, 20, 21)
+		},
+		Entry("when the copies never held them", false, false),
+		Entry("when the copies from before the start lost them", false, true),
+		Entry("when the copies of live samples lost them", true, true),
+	)
 
 	It("Should send samples older than deleted ones that the copies keep", func(
 		ctx SpecContext,
@@ -1456,15 +1479,29 @@ var _ = Describe("Engine", func() {
 			Entry("in a hole that a delete made", true),
 		)
 
-		DescribeTable("Should send a late sample from a hole between two groups",
-			func(ctx SpecContext, a telem.Aggregation, holed int, points ...point) {
+		DescribeTable(
+			"Should send a late sample from a hole between two groups",
+			func(
+				ctx SpecContext,
+				a telem.Aggregation,
+				holed int,
+				copied bool,
+				points ...point,
+			) {
 				reduceTo(a)
 				store(ctx, svcframer.WriterModePersistStream, ticks(10, 22)...)
+				whole := pointsOf(a, 10, ticks(10, 22)...)
+				if copied {
+					start(ctx)
+					arrive(ctx, whole...)
+				}
 				remove(ctx, keys[:holed], 14, 15)
-				start(ctx)
+				if !copied {
+					start(ctx)
+				}
 				for i := range copies {
 					if i >= holed {
-						arriveOn(ctx, i, pointsOf(a, 10, ticks(10, 22)...)...)
+						arriveOn(ctx, i, whole...)
 					} else {
 						arriveOn(ctx, i, points...)
 					}
@@ -1474,11 +1511,23 @@ var _ = Describe("Engine", func() {
 				arriveOn(ctx, 0, slices.Insert(points, at, point{14, 14})...)
 				Expect(attempts.Load()).To(BeEquivalentTo(1))
 			},
-			Entry("of all channels of a clock", telem.AggregationAverage, 2,
+			Entry("of all channels of a clock", telem.AggregationAverage, 2, false,
 				point{10, 11}, point{15, 16}, point{18, 19}),
-			Entry("of one channel", telem.AggregationAverage, 1,
+			Entry("of all channels of a clock, whose copies lost it",
+				telem.AggregationAverage, 2, true,
 				point{10, 11}, point{15, 16}, point{18, 19}),
-			Entry("with extremes", telem.AggregationMinMax, 2,
+			Entry("of one channel", telem.AggregationAverage, 1, false,
+				point{10, 11}, point{15, 16}, point{18, 19}),
+			Entry(
+				"of one channel, whose copy lost it",
+				telem.AggregationAverage,
+				1,
+				true,
+				point{10, 11},
+				point{15, 16},
+				point{18, 19},
+			),
+			Entry("with extremes", telem.AggregationMinMax, 2, false,
 				point{10, 10}, point{13, 13}, point{15, 15}, point{17, 17},
 				point{18, 18}, point{21, 21}),
 		)
