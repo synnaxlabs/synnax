@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import ipaddress
 import json
 import pathlib
 import threading
@@ -482,7 +483,8 @@ class TestSessions:
         """Should say when, from where, and with which client the session opened."""
         session = fresh_client.auth.renew()
         assert session.client == f"Python client {sy.__version__}"
-        assert session.address in ("127.0.0.1", "::1")
+        # The address depends on the network between the client and the Core.
+        assert ipaddress.ip_address(session.address)
         assert session.created > sy.Timestamp.now() - sy.TimeSpan.MINUTE
 
     def test_logout_after_session_ended(

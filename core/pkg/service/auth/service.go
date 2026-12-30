@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
-	v5 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v5"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -148,7 +148,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
-		Migrations:      []gorp.Migration{v3.NewMigration(s.version), v5.Migration},
+		Migrations:      []gorp.Migration{v3.NewMigration(s.version), v4.Migration},
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
@@ -477,10 +477,9 @@ func cleanClient(name string) string {
 
 // LogIn checks the proof with the authenticator for its method and opens a session from
 // origin for the identity it proves. It returns the session and its token, which is
-// shown once. A
-// proof for a method with no authenticator is a validation error. It returns
-// [ErrInvalidCredentials] and opens nothing when the credential changes or stops
-// logging in after the check.
+// shown once. A proof for a method with no authenticator is a validation error. It
+// returns [ErrInvalidCredentials] and opens nothing when the credential changes or
+// stops logging in after the check.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
@@ -841,9 +840,8 @@ func (w Writer) SetCredentialVersion(
 
 // Open opens a session from origin for the subject on the credential at its version in
 // tx, and returns the session and its token, which is shown once. It returns an error
-// wrapping
-// query.ErrNotFound when no authenticator holds the credential, and one wrapping
-// [ErrInvalidCredentials] when the credential no longer logs in.
+// wrapping query.ErrNotFound when no authenticator holds the credential, and one
+// wrapping [ErrInvalidCredentials] when the credential no longer logs in.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,

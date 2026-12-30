@@ -210,6 +210,26 @@ var _ = Describe("Set", func() {
 		))
 		logIn(ctx, passwordProof(bob.Name, "the-new-password"))
 	})
+	DescribeTable("Should name the client of the caller's new session",
+		func(ctx SpecContext, client, expected string) {
+			_, token := MustSucceed2(authSvc.LogIn(
+				ctx,
+				passwordProof(bob.Name, "the-old-password"),
+				auth.Origin{Client: client, Address: "192.0.2.1"},
+			))
+			fctx := authed(ctx, token)
+			fctx.Remote = "192.0.2.7:51000"
+			fctx.Set("User-Agent", "Mozilla/5.0")
+			res := MustSucceed(setPassword(fctx, apipassword.SetRequest{
+				Password:        "the-new-password",
+				CurrentPassword: "the-old-password",
+			}))
+			Expect(res.Session.Client).To(Equal(expected))
+			Expect(res.Session.Address).To(Equal("192.0.2.7"))
+		},
+		Entry("as the old session", "Test bench", "Test bench"),
+		Entry("from its user agent when the old one has no name", "", "Mozilla/5.0"),
+	)
 	It("Should put the caller's new token in a cookie when asked", func(
 		ctx SpecContext,
 	) {

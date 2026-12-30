@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
@@ -25,43 +26,58 @@ import (
 )
 
 var _ = Describe("Codec", func() {
-	Describe("EndedSession", func() {
+	Describe("Session", func() {
 		DescribeTable("should round-trip encode and decode",
-			func(original v4.EndedSession) {
+			func(original v4.Session) {
 				w := orc.NewWriter(0)
 				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v4.EndedSession
+				var decoded v4.Session
 				r := orc.NewReader(nil)
 				r.ResetBytes(w.Bytes())
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v4.EndedSession{
-				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Hash:   []byte{2, 3, 4},
-				Reason: v4.EndReason("revoked"),
-				Time:   telem.TimeStamp(5),
+			Entry("fully populated", v4.Session{
+				Key:               uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Hash:              []byte{2, 3, 4},
+				Subject:           resource.ID{Type: resource.Type("arc"), Key: "test_5"},
+				Credential:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+				CredentialVersion: telem.TimeStamp(8),
+				LastActive:        telem.TimeStamp(9),
+				Created:           telem.TimeStamp(10),
+				Client:            "test_10",
+				Address:           "test_11",
 			}),
-			Entry("zero values", v4.EndedSession{
-				Key:    uuid.Nil(),
-				Hash:   nil,
-				Reason: v4.EndReason(""),
-				Time:   telem.TimeStamp(0),
+			Entry("zero values", v4.Session{
+				Key:               uuid.Nil(),
+				Hash:              nil,
+				Subject:           resource.ID{Type: resource.Type(""), Key: ""},
+				Credential:        uuid.Nil(),
+				CredentialVersion: telem.TimeStamp(0),
+				LastActive:        telem.TimeStamp(0),
+				Created:           telem.TimeStamp(0),
+				Client:            "",
+				Address:           "",
 			}),
 		)
 		It("should keep the stored name", func() {
-			Expect(types.Name[v4.EndedSession]()).To(Equal("EndedSession"))
-			Expect(types.Name[*v4.EndedSession]()).To(Equal("EndedSession"))
+			Expect(types.Name[v4.Session]()).To(Equal("Session"))
+			Expect(types.Name[*v4.Session]()).To(Equal("Session"))
 		})
 	})
 })
 
-func BenchmarkEncodeDecodeEndedSession(b *testing.B) {
-	seed := v4.EndedSession{
-		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Hash:   []byte{2, 3, 4},
-		Reason: v4.EndReason("revoked"),
-		Time:   telem.TimeStamp(5),
+func BenchmarkEncodeDecodeSession(b *testing.B) {
+	seed := v4.Session{
+		Key:               uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Hash:              []byte{2, 3, 4},
+		Subject:           resource.ID{Type: resource.Type("arc"), Key: "test_5"},
+		Credential:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+		CredentialVersion: telem.TimeStamp(8),
+		LastActive:        telem.TimeStamp(9),
+		Created:           telem.TimeStamp(10),
+		Client:            "test_10",
+		Address:           "test_11",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -70,7 +86,7 @@ func BenchmarkEncodeDecodeEndedSession(b *testing.B) {
 		if err := seed.EncodeOrc(w); err != nil {
 			b.Fatal(err)
 		}
-		var decoded v4.EndedSession
+		var decoded v4.Session
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -78,13 +94,18 @@ func BenchmarkEncodeDecodeEndedSession(b *testing.B) {
 	}
 }
 
-func FuzzDecodeEndedSession(f *testing.F) {
+func FuzzDecodeSession(f *testing.F) {
 	{
-		seed := v4.EndedSession{
-			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Hash:   []byte{2, 3, 4},
-			Reason: v4.EndReason("revoked"),
-			Time:   telem.TimeStamp(5),
+		seed := v4.Session{
+			Key:               uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Hash:              []byte{2, 3, 4},
+			Subject:           resource.ID{Type: resource.Type("arc"), Key: "test_5"},
+			Credential:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+			CredentialVersion: telem.TimeStamp(8),
+			LastActive:        telem.TimeStamp(9),
+			Created:           telem.TimeStamp(10),
+			Client:            "test_10",
+			Address:           "test_11",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -93,11 +114,16 @@ func FuzzDecodeEndedSession(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.EndedSession{
-			Key:    uuid.Nil(),
-			Hash:   nil,
-			Reason: v4.EndReason(""),
-			Time:   telem.TimeStamp(0),
+		seed := v4.Session{
+			Key:               uuid.Nil(),
+			Hash:              nil,
+			Subject:           resource.ID{Type: resource.Type(""), Key: ""},
+			Credential:        uuid.Nil(),
+			CredentialVersion: telem.TimeStamp(0),
+			LastActive:        telem.TimeStamp(0),
+			Created:           telem.TimeStamp(0),
+			Client:            "",
+			Address:           "",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -106,7 +132,7 @@ func FuzzDecodeEndedSession(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v4.EndedSession
+		var decoded v4.Session
 		r := orc.NewReader(nil)
 		r.ResetBytes(data)
 		if err := decoded.DecodeOrc(r); err != nil {
@@ -116,7 +142,7 @@ func FuzzDecodeEndedSession(f *testing.F) {
 		if err := decoded.EncodeOrc(w1); err != nil {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
-		var redecoded v4.EndedSession
+		var redecoded v4.Session
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

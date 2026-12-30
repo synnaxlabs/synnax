@@ -29,6 +29,8 @@ var _ = Describe("Errors", func() {
 		Entry("RepeatedUsername", auth.ErrRepeatedUsername),
 		Entry("PasswordExists", auth.ErrPasswordExists),
 		Entry("InvalidToken", auth.ErrInvalidToken),
+		Entry("SessionRevoked", auth.ErrSessionRevoked),
+		Entry("PasswordChanged", auth.ErrPasswordChanged),
 		Entry("ExpiredToken", auth.ErrExpiredToken),
 		Entry("SessionEnded", auth.ErrSessionEnded),
 		Entry("AccessDenied", auth.ErrAccessDenied),
