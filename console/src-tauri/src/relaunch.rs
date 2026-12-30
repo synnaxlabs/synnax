@@ -37,7 +37,7 @@ running() {
 }
 i=0
 while running && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
-"$open" -n -g "$bundle" --args "$@" || exec "$exe" "$@""#;
+"$open" -n "$bundle" --args "$@" || exec "$exe" "$@""#;
 
 /// Takes over the restarts of the program from Tauri.
 #[derive(Default)]
@@ -159,7 +159,7 @@ mod tests {
         assert!(waiter.wait().unwrap().success());
         assert_eq!(
             fs::read_to_string(out).unwrap(),
-            "-n\n-g\n/Applications/Synnax Desktop.app\n--args\nsynnax://a b\n--flag\n"
+            "-n\n/Applications/Synnax Desktop.app\n--args\nsynnax://a b\n--flag\n"
         );
     }
 
