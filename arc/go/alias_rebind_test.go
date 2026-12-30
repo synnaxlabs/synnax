@@ -194,7 +194,7 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			}
 			stage hold() {
 				o := a_out
-				put(o)
+				1 -> put(o)
 				o = b_out
 			}
 			start_cmd => hold()`,
@@ -224,6 +224,23 @@ var _ = Describe("Channel alias that a stage points at another channel", func() 
 			start_cmd => main()`,
 			[]uint32{start}, nil, []uint8{2}, nil),
 	)
+
+	It("Should write to the new channel from a call with no trigger", func(
+		ctx SpecContext,
+	) {
+		written := run(ctx, `
+			func put(target chan u8) {
+				target = 2
+			}
+			stage hold() {
+				o := a_out
+				put(o)
+				o = b_out
+			}
+			start_cmd => hold()`, start)
+		Expect(written[0]).To(BeEmpty())
+		Expect(written[1]).To(And(Not(BeEmpty()), HaveEach(uint8(2))))
+	})
 
 	It("Should read from the new channel", func(ctx SpecContext) {
 		Expect(run(ctx, `

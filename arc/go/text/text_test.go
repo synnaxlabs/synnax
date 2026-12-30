@@ -3410,9 +3410,11 @@ var _ = Describe("Text", func() {
 			stage {
 				hold()
 			}`, varResolver...)
-				var order []string
-				for _, m := range slices.Concat(findTopLevelScope(inter, "hold").Strata...) {
-					order = append(order, m.Key())
+				hold := findTopLevelScope(inter, "hold")
+				members := slices.Concat(hold.Strata...)
+				order := make([]string, len(members))
+				for i, m := range members {
+					order[i] = m.Key()
 				}
 				rebind := ""
 				for _, n := range inter.Nodes {

@@ -1681,7 +1681,7 @@ INSTANTIATE_TEST_SUITE_P(
     }
     stage hold() {
         o := %a_out%
-        put(o)
+        1 -> put(o)
         o = %b_out%
     }
     %start% => hold())",

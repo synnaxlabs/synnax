@@ -27,9 +27,6 @@ type outEdge struct {
 	targetIdx int
 	// conditional means the edge only fires when the source output is truthy.
 	conditional bool
-	// binding is the target when it holds the channel of an alias, otherwise nil. It
-	// runs as soon as the source changes, so no later node reads the old channel.
-	binding *node
 }
 
 // outputResolved is the per-output propagation table built at construction
@@ -38,6 +35,9 @@ type outEdge struct {
 type outputResolved struct {
 	// edges are the outgoing dataflow edges from this output.
 	edges []outEdge
+	// bindings are the targets that hold the channel of an alias. They run as soon as
+	// the output changes, so no later node reads the old channel.
+	bindings []*node
 	// markHandleIdx is the markedFlags index for transitions sourced from this
 	// output, or -1 if none.
 	markHandleIdx int
@@ -302,11 +302,6 @@ func (s *Scheduler) executeMember(stratumIdx int, m *member) {
 	if !forced && s.changedFlags[n.idx] == 0 && !n.selfChanged {
 		return
 	}
-	s.run(n)
-}
-
-// run executes n and consumes its pending changes.
-func (s *Scheduler) run(n *node) {
 	s.changedFlags[n.idx] = 0
 	n.selfChanged = false
 	n.fired = true
@@ -317,7 +312,11 @@ func (s *Scheduler) run(n *node) {
 // runNested executes n while the current node is still in its own Next.
 func (s *Scheduler) runNested(n *node) {
 	curr := s.currNode
-	s.run(n)
+	s.changedFlags[n.idx] = 0
+	n.selfChanged = false
+	n.fired = true
+	s.currNode = n
+	n.Next(s.nodeCtx)
 	s.currNode = curr
 }
 
@@ -494,10 +493,6 @@ func (s *Scheduler) markChanged(outputIdx int) {
 	}
 	for _, edge := range out.edges {
 		if !edge.conditional || truthy {
-			if edge.binding != nil {
-				s.runNested(edge.binding)
-				continue
-			}
 			s.changedFlags[edge.targetIdx] = 1
 			// A self-mark never unsettles its own pass; it would loop forever.
 			if edge.targetIdx != s.currNode.idx &&
@@ -505,6 +500,9 @@ func (s *Scheduler) markChanged(outputIdx int) {
 				s.settled = false
 			}
 		}
+	}
+	for _, n := range out.bindings {
+		s.runNested(n)
 	}
 	for _, a := range out.activates {
 		if !truthy && !a.continuous {
