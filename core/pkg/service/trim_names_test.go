@@ -10,6 +10,8 @@
 package service_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"uuid"
 
@@ -19,6 +21,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -26,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pagerdutyv1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
@@ -136,6 +141,117 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 		},
 		Entry("with only spaces", "  ", "Device 1a2b3c4d"),
 		Entry("with a space at the end", "Engine bus ", "Engine bus"),
+	)
+
+	DescribeTable("Should name the credentials of a device after its corrected name",
+		func(
+			ctx SpecContext,
+			newDevice func() device.Device,
+			secretNames, certificateNames []string,
+		) {
+			key := uuid.MustParse("1a2b3c4d-0000-4000-8000-000000000000")
+			for _, name := range []struct{ stored, corrected string }{
+				{stored: "  ", corrected: "Device 1a2b3c4d"},
+				{stored: " Plant\u00A0", corrected: "Plant"},
+			} {
+				dev := newDevice()
+				dev.Key, dev.Name = key.String(), name.stored
+				n, _ := newLegacyDeviceNode(ctx, dev)
+				forgetApplied(ctx, n.DB, "Device", "v63_trim_names")
+				l := MustOpenContext(layer.Open(ctx, n))
+
+				named := func(suffixes []string) []string {
+					return lo.Map(suffixes, func(suffix string, _ int) string {
+						return name.corrected + " " + suffix
+					})
+				}
+				var secrets []secret.Secret
+				Expect(l.Secret.NewRetrieve().Entries(&secrets).Exec(ctx, n.DB)).
+					To(Succeed())
+				Expect(lo.Map(secrets, func(s secret.Secret, _ int) string {
+					return s.Base().Name
+				})).To(ConsistOf(named(secretNames)))
+				var certs []certificate.Certificate
+				Expect(l.Certificate.NewRetrieve().Entries(&certs).Exec(ctx, n.DB)).
+					To(Succeed())
+				Expect(lo.Map(certs, func(c certificate.Certificate, _ int) string {
+					return c.Base().Name
+				})).To(ConsistOf(named(certificateNames)))
+				for _, c := range certs {
+					var statuses []status.Status[any]
+					Expect(l.Status.NewRetrieve[any]().
+						Where(status.MatchOwners[any](c.ResourceID())).
+						Entries(&statuses).
+						Exec(ctx, n.DB)).To(Succeed())
+					for _, s := range statuses {
+						Expect(s.Name).To(Equal(c.Base().Name))
+					}
+				}
+			}
+		},
+		Entry("for an OPC UA server", func() device.Device {
+			pem, _ := certtestutil.NewPair()
+			return device.Device{
+				Make:     "opc",
+				Model:    "OPC UA",
+				Location: "opc.tcp://localhost:4840",
+				Properties: msgpack.EncodedJSON{"connection": map[string]any{
+					"endpoint":           "opc.tcp://localhost:4840",
+					"username":           "operator",
+					"password":           "hunter2",
+					"security_mode":      "SignAndEncrypt",
+					"security_policy":    "Basic256Sha256",
+					"server_certificate": pem,
+					"client_certificate": "/pki/own/certs/client.der",
+					"client_private_key": "/pki/own/private/private.pem",
+				}},
+			}
+		}, []string{"password"}, []string{"server certificate", "client certificate"}),
+		Entry("for a Kafka cluster", func() device.Device {
+			pem, _ := certtestutil.NewPair()
+			return device.Device{
+				Make:     "kafka",
+				Model:    "Kafka",
+				Location: "Kafka",
+				Properties: msgpack.EncodedJSON{
+					"brokers":        []any{"a.local:9092"},
+					"secure":         true,
+					"ca_certificate": pem,
+					"sasl": map[string]any{
+						"mechanism": "plain", "username": "user", "password": "hunter2",
+					},
+				},
+			}
+		}, []string{"password"}, []string{"CA"}),
+		Entry("for an MQTT broker", func() device.Device {
+			pem, key := certtestutil.NewPair()
+			path := filepath.Join(GinkgoT().TempDir(), "client.pem")
+			Expect(os.WriteFile(path, []byte(pem+key), 0o600)).To(Succeed())
+			return device.Device{
+				Make:     "mqtt",
+				Model:    "MQTT broker",
+				Location: "broker.local",
+				Properties: msgpack.EncodedJSON{
+					"secure":    true,
+					"ca_file":   "/pki/ca.pem",
+					"cert_file": path,
+					"key_file":  path,
+					"username":  "user",
+					"password":  "hunter2",
+				},
+			}
+		}, []string{"password", "client private key"}, []string{"CA", "client"}),
+		Entry("for an HTTP server", func() device.Device {
+			return device.Device{
+				Make:     "http",
+				Model:    "HTTP server",
+				Location: "api.example.com:8443",
+				Properties: msgpack.EncodedJSON{
+					"version": 1,
+					"auth":    map[string]any{"type": "bearer", "token": "hunter2"},
+				},
+			}
+		}, []string{"token"}, nil),
 	)
 
 	DescribeTable("Should name an ICD and a secret after the corrected name of a task",
