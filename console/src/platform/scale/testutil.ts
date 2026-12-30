@@ -53,7 +53,7 @@ export const pickNoScale = async (): Promise<void> => {
 /** Creates a scale from the picker of a scaling section, and waits for its fields. */
 export const clickNewScale = async (): Promise<void> => {
   await openScalePicker();
-  fireEvent.click(await screen.findByRole("option", { name: "New scale" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Create scale" }));
   await screen.findByLabelText("Scaled unit");
 };
 

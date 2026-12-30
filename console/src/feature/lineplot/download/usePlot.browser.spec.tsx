@@ -8,12 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { Panel } from "@synnaxlabs/pluto";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Download } from "@/feature/lineplot/download";
 import { createPreloadedState, renderLinePlot } from "@/feature/lineplot/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 
 const DownloadButton = (): ReactElement => {
   const { key } = Panel.useTabResource();
@@ -23,7 +24,7 @@ const DownloadButton = (): ReactElement => {
 
 describe("Download.usePlot", () => {
   it.each([false, true])(
-    "should offer no time range for a plot with no ranges when breaks hidden is %s",
+    "should start with the last hour for a plot with no ranges when breaks hidden is %s",
     async (hidden) => {
       await renderLinePlot(DownloadButton, {
         linePlot: { ranges: [] },
@@ -31,8 +32,8 @@ describe("Download.usePlot", () => {
           createPreloadedState(key, { breaks: { hidden, open: [] } }),
       });
       fireEvent.click(screen.getByRole("button", { name: "Download plot" }));
-      await screen.findByText(/Download data for/);
-      expect(screen.queryByText("From")).toBeNull();
+      const dialog = await findDownloadDialog();
+      expect(within(dialog).getByText("Other")).toBeTruthy();
     },
   );
 });
