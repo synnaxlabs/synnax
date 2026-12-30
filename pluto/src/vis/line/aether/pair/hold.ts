@@ -255,6 +255,7 @@ class Held {
       alignmentMultiple: y.alignmentMultiple,
       clock: y.clock,
       unit: xs[xs.length - 1].unit,
+      unitKey: xs[xs.length - 1].unitKey,
       sampleOffset: this.offset,
     };
     // fit sets the time range of each held series, so each gets its own.

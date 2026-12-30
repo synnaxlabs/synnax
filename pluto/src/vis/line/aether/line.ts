@@ -520,15 +520,15 @@ export class Line
    * nothing.
    */
   findLost(now: TimeStamp): Lost | null {
-    const { xTelem, yTelem, xWatch, yWatch } = this.internal;
-    const y = this.state.visible ? yTelem.value() : null;
+    const { xWatch, yWatch } = this.internal;
+    const y = this.state.visible ? this.readY() : null;
     if (y?.streaming !== true) {
       xWatch?.close();
       yWatch?.close();
       return null;
     }
     return {
-      x: xWatch?.check(xTelem.value(), now) ?? null,
+      x: xWatch?.check(this.readX(), now) ?? null,
       y: yWatch?.check(y, now) ?? null,
     };
   }
@@ -635,6 +635,21 @@ export class Line
     ]);
   }
 
+  // readX and readY read a source, and keep the units that its samples convert from.
+  private readX(props?: telem.ValueProps): Result {
+    const { xTelem, xConverter } = this.internal;
+    const x = xTelem.value(props);
+    xConverter.labels = x.labels;
+    return x;
+  }
+
+  private readY(props?: telem.ValueProps): Result {
+    const { yTelem, yConverter } = this.internal;
+    const y = yTelem.value(props);
+    yConverter.labels = y.labels;
+    return y;
+  }
+
   // Asks x for its look-back while the last frame that drew held x.
   private xProps(props: telem.ValueProps): telem.ValueProps {
     return this.internal.drawn.held ? { ...props, lookBack: pair.LOOK_BACK } : props;
@@ -645,8 +660,8 @@ export class Line
    * samples hold.
    */
   xBounds(): DataBounds {
-    const { xTelem, yTelem, hold, drawn, xConverter } = this.internal;
-    const recorded = xTelem.value(this.xProps({}));
+    const { hold, drawn, xConverter } = this.internal;
+    const recorded = this.readX(this.xProps({}));
     const newest = recorded.data[1].series.findLast(
       (s) => !xConverter.of(s).mismatched,
     );
@@ -655,7 +670,7 @@ export class Line
     let [b] = x.data;
     if (drawn.held) {
       // widen reads the hold's last call, so the hold takes this frame's data first.
-      pairedX(hold, x, yTelem.value());
+      pairedX(hold, x, this.readY());
       b = hold.widen(b);
     }
     return {
@@ -672,10 +687,10 @@ export class Line
    * @returns the y bounds of this line's samples inside the window.
    */
   yBounds(axisWindow: bounds.Bounds): DataBounds {
-    const { xTelem, yTelem, hold } = this.internal;
+    const { hold } = this.internal;
     const xWindow = this.toRecorded(axisWindow);
     const valueProps = { extremesKept: true, bounds: xWindow };
-    const y = yTelem.value(valueProps);
+    const y = this.readY(valueProps);
     const [b, yData] = y.data;
     const groups = this.yGroups(yData);
     const all = bounds.union(
@@ -684,7 +699,7 @@ export class Line
       ),
     );
     if (!bounds.isFinite(xWindow)) return { bounds: all, loading: isLoading(y) };
-    const x = this.shownX(xTelem.value(this.xProps(valueProps)));
+    const x = this.shownX(this.readX(this.xProps(valueProps)));
     const xs = pairedX(hold, x, y);
     const shown = bounds.union(
       groups.map(([g, conversion]) =>
@@ -701,13 +716,13 @@ export class Line
   }
 
   findByXValue(props: LineProps, axisTarget: number): FindResult {
-    const { xTelem, yTelem, hold, yConverter } = this.internal;
+    const { hold, yConverter } = this.internal;
     const target = this.toRecorded(bounds.construct(axisTarget, axisTarget)).lower;
     const absolute = this.absolute(props);
     const span = absolute.span ?? bounds.INFINITE;
     const valueProps = this.read(view(absolute), span);
-    const xResult = this.shownX(xTelem.value(this.xProps(valueProps)));
-    const yResult = yTelem.value(valueProps);
+    const xResult = this.shownX(this.readX(this.xProps(valueProps)));
+    const yResult = this.readY(valueProps);
     const [xBounds] = xResult.data;
     const [, yData] = yResult.data;
     const found = pick(
@@ -805,7 +820,7 @@ export class Line
    * draws. The reads can start a fetch.
    */
   layout(ctx: LayoutContext): Layout {
-    const { drawn, xTelem, yTelem, reducer, hold, yConverter } = this.internal;
+    const { drawn, reducer, hold, yConverter } = this.internal;
     const props = this.absolute(ctx);
     const span = props.span ?? bounds.INFINITE;
     if (!this.state.visible) return { ...drawn, props, ops: [], loadingState: "none" };
@@ -813,8 +828,8 @@ export class Line
     const v = view(props);
     const zoom = zoomOf(v.bounds);
     const valueProps = this.read(v, span);
-    const x = this.shownX(xTelem.value(this.xProps(valueProps)));
-    const y = yTelem.value(valueProps);
+    const x = this.shownX(this.readX(this.xProps(valueProps)));
+    const y = this.readY(valueProps);
     // A line whose span holds no time draws nothing, as when another line of its group
     // draws all of its window. Its sources still read the span, so they fetch no tiles.
     if (!(span.lower < span.upper))

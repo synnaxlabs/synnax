@@ -21,6 +21,7 @@ import {
   type breaker,
   type CrudeTimeRange,
   DataType,
+  deep,
   type destructor,
   math,
   MultiSeries,
@@ -55,6 +56,8 @@ import {
   success,
   SUCCESS_STATUS,
   type Telem,
+  type UnitLabels,
+  unitOf,
   type ValueProps,
 } from "@/telem/aether/telem";
 
@@ -155,9 +158,14 @@ interface Converted<V> {
   series: Series;
   length: number;
   value: V;
-  /** The unit of the sample, empty when it has none. */
-  unit: string;
 }
+
+// Returns the units of the channel, or prev when no text of them changed.
+const labelsOf = (
+  ch: channel.Payload | undefined,
+  prev: UnitLabels | undefined,
+): UnitLabels | undefined =>
+  ch == null || deep.equal(ch.units, prev) ? prev : ch.units;
 
 // The points a line draws before a read gives its own.
 const DEFAULT_POINTS = 1000;
@@ -168,6 +176,8 @@ abstract class ChannelSubscriber<
 > extends AbstractSource<P> {
   protected subscription: framer.Subscription | null = null;
   protected key: channel.Key | null = null;
+  /** The units of the channel. */
+  protected labels?: UnitLabels;
   private readonly client: Client | null;
   private readonly onStatusChange?: status.Adder;
   private readonly failures: FailureReporter;
@@ -255,10 +265,10 @@ abstract class ChannelSubscriber<
       this.onStatusChange?.(DISCONNECTED_STATUS);
       return;
     }
-    let key: channel.Key | undefined;
-    while (key == null)
+    let ch: channel.Channel | undefined;
+    while (ch == null)
       try {
-        ({ key } = await client.channels.retrieve(this.props.channel));
+        ch = await client.channels.retrieve(this.props.channel);
       } catch (e) {
         if (generation !== this.generation) return;
         const deleted = this.failures.report(e, this.failure);
@@ -275,13 +285,18 @@ abstract class ChannelSubscriber<
     this.breaker.reset();
     const failed = this.failures.status != null;
     this.failures.reset();
+    const { key } = ch;
     const subscription = client.feed.subscribe(this.request(key));
-    [this.subscription, this.key] = [subscription, key];
+    [this.subscription, this.key, this.labels] = [subscription, key, ch.units];
     // Listeners heard of the failure, and a channel with no samples never notifies.
     if (failed) this.observer.notify();
     const live = client.channels.watch(key);
     this.unwatch = live.onChange((r) => {
-      if (query.Deleted.matches(r)) this.delete();
+      if (query.Deleted.matches(r)) return this.delete();
+      const labels = labelsOf(r, this.labels);
+      if (labels === this.labels) return;
+      this.labels = labels;
+      this.observer.notify();
     });
     // The Core can delete the channel between its retrieval and the watch.
     if (query.Deleted.matches(live.getCached())) return this.delete();
@@ -314,9 +329,9 @@ abstract class ChannelValue<V, P extends z.ZodType<StreamChannelValueProps>>
   /** Takes each value that listeners are about to hear of. */
   protected arrive(_value: V, _appended?: number): void {}
 
-  /** The unit of the newest sample. Undefined while there is none. */
-  protected get recordedUnit(): string | undefined {
-    return this.converted?.unit;
+  /** The series that holds the newest sample. Undefined while there is none. */
+  protected get newestSeries(): Series | undefined {
+    return this.converted?.series;
   }
 
   value(): Result<V> {
@@ -366,7 +381,6 @@ abstract class ChannelValue<V, P extends z.ZodType<StreamChannelValueProps>>
       series: last,
       length: last.length,
       value: this.convert(last),
-      unit: unit.measures(last.dataType) ? last.unit : "",
     };
   }
 }
@@ -392,10 +406,10 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
   schema = channelNumberPropsZ;
   protected readonly empty = NaN;
 
-  // The last samples that arrived, in windowUnit. A NaN enters like any other, so the
-  // average reports it until it leaves.
+  // The last samples that arrived, in the unit of windowUnit. A NaN enters like any
+  // other, so the average reports it until it leaves.
   private readonly window: number[] = [];
-  private windowUnit?: string;
+  private windowUnit?: channel.UnitKey;
   // The appended count of the newest sample in window.
   private counted?: number;
   // The last answer of show, and what it was for.
@@ -412,16 +426,16 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
 
   override value(): Result<number> {
     const result = super.value();
-    const { recordedUnit: recorded, window } = this;
-    if (recorded == null) return result;
+    const { newestSeries: newest, window } = this;
+    if (newest == null) return result;
     if (
       this.props.rollingAverage > 1 &&
       window.length > 0 &&
-      this.windowUnit === recorded &&
+      this.windowUnit === newest.unitKey &&
       !isNaN(result.data)
     )
       result.data = math.mean(window);
-    const { unit, conversion, mismatched } = this.show(recorded);
+    const { unit, conversion, mismatched } = this.show(unitOf(newest, this.labels));
     if (conversion != null) result.data = conversion.value(result.data);
     result.unit = unit;
     result.converted = conversion != null;
@@ -447,8 +461,9 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
   // A rewrite of the newest sample keeps the appended count, and adds no sample.
   protected override arrive(value: number, appended?: number): void {
     // Numbers in two units have no average.
-    if (this.recordedUnit !== this.windowUnit) this.clearWindow();
-    this.windowUnit = this.recordedUnit;
+    const unitKey = this.newestSeries?.unitKey;
+    if (unitKey !== this.windowUnit) this.clearWindow();
+    this.windowUnit = unitKey;
     if (appended != null) {
       if (this.counted != null && appended <= this.counted) return;
       this.counted = appended;
@@ -551,8 +566,9 @@ export type ChannelPointsProps = z.input<typeof channelPointsPropsZ>;
 const inUnit = (
   { series, time }: Pick<framer.Snapshot, "series" | "time">,
   units: string,
+  labels?: UnitLabels,
 ): Pick<framer.Snapshot, "series" | "time"> => {
-  const shown = series.series.map((s) => unit.show(s.unit, units));
+  const shown = series.series.map((s) => unit.show(unitOf(s, labels), units));
   if (shown.every(({ conversion, mismatched }) => conversion == null && !mismatched))
     return { series, time };
   const [converted, stamps]: [Series[], Series[]] = [[], []];
@@ -613,7 +629,7 @@ class ChannelPoints
     if (snapshot == null) return { data: empty, status: this.pending };
     const { status, end } = snapshot;
     const { aggregation, units } = this.props;
-    const { series, time } = inUnit(snapshot, units);
+    const { series, time } = inUnit(snapshot, units, this.labels);
     return { data: [series.bounds, series], time, status, end, aggregation };
   }
 
@@ -631,7 +647,7 @@ class ChannelPoints
   }
 }
 
-type SelectedChannelProperties = Pick<channel.Payload, "key" | "dataType">;
+type SelectedChannelProperties = Pick<channel.Payload, "key" | "dataType" | "units">;
 
 const channelDataPropsZ = z.object({
   channel: z.number().or(z.string()),
@@ -808,6 +824,7 @@ export class ChannelData
         time || (series.length > 0 && series.series.every((s) => s.clock === ch.key)),
       edge: timestamps ? this.edge() : undefined,
       stretches,
+      labels: ch.units,
       time: snapshot.time,
       end,
       streaming: this.takesSamples,
@@ -1077,14 +1094,19 @@ export class ChannelData
     const { channel, xChannel } = this.props;
     while (generation === this.generation)
       try {
-        const { key, dataType } = await client.channels.retrieve(channel);
+        const { key, dataType, units } = await client.channels.retrieve(channel);
         if (generation !== this.generation) return;
-        [this.channel, this.xy] = [{ key, dataType }, !primitive.isZero(xChannel)];
+        this.channel = { key, dataType, units };
+        this.xy = !primitive.isZero(xChannel);
         this.breaker.reset();
         this.failures.reset();
         const live = client.channels.watch(key);
         this.unwatch = live.onChange((r) => {
-          if (query.Deleted.matches(r)) this.delete();
+          if (query.Deleted.matches(r)) return this.delete();
+          const units = labelsOf(r, this.channel?.units);
+          if (this.channel == null || units === this.channel.units) return;
+          this.channel.units = units;
+          this.observer.notify();
         });
         // The Core can delete the channel between its retrieval and the watch.
         if (query.Deleted.matches(live.getCached())) return this.delete();

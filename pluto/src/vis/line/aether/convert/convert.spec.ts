@@ -67,6 +67,13 @@ describe("convert", () => {
     it("should tell a series whose unit does not convert", () => {
       expect(new convert.Converter("bar").of(recorded("°C")).mismatched).toBe(true);
     });
+    it("should convert from the text that the unit of a series has now", () => {
+      const converter = new convert.Converter("kPa");
+      expect(converter.of(recorded("psi")).conversion).toBeDefined();
+      converter.labels = { 0: "kPa" };
+      const shown = converter.of(recorded("psi"));
+      expect(shown).toEqual({ unit: "kPa", mismatched: false });
+    });
     it("should show every series as recorded for an axis with no unit", () => {
       const shown = new convert.Converter("").of(recorded("psi"));
       expect(shown).toEqual({ unit: "psi", mismatched: false });

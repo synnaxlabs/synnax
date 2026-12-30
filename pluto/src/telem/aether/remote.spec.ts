@@ -736,6 +736,24 @@ describe("remote", () => {
       expect(source.value().unit).toBe("kPa");
     });
 
+    it.each([
+      ["the corrected unit", "kPa", "kPa", 1],
+      ["no unit", "", "kPa", 1],
+      ["another unit", "Pa", "Pa", 1_000],
+    ])(
+      "should take a corrected label for samples from before it, with %s asked",
+      async (_, units, unit, factor) => {
+        const { core, key, source, handler, recordedValue } = await setup("psi", {
+          units,
+        });
+        const calls = handler.mock.calls.length;
+        core.labelUnit(key, "kPa");
+        expect(handler).toHaveBeenCalledTimes(calls + 1);
+        expect(source.value().unit).toBe(unit);
+        expect(source.value().data).toBeCloseTo(recordedValue() * factor, 5);
+      },
+    );
+
     it("should take a new unit in place, with no new sample", async () => {
       const { key, source, handler, recordedValue } = await setup("bar", {
         units: "kPa",
@@ -881,6 +899,18 @@ describe("remote", () => {
         expect(value.status.variant).toBe("success");
       });
 
+      it("should take a corrected label for points from before it", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        core.setUnit(key, "psi");
+        const source = create(connect(core), { channel: key, units: "kPa" });
+        await settle(source, 64);
+        const before = source.value({ points: 64 }).data[0].upper;
+        core.labelUnit(key, "kPa");
+        const { upper } = source.value({ points: 64 }).data[0];
+        expect(upper).toBeCloseTo(before / 6.894757293168361, 4);
+      });
+
       it("should keep points with no unit, or with no unit asked", async () => {
         const unlabeled = await read("", "psi");
         expect(unlabeled.shown[1].length).toBe(unlabeled.plain[1].length);
@@ -918,6 +948,21 @@ describe("remote", () => {
       props?: telem.ValueProps,
     ): Promise<void> =>
       await expect.poll(() => source.value(props).status.variant, POLL).toBe("success");
+
+    it("should give the text that the unit of its samples has now", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.setUnit(key, "psi");
+      const source = create(connect(core), { channel: key });
+      await settle(source);
+      const handler = vi.fn();
+      source.onChange(handler);
+      core.labelUnit(key, "kPa");
+      expect(handler).toHaveBeenCalledTimes(1);
+      const { data, labels } = source.value();
+      expect(data[1].series.map((s) => telem.unitOf(s, labels))).toContain("kPa");
+      expect(data[1].series.map((s) => telem.unitOf(s))).not.toContain("kPa");
+    });
 
     it("should report loading while a span between its series has not loaded", async () => {
       const home = new TimeRange(START, START.add(TimeSpan.hours(1)));

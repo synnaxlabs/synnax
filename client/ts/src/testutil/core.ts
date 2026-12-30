@@ -280,6 +280,22 @@ export class SyntheticCore {
     this.units.set(key, { unit, unitKey: (this.units.get(key)?.unitKey ?? 0) + 1 });
   }
 
+  /**
+   * Corrects the text of the unit that the samples of a data channel have now. The
+   * record of the channel changes at once, and samples that were served before keep the
+   * old text.
+   */
+  labelUnit(key: channel.Key, text: string): void {
+    const at = this.data.findIndex((c) => c.key === key);
+    if (at === -1) throw new NotFoundError(`data channel ${key} not found`);
+    const unitKey = this.units.get(key)?.unitKey ?? 0;
+    this.units.set(key, { unit: text, unitKey });
+    const units = { ...this.data[at].units, [unitKey]: text };
+    const ch = new channel.Channel({ ...this.data[at].payload, units });
+    this.data[at] = ch;
+    this.watchers.get(key)?.forEach((handler) => handler(ch));
+  }
+
   /** Streams the history change of a channel that got another unit. */
   changeUnit(key: channel.Key): void {
     this.streamHistoryChanges([{ key, timeRange: TimeRange.MAX, unitChanged: true }]);

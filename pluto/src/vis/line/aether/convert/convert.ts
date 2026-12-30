@@ -9,6 +9,8 @@
 
 import { bounds as xBounds, scale as xScale, type Series, unit } from "@synnaxlabs/x";
 
+import { telem } from "@/telem/aether";
+
 /** @returns the recorded value v in the unit of the axis. */
 export const value = (v: number, conversion?: unit.Conversion): number =>
   conversion?.value(v) ?? v;
@@ -35,6 +37,8 @@ export const scale = (
 
 /** Tells how the samples of a line show on an axis that draws in one unit. */
 export class Converter {
+  /** The units of the channel that the line reads. */
+  labels?: telem.UnitLabels;
   private readonly shown = new Map<string, unit.Shown>();
 
   /** @param units - the unit of the axis. Empty draws every sample as recorded. */
@@ -44,7 +48,8 @@ export class Converter {
    * @returns how the samples of series show. Series in one unit get one conversion, so
    * a compare by reference holds.
    */
-  of({ unit: recorded }: Series): unit.Shown {
+  of(series: Series): unit.Shown {
+    const recorded = telem.unitOf(series, this.labels);
     let shown = this.shown.get(recorded);
     if (shown == null) {
       shown = unit.show(recorded, this.units);

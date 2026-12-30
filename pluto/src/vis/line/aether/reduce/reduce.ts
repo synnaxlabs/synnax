@@ -514,13 +514,13 @@ class Pair {
 }
 
 // Returns true when b continues a: the two touch in time and hold one x and one y data
-// type, so the ops of each pair of types reduce in those types. A group holds samples
-// of one unit, because it reduces the recorded numbers.
+// type, so the ops of each pair of types reduce in those types. The samples of a group
+// convert alike, because it reduces the recorded numbers.
 const continues = (a: DrawOperation, b: DrawOperation): boolean =>
   touching(a, b) &&
   a.x.dataType.equals(b.x.dataType) &&
   a.y.dataType.equals(b.y.dataType) &&
-  a.y.unit === b.y.unit;
+  a.conversion === b.conversion;
 
 // Returns the op, then the ops that continue it, until they hold groupSize samples past
 // its end. The chain stops at the first op that does not continue the one before it,
