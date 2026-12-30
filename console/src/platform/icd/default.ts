@@ -24,45 +24,45 @@ const PARSERS: { [T in Type]: (text: string) => Default<T> } = {
   float: (text) => {
     const value = Number(text);
     if (text.trim() === "" || !Number.isFinite(value))
-      throw new Error("Enter a number.");
+      throw new Error("Enter a number");
     return value;
   },
   integer: (text) => {
     const result = payload.integerZ.safeParse(text.trim());
-    if (!result.success) throw new Error("Enter a whole number.");
+    if (!result.success) throw new Error("Enter a whole number");
     return result.data;
   },
   unsigned: (text) => {
     const result = payload.unsignedZ.safeParse(text.trim());
-    if (!result.success) throw new Error("Enter a whole number of 0 or more.");
+    if (!result.success) throw new Error("Enter a whole number of 0 or more");
     return result.data;
   },
   string: (text) => text,
   bytes: (text) => {
-    if (!BASE64.test(text)) throw new Error("Enter base64.");
+    if (!BASE64.test(text)) throw new Error("Enter base64");
     return text;
   },
   boolean: (text) => {
     const word = text.trim().toLowerCase();
-    if (word !== "true" && word !== "false") throw new Error("Enter true or false.");
+    if (word !== "true" && word !== "false") throw new Error("Enter true or false");
     return word === "true";
   },
   timestamp: (text) => {
     // parse reads only date text, so a person who types "2026" gets an error, not 1970.
     const value = TimeStamp.parse(text.trim());
-    if (value == null) throw new Error("Enter a date.");
+    if (value == null) throw new Error("Enter a date");
     return { type: "constant", value };
   },
   uuid: (text) => {
     const result = icd.uuidDefaultZ.safeParse({ type: "constant", value: text.trim() });
-    if (!result.success) throw new Error("Enter a UUID.");
+    if (!result.success) throw new Error("Enter a UUID");
     return result.data;
   },
   json: (text) => {
     try {
       JSON.parse(text);
     } catch (cause) {
-      throw new Error("Enter JSON.", { cause });
+      throw new Error("Enter JSON", { cause });
     }
     return text;
   },
@@ -110,9 +110,9 @@ export const parseDefault = (
     const { words } = field.states;
     const word = words.find((w) => w.text === text);
     if (word == null)
-      throw new Error(`Enter one of: ${words.map((w) => w.text).join(", ")}.`);
+      throw new Error(`Enter one of: ${words.map((w) => w.text).join(", ")}`);
     const entry = entries.find(({ key }) => key === word.entry);
-    if (entry == null) throw new Error(`No entry has the word ${text}.`);
+    if (entry == null) throw new Error(`No entry has the word ${text}`);
     const value = RAW_VALUES[field.type](entry.value);
     return icd.jsonFieldZ.parse({ ...field, default: value });
   }

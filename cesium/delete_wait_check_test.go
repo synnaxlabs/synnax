@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
-	"strings"
 	"sync"
 	"time"
 
@@ -21,75 +20,10 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// segReadHold holds the first read of a segment file after arm, until unhold.
-type segReadHold struct {
-	held    chan struct{}
-	release chan struct{}
-	once    sync.Once
-	mu      sync.Mutex
-	armed   bool
-}
-
-func newSegReadHold() *segReadHold {
-	return &segReadHold{held: make(chan struct{}), release: make(chan struct{})}
-}
-
-func (h *segReadHold) arm() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.armed = true
-}
-
-func (h *segReadHold) wait() {
-	h.mu.Lock()
-	armed := h.armed
-	h.armed = false
-	h.mu.Unlock()
-	if armed {
-		close(h.held)
-		<-h.release
-	}
-}
-
-func (h *segReadHold) unhold() { h.once.Do(func() { close(h.release) }) }
-
-type segReadHoldFS struct {
-	xfs.FS
-	h *segReadHold
-}
-
-func (f segReadHoldFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return segReadHoldFS{FS: sub, h: f.h}, nil
-}
-
-func (f segReadHoldFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	if !strings.HasSuffix(name, ".seg") {
-		return file, nil
-	}
-	return segReadHoldFile{File: file, h: f.h}, nil
-}
-
-type segReadHoldFile struct {
-	xfs.File
-	h *segReadHold
-}
-
-func (f segReadHoldFile) ReadAt(p []byte, off int64) (int, error) {
-	f.h.wait()
-	return f.File.ReadAt(p, off)
-}
 
 // waitCheckOpen opens and runs a database on fs. It returns the database and a
 // function that stops and closes it once, which a DeferCleanup also calls.
@@ -166,19 +100,17 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 		idx2  = cesium.ChannelKey(4)
 	)
 	var (
-		fs      xfs.FS
-		hold    *segReadHold
+		disk    *fstestutil.Interceptor
 		db      *cesium.DB
 		closeDB func()
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(
-		func() { DeferCleanup(func() { fs, hold, db, closeDB = nil, nil, nil, nil }) },
+		func() { DeferCleanup(func() { disk, db, closeDB = nil, nil, nil }) },
 	)
 	BeforeEach(func(ctx SpecContext) {
-		fs, hold = xfs.NewMem(), newSegReadHold()
-		db, closeDB = waitCheckOpen(ctx, segReadHoldFS{FS: fs, h: hold})
-		DeferCleanup(hold.unhold)
+		disk = fstestutil.Intercept(xfs.NewMem())
+		db, closeDB = waitCheckOpen(ctx, disk)
 	})
 
 	DescribeTable("Should cut a key that a channel Delete and a create replaced while "+
@@ -187,9 +119,9 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 			waitCheckWrite(ctx, db, idx, other, telem.NewSeries([]int64{10, 11, 12}),
 				10, 11, 12)
 			// The first delete holds its claim of other at its first segment read.
-			hold.arm()
+			held := disk.Hold(nth(1, segmentRead))
 			first := waitCheckDelete(ctx, db, []cesium.ChannelKey{other}, 11, 12)
-			Eventually(hold.held).Should(BeClosed())
+			Eventually(held.Held).Should(BeClosed())
 			// The second delete reads data, which has no samples, then waits for the
 			// first on other.
 			second := waitCheckDelete(ctx, db, []cesium.ChannelKey{data, other}, 14, 15)
@@ -215,7 +147,7 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 			}).Should(Succeed())
 			waitCheckWrite(ctx, db, again.Index, data, values, 13, 14, 15, 16, 17)
 			Expect(second).ToNot(Receive())
-			hold.unhold()
+			held.Release()
 			Eventually(first).Should(Receive(BeNil()))
 			var err error
 			Eventually(second).Should(Receive(&err))
@@ -226,7 +158,7 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 			}
 			Expect(waitCheckValues(ctx, db, data)).To(Equal(want))
 			closeDB()
-			reopened, _ := waitCheckOpen(ctx, fs)
+			reopened, _ := waitCheckOpen(ctx, disk)
 			Expect(waitCheckValues(ctx, reopened, data)).To(Equal(want))
 		},
 		Entry(
@@ -244,11 +176,11 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 	It("Should commit a writer past the range of the delete", func(ctx SpecContext) {
 		waitCheckWrite(ctx, db, idx, data, telem.NewSeries([]int64{10, 11, 12, 13}),
 			10, 11, 12, 13)
-		hold.arm()
+		held := disk.Hold(nth(1, segmentRead))
 		deleted := waitCheckDelete(ctx, db, []cesium.ChannelKey{data}, 11, 12)
-		Eventually(hold.held).Should(BeClosed())
+		Eventually(held.Held).Should(BeClosed())
 		waitCheckWrite(ctx, db, idx, data, telem.NewSeries([]int64{20, 21}), 20, 21)
-		hold.unhold()
+		held.Release()
 		Eventually(deleted).Should(Receive(BeNil()))
 		Expect(waitCheckValues(ctx, db, data)).To(Equal([]int64{10, 12, 13, 20, 21}))
 	})

@@ -18,20 +18,36 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-func autoMigrateSecret(_ context.Context, old v0.Secret) (Secret, error) {
+func autoMigrateSecret(ctx context.Context, old v0.Secret) (Secret, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
 		return Secret{}, nil
 	case v0.StoredSecret:
+		base, err := MigrateBase(ctx, variant.Base)
+		if err != nil {
+			return Secret{}, err
+		}
 		return Secret{Variant: StoredSecret{
-			Base:  variant.Base,
+			Base:  base,
 			Value: variant.Value,
 		}}, nil
 	case v0.FileSecret:
+		base, err := MigrateBase(ctx, variant.Base)
+		if err != nil {
+			return Secret{}, err
+		}
 		return Secret{Variant: FileSecret{
-			Base: variant.Base,
+			Base: base,
 		}}, nil
 	default:
 		return Secret{}, errors.Newf("unknown Secret variant %T", variant)
 	}
+}
+
+func autoMigrateBase(_ context.Context, old v0.Base) (Base, error) {
+	return Base{
+		Key:     old.Key,
+		Name:    old.Name,
+		Updated: old.Updated,
+	}, nil
 }

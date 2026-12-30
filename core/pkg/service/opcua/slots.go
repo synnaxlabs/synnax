@@ -17,7 +17,6 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -43,15 +42,6 @@ func nodeTypes(dt telem.DataType) []telem.DataType {
 	}
 }
 
-func checkServer(key *server.Key) error {
-	if key != nil {
-		return nil
-	}
-	return validate.PathedError(
-		errors.Wrap(validate.ErrValidation, "choose a server"), "device",
-	)
-}
-
 // slot returns the slot of the channel key held in field of ch, the entry i of a
 // config. dataType is the type of the entry.
 func slot(
@@ -66,18 +56,11 @@ func slot(
 	if ch.NodeName != "" {
 		entry = fmt.Sprintf("%s (%s)", ch.NodeName, ch.NodeID)
 	}
-	s := config.Slot{
-		Path:         []string{"channels", ch.Key, field},
-		Position:     []string{"channels", strconv.Itoa(i), field},
-		Channel:      held,
-		Entry:        entry,
-		Name:         cmp.Or(ch.Name, name),
-		NamePosition: []string{"channels", strconv.Itoa(i), "name"},
-		DataType:     dataType,
-		Accepts:      nodeTypes(dataType),
-		Converts:     config.IsNumber(dataType),
-		Disabled:     ch.Disabled,
-	}
+	s := config.EntrySlot(ch.Key, i, field, "name")
+	s.Channel, s.Entry, s.Disabled = held, entry, ch.Disabled
+	s.Name = cmp.Or(ch.Name, name)
+	s.DataType, s.Accepts = dataType, nodeTypes(dataType)
+	s.Converts = config.IsNumber(dataType)
 	if ch.Name == "" && ch.NodeName == "" {
 		s.Name = ""
 		s.Unnamed = validate.PathedError(
@@ -113,7 +96,7 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 		snap gorp.Snapshot,
 		c *ReadConfig,
 	) ([]config.Slot, error) {
-		if err := checkServer(c.Device); err != nil {
+		if err := config.CheckChosen(c.Device, "server"); err != nil {
 			return nil, err
 		}
 		held, err := heldTypes(ctx, snap, channels, c)
@@ -127,14 +110,10 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 				config.EntryType(ch.DataType, held[ch.Channel]),
 				channel.EscapeName(ch.NodeName),
 			)
-			if ch.Scale != nil {
-				s = s.Scaled()
-			}
-			s = s.Decimals()
+			s = s.Input(ch.Scale != nil)
 			if ch.Field != "" {
 				s.Entry = ch.Field + " of " + s.Entry
 			}
-			s.Exclusive = true
 			slots = append(slots, s)
 			if ch.Raw != nil {
 				slots = append(slots, s.Raw(ch.Raw.Channel))
@@ -152,7 +131,7 @@ func writeSlots(channels *channel.Service) config.SlotsFunc[*WriteConfig] {
 		snap gorp.Snapshot,
 		c *WriteConfig,
 	) ([]config.Slot, error) {
-		if err := checkServer(c.Device); err != nil {
+		if err := config.CheckChosen(c.Device, "server"); err != nil {
 			return nil, err
 		}
 		keys := make(set.Set[channel.Key], len(c.Channels))
@@ -171,7 +150,7 @@ func writeSlots(channels *channel.Service) config.SlotsFunc[*WriteConfig] {
 				channel.EscapeName(ch.NodeName)+"_cmd",
 			)
 			// The Driver skips a command that it cannot convert.
-			slots[i].AnyKind = true
+			slots[i].Misfit = config.MisfitKeep
 			slots[i].Exclusive = true
 		}
 		return slots, nil

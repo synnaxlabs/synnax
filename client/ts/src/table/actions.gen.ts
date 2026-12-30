@@ -154,8 +154,8 @@ export type EraseCellsPayload = z.infer<typeof eraseCellsPayloadZ>;
 
 /**
  * Set replaces the value at a path in the table's name, group, project, gridlines, or
- * frozen row or column, or in the config, fill, borders, or alignment of a cell. No-op
- * when no row holds the cell.
+ * frozen row or column, or in the config, fill, borders, alignment, or merge of a cell.
+ * No-op when no row holds the cell.
  */
 export const setPayloadZ = patch.setZ;
 
@@ -163,8 +163,8 @@ export type SetPayload = patch.Set;
 
 /**
  * Remove removes the table's group, project, gridlines, or frozen row or column, or an
- * entry or field in the config, fill, borders, or alignment of a cell. No-op when no
- * row holds the cell.
+ * entry or field in the config, fill, borders, alignment, or merge of a cell. No-op
+ * when no row holds the cell.
  */
 export const removePayloadZ = patch.removeZ;
 

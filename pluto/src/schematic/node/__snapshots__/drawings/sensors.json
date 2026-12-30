@@ -595,7 +595,7 @@
       "transform=translate(46.5 18.5) path d=M1 -3H2.2A1 1 0 0 1 3.2 -2V2A1 1 0 0 1 2.2 3H1A1 1 0 0 1 0 2V-2A1 1 0 0 1 1 -3Z | fill gray-l8 stroke none non-scaling-stroke",
       "transform=translate(46.5 18.5) path d=M13.6 -5.2H15.4A0.6 0.6 0 0 1 16 -4.6V4.6A0.6 0.6 0 0 1 15.4 5.2H13.6A0.6 0.6 0 0 1 13 4.6V-4.6A0.6 0.6 0 0 1 13.6 -5.2ZM24.6 -5.2H26.4A0.6 0.6 0 0 1 27 -4.6V4.6A0.6 0.6 0 0 1 26.4 5.2H24.6A0.6 0.6 0 0 1 24 4.6V-4.6A0.6 0.6 0 0 1 24.6 -5.2Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
       "transform=translate(46.5 18.5) path d=M14.2 -4.6H14.8M25.2 -4.6H25.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
-      "transform=translate(46.5 18.5) path d=M31.2 -2.5H32A0.8 0.8 0 0 1 32.8 -1.7V1.7A0.8 0.8 0 0 1 32 2.5H31.2A0.8 0.8 0 0 1 30.4 1.7V-1.7A0.8 0.8 0 0 1 31.2 -2.5Z | fill none stroke ink 0.6px round round non-scaling-stroke"
+      "transform=translate(46.5 18.5) path d=M31.2 -2.5H32A0.8 0.8 0 0 1 32.8 -1.7V1.7A0.8 0.8 0 0 1 32 2.5H31.2A0.8 0.8 0 0 1 30.4 1.7V-1.7A0.8 0.8 0 0 1 31.2 -2.5Z | fill none stroke symbol-display 0.6px round round non-scaling-stroke"
     ],
     "looks": {
       "colored": {
@@ -679,9 +679,9 @@
       "transform=translate(9 35.5) path d=M-4 -33.5H4A3.5 3.5 0 0 1 7.5 -30V-22A3.5 3.5 0 0 1 4 -18.5H-4A3.5 3.5 0 0 1 -7.5 -22V-30A3.5 3.5 0 0 1 -4 -33.5Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
       "transform=translate(9 35.5) path d=M-4 -32.9H4 | fill none stroke gray-l8 1px round round non-scaling-stroke",
       "transform=translate(9 35.5) path d=M-3 -31H3A2 2 0 0 1 5 -29V-23A2 2 0 0 1 3 -21H-3A2 2 0 0 1 -5 -23V-29A2 2 0 0 1 -3 -31Z | fill gray-l0 stroke none non-scaling-stroke",
-      "transform=translate(9 35.5) path d=M-4 -24.4H-2.6M2.6 -24.4H4M2.6 -24.4V-26.4 | fill none stroke ink 1px round round non-scaling-stroke",
-      "transform=translate(9 35.5) path d=M-2.6 -24.4L2.06 -27.31 | fill none stroke ink 1.2px round round non-scaling-stroke",
-      "transform=translate(9 35.5) path d=M-2.6 -24.4L2.9 -24.4 | fill none stroke ink 1.2px round round non-scaling-stroke hidden"
+      "transform=translate(9 35.5) path d=M-4 -24.4H-2.6M2.6 -24.4H4M2.6 -24.4V-26.4 | fill none stroke symbol-display 1px round round non-scaling-stroke",
+      "transform=translate(9 35.5) path d=M-2.6 -24.4L2.06 -27.31 | fill none stroke symbol-display 1.2px round round non-scaling-stroke",
+      "transform=translate(9 35.5) path d=M-2.6 -24.4L2.9 -24.4 | fill none stroke symbol-display 1.2px round round non-scaling-stroke hidden"
     ],
     "looks": {
       "colored": {

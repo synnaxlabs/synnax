@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -136,7 +137,8 @@ func subjectKey(cfg Config) string {
 }
 
 // NewTimedStream opens a StreamWriter as NewStream does, and also returns what the open
-// settled. It sets the key of the control subject itself, whatever cfg holds.
+// settled. It sets the key of the control subject itself, whatever cfg holds. A unit of
+// cfg.Units that its channel never had gets an entry in the units of the channel.
 func (s *Service) NewTimedStream(
 	ctx context.Context,
 	cfg Config,
@@ -170,6 +172,9 @@ func (s *Service) NewTimedStream(
 	for _, ch := range channels {
 		channelMap[ch.Key()] = ch
 	}
+	if err := s.addUnits(ctx, cfg.Units, channels); err != nil {
+		return nil, Opened{}, err
+	}
 	dist, picked, err := s.cfg.Framer.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		return nil, Opened{}, err
@@ -190,6 +195,35 @@ func (s *Service) NewTimedStream(
 	lo.Must0(seg.RouteInletTo(validatorAddr))
 	lo.Must0(seg.RouteOutletFrom(distributionAddr))
 	return seg, Opened{Clocks: picked, SubjectKey: cfg.ControlSubject.Key}, nil
+}
+
+// addUnits gives each of channels an entry for the unit that units names for it, when
+// the channel never had that unit. Only then does it take the write lock of the store.
+func (s *Service) addUnits(
+	ctx context.Context,
+	units map[channel.Key]string,
+	channels []channel.Channel,
+) error {
+	if len(units) == 0 {
+		return nil
+	}
+	added := make(map[channel.Key]string)
+	for _, ch := range channels {
+		text := unit.Normalize(units[ch.Key()])
+		if text == "" {
+			continue
+		}
+		if _, ok := ch.Distribution().FindUnit(text); !ok {
+			added[ch.Key()] = text
+		}
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		err := s.cfg.Channel.NewWriter(tx).AddUnits(ctx, added)
+		return validate.PathedError(err, "units")
+	})
 }
 
 // Open opens a buffered Writer for the channels in cfg starting at cfg.Start. The

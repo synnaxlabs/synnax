@@ -12,15 +12,11 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access } from "@synnaxlabs/pluto";
-import { deep, primitive } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/opcua/device";
-import {
-  type ChannelGetter,
-  type ChannelNamer,
-  createForm,
-} from "@/feature/opcua/task/Form";
+import { type ChannelGetter, createForm } from "@/feature/opcua/task/Form";
 import {
   deployWriteConfigZ,
   WRITE_SCHEMAS,
@@ -59,11 +55,6 @@ const getChannel: ChannelGetter<WriteChannel> = (entry, key) => ({
   id: Task.getChannelNameID(key, "cmd"),
 });
 
-const channelName: ChannelNamer = ({ name, nodeName }) => {
-  if (primitive.isNonZero(name)) return name;
-  return nodeName === "" ? undefined : `${channel.escapeInvalidName(nodeName)}_cmd`;
-};
-
 interface ContextMenuItemProps extends Task.ContextMenuItemProps<WriteChannel> {}
 
 const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
@@ -91,7 +82,6 @@ const TaskForm: FC = createForm<WriteChannel>({
   path: path.config.channels,
   convertNodeToChannel,
   getChannel,
-  channelName,
   contextMenuItems,
 });
 

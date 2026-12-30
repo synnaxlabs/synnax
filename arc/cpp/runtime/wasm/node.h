@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/mem/local_shared.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
@@ -448,7 +449,10 @@ private:
         }
 
         // A trap drops the cycle, so output never depends on where it landed.
-        if (trapped) return x::errors::NIL;
+        if (trapped) {
+            this->clear_outputs();
+            return x::errors::NIL;
+        }
         for (size_t j = 0; j < this->ir.outputs.size(); j++) {
             const auto off = this->offsets[j];
             if (off == 0) continue;
@@ -467,6 +471,21 @@ private:
         ctx.mark_done();
 
         return x::errors::NIL;
+    }
+
+    /// @brief gives each output a new empty series, so a call that takes one as an
+    /// argument does not run on an old value. A reader that holds the old series keeps
+    /// it.
+    void clear_outputs() const {
+        for (size_t i = 0; i < this->ir.outputs.size(); i++) {
+            auto &out = this->state.output(i);
+            out = x::mem::make_local_shared<x::telem::Series>(out->data_type(), 0);
+            auto &time = this->state.output_time(i);
+            time = x::mem::make_local_shared<x::telem::Series>(
+                x::telem::TIMESTAMP_T,
+                0
+            );
+        }
     }
 
     /// @brief sizes scratch to n samples of the data type of out.

@@ -23,9 +23,11 @@ import {
   AuthError,
   ContiguityError,
   ControlError,
+  CrossedLinkError,
   DisconnectedError,
   DiskFullError,
   ExpiredLicenseError,
+  GlobalLinkError,
   InProgressError,
   InternalError,
   InvalidLicenseError,
@@ -47,6 +49,7 @@ import {
   QueryError,
   RepeatedUsernameError,
   RequiresTLS,
+  ReversalTooLargeError,
   RouteError,
   SessionRevokedError,
   Timeout,
@@ -75,6 +78,7 @@ const NOT_SENT = new Set([
   FreighterError.TYPE,
   HTTPStatusError.TYPE,
   RequestTooLarge.TYPE,
+  ReversalTooLargeError.TYPE,
   UnsupportedRuntimeError.TYPE,
   UploadRejectedError.TYPE,
 ]);
@@ -269,6 +273,8 @@ describe("error", () => {
     test.each([
       ["provider linked", ProviderLinkedError],
       ["account linked", AccountLinkedError],
+      ["crossed link", CrossedLinkError],
+      ["global link", GlobalLinkError],
     ])("round trips a %s error as a validation error", (_, Err) => {
       const decoded = errors.decode(errors.encode(new Err("linked")));
       expect(Err.matches(decoded)).toBe(true);

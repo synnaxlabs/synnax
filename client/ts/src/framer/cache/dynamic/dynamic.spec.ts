@@ -183,6 +183,23 @@ describe("DynamicCache", () => {
         expect(flushed.series.map((s) => s.clock)).toEqual([1]);
         expect(cache.leadingBuffer?.clock).toEqual(2);
       });
+      it("should start a new buffer when the unit of the series changes", () => {
+        const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
+        const data = new Float32Array([1]);
+        const volts = { unitKey: 2, unit: "V", targetUnit: "psi" };
+        cache.write(
+          new MultiSeries([
+            new Series({ data, unitKey: 1, unit: "psi", alignment: 0n }),
+            new Series({ data, unitKey: 1, unit: "psi", alignment: 1n }),
+          ]),
+        );
+        const { flushed } = cache.write(
+          new MultiSeries([new Series({ data, ...volts, alignment: 2n })]),
+        );
+        expect(flushed.series).toHaveLength(1);
+        expect(flushed.series[0]).toMatchObject({ unitKey: 1, unit: "psi", length: 2 });
+        expect(cache.leadingBuffer).toMatchObject(volts);
+      });
       describe("time range stamping", () => {
         it("should stamp the buffer with the data's time range", () => {
           const cache = new dynamic.Dynamic({

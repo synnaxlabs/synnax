@@ -296,6 +296,52 @@ describe("a fill of a table", () => {
     });
   });
 
+  describe("a merged cell", () => {
+    it("should repeat with its color", () => {
+      const look = { fillColor: table.cellZ.shape.fillColor.parse(RED), merge: "m" };
+      const t = tableOf([
+        [text("Tank 1", look), text("", { merge: "m" })],
+        [text(), text()],
+      ]);
+      const { next, merges } = fill(t, ["a1", "b1"], 1);
+      const [first, second] = next.rows[1].cells;
+      expect(first).toMatchObject({
+        config: { value: "Tank 2" },
+        fillColor: look.fillColor,
+      });
+      expect(first.merge).toBeDefined();
+      expect(second.merge).toBe(first.merge);
+      expect(first.merge).not.toBe("m");
+      expect(merges.get("a2")).toMatchObject({ end: { x: 1, y: 1 } });
+    });
+
+    it("should not repeat in part", () => {
+      const merge = "m";
+      const t = tableOf([
+        [text("Tank", { merge }), text("", { merge })],
+        [text("", { merge }), text("", { merge })],
+        [text(), text()],
+      ]);
+      const { next, merges } = fill(t, ["a1", "b1", "a2", "b2"], 1);
+      expect(next.rows[2].cells.map((cell) => cell.merge)).toEqual([
+        undefined,
+        undefined,
+      ]);
+      expect([...merges.keys()]).toEqual(["a1", "b1", "a2", "b2"]);
+    });
+
+    it("should come apart under a fill, and show its lines", () => {
+      const merge = "m";
+      const t = tableOf([
+        [text("Tank", { borders: { right: THICK } }), text()],
+        [text("", { merge }), text("", { merge })],
+      ]);
+      const { next, merges } = fill(t, ["a1", "b1"], 1);
+      expect(merges.size).toBe(0);
+      expect(next.rows[1].cells[0].borders).toEqual({ right: THICK });
+    });
+  });
+
   describe("past the end of the table", () => {
     it("should add rows, and keep the outer line at the edge", () => {
       const t = tableOf([
@@ -364,6 +410,14 @@ describe("a fill of a table", () => {
       t.columns[0].size = minWidth + 50;
       t.columns[1].size = minWidth - 20;
       expect(widths(t, "x")).toEqual([minWidth + 50, minWidth]);
+    });
+
+    it("should be enough for a cell that takes a part of a merged one", () => {
+      const merge = "m";
+      const t = tableOf([[button(), text("", { merge }), text("", { merge })]]);
+      t.columns[0].size = minWidth + 50;
+      t.columns[1].size = minWidth - 20;
+      expect(widths(t, "x")).toEqual([minWidth + 50, minWidth, WIDTH]);
     });
 
     it("should stay as a person set it for the same control", () => {

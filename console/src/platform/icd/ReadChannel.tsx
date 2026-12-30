@@ -30,7 +30,7 @@ const STALE_DATA_TYPE_HELP =
   "This field no longer fits this data type. Deploy uses the default data type.";
 
 const STALE_SCALE_HELP =
-  "This field no longer holds numbers, so it cannot take a scale.";
+  "This field no longer holds numbers, so it cannot take a scale";
 
 const VIRTUAL_HELP =
   "This is a virtual channel, so its values are not saved. Pick Create channel to save them.";
@@ -74,8 +74,6 @@ export interface ReadChannelProps {
   field: Field;
   /** The fields of the message format. */
   fields: Field[];
-  /** The name of a new channel until the Core plans one. */
-  defaultName: string;
 }
 
 /** The channel that a task reads a field of a message into, and its data type. */
@@ -84,7 +82,6 @@ export const ReadChannel = ({
   read,
   field,
   fields,
-  defaultName,
 }: ReadChannelProps): ReactElement | null => {
   const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
@@ -112,7 +109,6 @@ export const ReadChannel = ({
       <Task.ChannelField
         path={readPath.bindings[i].channel}
         rawPath={readPath.bindings[i].raw}
-        defaultName={defaultName}
         skipped={skipped}
       />
       <Task.Payload.DataTypeField

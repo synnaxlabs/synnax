@@ -214,7 +214,7 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
         page.set_parameters(sample_rate=10, stream_rate=100)
         page.deploy(expect=None)
         message = page.field_help_text("Stream rate")
-        assert "less than or equal to the sample rate" in message, (
+        assert message == "Must be at most the sample rate", (
             f"Stream rate field should report the rate conflict, got '{message}'"
         )
         self.assert_not_deployed(page, label="invalid rates")
