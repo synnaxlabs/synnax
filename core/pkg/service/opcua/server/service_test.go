@@ -142,10 +142,9 @@ var _ = Describe("Service", func() {
 				key server.Key,
 				h handle.Handle,
 			) error {
-				_, err := e.svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
+				return e.svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
 					server.SetPayload{Path: []string{"handle"}, Value: h},
 				))
-				return err
 			},
 			Matched: func(
 				ctx context.Context,
