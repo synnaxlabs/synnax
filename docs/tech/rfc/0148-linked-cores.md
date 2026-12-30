@@ -18,10 +18,11 @@ integrations. No other service knows of them.
 
 ## 1 Motivation
 
-People run one Core for each test rig, so that a rig works with no network. The data of
-a test then stays on its rig. To compare two rigs, a person exports files. To look at a
-rig from the office, a person needs an address and a login for each Core. When the
-computer of a rig is lost, its records and its data are lost with it.
+People run one Core beside each machine, such as a test rig or a plant line, so that the
+machine works with no network. Its data then stays beside it. To compare two machines, a
+person exports files. To look at a machine from the office, a person needs an address
+and a login for each Core. When the computer beside a machine is lost, its records and
+its data are lost with it.
 
 ## 2 Principles
 
@@ -121,7 +122,9 @@ share it, and neither side knows who dialed.
   two. A new one waits up to 2 s for the old one to end. A second Core with the same key
   is refused.
 - **Releases**: Two Cores on different minor releases do not connect, and the status
-  names both releases. Phase 20 lets an update request and its login through.
+  names both releases. Three things then still work: which Core this is, which release
+  it has, and an update request with its login (Phase 20). Open: whether a request to
+  update a Driver, and a read of its state, cross too.
 
 ### 3.3 The pass-through
 
@@ -160,11 +163,11 @@ Config struct extends task.StartConfig {
 }
 
 Source struct {
-    item        Item?       // A project, a folder, or a channel. Absent for all.
-    every       uint32 = 1  // Copies one value for each N samples.
-    // First sample, average, or extremes (Phase 17).
-    aggregation telem.Aggregation = decimate
-    excluded    bool = false
+    item     Item?       // A project, a folder, or a channel. Absent for all.
+    every    uint32 = 1  // Copies one value for each N samples.
+    // Phase 17 adds: aggregation telem.Aggregation = decimate
+    // (first sample, average, or extremes).
+    excluded bool = false
 }
 ```
 
@@ -179,7 +182,8 @@ Source struct {
 - **Place**: A channel goes to the project with the same name, which the task makes when
   it is missing, at its own path. A Global channel goes to Global. The pair then holds
   by key. A path that something else holds is not copied, and the task names it. It
-  never mixes two sources in one channel.
+  never mixes two sources in one channel. Open: the default place is the project of the
+  same name, at the same path.
 - **One writer for each field**: The Core that made a channel writes its name, data
   type, and description. The task follows changes while it works, about each 5 s.
 - **Live first**: New samples go as this Core commits them, in one writer. What a cut or
@@ -205,8 +209,8 @@ Source struct {
 The same task copies each range that was made on its Core and ends after `from`, under
 the same key. There is no setting: a forgotten label must not lose a test.
 
-- What is added or changed here crosses. What is removed here does not, so a rig that
-  empties its disk keeps its tests on the central Core.
+- What is added or changed here crosses. What is removed here does not, so a machine
+  that empties its disk keeps its ranges on the central Core.
 - The Core that made a range writes its name, times, color, and metadata. People on the
   other Core write the rest, such as more labels and more ranges in it.
 - A label goes by name. A parent goes before its children.
@@ -235,8 +239,8 @@ folder.
 - The first start turns off the auto start of every task.
 - **Samples come back**: On the rebuilt Core, a person tells the copy task to read them
   back, for all time or from a time on. They go into the original channels. A copy that
-  held averages or extremes gives nothing back. The task asks once what the other Core
-  holds, takes away what is here, and reads the rest, newest part first.
+  holds averages or extremes (Phase 17) gives nothing back. The task asks once what the
+  other Core holds, takes away what is here, and reads the rest, newest part first.
 - **A receiving Core that was rebuilt**: The connectivity check returns the key of its
   data store. A copy task that finds another store there sends again what that Core
   lost.
@@ -252,10 +256,11 @@ signatures (RFC 0102 §3.5).
 
 - **Settings**: Link two Cores, set up a copy and a backup, and see the state of each
   link.
-- **One list of Cores**: Settings, About lists every linked Core with its worst problem
-  in words, its free disk, and the age of its backup. A linked Core opens the same part
-  that shows this Core, through the client of its link. Open: a fact of a Core that is
-  away shows as a dash, except the time since when and the last version.
+- **One list of Cores**: Settings, About lists every linked Core with its name, its
+  worst problem in words, and a release that differs. A linked Core opens the same part
+  that shows this Core, through the client of its link. That part shows the free disk
+  and the age of the backup where the user of the link may read them, and else leaves
+  them out.
 - **One tree and one search**: Copied channels and ranges are ordinary items.
   Schematics, tables, plots, Arc programs, and tasks are not copied. They show in the
   paired project and open on the Core that owns them. Open: two folders with the same
@@ -269,9 +274,9 @@ signatures (RFC 0102 §3.5).
 ## 4 Compatibility
 
 The name of a Core, the link, the configs of the two tasks, and the progress of a copy
-are new shapes. A session gets the optional scope, a channel gets `origin` and
-`reduced`, and a range gets `origin`, each through a migration. The built-in roles get
-new policies for links, which the Core creates at its start.
+are new shapes. A session gets the optional scope, a channel gets `origin` (and
+`reduced` in Phase 17), and a range gets `origin`, each through a migration. The
+built-in roles get new policies for links, which the Core creates at its start.
 
 ## 5 Limits
 
@@ -285,8 +290,8 @@ new policies for links, which the Core creates at its start.
 
 ## 6 Out of scope
 
-- One plot with channels of two projects. One Core with two rigs has the same limit, so
-  it is not about links.
+- One plot with channels of two projects. One Core with two machines has the same limit,
+  so it is not about links. Channels that both Cores copy into one project share a plot.
 - One schematic that commands two Cores. A control must name its Core first.
 - A second Core that takes over by itself.
 - One login for many Cores.
