@@ -209,10 +209,6 @@ const storedFor = (
   return Object.fromEntries(Object.entries(stored).filter(([at]) => !others.has(at)));
 };
 
-/** @returns the name of the ICD of a task named name. */
-const icdName = (name: string): string =>
-  name.trim() === "" ? DEFAULT_READ_NAME : name;
-
 /** @returns the prefix of the channel names of the messages of an endpoint. */
 const usePrefix = (deviceName: string, path: deep.Path<ICDEndpoint>): string => {
   const icdKey = PForm.useFieldValue(path.icd);
@@ -523,7 +519,7 @@ const Endpoints: FC<EndpointsProps> = ({
     const request = createRequest(line, [...held, reply], [reply.key]);
     let icdKey: icd.Key;
     if (format == null) {
-      const name = icdName(ctx.get(root.name).value);
+      const name = ICD.nameOfTask(ctx.get(root.name).value, DEFAULT_READ_NAME);
       const created = await client.icds.create(
         { name, messages: [request, reply] },
         { renameIfTaken: true },

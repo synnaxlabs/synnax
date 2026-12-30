@@ -103,7 +103,7 @@ var _ = Describe("NewMigration", func() {
 	// Core opens them.
 	openArcStore := func(ctx SpecContext) config.Store {
 		GinkgoHelper()
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 		return MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Config
 	}
 
@@ -130,7 +130,7 @@ var _ = Describe("NewMigration", func() {
 		resolve func(name string) func(context.Context, gorp.Tx) error,
 	) config.Store {
 		GinkgoHelper()
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 		return MustOpen(config.OpenService(
 			ctx,
 			config.ServiceConfig[arctask.Config, *arctask.Config]{
@@ -368,7 +368,7 @@ var _ = Describe("NewMigration", func() {
 	It(
 		"Should stage the raw config of a task that the legacy rewrite changes",
 		func(ctx SpecContext) {
-			MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+			MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 			store := MustOpen(config.OpenService(
 				ctx,
 				config.ServiceConfig[arctask.Config, *arctask.Config]{

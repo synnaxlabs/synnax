@@ -188,7 +188,7 @@ export class Client extends query.Retriever<
 
   /**
    * Renames a certificate.
-   * @throws {PathError} if the name is empty.
+   * @throws {PathError} if the name is empty or has whitespace at an end.
    * @throws {NotFoundError} if no certificate has the key.
    * @throws {AccessDeniedError} if the caller may not update the certificate, or the
    * secret of its private key, which takes the new name.

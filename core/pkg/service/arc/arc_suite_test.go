@@ -119,7 +119,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	imexSvc = imex.NewService(imex.ServiceConfig{
 		Moves: func(imex.Envelope, imex.ImportOptions) gorp.MoveFunc { return moves },
 	})
-	arcTable = MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+	arcTable = MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 	arcTaskSvc = MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
 		DB: db,
 	}))
