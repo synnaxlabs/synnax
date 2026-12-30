@@ -424,6 +424,9 @@ func literalAssignments(
 		if !ok {
 			return nil, false
 		}
+		if optional && !typemap.Nilable(typeRef, data.table) {
+			expr = "&" + expr
+		}
 		return append(setup, selector+" = "+expr), true
 	case resolution.ValueKindIdent:
 		if lines, ok := emptyVariantAssignments(

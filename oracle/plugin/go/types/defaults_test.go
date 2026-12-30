@@ -667,6 +667,24 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should allocate an optional fixed-size array component", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Axis struct {
+					pts int32[2]?
+				}
+
+				Axes struct {
+					x1 Axis = { pts = [1, 2] }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var v0 *[2]int32\n\t\tv0 = &[2]int32{1, 2}\n\t\ta.X1.Pts = v0",
+			).ToBeValidGoSource()
+		})
+
 		It("Should ignore an all-zero struct default", func() {
 			source := `
 				@go output "core/pkg/service/x"
