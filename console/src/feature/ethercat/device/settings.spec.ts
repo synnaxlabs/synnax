@@ -219,6 +219,22 @@ describe("Settings", () => {
       ]);
     });
 
+    it.each([
+      { limits: { min: 5, max: undefined }, value: 4, text: "at least 5 V" },
+      { limits: { min: undefined, max: 24 }, value: 30, text: "at most 24 V" },
+    ])("should name the only limit of a field: $text", ({ limits, value, text }) => {
+      const settings = fields.map((f) =>
+        sameAddress(f, EXCITATION) ? { ...f, ...limits } : f,
+      );
+      const values = [
+        { ...MEASUREMENT, value: 6 },
+        { ...EXCITATION, value },
+      ];
+      expect(Settings.check({ ...channel, settings }, values)).toEqual([
+        { ...EXCITATION, message: `Excitation voltage must be ${text}` },
+      ]);
+    });
+
     it("should not check the limits of a hidden field", () => {
       const high = Settings.set(fields, [], EXCITATION, 30).values;
       expect(Settings.check(channel, high)).toEqual([]);
