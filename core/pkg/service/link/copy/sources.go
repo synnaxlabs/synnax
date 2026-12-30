@@ -184,7 +184,7 @@ func (c FactoryConfig) resolve(
 	return f, nil
 }
 
-// isInMetrics reports whether path leads through the folder of the metrics of this Core.
+// isInMetrics reports whether path is in the metrics folder of this Core.
 func (c FactoryConfig) isInMetrics(path channel.Path) bool {
 	return slices.ContainsFunc(path.Folders, func(g group.Group) bool {
 		return g.Key == c.MetricsFolder()
