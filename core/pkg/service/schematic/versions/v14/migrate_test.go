@@ -151,6 +151,44 @@ var _ = Describe("Migration", func() {
 		Expect(got.Edges[0].Source).To(Equal(v14.Handle{Node: "box", Param: "top"}))
 	})
 
+	It("Should drop the looks that a stored symbol with no commands never draws", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{DB: db}))
+		on := func(value float64) *symbol.Condition {
+			return &symbol.Condition{Variant: symbol.EqualsCondition{
+				State: "active", Values: []float64{value},
+			}}
+		}
+		spec := symbol.Spec{
+			Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
+			Looks:   []symbol.Look{{Key: "off", When: on(0)}, {Key: "on", When: on(1)}},
+			Scale:   1,
+		}
+		static := symbol.Symbol{Key: uuid.New(), Name: "Static", Data: spec}
+		valve := symbol.Symbol{
+			Key:  uuid.New(),
+			Name: "Valve",
+			Data: symbol.Actuate(spec),
+		}
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().
+			Entries(&[]*symbol.Symbol{&static, &valve}).Exec(ctx, db)).To(Succeed())
+		migrate(ctx, db)
+		looksOf := func(key symbol.Key) []symbol.Look {
+			GinkgoHelper()
+			var got symbol.Symbol
+			Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](key)),
+				&got).Exec(ctx, db)).To(Succeed())
+			return got.Data.Looks
+		}
+		Expect(looksOf(static.Key)).To(Equal([]symbol.Look{{Key: "off"}}))
+		Expect(looksOf(valve.Key)).To(Equal(valve.Data.Looks))
+		Expect(valve.Data.Looks).To(HaveLen(2))
+	})
+
 	It("Should store a v0.62 secondary edge as a pipe", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)

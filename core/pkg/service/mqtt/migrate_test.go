@@ -218,7 +218,8 @@ var _ = Describe("ICDMigration", func() {
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return mqttSvc.ICDMigration(lookup).Run(ctx, tx, alamos.Instrumentation{})
+			return mqttSvc.ICDMigration(lookup, deviceSvc).
+				Run(ctx, tx, alamos.Instrumentation{})
 		})
 	}
 	read := func(ctx SpecContext, key uuid.UUID) mqtt.WriteConfig {

@@ -325,7 +325,6 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
       createChannel={createChannel}
       tareable
       contextMenuItems={Task.readChannelContextMenuItem}
-      resolve={null}
       ports={ports}
     />
   );
