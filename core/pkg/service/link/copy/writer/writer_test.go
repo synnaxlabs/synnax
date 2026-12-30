@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -491,6 +492,71 @@ var _ = Describe("Writer", func() {
 			linkTo(ctx, to)
 			setFull(true)
 			Expect(store(ctx)).To(MatchError(storage.ErrDiskFull))
+		})
+	})
+
+	Describe("Local", func() {
+		BeforeEach(func() { cfg.Stream = writer.Local(other.Framer) })
+
+		It("Should store samples, and say which it stored", func(ctx SpecContext) {
+			w := open(ctx, 0)
+			Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+			Expect(w.Write(ctx, frame(clock, 5, 0, here, 20))).To(Succeed())
+			Expect(w.TakeAnswers()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			for _, key := range copies {
+				Expect(other.Stored(ctx, key)).To(HaveExactElements(
+					int64(10), int64(11), int64(20),
+				))
+				Expect(other.Held(ctx, key)).To(HaveLen(2))
+			}
+			Expect(w.Unanswered()).To(BeEmpty())
+			Expect(refused).To(BeEmpty())
+		})
+
+		It("Should return the refusal of samples that are stored already", func(
+			ctx SpecContext,
+		) {
+			w := open(ctx, 10)
+			Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11, 12))).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			again := open(ctx, 11)
+			Expect(errors.Skip(
+				again.Write(ctx, frame(clock, 4, 1, here, 11, 12)), io.EOF,
+			)).To(Succeed())
+			Expect(again.Close()).To(MatchError(cesium.ErrWriteConflict))
+		})
+
+		It("Should return the refusal of a time that another writer holds", func(
+			ctx SpecContext,
+		) {
+			live := open(ctx, 5)
+			Expect(live.Write(ctx, frame(clock2, 1, 0, here, 5))).To(Succeed())
+			cfg.Mode = framer.WriterModePersistOnly
+			late, err := writer.Open(
+				ctx, cfg, map[channel.Key]telem.TimeStamp{1: 0, 2: 0},
+			)
+			if err == nil {
+				err = errors.Combine(
+					errors.Skip(
+						late.Write(ctx, frame(clock, 4, 0, here, 4, 5, 6)),
+						io.EOF,
+					),
+					late.Close(),
+				)
+			}
+			Expect(errors.Is(err, control.ErrHeld)).To(BeTrue())
+			Expect(live.Close()).To(Succeed())
+		})
+
+		It("Should return the error of a writer that does not open", func(
+			ctx SpecContext,
+		) {
+			cfg.Copies = map[channel.Key]writer.Copy{1: copyTo(1<<31, 1)}
+			cfg.Groups = []channel.Keys{here[:1]}
+			Expect(writer.Open(
+				ctx, cfg, map[channel.Key]telem.TimeStamp{1: 0},
+			)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
 

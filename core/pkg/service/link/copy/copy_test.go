@@ -150,11 +150,26 @@ func (s *sender) channels(
 // store writes the number of each second as the sample of each of keys, on one clock.
 func (s *sender) store(ctx context.Context, keys channel.Keys, seconds ...int64) {
 	GinkgoHelper()
-	w := MustSucceed(s.Framer.OpenWriter(ctx, framer.WriterConfig{
+	w := MustSucceed(s.openWriter(ctx, keys))
+	MustSucceed(w.Write(secondsFrame(w, keys, seconds...)))
+	Expect(w.Close()).To(Succeed())
+}
+
+// openWriter opens a writer of keys on one clock.
+func (s *sender) openWriter(
+	ctx context.Context,
+	keys channel.Keys,
+) (*framer.Writer, error) {
+	return s.Framer.OpenWriter(ctx, framer.WriterConfig{
 		Keys:           keys,
 		TimeGroups:     []channel.Keys{keys},
 		ControlSubject: control.Subject{Name: "Recorder"},
-	}))
+	})
+}
+
+// secondsFrame returns a frame for w with the number of each second as the sample of
+// each of keys.
+func secondsFrame(w *framer.Writer, keys channel.Keys, seconds ...int64) framer.Frame {
 	fr := framer.Frame{}.Append(
 		w.Clocks()[keys[0]],
 		telem.NewSeriesSecondsTSV(lo.Map(
@@ -165,15 +180,14 @@ func (s *sender) store(ctx context.Context, keys channel.Keys, seconds ...int64)
 	for _, key := range keys {
 		fr = fr.Append(key, telem.NewSeries(seconds))
 	}
-	MustSucceed(w.Write(fr))
-	Expect(w.Close()).To(Succeed())
+	return fr
 }
 
-// encode returns cfg as a task stores it.
-func encode(cfg linkcopy.Config) msgpack.EncodedJSON {
+// encode returns v as a task stores it.
+func encode(v any) msgpack.EncodedJSON {
 	GinkgoHelper()
 	var encoded msgpack.EncodedJSON
-	Expect(json.Codec.Decode(MustSucceed(json.Codec.Encode(cfg)), &encoded)).
+	Expect(json.Codec.Decode(MustSucceed(json.Codec.Encode(v)), &encoded)).
 		To(Succeed())
 	return encoded
 }
@@ -230,12 +244,22 @@ func (s *sender) progressTo(
 // start starts t and returns the function that stops it.
 func (s *sender) start(ctx context.Context, t task.Task) (stop func()) {
 	GinkgoHelper()
-	started := MustSucceed(s.factory.ConfigureTask(ctx, t, driver.NoCommand))
+	_, stop = s.open(ctx, t)
+	return stop
+}
+
+// open starts t as start does, and also returns what runs it.
+func (s *sender) open(
+	ctx context.Context,
+	t task.Task,
+) (started driver.Task, stop func()) {
+	GinkgoHelper()
+	started = MustSucceed(s.factory.ConfigureTask(ctx, t, driver.NoCommand))
 	stopRun := StartRun(started.Run)
 	Expect(started.Exec(ctx, task.Command{
 		Task: t.Key, Type: "start", Key: uuid.New().String(),
 	})).To(Succeed())
-	return func() {
+	return started, func() {
 		GinkgoHelper()
 		Expect(started.Stop(context.WithoutCancel(ctx))).To(Succeed())
 		stopRun()

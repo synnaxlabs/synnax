@@ -13,8 +13,6 @@ import { link, type status, type Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useNow } from "@synnaxlabs/lyra/hooks";
-import { Input } from "@synnaxlabs/lyra/input";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -26,6 +24,8 @@ import { Sources } from "@/feature/core-link/sources";
 import { Holder } from "@/feature/core-link/task/Holder";
 import { OpenButton } from "@/feature/core-link/task/OpenButton";
 import { Placement } from "@/feature/core-link/task/Placement";
+import { ReadBackButton } from "@/feature/core-link/task/ReadBackButton";
+import { StartInput } from "@/feature/core-link/task/StartInput";
 import {
   COPY_SCHEMAS,
   COPY_TYPE,
@@ -43,37 +43,12 @@ const path = deep.path<Task.Values<CopySchemas>>();
 
 const Properties = () => <CoreLink.Select path={path.config.link} />;
 
-type Start = "all" | "time";
-
 const FromField = (): ReactElement => (
   <PForm.Field<TimeStamp> path={path.config.from} label="From" padHelpText={false}>
-    {({ value, onChange, preview }) => {
+    {({ value, onChange, preview }) => (
       // The form clones the config, which leaves a plain object of the time.
-      const from = new TimeStamp(value);
-      const start: Start = from.isZero ? "all" : "time";
-      return (
-        <Flex.Box x align="center" wrap>
-          <Select.Buttons<Start>
-            value={start}
-            onChange={(next: Start) =>
-              onChange(next === "all" ? TimeStamp.ZERO : TimeStamp.now())
-            }
-            preview={preview}
-          >
-            <Select.Item<Start> itemKey="all">All stored data</Select.Item>
-            <Select.Item<Start> itemKey="time">A time</Select.Item>
-          </Select.Buttons>
-          {start === "time" && (
-            <Input.DateTime
-              value={String(from.valueOf())}
-              onChange={(next) => onChange(new TimeStamp(next))}
-              bound="start"
-              preview={preview}
-            />
-          )}
-        </Flex.Box>
-      );
-    }}
+      <StartInput value={new TimeStamp(value)} onChange={onChange} preview={preview} />
+    )}
   </PForm.Field>
 );
 
@@ -131,7 +106,10 @@ const Progress = ({
   there,
   progress,
 }: ProgressProps): ReactElement | null => {
-  const { task, positions, start } = progress.details;
+  const { task, positions, start, readBack } = progress.details;
+  const thinned = PForm.useFieldValue(path.config.sources).some(
+    ({ every }) => every > 1,
+  );
   // Another task can have copied to that Core before this one.
   if (task !== PForm.useFieldValue(path.key)) return null;
   const newest = positions.reduce(
@@ -144,6 +122,7 @@ const Progress = ({
       {newest.after(start) && <Newest>{newest}</Newest>}
       <Flex.Box x>
         <OpenButton link={target} clusterKey={there} />
+        <ReadBackButton there={target.name} thinned={thinned} asked={readBack} />
       </Flex.Box>
     </PForm.Section>
   );

@@ -86,6 +86,11 @@ type DiskSpace struct {
 	Reserve telem.Size
 }
 
+// HasBackgroundRoom reports whether the disk has room for a write that nobody waits
+// for: more free space than twice the reserve, so that what a recording saves at the
+// same time does not bring the disk to the reserve.
+func (s DiskSpace) HasBackgroundRoom() bool { return s.Free > 2*s.Reserve }
+
 const diskFullType = "sy.storage.full"
 
 // ErrorProvider encodes and decodes ErrDiskFull for an errors.Codec, so a client can

@@ -1,0 +1,355 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package readback_test
+
+import (
+	"context"
+	"io"
+	"sync/atomic"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/readback"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// lab is a Core, reached over a link.
+type lab struct {
+	*remote.Core
+	// cutAfter is the bytes after which each download ends, or zero.
+	cutAfter int64
+	// downloads counts the downloads.
+	downloads atomic.Int32
+	// onDownload is called before each download, unless it is nil.
+	onDownload func()
+}
+
+func (l *lab) Download(
+	ctx context.Context,
+	path, contentType string,
+	req readback.ReadRequest,
+) (io.ReadCloser, error) {
+	l.downloads.Add(1)
+	if l.onDownload != nil {
+		l.onDownload()
+	}
+	body, err := l.Core.Download(ctx, path, contentType, req)
+	if err != nil || l.cutAfter == 0 {
+		return body, err
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.LimitReader(body, l.cutAfter), body}, nil
+}
+
+func (l *lab) TimesWithData(
+	ctx context.Context,
+	key channel.Key,
+	tr telem.TimeRange,
+) ([]telem.TimeRange, error) {
+	type (
+		request struct {
+			Key    channel.Key     `json:"key"`
+			Bounds telem.TimeRange `json:"bounds"`
+		}
+		response struct {
+			TimeRanges []telem.TimeRange `json:"time_ranges"`
+		}
+	)
+	res, err := l.Send[request, response](
+		ctx, "/api/v1/frame/times-with-data", request{Key: key, Bounds: tr},
+	)
+	return res.TimeRanges, err
+}
+
+// open opens a writer of keys on c that share a clock.
+func open(ctx context.Context, c testutil.Core, keys channel.Keys) *framer.Writer {
+	GinkgoHelper()
+	return MustSucceed(c.Framer.OpenWriter(
+		context.WithoutCancel(ctx),
+		framer.WriterConfig{
+			Keys:             keys,
+			TimeGroups:       []channel.Keys{keys},
+			ControlSubject:   control.Subject{Name: "Recorder"},
+			Mode:             framer.WriterModePersistOnly,
+			EnableAutoCommit: new(false),
+		},
+	))
+}
+
+// write writes values as the samples of keys, one a second from start on.
+func write(w *framer.Writer, keys channel.Keys, start int64, values ...int64) {
+	GinkgoHelper()
+	fr := framer.Frame{}.Append(
+		w.Clocks()[keys[0]],
+		telem.NewSeriesSecondsTSV(lo.Map(
+			values,
+			func(_ int64, i int) telem.TimeStamp {
+				return telem.TimeStamp(start) + telem.TimeStamp(i)
+			},
+		)...),
+	)
+	for _, key := range keys {
+		fr = fr.Append(key, telem.NewSeries(values))
+	}
+	MustSucceed(w.Write(fr))
+}
+
+// store stores values as the samples of keys on c, one a second from start on, in a
+// domain of their own.
+func store(
+	ctx context.Context,
+	c testutil.Core,
+	keys channel.Keys,
+	start int64,
+	values ...int64,
+) {
+	GinkgoHelper()
+	w := open(ctx, c, keys)
+	write(w, keys, start, values...)
+	_, authorized := MustSucceed2(w.Commit())
+	Expect(authorized).To(BeTrue())
+	Expect(w.Close()).To(Succeed())
+}
+
+var _ = Describe("Run", func() {
+	var (
+		// here is the Core that reads its samples back from other.
+		here, other  testutil.Core
+		keys, copies channel.Keys
+		from         *lab
+		deletes      *engine.Deletes
+		cfg          readback.Config
+	)
+	BeforeEach(func(ctx SpecContext) {
+		here, other = testutil.Serve(ctx, "Engine"), testutil.Serve(ctx, "Lab")
+		keys, copies = here.CreateChannels(ctx, 2), other.CreateChannels(ctx, 2)
+		from = &lab{Core: remote.NewCore(here.Link, here.LinkTo(ctx, other, "Lab"))}
+		DeferCleanup(from.Close)
+		deletes = engine.NewDeletes()
+		deletes.Track(keys)
+		cfg = readback.Config{
+			Remote:  from,
+			Framer:  here.Framer,
+			Channel: here.Channel,
+			Copies: map[channel.Key]readback.Copy{
+				keys[0]: {Key: copies[0], DataType: telem.Int64T},
+				keys[1]: {Key: copies[1], DataType: telem.Int64T},
+			},
+			Deletes:   deletes,
+			Name:      "Samples from Lab",
+			TimeRange: telem.TimeStamp(0).Range(100 * telem.SecondTS),
+			OnState:   func(readback.State) {},
+		}
+	})
+
+	It("Should bring back the samples that this Core lost", func(ctx SpecContext) {
+		store(ctx, other, copies, 1, 1, 2, 3)
+		store(ctx, other, copies, 60, 60, 61)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		for _, key := range keys {
+			Expect(here.Stored(ctx, key)).To(HaveExactElements(
+				int64(1), int64(2), int64(3), int64(60), int64(61),
+			))
+		}
+	})
+
+	It("Should keep the channels that share a clock on one", func(ctx SpecContext) {
+		more, moreCopies := here.CreateChannels(ctx, 2), other.CreateChannels(ctx, 2)
+		for i, key := range more {
+			cfg.Copies[key] = readback.Copy{Key: moreCopies[i], DataType: telem.Int64T}
+		}
+		store(ctx, other, copies, 1, 1, 2, 3)
+		store(ctx, other, moreCopies, 1, 4, 5, 6)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		groups := MustSucceed(here.Framer.ClockGroups(
+			ctx, append(keys, more...), cfg.TimeRange,
+		))
+		Expect(groups).To(ConsistOf(ConsistOf(keys), ConsistOf(more)))
+	})
+
+	It("Should keep the samples that this Core has", func(ctx SpecContext) {
+		store(ctx, other, copies, 1, 1, 2, 3, 4, 5)
+		store(ctx, here, keys[:1], 2, 20, 30)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(20), int64(30), int64(4), int64(5),
+		))
+		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(
+			int64(1), int64(2), int64(3), int64(4), int64(5),
+		))
+	})
+
+	It("Should bring back only the time that a person asked for", func(
+		ctx SpecContext,
+	) {
+		store(ctx, other, copies, 1, 1, 2, 3, 4, 5)
+		cfg.TimeRange = (2 * telem.SecondTS).Range(4 * telem.SecondTS)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(2), int64(3)))
+	})
+
+	It("Should not bring back what the other Core still has to delete", func(
+		ctx SpecContext,
+	) {
+		store(ctx, other, copies, 1, 1, 2, 3, 4)
+		deletes.Add(keys[0], (2 * telem.SecondTS).Range(4*telem.SecondTS))
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1), int64(4)))
+		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(
+			int64(1), int64(2), int64(3), int64(4),
+		))
+	})
+
+	It("Should leave out only the channel whose time another writer holds", func(
+		ctx SpecContext,
+	) {
+		third, thirdCopy := here.CreateChannels(ctx, 1), other.CreateChannels(ctx, 1)
+		cfg.Copies[third[0]] = readback.Copy{Key: thirdCopy[0], DataType: telem.Int64T}
+		store(ctx, other, copies, 1, 1, 2, 3)
+		store(ctx, other, thirdCopy, 1, 1, 2, 3)
+		w := open(ctx, here, third)
+		write(w, third, 1, 10, 20)
+		Expect(readback.Run(ctx, cfg)).To(SatisfyAll(
+			HaveField("Channels", HaveExactElements(third[0])),
+			HaveField("Err", MatchError(ContainSubstring("because writer [Recorder]"))),
+		))
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3),
+		))
+		Expect(here.Stored(ctx, third[0])).NotTo(ContainElement(BeNumerically("<", 3)))
+
+		By("Bringing it back once the writer closed")
+		Expect(w.Close()).To(Succeed())
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, third[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3),
+		))
+	})
+
+	It("Should go on after a cut without reading twice", func(ctx SpecContext) {
+		store(ctx, other, copies, 1, 1, 2, 3)
+		store(ctx, other, copies, 60, 60, 61)
+		cfg.TimeRange.Start = 50 * telem.SecondTS
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		cfg.TimeRange.Start = 0
+		from.cutAfter = 20
+		Expect(readback.Run(ctx, cfg)).Error().To(MatchError(io.ErrUnexpectedEOF))
+		from.cutAfter = 0
+		from.downloads.Store(0)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(from.downloads.Load()).To(BeNumerically("<=", 3))
+		for _, key := range keys {
+			Expect(here.Stored(ctx, key)).To(HaveExactElements(
+				int64(1), int64(2), int64(3), int64(60), int64(61),
+			))
+		}
+	})
+
+	It("Should bring back the others when someone deletes a copy", func(
+		ctx SpecContext,
+	) {
+		store(ctx, other, copies, 1, 1, 2, 3)
+		from.onDownload = func() {
+			from.onDownload = nil
+			Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return other.Channel.NewWriter(tx).Delete(ctx, copies[1], false)
+			})).To(Succeed())
+		}
+		Expect(readback.Run(ctx, cfg)).Error().To(MatchError(query.ErrNotFound))
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3),
+		))
+		Expect(here.Stored(ctx, keys[1])).To(BeEmpty())
+	})
+
+	It("Should wait while the disk has little room", func(ctx SpecContext) {
+		small, setFull := testutil.OpenOnDisk(ctx)
+		keys := small.CreateChannels(ctx, 1)
+		store(ctx, other, copies, 1, 1, 2, 3)
+		cfg.Framer, cfg.Channel = small.Framer, small.Channel
+		cfg.Copies = map[channel.Key]readback.Copy{
+			keys[0]: {Key: copies[0], DataType: telem.Int64T},
+		}
+		states := make(chan readback.State, 100)
+		cfg.OnState = func(s readback.State) { states <- s }
+		setFull(true)
+		Eventually(func() bool {
+			space := MustBeOK(small.Framer.DiskSpace())
+			return space.HasBackgroundRoom()
+		}).WithTimeout(5 * time.Second).Should(BeFalse())
+		done := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			_, err := readback.Run(ctx, cfg)
+			done <- err
+		}()
+		Eventually(states).Should(Receive(Equal(readback.State{
+			NoRoom: true,
+		})))
+		Expect(small.Stored(ctx, keys[0])).To(BeEmpty())
+		setFull(false)
+		Eventually(done).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+		Expect(small.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3),
+		))
+	})
+
+	It("Should say how far it is", func(ctx SpecContext) {
+		store(ctx, other, copies, 1, 1)
+		store(ctx, other, copies, 60, 60)
+		var states []readback.State
+		cfg.OnState = func(s readback.State) { states = append(states, s) }
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(states).To(HaveExactElements(
+			readback.State{},
+			readback.State{Done: 0.5},
+		))
+	})
+
+	DescribeTable("Should refuse a config that lacks a field",
+		func(ctx SpecContext, clear func(*readback.Config), field string) {
+			clear(&cfg)
+			Expect(readback.Run(ctx, cfg)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation), MatchError(ContainSubstring(field)),
+			))
+		},
+		Entry("the remote",
+			func(c *readback.Config) { c.Remote = nil }, "remote"),
+		Entry("the framer",
+			func(c *readback.Config) { c.Framer = nil }, "framer"),
+		Entry("the channels",
+			func(c *readback.Config) { c.Channel = nil }, "channel"),
+		Entry("the copies",
+			func(c *readback.Config) { c.Copies = nil }, "copies"),
+		Entry("the deletes",
+			func(c *readback.Config) { c.Deletes = nil }, "deletes"),
+		Entry("the name",
+			func(c *readback.Config) { c.Name = "" }, "name"),
+		Entry("the time range",
+			func(c *readback.Config) { c.TimeRange = telem.TimeRange{} }, "time_range"),
+		Entry("the callback of the state",
+			func(c *readback.Config) { c.OnState = nil }, "on_state"),
+	)
+})

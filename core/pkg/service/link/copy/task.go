@@ -84,6 +84,10 @@ type copyTask struct {
 	cfg        Config
 	progress   *registry
 	ranges     *ranges.Registry
+	// copying is the progress of the copy while the task reaches the other Core, and
+	// nil
+	// while it does not.
+	copying atomic.Pointer[progress]
 	// changed is set while the task has not looked at the last change of a channel, a
 	// folder, or a project.
 	changed atomic.Bool
@@ -110,6 +114,7 @@ func newCopyTask(
 		Instrumentation: factoryCfg.Instrumentation,
 		Task:            t,
 		Open:            ct.open,
+		Exec:            ct.exec,
 	})
 	if err != nil {
 		return nil, err
@@ -183,6 +188,9 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer t.copyRanges(ctx, there, to, func() { cancel(errChanged) })()
+	defer t.bringBack(ctx, there, to)()
+	t.copying.Store(to.progress)
+	defer t.copying.Store(nil)
 	e, err := engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,

@@ -357,6 +357,84 @@ var _ = Describe("Runner", func() {
 		})
 	})
 
+	Describe("Exec", func() {
+		var configured driver.RunnerConfig
+		BeforeEach(func() {
+			configured = driver.RunnerConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
+				Open: func(context.Context) (func(context.Context) error, error) {
+					return waitRun, nil
+				},
+				Exec: func(
+					_ context.Context, cmd task.Command,
+				) (msgpack.EncodedJSON, error) {
+					if cmd.Type != "count" {
+						return nil, driver.ErrUnsupportedCommand
+					}
+					return msgpack.EncodedJSON{"count": 2}, nil
+				},
+			}
+		})
+		start := func(ctx context.Context) *driver.Runner {
+			GinkgoHelper()
+			r := MustSucceed(driver.NewRunner(configured))
+			StartRun(r.Run)
+			DeferCleanup(func(ctx SpecContext) { Expect(r.Stop(ctx)).To(Succeed()) })
+			return r
+		}
+		answer := func(ctx context.Context) status.Status[task.StatusDetails] {
+			GinkgoHelper()
+			return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
+		}
+		exec := func(ctx context.Context, r *driver.Runner, cmdType string) string {
+			GinkgoHelper()
+			key := uuid.New().String()
+			Expect(r.Exec(ctx, task.Command{Task: t.Key, Key: key, Type: cmdType})).
+				To(Succeed())
+			return key
+		}
+
+		It("Should answer a command of the task while it is stopped and runs", func(
+			ctx SpecContext,
+		) {
+			r := start(ctx)
+			for _, running := range []bool{false, true} {
+				if running {
+					Expect(r.Start(ctx, driver.NoCommand)).To(Succeed())
+				}
+				key := exec(ctx, r, "count")
+				Eventually(answer).WithArguments(ctx).Should(SatisfyAll(
+					HaveField("Details.Cmd", key),
+					HaveField("Details.Running", running),
+					HaveField("Details.Data", HaveKeyWithValue(
+						"count", BeNumerically("==", 2),
+					)),
+				))
+			}
+		})
+
+		It("Should answer a command that the task does not know with an error", func(
+			ctx SpecContext,
+		) {
+			key := exec(ctx, start(ctx), "nope")
+			Eventually(answer).WithArguments(ctx).Should(SatisfyAll(
+				HaveField("Details.Cmd", key),
+				HaveField("Variant", status.VariantError),
+			))
+		})
+
+		It("Should support no command but start and stop by default", func(
+			ctx SpecContext,
+		) {
+			configured.Exec = nil
+			Expect(start(ctx).Exec(ctx, task.Command{Type: "count"})).
+				To(MatchError(driver.ErrUnsupportedCommand))
+		})
+	})
+
 	Describe("Start and Stop", func() {
 		It("Should open once and answer both commands", func(ctx SpecContext) {
 			r := open(waitRun)

@@ -251,6 +251,10 @@ type progress struct {
 	// counted is engine.State.Counted as of the last save. While it is false, the
 	// positions and the late data can leave out older samples.
 	counted bool
+	// onAsk ends the read-back that works when a person asks for another one.
+	onAsk func()
+	// back says how the last read-back goes.
+	back string
 }
 
 func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
@@ -263,6 +267,7 @@ func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
 		deleted:   make(set.Set[channel.Key]),
 		lost:      make(set.Set[channel.Key]),
 		left:      make(set.Set[channel.Key]),
+		onAsk:     func() {},
 	}
 }
 
@@ -366,7 +371,47 @@ func (p *progress) forgetLocked() {
 	clear(p.deleted)
 	clear(p.lost)
 	clear(p.left)
+	p.back = ""
 	p.trackLocked()
+}
+
+// askBack makes the samples in tr the ones to read back, or none when tr is nil.
+func (p *progress) askBack(tr *telem.TimeRange) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.status.Details.ReadBack, p.back = tr, ""
+	p.onAsk()
+}
+
+// backAsked returns the time range of the samples to read back, or nil without one. The
+// next askBack calls onAsk.
+func (p *progress) backAsked(onAsk func()) *telem.TimeRange {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.onAsk = onAsk
+	return p.status.Details.ReadBack
+}
+
+// sayBack makes text say how the read-back of ctx goes, unless a person asked for
+// another one.
+func (p *progress) sayBack(ctx context.Context, text string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if ctx.Err() == nil && p.back != text {
+		p.back = text
+		p.unsaved.Store(true)
+	}
+}
+
+// endBack makes text the result of the read-back of ctx, which is over, unless a person
+// asked for another one.
+func (p *progress) endBack(ctx context.Context, text string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if ctx.Err() == nil {
+		p.status.Details.ReadBack, p.back = nil, text
+		p.unsaved.Store(true)
+	}
 }
 
 // taskLocked returns the task of the progress and its config. copies is false when the
@@ -683,6 +728,9 @@ func (p *progress) describeLocked() string {
 				"the task, delete this status, and start the task.",
 			countWere(n, "channel"),
 		)
+	}
+	if p.back != "" {
+		text += " " + p.back
 	}
 	return text
 }

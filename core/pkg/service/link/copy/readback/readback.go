@@ -1,0 +1,475 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package readback brings back the samples that another Core holds in its copies and
+// this Core does not hold any more, such as after this Core was rebuilt.
+package readback
+
+import (
+	"cmp"
+	"context"
+	"io"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+	"golang.org/x/sync/errgroup"
+)
+
+const (
+	// partTime is how long a part should take. This Core stores each part as a domain,
+	// so short parts would give it many.
+	partTime = time.Minute
+	// minWindow is the first part, and the shortest.
+	minWindow = telem.Second
+	// maxWindow is the longest part.
+	maxWindow = 100 * telem.Day
+	// maxGrowth is how much longer or shorter a part can be than the one before it.
+	maxGrowth = 8
+	// maxAsks is how many questions to the other Core wait at a time.
+	maxAsks = 16
+	// refusedWait is the wait before a second try of what this Core refused. A writer
+	// that ends can hold its time until it closed.
+	refusedWait = 500 * time.Millisecond
+	// roomWait is the time between two looks at the free space of the disk.
+	roomWait = time.Second
+)
+
+// Remote is the Core that holds the copies.
+type Remote interface {
+	// Download calls the route at path with req, and returns the answer in contentType.
+	Download(
+		ctx context.Context, path, contentType string, req ReadRequest,
+	) (io.ReadCloser, error)
+	// TimesWithData returns the parts of tr for which the Core stores samples of its
+	// channel with key.
+	TimesWithData(
+		ctx context.Context, key channel.Key, tr telem.TimeRange,
+	) ([]telem.TimeRange, error)
+}
+
+// Copy is the copy of a channel here.
+type Copy struct {
+	// Key is its key on the other Core.
+	Key channel.Key
+	// DataType is its data type on the other Core.
+	DataType telem.DataType
+}
+
+// Config is the configuration of Run.
+type Config struct {
+	// Remote is the Core that holds the copies.
+	//
+	// [REQUIRED]
+	Remote Remote
+	// Framer writes the samples of this Core.
+	//
+	// [REQUIRED]
+	Framer *framer.Service
+	// Channel tells which times of a channel this Core stores.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
+	// Copies holds the copy of each channel here to read back.
+	//
+	// [REQUIRED]
+	Copies map[channel.Key]Copy
+	// Deletes holds the deletes here that the other Core has not made yet. Their
+	// samples stay deleted.
+	//
+	// [REQUIRED]
+	Deletes *engine.Deletes
+	// Name is the name of the writers of Run.
+	//
+	// [REQUIRED]
+	Name string
+	// TimeRange holds the samples to read back.
+	//
+	// [REQUIRED]
+	TimeRange telem.TimeRange
+	// OnState gets each new State.
+	//
+	// [REQUIRED]
+	OnState func(State)
+}
+
+var _ config.Config[Config] = Config{}
+
+// Override implements config.Config.
+func (c Config) Override(other Config) Config {
+	c.Remote = override.Nil(c.Remote, other.Remote)
+	c.Framer = override.Nil(c.Framer, other.Framer)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Copies = override.Nil(c.Copies, other.Copies)
+	c.Deletes = override.Nil(c.Deletes, other.Deletes)
+	c.Name = override.String(c.Name, other.Name)
+	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
+	c.OnState = override.Nil(c.OnState, other.OnState)
+	return c
+}
+
+// Validate implements config.Config.
+func (c Config) Validate() error {
+	v := validate.New()
+	v.NotNil("remote", c.Remote)
+	v.NotNil("framer", c.Framer)
+	v.NotNil("channel", c.Channel)
+	v.NotNil("copies", c.Copies)
+	v.NotNil("deletes", c.Deletes)
+	v.NotEmptyString("name", c.Name)
+	v.Ternary(
+		"time_range", c.TimeRange.Start >= c.TimeRange.End, "must end after its start",
+	)
+	v.NotNil("on_state", c.OnState)
+	return v.Error()
+}
+
+// State is how far a Run is.
+type State struct {
+	// Done is the part of the times of the other Core, from 0 to 1, that Run looked at.
+	Done float64
+	// NoRoom is true while Run waits for free space on the disk of this Core.
+	NoRoom bool
+}
+
+// Refused holds what Run left out.
+type Refused struct {
+	// Channels are the channels here with a time that another writer held. Run did not
+	// bring back their samples around it.
+	Channels channel.Keys
+	// Err is why this Core refused the last of them, or nil without one.
+	Err error
+}
+
+// Run brings back each sample in cfg.TimeRange that the other Core holds and this Core
+// does not, newest first. After an error, or when ctx ends, a new Run goes on: it asks
+// both Cores again. A channel that this Core refuses does not hold up the others.
+func Run(ctx context.Context, cfgs ...Config) (Refused, error) {
+	cfg, err := config.New(Config{}, cfgs...)
+	if err != nil {
+		return Refused{}, err
+	}
+	r := &run{
+		cfg:     cfg,
+		window:  minWindow,
+		clocks:  make(map[channel.Key]uint32),
+		here:    make(map[channel.Key]writer.Copy, len(cfg.Copies)),
+		refused: make(set.Set[channel.Key]),
+	}
+	for key, c := range cfg.Copies {
+		r.here[c.Key] = writer.Copy{Key: key, DataType: c.DataType, Every: 1}
+	}
+	if err = r.find(ctx); err != nil {
+		return Refused{}, err
+	}
+	r.total = r.timeLeft()
+	for {
+		part, ok := r.next()
+		if !ok {
+			return Refused{
+				Channels: slices.Sorted(maps.Keys(r.refused)), Err: r.why,
+			}, nil
+		}
+		if err = r.waitForRoom(ctx); err != nil {
+			return Refused{}, err
+		}
+		if err = r.readPart(ctx, part); err != nil {
+			return Refused{}, err
+		}
+	}
+}
+
+// run is one Run.
+type run struct {
+	cfg Config
+	// here holds the channel here of each copy, by the key of the copy.
+	here map[channel.Key]writer.Copy
+	// left holds the times of each channel here still to read.
+	left map[channel.Key][]telem.TimeRange
+	// total is timeLeft at the start.
+	total float64
+	// clocks holds the clock there of each channel here in the last frame with it.
+	clocks map[channel.Key]uint32
+	// window is the length of the next part.
+	window  telem.TimeSpan
+	refused set.Set[channel.Key]
+	why     error
+}
+
+// find finds the times of each channel that the other Core holds. It asks once for
+// each channel, since a question takes a round trip.
+func (r *run) find(ctx context.Context) error {
+	var mu sync.Mutex
+	r.left = make(map[channel.Key][]telem.TimeRange, len(r.cfg.Copies))
+	asks, ctx := errgroup.WithContext(ctx)
+	asks.SetLimit(maxAsks)
+	for key, c := range r.cfg.Copies {
+		asks.Go(func() error {
+			held, err := r.cfg.Remote.TimesWithData(ctx, c.Key, r.cfg.TimeRange)
+			// Someone can delete the copy at any time.
+			if err = errors.Skip(err, query.ErrNotFound); err != nil {
+				return err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			r.left[key] = held
+			return nil
+		})
+	}
+	return asks.Wait()
+}
+
+// next returns the newest part still to read, or false when nothing is left.
+func (r *run) next() (telem.TimeRange, bool) {
+	var end telem.TimeStamp
+	for _, ranges := range r.left {
+		if n := len(ranges); n > 0 {
+			end = max(end, ranges[n-1].End)
+		}
+	}
+	start := max(r.cfg.TimeRange.Start, end-telem.TimeStamp(r.window))
+	return start.Range(end), end > r.cfg.TimeRange.Start
+}
+
+// timeLeft returns the seconds still to read, summed over the channels.
+func (r *run) timeLeft() float64 {
+	var left float64
+	for _, ranges := range r.left {
+		for _, tr := range ranges {
+			left += tr.Span().Duration().Seconds()
+		}
+	}
+	return left
+}
+
+// waitForRoom waits until the disk has room for samples that nobody waits for.
+func (r *run) waitForRoom(ctx context.Context) error {
+	done := 1 - r.timeLeft()/r.total
+	for {
+		space, ok := r.cfg.Framer.DiskSpace()
+		hasRoom := !ok || space.HasBackgroundRoom()
+		r.cfg.OnState(State{Done: done, NoRoom: !hasRoom})
+		if hasRoom {
+			return ctx.Err()
+		}
+		if err := wait(ctx, roomWait); err != nil {
+			return err
+		}
+	}
+}
+
+func wait(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+// readPart reads part, and makes the next one longer or shorter by the time it took.
+func (r *run) readPart(ctx context.Context, part telem.TimeRange) error {
+	start := time.Now()
+	err := r.read(ctx, part, slices.Sorted(maps.Keys(r.left)))
+	if errors.Is(err, storage.ErrDiskFull) {
+		// What is stored already is not read again.
+		return wait(ctx, roomWait)
+	}
+	if err != nil {
+		return err
+	}
+	for key, ranges := range r.left {
+		r.left[key] = telem.SubtractTimeRanges(ranges, []telem.TimeRange{part})
+	}
+	growth := partTime.Seconds() / max(time.Since(start).Seconds(), 1e-3)
+	growth = min(max(growth, 1.0/maxGrowth), maxGrowth)
+	r.window = min(max(
+		minWindow, telem.TimeSpan(float64(r.window)*growth),
+	), maxWindow)
+	return nil
+}
+
+// read reads the samples of keys in part. When this Core refuses them twice, it reads
+// each half alone, so that it leaves out only the channels that this Core refuses.
+// Channels that share a clock stay together.
+func (r *run) read(ctx context.Context, part telem.TimeRange, keys channel.Keys) error {
+	err := r.write(ctx, part, keys)
+	if !isRefusal(err) {
+		return err
+	}
+	if err = wait(ctx, refusedWait); err != nil {
+		return err
+	}
+	if err = r.write(ctx, part, keys); !isRefusal(err) {
+		return err
+	}
+	groups := r.groups(keys)
+	if len(groups) == 1 {
+		r.refused.Add(keys...)
+		r.why = err
+		return nil
+	}
+	half := len(groups) / 2
+	if err = r.read(ctx, part, slices.Concat(groups[:half]...)); err != nil {
+		return err
+	}
+	return r.read(ctx, part, slices.Concat(groups[half:]...))
+}
+
+// isRefusal reports whether err says that this Core holds a time already, or that
+// another writer holds it.
+func isRefusal(err error) bool {
+	return errors.IsAny(err, cesium.ErrWriteConflict, control.ErrHeld)
+}
+
+// groups returns keys, channels here, by the clock that they shared last on the other
+// Core. A Writer splits a group that is wrong.
+func (r *run) groups(keys channel.Keys) []channel.Keys {
+	return lo.PartitionBy(keys, func(key channel.Key) uint32 { return r.clocks[key] })
+}
+
+// missing returns the copies of keys to read in part, by the time to read.
+func (r *run) missing(
+	ctx context.Context,
+	part telem.TimeRange,
+	keys channel.Keys,
+) (map[telem.TimeRange]channel.Keys, error) {
+	deleted := make(map[channel.Key][]telem.TimeRange)
+	for _, d := range r.cfg.Deletes.All() {
+		for _, key := range d.Channels {
+			deleted[key] = append(deleted[key], d.TimeRange)
+		}
+	}
+	reads := make(map[telem.TimeRange]channel.Keys)
+	for _, key := range keys {
+		// The times outside part.
+		out := []telem.TimeRange{{End: part.Start}, part.End.Range(telem.TimeStampMax)}
+		wanted := telem.SubtractTimeRanges(r.left[key], out)
+		if len(wanted) == 0 {
+			continue
+		}
+		held, err := r.cfg.Channel.TimesWithData(ctx, key, part)
+		if err != nil {
+			return nil, err
+		}
+		wanted = telem.SubtractTimeRanges(wanted, slices.Concat(held, deleted[key]))
+		for _, tr := range wanted {
+			reads[tr] = append(reads[tr], r.cfg.Copies[key].Key)
+		}
+	}
+	return reads, nil
+}
+
+// write writes what this Core does not hold of keys in part, with one writer. After an
+// error, some of it can be stored.
+func (r *run) write(
+	ctx context.Context,
+	part telem.TimeRange,
+	keys channel.Keys,
+) (err error) {
+	reads, err := r.missing(ctx, part, keys)
+	if err != nil || len(reads) == 0 {
+		return err
+	}
+	from := make(map[channel.Key]telem.TimeStamp)
+	for _, copies := range reads {
+		for _, key := range copies {
+			from[key] = part.Start
+		}
+	}
+	read := lo.Filter(keys, func(key channel.Key, _ int) bool {
+		return lo.HasKey(from, r.cfg.Copies[key].Key)
+	})
+	w, err := writer.Open(ctx, writer.Config{
+		Stream: writer.Local(r.cfg.Framer),
+		Copies: lo.PickByKeys(r.here, slices.Collect(maps.Keys(from))),
+		Groups: lo.Map(r.groups(read), func(keys channel.Keys, _ int) channel.Keys {
+			return lo.Map(keys, func(key channel.Key, _ int) channel.Key {
+				return r.cfg.Copies[key].Key
+			})
+		}),
+		Name: r.cfg.Name,
+		Mode: framer.WriterModePersistOnly,
+		// A new Run asks both Cores again, so there is nothing to note.
+		OnSkip:   func([]late.Fill) {},
+		OnStore:  func([]late.Fill) {},
+		OnRefuse: func(writer.Response, []late.Fill) {},
+		OnHold:   func(channel.Keys, writer.Hold) {},
+	}, from)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(errors.Skip(err, io.EOF), w.Close()) }()
+	for _, tr := range slices.SortedFunc(
+		maps.Keys(reads),
+		func(a, b telem.TimeRange) int { return cmp.Compare(a.Start, b.Start) },
+	) {
+		if err = r.download(ctx, w, reads[tr], tr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// download writes the samples of copies in tr with w.
+func (r *run) download(
+	ctx context.Context,
+	w *writer.Writer,
+	copies channel.Keys,
+	tr telem.TimeRange,
+) (err error) {
+	body, err := r.cfg.Remote.Download(ctx, readPath, frameContentType, ReadRequest{
+		Keys: copies, TimeRanges: []telem.TimeRange{tr},
+	})
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, body.Close()) }()
+	frames := newRecords(body, copies, lo.Map(
+		copies,
+		func(key channel.Key, _ int) telem.DataType { return r.here[key].DataType },
+	))
+	for {
+		fr, err := frames.next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for i, key := range fr.RawKeys() {
+			if c, ok := r.here[key]; ok {
+				r.clocks[c.Key] = fr.RawSeriesAt(i).Clock
+			}
+		}
+		if err = w.Write(ctx, fr); err != nil {
+			return err
+		}
+		if err = w.TakeAnswers(); err != nil {
+			return err
+		}
+	}
+}

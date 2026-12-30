@@ -515,6 +515,22 @@ func (w *Writer) makeRoom() error {
 // Write can replace it.
 func (w *Writer) Answers() <-chan Response { return w.answers }
 
+// TakeAnswers gives Answer each answer that came so far. It returns io.EOF when the
+// writer on the other Core ended.
+func (w *Writer) TakeAnswers() error {
+	for {
+		select {
+		case res, ok := <-w.answers:
+			if !ok {
+				return io.EOF
+			}
+			w.Answer(res)
+		default:
+			return nil
+		}
+	}
+}
+
 // Err returns what ended the writer on the other Core. Call it only after Answers
 // closed. A Write or a Commit then fails with io.EOF.
 func (w *Writer) Err() error {

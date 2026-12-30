@@ -357,17 +357,8 @@ func (s *lateSender) read(
 
 // maybeCommit commits w once a commit is due, and takes the answers so far.
 func (s *lateSender) maybeCommit(w *writer.Writer) error {
-	for {
-		select {
-		case res, ok := <-w.Answers():
-			if !ok {
-				return io.EOF
-			}
-			w.Answer(res)
-			continue
-		default:
-		}
-		break
+	if err := w.TakeAnswers(); err != nil {
+		return err
 	}
 	if time.Since(s.committed) < s.cfg.CommitInterval.Duration() {
 		return nil

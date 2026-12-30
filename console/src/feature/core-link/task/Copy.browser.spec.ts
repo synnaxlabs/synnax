@@ -14,9 +14,9 @@ import {
   newStoredChannel,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
-import { TimeSpan, uuid } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -31,11 +31,13 @@ import {
 import { CoreLink } from "@/feature/core-link";
 import { createIdleLink } from "@/platform/core-link/testutil";
 import {
+  answerNextCommand,
   awaitEditableForm,
   clickDeploy,
   deployAndAwaitTask,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
 } from "@/platform/task/testutil";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
@@ -125,6 +127,7 @@ describe("Copy form", () => {
     sent: TimeStamp,
     start: TimeStamp = TimeStamp.ZERO,
     projects: link.copy.ProjectPair[] = [],
+    readBack?: TimeRange,
   ): Promise<void> => {
     const { clusterKey } = client.connection.status.details;
     await client.statuses.set(
@@ -148,6 +151,7 @@ describe("Copy form", () => {
           deleted: [],
           lost: [],
           deletes: [],
+          readBack,
         },
       }),
     );
@@ -489,6 +493,71 @@ describe("Copy form", () => {
       await renderCopy(key);
       await screen.findByRole("tree", { name: "What to copy" });
       expect(screen.queryByText(/already copies to/)).toBeNull();
+    });
+  });
+
+  describe("reading samples back", () => {
+    const type = "read_back";
+
+    const renderRunning = async (readBack?: TimeRange, every: number = 1) => {
+      const tsk = await createTask([{ every, excluded: false }]);
+      await report(tsk.key, TimeStamp.now(), TimeStamp.ZERO, [], readBack);
+      await reportTaskRunning(client, tsk);
+      await renderCopy(tsk.key);
+      return tsk;
+    };
+
+    it("should ask for every sample that the other Core has", async () => {
+      const tsk = await renderRunning();
+      const { answered } = await answerNextCommand(client, tsk, { type });
+      fireEvent.click(await screen.findByRole("button", { name: "Read samples back" }));
+      await screen.findByText(new RegExp(`the samples that ${target.name} has`));
+      expect(screen.queryByText(/has only some of the samples/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /^Read back/ }));
+      const { args } = await answered;
+      expect(link.copy.readBackArgsZ.parse(args).timeRange).toEqual(
+        new TimeRange(TimeStamp.ZERO, TimeStamp.MAX),
+      );
+    });
+
+    it("should ask for the samples from a time on", async () => {
+      const tsk = await renderRunning();
+      const { answered } = await answerNextCommand(client, tsk, { type });
+      fireEvent.click(await screen.findByRole("button", { name: "Read samples back" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const before = TimeStamp.now();
+      fireEvent.click(dialog.getByRole("button", { name: "A time" }));
+      fireEvent.click(dialog.getByRole("button", { name: /^Read back/ }));
+      const { args } = await answered;
+      const { timeRange } = link.copy.readBackArgsZ.parse(args);
+      assert(timeRange != null);
+      expect(timeRange.start.span(before).lessThan(TimeSpan.minutes(1))).toBe(true);
+      expect(timeRange.end).toEqual(TimeStamp.MAX);
+    });
+
+    it("should warn when the other Core has only some of the samples", async () => {
+      await renderRunning(undefined, 10);
+      fireEvent.click(await screen.findByRole("button", { name: "Read samples back" }));
+      await screen.findByText(
+        `${target.name} has only some of the samples of some channels`,
+      );
+    });
+
+    it("should stop reading back", async () => {
+      const tsk = await renderRunning(new TimeRange(TimeStamp.ZERO, TimeStamp.MAX));
+      const { answered } = await answerNextCommand(client, tsk, { type });
+      fireEvent.click(await screen.findByRole("button", { name: "Stop reading back" }));
+      expect(screen.queryByRole("button", { name: "Read samples back" })).toBeNull();
+      const { args } = await answered;
+      expect(link.copy.readBackArgsZ.parse(args).timeRange).toBeUndefined();
+    });
+
+    it("should not offer it while the task is stopped", async () => {
+      const { key } = await createTask([{ every: 1, excluded: false }]);
+      await report(key, TimeStamp.now());
+      await renderCopy(key);
+      await screen.findByRole("link", { name: `Open ${target.name}` });
+      expect(screen.queryByRole("button", { name: "Read samples back" })).toBeNull();
     });
   });
 });
