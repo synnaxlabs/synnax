@@ -42,7 +42,7 @@ describe("settings", () => {
       const disk = {
         telemetry: Size.ZERO,
         free: Size.gigabytes(5),
-        total: Size.gigabytes(16),
+        size: Size.gigabytes(16),
         reserve: Size.bytes(799_999_999),
       };
       expect(read({ disk })?.diskReserve).toBe(800);

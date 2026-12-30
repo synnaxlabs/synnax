@@ -43,10 +43,10 @@ var _ = Describe("Secrets key reset", func() {
 		store  *hookkv.DB
 		oldKey = secret.EncryptionKey{1}
 		newKey = secret.EncryptionKey{2}
-		root   = auth.Credentials{Username: "root", Password: "seldon"}
+		root   = auth.Credentials{Username: "root", Password: "synnax-password"}
 		// newRoot is the root password in the start settings of the reset.
-		newRoot = auth.Credentials{Username: "root", Password: "empire"}
-		alice   = auth.Credentials{Username: "alice", Password: "terminus"}
+		newRoot = auth.Credentials{Username: "root", Password: "another-password"}
+		alice   = auth.Credentials{Username: "alice", Password: "their-long-password"}
 		// stored is the secret that the broker names.
 		stored secret.Secret
 		b      broker.Broker
@@ -141,7 +141,7 @@ var _ = Describe("Secrets key reset", func() {
 			Where(user.MatchRootUser(true)).
 			Entry(&rootUser).
 			Exec(ctx, n.DB)).To(Succeed())
-		h := MustSucceed(l.Password.Hash(alice.Password))
+		h := MustSucceed(l.Password.Hash(ctx, alice.Password))
 		rk := rack.Rack{
 			Name:         "Plant rack",
 			Integrations: []rack.Integration{broker.Integration},

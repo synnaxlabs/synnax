@@ -38,12 +38,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svctext "github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -174,6 +175,16 @@ var _ = Describe("Change channels", func() {
 			Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 1}},
 		}
 	}
+	createStyles := func(ctx SpecContext, styles ...svctext.Style) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).CreateMany(ctx, styles)
+		})).To(Succeed())
+	}
+	newStyle := func() svctext.Style {
+		key := uuid.New()
+		return svctext.Style{Key: key, Name: key.String(), Size: 16, Weight: 600}
+	}
 	newRange := func(ctx SpecContext) ranger.Range {
 		GinkgoHelper()
 		r := ranger.Range{
@@ -189,10 +200,10 @@ var _ = Describe("Change channels", func() {
 		})).To(Succeed())
 		return r
 	}
-	pairs := func(ranges ...ranger.Range) []kv.Pair {
-		out := make([]kv.Pair, len(ranges))
+	pairs := func(ranges ...ranger.Range) []metadata.Pair {
+		out := make([]metadata.Pair, len(ranges))
 		for i, r := range ranges {
-			out[i] = kv.Pair{Range: r.Key, Key: "change-channel", Value: "value"}
+			out[i] = metadata.Pair{Range: r.Key, Key: "change-channel", Value: "value"}
 		}
 		return out
 	}
@@ -413,15 +424,58 @@ var _ = Describe("Change channels", func() {
 			},
 		),
 		Entry(
-			"a range KV set",
-			"sy_range_kv_set",
+			"a text style set",
+			"sy_text_style_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newStyle(), newStyle()
+				return svctext.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createStyles(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a text style action",
+			"sy_text_style_action_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newStyle(), newStyle()
+				return svctext.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createStyles(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a text style delete",
+			"sy_text_style_delete",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newStyle(), newStyle()
+				createStyles(ctx, readable, denied)
+				return svctext.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Text.NewWriter(tx).Delete(
+							ctx,
+							readable.Key,
+							denied.Key,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
+			"a range metadata set",
+			"sy_range_metadata_set",
 			func(ctx SpecContext) (resource.ID, change) {
 				GinkgoHelper()
 				readable, denied := newRange(ctx), newRange(ctx)
 				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).Create(
+						return svc.RangeMetadata.NewWriter(tx).Create(
 							ctx,
 							pairs(readable, denied)...,
 						)
@@ -430,13 +484,30 @@ var _ = Describe("Change channels", func() {
 			},
 		),
 		Entry(
-			"a range KV delete",
-			"sy_range_kv_delete",
+			"a range metadata action",
+			"sy_range_metadata_action_set",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newRange(ctx), newRange(ctx)
+				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.RangeMetadata.NewWriter(tx).Create(
+							ctx,
+							pairs(readable, denied)...,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
+			"a range metadata delete",
+			"sy_range_metadata_delete",
 			func(ctx SpecContext) (resource.ID, change) {
 				GinkgoHelper()
 				readable, denied := newRange(ctx), newRange(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.KV.NewWriter(tx).Create(
+					return svc.RangeMetadata.NewWriter(tx).Create(
 						ctx,
 						pairs(readable, denied)...,
 					)
@@ -444,7 +515,7 @@ var _ = Describe("Change channels", func() {
 				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						w := svc.KV.NewWriter(tx)
+						w := svc.RangeMetadata.NewWriter(tx)
 						for _, p := range pairs(readable, denied) {
 							if err := w.Delete(ctx, p.Range, p.Key); err != nil {
 								return err
@@ -892,6 +963,24 @@ var _ = Describe("Change channels", func() {
 		Expect(MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series).
 			ToNot(BeEmpty())
 	}, SpecTimeout(10*time.Second))
+
+	It("Should send a change to a built-in text style to every subject", func(
+		ctx SpecContext,
+	) {
+		stream(ctx, "sy_text_style_action_set")
+		denied, heading := newStyle(), svctext.Builtins()[1]
+		createStyles(ctx, denied)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).Apply(
+				ctx,
+				heading.Key,
+				svctext.NewSetAction(
+					svctext.SetPayload{Path: []string{"size"}, Value: 20},
+				),
+			)
+		})).To(Succeed())
+		Expect(received()).To(Equal([]resource.ID{heading.ResourceID()}))
+	})
 
 	It("Should stop sending a record once a policy no longer allows it", func(
 		ctx SpecContext,

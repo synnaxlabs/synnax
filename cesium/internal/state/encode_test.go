@@ -24,11 +24,11 @@ import (
 )
 
 // encoding returns the config of a state that names the candidates of a rewrite and of
-// encoding, with blocks of block bytes, and reads format versions 1 and 2.
+// encoding, with blocks of block bytes, and reads the versions of sealed segments.
 func encoding(a *appended, block uint32) state.Config {
 	cfg := rewriting(a)
 	cfg.Block = block
-	cfg.Versions = set.New[uint16](1, 2)
+	cfg.Versions = set.New[uint16](0, 1, 2, 5)
 	return cfg
 }
 
@@ -65,6 +65,20 @@ func createV2(id uint64, key uint32, dataType uint8) *log.Create {
 	}
 }
 
+// waiting returns the candidates of encoding of s, the next one to try first.
+func waiting(s *state.State) []state.Candidate {
+	GinkgoHelper()
+	var found []state.Candidate
+	for range MustSucceed(s.Waiting()).Segments {
+		cand, ok := MustSucceed2(s.NextEncodable())
+		if !ok {
+			break
+		}
+		found = append(found, cand)
+	}
+	return found
+}
+
 func noDraft(*draft) {}
 
 func noConfig(*state.Config) {}
@@ -84,7 +98,7 @@ var _ = Describe("Candidates of encoding", func() {
 		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
 		run(s)
 		Expect(candidates(s)).To(Equal([]uint64{2}))
-		Expect(s.Candidates()).To(ConsistOf(SatisfyAll(
+		Expect(waiting(s)).To(HaveExactElements(SatisfyAll(
 			HaveField("Key", uint32(5)),
 			HaveField("Segment.ID", uint64(2)),
 			HaveField("Encodable", true),
@@ -96,17 +110,20 @@ var _ = Describe("Candidates of encoding", func() {
 		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
 		run(s)
 		does := func(encodable, reclaimable bool) OmegaMatcher {
-			return ContainElement(SatisfyAll(
+			return HaveExactElements(SatisfyAll(
 				HaveField("Segment.ID", uint64(2)),
 				HaveField("Encodable", encodable),
 				HaveField("Reclaimable", reclaimable),
 			))
 		}
-		Expect(s.Candidates()).To(does(true, false))
+		Expect(waiting(s)).To(does(true, false))
+		Expect(s.Reclaimable()).To(BeEmpty())
 		Expect(s.Durable(10, []log.Record{cutThree, cutTwo})).To(Succeed())
-		Expect(s.Candidates()).To(does(true, true))
+		Expect(waiting(s)).To(does(true, true))
+		Expect(s.Reclaimable()).To(does(true, true))
 		Expect(s.Durable(11, []log.Record{&log.Kept{Segment: 2}})).To(Succeed())
-		Expect(s.Candidates()).To(does(false, true))
+		Expect(waiting(s)).To(BeEmpty())
+		Expect(s.Reclaimable()).To(does(false, true))
 	})
 
 	DescribeTable("Should not name a segment",
@@ -162,7 +179,7 @@ var _ = Describe("RewrittenLength", func() {
 			run(s)
 			seg := segments(s.Channel(5))[0]
 			Expect(seg.ID).To(Equal(uint64(2)))
-			Expect(s.RewrittenLength(&seg, int64(live))).To(Equal(int64(want)))
+			Expect(s.RewrittenLength(&seg, int64(live), 24)).To(Equal(int64(want)))
 		},
 		Entry("of a copy with whole blocks", 16, 16, noDraft, noConfig),
 		Entry("of a copy that pads its last block", 3, 8, noDraft, noConfig),
@@ -205,6 +222,20 @@ var _ = Describe("Kept", func() {
 		Expect(kept(s, 2)).To(BeTrue())
 	})
 
+	It("Should mark a segment of a key that is not its clock", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
+		Expect(s.Replay(10, []log.Record{sealThree, &log.Kept{Segment: 3}})).
+			To(Succeed())
+		run(s)
+		Expect(segments(s.Channel(6))).To(ConsistOf(SatisfyAll(
+			HaveField("ID", uint64(3)), HaveField("Kept", true),
+		)))
+		snap := MustSucceed(s.Snapshot())
+		loaded := MustSucceed(state.Open(encoding(&appended{}, 8), snap))
+		run(loaded)
+		Expect(segments(loaded.Channel(6))[0].Kept).To(BeTrue())
+	})
+
 	It("Should keep the Kept mark across a Replace of the segment", func() {
 		s := MustSucceed(state.Open(rewriting(&appended{}), sample(func(d *draft) {
 			d.five[0].Kept = true
@@ -235,12 +266,18 @@ var _ = Describe("Kept", func() {
 			"kept of segment 4, which is not sealed"),
 		Entry("of an unknown segment", []log.Record{&log.Kept{Segment: 99}},
 			"kept of segment 99, which is not sealed"),
-		Entry("of a segment of another clock",
-			[]log.Record{sealThree, &log.Kept{Segment: 3}},
-			"kept of segment 3, which is no raw clock segment without a Kept mark"),
 		Entry("of a kept segment",
 			[]log.Record{&log.Kept{Segment: 2}, &log.Kept{Segment: 2}},
-			"kept of segment 2, which is no raw clock segment without a Kept mark"),
+			"kept of segment 2, which is no raw segment without a Kept mark"),
+		Entry("of a segment of version 2",
+			[]log.Record{createV2(9, 5, 7), encodeTwo(9), &log.Kept{Segment: 9}},
+			"kept of segment 9, which is no raw segment without a Kept mark"),
+		Entry("of a segment of version 5",
+			[]log.Record{
+				sealThree, createPacked(9, 6, 4), packThree(3, 9),
+				&log.Kept{Segment: 9},
+			},
+			"kept of segment 9, which is no raw segment without a Kept mark"),
 	)
 
 	It("Should refuse a Kept of a segment that a part holds", func() {
@@ -299,16 +336,15 @@ var _ = Describe("Replace by progressions", func() {
 			)
 		},
 		Entry("with a kept open segment", func(d *draft) { d.five[1].Kept = true },
-			"head names segment 4, kept or of version 2 but no sealed clock segment"),
-		Entry("with a kept segment of another clock", func(d *draft) {
-			d.six[0].Sealed, d.six[0].Kept = true, true
-		}, "head names segment 3, kept or of version 2 but no sealed clock segment"),
+			"head names segment 4 of version 1 with the Kept mark, which only a "+
+				"sealed raw segment has"),
 		Entry("with a segment of version 2 on another clock", func(d *draft) {
 			d.six[0].Sealed, d.six[0].Version = true, 2
-		}, "head names segment 3, kept or of version 2 but no sealed clock segment"),
+		}, "head names segment 3 of version 2, which is no sealed clock segment"),
 		Entry("with a kept segment of version 2", func(d *draft) {
 			d.five[0].Kept, d.five[0].Version = true, 2
-		}, "head names segment 2, kept and of version 2"),
+		}, "head names segment 2 of version 2 with the Kept mark, which only a "+
+			"sealed raw segment has"),
 	)
 
 	It("Should load a segment of version 2 whose pointers end past its length",
@@ -319,6 +355,169 @@ var _ = Describe("Replace by progressions", func() {
 			run(s)
 			Expect(segments(s.Channel(5))[0].Length).To(Equal(uint32(10)))
 		})
+})
+
+// stringType is the data type code of strings, a variable-density type.
+var stringType = uint8(telem.CodeOf(telem.StringT))
+
+// createPacked creates segment id of key on clock 5 at format version 5.
+func createPacked(id uint64, key uint32, dataType uint8) *log.Create {
+	return &log.Create{
+		Segment: id, Key: key, Clock: 5, Version: 5, DataType: dataType,
+	}
+}
+
+// packThree returns the Replace of segment old, which holds the samples of segment 3 of
+// sample(), by its packed blocks in segment id, which take 10 bytes.
+func packThree(old, id uint64) *log.Replace {
+	return &log.Replace{
+		Old:     old,
+		New:     id,
+		Length:  10,
+		TailCRC: 5,
+		Pointers: []log.Pointer{{
+			Length: 12, Samples: 3, Alignment: uint64(telem.NewAlignment(1, 0)),
+			First: 10, Last: 30,
+		}},
+	}
+}
+
+var _ = Describe("Replace by packed blocks", func() {
+	// packed is segment id of key 6 once packThree seals it.
+	packed := func(id uint64) state.Segment {
+		return state.Segment{
+			ID: id, Clock: 5, Version: 5, DataType: 4, Sealed: true, Length: 10,
+			TailCRC:  5,
+			Pointers: state.NewPointers(pointer(1, 0, 10, 30, 0, 12, 3)),
+		}
+	}
+
+	DescribeTable("Should apply a Replace whose pointers end past the new length",
+		func(edit func(d *draft), records ...log.Record) {
+			s := MustSucceed(state.Open(
+				encoding(&appended{}, 4),
+				sample(func(d *draft) { d.six[0].Sealed = true }, edit),
+			))
+			Expect(s.Replay(10, append(records,
+				createPacked(9, 6, 4), packThree(3, 9),
+			))).To(Succeed())
+			run(s)
+			Expect(segments(s.Channel(6))).To(Equal([]state.Segment{packed(9)}))
+			Expect(candidates(s)).ToNot(ContainElement(uint64(9)))
+		},
+		Entry("of a raw segment", noDraft),
+		Entry("of a version 0 segment", func(d *draft) {
+			d.six[0].Version, d.six[0].File = 0, 1
+		}),
+	)
+
+	It("Should take a raw clock segment", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
+		Expect(s.Replay(10, []log.Record{createPacked(9, 5, 7), encodeTwo(9)})).
+			To(Succeed())
+		run(s)
+		Expect(segments(s.Channel(5))).To(ContainElement(SatisfyAll(
+			HaveField("ID", uint64(9)), HaveField("Version", uint16(5)),
+		)))
+	})
+
+	It("Should take a segment that is packed already", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 4), sample()))
+		Expect(s.Replay(10, []log.Record{
+			sealThree, createPacked(9, 6, 4), packThree(3, 9),
+			createPacked(10, 6, 4), packThree(9, 10),
+		})).To(Succeed())
+		run(s)
+		Expect(segments(s.Channel(6))).To(Equal([]state.Segment{packed(10)}))
+	})
+
+	It("Should load a head with a segment whose pointers end past its length", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 4), sample()))
+		Expect(s.Replay(10, []log.Record{
+			sealThree, createPacked(9, 6, 4), packThree(3, 9),
+		})).To(Succeed())
+		run(s)
+		snap := MustSucceed(s.Snapshot())
+		loaded := MustSucceed(state.Open(encoding(&appended{}, 4), snap))
+		run(loaded)
+		Expect(segments(loaded.Channel(6))).To(Equal([]state.Segment{packed(9)}))
+	})
+
+	It("Should cut the pointers of a packed segment at their raw offsets", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 4), sample()))
+		Expect(s.Replay(10, []log.Record{
+			sealThree, createPacked(9, 6, 4), packThree(3, 9), &log.Tombstone{
+				Key: 6, Start: 15, End: 25,
+				Left: &log.Cut{
+					Segment: 9, Offset: 4, Stamp: 10,
+					Alignment: uint64(telem.NewAlignment(1, 1)),
+				},
+				Right: &log.Cut{
+					Segment: 9, Offset: 8, Stamp: 30,
+					Alignment: uint64(telem.NewAlignment(1, 2)),
+				},
+			},
+		})).To(Succeed())
+		run(s)
+		Expect(pointerList(segments(s.Channel(6))[0].Pointers)).To(Equal(
+			[]state.Pointer{
+				pointer(1, 0, 10, 10, 0, 4, 1),
+				pointer(1, 2, 30, 30, 8, 4, 1),
+			},
+		))
+	})
+
+	DescribeTable("Should refuse a Replace",
+		func(edit func(d *draft), records []log.Record) {
+			s := MustSucceed(state.Open(encoding(&appended{}, 4), sample(
+				func(d *draft) { d.six[0].Sealed = true }, edit,
+			)))
+			Expect(s.Replay(10, records)).To(SatisfyAll(
+				refused(),
+				MatchError(ContainSubstring(" by the packed blocks of 9, which need a "+
+					"raw or packed segment of a fixed-density type without a Kept mark")),
+			))
+		},
+		Entry("of a kept segment", noDraft, []log.Record{
+			&log.Kept{Segment: 3}, createPacked(9, 6, 4), packThree(3, 9),
+		}),
+		Entry("of a segment of version 2",
+			func(d *draft) { d.five[0].Version = 2 },
+			[]log.Record{createPacked(9, 5, 7), encodeTwo(9)}),
+		Entry("of a segment of a variable-density type",
+			func(d *draft) { d.six[0].DataType = stringType },
+			[]log.Record{createPacked(9, 6, stringType), packThree(3, 9)}),
+	)
+
+	It("Should refuse the progressions of a packed clock segment", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
+		Expect(s.Replay(10, []log.Record{
+			createPacked(9, 5, 7), encodeTwo(9), createV2(10, 5, 7),
+			&log.Replace{Old: 9, New: 10, Length: 10, Pointers: copyTwo},
+		})).To(SatisfyAll(refused(), MatchError(ContainSubstring(
+			"replace of segment 9 by the progressions of 10, which need a raw clock "+
+				"segment without a Kept mark",
+		))))
+	})
+
+	DescribeTable("Should refuse a head",
+		func(edit func(d *draft), message string) {
+			Expect(state.Open(encoding(&appended{}, 8), sample(edit))).Error().To(
+				SatisfyAll(refused(), MatchError(ContainSubstring(message))),
+			)
+		},
+		Entry("with an open segment", func(d *draft) { d.six[0].Version = 5 },
+			"head names segment 3 of version 5, which is no sealed segment of a "+
+				"fixed-density type"),
+		Entry("with a segment of a variable-density type", func(d *draft) {
+			d.six[0].Sealed, d.six[0].Version, d.six[0].DataType = true, 5, stringType
+		}, "head names segment 3 of version 5, which is no sealed segment of a "+
+			"fixed-density type"),
+		Entry("with a kept segment", func(d *draft) {
+			d.six[0].Sealed, d.six[0].Version, d.six[0].Kept = true, 5, true
+		}, "head names segment 3 of version 5 with the Kept mark, which only a sealed "+
+			"raw segment has"),
+	)
 })
 
 var _ = Describe("Encode and Keep", func() {
@@ -351,12 +550,12 @@ var _ = Describe("Encode and Keep", func() {
 	// tried returns the durable record of segment 2, which a try reads.
 	tried := func() state.Segment {
 		GinkgoHelper()
-		cands := MustSucceed(s.Candidates())
-		i := slices.IndexFunc(cands, func(cand state.Candidate) bool {
+		found := waiting(s)
+		i := slices.IndexFunc(found, func(cand state.Candidate) bool {
 			return cand.Segment.ID == 2
 		})
 		Expect(i).To(BeNumerically(">=", 0))
-		return cands[i].Segment
+		return found[i].Segment
 	}
 	isKept := func(r log.Record) bool {
 		_, ok := r.(*log.Kept)
@@ -369,12 +568,12 @@ var _ = Describe("Encode and Keep", func() {
 		)
 	}
 
-	Describe("Encode", func() {
+	Describe("Replace at an encoded version", func() {
 		It("Should log the Create of a segment of version 2 and the Replace in one "+
 			"entry", func() {
 			id := MustSucceed(s.NewID())
 			done := make(chan error, 1)
-			go func() { done <- s.Encode(5, encodeTwo(id)) }()
+			go func() { done <- s.Replace(5, 2, encodeTwo(id)) }()
 			Eventually(a.replaceEntries).Should(HaveLen(1))
 			records := a.replaceEntries()[0]
 			Expect(records).To(Equal([]log.Record{createV2(id, 5, 7), encodeTwo(id)}))
@@ -386,7 +585,7 @@ var _ = Describe("Encode and Keep", func() {
 				HaveField("Version", uint16(2)),
 				HaveField("Length", uint32(10)),
 			)))
-			Expect(s.Candidates()).To(BeEmpty())
+			Expect(candidates(s)).To(BeEmpty())
 		})
 
 		It("Should refuse a candidate of a rewrite that is no candidate of encoding",
@@ -394,11 +593,13 @@ var _ = Describe("Encode and Keep", func() {
 				Expect(a.durable([]log.Record{sealThree, cutThree})).To(Succeed())
 				Expect(candidates(s)).To(Equal([]uint64{2, 3}))
 				id := MustSucceed(s.NewID())
-				Expect(s.Encode(6, replaceThree(func(r *log.Replace) { r.New = id }))).
+				Expect(
+					s.Replace(6, 2, replaceThree(func(r *log.Replace) { r.New = id })),
+				).
 					To(SatisfyAll(
 						Not(MatchError(state.ErrStale)),
-						MatchError(ContainSubstring("replace of segment 3 by "+
-							"progressions, which is no candidate of encoding")),
+						MatchError(ContainSubstring("replace of segment 3 by one of "+
+							"version 2, which is no candidate of encoding")),
 					))
 				Expect(a.replaceEntries()).To(BeEmpty())
 			})
@@ -414,7 +615,7 @@ var _ = Describe("Encode and Keep", func() {
 			Expect(a.durable(records)).To(Succeed())
 			Eventually(done).Should(Receive(Succeed()))
 			Expect(kept(s, 2)).To(BeTrue())
-			Expect(s.Candidates()).To(BeEmpty())
+			Expect(candidates(s)).To(BeEmpty())
 		})
 
 		It("Should return the error of the log that refused its entry", func() {
@@ -455,10 +656,10 @@ var _ = Describe("Encode and Keep", func() {
 			Expect(s.Keep(seg)).To(stale("key 5 of segment 2 has a delete intent"))
 		})
 
-		It("Should refuse a Keep while an Encode is in flight", func() {
+		It("Should refuse a Keep while a Replace is in flight", func() {
 			seg, id := tried(), MustSucceed(s.NewID())
 			done := make(chan error, 1)
-			go func() { done <- s.Encode(5, encodeTwo(id)) }()
+			go func() { done <- s.Replace(5, 2, encodeTwo(id)) }()
 			Eventually(a.replaceEntries).Should(HaveLen(1))
 			Expect(s.Keep(seg)).To(SatisfyAll(
 				Not(MatchError(state.ErrStale)),

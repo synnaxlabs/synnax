@@ -9,6 +9,7 @@
 
 import { channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
 import {
+  createRunningRack,
   createTestClient,
   createTestClientWithRole,
   holdRequests,
@@ -24,7 +25,6 @@ import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { ICD } from "@/platform/icd";
 import {
   pickMessageFormat,
@@ -868,7 +868,7 @@ describe("Read", () => {
     assertDefined(icdKey, "the endpoint reads no ICD");
     const { draft } = await renderWithServer([ep]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
-    await pickNewMessage("GET /data response", "New JSON message");
+    await pickNewMessage("GET /data response", "Create JSON message");
     await waitFor(async () => {
       const [read] = await retrieveEndpoints(draft.key);
       const { messages } = await client.icds.retrieve({ key: icdKey });

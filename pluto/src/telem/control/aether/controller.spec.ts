@@ -189,16 +189,35 @@ const captureEnds = (override: () => object = () => ({})) => {
   return { ends, openWriter };
 };
 
-/** Opens writers that close on the Core, then throw a `Kind` error from `close`. */
+/** Opens writers that close on the Core, then throw the created error from `close`. */
 const failClose =
-  (Kind: new (message: string) => Error): control.OpenWriter =>
+  (createError: () => Error): control.OpenWriter =>
   async (client, config) =>
     await openWrapped(client, config, (w) => ({
       close: async () => {
         await w.close();
-        throw new Kind("close failed");
+        throw createError();
       },
     }));
+
+/** Opens writers as `failClose` does. The first one also loses its connection when it
+ * writes. */
+const loseFirst = (createError: () => Error): Mock<control.OpenWriter> => {
+  const openWriter: Mock<control.OpenWriter> = vi.fn(async (client, config) => {
+    const lost = openWriter.mock.calls.length === 1;
+    return await openWrapped(client, config, (w) => ({
+      write: async (...args: Parameters<typeof w.write>) => {
+        if (lost) throw new StreamClosed();
+        await w.write(...args);
+      },
+      close: async () => {
+        await w.close();
+        throw createError();
+      },
+    }));
+  });
+  return openWriter;
+};
 
 /** Gives the first writer no time for the samples, so the Core refuses each write of it
  * to a stored channel. */
@@ -317,14 +336,28 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
   });
 
   it.each([
-    ["no status when the session of the writer ended", SessionEndedError, []],
+    [
+      "no status when the session of the writer ended",
+      () => new SessionEndedError("ended"),
+      [],
+    ],
+    [
+      "no status when the connection dropped, as in a Core restart",
+      () => new StreamClosed(),
+      [],
+    ],
+    [
+      "no status when the connection stalled",
+      () => new Unreachable({ message: "close failed" }),
+      [],
+    ],
     [
       "an error when the writer does not close",
-      Error,
+      () => new Error("close failed"),
       [text("Failed to release control", "close failed")],
     ],
-  ])("should release with %s", async (_, Kind, expected) => {
-    const { controller, status, statuses } = await setupHeld(failClose(Kind));
+  ])("should release with %s", async (_, createError, expected) => {
+    const { controller, status, statuses } = await setupHeld(failClose(createError));
     controller.release();
     await expect.poll(status).toEqual("released");
     await expect.poll(statuses).toEqual(expected);
@@ -627,6 +660,21 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         .toEqual([text("Command not sent", expect.any(String))]);
       expect(write).not.toHaveBeenCalled();
     });
+  });
+
+  it("should replay the write when the lost writer also fails to close", async () => {
+    const openWriter = loseFirst(() => new StreamClosed());
+    const { controller, ch, stored } = await setupHeld(openWriter);
+    await controller.set({ [ch.key]: [1] });
+    expect(openWriter).toHaveBeenCalledTimes(2);
+    await expect.poll(stored).toEqual([1]);
+  });
+
+  it("should propagate another error from the close of a lost writer", async () => {
+    const openWriter = loseFirst(() => new Error("close failed"));
+    const { controller, ch } = await setupHeld(openWriter);
+    await expect(controller.set({ [ch.key]: [1] })).rejects.toThrow("close failed");
+    expect(openWriter).toHaveBeenCalledOnce();
   });
 
   it("should propagate a write error that is not retryable", async () => {
@@ -1028,7 +1076,9 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       });
 
       it("should say that a return failed when the last writer does not close", async () => {
-        const { controller, a, messages, status } = await setupPair(failClose(Error));
+        const { controller, a, messages, status } = await setupPair(
+          failClose(() => new Error("close failed")),
+        );
         controller.takeChannels({ channels: [a.key] });
         await expect.poll(status).toEqual("acquired");
         controller.returnChannels([a.key]);

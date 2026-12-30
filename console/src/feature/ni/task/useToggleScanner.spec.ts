@@ -8,14 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { ni, rack, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createRunningRack,
+  createTestClient,
+  startRackHeartbeat,
+} from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { createRunningRack, startRackHeartbeat } from "@/platform/device/testutil";
 import {
   answerCommand,
   answerNextCommand,
@@ -50,15 +53,29 @@ const renderToggle = async (rackKey: rack.Key) => {
     }),
     { wrapper },
   );
-  return {
-    toggle: async () => await act(async () => result.current.toggle()),
-    expectNotification: async (expected: object) =>
-      await waitFor(() =>
-        expect(result.current.notifications.statuses).toContainEqual(
-          expect.objectContaining(expected),
-        ),
+  const toggle = async () => await act(async () => result.current.toggle());
+  const expectNotification = async (expected: object) =>
+    await waitFor(() =>
+      expect(result.current.notifications.statuses).toContainEqual(
+        expect.objectContaining(expected),
       ),
+    );
+  /** Turns the scanner off, with the Driver answering the start as disabled. */
+  const toggleOff = async (scanTask: task.Task) => {
+    const { answered } = await answerNextCommand(client, scanTask, {
+      type: "start",
+      variant: "disabled",
+      message: "Scanner disabled",
+    });
+    await toggle();
+    await answered;
+    await expectNotification({
+      variant: "success",
+      message: "Disabled NI device scanning",
+    });
+    expect(await isDisabled(scanTask.key)).toBe(true);
   };
+  return { toggle, expectNotification, toggleOff };
 };
 
 const isDisabled = async (key: task.Key): Promise<boolean> =>
@@ -68,19 +85,8 @@ describe("useToggleScanner", () => {
   it("should start the scanner with each new setting", async () => {
     const { rack: r, scanTask } = await createNIRackWithScanner();
     const { scanTask: other } = await createNIRackWithScanner();
-    const { toggle, expectNotification } = await renderToggle(r.key);
-    const off = await answerNextCommand(client, scanTask, {
-      type: "start",
-      variant: "disabled",
-      message: "Scanner disabled",
-    });
-    await toggle();
-    await off.answered;
-    await expectNotification({
-      variant: "success",
-      message: "Disabled NI device scanning",
-    });
-    expect(await isDisabled(scanTask.key)).toBe(true);
+    const { toggle, expectNotification, toggleOff } = await renderToggle(r.key);
+    await toggleOff(scanTask);
     const on = await answerNextCommand(client, scanTask, { type: "start" });
     await toggle();
     await on.answered;
@@ -170,7 +176,7 @@ describe("useToggleScanner", () => {
       integrations: ["ni"],
     });
     const scanTask = await createScanner(r);
-    const { toggle, expectNotification } = await renderToggle(r.key);
+    const { toggle, expectNotification, toggleOff } = await renderToggle(r.key);
     await toggle();
     await expectNotification({
       variant: "warning",
@@ -180,18 +186,7 @@ describe("useToggleScanner", () => {
     // The Driver comes back, and the scanner never stopped.
     onTestFinished(await startRackHeartbeat(client, r));
     await reportTaskRunning(client, scanTask);
-    const { answered } = await answerNextCommand(client, scanTask, {
-      type: "start",
-      variant: "disabled",
-      message: "Scanner disabled",
-    });
-    await toggle();
-    await answered;
-    await expectNotification({
-      variant: "success",
-      message: "Disabled NI device scanning",
-    });
-    expect(await isDisabled(scanTask.key)).toBe(true);
+    await toggleOff(scanTask);
   });
 
   it("should keep the setting when the Driver goes away before it answers", async () => {
@@ -240,19 +235,8 @@ describe("useToggleScanner", () => {
   it("should follow the saved setting of a scanner that was never deployed", async () => {
     const r = await createRunningRack(client, "ni");
     const scanTask = await createScanner(r);
-    const { toggle, expectNotification } = await renderToggle(r.key);
-    const { answered } = await answerNextCommand(client, scanTask, {
-      type: "start",
-      variant: "disabled",
-      message: "Scanner disabled",
-    });
-    await toggle();
-    await answered;
-    await expectNotification({
-      variant: "success",
-      message: "Disabled NI device scanning",
-    });
-    expect(await isDisabled(scanTask.key)).toBe(true);
+    const { toggleOff } = await renderToggle(r.key);
+    await toggleOff(scanTask);
   });
 
   it("should follow the saved setting while the Driver is away", async () => {

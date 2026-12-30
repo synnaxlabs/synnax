@@ -100,7 +100,8 @@ export const Form = ({
             above == null
               ? undefined
               : {
-                  name: `Same as ${above.name}: ${nameAge(above.rule.keep).toLowerCase()}`,
+                  name: `Same as ${above.name}`,
+                  keep: above.rule.keep,
                   selected: follows,
                   onSelect: onFollow,
                 }

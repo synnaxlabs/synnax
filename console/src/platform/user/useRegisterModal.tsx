@@ -95,10 +95,11 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
             <Form.TextField
               path={path.password}
               label="Password"
+              helpText={Credential.Password.RULE}
               visible={passwordAccepted}
               inputProps={PASSWORD_INPUT_PROPS}
             />
-            <Form.Field path={path.role} label="Role">
+            <Form.Field path={path.role} label="Role" emptiable>
               {({ value, onChange }) => (
                 <Access.Role.Select value={value} onChange={onChange} />
               )}

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -135,6 +136,7 @@ var sharedTypes = set.New(
 	resource.TypeICD,
 	resource.TypeScale,
 	resource.TypeSchematicSymbol,
+	resource.TypeTextStyle,
 )
 
 // Export serializes the project identified by key, as snap holds it, and the groups and
@@ -570,7 +572,7 @@ func (s *Service) read(files zip.Files, file string) (Bundle, error) {
 			return Bundle{}, err
 		}
 		b := Bundle{
-			name:          filename.Stem(file),
+			name:          strings.TrimSpace(filename.Stem(file)),
 			layout:        layout,
 			legacyMembers: make([]legacyMember, len(members)),
 		}
@@ -587,10 +589,10 @@ func (s *Service) read(files zip.Files, file string) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	name := manifest.Name
-	if name == "" {
-		name = filename.Stem(file)
-	}
+	name := lo.CoalesceOrEmpty(
+		strings.TrimSpace(manifest.Name),
+		strings.TrimSpace(filename.Stem(file)),
+	)
 	members, err := s.bundleMembers(files)
 	if err != nil {
 		return Bundle{}, err
@@ -686,9 +688,10 @@ func (s *Service) Import(
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
-		if p.Name == "" {
-			p.Name = filename.Stem(m.path)
-		}
+		p.Name = lo.CoalesceOrEmpty(
+			strings.TrimSpace(p.Name),
+			strings.TrimSpace(filename.Stem(m.path)),
+		)
 		if err = s.cfg.Panel.DropDangling(ctx, tx, &p); err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
@@ -872,7 +875,13 @@ func (s *Service) createGroups(
 		if outer := groups[path.Dir(dir)]; outer != nil {
 			parent = group.ResourceID(*outer)
 		}
-		g := group.Group{Name: dir[strings.LastIndexByte(dir, '/')+1:], Parent: &parent}
+		g := group.Group{
+			Name: lo.CoalesceOrEmpty(
+				strings.TrimSpace(path.Base(dir)),
+				"Unnamed group",
+			),
+			Parent: &parent,
+		}
 		if err := writer.Create(ctx, &g); err != nil {
 			return nil, errors.Wrap(err, dir)
 		}

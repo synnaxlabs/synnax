@@ -114,6 +114,8 @@ export interface Result<V> {
   edge?: Edge;
   /** The end of the newest sample's span. */
   end?: TimeStamp;
+  /** True while the window that the source serves can still take new samples. */
+  streaming?: boolean;
   /**
    * The stretch of each series in data, in its order: the alignment number of its
    * samples on its clock. Undefined when one is unknown.

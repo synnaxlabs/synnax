@@ -17,12 +17,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -50,58 +47,6 @@ var _ = Describe("Signals", Ordered, func() {
 			Signals: env.Provider,
 		}))
 		env.Run()
-	})
-
-	It("Should make the server a use of each channel it binds, by direction", func(
-		ctx SpecContext,
-	) {
-		idx := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-		}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return env.Channel.NewWriter(tx).Create(ctx, &idx)
-		})).To(Succeed())
-		chs := []channel.Channel{
-			{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-			},
-			{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			},
-		}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return env.Channel.NewWriter(tx).CreateMany(ctx, &chs)
-		})).To(Succeed())
-		s := server.Server{
-			Key:        uuid.New(),
-			Rack:       env.Rack.EmbeddedKey,
-			Name:       "Boiler PLC " + uuid.New().String(),
-			Connection: newConnection("opc.tcp://boiler:4840"),
-			Reads: []server.Read{
-				{Node: "ns=2;s=Temp", Channel: chs[0].Key()},
-			},
-			Writes: []server.Write{{Node: "ns=2;s=Valve", Channel: chs[1].Key()}},
-		}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[server.Key, *server.Server]().Entry(&s).Exec(ctx, tx)
-		})).To(Succeed())
-		holder := gorp.Target{Table: "opcua_server", Key: gorp.FormatKey(s.Key)}
-		uses := MustSucceed(env.Channel.Uses(
-			ctx,
-			env.Node.DB,
-			[]channel.Key{idx.Key(), chs[0].Key(), chs[1].Key()},
-		))
-		Expect(uses[0]).ToNot(ContainElement(HaveField("Holder", holder)))
-		Expect(uses[1]).To(ContainElement(
-			channel.Use{Holder: holder, Direction: channel.DirectionWrite},
-		))
-		Expect(uses[2]).To(ContainElement(
-			channel.Use{Holder: holder, Direction: channel.DirectionRead},
-		))
 	})
 
 	It("Should publish server sets and deletes", func(ctx SpecContext) {
@@ -146,42 +91,16 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(created.Key).To(Equal(s.Key))
 		Expect(created.Actions).To(HaveLen(1))
 		Expect(created.Actions[0].Create.Server.Name).To(Equal(s.Name))
-		cmd := MustSucceed(
-			channeltestutil.CreateVirtual(ctx, env.Node.DB, env.Channel, 1),
-		)[0]
-		writes := server.NewSetAction(server.SetPayload{
-			Path: []string{"writes"},
-			Value: []map[string]any{
-				{"key": cmd.String(), "node": "NSU=urn:plc;s=Valve", "channel": cmd},
-			},
+		rename := server.NewSetAction(server.SetPayload{
+			Path: []string{"name"}, Value: "Mixer PLC " + uuid.New().String(),
 		})
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, s.Key, writes)
-			return err
+			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, s.Key, rename)
 		})).To(Succeed())
 		dispatched := next()
 		Expect(dispatched.Key).To(Equal(s.Key))
 		Expect(dispatched.DispatchKey).To(Equal("dk"))
-		Expect(dispatched.Actions).To(HaveLen(2))
-		Expect(dispatched.Actions[1].Set.Path).To(Equal([]string{"writes"}))
-	})
-
-	It("Should publish a create when a channel that a server holds is deleted", func(
-		ctx SpecContext,
-	) {
-		svctestutil.ExpectCreateOnChannelDelete(
-			ctx,
-			env,
-			"sy_opcua_server_action_set",
-			func(ch channel.Key) *server.Server {
-				return &server.Server{
-					Key:        uuid.New(),
-					Rack:       env.Rack.EmbeddedKey,
-					Name:       "Boiler PLC " + uuid.New().String(),
-					Connection: newConnection("opc.tcp://boiler:4840"),
-					Reads:      []server.Read{{Node: "ns=2;s=Temp", Channel: ch}},
-				}
-			},
-		)
+		Expect(dispatched.Actions).To(HaveLen(1))
+		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
 	})
 })

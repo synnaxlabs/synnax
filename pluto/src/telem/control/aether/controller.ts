@@ -606,7 +606,7 @@ export class Controller
     this.setState((p) => ({ ...p, status: "failed" }));
     // The Console already shows a lost connection and an ended session.
     if (
-      Controller.isRetryable(err) ||
+      Controller.isConnectionLost(err) ||
       EOF.matches(err) ||
       framer.WriterClosedError.matches(err) ||
       SessionEndedError.matches(err)
@@ -629,8 +629,8 @@ export class Controller
     try {
       await this.writer?.close();
     } catch (err) {
-      // The Core frees a writer's control when its session ends.
-      if (SessionEndedError.matches(err)) return;
+      // The Core frees a writer's control when its session or its connection ends.
+      if (SessionEndedError.matches(err) || Controller.isConnectionLost(err)) return;
       this.internal.addStatus(
         cstatus.fromException(err, { message, name: this.state.name }),
       );
@@ -641,7 +641,7 @@ export class Controller
     }
   }
 
-  private static isRetryable(e: unknown): boolean {
+  private static isConnectionLost(e: unknown): boolean {
     return StreamClosed.matches(e) || Unreachable.matches(e);
   }
 
@@ -649,7 +649,7 @@ export class Controller
     try {
       await this.writer?.close();
     } catch (e) {
-      if (!Controller.isRetryable(e)) throw errors.fromUnknown(e);
+      if (!Controller.isConnectionLost(e)) throw errors.fromUnknown(e);
     } finally {
       this.writer = undefined;
     }
@@ -663,7 +663,7 @@ export class Controller
     } catch (e) {
       // The end of the writer showed this error, so a second status would repeat it.
       if (e === this.lostErr) return;
-      if (!Controller.isRetryable(e)) throw errors.fromUnknown(e);
+      if (!Controller.isConnectionLost(e)) throw errors.fromUnknown(e);
       await this.closeWriter();
       await this.doAcquire(message);
       await fn();

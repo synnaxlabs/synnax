@@ -129,7 +129,7 @@
     }
 
     /* Dividers sit between sections only, never against the strip's own edge. */
-    & > * + * {
+    & > :where(:not(:first-child)) {
         border-left: var(--pluto-border-l6);
     }
 
@@ -245,7 +245,7 @@
             background: var(--pluto-gray-l6);
         }
 
-        & > :not(:first-child) {
+        & > :where(:not(:first-child)) {
             order: 2;
         }
     }
