@@ -259,6 +259,10 @@ struct Base {
     Key key;
     /// @brief name is a human-readable name for the module.
     ::synnax::resource::Name name;
+    /// @brief source is the Arc's source code, written as text or drawn as a graph.
+    Source source = Source{std::in_place_type<TextSource>};
+    /// @brief directory is the key of the directory that holds the Arc.
+    std::optional<x::uuid::UUID> directory;
     /// @brief reads are the channels that the Arc reads, as the last compile of its
     /// source that succeeded found them. A graph holds only the channels its functions
     /// read, since each node config holds its own.
@@ -267,10 +271,6 @@ struct Base {
     /// source that succeeded found them. A graph holds only the channels its functions
     /// write, since each node config holds its own.
     std::vector<::synnax::channel::Key> writes = {};
-    /// @brief source is the Arc's source code, written as text or drawn as a graph.
-    Source source = Source{std::in_place_type<TextSource>};
-    /// @brief directory is the key of the directory that holds the Arc.
-    std::optional<x::uuid::UUID> directory;
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

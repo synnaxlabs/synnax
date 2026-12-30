@@ -34,6 +34,9 @@ inline Base Base::parse(x::json::Parser parser) {
     Base result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.field<::synnax::resource::Name>("name"),
+        .source = parser.has("source") ? parse_source(parser.child("source"))
+                                       : Source{std::in_place_type<TextSource>},
+        .directory = parser.field<std::optional<x::uuid::UUID>>("directory"),
         .reads = parser.field<std::vector<::synnax::channel::Key>>(
             "reads",
             std::vector<::synnax::channel::Key>{}
@@ -42,9 +45,6 @@ inline Base Base::parse(x::json::Parser parser) {
             "writes",
             std::vector<::synnax::channel::Key>{}
         ),
-        .source = parser.has("source") ? parse_source(parser.child("source"))
-                                       : Source{std::in_place_type<TextSource>},
-        .directory = parser.field<std::optional<x::uuid::UUID>>("directory"),
     };
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
@@ -55,10 +55,10 @@ inline x::json::json Base::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
     j["name"] = this->name;
-    j["reads"] = this->reads;
-    j["writes"] = this->writes;
     j["source"] = ::synnax::arc::to_json(this->source);
     if (this->directory.has_value()) j["directory"] = this->directory->to_json();
+    j["reads"] = this->reads;
+    j["writes"] = this->writes;
     return j;
 }
 

@@ -187,6 +187,8 @@ class Base(BaseModel):
     Attributes:
         key: Is the unique identifier for this module.
         name: Is a human-readable name for the module.
+        source: Is the Arc's source code, written as text or drawn as a graph.
+        directory: Is the key of the directory that holds the Arc.
         reads: Are the channels that the Arc reads, as the last compile of its source
             that succeeded found them. A graph holds only the channels its functions
             read, since each node config holds its own.
@@ -194,12 +196,12 @@ class Base(BaseModel):
             that succeeded found them. A graph holds only the channels its functions
             write, since each node config holds its own.
         project: Is the project that holds the Arc. Absent when the Arc is global.
-        source: Is the Arc's source code, written as text or drawn as a graph.
-        directory: Is the key of the directory that holds the Arc.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: resource.Name = Field(min_length=1)
+    source: Source = Field(default_factory=lambda: TextSource(mode="text"))
+    directory: UUID | None = None
     reads: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
@@ -207,8 +209,6 @@ class Base(BaseModel):
         default_factory=list
     )
     project: project_.Key | None = None
-    source: Source = Field(default_factory=lambda: TextSource(mode="text"))
-    directory: UUID | None = None
 
     @_override
     def __hash__(self) -> int:
