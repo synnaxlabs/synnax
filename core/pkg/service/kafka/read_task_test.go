@@ -1101,6 +1101,8 @@ var _ = Describe("Read task", func() {
 				},
 			}})
 			setFull(false)
+			// The task fills the gap once it stores a record again.
+			send(ctx, r, 13)
 			current := func() task.Status { return taskStatus(ctx, r.task) }
 			Eventually(current).WithTimeout(15 * time.Second).Should(And(
 				HaveField("Variant", status.VariantWarning),
@@ -1115,7 +1117,7 @@ var _ = Describe("Read task", func() {
 				)),
 			))
 			setAuth(kcluster.Auth{Variant: kcluster.NoneAuth{}})
-			expectValues(ctx, r, 10, 11, 12)
+			expectValues(ctx, r, 10, 11, 12, 13)
 		})
 
 		It("Should warn while it cannot save the records", func(ctx SpecContext) {
