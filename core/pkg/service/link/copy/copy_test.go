@@ -428,9 +428,9 @@ func loseInSync(
 		if !dir.IsDir() {
 			continue
 		}
-		for _, info := range MustSucceed(fs.List(path.Join("cesium", dir.Name()))) {
+		for _, info := range MustSucceed(fs.List("cesium/" + dir.Name())) {
 			if strings.HasSuffix(info.Name(), ".seg") {
-				segments = append(segments, path.Join(dir.Name(), info.Name()))
+				segments = append(segments, dir.Name()+"/"+info.Name())
 			}
 		}
 	}
