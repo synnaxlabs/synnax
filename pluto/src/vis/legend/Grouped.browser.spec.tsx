@@ -7,9 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import {
+  computed,
+  renderThemed,
+  resolve,
+  scrollGaps,
+  withScrollbars,
+} from "@synnaxlabs/lyra/styletest";
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { server } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Legend } from "@/vis/legend";
@@ -163,5 +170,17 @@ describe("Legend.Grouped", () => {
     const line = divider.getBoundingClientRect();
     expect(line.top).toBeGreaterThan(above.bottom);
     expect(below.top).toBeGreaterThan(line.bottom);
+  });
+
+  it("should keep the place of its entries when it starts to scroll", async () => {
+    await withScrollbars(async () => {
+      const { divider } = await renderGrouped();
+      const legend = divider.closest(`.${CSS.B("legend")}`);
+      assert(legend instanceof HTMLElement);
+      const { fits, scrolls } = scrollGaps(divider, legend);
+      expect(scrolls).toEqual(fits);
+      // Only WebKit shows a scroll bar here.
+      if (server.browser === "webkit") expect(fits.right).toBe(fits.left);
+    });
   });
 });

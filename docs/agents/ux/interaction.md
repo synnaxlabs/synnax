@@ -30,7 +30,8 @@
   from the padding. The Console and the manager set both tokens, and in Lyra and Pluto
   each read has a fallback, `auto` and `0px`, for the sites. An area with no right
   padding, such as a table, a log, or code, keeps `overflow-y: auto`, and so does a
-  context menu. Rejected: `scrollbar-gutter`, which moves the content in WebKit.
+  context menu. Rejected: `scrollbar-gutter` outside Firefox, because it moves the
+  content in WebKit.
 - An empty state has one primary action, named as a verb and a noun ("Create channel").
 - An open that lands on the tab already in focus changes nothing, so the tab and the
   frame of its split flash once: a primary fill and line on the tab, and a 1 px primary

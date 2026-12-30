@@ -295,6 +295,24 @@ export const sideGaps = (
 };
 
 /**
+ * Sizes the box to show all of its content, then to scroll it.
+ * @returns the room beside the element in each case.
+ */
+export const scrollGaps = (
+  el: Element,
+  box: HTMLElement,
+): Record<"fits" | "scrolls", { left: number; right: number }> => {
+  box.style.flex = "none";
+  box.style.maxHeight = "none";
+  box.style.height = `${2 * box.scrollHeight}px`;
+  if (box.scrollHeight > box.clientHeight) throw new Error("the box does not fit");
+  const fits = sideGaps(el, box);
+  box.style.height = `${Math.floor(el.getBoundingClientRect().height / 2)}px`;
+  if (box.scrollHeight <= box.clientHeight) throw new Error("the box does not scroll");
+  return { fits, scrolls: sideGaps(el, box) };
+};
+
+/**
  * @returns the text that a triple click on the element selects while the body turns
  * selection off, as the Console does.
  */

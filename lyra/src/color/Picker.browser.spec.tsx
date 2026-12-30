@@ -25,7 +25,7 @@ import {
   useRef,
 } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page, server, userEvent } from "vitest/browser";
 
 import { Button } from "@/button";
 import { Color } from "@/color";
@@ -36,7 +36,7 @@ import { Flex } from "@/flex";
 import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { Menu } from "@/menu";
-import { renderThemed, treatment } from "@/styletest";
+import { renderThemed, scrollGaps, treatment, withScrollbars } from "@/styletest";
 import { Theming } from "@/theming";
 
 const COLORS: Color.Named[] = Array.from({ length: 10 }, (_, i) => ({
@@ -568,6 +568,19 @@ describe("Picker", () => {
       palettes.scrollTop = palettes.scrollHeight;
       await expect.poll(() => palettes.scrollTop).toBeGreaterThan(0);
       expect(rectOf(footer).bottom).toBeCloseTo(bottom, 0);
+    });
+
+    it("should keep the place of its colors when the palettes start to scroll", async () => {
+      await withScrollbars(async () => {
+        const picker = await renderLibrary();
+        const palettes = picker.querySelector(`.${CSS.BE("color-picker", "palettes")}`);
+        const grid = picker.querySelector(`.${CSS.BE("color-picker", "grid")}`);
+        assert(palettes instanceof HTMLElement && grid != null);
+        const { fits, scrolls } = scrollGaps(grid, palettes);
+        expect(scrolls).toEqual(fits);
+        // Only WebKit shows a scroll bar here.
+        if (server.browser === "webkit") expect(fits.right).toBe(fits.left);
+      });
     });
 
     it("should give what replaces the footer's create item the same box", async () => {
