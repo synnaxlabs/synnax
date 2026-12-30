@@ -320,7 +320,8 @@ works the data out at each read, so all of it is in the current unit, and each
 automation of the output keeps the old one (§3.5). The first unit of an output converts
 nothing: it says what the results already are, so the calculation gets 65535 for its
 output, as an automation does for a channel that it writes (§3.8). A calculation made
-for a channel that has a unit converts to it.
+for a channel that has a unit converts to it, and a later change of the unit drops the
+entry of the output, so its result converts from then on.
 
 **A first unit** on a channel with none converts nothing. The old data stays unlabeled,
 and the channel page offers to label it. It makes the plan of §3.5 too, which lists each

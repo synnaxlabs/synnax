@@ -21,10 +21,9 @@ import (
 
 // AdoptUnits makes each calculation that uses a channel of labels which gets its first
 // unit ignore that unit, so its results do not change. The expression has numbers from
-// before the unit, such as 50psi beside a channel in bar, and the unit of an output
-// says
-// what its samples are already in. A calculation that keep accepts does not change, and
-// nil keep accepts none.
+// before the unit, such as 50psi beside a channel in bar, and the first unit of an
+// output says what its samples are already in. A calculation that keep accepts does not
+// change, and nil keep accepts none.
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
