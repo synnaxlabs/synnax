@@ -156,12 +156,10 @@ export const useClipboard = ({
     if (nodes.length === 0 && edges.length === 0) return null;
     e.preventDefault();
     const json = JSON.stringify(createPayload(items, Text.looksIn(client, items)));
+    const text = `${strings.count(nodes.length, "node")}, ${strings.count(edges.length, "edge")}`;
     e.clipboardData.setData(MIME, json);
-    e.clipboardData.setData(
-      "text/plain",
-      `${strings.count(nodes.length, "node")}, ${strings.count(edges.length, "edge")}`,
-    );
-    remember(json);
+    e.clipboardData.setData("text/plain", text);
+    remember(json, text);
     return [...nodes, ...edges].map(({ key }) => key);
   };
 

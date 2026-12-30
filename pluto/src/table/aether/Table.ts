@@ -58,6 +58,8 @@ type Part = render.Element<PartLayoutContext, render.BoxedLayout | null, unknown
   textStyle?: () => draw2d.TextStyle;
   /** Starts the stream that the part reports on, as its first layout does. */
   start?: () => void;
+  /** The value that the part draws, as text. */
+  text?: string;
 };
 
 const isPart = render.isElement<
@@ -113,6 +115,12 @@ export class Cell
     return this.parts.find((part) => part.textStyle != null)?.textStyle?.();
   }
 
+  /** The value that the cell draws, or an empty string when it draws none. */
+  get text(): string {
+    for (const { text } of this.parts) if (text != null) return text;
+    return "";
+  }
+
   layout(ctx: CellLayoutContext): CellLayout | null {
     const area = ctx.areaOf(this);
     if (area == null) {
@@ -155,6 +163,17 @@ export class Cell
   }
 }
 
+export const tableMethodsZ = {
+  /**
+   * Returns the value that each of the cells draws, by the key of the cell. A cell that
+   * draws none is absent.
+   */
+  texts: z.function({
+    input: z.tuple([z.array(z.string())]),
+    output: z.record(z.string(), z.string()),
+  }),
+};
+
 /** Where a row or a column is along its axis, in the table's own coordinates. */
 interface Span {
   start: number;
@@ -181,10 +200,20 @@ interface InternalState {
   view: render.DamageView<CellLayoutContext, CellLayout | null>;
 }
 
-export class Table extends aether.Composite<typeof tableStateZ, InternalState, Cell> {
+export class Table
+  extends aether.Composite<
+    typeof tableStateZ,
+    InternalState,
+    Cell,
+    typeof tableMethodsZ
+  >
+  implements aether.HandlersFromSchema<typeof tableMethodsZ>
+{
   static readonly TYPE = "Table";
   static readonly stateZ = tableStateZ;
+  static readonly methodsZ = tableMethodsZ;
   override schema = Table.stateZ;
+  override methods = Table.methodsZ;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i, state } = this;
@@ -247,6 +276,17 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
         return isCut ? { box: area, clip } : { box: area };
       },
     };
+  }
+
+  texts(cells: string[]): Record<string, string> {
+    const keys = new Set(cells);
+    const texts: Record<string, string> = {};
+    for (const cell of this.children) {
+      if (!keys.has(cell.key)) continue;
+      const { text } = cell;
+      if (text !== "") texts[cell.key] = text;
+    }
+    return texts;
   }
 
   /** The text style of the first cell that sets one. */

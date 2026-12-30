@@ -330,6 +330,15 @@ export class Value
     return this.state.box;
   }
 
+  /**
+   * The last value with all its decimals, or an empty string before one arrives. Other
+   * programs read it as a number, so an exponent has a plain E.
+   */
+  get text(): string {
+    const value = this.internal.live.source.value().data;
+    return Number.isNaN(value) ? "" : this.format(value).replace("ᴇ", "E");
+  }
+
   private get missing(): Missing | undefined {
     if (!this.internal.sparkline?.empty) return undefined;
     return this.state.received ? "numbers" : "samples";

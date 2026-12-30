@@ -46,9 +46,7 @@ var _ = Describe("Stored samples of an input", func() {
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: dataType,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 
@@ -602,9 +600,7 @@ var _ = Describe("Stored samples of an input", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &virtual)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &virtual)
 		d, t := joined(MustSucceed(
 			calculation.SamplesBefore(ctx, node.Framer, virtual, telem.TimeStampMax, 1),
 		))
