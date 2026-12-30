@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xjson "github.com/synnaxlabs/x/json"
@@ -1290,13 +1291,14 @@ var _ = Describe("Scan task", func() {
 			configured, t := scan(ctx)
 			limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 			defer cancel()
+			answerTo := tasktestutil.HearAnswers(statusSvc, t)
 			Expect(configured.Exec(limited, task.Command{
 				Type: "browse",
 				Key:  "browse",
 				Args: msgpack.EncodedJSON{"broker": dev.Key, "duration": 50},
 			})).To(Succeed())
 			expectReply(
-				answered(ctx, t, "browse"),
+				answerTo(ctx, "browse"),
 				"Failed to execute command",
 				Equal(context.DeadlineExceeded.Error()),
 			)
@@ -1517,16 +1519,13 @@ var _ = Describe("Scan task", func() {
 		It("Should answer a command it does not support with an error",
 			func(ctx SpecContext) {
 				configured, t := scan(ctx)
-				Expect(configured.Exec(ctx, task.Command{Type: "reboot", Key: "x"})).
-					To(Succeed())
-				Eventually(func(g Gomega) {
-					stat := taskStatus(ctx, t)
-					g.Expect(stat.Details.Cmd).To(Equal("x"))
-					g.Expect(stat.Variant).To(Equal(status.VariantError))
-					g.Expect(stat.Description).To(Equal(
-						"The task does not accept the 'reboot' command.",
-					))
-				}).Should(Succeed())
+				stat := answer(
+					ctx, configured, t, task.Command{Type: "reboot", Key: "x"},
+				)
+				Expect(stat.Variant).To(Equal(status.VariantError))
+				Expect(stat.Description).To(Equal(
+					"The task does not accept the 'reboot' command.",
+				))
 			},
 		)
 	})

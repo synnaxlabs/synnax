@@ -11,6 +11,7 @@ package copy
 
 import (
 	"context"
+	"io"
 	"slices"
 	"uuid"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/readback"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -108,7 +110,10 @@ type there struct {
 	here uuid.UUID
 }
 
-var _ engine.Remote = (*there)(nil)
+var (
+	_ engine.Remote   = (*there)(nil)
+	_ readback.Remote = (*there)(nil)
+)
 
 // Stream implements engine.Remote.
 func (t *there) Stream(
@@ -119,7 +124,16 @@ func (t *there) Stream(
 	return t.Core.Stream[writer.Request, writer.Response](ctx, path, codec)
 }
 
-// TimesWithData implements engine.Remote.
+// Download implements readback.Remote.
+func (t *there) Download(
+	ctx context.Context,
+	path, contentType string,
+	req readback.ReadRequest,
+) (io.ReadCloser, error) {
+	return t.Core.Download(ctx, path, contentType, req)
+}
+
+// TimesWithData implements engine.Remote and readback.Remote.
 func (t *there) TimesWithData(
 	ctx context.Context,
 	key channel.Key,

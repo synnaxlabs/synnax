@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // RunnerConfig is the configuration for a Runner.
@@ -57,6 +58,11 @@ type RunnerConfig struct {
 	//
 	// [REQUIRED]
 	Open func(ctx context.Context) (run func(ctx context.Context) error, err error)
+	// Exec runs a command other than start and stop, as Exec of CommanderConfig does,
+	// whether or not the task runs.
+	//
+	// [OPTIONAL] - By default, the Runner supports no other command.
+	Exec func(ctx context.Context, cmd task.Command) (msgpack.EncodedJSON, error)
 	// EndRun asks the current run to finish its work and return. A stop calls it and
 	// leaves the ctx of the run live. It must not block, and never runs during Open.
 	//
@@ -77,6 +83,7 @@ func (c RunnerConfig) Override(other RunnerConfig) RunnerConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Open = override.Nil(c.Open, other.Open)
+	c.Exec = override.Nil(c.Exec, other.Exec)
 	c.EndRun = override.Nil(c.EndRun, other.EndRun)
 	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
 	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
@@ -104,6 +111,8 @@ func (c RunnerConfig) Validate() error {
 type Runner struct {
 	status *StatusHandler
 	cfg    RunnerConfig
+	// commands runs the commands of cfg.Exec, and is nil without one.
+	commands *Commander
 	// lifecycle holds a token while a start or a stop runs, so Open never runs while
 	// the previous run still releases its resources.
 	lifecycle chan struct{}
@@ -155,17 +164,33 @@ func NewRunner(cfgs ...RunnerConfig) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Runner{
+	r := &Runner{
 		cfg:       cfg,
 		status:    NewStatusHandler(cfg.DB, cfg.Status, cfg.Task),
 		lifecycle: make(chan struct{}, 1),
 		started:   make(chan struct{}, 1),
-	}, nil
+	}
+	if cfg.Exec == nil {
+		return r, nil
+	}
+	if r.commands, err = NewCommander(CommanderConfig{
+		Instrumentation: cfg.Instrumentation,
+		Status:          r.status,
+		Exec:            cfg.Exec,
+		Message:         "Command executed successfully",
+		FaultGuard:      cfg.FaultGuard,
+	}); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // Exec implements Task. Start and stop answer the command with a status, failures
 // included, so Exec returns an error only when that status was not written. A stop
-// waits for Run to end the run.
+// waits for Run to end the run. Any other command goes to Exec of the configuration in
+// the background, and Exec returns at once. Those commands run in the order that Exec
+// gets them, each within the time limit of ctx, which starts when the command gets its
+// turn.
 func (r *Runner) Exec(ctx context.Context, cmd task.Command) error {
 	var err, answerErr error
 	switch cmd.Type {
@@ -174,7 +199,10 @@ func (r *Runner) Exec(ctx context.Context, cmd task.Command) error {
 	case stopCommandType:
 		err, answerErr = r.stop(ctx, cmd.Key)
 	default:
-		return ErrUnsupportedCommand
+		if r.commands == nil {
+			return ErrUnsupportedCommand
+		}
+		return r.commands.Exec(ctx, cmd)
 	}
 	if answerErr != nil {
 		return errors.Combine(err, answerErr)
@@ -191,8 +219,23 @@ func (r *Runner) Exec(ctx context.Context, cmd task.Command) error {
 // Run implements Task. It runs each run that a start opens, one at a time, until ctx
 // ends. A run that ends on its own gets an error status, written on ctx. When ctx ends,
 // the current run ends with no status, and a run that Run did not reach runs on the
-// ended ctx, so that it releases what Open acquired.
+// ended ctx, so that it releases what Open acquired. Run also runs the commands of Exec
+// of the configuration until ctx ends.
 func (r *Runner) Run(ctx context.Context) error {
+	if r.commands == nil {
+		r.runAll(ctx)
+		return nil
+	}
+	var g errgroup.Group
+	g.Go(func() error {
+		r.runAll(ctx)
+		return nil
+	})
+	g.Go(func() error { return r.commands.Run(ctx) })
+	return g.Wait()
+}
+
+func (r *Runner) runAll(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -202,7 +245,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			if a, runCtx := r.claim(ctx); a != nil {
 				r.execute(runCtx, a)
 			}
-			return nil
+			return
 		case <-r.started:
 		}
 		a, runCtx := r.claim(ctx)
@@ -249,8 +292,17 @@ func (r *Runner) execute(ctx context.Context, a *activeRun) {
 // Stop implements Task. It waits for a start in progress, ends the current run, waits
 // for it, and returns its error. It writes no status. Run must be running, or must have
 // returned, unless ctx already ended. When ctx ends during a start, the run of that
-// start ends with the ctx of Run.
+// start ends with the ctx of Run. Stop also cancels the commands of Exec of the
+// configuration and waits for them to return.
 func (r *Runner) Stop(ctx context.Context) error {
+	err := r.stopRun(ctx)
+	if r.commands != nil {
+		err = errors.Combine(err, r.commands.Stop(ctx))
+	}
+	return err
+}
+
+func (r *Runner) stopRun(ctx context.Context) error {
 	select {
 	case r.lifecycle <- struct{}{}:
 	case <-ctx.Done():

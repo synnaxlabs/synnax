@@ -68,6 +68,17 @@ class Span(BaseModel):
     time_range: telem.TimeRange
 
 
+class ReadBackArgs(BaseModel):
+    """Are the arguments of the command that brings back the samples that the other Core
+    holds and this Core does not.
+
+    Attributes:
+        time_range: Holds the samples to read back. Absent to stop a read-back.
+    """
+
+    time_range: telem.TimeRange | None = None
+
+
 class PlannedProject(BaseModel):
     """Is where the copies of the channels of a project go.
 
@@ -152,6 +163,8 @@ class Details(BaseModel):
         lost: Are the channels on this Core that the other Core lost when it was rebuilt
             from a backup, and whose copy the task has not made again.
         deletes: Holds the deletes that the other Core has not made, oldest first.
+        read_back: Holds the samples that a person asked to read back from the other
+            Core. Absent when they are back.
     """
 
     task: task_.Key
@@ -168,6 +181,7 @@ class Details(BaseModel):
         default_factory=list
     )
     deletes: list[Span] = Field(default_factory=list)
+    read_back: telem.TimeRange | None = None
 
 
 class Plan(BaseModel):

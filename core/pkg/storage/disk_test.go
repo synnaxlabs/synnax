@@ -309,6 +309,17 @@ var _ = Describe("Free space of the disk", func() {
 			storage.LayerConfig{DiskReserve: new(telem.Size(0))}, telem.Size(0)),
 	)
 
+	DescribeTable("Should tell whether there is room for a write that nobody waits for",
+		func(free, reserve telem.Size, hasRoom bool) {
+			space := storage.DiskSpace{Size: total, Free: free, Reserve: reserve}
+			Expect(space.HasBackgroundRoom()).To(Equal(hasRoom))
+		},
+		Entry("above twice the reserve", 2*gb+1, gb, true),
+		Entry("at twice the reserve", 2*gb, gb, false),
+		Entry("below the reserve", gb/2, gb, false),
+		Entry("with a reserve of zero", telem.Size(1), telem.Size(0), true),
+	)
+
 	DescribeTable("Should tell no space without a disk", func(
 		ctx SpecContext,
 		cfg storage.LayerConfig,
