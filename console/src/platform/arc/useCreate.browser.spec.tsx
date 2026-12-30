@@ -53,7 +53,7 @@ const clickCreate = async () => {
 
 // Fills the name of the open modal, picks Module when module is set, and clicks Create.
 const submit = async (name: string, module = false) => {
-  const input = await screen.findByLabelText("Arc name");
+  const input = await screen.findByLabelText("Name *");
   fireEvent.change(input, { target: { value: name } });
   if (module) fireEvent.click(await screen.findByText("Module"));
   await clickCreate();
@@ -69,7 +69,7 @@ describe("arc useCreate", () => {
   it("should reject an empty name with a validation error", async () => {
     const { open } = await setup();
     await open();
-    await waitFor(() => expect(screen.getByLabelText("Arc name")).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText("Name *")).toBeTruthy());
     await clickCreate();
     await waitFor(() => expect(screen.getByText("Name is required")).toBeTruthy());
   });

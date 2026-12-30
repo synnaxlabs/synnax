@@ -94,7 +94,7 @@ class Surface(ResourceClient):
         Assumes the modal is already open and visible.
         """
         modal = self.layout.page.locator(CREATE_MODAL_SELECTOR)
-        name_input = modal.get_by_label("Range name", exact=True)
+        name_input = modal.get_by_label("Name *", exact=True)
         name_input.fill(name)
 
         if stage is not None:

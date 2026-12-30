@@ -113,6 +113,6 @@ describe("CAN.Bus.Select", async () => {
     );
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect CAN bus"));
-    expect(await screen.findByPlaceholderText("Name")).toBeTruthy();
+    expect(await screen.findByLabelText("Name *")).toBeTruthy();
   });
 });

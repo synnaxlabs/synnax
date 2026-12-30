@@ -31,7 +31,7 @@ const createOnRunningRack = async (
 };
 
 const fill = async (name: string, host: string): Promise<void> => {
-  fireEvent.change(await screen.findByPlaceholderText("Name"), {
+  fireEvent.change(await screen.findByLabelText("Name *"), {
     target: { value: name },
   });
   fireEvent.change(screen.getByLabelText(/^Host/), { target: { value: host } });

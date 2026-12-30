@@ -29,7 +29,7 @@ describe("Logix.Controller commands", () => {
     });
     await openCommandPalette("Connect Allen");
     await selectCommand(NAME);
-    expect(await screen.findByPlaceholderText("Name")).toBeTruthy();
+    expect(await screen.findByLabelText("Name *")).toBeTruthy();
   });
 
   it("should withhold the connect command from a viewer", async () => {

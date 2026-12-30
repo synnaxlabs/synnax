@@ -1796,7 +1796,7 @@ describe("ICD editor", () => {
       fireEvent.click(
         await screen.findByRole("option", { name: "Create enumeration" }),
       );
-      const input = await screen.findByLabelText<HTMLInputElement>("Enumeration name");
+      const input = await screen.findByLabelText<HTMLInputElement>("Name *");
       expect(input.value).toBe(name);
       fireEvent.click(findLastButton("Create"));
       await waitFor(async () => {

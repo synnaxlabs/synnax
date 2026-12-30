@@ -33,7 +33,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.hold(900);
   await session.click(create, { text: true, zoom: false });
 
-  const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
+  const name = page
+    .locator(capture.MODAL)
+    .getByLabel("Name *", { exact: true })
+    .first();
   await session.waitFor(name);
   await session.hold(600);
   await session.zoom(page.locator(capture.MODAL).first());

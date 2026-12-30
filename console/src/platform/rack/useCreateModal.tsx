@@ -11,7 +11,6 @@ import { rack, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Note } from "@synnaxlabs/lyra/note";
@@ -30,6 +29,7 @@ interface NameProps {
 const Name = ({ onCreated }: NameProps): ReactElement => {
   const client = Synnax.use();
   const [name, setName] = useState("");
+  const [error, setError] = useState<string>();
   const mounted = useRef(true);
   useEffect(
     () => () => {
@@ -46,18 +46,21 @@ const Name = ({ onCreated }: NameProps): ReactElement => {
   });
   // a user who cannot delete keys could not clean up a key created after a close
   Modals.useBusy(create.variant === "loading");
+  const handleCreate = (): void => {
+    const trimmed = name.trim();
+    if (trimmed === "") return setError("Name is required");
+    create.update({ name: trimmed });
+  };
   return (
     <>
       <Modal.Body>
-        <Input.Text
-          level="h3"
-          variant="text"
+        <Modals.NameInput
           value={name}
-          onChange={setName}
-          placeholder="Name"
-          aria-label="Driver name"
-          autoFocus
-          full="x"
+          error={error}
+          onChange={(next) => {
+            setName(next);
+            setError(undefined);
+          }}
         />
       </Modal.Body>
       <Modal.Footer>
@@ -65,8 +68,8 @@ const Name = ({ onCreated }: NameProps): ReactElement => {
           <Button.Button
             variant="filled"
             status={status.keepVariants(create.variant, "loading")}
-            disabled={client == null || name.trim() === ""}
-            onClick={() => create.update({ name: name.trim() })}
+            disabled={client == null}
+            onClick={handleCreate}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
           >

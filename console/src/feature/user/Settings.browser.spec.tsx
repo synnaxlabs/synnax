@@ -325,7 +325,7 @@ describe("User.KeySettings", () => {
     await screen.findByText("No API keys");
     fireEvent.click(findButton("Create key"));
     const name = uniqueName("key");
-    await type("Key name", name);
+    await type("Name", name);
     // Create waits for the expiry choices.
     await screen.findByText("Custom");
     fireEvent.click(findButton("Create"));

@@ -93,11 +93,7 @@ const Internal = ({
       </Modal.Header>
       <Form.Form<typeof configurablePropertiesZ> {...methods}>
         <Modal.Body align="stretch" gap="large">
-          <Form.TextField
-            inputProps={{ autoFocus: true, level: "h2", variant: "text" }}
-            label="Name"
-            path={path.name}
-          />
+          <Modals.NameField path={path.name} />
           <Flex.Box gap="small">
             <Form.TextField label="Identifier" path={path.identifier} required />
             <Text.Text level="small" color={9}>

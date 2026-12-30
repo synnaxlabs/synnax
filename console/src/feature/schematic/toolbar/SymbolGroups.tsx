@@ -39,7 +39,6 @@ export const useCreateGroup = (): ((
       initialValue: "",
       allowEmpty: false,
       title: "Schematic.Symbol.Folder.Create",
-      label: "Folder name",
       icon: <Icon.Group />,
       action: "Create",
       alternative: offerImport

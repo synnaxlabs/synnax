@@ -68,7 +68,7 @@ const openModal = async (
     extra:
       onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
   });
-  await screen.findByLabelText("Channel name");
+  await screen.findByLabelText("Name *");
   // The expression editor suspends until Monaco loads, and Monaco draws its text layer
   // after the editor mounts. A suspension during the synchronous act of a later
   // fireEvent fails the test.
@@ -97,7 +97,7 @@ const editor = (): HTMLElement => {
 const expressionText = (): string => editor().textContent.replaceAll("\u00a0", " ");
 
 const nameInput = (): HTMLInputElement =>
-  screen.getByLabelText<HTMLInputElement>("Channel name");
+  screen.getByLabelText<HTMLInputElement>("Name *");
 
 const typeName = (value: string): void => {
   fireEvent.change(nameInput(), { target: { value } });
@@ -109,7 +109,7 @@ const typeExpression = async (text: string): Promise<void> => {
 };
 
 const waitForClose = async (): Promise<void> =>
-  await waitFor(() => expect(screen.queryByLabelText("Channel name")).toBeNull());
+  await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());
 
 const pressCreate = async (): Promise<void> => {
   await act(async () => {
@@ -234,7 +234,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       expect(
         screen.getByText("Expression must contain a return statement"),
       ).toBeTruthy();
-      expect(screen.getByLabelText("Channel name")).toBeTruthy();
+      expect(screen.getByLabelText("Name *")).toBeTruthy();
     });
   });
 

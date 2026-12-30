@@ -69,6 +69,7 @@ const longestHelp = (max: TimeSpan | null): string =>
 
 const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const [name, setName] = useState("");
+  const [nameError, setNameError] = useState<string>();
   const clock = useClock();
   const [opened] = useState(() => clock());
   // Each open of the dialog reads the limit again.
@@ -118,6 +119,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
     creating.current = false;
   };
   const handleCreate = (): void => {
+    if (empty) setNameError("Name is required");
     if (creating.current || !loaded || empty || customError != null) return;
     creating.current = true;
     void create();
@@ -125,21 +127,18 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   return (
     <>
       <Modal.Body>
-        <Input.Text
-          level="h2"
-          variant="text"
+        <Modals.NameInput
           value={name}
-          onChange={setName}
+          error={nameError}
+          helpText="Name the key after the script or service that uses it."
+          onChange={(next) => {
+            setName(next);
+            setNameError(undefined);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") handleCreate();
           }}
-          placeholder="Name"
-          aria-label="Key name"
-          autoFocus
         />
-        <Text.Text level="small" color={9}>
-          Name the key after the script or service that uses it.
-        </Text.Text>
         {limit.variant === "error" && (
           <Status.Summary
             variant="error"
@@ -188,7 +187,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
           <Button.Button
             variant="filled"
             status={status.keepVariants(variant, "loading")}
-            disabled={!loaded || empty}
+            disabled={!loaded}
             onClick={handleCreate}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut

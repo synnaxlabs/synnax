@@ -29,7 +29,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.settleWall(3000);
 
     await capture.commandPalette(session, "Create project");
-    const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
+    const name = page
+      .locator(capture.MODAL)
+      .getByLabel("Name *", { exact: true })
+      .first();
     await session.waitFor(name);
     await name.fill("Coldflow Campaign");
     await capture.clickButton(session, "Create");

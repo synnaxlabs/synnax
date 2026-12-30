@@ -191,7 +191,7 @@ const open = async (shown: string): Promise<void> => {
 const openCreate = async (): Promise<void> => {
   await open("Select a certificate");
   fireEvent.click(await screen.findByText("Create certificate"));
-  await screen.findByLabelText("Certificate name");
+  await screen.findByLabelText("Name *");
 };
 
 // A required field's label ends in an asterisk.
@@ -380,10 +380,7 @@ describe("Certificate.Field", () => {
     fireEvent.click(
       await screen.findByRole("option", { name: `Create certificate "${name}"` }),
     );
-    expect(await screen.findByLabelText("Certificate name")).toHaveProperty(
-      "value",
-      name,
-    );
+    expect(await screen.findByLabelText("Name *")).toHaveProperty("value", name);
   });
 
   it("hides the create option for a certificate name in another case", async () => {
@@ -428,10 +425,7 @@ describe("Certificate.Field", () => {
   it("opens the create dialog with the default name and focuses the certificate", async () => {
     const { defaultName } = await renderField();
     await openCreate();
-    expect(screen.getByLabelText("Certificate name")).toHaveProperty(
-      "value",
-      defaultName,
-    );
+    expect(screen.getByLabelText("Name *")).toHaveProperty("value", defaultName);
     await waitFor(() =>
       expect(document.activeElement).toBe(getPEMInput("Certificate")),
     );
@@ -554,7 +548,7 @@ describe("Certificate.Field", () => {
     const existing = await createStored();
     const { onChange, statuses } = await renderField();
     await openCreate();
-    const name = screen.getByLabelText("Certificate name");
+    const name = screen.getByLabelText("Name *");
     fireEvent.change(name, { target: { value: existing.name } });
     typeInto("Certificate", CERTIFICATE.pem);
     fireEvent.click(findButton("Create"));
@@ -676,7 +670,7 @@ describe("Certificate.Field", () => {
     await open(c.name);
     fireEvent.click(await screen.findByText("Create certificate"));
     fireEvent.click(findButton("Cancel"));
-    await waitFor(() => expect(screen.queryByLabelText("Certificate name")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());
     await act(async () => {});
     expect(onChange).not.toHaveBeenCalled();
     await findDialogTriggerByText(c.name);
@@ -708,7 +702,7 @@ describe("Certificate.Field", () => {
   it("offers no file to a field with no rack", async () => {
     await renderField();
     await openCreate();
-    await screen.findByLabelText("Certificate name");
+    await screen.findByLabelText("Name *");
     expect(screen.queryByText("File on Driver")).toBeNull();
   });
 

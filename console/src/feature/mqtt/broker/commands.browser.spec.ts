@@ -24,6 +24,6 @@ describe("MQTT.Broker commands", () => {
     });
     await openCommandPalette("Connect an MQTT");
     await selectCommand("Connect an MQTT broker");
-    expect(await screen.findByPlaceholderText("Name")).toBeTruthy();
+    expect(await screen.findByLabelText("Name *")).toBeTruthy();
   });
 });

@@ -11,7 +11,6 @@ import { type panel, status, UnexpectedError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -55,18 +54,7 @@ const Create = ({ close }: Modals.ContentProps<Record<never, never>, void>) => {
       <Modal.Header icon={<Icon.Project />}>Project.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof Project.formSchema> {...form}>
-          <Form.Field path={path.name} showLabel={false} padHelpText={false}>
-            {(p) => (
-              <Input.Text
-                placeholder="Name"
-                aria-label="Project name"
-                variant="text"
-                autoFocus
-                level="h3"
-                {...p}
-              />
-            )}
-          </Form.Field>
+          <Modals.NameField path={path.name} />
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>

@@ -14,7 +14,6 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import type { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -37,14 +36,7 @@ export interface CreateModalParams {
   initialValues?: Partial<z.infer<typeof Arc.formSchema>>;
 }
 
-const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  autoFocus: true,
-  placeholder: "Name",
-  "aria-label": "Arc name",
-  level: "h2",
-  variant: "text",
-  selectOnFocus: true,
-};
+const NAME_INPUT_PROPS = { selectOnFocus: true } as const;
 
 const Create = ({
   initialValues,
@@ -68,11 +60,7 @@ const Create = ({
       <Modal.Header icon={<Icon.Arc />}>Arc.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof Arc.formSchema> {...form}>
-          <Form.TextField
-            path={path.name}
-            showLabel={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
+          <Modals.NameField path={path.name} inputProps={NAME_INPUT_PROPS} />
           <Form.Field path={path.type} label="Type" full="x">
             {({ value, onChange }) => (
               <Select.Buttons value={value} onChange={onChange} variant="card" full="x">

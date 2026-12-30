@@ -25,14 +25,6 @@ import { Modals } from "@/platform/modals";
 
 const path = User.formPath;
 
-const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  variant: "text",
-  level: "h2",
-  autoFocus: true,
-  placeholder: "Full name",
-  full: "x",
-};
-
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
   placeholder: "None",
   full: "x",
@@ -81,11 +73,7 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
       <Modal.Body>
         <Form.Form<typeof User.formSchema> {...form}>
           <Flex.Box y>
-            <Form.TextField
-              path={path.name}
-              label="Name"
-              inputProps={NAME_INPUT_PROPS}
-            />
+            <Modals.NameField path={path.name} label="Full name" />
             <Form.TextField
               path={path.username}
               label="Username"

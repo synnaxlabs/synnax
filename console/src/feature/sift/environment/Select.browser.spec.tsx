@@ -69,7 +69,7 @@ describe("Sift.Environment.Select", () => {
     await renderSelect("");
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect Sift"));
-    expect(await screen.findByPlaceholderText("Name")).toBeTruthy();
+    expect(await screen.findByLabelText("Name *")).toBeTruthy();
   });
 
   it("should offer the connect form to a user who may create only environments", async () => {

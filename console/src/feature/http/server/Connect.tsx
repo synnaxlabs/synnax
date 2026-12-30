@@ -95,13 +95,8 @@ const Connect = ({
       <Modal.Header icon={<Icon.Logo.HTTP />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={formPath.name}
-            showLabel={false}
-            padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
           <Form.Sections>
+            <Device.NameSection />
             <Form.Section title="Connection">
               <Address.Field
                 path={formPath.address}
@@ -184,14 +179,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
   Device.INTEGRATION_KEY,
 );
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  autoFocus: true,
-  placeholder: "Name",
-  "aria-label": "Name",
-} as const;
 
 const PLAINTEXT_PORT = 80;
 

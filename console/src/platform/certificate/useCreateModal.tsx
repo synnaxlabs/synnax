@@ -35,18 +35,6 @@ const CERTIFICATE_EXTENSIONS = ["pem", "crt", "cer", "der"];
 
 const KEY_EXTENSIONS = ["pem", "key"];
 
-const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  level: "h2",
-  variant: "text",
-  placeholder: "Name",
-  "aria-label": "Certificate name",
-};
-
-const FOCUSED_NAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  ...NAME_INPUT_PROPS,
-  autoFocus: true,
-};
-
 const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
 
 interface StoredFieldsProps {
@@ -193,13 +181,9 @@ const Create = ({
       <Modal.Header icon={<Icon.Certificate />}>Certificate.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof Certificate.createFormSchema> {...form}>
-          <Form.TextField
+          <Modals.NameField
             path={path.name}
-            showLabel={false}
-            padHelpText={false}
-            inputProps={
-              initialName === "" ? FOCUSED_NAME_INPUT_PROPS : NAME_INPUT_PROPS
-            }
+            inputProps={{ autoFocus: initialName === "" }}
           />
           {primitive.isNonZero(rack) && (
             <Form.Field<secret.Source> path={path.source} label="Source">

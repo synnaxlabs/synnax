@@ -60,7 +60,7 @@ describe("HTTP.Server.useConnectModal", () => {
 
   it("should start the cursor on the name", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
-    expect(await screen.findByLabelText("Name")).toHaveFocus();
+    expect(await screen.findByLabelText("Name *")).toHaveFocus();
   });
 
   it("should create a server in the typed table", async () => {
@@ -70,7 +70,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText("Name"), {
+    fireEvent.change(await screen.findByLabelText("Name *"), {
       target: { value: uniqueName("http_server") },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), {
@@ -111,7 +111,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.click(getSwitchInput("Client certificate"));
     fireEvent.click(await findDialogTriggerByText("Select a certificate"));
     fireEvent.click(await screen.findByText("Create certificate"));
-    const input = await screen.findByLabelText("Certificate name");
+    const input = await screen.findByLabelText("Name *");
     expect(input).toHaveProperty("value", "HTTP server client certificate");
   });
 
@@ -165,7 +165,7 @@ describe("HTTP.Server.useConnectModal", () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    const name = await screen.findByLabelText<HTMLInputElement>("Name *");
     expect(name.value).toBe("");
     pressSubmit();
     expect(await screen.findByText("Name is required")).toBeTruthy();
@@ -287,7 +287,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText("Name"), {
+    fireEvent.change(await screen.findByLabelText("Name *"), {
       target: { value: uniqueName("http_server") },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), {

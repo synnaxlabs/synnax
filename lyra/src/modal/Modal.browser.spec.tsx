@@ -91,14 +91,18 @@ describe("Modal", () => {
     expect(computed(body, "overflow-y")).toBe("auto");
   });
 
-  it("should keep a section gap under a title in a field when an error shows", async () => {
+  it("should draw an error in the gap under a field and move nothing", async () => {
     const message = "A channel named tank_time already exists";
     const Fields = () => {
       const [error, setError] = useState<string>();
       return (
         <>
-          <Input.Item helpText={error} status={error != null ? "error" : "success"}>
-            <Input.Text level="h2" variant="text" value="tank" onChange={vi.fn()} />
+          <Input.Item
+            label="Name"
+            helpText={error}
+            status={error != null ? "error" : "success"}
+          >
+            <Input.Text value="tank" onChange={vi.fn()} />
           </Input.Item>
           <Input.Item label="Description">
             <Input.Text value="" onChange={vi.fn()} />
@@ -109,23 +113,23 @@ describe("Modal", () => {
     };
     const surface = await renderModal(<Fields />);
     await document.fonts.ready;
-    const title = surface.querySelector(".lyra-input");
+    const input = surface.querySelector(".lyra-input");
     const next = screen.getByText("Description").closest(".lyra-input__item");
-    assert(title != null && next != null);
+    assert(input != null && next != null);
     const edges = () => ({
-      title: title.getBoundingClientRect().bottom,
+      input: input.getBoundingClientRect().bottom,
       next: next.getBoundingClientRect().top,
     });
     const before = edges();
-    const gap = parseFloat(resolve("var(--pluto-section-gap)", "width"));
-    expect(before.next - before.title).toBeCloseTo(gap, 0);
+    const gap = parseFloat(resolve("var(--pluto-field-gap)", "width"));
+    expect(before.next - before.input).toBeCloseTo(gap, 0);
     fireEvent.click(screen.getByText("Refuse"));
     const text = document.createRange();
     text.selectNodeContents(await screen.findByText(message));
     expect(edges()).toEqual(before);
     const { top, bottom } = text.getBoundingClientRect();
-    expect(top).toBeGreaterThanOrEqual(before.title);
-    expect(before.next - bottom).toBeGreaterThan(top - before.title);
+    expect(top).toBeGreaterThanOrEqual(before.input);
+    expect(bottom).toBeLessThanOrEqual(before.next);
   });
 
   it("should start a status that leads the footer on the content edge of the body", async () => {

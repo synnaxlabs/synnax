@@ -21,7 +21,7 @@ describe("useCreateModal", () => {
     const client = createTestClient();
     await openModal(Rack.useCreateModal, { client });
     const name = uniqueName("rack");
-    fireEvent.change(screen.getByLabelText("Driver name"), {
+    fireEvent.change(screen.getByLabelText("Name *"), {
       target: { value: name },
     });
     fireEvent.click(findButton("Create"));
@@ -30,7 +30,7 @@ describe("useCreateModal", () => {
     const keys = await client.auth.apiKeys.retrieve([rack.resourceID(created.key)]);
     expect(keys).toHaveLength(1);
     expect(shown.textContent?.startsWith("syk_")).toBe(true);
-    expect(screen.queryByLabelText("Driver name")).toBeNull();
+    expect(screen.queryByLabelText("Name *")).toBeNull();
     fireEvent.click(findButton("Done"));
     await waitFor(() => expect(screen.queryByText(/^syk_/)).toBeNull());
   });
@@ -47,7 +47,7 @@ describe("useCreateModal", () => {
         return await create(params);
       });
     await openModal(Rack.useCreateModal, { client });
-    fireEvent.change(screen.getByLabelText("Driver name"), {
+    fireEvent.change(screen.getByLabelText("Name *"), {
       target: { value: uniqueName("rack") },
     });
     fireEvent.click(findButton("Create"));
@@ -55,11 +55,11 @@ describe("useCreateModal", () => {
     fireEvent.click(findDismissButton());
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
-    expect(screen.queryByLabelText("Driver name")).not.toBeNull();
+    expect(screen.queryByLabelText("Name *")).not.toBeNull();
     release();
     await screen.findByText(/^syk_/);
     fireEvent.click(findDismissButton());
-    await waitFor(() => expect(screen.queryByLabelText("Driver name")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());
   });
 
   it("should delete the key when the modal unmounts before showing it", async () => {
@@ -75,7 +75,7 @@ describe("useCreateModal", () => {
       });
     const { unmount } = await openModal(Rack.useCreateModal, { client });
     const name = uniqueName("rack");
-    fireEvent.change(screen.getByLabelText("Driver name"), {
+    fireEvent.change(screen.getByLabelText("Name *"), {
       target: { value: name },
     });
     fireEvent.click(findButton("Create"));
@@ -90,11 +90,17 @@ describe("useCreateModal", () => {
       .toHaveLength(0);
   });
 
-  it("should not create a rack with a blank name", async () => {
-    await openModal(Rack.useCreateModal, { client: createTestClient() });
-    fireEvent.change(screen.getByLabelText("Driver name"), {
-      target: { value: "   " },
-    });
-    expect(findButton("Create").getAttribute("aria-disabled")).toBe("true");
+  it("should show an error and create no rack when the name is blank", async () => {
+    const client = createTestClient();
+    const create = vi.spyOn(client.racks, "create");
+    await openModal(Rack.useCreateModal, { client });
+    const name = screen.getByLabelText("Name *");
+    fireEvent.change(name, { target: { value: "   " } });
+    fireEvent.click(findButton("Create"));
+    await screen.findByText("Name is required");
+    expect(name).toHaveAccessibleDescription("Name is required");
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: "a" } });
+    await waitFor(() => expect(screen.queryByText("Name is required")).toBeNull());
   });
 });

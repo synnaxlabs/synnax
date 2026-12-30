@@ -57,18 +57,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
       <Modal.Header icon={<Icon.Channel />}>Channel.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof Channel.formSchema> {...form}>
-          <Form.Field path={path.name} showLabel={false} padHelpText={false}>
-            {(p) => (
-              <Input.Text
-                autoFocus
-                level="h2"
-                variant="text"
-                placeholder="Name"
-                aria-label="Channel name"
-                {...p}
-              />
-            )}
-          </Form.Field>
+          <Modals.NameField path={path.name} />
           <Flex.Box x gap="large">
             <Input.Item label="Kind">
               {/* Tab reaches each kind and Enter picks it, so the row takes no keys of

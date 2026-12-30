@@ -237,7 +237,6 @@ export const useRenameAction = <K,>(
     const name = await prompt({
       initialValue: item.name,
       title: `${typeName}.Rename`,
-      label: `${typeName} name`,
       icon: <Icon.Rename />,
     });
     if (name != null && name !== item.name)

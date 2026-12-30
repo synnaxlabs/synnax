@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modals } from "@/platform/modals";
@@ -56,11 +56,10 @@ describe("Rename", () => {
   ])("should refuse to save %s until a name is entered", async (_, initialValue) => {
     const handle = await openRename({ allowEmpty: false, initialValue });
     const save = await screen.findByRole("button", { name: "Save" });
-    expect(save.className).toContain("lyra--disabled");
     const settled = vi.fn();
     void handle.result()?.then(settled, settled);
     fireEvent.click(save);
-    await act(async () => {});
+    await screen.findByText("Name is required");
     expect(settled).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox")).toBeTruthy();
     fireEvent.change(getInput(), { target: { value: "channel_1" } });
@@ -123,13 +122,15 @@ describe("Rename", () => {
     await expect(handle.result()).resolves.toEqual("x");
   });
 
-  it("should render a custom title and name the field with no visible label", async () => {
-    await openRename({ title: "Rename Range", label: "Range name" });
-    await screen.findByText("Rename Range");
-    const input = screen.getByRole("textbox", { name: "Range name" });
-    expect(input).toHaveAttribute("placeholder", "Name");
+  it("should label the field and use the label in its error", async () => {
+    await openRename({ title: "Add topic", label: "Topic" });
+    await screen.findByText("Add topic");
+    const input = screen.getByLabelText<HTMLInputElement>("Topic *");
+    expect(input.placeholder).toEqual("");
     expect(input).toBeRequired();
-    expect(screen.queryByText("Range name")).toBeNull();
+    expect(input).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Topic is required");
   });
 
   it("should not mark the field as required when empty values are allowed", async () => {

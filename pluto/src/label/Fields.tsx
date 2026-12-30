@@ -9,36 +9,39 @@
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { createFormPath } from "@/label/queries";
 
-export interface FieldsProps extends Pick<
-  Input.TextProps,
-  "level" | "variant" | "autoFocus"
-> {}
+export interface FieldsProps {
+  /**
+   * Puts a label above the name and focuses it, as in a dialog that creates a label.
+   * Defaults to false.
+   */
+  labeled?: boolean;
+}
 
-/**
- * The color and the name of a label on one line, for the enclosing label form. The
- * props style the name.
- */
-export const Fields = (props: FieldsProps): ReactElement => (
-  <Flex.Box x align="center" gap="medium">
+const LABELED_INPUT_PROPS = { autoFocus: true } as const;
+
+const BARE_INPUT_PROPS = {
+  placeholder: "Name",
+  "aria-label": "Label name",
+  full: "x",
+} as const;
+
+/** The color and the name of a label on one line, for the enclosing label form. */
+export const Fields = ({ labeled = false }: FieldsProps): ReactElement => (
+  <Flex.Box x align={labeled ? "end" : "center"} gap="medium">
     <Form.Field path={createFormPath.color} showLabel={false} padHelpText={false}>
       {(p) => <Color.Swatch aria-label="Label color" {...p} />}
     </Form.Field>
-    <Form.Field path={createFormPath.name} showLabel={false} padHelpText={false} grow>
-      {(p) => (
-        <Input.Text
-          placeholder="Name"
-          aria-label="Label name"
-          full="x"
-          {...props}
-          {...p}
-        />
-      )}
-    </Form.Field>
+    <Form.TextField
+      path={createFormPath.name}
+      showLabel={labeled}
+      padHelpText={labeled}
+      grow
+      inputProps={labeled ? LABELED_INPUT_PROPS : BARE_INPUT_PROPS}
+    />
   </Flex.Box>
 );

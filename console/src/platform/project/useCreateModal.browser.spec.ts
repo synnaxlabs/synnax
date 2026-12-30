@@ -20,8 +20,8 @@ import { Session } from "@/session";
 const client: Synnax = createTestClient();
 
 const submitName = async (name: string): Promise<void> => {
-  await waitFor(() => expect(screen.getByLabelText("Project name")).toBeTruthy());
-  fireEvent.change(screen.getByLabelText("Project name"), {
+  await waitFor(() => expect(screen.getByLabelText("Name *")).toBeTruthy());
+  fireEvent.change(screen.getByLabelText("Name *"), {
     target: { value: name },
   });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -30,7 +30,7 @@ const submitName = async (name: string): Promise<void> => {
 describe("Project.useCreateModal", () => {
   it("renders the create form and disables Create without a client", async () => {
     await openModal(Project.useCreateModal);
-    await waitFor(() => expect(screen.getByLabelText("Project name")).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText("Name *")).toBeTruthy());
     const createBtn = await waitFor(() =>
       screen.getByRole("button", { name: "Create" }),
     );
@@ -46,7 +46,7 @@ describe("Project.useCreateModal", () => {
       const active = Session.Project.selectOptionalSelected(store.getState());
       expect(active).not.toBeUndefined();
     });
-    await waitFor(() => expect(screen.queryByLabelText("Project name")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());
 
     const active = Session.Project.selectSelected(store.getState());
     const created = await client.projects.retrieve(active);

@@ -221,7 +221,7 @@ describe("Sift.Range.useUploadModal", () => {
     await openModal(rng.name, rng.key);
     await pickDevice(scan, dev.name, listAssets([]));
     fireEvent.click(screen.getByRole("button", { name: /Create asset/ }));
-    fireEvent.change(await screen.findByLabelText("Asset name"), {
+    fireEvent.change(await screen.findByLabelText("Name *"), {
       target: { value: " Rig 2 " },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -258,14 +258,14 @@ describe("Sift.Range.useUploadModal", () => {
     await pickDevice(scan, dev.name, listAssets(["stand"]));
     await findDialogTriggerByText("stand");
     fireEvent.click(screen.getByRole("button", { name: /Create asset/ }));
-    fireEvent.change(await screen.findByLabelText("Asset name"), {
+    fireEvent.change(await screen.findByLabelText("Name *"), {
       target: { value: "   " },
     });
     const create = screen.getByRole("button", { name: "Create" });
     expect(create.getAttribute("aria-disabled")).toBe("true");
     // The prompt opens over the dialog, so its close button comes last.
     fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
-    await waitFor(() => expect(screen.queryByLabelText("Asset name")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());
     expect(await findDialogTriggerByText("stand")).toBeTruthy();
   });
 

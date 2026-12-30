@@ -58,7 +58,7 @@ describe("Sift.Environment.useConnectModal", () => {
     await renderModalOpener(Sift.Environment.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(await screen.findByPlaceholderText("Name"), {
+    fireEvent.change(await screen.findByLabelText("Name *"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), {
@@ -88,7 +88,7 @@ describe("Sift.Environment.useConnectModal", () => {
       client,
       analytics,
     });
-    fireEvent.change(await screen.findByPlaceholderText("Name"), {
+    fireEvent.change(await screen.findByLabelText("Name *"), {
       target: { value: uniqueName("sift_env") },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), {

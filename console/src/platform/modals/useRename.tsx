@@ -9,7 +9,6 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Icon } from "@synnaxlabs/lyra/icon";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -17,6 +16,7 @@ import { strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
+import { NameInput } from "@/platform/modals/NameField";
 import type { Session } from "@/session";
 
 /** An action offered in place of a name, such as an import from a file. */
@@ -32,10 +32,8 @@ export interface RenameParams {
   action?: string;
   allowEmpty?: boolean;
   initialValue?: string;
-  /** Names the field for a screen reader and in its error. Defaults to "Name". */
+  /** Labels the field and names it in its error. Defaults to "Name". */
   label?: string;
-  /** Shows while the field is empty. Defaults to "Name". */
-  placeholder?: string;
   title?: string;
   icon?: Icon.ReactElement;
   alternative?: RenameAlternative;
@@ -48,7 +46,6 @@ const Rename = ({
   action = "Save",
   allowEmpty = false,
   label = "Name",
-  placeholder = "Name",
   title = "Name",
   initialValue = "",
   icon,
@@ -73,22 +70,17 @@ const Rename = ({
     <Modal.Frame>
       <Modal.Header icon={icon}>{title}</Modal.Header>
       <Modal.Body>
-        <Input.Item helpText={error} status={error != null ? "error" : "success"}>
-          <Input.Text
-            autoFocus
-            placeholder={placeholder}
-            aria-label={label}
-            aria-required={!allowEmpty}
-            level="h2"
-            variant="text"
-            value={name}
-            onChange={(next) => {
-              setName(next);
-              setError(undefined);
-            }}
-            selectOnFocus
-          />
-        </Input.Item>
+        <NameInput
+          label={label}
+          required={!allowEmpty}
+          error={error}
+          value={name}
+          onChange={(next) => {
+            setName(next);
+            setError(undefined);
+          }}
+          selectOnFocus
+        />
       </Modal.Body>
       <Modal.Footer>
         {alternative != null && (
@@ -108,7 +100,6 @@ const Rename = ({
         <Nav.Bar.End x align="center">
           <Button.Button
             status="success"
-            disabled={!allowEmpty && blank}
             variant="filled"
             onClick={handleClick}
             command={Shortcut.SUBMIT_COMMAND}

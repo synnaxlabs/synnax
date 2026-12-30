@@ -203,7 +203,7 @@ const openAddTargets = async () => {
 const promptTopic = async (): Promise<HTMLElement> => {
   const dialog = await openAddTargets();
   fireEvent.click(await dialog.findByRole("button", { name: "Add a topic by name" }));
-  return await screen.findByPlaceholderText("Topic");
+  return await screen.findByLabelText("Topic *");
 };
 
 const addTopic = async (topic = "plant/kiln/set"): Promise<void> => {
@@ -494,7 +494,7 @@ describe("MQTT Write form", () => {
       await promptTopic();
       // The prompt opens over the dialog, so its close button comes last.
       fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
-      await waitFor(() => expect(screen.queryByPlaceholderText("Topic")).toBeNull());
+      await waitFor(() => expect(screen.queryByLabelText("Topic *")).toBeNull());
       expect(screen.getByPlaceholderText("Search topics")).toBeTruthy();
       expect((await client.icds.retrieve({ key: ic.key })).messages).toHaveLength(1);
       expect(await retrieveTargets(draft.key)).toHaveLength(1);
@@ -520,7 +520,7 @@ describe("MQTT Write form", () => {
       expect(add.getAttribute("aria-disabled")).toBe("true");
       // The prompt opens over the dialog, so its close button comes last.
       fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
-      await waitFor(() => expect(screen.queryByPlaceholderText("Topic")).toBeNull());
+      await waitFor(() => expect(screen.queryByLabelText("Topic *")).toBeNull());
       expect((await client.icds.retrieve({ key: ic.key })).messages).toHaveLength(1);
       expect(await retrieveTargets(draft.key)).toHaveLength(1);
     });
