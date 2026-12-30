@@ -2154,6 +2154,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.NI.Devices,
 				l.NI.Chassis,
 			),
+			newHandleMigration(
+				l.Project,
+				l.Label,
+				l.RBAC.Role,
+				l.RBAC.Policy,
+				l.Secret,
+				l.Certificate,
+			),
 		),
 	}); !ok(err, nil) {
 		return nil, err
