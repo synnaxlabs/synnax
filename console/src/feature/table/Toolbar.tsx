@@ -25,6 +25,7 @@ import type { ReactElement } from "react";
 import { Category } from "@/feature/table/category";
 import { Cells } from "@/feature/table/Cells";
 import {
+  AlignField,
   BordersSection,
   colorRefs,
   FillField,
@@ -189,6 +190,7 @@ const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
         {...tabProps}
         fill={resolve(format?.fillColor)}
         fillField={<FillField cellKeys={cellKeys} />}
+        alignField={<AlignField cellKeys={cellKeys} />}
         bordersSection={<BordersSection cellKeys={cellKeys} />}
         sizeSection={<SizeSection cellKeys={cellKeys} />}
       />
@@ -329,14 +331,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
                   />
                 </Input.Item>
               )}
-              {selection.has("align") && (
-                <Input.Item label="Alignment" padHelpText={false}>
-                  <Select.Flex.Alignment
-                    value={MultiEdit.common(selection.values("align"))}
-                    onChange={(align: Flex.Alignment) => selection.set("align", align)}
-                  />
-                </Input.Item>
-              )}
+              <AlignField cellKeys={cellKeys} />
             </Form.Section>
           )}
         </Form.Sections>

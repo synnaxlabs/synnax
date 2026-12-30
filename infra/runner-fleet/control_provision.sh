@@ -19,27 +19,51 @@
 
 set -euxo pipefail
 
+# A SHA-256 comes from the vendor's release page or checksum file. Change it with its
+# version. The two keys sign the APT repositories of GitHub CLI and NodeSource: when a
+# vendor replaces its key, confirm the new fingerprint, then change the hash.
 NODE_MAJOR=26
+GH_KEY_SHA256=6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b
+NODE_KEY_SHA256=b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d
 UV_VERSION=0.13.17
+UV_SHA256=aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c
+# AWS publishes no hash. Check the .sig file of the archive against the key in the AWS
+# CLI install guide, then hash the archive.
+AWS_CLI_VERSION=2.44.10
+AWS_CLI_SHA256=63c906355a263ac275dad2bc812e2c22652822575b72ee521c3771a6b7c15765
 PNPM_VERSION=12.30.1
 export DEBIAN_FRONTEND=noninteractive
+DOWNLOADS=$(mktemp -d)
+
+# Downloads URL $1 to file $2, and fails unless its SHA-256 is $3.
+fetch() {
+    curl -fsSL -o "$2" "$1"
+    echo "$3  $2" | sha256sum -c -
+}
 
 apt-get update
 apt-get install -y git curl unzip jq python3 openssl
-curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-    -o /usr/share/keyrings/githubcli-archive-keyring.gpg
+fetch https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+    /usr/share/keyrings/githubcli-archive-keyring.gpg "$GH_KEY_SHA256"
 echo "deb [signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg]" \
     "https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/gh.list
-curl -fsSL "https://deb.nodesource.com/setup_$NODE_MAJOR.x" | bash -
+fetch https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+    /usr/share/keyrings/nodesource.asc "$NODE_KEY_SHA256"
+echo "deb [signed-by=/usr/share/keyrings/nodesource.asc]" \
+    "https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" \
+    > /etc/apt/sources.list.d/nodesource.list
+apt-get update
 apt-get install -y gh nodejs
 npm install -g "pnpm@$PNPM_VERSION"
-curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
-    | env UV_INSTALL_DIR=/usr/local/bin sh
+UV_URL=https://github.com/astral-sh/uv/releases/download/$UV_VERSION
+fetch "$UV_URL/uv-x86_64-unknown-linux-gnu.tar.gz" "$DOWNLOADS/uv.tgz" "$UV_SHA256"
+tar -C /usr/local/bin --strip-components=1 --no-same-owner -xzf "$DOWNLOADS/uv.tgz"
 # Root reads the App secret with the AWS CLI, and Check - Runners reads the seats.
-curl -fsSL -o /tmp/awscli.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
-unzip -q /tmp/awscli.zip -d /tmp
-/tmp/aws/install
-rm -rf /tmp/awscli.zip /tmp/aws
+fetch "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-$AWS_CLI_VERSION.zip" \
+    "$DOWNLOADS/awscli.zip" "$AWS_CLI_SHA256"
+unzip -q "$DOWNLOADS/awscli.zip" -d "$DOWNLOADS"
+"$DOWNLOADS/aws/install"
+rm -rf "$DOWNLOADS"
 
 # Many runners start a job at once, so swap absorbs a burst of memory use.
 if [ ! -e /swapfile ]; then
@@ -83,18 +107,25 @@ cat > /usr/local/bin/control-update.sh << 'EOF'
 #!/bin/bash
 set -euo pipefail
 install=/opt/actions-runner
-latest=$(curl -fsS https://api.github.com/repos/actions/runner/releases/latest \
-    | jq -r .tag_name)
+release=$(curl -fsS https://api.github.com/repos/actions/runner/releases/latest)
+latest=$(jq -r .tag_name <<< "$release")
 latest=${latest#v}
 if [ "$(cat "$install/.control-version" 2> /dev/null)" = "$latest" ]; then
     exit 0
 fi
+file=actions-runner-linux-x64-$latest.tar.gz
+# GitHub refuses an old runner, so no version is pinned. The API gives the hash.
+digest=$(jq -er --arg file "$file" \
+    '.assets[] | select(.name == $file) | .digest' <<< "$release")
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+curl -fsSL -o "$archive" \
+    "https://github.com/actions/runner/releases/download/v$latest/$file"
+echo "${digest#sha256:}  $archive" | sha256sum -c -
 new=$(mktemp -d /opt/actions-runner.XXXXXX)
 target=$install-$latest
-url=https://github.com/actions/runner/releases/download/v$latest
 # The slots mount these files, so root must own them, not the uid in the archive.
-curl -fsSL "$url/actions-runner-linux-x64-$latest.tar.gz" \
-    | tar -C "$new" --no-same-owner -xz
+tar -C "$new" --no-same-owner -xzf "$archive"
 "$new/bin/installdependencies.sh" > /dev/null
 echo "$latest" > "$new/.control-version"
 chmod 755 "$new"
