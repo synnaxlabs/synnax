@@ -9,6 +9,7 @@
 
 import "@/input/ErrorLine.css";
 
+import pluralize from "pluralize";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -31,6 +32,15 @@ export interface ErrorLineProps {
   statuses: FieldStatus[];
   className?: string;
 }
+
+/** @returns the count of the errors and of the warnings, such as "(2 more errors)". */
+const countText = (others: FieldStatus[]): string => {
+  const counts = (["error", "warning"] as const).flatMap((variant) => {
+    const count = others.filter((s) => s.variant === variant).length;
+    return count === 0 ? [] : [`${count} more ${pluralize(variant, count)}`];
+  });
+  return `(${counts.join(", ")})`;
+};
 
 /**
  * One line of text for a grid or a list whose rows have no room for help text. It names
@@ -58,7 +68,7 @@ export const ErrorLine = ({ statuses, className }: ErrorLineProps): ReactElement
         )}
         {others.length > 0 && (
           <Text.Text level="small" color={9}>
-            {`and ${others.length} more`}
+            {countText(others)}
           </Text.Text>
         )}
       </div>

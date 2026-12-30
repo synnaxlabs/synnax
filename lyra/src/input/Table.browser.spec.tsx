@@ -1450,7 +1450,7 @@ describe("Input.Table", () => {
             ? undefined
             : { variant: "error", message: messages[y][x] },
       });
-      expect(line()).toBe("Scaled 1: Low and 2 more");
+      expect(line()).toBe("Scaled 1: Low (2 more errors)");
       expect(description(cell("Raw", "2"))).toBe("Raw 2: High");
       expect(description(cell("Scaled", "2"))).toBe("Scaled 2: Odd");
     });
@@ -1462,7 +1462,23 @@ describe("Input.Table", () => {
             ? { variant: "warning", message: "Unusual" }
             : { variant: "error", message: "Not valid" },
       });
-      expect(line()).toBe("Scaled 1: Not valid and 1 more");
+      expect(line()).toBe("Scaled 1: Not valid (1 more warning)");
+    });
+
+    it("should count the errors and the warnings apart", () => {
+      const variants = ["error", "warning"] as const;
+      renderTable({
+        value: [
+          [1, 10],
+          [2, 20],
+          [3, 30],
+        ],
+        cellStatus: ({ x, y }) =>
+          x === 0 && y === 2
+            ? undefined
+            : { variant: variants[x], message: `Bad ${y}` },
+      });
+      expect(line()).toBe("Raw 1: Bad 0 (1 more error, 3 more warnings)");
     });
 
     it("should announce an error that comes and leave no line when it goes", () => {

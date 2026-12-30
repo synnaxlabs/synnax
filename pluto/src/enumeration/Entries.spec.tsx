@@ -400,7 +400,7 @@ describe("Enumeration.Table", () => {
       renderTable({ initial: [createEntry("Open", 0), createEntry("Open", 1)] });
       commit(input("Value 2"), "0");
       const line = screen.getByText(/^Value 2: Open has the value 0/);
-      expect(line.parentElement?.textContent).toContain("and 2 more");
+      expect(line.parentElement?.textContent).toContain("(2 more warnings)");
     });
 
     it("should name the color cell of an entry with a warning, not as an error", () => {
