@@ -191,8 +191,8 @@ export const REQUEST_SIZE_LIMIT = 4 * 1024 * 1024;
 
 /**
  * The largest response body in bytes that an {@link HTTPClient} reads into memory by
- * default. It is the longest string of V8, so Node.js and Chromium could not decode a
- * larger body of one-byte characters as JSON. A download has no limit, since it streams.
+ * default. It is about the longest string of V8, so Node.js and Chromium could not
+ * decode a larger ASCII body as JSON. A download has no limit, since it streams.
  */
 export const RESPONSE_SIZE_LIMIT = 512 * 1024 * 1024;
 
@@ -305,8 +305,8 @@ const responseStreams = (): boolean =>
 
 const readAll = async (
   stream: ReadableStream<Uint8Array>,
-  // Throws for a size that is too large.
-  check?: (size: number) => void,
+  // Returns the error for a size that is too large.
+  check?: (size: number) => Error | null,
 ): Promise<Uint8Array<ArrayBuffer>> => {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
@@ -315,12 +315,11 @@ const readAll = async (
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    try {
-      check?.(size);
-    } catch (e) {
-      // The rest of the body must not arrive. Its failure would hide the size error.
-      void reader.cancel(e).catch(() => {});
-      throw e;
+    const tooLarge = check?.(size);
+    if (tooLarge != null) {
+      // Stops the rest of the body. A failure here would hide the size error.
+      void reader.cancel(tooLarge).catch(() => {});
+      throw tooLarge;
     }
     chunks.push(value);
   }
@@ -610,13 +609,13 @@ export class HTTPClient
     refuseOversize(sizeOf(request.body), url);
     const res = await send(!isStream(request.body));
     const limit = this.responseSizeLimit;
-    const checkResponse = (size: number): void => {
-      if (size <= limit) return;
-      throw new ReceiveOverflow(
-        `[freighter] the response from ${url.toString()} has more than ${limit} ` +
-          "bytes, the most that the client reads",
-      );
-    };
+    const checkResponse = (size: number): Error | null =>
+      size <= limit
+        ? null
+        : new ReceiveOverflow(
+            `[freighter] the response from ${url.toString()} has more than ${limit} ` +
+              "bytes, the most that the client reads",
+          );
     // The connection can fail after the headers arrive, while the body is read.
     return {
       ok: res.ok,
