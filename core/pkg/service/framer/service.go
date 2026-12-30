@@ -313,8 +313,7 @@ func (s *Service) FixUnits(
 }
 
 // MixedUnits returns two units, as text, when the samples of ch in ranges do not come
-// as
-// numbers in one unit under selection, and none otherwise. It returns the errors of
+// as numbers in one unit under selection, and none otherwise. It returns the errors of
 // FixUnits.
 func (s *Service) MixedUnits(
 	ctx context.Context,

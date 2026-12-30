@@ -158,6 +158,7 @@ func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 	}
 	c.mu.changes = make(map[channel.Key]telem.TimeRange)
 	c.mu.calculated = make(set.Set[channel.Key])
+	c.mu.units = make(set.Set[channel.Key])
 	publisher, err := cfg.Signals.PublishJSON(
 		ctx,
 		signals.JSONPublisherConfig[[]framer.HistoryChange]{
@@ -244,6 +245,8 @@ type coalescer struct {
 		changes map[channel.Key]telem.TimeRange
 		// calculated holds the outputs of the calculations that changed.
 		calculated set.Set[channel.Key]
+		// units holds the channels whose unit changed.
+		units set.Set[channel.Key]
 		sync.Mutex
 	}
 	// changed holds the changes to stored channels whose dependents are not found yet.
@@ -260,6 +263,9 @@ func (c *coalescer) add(_ context.Context, change framer.HistoryChange) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	merge(c.mu.changes, change.Key, change.TimeRange)
+	if change.UnitChanged {
+		c.mu.units.Add(change.Key)
+	}
 	c.signal()
 }
 
@@ -295,8 +301,9 @@ func (c *coalescer) addUnits(ctx context.Context, commit gorp.Commit) {
 			return a.SetUnit != nil || a.LabelUnit != nil
 		}) {
 			c.add(ctx, framer.HistoryChange{
-				Key:       batch.Key,
-				TimeRange: telem.TimeRangeMax,
+				Key:         batch.Key,
+				TimeRange:   telem.TimeRangeMax,
+				UnitChanged: true,
 			})
 		}
 	}
@@ -356,7 +363,7 @@ func (c *coalescer) wait(ctx context.Context) bool {
 // changes to dependents that are due, or all of them when it is the last flush. When it
 // fails to find dependents, it keeps the changes they come from for the next flush.
 func (c *coalescer) flush(ctx context.Context, last bool) {
-	ranges, calculated := c.take()
+	ranges, calculated, units := c.take()
 	for key, tr := range ranges {
 		merge(c.changed, key, tr)
 	}
@@ -395,7 +402,9 @@ func (c *coalescer) flush(ctx context.Context, last bool) {
 	}
 	changes := make([]framer.HistoryChange, 0, len(ranges))
 	for key, tr := range ranges {
-		changes = append(changes, framer.HistoryChange{Key: key, TimeRange: tr})
+		changes = append(changes, framer.HistoryChange{
+			Key: key, TimeRange: tr, UnitChanged: units.Contains(key),
+		})
 	}
 	slices.SortFunc(changes, func(a, b framer.HistoryChange) int {
 		return cmp.Compare(a.Key, b.Key)
@@ -403,19 +412,24 @@ func (c *coalescer) flush(ctx context.Context, last bool) {
 	c.Notify(ctx, changes)
 }
 
-// take returns the recorded changes and clears them.
-func (c *coalescer) take() (map[channel.Key]telem.TimeRange, set.Set[channel.Key]) {
+// take returns the recorded changes, the outputs of the calculations that changed, and
+// the channels whose unit changed, and clears them.
+func (c *coalescer) take() (
+	ranges map[channel.Key]telem.TimeRange,
+	calculated, units set.Set[channel.Key],
+) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	ranges, calculated := maps.Clone(c.mu.changes), c.mu.calculated
+	ranges, calculated, units = maps.Clone(c.mu.changes), c.mu.calculated, c.mu.units
 	clear(c.mu.changes)
 	c.mu.calculated = make(set.Set[channel.Key])
+	c.mu.units = make(set.Set[channel.Key])
 	// Every pending wake came from a change taken here.
 	select {
 	case <-c.wake:
 	default:
 	}
-	return ranges, calculated
+	return ranges, calculated, units
 }
 
 // dependents returns the calculations that depend on the channels in changed. When it

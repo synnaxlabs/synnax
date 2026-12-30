@@ -61,19 +61,25 @@ IteratorResponseVariant enum {
 }
 
 HistoryChange struct {
-    key        channel.Key     {
+    key          channel.Key     {
         @doc value "is the channel whose history changed."
     }
-    time_range telem.TimeRange {
+    time_range   telem.TimeRange {
         @doc value "holds every sample that the change added or removed."
+    }
+    unit_changed bool = false {
+        @doc value """
+            is true when the channel got another unit, or a unit of it got another
+            label. A reader then asks for the unit of the channel again.
+        """
     }
 
     @cpp omit
     @doc value """
         names a time range of a channel's history that changed: by a delete or a write
-        before the channel's newest data, or by a change to a calculation or a stored
-        channel that the channel depends on. The Core publishes lists of history changes
-        on the sy_history_change channel.
+        before the channel's newest data, by a change to a calculation or a stored
+        channel that the channel depends on, or by a change of its unit. The Core
+        publishes lists of history changes on the sy_history_change channel.
     """
     @go hand
     @go output "core/pkg/service/framer"

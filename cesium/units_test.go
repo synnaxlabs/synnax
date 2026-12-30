@@ -91,8 +91,8 @@ var _ = Describe("Units", func() {
 			TimeRange: telem.TimeRange{Start: start * s, End: (end-1)*s + 1},
 		}
 	}
-	// goOn returns a span that starts at the end of the one before it, a second
-	// before its first sample.
+	// goOn returns a span that starts at the end of the one before it, a second before
+	// its first sample.
 	goOn := func(unit uint16, start, end telem.TimeStamp) cesium.UnitRange {
 		u := span(unit, start, end)
 		u.TimeRange.Start = (start-1)*s + 1

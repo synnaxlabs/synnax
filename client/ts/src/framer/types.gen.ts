@@ -48,14 +48,19 @@ const historyChangeZSchema = z.object({
   key: channel.keyZ,
   /** timeRange holds every sample that the change added or removed. */
   timeRange: telem.timeRangeZ,
+  /**
+   * unitChanged is true when the channel got another unit, or a unit of it got another
+   * label. A reader then asks for the unit of the channel again.
+   */
+  unitChanged: z.boolean().default(false),
 });
 type HistoryChangeZSchema = typeof historyChangeZSchema;
 export interface HistoryChangeZ extends HistoryChangeZSchema {}
 /**
  * HistoryChange names a time range of a channel's history that changed: by a delete or
- * a write before the channel's newest data, or by a change to a calculation or a stored
- * channel that the channel depends on. The Core publishes lists of history changes on
- * the sy_history_change channel.
+ * a write before the channel's newest data, by a change to a calculation or a stored
+ * channel that the channel depends on, or by a change of its unit. The Core publishes
+ * lists of history changes on the sy_history_change channel.
  */
 export const historyChangeZ: HistoryChangeZ = historyChangeZSchema;
 export interface HistoryChange extends z.infer<typeof historyChangeZ> {}

@@ -433,7 +433,8 @@ TEST(CodecTests, GoldenFrames) {
                     )
                 ) << name;
                 ASSERT_EQ(got.clock, want.value("clock", 0U)) << name;
-                ASSERT_EQ(got.unit_key, want.value("unit_key", std::uint16_t{0})) << name;
+                ASSERT_EQ(got.unit_key, want.value("unit_key", std::uint16_t{0}))
+                    << name;
                 ASSERT_EQ(got.time_range, time_range_of(want)) << name;
                 ASSERT_EQ(
                     got.alignment.uint64(),

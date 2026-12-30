@@ -33,8 +33,8 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// UnitSelection names the unit that a reader gets each channel in. A channel that it does
-// not name comes in the unit that the channel has when the reader opens.
+// UnitSelection names the unit that a reader gets each channel in. A channel that it
+// does not name comes in the unit that the channel has when the reader opens.
 type UnitSelection struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// stored gives each sample in the unit that it was recorded in.

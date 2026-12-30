@@ -319,8 +319,8 @@ export class Feed {
         s
           .toStrings()
           .flatMap((str) => binary.JSON_CODEC.decodeString(str, historyChangeZ.array()))
-          .forEach(({ key, timeRange }) => {
-            if (timeRange.equals(TimeRange.MAX)) void this.renewUnit(key);
+          .forEach(({ key, timeRange, unitChanged }) => {
+            if (unitChanged) void this.renewUnit(key);
             else this.joiner.wake(this.joins.invalidate(key, timeRange));
           }),
       );
