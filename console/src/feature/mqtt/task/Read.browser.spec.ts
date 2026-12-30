@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
+import { icd, mqtt, query, type rack, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { DataType, id, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, observe, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -232,6 +232,27 @@ const sparkplugOf = (entry?: MQTT.Task.ReadEntry): MQTT.Task.SparkplugReadEntry 
 /** @returns the bindings of the first message of the first entry. */
 const retrieveBindings = async (key: string) =>
   plainOf((await retrieveEntries(key))[0]).messages[0].bindings;
+
+/**
+ * Waits until the form edits the entries to match and the Core holds the edit. It has
+ * no time limit but the test timeout, since a browser can stall for several seconds.
+ * @returns the entries that the Core holds.
+ */
+const awaitSavedEntries = async (
+  key: string,
+  matches: (entries: MQTT.Task.ReadEntry[]) => boolean,
+) => {
+  const watched = client.tasks.watch(key);
+  await observe.until(
+    watched,
+    () => watched.getCached(),
+    (cached) =>
+      query.isLive(cached) &&
+      matches(MQTT.Task.READ_SCHEMAS.config.parse(cached.config).entries),
+  );
+  await client.tasks.settled(key);
+  return await retrieveEntries(key);
+};
 
 const deploy = async (container: HTMLElement, key: string) =>
   await deployAndAwaitTask(client, container, key, MQTT.Task.READ_SCHEMAS);
@@ -612,42 +633,38 @@ describe("MQTT read form", () => {
       await dialog.findByRole("checkbox", { name: "Record temperature" }),
     );
     fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
-    const [entry] = await waitFor(async () => {
-      const entries = await retrieveEntries(draft.key);
-      expect(entries).toHaveLength(1);
-      return entries.map(plainOf);
-    });
+    const added = await awaitSavedEntries(draft.key, ({ length }) => length > 0);
+    expect(added).toHaveLength(1);
+    const entry = plainOf(added[0]);
     dialog = await openAddData();
     await scanner.answer({ data: { topics: OVEN_TOPICS, truncated: false } });
     fireEvent.click(await dialog.findByRole("checkbox", { name: "Record label" }));
     fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
-    const [temperature, label] = await waitFor(async () => {
-      const format = await client.icds.retrieve(entry.icd);
-      expect(format.name).toBe(dev.name);
-      expect(format.messages).toMatchObject([
-        {
-          key: entry.messages[0].message,
-          name: TOPIC,
-          payload: {
-            format: "json",
-            fields: [
-              { name: "temperature", pointer: "/temperature", type: "float" },
-              { name: "label", pointer: "/label", type: "string" },
-            ],
-          },
-        },
-      ]);
-      return format.messages[0].payload.format === "json"
-        ? format.messages[0].payload.fields
-        : [];
-    });
-    await waitFor(async () =>
-      expect(await retrieveBindings(draft.key)).toEqual([
-        { field: temperature.key, channel: 0 },
-        { field: label.key, channel: 0 },
-      ]),
+    const saved = await awaitSavedEntries(
+      draft.key,
+      ([first]) => plainOf(first).messages[0].bindings.length > 1,
     );
-    expect(await retrieveEntries(draft.key)).toHaveLength(1);
+    const format = await client.icds.retrieve(entry.icd);
+    expect(format.name).toBe(dev.name);
+    expect(format.messages).toMatchObject([
+      {
+        key: entry.messages[0].message,
+        name: TOPIC,
+        payload: {
+          format: "json",
+          fields: [
+            { name: "temperature", pointer: "/temperature", type: "float" },
+            { name: "label", pointer: "/label", type: "string" },
+          ],
+        },
+      },
+    ]);
+    const [temperature, label] = jsonFieldsOf(format);
+    expect(saved).toHaveLength(1);
+    expect(plainOf(saved[0]).messages[0].bindings).toEqual([
+      { field: temperature.key, channel: 0 },
+      { field: label.key, channel: 0 },
+    ]);
   }, 30_000);
 
   it("should pick and read the string field of a topic with its numbers", async () => {
