@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -171,26 +172,45 @@ func (s *Service) PrepareDispatch(
 	ctx context.Context,
 	req DispatchRequest,
 ) (*tree.TextPass, error) {
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
-			Subject: auth.GetSubject(ctx),
-			Action:  access.ActionUpdate,
-			Objects: []resource.ID{group.ResourceID(req.Key)},
-		})
-	}); err != nil {
+	if err := s.enforceUpdate(ctx, req.Key); err != nil {
 		return nil, err
 	}
 	return s.tree.PrepareDispatchGroup(ctx, req.Key, req.Actions...)
 }
 
+// enforceUpdate returns an error that wraps access.ErrDenied when the committed
+// policies do not let the subject update the group with key.
+func (s *Service) enforceUpdate(ctx context.Context, key group.Key) error {
+	return s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{group.ResourceID(key)},
+		})
+	})
+}
+
+// createdIn reports whether tx created the group with key.
+func createdIn(tx gorp.Tx, key group.Key) bool {
+	target := gorp.Target{Table: string(resource.TypeGroup), Key: key.String()}
+	return slices.ContainsFunc(gorp.ChangesOf(tx), func(c gorp.Change) bool {
+		return c.Kind == gorp.ChangeCreate && c.Record == target
+	})
+}
+
 // Dispatch applies the action sequence to the target group atomically. Subscribers to
 // the group action signals receive the sequence after the transaction commits. A
-// channel folder takes the actions through tree.Service.DispatchGroup.
+// channel folder takes the actions through tree.Service.DispatchGroup. Dispatch returns
+// the access error of PrepareDispatch before it reads a group that tx did not create.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
+	if err := s.enforceUpdate(ctx, req.Key); err != nil &&
+		(!errors.Is(err, access.ErrDenied) || !createdIn(tx, req.Key)) {
+		return DispatchResponse{}, err
+	}
 	return s.DispatchPrepared(ctx, tx, req, nil)
 }
 

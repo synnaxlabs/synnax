@@ -1130,28 +1130,38 @@ func (s *Service) PrepareDispatch(
 	ctx context.Context,
 	req DispatchRequest,
 ) (*tree.TextPass, error) {
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
-			Subject: auth.GetSubject(ctx),
-			Action:  access.ActionUpdate,
-			Objects: []resource.ID{channel.ResourceID(req.Key)},
-		})
-	}); err != nil {
+	if err := s.enforceUpdate(ctx, req.Key); err != nil {
 		return nil, err
 	}
 	return s.tree.PrepareDispatch(ctx, req.Key, req.Actions...)
+}
+
+// enforceUpdate returns an error that wraps access.ErrDenied when the committed
+// policies do not let the subject update the channel with key.
+func (s *Service) enforceUpdate(ctx context.Context, key channel.Key) error {
+	return s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{channel.ResourceID(key)},
+		})
+	})
 }
 
 // Dispatch applies the action sequence to the target channel atomically. When it
 // changes a channel's path, it edits the Arc and calculation text that names the old
 // path, and heals the tombstone at each new path with the defaults. Subscribers to the
 // channel action channel receive the sequence after the transaction commits. Only the
-// calculation API edits the expression and the operations of a calculation.
+// calculation API edits the expression and the operations of a calculation. Dispatch
+// returns the access error of PrepareDispatch before it reads the channel.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
+	if err := s.enforceUpdate(ctx, req.Key); err != nil {
+		return DispatchResponse{}, err
+	}
 	return s.DispatchPrepared(ctx, tx, req, nil)
 }
 
