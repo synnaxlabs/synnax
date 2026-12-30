@@ -302,7 +302,10 @@ export const Editor = <V,>({
           variant={variant === "outlined" ? "outlined" : "text"}
           tooltipLocation="bottom"
           textVariant="numeric"
-          className={CSS.BE("time-editor", "trigger")}
+          className={CSS.cls(
+            CSS.BE("time-editor", "trigger"),
+            CSS.BEM("dialog", "trigger", "field"),
+          )}
           {...rest}
           status={itemStatus.status}
           aria-invalid={itemStatus["aria-invalid"]}

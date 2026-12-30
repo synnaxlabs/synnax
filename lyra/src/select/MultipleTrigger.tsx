@@ -242,7 +242,7 @@ export const MultipleTrigger = <
       <Dialog.Trigger
         variant={variant}
         aria-label={ariaLabel}
-        className={className}
+        className={CSS.cls(CSS.BEM("dialog", "trigger", "field"), className)}
         onKeyDown={handleKeyDown}
         {...dropProps}
         {...itemStatus}
@@ -275,6 +275,7 @@ export const MultipleTrigger = <
       {...dropProps}
       className={CSS.cls(
         CSS.BE("dialog", "trigger"),
+        CSS.BEM("dialog", "trigger", "field"),
         CSS.BM("variant", variant),
         className,
       )}

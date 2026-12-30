@@ -199,6 +199,7 @@ export const SingleTrigger = <K extends record.Key>({
       variant={triggerVariant}
       gap="small"
       className={CSS.cls(
+        CSS.BEM("dialog", "trigger", "field"),
         name == null && !fixed ? CSS.BM("select-single-trigger", "empty") : null,
         collapsible && CSS.BM("select-single-trigger", "collapsible"),
         clearShown && clear.className,
