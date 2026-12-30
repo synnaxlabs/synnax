@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Collection
+
 import ec2_off
 from github import GitHub
 
@@ -33,7 +35,7 @@ class Instances:
         self.stopped: list[str] = []
         self.ec2 = {"us-east-2": self}
 
-    def instance(self, runner: str) -> tuple[str, dict]:
+    def instance(self, runner: str, *, known: Collection[str]) -> tuple[str, dict]:
         return "i-010a6a6f95c268b59", {"region": "us-east-2"}
 
     def stop_instances(self, *, InstanceIds: list[str]) -> None:
@@ -43,12 +45,14 @@ class Instances:
 class TestRun:
     def test_should_stop_a_runner_github_lists_offline(self) -> None:
         aws = Instances()
-        ec2_off.run(RUNNER, aws=aws, github=Runners(status="offline"))
+        ec2_off.run(RUNNER, aws=aws, github=Runners(status="offline"), known=set())
         assert aws.stopped == ["i-010a6a6f95c268b59"]
 
     def test_should_not_stop_an_online_runner_that_can_take_a_job(self) -> None:
         aws = Instances()
-        line = ec2_off.run(RUNNER, aws=aws, github=Runners(status="online"))
+        line = ec2_off.run(
+            RUNNER, aws=aws, github=Runners(status="online"), known=set()
+        )
         assert aws.stopped == []
         assert line is not None
         assert "online" in line
@@ -56,6 +60,6 @@ class TestRun:
     def test_should_not_stop_a_runner_whose_job_still_runs(self) -> None:
         aws = Instances()
         github = Runners(status="offline", busy=True)
-        line = ec2_off.run(RUNNER, aws=aws, github=github)
+        line = ec2_off.run(RUNNER, aws=aws, github=github, known=set())
         assert aws.stopped == []
         assert line is not None
