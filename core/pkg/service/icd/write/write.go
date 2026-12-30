@@ -347,10 +347,8 @@ func bind(
 			dt, found := dataTypes[v.Channel]
 			// The encoder refuses a binding to a field that does not exist.
 			if !found && ok {
-				dt = lo.FromPtrOr(
-					v.DataType,
-					codec.DefaultType(fields[i].kind, fields[i].scaled),
-				)
+				f := fields[i]
+				dt = lo.FromPtrOr(v.DataType, codec.DefaultType(f.kind, f.scaled))
 			}
 			bindings = append(bindings, codec.Binding{Field: key, DataType: dt})
 		case icd.ValueWriteBinding:

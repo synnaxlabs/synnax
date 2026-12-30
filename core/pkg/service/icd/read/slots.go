@@ -149,7 +149,7 @@ func (rd SlotRead) slots(
 // slot returns the slot of b, a binding of message i, with what b and its field alone
 // decide.
 func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
-	accepts, dataType := b.accepts(), codec.DefaultType(b.field.kind, b.field.scaled)
+	accepts, dataType := b.accepts(), codec.DefaultType(b.kind, b.scaled)
 	if len(accepts) == 0 {
 		// The check of the deploy refuses a scale that the field cannot take.
 		b.binding.Scale = nil
@@ -243,7 +243,7 @@ func stores(
 			return !ch.Virtual
 		}
 		return b.binding.Scale != nil ||
-			!codec.DefaultType(b.field.kind, b.field.scaled).IsVariable()
+			!codec.DefaultType(b.kind, b.scaled).IsVariable()
 	})
 }
 
