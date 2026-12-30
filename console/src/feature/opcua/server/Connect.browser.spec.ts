@@ -18,8 +18,7 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { page, server as browser } from "vitest/browser";
+import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -45,6 +44,7 @@ import {
   getInputBounds,
   getInputItem,
   isPlutoDisabled,
+  setViewport,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -339,6 +339,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   });
 
   it("should lay out the login under the buttons, equally wide on one line", async () => {
+    await setViewport(1280, 1000);
     await openOnRunningRack();
     fireEvent.click(screen.getByText("Username"));
     const passwordSelect = await findDialogTriggerByText("No secret");
@@ -347,7 +348,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     const username = getInputBounds(screen.getByLabelText(/^Username/));
     const endpoint = getInputBounds(screen.getByLabelText(/^Endpoint/));
     const label = screen.getByText("Password").getBoundingClientRect();
-    const authentication = screen
+    const authentication = within(getInputItem("Authentication"))
       .getByRole("button", { name: "None" })
       .getBoundingClientRect();
     const driver = getBySelector(
@@ -607,10 +608,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   });
 
   it("should put the server certificate note under the trust control", async () => {
-    const { width, height } = browser.config.browser.viewport;
-    onTestFinished(async () => await page.viewport(width, height));
-    // The connect dialog is wider than the default viewport.
-    await page.viewport(1200, 1000);
+    await setViewport(1280, 1000);
     await openOnRunningRack();
     fireEvent.click(screen.getByText("Sign"));
     const note = (
@@ -981,7 +979,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   it("should remove the security of a stored pinned server", async () => {
     const old = await createServerCertificate();
     const opened = await openStored(async () => pinned(old.key));
-    fireEvent.click(await screen.findByText("None"));
+    fireEvent.click(within(getInputItem("Mode")).getByText("None"));
     expect(await saveSecurity(opened)).toEqual({ mode: "none" });
   });
 

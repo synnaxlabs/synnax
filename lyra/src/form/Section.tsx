@@ -127,7 +127,8 @@ export interface HalvesProps extends PropsWithChildren {}
 
 /**
  * The control of a field in stacked sections, with room for a second field beside it.
- * Each control takes half the width, so a second field that comes or goes moves nothing.
+ * Each control takes half the width, so a second field that comes or goes moves
+ * nothing.
  */
 export const Halves = ({ children }: HalvesProps): ReactElement => (
   <div className={CSS.BE("form-section", "halves")}>{children}</div>

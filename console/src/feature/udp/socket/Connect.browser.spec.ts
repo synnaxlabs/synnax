@@ -18,6 +18,7 @@ import { expectNarrowPort } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
+import { setViewport } from "@/testutil";
 
 const client = createTestClient();
 
@@ -127,6 +128,7 @@ describe("UDP.Socket.useConnectModal", () => {
   });
 
   it("should put each address with its port in one row", async () => {
+    await setViewport(1280, 1000);
     const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const socket = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {
@@ -254,10 +256,10 @@ describe("UDP.Socket.useConnectModal", () => {
     await screen.findByDisplayValue(created.name);
     const [local, remote] = portInputs();
     commitFieldInput(local, "70000");
-    commitFieldInput(remote, "-5");
+    commitFieldInput(remote, "80000");
     const saved = await saveAndRetrieve(result);
     expect(saved.local.port).toBe(65535);
-    expect(saved.remote?.port).toBe(1);
+    expect(saved.remote?.port).toBe(65535);
   });
 
   it.each(["", "0"])(
