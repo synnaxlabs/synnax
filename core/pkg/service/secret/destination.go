@@ -22,7 +22,9 @@ import (
 // Destination declares, for the records of one table that uses secrets, which changes
 // send those secrets to another place or in another way.
 type Destination struct {
-	table   string
+	table string
+	// ofUsers is true when a change redirects the records that use the changed record.
+	ofUsers bool
 	changed func(
 		ctx context.Context,
 		before, after gorp.Snapshot,
@@ -70,14 +72,23 @@ func NewDestination[K gorp.Key, E gorp.Entry[K]](
 // no field that decides where the secrets go.
 func NoDestination(table string) Destination { return Destination{table: table} }
 
-// Redirects returns a function that reports whether tx changes the destination of
-// record, compared with the committed record in db. It returns an error when a table of
-// db holds secrets and destinations does not declare it. Call it after every table that
-// uses secrets opens.
+// OfUsers returns a copy of d whose changes redirect the secrets of each record that
+// uses the changed record, in place of its own. Use it for a record that others trust,
+// such as a certificate.
+func (d Destination) OfUsers() Destination {
+	d.ofUsers = true
+	return d
+}
+
+// Redirects returns a function that returns the records whose secrets go to another
+// place, or in another way, because of what tx changed in record. It compares tx with
+// the committed record in db. It returns none for a table with no destination.
+// Redirects returns an error when a table of db holds secrets and destinations does not
+// declare it. Call it after every table that uses secrets opens.
 func Redirects(
 	db *gorp.DB,
 	destinations ...Destination,
-) (func(ctx context.Context, tx gorp.Tx, record resource.ID) (bool, error), error) {
+) (func(context.Context, gorp.Tx, gorp.Target) ([]gorp.Target, error), error) {
 	for _, ref := range db.References(tableName) {
 		if !slices.ContainsFunc(destinations, func(d Destination) bool {
 			return d.table == ref.ID.Table
@@ -91,14 +102,25 @@ func Redirects(
 	return func(
 		ctx context.Context,
 		tx gorp.Tx,
-		record resource.ID,
-	) (bool, error) {
+		record gorp.Target,
+	) ([]gorp.Target, error) {
 		i := slices.IndexFunc(destinations, func(d Destination) bool {
-			return d.table == string(record.Type)
+			return d.table == record.Table
 		})
 		if i < 0 || destinations[i].changed == nil {
-			return false, nil
+			return nil, nil
 		}
-		return destinations[i].changed(ctx, db, tx, record)
+		d := destinations[i]
+		changed, err := d.changed(ctx, db, tx, resource.ID{
+			Type: resource.Type(record.Table),
+			Key:  record.Key,
+		})
+		if err != nil || !changed {
+			return nil, err
+		}
+		if d.ofUsers {
+			return db.Uses(ctx, tx, record)
+		}
+		return []gorp.Target{record}, nil
 	}, nil
 }

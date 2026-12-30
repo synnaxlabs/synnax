@@ -13,19 +13,20 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 )
 
-// SecretRedirects returns a function that reports whether a transaction changes where
-// or how a record sends the secrets that it uses, compared with db, the database of the
-// layer. It returns an error when a table that uses secrets declares no destination.
+// SecretRedirects returns a function that returns the records whose secrets go to
+// another place, or in another way, because of what a transaction changed in a record,
+// compared with db, the database of the layer. It returns an error when a table that
+// uses secrets declares no destination.
 func (l *Layer) SecretRedirects(db *gorp.DB) (
-	func(ctx context.Context, tx gorp.Tx, record resource.ID) (bool, error),
+	func(context.Context, gorp.Tx, gorp.Target) ([]gorp.Target, error),
 	error,
 ) {
 	return secret.Redirects(
 		db,
+		l.Certificate.Destination(),
 		l.GitRemote.Destination(),
 		l.HTTP.Servers.Destination(),
 		l.Kafka.Clusters.Destination(),
@@ -34,8 +35,6 @@ func (l *Layer) SecretRedirects(db *gorp.DB) (
 		l.RTSP.Cameras.Destination(),
 		l.Sift.Environments.Destination(),
 		l.WebSocket.Servers.Destination(),
-		// A certificate gives its key only to the records that use it.
-		secret.NoDestination(string(resource.TypeCertificate)),
 		// PagerDuty has one address, which no config holds.
 		secret.NoDestination("pagerduty_alert_config"),
 	)

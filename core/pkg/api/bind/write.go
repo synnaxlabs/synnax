@@ -56,9 +56,9 @@ type Returns interface {
 //   - retrieve on the target of each use link added. A rack is denied a new use of a
 //     record that ServiceConfig.Vouched reports, and a move onto a rack of a record
 //     that uses one or holds a record that uses one;
-//   - retrieve on each vouched record that a changed record uses, when the change
-//     redirects them (ServiceConfig.Redirects). A rack needs none for a record that
-//     stays on it;
+//   - retrieve on each vouched record that the change redirects
+//     (ServiceConfig.Redirects), through the changed record or one that uses it. A rack
+//     needs none for a record that stays on it;
 //   - retrieve on each record that a request implementing Named names, before apply
 //     runs;
 //   - retrieve on each source of a request that implements Copy;
@@ -364,7 +364,93 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 			return hide(ctx, enforcer, subject, hidden, err)
 		}
 	}
+	if err := s.checkRedirects(
+		ctx, tx, enforcer, subject, changes, createdOrDeleted,
+	); err != nil {
+		return hide(ctx, enforcer, subject, hidden, err)
+	}
 	return nil
+}
+
+// checkRedirects returns an error wrapping access.ErrDenied when changes redirect a
+// vouched record that subject cannot retrieve by enforcer (ServiceConfig.Redirects). A
+// vouched record that the write creates or deletes needs nothing, and neither does one
+// that a record on subject, a rack, uses before and after, as the rack reads it.
+func (s *Service) checkRedirects(
+	ctx context.Context,
+	tx gorp.Tx,
+	enforcer *rbac.Enforcer,
+	subject resource.ID,
+	changes gorp.Changes,
+	createdOrDeleted set.Set[gorp.Target],
+) error {
+	if s.cfg.Redirects == nil || s.cfg.Vouched == nil {
+		return nil
+	}
+	for _, c := range changes {
+		if c.Kind != gorp.ChangeUpdate {
+			continue
+		}
+		holders, err := s.cfg.Redirects(ctx, tx, c.Record)
+		if err != nil {
+			return err
+		}
+		if len(holders) == 0 {
+			continue
+		}
+		allowed, err := enforcer.Allowed(ctx, subject, access.ActionRetrieve)
+		if err != nil {
+			return err
+		}
+		for _, holder := range holders {
+			links, err := gorp.LinksOf(ctx, tx, holder)
+			if err != nil {
+				return err
+			}
+			if placedIn(links, subject) &&
+				(holder != c.Record || placedIn(linksBefore(c), subject)) {
+				continue
+			}
+			for _, l := range links {
+				if l.Target == c.Record || createdOrDeleted.Contains(l.Target) {
+					continue
+				}
+				target, vouched, err := s.vouchedUse(ctx, tx, l)
+				if err != nil {
+					return err
+				}
+				if vouched && !allowed(target) {
+					return errRedirect(subject, c.Record, holder, target, allowed)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// errRedirect returns the denial of a change by subject to changed, which redirects
+// target, a record that holder uses. It names holder and target only when holder is
+// changed or subject can retrieve it.
+func errRedirect(
+	subject resource.ID,
+	changed, holder gorp.Target,
+	target resource.ID,
+	visible Retrievable,
+) error {
+	id, ok := resourceOf(holder)
+	if holder != changed && (!ok || !visible(id)) {
+		return errors.Wrapf(
+			access.ErrDenied,
+			"%s cannot change where a record that uses %s sends its secrets",
+			subject,
+			resource.ID{Type: resource.Type(changed.Table), Key: changed.Key},
+		)
+	}
+	return errors.Wrapf(
+		access.Denied(subject, access.ActionRetrieve, target),
+		"cannot change where %s sends its secrets",
+		id,
+	)
 }
 
 // hide returns err, or for a denial on a record of hidden that subject cannot
@@ -418,11 +504,6 @@ func (s *Service) changeNeeds(
 		return err
 	}
 	if err := s.checkVouched(ctx, tx, subject, c); err != nil {
-		return err
-	}
-	if err := s.redirectNeeds(
-		ctx, tx, subject, c, createdOrDeleted, needs,
-	); err != nil {
 		return err
 	}
 	added, removed := linkChanges(c)
@@ -677,47 +758,6 @@ func (s *Service) checkVouched(
 			if vouched {
 				return errMove(subject, target)
 			}
-		}
-	}
-	return nil
-}
-
-// redirectNeeds adds retrieve on each vouched record that the record of c uses to needs
-// when c redirects them. A record that the write creates or deletes needs none, and
-// neither does a change that subject, a rack, makes to a record that stays on it, as
-// the rack reads what its records use.
-func (s *Service) redirectNeeds(
-	ctx context.Context,
-	tx gorp.Tx,
-	subject resource.ID,
-	c gorp.Change,
-	createdOrDeleted set.Set[gorp.Target],
-	needs accessNeeds,
-) error {
-	if s.cfg.Redirects == nil || s.cfg.Vouched == nil || c.Kind != gorp.ChangeUpdate {
-		return nil
-	}
-	record, ok := resourceOf(c.Record)
-	if !ok || placedIn(c.Links, subject) && placedIn(linksBefore(c), subject) {
-		return nil
-	}
-	redirects, err := s.cfg.Redirects(ctx, tx, record)
-	if err != nil || !redirects {
-		return err
-	}
-	for _, l := range c.Links {
-		if createdOrDeleted.Contains(l.Target) {
-			continue
-		}
-		_, vouched, err := s.vouchedUse(ctx, tx, l)
-		if err != nil {
-			return err
-		}
-		if !vouched {
-			continue
-		}
-		if err = needs.add(access.ActionRetrieve, l.Target); err != nil {
-			return err
 		}
 	}
 	return nil

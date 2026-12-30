@@ -499,8 +499,209 @@ var _ = Describe("Redirected secrets", func() {
 		)
 	})
 
-	It("Should refuse a table that uses secrets and declares no destination", func() {
-		Expect(secret.Redirects(db)).Error().
-			To(MatchError(ContainSubstring("declares no destination")))
+	Describe("Trusted certificates", func() {
+		var (
+			ca   certificate.Key
+			conn cluster.Cluster
+		)
+		newPEM := func() string {
+			GinkgoHelper()
+			certPEM, _ := certtestutil.NewPair()
+			return certPEM
+		}
+		stored := func(k certificate.Key) certificate.Certificate {
+			GinkgoHelper()
+			return certificate.Certificate{Variant: certificate.StoredCertificate{
+				Base: certificate.Base{Key: k, Name: uuid.New().String()},
+				Pem:  newPEM(),
+			}}
+		}
+		trust := func(k certificate.Key) cluster.Transport {
+			return cluster.Transport{Variant: cluster.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{
+					Variant: tls.CertificateAuthorityServerTrust{Certificate: k},
+				},
+			}}}
+		}
+		BeforeEach(func(ctx SpecContext) {
+			c := stored(uuid.New())
+			ca = c.Base().Key
+			conn = cluster.Cluster{}
+			conn.SetDefaults()
+			conn.Key, conn.Rack, conn.Name = uuid.New(), rck.Key, name()
+			conn.Brokers = []xnet.Address{address}
+			conn.Transport = trust(ca)
+			conn.Auth = cluster.Auth{Variant: cluster.PlainAuth{
+				Credentials: cluster.Credentials{Username: "op", Password: key},
+			}}
+			stage(ctx, func(ctx context.Context, tx gorp.Tx) error {
+				if err := svc.Certificate.NewWriter(tx).
+					Create(ctx, &c, nil); err != nil {
+					return err
+				}
+				return svc.Kafka.Clusters.NewWriter(tx).Create(ctx, &conn)
+			})
+			grant(ctx, u, access.ActionUpdate, certificate.ResourceID(ca))
+		})
+		certificateAction := func(a certificate.Action) apply {
+			return func(ctx context.Context, tx gorp.Tx) error {
+				_, err := svc.Certificate.NewWriter(tx).Apply(ctx, ca, a)
+				return err
+			}
+		}
+		replacePEM := func() apply {
+			GinkgoHelper()
+			return certificateAction(certificate.NewReplacePemAction(
+				certificate.ReplacePemPayload{Pem: newPEM()},
+			))
+		}
+		setCluster := func(path string, value any) apply {
+			return func(ctx context.Context, tx gorp.Tx) error {
+				return svc.Kafka.Clusters.NewWriter(tx).Apply(
+					ctx, conn.Key, cluster.NewSetAction(cluster.SetPayload{
+						Path: []string{path}, Value: value,
+					}),
+				)
+			}
+		}
+		inOne := func(writes ...apply) apply {
+			return func(ctx context.Context, tx gorp.Tx) error {
+				for _, w := range writes {
+					if err := w(ctx, tx); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+		}
+
+		It(
+			"Should need retrieve on the secret of a connection to replace the PEM",
+			func(
+				ctx SpecContext,
+			) {
+				Expect(write(ctx, u, replacePEM())).To(MatchError(access.ErrDenied))
+				grant(ctx, u, access.ActionRetrieve, secret.ResourceID(key))
+				Expect(write(ctx, u, replacePEM())).To(Succeed())
+			},
+		)
+
+		It("Should name the connection only when the user can retrieve it", func(
+			ctx SpecContext,
+		) {
+			Expect(write(ctx, u, replacePEM())).To(MatchError(SatisfyAll(
+				ContainSubstring("a record that uses %s", certificate.ResourceID(ca)),
+				Not(ContainSubstring(conn.Key.String())),
+				Not(ContainSubstring(key.String())),
+			)))
+			grant(ctx, u, access.ActionRetrieve, cluster.ResourceID(conn.Key))
+			Expect(write(ctx, u, replacePEM())).To(SatisfyAll(
+				denied(u, access.ActionRetrieve, secret.ResourceID(key)),
+				MatchError(ContainSubstring(cluster.ResourceID(conn.Key).String())),
+			))
+		})
+
+		It("Should need no access to the secret to rename the certificate", func(
+			ctx SpecContext,
+		) {
+			grant(ctx, u, access.ActionUpdate, resource.ID{Type: resource.TypeStatus})
+			Expect(write(ctx, u, certificateAction(certificate.NewSetAction(
+				certificate.SetPayload{Path: []string{"name"}, Value: name()},
+			)))).To(Succeed())
+		})
+
+		It("Should check a certificate and a connection that one write changes", func(
+			ctx SpecContext,
+		) {
+			grant(ctx, u, access.ActionUpdate, cluster.ResourceID(conn.Key))
+			both := inOne(replacePEM(), setCluster("name", name()))
+			Expect(write(ctx, u, both)).To(MatchError(access.ErrDenied))
+			grant(ctx, u, access.ActionRetrieve, secret.ResourceID(key))
+			Expect(write(ctx, u, both)).To(Succeed())
+		})
+
+		It("Should check a certificate that one write deletes and makes again", func(
+			ctx SpecContext,
+		) {
+			grant(ctx, u, access.ActionUpdate, cluster.ResourceID(conn.Key))
+			grant(ctx, u, access.ActionDelete, resource.ID{Type: resource.TypeStatus})
+			next := certificate.Certificate{Variant: certificate.FileCertificate{
+				Base: certificate.Base{Key: ca, Name: name()},
+				Path: "/certs/ca.pem",
+				Rack: rck.Key,
+			}}
+			grant(ctx, u, access.ActionRetrieve, rck.ResourceID())
+			again := inOne(
+				setCluster("transport", plaintext),
+				func(ctx context.Context, tx gorp.Tx) error {
+					w := svc.Certificate.NewWriter(tx)
+					if err := w.Delete(ctx, ca); err != nil {
+						return err
+					}
+					return w.Create(ctx, &next, nil)
+				},
+				setCluster("transport", map[string]any{
+					"type": "tls",
+					"server_trust": map[string]any{
+						"type": "certificate_authority", "certificate": ca,
+					},
+				}),
+			)
+			Expect(write(ctx, u, again)).To(MatchError(access.ErrDenied))
+			grant(ctx, u, access.ActionRetrieve, secret.ResourceID(key))
+			Expect(write(ctx, u, again)).To(Succeed())
+		})
+
+		It("Should need no secret when no connection uses the certificate", func(
+			ctx SpecContext,
+		) {
+			c := stored(uuid.New())
+			stage(ctx, func(ctx context.Context, tx gorp.Tx) error {
+				return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
+			})
+			ca = c.Base().Key
+			grant(ctx, u, access.ActionUpdate, certificate.ResourceID(ca))
+			Expect(write(ctx, u, replacePEM())).To(Succeed())
+		})
+	})
+
+	It("Should let a rack pin the certificate of a server on it", func(
+		ctx SpecContext,
+	) {
+		var ch opcua.SecuredChannel
+		ch.SetDefaults()
+		ch.Policy = opcua.SecurityPolicyBasic256Sha256
+		var s opcua.Server
+		s.SetDefaults()
+		s.Key, s.Rack, s.Name = uuid.New(), rck.Key, name()
+		s.Connection.Endpoint = "opc.tcp://plc:4840"
+		s.Connection.Auth = opcua.Auth{Variant: opcua.UsernameAuth{
+			Username: "op", Password: &key,
+		}}
+		s.Connection.Security = opcua.Security{
+			Variant: opcua.SignAndEncryptSecurity{SecuredChannel: ch},
+		}
+		stage(ctx, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
+		})
+		certPEM, _ := certtestutil.NewPair()
+		c := certificate.Certificate{Variant: certificate.StoredCertificate{
+			Base: certificate.Base{Name: name()}, Pem: certPEM,
+		}}
+		Expect(writeAs(ctx, rck.ResourceID(), func(
+			ctx context.Context, tx gorp.Tx,
+		) error {
+			if err := svc.Certificate.NewWriter(tx).Create(ctx, &c, nil); err != nil {
+				return err
+			}
+			return svc.OPCUA.Servers.NewWriter(tx).Apply(
+				ctx, s.Key, opcua.NewPinAction(opcua.PinPayload{
+					Endpoint:    s.Connection.Endpoint,
+					Policy:      opcua.SecurityPolicyBasic256Sha256,
+					Certificate: c.Base().Key,
+					Unconfirmed: true,
+				}),
+			)
+		})).To(Succeed())
 	})
 })

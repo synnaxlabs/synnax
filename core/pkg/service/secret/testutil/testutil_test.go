@@ -15,14 +15,73 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/orc"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
+
+// host is a record with an address.
+type host struct {
+	Key     string `json:"key"`
+	Address string `json:"address"`
+}
+
+func (h *host) GorpKey() string { return h.Key }
+
+func (h *host) EncodeOrc(w *orc.Writer) error {
+	w.String(h.Key)
+	w.String(h.Address)
+	return nil
+}
+
+func (h *host) DecodeOrc(r *orc.Reader) (err error) {
+	if h.Key, err = r.String(); err != nil {
+		return err
+	}
+	h.Address, err = r.String()
+	return err
+}
+
+var _ = Describe("Redirected", func() {
+	It("Should return what a write redirects and roll the write back", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		hosts := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *host]{
+			DB: db, Name: "device",
+		}))
+		Expect(hosts.NewCreate().
+			Entry(&host{Key: "a", Address: "plant"}).
+			Exec(ctx, db)).To(Succeed())
+		match := gorp.MatchKeys[string, *host]("a")
+		id := resource.ID{Type: resource.TypeDevice, Key: "a"}
+		d := secret.NewDestination(
+			resource.TypeDevice,
+			hosts,
+			func(id resource.ID) (string, error) { return id.Key, nil },
+			func(*host) {},
+		)
+		Expect(secrettestutil.Redirected(ctx, db, d, id, func(tx gorp.Tx) error {
+			return hosts.NewUpdate().Where(match).
+				ChangeErr(func(_ gorp.Context, h *host) (*host, error) {
+					h.Address = "other"
+					return h, nil
+				}).
+				Exec(ctx, tx)
+		})).To(ConsistOf(id))
+		var stored host
+		Expect(gorp.BindValue(hosts.NewRetrieve().Where(match), &stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Address).To(Equal("plant"))
+	})
+})
 
 var _ = Describe("NewCipher", func() {
 	It("Should open what it seals, only with the same associated data", func() {

@@ -95,12 +95,18 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to nil, which vouches for no record.
 	Vouched func(ctx context.Context, tx gorp.Tx, target resource.ID) (bool, error)
-	// Redirects reports whether tx changes where or how record sends the records of
-	// Vouched that it uses, such as the address that a Kafka cluster sends its password
-	// to. Such a change needs retrieve on each of them, as a new use does.
+	// Redirects returns the records for which the change that tx makes to record
+	// changes
+	// where or how they send the records of Vouched that they use: a Kafka cluster with
+	// a new address, or each cluster that trusts a certificate with a new PEM. Such a
+	// change needs retrieve on what they use, as a new use does.
 	//
-	// [OPTIONAL] - Defaults to nil, which redirects no record.
-	Redirects func(ctx context.Context, tx gorp.Tx, record resource.ID) (bool, error)
+	// [OPTIONAL] - Defaults to nil, which redirects nothing.
+	Redirects func(
+		ctx context.Context,
+		tx gorp.Tx,
+		record gorp.Target,
+	) ([]gorp.Target, error)
 	// Holders maps a config record of a task to its task, so a read shows a use that a
 	// task's records hold as the task.
 	//
