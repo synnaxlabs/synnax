@@ -500,7 +500,10 @@ describe("removing a Core", () => {
     await expect.poll(open).not.toContain(session.key);
     await waitFor(() =>
       expect(statuses()).toContainEqual(
-        expect.objectContaining({ message: "Failed to forget the session" }),
+        expect.objectContaining({
+          name: "Alpha",
+          message: "Failed to forget the session",
+        }),
       ),
     );
   });
@@ -528,10 +531,19 @@ describe("removing a Core", () => {
     const deleted = stubKeychain(() => {
       throw new Error("keychain locked");
     });
-    await renderList([ALPHA, BRAVO]);
+    const statuses = await renderListWithStatuses([ALPHA, BRAVO]);
     await remove("Alpha");
     await waitFor(() =>
       expect(deleted()).toEqual([{ account: keychainAccount(ALPHA) }]),
+    );
+    await waitFor(() =>
+      expect(statuses()).toContainEqual(
+        expect.objectContaining({
+          name: "Alpha",
+          message: "Failed to end session",
+          description: expect.stringMatching(/stays open .* keychain locked/),
+        }),
+      ),
     );
   });
 });

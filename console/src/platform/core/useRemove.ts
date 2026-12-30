@@ -14,16 +14,20 @@ import { errors } from "@synnaxlabs/x";
 import { deleteToken, readToken } from "@/platform/core/token";
 import { Session } from "@/session";
 
-// The delete reports its own failure, so the token still ends its session.
-const takeToken = async (
+// Forgets the saved token once it is read, or once the read fails.
+const endSession = async (
   core: Session.Core.Core,
-  handleError: Status.ErrorHandler,
-): Promise<string | undefined> => {
+  forgetToken: () => void,
+): Promise<void> => {
+  let token: string | undefined;
   try {
-    return core.token ?? (await readToken(core));
+    token = core.token ?? (await readToken(core));
   } finally {
-    handleError(async () => await deleteToken(core), "Failed to forget the session");
+    forgetToken();
   }
+  if (token == null) return;
+  const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
+  await auth.endSession(client, token);
 };
 
 /**
@@ -36,21 +40,20 @@ export const useRemove = (): ((core: Session.Core.Core) => void) => {
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   return (core) => {
-    dispatch(Session.Core.remove(core.key));
-    handleError(async () => {
-      const token = await takeToken(core, handleError);
-      if (token == null) return;
-      const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
-      try {
-        await auth.endSession(client, token);
-      } catch (e) {
-        addStatus({
-          variant: "error",
-          name: core.name,
-          message: "Failed to end session",
-          description: `The session stays open on the Core until it is idle for too long. ${errors.fromUnknown(e).message}`,
-        });
-      }
-    }, "Failed to read the saved session");
+    const { key, name } = core;
+    dispatch(Session.Core.remove(key));
+    const forgetToken = (): void =>
+      handleError(async () => await deleteToken(core), {
+        name,
+        message: "Failed to forget the session",
+      });
+    endSession(core, forgetToken).catch((e: unknown) =>
+      addStatus({
+        variant: "error",
+        name,
+        message: "Failed to end session",
+        description: `The session stays open on the Core until it is idle for too long. ${errors.fromUnknown(e).message}`,
+      }),
+    );
   };
 };
