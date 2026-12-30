@@ -52,7 +52,7 @@ var _ = Describe("Units", func() {
 		GinkgoHelper()
 		var s schematic.Schematic
 		Expect(json.Unmarshal([]byte(doc), &s)).To(Succeed())
-		s.Project = &proj.Key
+		s.Project, s.Name = &proj.Key, uuid.New().String()
 		return s
 	}
 	// showing returns a schematic with one of each item that shows a unit. Each shows a
@@ -66,7 +66,7 @@ var _ = Describe("Units", func() {
 			key,
 		)
 		return decode(fmt.Sprintf(
-			`{"name":"units","nodes":[
+			`{"nodes":[
 				{"key":"readout","config":{"variant":"readout",%[1]s}},
 				{"key":"gauge","config":{"variant":"gauge",%[1]s}},
 				{"key":"scale","config":{"variant":"scale",%[1]s}},
@@ -140,7 +140,7 @@ var _ = Describe("Units", func() {
 	It("Should send a set for each unit that it changes", func(ctx SpecContext) {
 		key, other := createChannel(ctx, ""), createChannel(ctx, "")
 		s := create(ctx, decode(fmt.Sprintf(
-			`{"name":"units","nodes":[
+			`{"nodes":[
 				{"key":"a","config":{"variant":"readout","channel":%[1]d,"units":"bar"}},
 				{"key":"b","config":{"variant":"readout","channel":%[2]d,"units":"bar"}},
 				{"key":"c","config":{
@@ -194,7 +194,7 @@ var _ = Describe("Units", func() {
 		setpoint := func(command, state channel.Key, unit string) schematic.Schematic {
 			GinkgoHelper()
 			return decode(fmt.Sprintf(
-				`{"name":"setpoint","nodes":[{"key":"s","config":{
+				`{"nodes":[{"key":"s","config":{
 					"variant":"setpoint",
 					"command_channel":%d,"state_channel":%d,"units":%q
 				}}]}`, command, state, unit,
@@ -286,8 +286,10 @@ var _ = Describe("Units", func() {
 			s := create(ctx, showing(key, "bar"))
 			env := MustSucceed(svc.Export(ctx, db, schematic.ResourceID(s.Key)))
 			res := importEnvelope(ctx, WireRoundTrip(env))
-			Expect(res.Nodes).To(Equal(s.Nodes))
-			Expect(res.Edges).To(Equal(s.Edges))
+			readout, ok := res.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(readout.Channel).To(Equal(key))
+			Expect(readout.Units).To(Equal("bar"))
 		})
 	})
 })

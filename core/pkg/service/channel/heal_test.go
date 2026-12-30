@@ -413,8 +413,8 @@ var _ = Describe("Heal", func() {
 				) error {
 					return errors.New("hook failed")
 				}
-				Expect(createWith(ctx, dead.Name, g, units{0: "psi"})).Error().
-					To(MatchError("hook failed"))
+				_, err := createWith(ctx, dead.Name, g, units{0: "psi"})
+				Expect(err).To(MatchError("hook failed"))
 				Expect(held(ctx, display)).To(Equal(dead.Key()))
 				Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 			})

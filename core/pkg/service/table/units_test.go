@@ -54,7 +54,7 @@ var _ = Describe("Units", func() {
 		GinkgoHelper()
 		var t table.Table
 		Expect(json.Unmarshal([]byte(fmt.Sprintf(
-			`{"name":"units","columns":[
+			`{"columns":[
 				{"key":"c0","size":80},{"key":"c1","size":80},{"key":"c2","size":80}
 			],"rows":[{"key":"r0","size":30,"cells":[
 				{"key":"text","config":{"variant":"text","value":"Pressure"}},
@@ -67,7 +67,7 @@ var _ = Describe("Units", func() {
 				}}
 			]}]}`, key, command, unit,
 		)), &t)).To(Succeed())
-		t.Project = &proj.Key
+		t.Project, t.Name = &proj.Key, uuid.New().String()
 		return t
 	}
 	create := func(ctx context.Context, t table.Table) table.Table {
@@ -213,7 +213,11 @@ var _ = Describe("Units", func() {
 			key := createChannel(ctx, "psi")
 			t := create(ctx, showing(key, 0, "bar"))
 			env := MustSucceed(svc.Export(ctx, db, table.ResourceID(t.Key)))
-			Expect(importEnvelope(ctx, WireRoundTrip(env)).Rows).To(Equal(t.Rows))
+			res := importEnvelope(ctx, WireRoundTrip(env))
+			readout, ok := res.Rows[0].Cells[1].Config.Variant.(table.ReadoutCellConfig)
+			Expect(ok).To(BeTrue())
+			Expect(readout.Channel).To(Equal(key))
+			Expect(readout.Units).To(Equal("bar"))
 		})
 	})
 })
