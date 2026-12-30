@@ -3243,10 +3243,9 @@ var _ = Describe("CompileRemainder", func() {
 		assignment := MustSucceed(parser.ParseStatement("x %= y")).Assignment()
 		expr := assignment.Expression()
 		ctx.TypeMap[expr] = types.WithUnit(types.I32(), s)
-		_, _, err := expression.CompileRemainder(
+		Expect(expression.CompileRemainder(
 			ctx.Child(assignment), types.WithUnit(types.I32(), ms), expr,
-		)
-		Expect(err).To(MatchError(ContainSubstring("y")))
+		)).Error().To(MatchError(ContainSubstring("y")))
 	})
 
 	DescribeTable("should compile nothing when the type is wide enough",
