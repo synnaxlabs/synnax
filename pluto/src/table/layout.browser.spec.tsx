@@ -22,9 +22,11 @@ import { cleanup } from "vitest-browser-react";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
+import { Cell } from "@/table/cells";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
@@ -78,6 +80,7 @@ const layoutOf = async (key: table.Key, recorder = canvasTest.record()) => {
       ...button.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...stringValue.REGISTRY,
+      ...setpoint.REGISTRY,
     },
     telemFactories: [],
     controlled: true,
@@ -139,6 +142,134 @@ const firstPaintedBox = async (): Promise<box.Box> =>
   });
 
 describe("Table layout", () => {
+  describe("text that does not fit its row", () => {
+    const LONG = "a name that is much longer than its column is wide ".repeat(3);
+
+    interface TextOptions extends Pick<table.Cell, "align"> {
+      level?: table.TextCellConfig["level"];
+      /** The text of the left and the right cell of each row. */
+      texts?: [string, string];
+      /** The height of each row. */
+      size?: number;
+      editable?: boolean;
+    }
+
+    const show = async ({
+      level = "p",
+      align,
+      texts = [LONG, ""],
+      size = 40,
+      editable = false,
+    }: TextOptions): Promise<void> => {
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await client.tables.create({
+        project: project.key,
+        name: "wrap",
+        rows: ["top", "bottom"].map((row) => ({
+          key: row,
+          size,
+          cells: ["left", "right"].map((col, i) => ({
+            key: `${row}-${col}`,
+            align,
+            config: { variant: "text", level, value: texts[i] },
+          })),
+        })),
+        columns: [{ size: 100 }, { size: 100 }],
+      });
+      const Layout = await layoutOf(key);
+      await renderThemed(<Layout showIndicators={false} editable={editable} />);
+      await expect.poll(() => document.querySelector("#top-left")).not.toBeNull();
+    };
+
+    const cellBox = (cell: string): box.Box => box.construct(get(`#${cell}`));
+
+    /** @returns the box of each line of the text in a cell. */
+    const linesOf = (cell: string): box.Box[] => {
+      const range = document.createRange();
+      range.selectNodeContents(get(`#${cell} .lyra-text--editable`));
+      return Array.from(range.getClientRects(), (line) => box.construct(line));
+    };
+
+    it.each(["h1", "p"] as const)(
+      "should keep the stored height of its row in the size %s",
+      async (level) => {
+        await show({ level });
+        const heights = ["top-left", "bottom-left"].map((c) => box.height(cellBox(c)));
+        expect(heights).toEqual([40, 40]);
+      },
+    );
+
+    const isFirstLineIn = (): boolean => {
+      const [first] = linesOf("top-left");
+      const cell = cellBox("top-left");
+      return box.top(first) >= box.top(cell) && box.bottom(first) <= box.bottom(cell);
+    };
+
+    it.each(["top", "center", "bottom"] as const)(
+      "should show its first line when it is at the %s",
+      async (y) => {
+        await show({ align: { x: "left", y } });
+        expect(isFirstLineIn()).toBe(true);
+      },
+    );
+
+    it.each(["top", "center", "bottom"] as const)(
+      "should keep a line taller than its row in the middle when it is at the %s",
+      async (y) => {
+        await show({ level: "h1", align: { x: "left", y }, texts: ["Tank", ""] });
+        const [line] = linesOf("top-left");
+        const middle = box.center(cellBox("top-left")).y;
+        expect(Math.abs(box.center(line).y - middle)).toBeLessThanOrEqual(1);
+      },
+    );
+
+    it("should keep the last line at the bottom level with the cell beside it", async () => {
+      const texts: [string, string] = ["two lines of text", "one"];
+      await show({ align: { x: "left", y: "bottom" }, texts, size: 48 });
+      const lines = linesOf("top-left");
+      const [beside] = linesOf("top-right");
+      expect(lines).toHaveLength(2);
+      expect(box.bottom(lines[1])).toBeCloseTo(box.bottom(beside));
+    });
+
+    it("should show its first line again after an edit of the last one", async () => {
+      await show({ editable: true });
+      const field = page.elementLocator(get(".lyra-text--editable"));
+      await userEvent.dblClick(field);
+      await expect.element(field).toHaveAttribute("contenteditable", "true");
+      await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{ArrowRight} more");
+      expect(isFirstLineIn()).toBe(false);
+      await userEvent.keyboard("{Enter}");
+      await expect.element(field).toHaveAttribute("contenteditable", "false");
+      await expect.poll(isFirstLineIn).toBe(true);
+    });
+  });
+
+  it.each(["readout", "button", "switch", "setpoint", "select"] as const)(
+    "should keep the stored height of the smallest row round a large %s",
+    async (variant) => {
+      const size = table.MIN_CELL_DIM;
+      const config = Cell.defaultConfig(variant);
+      if ("level" in config) config.level = "h1";
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await client.tables.create({
+        project: project.key,
+        name: "small",
+        rows: [
+          { key: "top", size, cells: [{ key: "top-left", config }] },
+          { key: "bottom", size, cells: [{ key: "bottom-left", config }] },
+        ],
+        columns: [{ size: 100 }],
+      });
+      const Layout = await layoutOf(key);
+      await renderThemed(<Layout showIndicators={false} />);
+      await expect.poll(() => document.querySelector("#top-left")).not.toBeNull();
+      const top = box.construct(get("#top-left"));
+      const bottom = box.construct(get("#bottom-left"));
+      expect([box.height(top), box.height(bottom)]).toEqual([size, size]);
+    },
+  );
+
   describe("center", () => {
     it("should center the cells and not the indicators beside them", async () => {
       const Layout = await setup();

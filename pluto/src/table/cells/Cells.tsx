@@ -66,14 +66,20 @@ export const Text = ({
   const { base } = t.sizes;
   const height = box.height(b);
   const middle = middleOf(t, { place, height, size: size * base });
+  // A line taller than the cell takes the height of the cell, so its text stays in the
+  // middle.
+  const line = Math.min(lineHeight * base, height);
   // The first line of text at the top, or the last one at the bottom, is level with a
   // number there.
-  const inset = Math.min(middle, height - middle) - (lineHeight * base) / 2;
+  const inset = Math.max(0, Math.min(middle, height - middle) - line / 2);
   const editableStyle = {
     justifyContent: FLEX[place.x],
-    alignItems: FLEX[place.y],
+    // Text that does not fit in the height shows its first line.
+    alignItems: `safe ${FLEX[place.y]}`,
     textAlign: place.x,
-    paddingBlock: place.y === "center" ? 0 : Math.max(0, inset),
+    lineHeight: `${line}px`,
+    paddingTop: place.y === "top" ? inset : 0,
+    paddingBottom: place.y === "bottom" ? inset : 0,
   };
   return (
     <Content kind="text">
