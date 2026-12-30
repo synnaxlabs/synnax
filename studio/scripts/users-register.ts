@@ -11,7 +11,7 @@ import { capture, fixtures } from "@/index";
 
 /**
  * Docs `console/users/register`: click "Register user" on the Users page of Settings,
- * fill the form and pick a role, and submit; the new user appears in the table.
+ * enter a name and pick a role, and submit; the Sign-in dialog shows the invite.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const fixture = await fixtures.sineTelemetry();
@@ -33,10 +33,6 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     await session.click(name);
     await session.type("Grace Hopper");
-    await session.click(page.getByLabel(/^Username/).first());
-    await session.type("grace");
-    await session.click(page.getByLabel(/^Password/).first());
-    await session.type("flow-rate-9");
     await session.hold(400);
 
     await session.click(page.getByText("Select role", { exact: true }).first(), {
@@ -58,9 +54,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     session.endZoom();
     await session.hold(800);
 
-    await session.waitFor(
-      page.getByRole("option", { name: "Grace Hopper", exact: true }),
-    );
+    await session.waitFor(page.getByText(/^syi_/).first());
     // Park clear of the component buttons, so none shows a hover state.
     await session.moveTo({ x: 1300, y: 780 });
     await session.hold(2800);
