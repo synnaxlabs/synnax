@@ -86,7 +86,10 @@ in a color picker has no "+".
   shows what the command acts on, with a sign in it. Close tab is a tab with an X, and
   Close window is a window with an X. Clear selection is four selection corners around
   an X, and Zoom to selection is the same corners around a solid square. Zoom in and
-  Zoom out are a magnifier with a plus or a minus. Close dialog keeps the plain X.
+  Zoom out are a magnifier with a plus or a minus. Close dialog keeps the plain X, and
+  the zoom buttons over a preview keep the plain minus and plus. These icons have 2-unit
+  strokes and corner radii up to 2.5 units, because they sit in a list next to bold
+  icons, such as the plain magnifier, whose strokes are 2.25 units.
 - In the Console and the docs site, a third-party logo takes the text color. Only an
   identity provider logo, on the Console login screen and in the linked accounts, takes
   its brand colors (`Icon.Colored`). The website's integrations grid tints a logo in its
