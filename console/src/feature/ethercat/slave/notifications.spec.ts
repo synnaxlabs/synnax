@@ -29,8 +29,12 @@ const client = createTestClient();
 // change stream.
 const driver = createTestClient();
 
-const renderListener = async (listening: Synnax = client) =>
-  await renderDeviceListener(EtherCAT.Slave.useListenForChanges, listening);
+const renderListener = async (listening: Synnax = createTestClient()) =>
+  await renderDeviceListener(
+    EtherCAT.Slave.useListenForChanges,
+    EtherCAT.Slave.ADAPTER.useFound,
+    listening,
+  );
 
 const setIdentifier = async (key: ethercat.slave.Key, identifier: string) =>
   await driver.ethercat.slaves.dispatch(
@@ -83,7 +87,7 @@ describe("EtherCAT.Slave.useListenForChanges", async () => {
   });
 
   it("should not notify for a slave that this client writes", async () => {
-    const { statuses } = await renderListener();
+    const { statuses } = await renderListener(client);
     const own = await createSlave(client, master);
     const other = await createSlave(driver, master);
     await waitFor(() => expect(statuses().find(named(other.name))).toBeDefined());
@@ -118,7 +122,7 @@ describe("EtherCAT.Slave.useListenForChanges", async () => {
       ethercat.slave.set({ path: ["disabled"], value: true }),
     );
     const on = await createPair();
-    const { statuses } = await renderListener(createTestClient());
+    const { statuses } = await renderListener();
     await waitFor(() => expect(statuses().find(named(on.next.name))).toBeDefined());
     expect(statuses().find(named(off.next.name))).toBeUndefined();
   });

@@ -21,8 +21,10 @@ import {
   render,
   type RenderOptions,
   type RenderResult,
+  waitFor,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
+import { expect } from "vitest";
 import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -305,16 +307,21 @@ RackProbe.displayName = "RackProbe";
 
 /**
  * Mounts a device change listener hook in the Console provider stack of the client, and
- * waits until its change stream is live. statuses returns the notifications the
- * listener has raised.
+ * waits until its change stream is live and its device list has loaded: a device that
+ * the first list holds gives no notice. Give each call a new client, because a list
+ * that the client loaded before can load again unseen. statuses returns the
+ * notifications the listener has raised.
  */
 export const renderListener = async (
   useListen: () => void,
+  useFound: Adapter["useFound"],
   client: Synnax,
 ): Promise<{ statuses: () => Status.NotificationSpec[] }> => {
   const { wrapper } = await createConsoleWrapper({ client });
+  let loaded = false;
   const Listener = (): null => {
     useListen();
+    loaded = useFound() != null;
     return null;
   };
   let latest: Status.NotificationSpec[] = [];
@@ -326,6 +333,7 @@ export const renderListener = async (
     { wrapper },
   );
   await waitForStreamLive(client.connection);
+  await waitFor(() => expect(loaded).toBe(true));
   return { statuses: () => latest };
 };
 
