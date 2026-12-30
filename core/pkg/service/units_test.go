@@ -40,9 +40,11 @@ var _ = Describe("Units on screens", func() {
 		l    *service.Layer
 		key  channel.Key
 		name string
-		sch  schematic.Schematic
-		tbl  table.Table
-		plot lineplot.LinePlot
+		// command is the channel that each control sends to.
+		command channel.Key
+		sch     schematic.Schematic
+		tbl     table.Table
+		plot    lineplot.LinePlot
 	)
 	const redline = `{"bands":[{"key":"high","threshold":800,"color":"#ff0000"}]}`
 	// nodes returns a readout with a redline, a setpoint, and a pump that sends its
@@ -55,23 +57,23 @@ var _ = Describe("Units on screens", func() {
 				"variant":"readout","channel":%[1]d,"units":%[2]q,"redline":%[3]s
 			}},
 			{"key":"setpoint","config":{
-				"variant":"setpoint","command_channel":%[1]d,"units":%[2]q
+				"variant":"setpoint","command_channel":%[4]d,"units":%[2]q
 			}},
 			{"key":"pump","config":{
 				"variant":"symbol",
 				"spec":{"type":"builtin","name":"pump"},
 				"states":[{
 					"key":"rate",
-					"source":{"type":"channel","command":%[1]d,"key":%[1]d},
+					"source":{"type":"channel","command":%[4]d,"key":%[1]d},
 					"bounds":{"lower":0,"upper":800},
 					"units":%[2]q
 				}]
 			}}
-		]}`, key, unit, redline)), &s)).To(Succeed())
+		]}`, key, unit, redline, command)), &s)).To(Succeed())
 		return s.Nodes
 	}
-	// rows returns a readout with a redline and a setpoint, as nodes does.
-	rows := func(unit string) []table.Row {
+	// cells returns a readout with a redline and a setpoint, as nodes does.
+	cells := func(unit string) []table.Row {
 		GinkgoHelper()
 		var t table.Table
 		Expect(json.Unmarshal([]byte(fmt.Sprintf(
@@ -80,9 +82,9 @@ var _ = Describe("Units on screens", func() {
 				"variant":"readout","channel":%[1]d,"units":%[2]q,"redline":%[3]s
 			}},
 			{"key":"setpoint","config":{
-				"variant":"setpoint","command_channel":%[1]d,"units":%[2]q
+				"variant":"setpoint","command_channel":%[4]d,"units":%[2]q
 			}}
-		]}]}`, key, unit, redline,
+		]}]}`, key, unit, redline, command,
 		)), &t)).To(Succeed())
 		return t.Rows
 	}
@@ -136,13 +138,13 @@ var _ = Describe("Units on screens", func() {
 		DeferCleanup(func(ctx SpecContext) { Expect(l.Close(ctx)).To(Succeed()) })
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
 		Create(ctx, node.DB, l.Channel, &ch)
-		key, name = ch.Key(), ch.Name
+		key, command, name = ch.Key(), ch.Key(), ch.Name
 		proj := project.Project{Name: "Stand"}
 		sch = schematic.Schematic{Name: "stand", Nodes: nodes("bar")}
 		tbl = defaults.Fill(table.Table{
 			Name:    "stand",
 			Columns: []table.Column{{Key: "a", Size: 80}, {Key: "b", Size: 80}},
-			Rows:    rows("bar"),
+			Rows:    cells("bar"),
 		})
 		plot = defaults.Fill(lineplot.LinePlot{
 			Name:     "stand",
@@ -184,7 +186,7 @@ var _ = Describe("Units on screens", func() {
 			Entry(&t).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(s.Nodes).To(Equal(nodes(unit)))
-		Expect(t.Rows).To(Equal(rows(unit)))
+		Expect(t.Rows).To(Equal(cells(unit)))
 	}
 	// expectAxis expects the plot to change only in the unit of its axis.
 	expectAxis := func(ctx context.Context, unit string) {
@@ -233,7 +235,7 @@ var _ = Describe("Units on screens", func() {
 		Entry("from a set", set("psi"), "psi"),
 		Entry("from a label", label("psi"), "psi"),
 		Entry("of another quantity than the screens name", label("V"), "V"),
-		Entry("that Synnax does not know", label("counts"), "counts"),
+		Entry("that Synnax does not know", label("widgets"), "widgets"),
 	)
 
 	It("Should keep each number when a writer names the first unit", func(
@@ -356,6 +358,7 @@ var _ = Describe("Units on screens", func() {
 				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "psi"},
 			}
 			Create(ctx, node.DB, l.Channel, &ch)
+			// No heal moves a command to a channel that no person picked.
 			key = ch.Key()
 			expectScreens(ctx, expected)
 		},
