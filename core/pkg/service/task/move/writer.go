@@ -886,8 +886,7 @@ func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, er
 	return found, nil
 }
 
-// holding returns the point of o that keeps the entry of l at at from its address,
-// where
+// holding returns the point of o that keeps the entry of l at at from its address.
 // terminal is the other names of the address.
 func holding(
 	o, l *loaded,
