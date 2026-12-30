@@ -118,7 +118,8 @@ var _ = Describe("ImEx", func() {
 			}))
 			got := e.retrieve(ctx, MustSucceed(uuid.Parse(id.Key)))
 			Expect(got.Variant).To(Equal(secret.FileSecret{
-				Key: got.Base().Key, Name: "Client key", Updated: e.now,
+				Key: got.Base().Key, Handle: "client_key", Name: "Client key",
+				Updated:  e.now,
 				Filename: "key.pem",
 				Rack:     otherRack,
 			}))
@@ -166,6 +167,7 @@ var _ = Describe("ImEx", func() {
 				Expect(e.retrieve(ctx, s.Base().Key).Variant).To(Equal(
 					secret.FileSecret{
 						Key:      s.Base().Key,
+						Handle:   "client_key",
 						Name:     "Client key",
 						Updated:  before + telem.TimeStamp(passed),
 						Filename: "key.pem",
