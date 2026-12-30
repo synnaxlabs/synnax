@@ -411,12 +411,18 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"device": plc, "entries": []any{entry(), entry()},
+				"device": plc,
+				"entries": []any{
+					map[string]any{"icd": ic.Key},
+					map[string]any{"icd": ic.Key, "messages": []any{map[string]any{
+						"message":  reading.Key,
+						"bindings": []any{map[string]any{"field": levelField.Base().Key}},
+					}}},
+				},
 			}))
-			Expect(svc.Read.Slots(ctx, db, key)).To(HaveExactElements(
-				HaveField("Name", "Main_PLC_1_level"),
-				HaveField("Name", "Main_PLC_2_level"),
-			))
+			Expect(svc.Read.Slots(ctx, db, key)).To(
+				HaveExactElements(HaveField("Name", "Main_PLC_2_level")),
+			)
 		})
 
 		It("Should save an entry that sends a request of a message of its ICD", func(

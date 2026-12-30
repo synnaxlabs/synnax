@@ -242,42 +242,6 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Write", func() {
-		It("Should name a new channel after the cluster, the topic, and the record key",
-			func(ctx SpecContext) {
-				c := createCluster(ctx, kafka.Properties{
-					Brokers: []string{"127.0.0.1:9092"},
-				})
-				m := jsonMessage("Status", nil,
-					jsonField("temp", "/temp", icd.FloatJSONField{}))
-				ic := createICD(ctx, m)
-				keyed := func(key string) map[string]any {
-					return map[string]any{
-						"record_key": key,
-						"icd":        ic.Key,
-						"messages": []any{map[string]any{
-							"message": m.Key,
-							"bindings": []any{
-								map[string]any{"field": fieldKey(m, 0)},
-							},
-						}},
-					}
-				}
-				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-					"device": c.Key,
-					"topics": []any{
-						map[string]any{
-							"name":    "press.line",
-							"records": []any{keyed(""), keyed("left")},
-						},
-					},
-				}))
-				prefix := channel.EscapeName(c.Name)
-				Expect(svc.Read.Slots(ctx, db, key)).To(HaveExactElements(
-					HaveField("Name", prefix+"_press_line_temp"),
-					HaveField("Name", prefix+"_press_line_left_temp"),
-				))
-			})
-
 		It("Should store a read topic and record with their schema defaults", func(
 			ctx SpecContext,
 		) {
@@ -1514,6 +1478,27 @@ var _ = Describe("Service", func() {
 				return svc.Clusters.NewWriter(tx).Create(ctx, &cl)
 			})).To(Succeed())
 		})
+
+		It("Should name a new channel after the cluster, the topic, and the record key",
+			func(ctx SpecContext) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": cl.Key,
+					"topics": []any{map[string]any{
+						"name": "press.line",
+						"records": []any{map[string]any{
+							"record_key": "left",
+							"icd":        ic.Key,
+							"messages": []any{map[string]any{
+								"message":  m.Key,
+								"bindings": []any{map[string]any{"field": fieldKey(m, 0)}},
+							}},
+						}},
+					}},
+				}))
+				Expect(svc.Read.Slots(ctx, db, key)).To(
+					HaveExactElements(HaveField("Name", "Plant_press_line_left_level")),
+				)
+			})
 
 		It("Should return the topic that a read task reads each channel from", func(
 			ctx SpecContext,

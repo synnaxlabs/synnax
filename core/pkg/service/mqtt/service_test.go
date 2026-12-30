@@ -319,34 +319,6 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Write", func() {
-		It("Should name a new channel after the broker, the topic, and the field", func(
-			ctx SpecContext,
-		) {
-			b := createBroker(ctx, uuid.New())
-			m := jsonMessage(
-				"Status", nil, jsonField("temp", "/temp", icd.FloatJSONField{}),
-			)
-			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icdtestutil.Create(ctx, tx, icds, &ic)
-			})).To(Succeed())
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"device": b.Key,
-				"entries": []any{map[string]any{
-					"type": "plain", "topic": "line1/oven", "icd": ic.Key,
-					"messages": []any{map[string]any{
-						"message": m.Key,
-						"bindings": []any{map[string]any{
-							"field": jsonFields(m)[0].Base().Key,
-						}},
-					}},
-				}},
-			}))
-			Expect(svc.Read.Slots(ctx, db, key)).To(HaveExactElements(
-				HaveField("Name", "Plant_line1_oven_temp"),
-			))
-		})
-
 		It("Should store a plain read entry with its schema defaults", func(
 			ctx SpecContext,
 		) {

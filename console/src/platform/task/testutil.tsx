@@ -451,6 +451,10 @@ export const planChannelNames = (
   return key;
 };
 
+/** Waits until the Core has named the channels of the task. */
+export const awaitChannelSlots = async (client: Synnax, key: task.Key): Promise<void> =>
+  await waitFor(() => expect(client.tasks.channelSlots.has(key)).toBe(true));
+
 export interface RenderInTaskFormWithClientOptions extends RenderInTaskFormOptions {
   client?: Synnax | null;
 }
