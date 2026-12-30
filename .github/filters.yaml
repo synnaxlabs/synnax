@@ -582,6 +582,8 @@ ci_scripts:
   - oracle/install.sh
   - scripts/agent/**
   - scripts/common/**
+  - scripts/runners/agent_install.*
+  - scripts/runners/core.ps1
 
 release_notes:
   - scripts/release_notes.py

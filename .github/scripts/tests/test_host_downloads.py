@@ -9,7 +9,9 @@
 
 import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -20,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[3]
 SEAT = ROOT / "infra" / "agent-runner" / "provision.sh"
 CONTROL = ROOT / "infra" / "runner-fleet" / "control_provision.sh"
 AGENT = ROOT / "scripts" / "runners" / "agent_install.sh"
+WINDOWS_AGENT = ROOT / "scripts" / "runners" / "agent_install.ps1"
+CORE = ROOT / "scripts" / "runners" / "core.ps1"
 
 DATA = b"archive\n"
 SHA256 = hashlib.sha256(DATA).hexdigest()
@@ -42,6 +46,36 @@ printf '%s\\n' "$DATA" > "$out"
 # Notes that the script went on to use the download.
 TAR = """#!/usr/bin/env bash
 echo used >> "$LOG"
+"""
+
+# In CI, a missing pwsh fails the tests.
+needs_pwsh = pytest.mark.skipif(
+    shutil.which("pwsh") is None and "CI" not in os.environ, reason="needs pwsh"
+)
+# Prints each syntax error of $SCRIPT.
+PARSE = """
+$errors = $null
+[Management.Automation.Language.Parser]::ParseFile(
+    $env:SCRIPT, [ref]$null, [ref]$errors) | Out-Null
+$errors | ForEach-Object { "$($_.Extent.StartLineNumber): $($_.Message)" }
+"""
+# Serves $SERVED as each download and as the one file of each archive. Linux has no
+# Unblock-File.
+POWERSHELL_STUBS = """
+$ErrorActionPreference = 'Stop'
+function Invoke-WebRequest($Uri, $OutFile, [switch]$UseBasicParsing) {
+    Copy-Item $env:SERVED $OutFile
+}
+function Expand-Archive($Path, $DestinationPath, [switch]$Force) {
+    New-Item -ItemType Directory -Force $DestinationPath | Out-Null
+    Copy-Item $env:SERVED (Join-Path $DestinationPath 'served.exe')
+}
+function Unblock-File {}
+"""
+# Notes that it ran, and answers as the Core does.
+SERVED = """#!/usr/bin/env bash
+echo used >> "$LOG"
+echo "Synnax 0.62.0"
 """
 
 
@@ -162,4 +196,97 @@ class TestControlUpdate:
     ) -> None:
         result, used = self.update(tmp_path, digest)
         assert result.returncode != 0
+        assert not used
+
+
+def powershell(
+    tmp_path: Path, script: str, **values: str
+) -> subprocess.CompletedProcess[str]:
+    file = tmp_path / "script.ps1"
+    file.write_text(script)
+    return subprocess.run(
+        ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(file)],
+        env={**os.environ, **values},
+        capture_output=True,
+        text=True,
+    )
+
+
+@needs_pwsh
+class TestPowerShell:
+    """Tests for the downloads of the PowerShell scripts."""
+
+    def serve(self, tmp_path: Path) -> tuple[dict[str, str], str]:
+        """Returns the environment that serves a download, and its hash."""
+        served = tmp_path / "served"
+        served.write_text(SERVED)
+        served.chmod(0o755)
+        env = {
+            "SERVED": str(served),
+            "LOG": str(tmp_path / "log"),
+            "TEMP": str(tmp_path),
+        }
+        return env, hashlib.sha256(served.read_bytes()).hexdigest()
+
+    @pytest.mark.parametrize("script", [WINDOWS_AGENT, CORE])
+    def test_should_parse(self, tmp_path: Path, script: Path) -> None:
+        result = powershell(tmp_path, PARSE, SCRIPT=str(script))
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == ""
+
+    def install_agent(
+        self, tmp_path: Path, sha256: str | None = None
+    ) -> tuple[subprocess.CompletedProcess[str], bool]:
+        env, served = self.serve(tmp_path)
+        pattern = r"^if \(-not \(Test-Path \(Join-Path \$Dir 'uv\.exe'\)\)\) \{.*?^\}"
+        block = section(WINDOWS_AGENT, pattern)
+        dir = tmp_path / "agent"
+        dir.mkdir()
+        result = powershell(
+            tmp_path,
+            f"{POWERSHELL_STUBS}\n$Dir = '{dir}'\n$Uv = 'https://example.com'\n"
+            f"$UvSha256 = '{sha256 or served}'\n{block}",
+            **env,
+        )
+        return result, (dir / "served.exe").exists()
+
+    def test_should_unpack_uv_with_the_right_hash(self, tmp_path: Path) -> None:
+        result, unpacked = self.install_agent(tmp_path)
+        assert result.returncode == 0, result.stderr
+        assert unpacked
+
+    def test_should_not_unpack_uv_with_a_wrong_hash(self, tmp_path: Path) -> None:
+        result, unpacked = self.install_agent(tmp_path, WRONG)
+        assert result.returncode != 0
+        assert "SHA-256" in result.stderr
+        assert not unpacked
+
+    def download_core(
+        self, tmp_path: Path, version: str, sha256: str | None = None
+    ) -> tuple[subprocess.CompletedProcess[str], bool]:
+        env, served = self.serve(tmp_path)
+        result = powershell(
+            tmp_path,
+            f"{POWERSHELL_STUBS}\n$Step = 'download'\n$Url = 'https://example.com'\n"
+            f"$Version = '{version}'\n$Sha256 = '{sha256 or served}'\n. '{CORE}'",
+            **env,
+        )
+        return result, read_lines(tmp_path / "log") == ["used"]
+
+    @pytest.mark.parametrize("version", ["0.62.0", ""])
+    def test_should_run_a_core_with_the_right_hash(
+        self, tmp_path: Path, version: str
+    ) -> None:
+        result, used = self.download_core(tmp_path, version)
+        assert result.returncode == 0, result.stderr
+        assert "Downloaded Synnax 0.62.0" in result.stdout
+        assert used
+
+    @pytest.mark.parametrize("version", ["0.62.0", ""])
+    def test_should_not_run_a_core_with_a_wrong_hash(
+        self, tmp_path: Path, version: str
+    ) -> None:
+        result, used = self.download_core(tmp_path, version, WRONG)
+        assert result.returncode != 0
+        assert "SHA-256" in result.stderr
         assert not used
