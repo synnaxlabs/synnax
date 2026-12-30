@@ -36,6 +36,7 @@ from synnax.exceptions import (
     SessionEnded,
 )
 from synnax.user.types_gen import User
+from synnax.version import VERSION
 from x.sensitive import SensitiveModel
 
 _API_KEY_PREFIX = "syk_"
@@ -64,6 +65,7 @@ class _MethodsResponse(BaseModel):
 
 class _SessionCreateRequest(SensitiveModel):
     proof: Proof = Field(repr=False)
+    client: str = f"Python client {VERSION}"
 
 
 class _SessionCreateResponse(SensitiveModel):

@@ -249,6 +249,9 @@ Session struct {
     subject     ontology.ID
     credential  uuid
     last_active timestamp
+    created     timestamp
+    client      string
+    address     string
 }
 ```
 
@@ -256,6 +259,11 @@ A session is a Gorp record, so it survives a restart and every node sees it. It 
 the JWT, which cannot be revoked, gives a stream nothing to watch, and needs a signing
 key on every node. The cost is one replicated write per login. `credential` lets a
 deleted credential end its sessions.
+
+`client` and `address` help a person recognize a session, and nothing grants access by
+them. `client` is what the client says at login, or its user agent. `address` is the
+peer of the connection, so behind a proxy it is the proxy. The Core reads no
+`X-Forwarded-For`, which any caller can set.
 
 A token is `sys_`, the session key, and 32 random bytes, the same layout as an API key.
 That exceeds the [64 bit minimum](https://pages.nist.gov/800-63-4/sp800-63b.html) for a

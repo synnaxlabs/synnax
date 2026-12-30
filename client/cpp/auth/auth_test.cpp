@@ -82,9 +82,10 @@ public:
 
     std::pair<grpc::auth::SessionCreateResponse, x::errors::Error> send_with(
         const std::string &,
-        grpc::auth::SessionCreateRequest &,
+        grpc::auth::SessionCreateRequest &req,
         const freighter::SendOptions &
     ) override {
+        EXPECT_EQ(req.client(), "C++ client");
         if (this->logins++ == 0) {
             this->entered.set_value();
             this->release.wait();

@@ -478,6 +478,13 @@ class TestSessions:
         assert fresh_client.auth.session is not None
         assert fresh_client.auth.session.key in keys
 
+    def test_session_origin(self, fresh_client: sy.Synnax) -> None:
+        """Should say when, from where, and with which client the session opened."""
+        session = fresh_client.auth.renew()
+        assert session.client == f"Python client {sy.__version__}"
+        assert session.address in ("127.0.0.1", "::1")
+        assert session.created > sy.Timestamp.now() - sy.TimeSpan.MINUTE
+
     def test_logout_after_session_ended(
         self,
         fresh_client: sy.Synnax,

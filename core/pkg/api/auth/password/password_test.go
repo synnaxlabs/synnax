@@ -648,7 +648,11 @@ var _ = Describe("Passwords", func() {
 			logIn(ctx, passwordProof(username, "synnax-password"))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
 			Expect(
-				authSvc.LogIn(ctx, passwordProof(bob.Name, "synnax-password")),
+				authSvc.LogIn(
+					ctx,
+					passwordProof(bob.Name, "synnax-password"),
+					auth.Origin{},
+				),
 			).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
