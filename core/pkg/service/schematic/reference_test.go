@@ -131,7 +131,7 @@ var _ = Describe("Text style references", func() {
 					defaults.Fill(schematic.NodeConfig{Variant: variant}),
 				))
 			}
-			e := edge("e", "a", "o", "b", "i")
+			e := edge("pipe", "a", "o", "b", "i")
 			e.Config = pipeCfg("")
 			pipe := as[schematic.PipeEdgeConfig](e.Config.Variant)
 			pipe.Label.TextStyle = styled
