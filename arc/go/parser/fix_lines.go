@@ -37,6 +37,11 @@ func FixBodyLines(body string, cfgs ...Config) (string, bool) {
 	return fixed[len(blockOpen) : len(fixed)-len(WrapBlock(""))+len(blockOpen)], true
 }
 
+// FixBlockLines does what FixLines does for block, the statements of a block in braces.
+func FixBlockLines(block string, cfgs ...Config) (string, bool) {
+	return fixLines(block, ConfigOf(cfgs...), 0, (*ArcParser).Block)
+}
+
 func fixLines[T antlr.Tree](
 	source string,
 	cfg Config,

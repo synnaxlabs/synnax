@@ -184,6 +184,17 @@ var _ = Describe("Lines", func() {
 		Expect((*diag)[0].Fixes).To(BeEmpty())
 	})
 
+	It("Should give each lone value of a tree", func() {
+		program := MustSucceed(parser.Parse(
+			"func f() {\nx * 2\ng()\nif x {\ny\n}\nz = 1\n}",
+			parser.Config{FreeLines: true},
+		))
+		Expect(lo.Map(
+			parser.LoneValues(program),
+			func(e parser.IExpressionContext, _ int) string { return e.GetText() },
+		)).To(Equal([]string{"x*2", "y"}))
+	})
+
 	It("Should return the tree with the errors of the lines", func() {
 		program, diag := parser.Parse("func f() {\nti\n}")
 		Expect(*diag).To(HaveLen(1))

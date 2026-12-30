@@ -51,9 +51,9 @@ var _ = Describe("LineArc", func() {
 	})
 
 	It("Should rewrite each function body of a graph and keep the given Arc", func() {
-		old := graphArc("x := 1 return x")
-		Expect(bodyOf(v5.LineArc(old))).To(Equal("x := 1\nreturn x"))
-		Expect(bodyOf(old)).To(Equal("x := 1 return x"))
+		old := graphArc("{ x := 1 return x }")
+		Expect(bodyOf(v5.LineArc(old))).To(Equal("{\n    x := 1\n    return x\n}"))
+		Expect(bodyOf(old)).To(Equal("{ x := 1 return x }"))
 	})
 })
 

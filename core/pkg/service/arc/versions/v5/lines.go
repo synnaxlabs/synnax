@@ -37,11 +37,17 @@ func LineArc(a Arc) Arc {
 	}
 	src.Graph.Functions = slices.Clone(src.Graph.Functions)
 	for i, f := range src.Graph.Functions {
-		src.Graph.Functions[i].Body.Raw = channelv1.FixBodyLines(f.Body.Raw)
+		src.Graph.Functions[i].Body.Raw = fixBlockLines(f.Body.Raw)
 	}
 	b.Source.Variant = src
 	a.SetBase(b)
 	return a
+}
+
+// fixBlockLines rewrites src, the body of a graph function in its braces.
+func fixBlockLines(src string) string {
+	fixed, _ := parser.FixBlockLines(src, channelv1.StoredConfig(src))
+	return fixed
 }
 
 // LineMigration runs LineArc on every stored Arc. It runs after the other rewrites of

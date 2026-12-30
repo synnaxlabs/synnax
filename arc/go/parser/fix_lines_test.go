@@ -64,6 +64,18 @@ var _ = Describe("FixLines", func() {
 		Entry("a body that needs no change", "return a // sum\n", "return a // sum\n"),
 	)
 
+	DescribeTable("Should fix the lines of a block",
+		func(block, want string) {
+			fixed, ok := parser.FixBlockLines(block, free)
+			Expect(ok).To(BeTrue())
+			Expect(fixed).To(Equal(want))
+		},
+		Entry("on one line", "{ x := 1 return x }", "{\n    x := 1\n    return x\n}"),
+		Entry("on several lines",
+			"{\n    return a\n        + b\n}", "{\n    return (a +\n        b)\n}"),
+		Entry("with one statement", "{ return x }", "{ return x }"),
+	)
+
 	It("Should leave a body that does not parse", func() {
 		fixed, ok := parser.FixBodyLines("return (", free)
 		Expect(ok).To(BeFalse())

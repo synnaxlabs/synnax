@@ -246,7 +246,7 @@ func (l *layout) container(node antlr.Tree) {
 		w := walker{layout: l, item: item}
 		w.walk(item)
 		if stmt, ok := item.(IStatementContext); ok && block {
-			if e := stmt.Expression(); e != nil && !isCall(e) {
+			if loneValue(stmt) != nil {
 				value = len(l.found)
 				l.add(ruleValue, item.GetStart())
 			}
@@ -513,6 +513,31 @@ func applyEdits(source []rune, edits []edit) string {
 	}
 	b.WriteString(string(source[last:]))
 	return b.String()
+}
+
+// LoneValues returns each statement of tree that is only a value and no call, in order.
+func LoneValues(tree antlr.Tree) []IExpressionContext {
+	if tree == nil {
+		return nil
+	}
+	if stmt, ok := tree.(IStatementContext); ok {
+		if value := loneValue(stmt); value != nil {
+			return []IExpressionContext{value}
+		}
+	}
+	var values []IExpressionContext
+	for _, child := range tree.GetChildren() {
+		values = append(values, LoneValues(child)...)
+	}
+	return values
+}
+
+// loneValue returns the value of stmt when stmt is only a value and no call, or nil.
+func loneValue(stmt IStatementContext) IExpressionContext {
+	if value := stmt.Expression(); value != nil && !isCall(value) {
+		return value
+	}
+	return nil
 }
 
 // isCall reports whether expr is only a call, such as `f(x)`.
