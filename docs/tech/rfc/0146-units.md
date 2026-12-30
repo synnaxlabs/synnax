@@ -217,16 +217,17 @@ These rules hold for every reader and writer:
 - **The unit of a reader is fixed when it opens**: It is the channel's unit at that
   time, or one that the reader names by text or by key. The Core answers with its key,
   in the ack of the open or, when the reader asks, in the first record of a one-shot
-  read, and a reader that opens again by itself names that key. The Driver and the
-  TypeScript client open again after a restart of the Core, and would get bar without
-  this. A key also survives a label fix (§3.4): the reader keeps the numbers that it
-  had. A reader in a unit that the channel never had names its text, and gets key 65534.
+  read, and a reader that opens again by itself names that key. The Driver opens again
+  after a restart of the Core, and would get bar without this. A key also survives a
+  label fix (§3.4): the reader keeps the numbers that it had. A reader in a unit that
+  the channel never had names its text, and gets key 65534.
 - **The Console follows the channel**: When a unit or its label changes, the Core sends
   a `HistoryChange` for the whole channel, which drops its cached samples today. The
   feed then opens its stream of the channel again. Until the new stream answers, it
   drops the frames of the old one, which are still in psi, and the next read of the
-  history fills that gap. A unit picked on a screen converts at draw time, so the cache
-  holds each channel once.
+  history fills that gap. After a dropped stream, the feed reads each channel again
+  before it opens the next one, so it takes a unit that changed in the outage. A unit
+  picked on a screen converts at draw time, so the cache holds each channel once.
 - **A writer names its unit when it opens**, or takes the channel's. It keeps that unit
   until it closes, as it keeps its data types (§3.4). A missing unit never takes the
   unit off a channel: a device can fail to give it for a moment. The Driver names it on
@@ -470,8 +471,9 @@ clears the unit on the channel page then empties the label of each entry with th
 No automation reads a unit before phase 6, which adds the list that a label fix shows.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
-  Migration specs start from v0.62.2 data. An older client gets converted numbers, and
-  an error where a series cannot convert.
+  Migration specs start from v0.62.2 data. A v0.62 client cannot decode a frame of this
+  Core, with or without a unit: the first one declares its data types, which that client
+  refuses.
 - **Specs**: Phase 1 reopens, rewrites, and repairs a store with three units. Phase 3
   switches a unit under an open reader and an open writer, reads across a boundary, and
   reads volts then psi. It fixes a label under an open reader, restarts the Core, and
