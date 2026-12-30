@@ -130,6 +130,19 @@ func (w *unitApply) writeCalculations(m *matcher) error {
 	if err := w.cfg.Calculation.NewWriter(w.tx).Delete(w.ctx, gone...); err != nil {
 		return err
 	}
+	readers, err := w.readersOf(m, wrote)
+	if err != nil {
+		return err
+	}
+	for _, c := range readers {
+		add(c)
+	}
+	return w.writeInOrder(writes)
+}
+
+// readersOf returns the matches of m whose calculations stay the same and read one of
+// the channels in wrote.
+func (w *unitApply) readersOf(m *matcher, wrote []channel.Key) ([]*match, error) {
 	// A write can change a channel at any time, so no lookup of a sample is needed.
 	changed := lo.SliceToMap(
 		wrote,
@@ -137,23 +150,24 @@ func (w *unitApply) writeCalculations(m *matcher) error {
 			return key, telem.TimeRangeMax
 		},
 	)
-	readers, err := w.cfg.Calculation.Dependents(w.ctx, w.tx, changed, nil)
+	dependents, err := w.cfg.Calculation.Dependents(w.ctx, w.tx, changed, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var readers []*match
 	for _, c := range m.matches {
 		if c.target.part == nil || !c.target.same(c.core) {
 			continue
 		}
 		key, err := channel.ParseKey(c.core.id.Key)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if _, ok := readers[key]; ok {
-			add(c)
+		if _, ok := dependents[key]; ok {
+			readers = append(readers, c)
 		}
 	}
-	return w.writeInOrder(writes)
+	return readers, nil
 }
 
 // checkReads returns a validation error for each calculation in the files that reads a
