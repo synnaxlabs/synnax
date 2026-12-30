@@ -797,7 +797,7 @@ var _ = Describe("Engine", func() {
 					ContainSubstring(east.Name+".temp"),
 					ContainSubstring(west.Name+".temp"),
 					ContainSubstring("have one name, and Sift would store them as one "+
-						"channel. Rename one of them, or send only one"),
+						"channel. Rename one of them, or send only one."),
 				)),
 			))
 			Expect(ingest.New(ctx, ingest.Config{

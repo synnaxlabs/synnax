@@ -98,12 +98,7 @@ func (c Connection) EncodeOrc(w *orc.Writer) error {
 	w.Int64(int64(c.ClientTimeout))
 	w.Int64(int64(c.SecureChannelLifetime))
 	w.Int64(int64(c.SessionTimeout))
-	if c.ReadNodeTimeout != nil {
-		w.Bool(true)
-		w.Int64(int64(*c.ReadNodeTimeout))
-	} else {
-		w.Bool(false)
-	}
+	w.Int64(int64(c.ReadNodeTimeout))
 	return nil
 }
 
@@ -141,21 +136,11 @@ func (c *Connection) DecodeOrc(r *orc.Reader) error {
 		c.SessionTimeout = telem.TimeSpan(rawV)
 	}
 	{
-		present, err := r.Bool()
+		rawV, err := r.Int64()
 		if err != nil {
 			return err
 		}
-		if present {
-			var hv telem.TimeSpan
-			{
-				rawV, err := r.Int64()
-				if err != nil {
-					return err
-				}
-				hv = telem.TimeSpan(rawV)
-			}
-			c.ReadNodeTimeout = &hv
-		}
+		c.ReadNodeTimeout = telem.TimeSpan(rawV)
 	}
 	return nil
 }
