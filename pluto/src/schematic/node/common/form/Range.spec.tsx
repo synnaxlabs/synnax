@@ -49,6 +49,8 @@ interface Fields {
   upper: HTMLInputElement;
   get: () => bounds.Bounds;
   invalid: () => boolean;
+  /** The text that describes an input to a screen reader. */
+  description: (input: HTMLInputElement) => string | undefined;
 }
 
 const setup = (initial: bounds.Bounds, unordered?: boolean): Fields => {
@@ -67,6 +69,9 @@ const setup = (initial: bounds.Bounds, unordered?: boolean): Fields => {
       return ref.current.get();
     },
     invalid: () => c.container.querySelector(".lyra--error") != null,
+    description: (input) =>
+      document.getElementById(input.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
   };
 };
 
@@ -88,6 +93,9 @@ describe("Form.RangeField", () => {
     expect(f.get()).toEqual({ lower: 0, upper: 100 });
     expect(f.lower.value).toBe("100");
     expect(f.invalid()).toBe(true);
+    const message = "The range must start below its end";
+    expect(f.description(f.lower)).toBe(message);
+    expect(f.description(f.upper)).toBe(message);
   });
 
   it("should hold an end at or below the start with an error", () => {
@@ -104,6 +112,7 @@ describe("Form.RangeField", () => {
     commit(f.lower, "40");
     expect(f.get().lower).toBe(40);
     expect(f.invalid()).toBe(false);
+    expect(f.description(f.lower)).toBeUndefined();
   });
 
   it("should accept a minimum below the maximum untouched", () => {
