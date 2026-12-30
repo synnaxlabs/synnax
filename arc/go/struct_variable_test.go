@@ -341,6 +341,10 @@ func show(pt chan f32, limit f32) {
     a_out = i64(pt + limit)
 }
 
+func limit_of(t tank) f32 {
+    return t.limit
+}
+
 `+head+` hold() {
     p := b_pt * 2
     other := tank{pt = b_pt, out = b_out, limit = `+value+`}
@@ -373,6 +377,10 @@ trig > 0 => hold()
 				},
 				Entry("in a flow", declare+value+"}\n    "+flow),
 				Entry("through another struct", declare+"other.limit}\n    "+flow),
+				Entry(
+					"through a call that takes the struct",
+					declare+value+"}\n    y f32 := limit_of(t)\n    i64(a_pt + y) -> a_out",
+				),
 			)
 
 			It("Should follow the channel in a function as a plain variable does", func(
