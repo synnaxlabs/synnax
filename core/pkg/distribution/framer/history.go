@@ -19,9 +19,9 @@ import (
 )
 
 // HistoryChange names a time range of a channel's history that changed: by a change to
-// its stored data, which Kind names, or by a change to a calculation or a stored
-// channel that the channel depends on. OnHistoryChange reports only changes to stored
-// data.
+// its stored data, which Kind names, by a change to a calculation or a stored channel
+// that the channel depends on, or by a new unit or a new label of a unit of the
+// channel. OnHistoryChange reports only changes to stored data.
 type HistoryChange struct {
 	// Key is the channel whose history changed.
 	Key channel.Key `json:"key"`
@@ -30,6 +30,9 @@ type HistoryChange struct {
 	// Kind is how the stored data changed. The signal to clients leaves it out, because
 	// it merges the changes of a channel and also names changes to calculations.
 	Kind cesium.HistoryKind `json:"-"`
+	// UnitChanged is true when the channel got another unit, or a unit of it got
+	// another label. A reader then asks for the unit of the channel again.
+	UnitChanged bool `json:"unit_changed"`
 }
 
 const (

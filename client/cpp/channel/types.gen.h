@@ -153,6 +153,9 @@ struct Channel {
     /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
     /// unit.
     std::string unit = "";
+    /// @brief unit_key is the entry of units that new samples are in. Its text is unit.
+    /// Two entries can have one text, so the text alone does not name the entry.
+    UnitKey unit_key = UnitKey(0);
 
     static Channel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

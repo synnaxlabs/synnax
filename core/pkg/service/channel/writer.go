@@ -162,9 +162,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	return computed, nil
 }
 
-// claimUnit makes the commit of w fail while a writer has c open, since that writer
-// stores its next samples in the old unit. A writer that opens during the commit waits
-// for it.
+// claimUnit makes the commit of w fail while a writer that names no unit for c has it
+// open, since that writer stores its next samples in the old unit. A writer that opens
+// during the commit waits for it.
 func (w Writer) claimUnit(c Channel) {
 	if !isStored(c) {
 		return
