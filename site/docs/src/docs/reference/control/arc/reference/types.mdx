@@ -367,7 +367,7 @@ func protect() {
 In a stage or a sequence, `=` points a channel field of a struct variable at another
 channel, as it does for a channel variable:
 
-```arc channels="a_pt, a_vlv, b_vlv" bodies="main"
+```arc channels="a_pt, b_pt, a_vlv" bodies="main"
 struct tank {
     pt    chan f32,
     vlv   chan bool,
@@ -377,12 +377,11 @@ struct tank {
 sequence main() {
     t := tank{pt = a_pt, vlv = a_vlv, limit = 300}
     stage first {
-        true -> t.vlv                // writes a_vlv
-        t.pt > t.limit => next
+        t.pt > t.limit => next       // reads a_pt
     }
     stage second {
-        t.vlv = b_vlv
-        true -> t.vlv                // writes b_vlv
+        t.pt = b_pt
+        t.pt < t.limit -> t.vlv      // reads b_pt
     }
 }
 ```
