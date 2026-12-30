@@ -10,12 +10,14 @@
 package parser_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -1095,6 +1097,146 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			)
 		})
 
+		Context("Channel write", func() {
+			DescribeTable("Should give the value and the target of a write",
+				func(source, value, target string) {
+					stmt := mustParseStatement(source)
+					expr, id, ok := parser.ChannelWrite(stmt)
+					Expect(ok).To(BeTrue())
+					Expect(expr.GetText()).To(Equal(value))
+					Expect(parser.IdentifierName(id).String()).To(Equal(target))
+				},
+				Entry("a name", "x + 1 -> out", "x+1", "out"),
+				Entry("a quoted name", "x -> 'rig.tank 1'", "x", "rig.tank 1"),
+				Entry("a dotted name", "x -> t.vlv", "x", "t.vlv"),
+				Entry("a negative value", "-1 -> out", "-1", "out"),
+				Entry("a call", "f(x) -> out", "f(x)", "out"),
+				Entry("a target on the next line", "x\n-> out", "x", "out"),
+			)
+
+			DescribeTable("Should read a line of a body",
+				func(body string, statements ...string) {
+					block := MustSucceed(parser.ParseBlock("{\n" + body + "\n}"))
+					Expect(lo.Map(
+						block.AllStatement(),
+						func(s parser.IStatementContext, _ int) string { return s.GetText() },
+					)).To(Equal(statements))
+				},
+				Entry("with a negative write under a call",
+					"f()\n-1 -> out", "f()", "-1->out"),
+				Entry("with a write of a series under a call",
+					"f()\n[1, 2] -> out", "f()", "[1,2]->out"),
+				Entry("with a write of one element under a call",
+					"f(x)\n[1] -> out", "f(x)", "[1]->out"),
+				Entry("with a write that ends on a later line",
+					"f()\n[\n1,\n-2\n]\n-> out", "f()", "[1,-2]->out"),
+				Entry("with a write that continues at an operator",
+					"f()\n-x\n+ 1 -> out", "f()", "-x+1->out"),
+				Entry("with a write under a comment",
+					"f() // a\n// b\n-1 -> out", "f()", "-1->out"),
+				Entry("with a write under a comment that ends on its line",
+					"f() /* a\n*/-1 -> out", "f()", "-1->out"),
+				Entry(
+					"with a write under each other statement",
+					"y := x\n-1 -> a\ny = 2\n[1] -> a\ny += x\n-1 -> a\nbreak\n-1 -> a",
+					"y:=x",
+					"-1->a",
+					"y=2",
+					"[1]->a",
+					"y+=x",
+					"-1->a",
+					"break",
+					"-1->a",
+				),
+				Entry("with a write in a nested block",
+					"if x {\nf()\n-1 -> a\n}\n-2 -> a", "ifx{f()\n-1->a}", "-2->a"),
+				Entry("with a write under a line that starts with '-'",
+					"y := x\n-1\n-2 -> a", "y:=x-1", "-2->a"),
+
+				// These lines read as before `->` was a statement.
+				Entry("that starts with '-' and is no write", "y := x\n-1", "y:=x-1"),
+				Entry("that starts with '-' under a call", "f()\n-1", "f()-1"),
+				Entry("that starts with '[' and is no write", "y := s\n[0]", "y:=s[0]"),
+				Entry("that starts with '-' above a write",
+					"y := x\n-1\n2 -> a", "y:=x-1", "2->a"),
+				Entry("that starts with '-' above an assignment",
+					"y := x\n-1\nz = 2", "y:=x-1", "z=2"),
+				Entry("that ends with '-'", "f() -\n1 -> out", "f()-1->out"),
+				Entry("in parentheses", "(f()\n-1) -> out", "(f()-1)->out"),
+				Entry("in the inputs of a call", "f(x\n-1) -> out", "f(x-1)->out"),
+			)
+
+			DescribeTable("Should reject a value that a write seems to continue",
+				func(body, fixed string) {
+					_, diag := parser.ParseBlock("{\n" + body + " -> out\n}")
+					Expect(*diag).To(HaveLen(1))
+					d := (*diag)[0]
+					Expect(d.Message).To(ContainSubstring("this value has no effect"))
+					Expect(d.Range.Start).To(Equal(protocol.Position{Line: 1}))
+					Expect(d.Fixes).To(HaveLen(1))
+					lines := strings.Split(body, "\n")
+					for _, e := range slices.Backward(d.Fixes[0].Edits) {
+						line := &lines[e.Range.Start.Line-1]
+						at := e.Range.Start.Character
+						*line = (*line)[:at] + e.NewText + (*line)[at:]
+					}
+					Expect(strings.Join(lines, "\n")).To(Equal(fixed))
+					MustSucceed(parser.ParseBlock("{\n" + fixed + " -> out\n}"))
+				},
+				Entry("at a '-'", "x * gain\n- offset", "(x * gain\n- offset)"),
+				Entry("at a '-' after a call in a value",
+					"f(x) + 1\n- y * 2", "(f(x) + 1\n- y * 2)"),
+				Entry("at a '['", "s\n[1]", "(s\n[1])"),
+			)
+
+			It("Should reject such a value in a nested block of a function", func() {
+				Expect(parser.Parse("func f() {\nif x {\na\n- b -> out\n}\n}")).Error().
+					To(MatchError(ContainSubstring("this value has no effect")))
+			})
+
+			// Old programs hold these, so they keep their meaning. A channel name ends
+			// a
+			// flow, and a call does not.
+			DescribeTable("Should read a flow outside a function as before",
+				func(open, above string, flows ...string) {
+					program := MustSucceed(parser.Parse(
+						"func f() {v f64} f64 {\nreturn v\n}\n" + open +
+							above + "\n-1 -> b\n" +
+							strings.Repeat("}\n", strings.Count(open, "{")),
+					))
+					Expect(flowTexts(program)).To(Equal(flows))
+				},
+				Entry("at the top level under a flow", "", "x -> a", "x->a", "-1->b"),
+				Entry("in a stage under a flow",
+					"stage s() {\n", "x -> a", "x->a", "-1->b"),
+				Entry("in a sequence under a flow",
+					"sequence s() {\n", "x -> a", "x->a", "-1->b"),
+				Entry("in a stage under a flow to a call",
+					"stage s() {\n", "x -> f()", "x->f()", "-1->b"),
+				Entry("in a stage under a call", "stage s() {\n", "f()", "f()-1->b"),
+				Entry("in a sequence under a call",
+					"sequence s() {\n", "f()", "f()-1->b"),
+			)
+
+			DescribeTable("Should give no write for another statement",
+				func(source string) {
+					_, _, ok := parser.ChannelWrite(mustParseStatement(source))
+					Expect(ok).To(BeFalse())
+				},
+				Entry("an assignment", "x = 1"),
+				Entry("an expression", "f(x)"),
+			)
+
+			DescribeTable("Should reject", func(source, message string) {
+				_, diag := parser.ParseBlock("{\n" + source + "\n}")
+				Expect(diag.String()).To(ContainSubstring(message))
+			},
+				Entry("a chain", "x -> a -> b", "'->'"),
+				Entry("a call as the target", "x -> f()", "'('"),
+				Entry("a transition", "x => a", "'=>'"),
+			)
+		})
+
 		Context("Control Flow", func() {
 			It("Should parse if statement", func() {
 				stmt := mustParseStatement(`if x > 10 {
@@ -1476,10 +1618,10 @@ func broken() {
 					Error().To(MatchError(ContainSubstring("no viable alternative")))
 			})
 
-			It("Should reject a flow statement inside a function body", func() {
+			It("Should reject a chain of flows inside a function body", func() {
 				Expect(parser.Parse(`func test() {
 					x := 0
-					1 -> x
+					1 -> x -> x
 				}`)).Error().To(MatchError(ContainSubstring("'->'")))
 			})
 		})
@@ -3229,6 +3371,16 @@ var _ = Describe("Limits", func() {
 			To(MatchError(ContainSubstring("error [E1001]: source limit exceeded: source is")))
 	})
 })
+
+// flowTexts returns the text of each flow under node.
+func flowTexts(node antlr.Tree) []string {
+	if flow, ok := node.(parser.IFlowStatementContext); ok {
+		return []string{flow.GetText()}
+	}
+	return lo.FlatMap(node.GetChildren(), func(c antlr.Tree, _ int) []string {
+		return flowTexts(c)
+	})
+}
 
 func BenchmarkParse(b *testing.B) {
 	src := strings.Repeat(`

@@ -50,15 +50,15 @@ with
 or `invalid parameter order: required parameter b cannot follow optional parameters`.
 
 A body reads a `chan` parameter, or any channel by name, to get its latest value. It
-assigns to the channel to write it. See
-[writes](/reference/control/arc/execution-model#writes).
+writes the channel with `value -> channel`. See
+[channel writes](/reference/control/arc/reference/statements#channel-writes).
 
 ```arc channels="tank_pt, press_vlv_cmd" bodies="bang_bang"
 func bang_bang(sensor chan f64, cmd chan u8, low f64, high f64) {
     if sensor < low {
-        cmd = 1
+        1 -> cmd
     } else if sensor > high {
-        cmd = 0
+        0 -> cmd
     }
 }
 

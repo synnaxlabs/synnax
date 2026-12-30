@@ -1240,9 +1240,28 @@ var _ = Describe("Formatter", func() {
 				Expect(formatter.Format(input)).To(Equal(expected))
 			},
 			Entry("a flow", "'Stand A.pt'->'b-1'\n", "'Stand A.pt' -> 'b-1'\n"),
+			Entry("a write in a function",
+				"func f(){\n'a-1'*2->'b-1' // open\n-1->t.vlv\n[1,2][0]->b\n}\n",
+				"func f() {\n    'a-1' * 2 -> 'b-1' // open\n    -1 -> t.vlv\n"+
+					"    [1, 2][0] -> b\n}\n",
+			),
 			Entry("an assignment",
 				"func f(){\n'b-1'='a-1'*2\n}\n",
 				"func f() {\n    'b-1' = 'a-1' * 2\n}\n",
+			),
+			Entry("a negative value after another statement",
+				"func f(){\ny:=x\n-1->a\ny=2\n-1->a\ng()\n-1->a\n}\n",
+				"func f() {\n    y := x\n    -1 -> a\n    y = 2\n    -1 -> a\n"+
+					"    g()\n    -1 -> a\n}\n",
+			),
+			Entry("a minus that continues the line above",
+				"func f(){\ny:=x\n-1\n}\n",
+				"func f() {\n    y := x\n    - 1\n}\n",
+			),
+			Entry("a negative value at the start of a block",
+				"func f(){\n-1->a\nif x {\n-2->a\n}\n-3->a\n}\n",
+				"func f() {\n    -1 -> a\n    if x {\n        -2 -> a\n    }\n"+
+					"    -3 -> a\n}\n",
 			),
 			Entry("a call argument", "f( 'a-1','b-1' )\n", "f('a-1', 'b-1')\n"),
 			Entry("an authority list",

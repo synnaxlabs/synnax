@@ -16,6 +16,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
@@ -1509,6 +1510,57 @@ var _ = Describe("Statement", func() {
 					output = value
 				}`, true, ""),
 				Entry("type mismatch", `{ output = "hello" }`, false, "type mismatch"),
+			)
+
+			DescribeTable("should accept a write with an arrow",
+				func(bCtx SpecContext, code string) {
+					block := MustSucceed(parser.ParseBlock(code))
+					ctx := context.NewRoot(bCtx, block, NewRoot(nil, channels...))
+					ctx.Scope = MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+						Name: "testFunc",
+						Kind: symbol.KindFunction,
+					}))
+					statement.AnalyzeBlock(ctx)
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+					Expect(ctx.Scope.Channels.Write).To(HaveLen(1))
+				},
+				Entry("of a literal", "{ 42.0 -> output }"),
+				Entry("of a channel", "{ sensor -> output }"),
+				Entry("to an alias", "{\nc := output\n1.0 -> c\n}"),
+			)
+
+			DescribeTable("should reject a write with an arrow",
+				func(bCtx SpecContext, code, message string, fixes ...string) {
+					block := MustSucceed(parser.ParseBlock(code))
+					ctx := context.NewRoot(bCtx, block, NewRoot(nil, append(
+						channels,
+						symbol.Symbol{
+							Kind: symbol.KindChannel,
+							Name: "calc",
+							Type: types.ReadChan(types.F64()),
+						},
+					)...))
+					setupChannelFunctionContext(ctx)
+					statement.AnalyzeBlock(ctx)
+					Expect(*ctx.Diagnostics).To(HaveLen(1))
+					diag := (*ctx.Diagnostics)[0]
+					Expect(diag.Message).To(ContainSubstring(message))
+					Expect(lo.Map(diag.Fixes, func(f diagnostics.Fix, _ int) string {
+						return f.Title
+					})).To(ConsistOf(fixes))
+				},
+				Entry("of a value of another type",
+					`{ "hello" -> output }`, "cannot write str to channel 'output'"),
+				Entry("to an undefined name", "{ 1 -> missing }", "undefined"),
+				Entry("to a read-only channel", "{ 1.0 -> calc }", "read-only"),
+				Entry("to a variable", "{\ny := 1\n2 -> y\n}",
+					"cannot write to 'y' with '->': it is not a channel",
+					"Change to `y = 2`"),
+				Entry("to a stateful variable", "{\ny $= 1\ny + 2 -> y\n}",
+					"it is not a channel", "Change to `y = y + 2`"),
+				Entry("to a function", "{ 1 -> testFunc }", "it is not a channel"),
+				Entry("to a loop variable", "{\nfor i := range(3) {\n1 -> i\n}\n}",
+					"cannot assign to loop variable 'i'"),
 			)
 
 			DescribeTable("should reject a series written to a scalar channel",

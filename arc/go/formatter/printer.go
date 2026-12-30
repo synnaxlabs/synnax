@@ -80,6 +80,8 @@ type printer struct {
 	pendingBreak           bool
 	// structValues holds the start of the brace that opens each struct value.
 	structValues set.Set[int]
+	// leadingMinuses holds the start of each '-' that starts a statement or an item.
+	leadingMinuses set.Set[int]
 	// inlineStructValues holds, for each open struct value, if it is on one line.
 	inlineStructValues []bool
 	// inlineStructDecl holds if the open struct declaration is on one line.
@@ -99,6 +101,7 @@ func newPrinter() *printer {
 		multilineParens:      make(set.Set[int]),
 		importCollapseDepths: make(set.Set[int]),
 		structValues:         make(set.Set[int]),
+		leadingMinuses:       make(set.Set[int]),
 	}
 }
 
@@ -111,6 +114,45 @@ func (p *printer) markStructValues(tokens []antlr.Token) {
 			p.structValues.Add(tok.GetStart())
 		}
 	}
+}
+
+// markLeadingMinuses records each '-' of content that starts a statement or an item.
+// The token before it cannot show this, because a newline does not end an expression.
+// It records none when content does not parse.
+func (p *printer) markLeadingMinuses(
+	content string,
+	tokens []antlr.Token,
+	cfgs ...parser.Config,
+) {
+	line, found := 0, false
+	for _, tok := range tokens {
+		if tok.GetTokenType() == parser.ArcLexerWS {
+			continue
+		}
+		found = found ||
+			tok.GetTokenType() == parser.ArcLexerMINUS && tok.GetLine() > line
+		line = lastLine(tok)
+	}
+	if !found {
+		return
+	}
+	program, diags := parser.Parse(content, cfgs...)
+	if program == nil || (diags != nil && !diags.Ok()) {
+		return
+	}
+	walk(program, func(node antlr.Tree) {
+		item, ok := node.(antlr.ParserRuleContext)
+		if !ok {
+			return
+		}
+		switch item.GetRuleIndex() {
+		case parser.ArcParserRULE_statement, parser.ArcParserRULE_bodyItem,
+			parser.ArcParserRULE_topLevelItem:
+			if start := item.GetStart(); start.GetTokenType() == parser.ArcLexerMINUS {
+				p.leadingMinuses.Add(start.GetStart())
+			}
+		}
+	})
 }
 
 // inStructValue reports whether the innermost open delimiter is of a struct value.
@@ -431,7 +473,8 @@ func (p *printer) emitToken(
 		p.handleDefault(tok, idx, tokens)
 	}
 
-	p.lastWasUnaryMinus = p.isUnaryMinus(tokType)
+	p.lastWasUnaryMinus = p.isUnaryMinus(tokType) ||
+		p.leadingMinuses.Contains(tok.GetStart())
 	p.lastTokenType = tokType
 	p.prevLine = lastLine(tok)
 }
@@ -1149,8 +1192,11 @@ func (p *printer) isEmptyParenList(idx int, tokens []antlr.Token) bool {
 }
 
 func (p *printer) handleOpenBracket() {
-	if p.needsSpace ||
-		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)) {
+	switch {
+	case p.atLineStart:
+		p.writeIndent()
+	case p.needsSpace ||
+		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)):
 		p.writeSpace()
 	}
 	p.needsSpace = false

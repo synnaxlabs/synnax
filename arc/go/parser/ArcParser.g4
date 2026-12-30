@@ -15,10 +15,12 @@ options {
 
 // The lexer never makes these tokens. The parser marks a '(' that touches its operand,
 // and the fast parse shows a '[' after a postfix expression to prediction as the other.
+// A WRITE_BREAK ends the statement above a write that starts with '-' or '['.
 tokens {
     CALL_LPAREN,
     INDEX_LBRACKET,
-    STRUCT_LBRACE
+    STRUCT_LBRACE,
+    WRITE_BREAK
 }
 
 // =============================================================================
@@ -297,7 +299,7 @@ argumentList
 // =============================================================================
 
 block
-    : LBRACE statement* RBRACE
+    : LBRACE (statement | WRITE_BREAK)* RBRACE
     ;
 
 statement
@@ -308,7 +310,7 @@ statement
     | breakStatement
     | continueStatement
     | returnStatement
-    | expression
+    | expression (ARROW identifier)?  // With an arrow, a write to a channel
     ;
 
 variableDeclaration

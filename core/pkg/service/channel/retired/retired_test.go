@@ -186,6 +186,10 @@ var _ = Describe("Convert", func() {
 			"func f() {\n    stamp_in = daq_time\n    guard = ai_0\n}\n\ntrig -> f()",
 			"import time\n\nfunc f() {\n    stamp_in = time.of(ai_0)\n"+
 				"    guard = ai_0\n}\n\ntrig -> f()", "ai_0"),
+		Entry("in a write of a function with an arrow",
+			"func f() {\n    daq_time -> stamp_in\n    ai_0 -> guard\n}\n\ntrig -> f()",
+			"import time\n\nfunc f() {\n    time.of(ai_0) -> stamp_in\n"+
+				"    ai_0 -> guard\n}\n\ntrig -> f()", "ai_0"),
 		Entry("by a path in quotes",
 			"'rig.daq time' -> stamp_in",
 			"import time\n\ntime.of('rig.ai 1') -> stamp_in", "rig.ai 1"),

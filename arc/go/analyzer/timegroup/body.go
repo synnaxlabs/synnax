@@ -87,17 +87,15 @@ func (b *body) walkBlock(block parser.IBlockContext) {
 		}
 	}
 	for _, stmt := range block.AllStatement() {
-		if assign := stmt.Assignment(); assign != nil {
-			if key, clean := b.assignment(scope, assign); clean {
-				if len(segment) > 0 && (slices.Contains(segment, key) ||
-					!b.safe(scope, assign.Expression())) {
-					end()
-				}
-				segment = append(segment, key)
-				b.counts[key]++
-				b.visit(scope, assign.Expression())
-				continue
+		if key, value, clean := b.write(scope, stmt); clean {
+			if len(segment) > 0 && (slices.Contains(segment, key) ||
+				!b.safe(scope, value)) {
+				end()
 			}
+			segment = append(segment, key)
+			b.counts[key]++
+			b.visit(scope, value)
+			continue
 		}
 		end()
 		b.visit(scope, stmt)
@@ -105,40 +103,48 @@ func (b *body) walkBlock(block parser.IBlockContext) {
 	end()
 }
 
-// assignment returns the channel that assign writes by its own name, with a value of
+// write returns the channel that stmt writes by its own name and the value, which has
 // the type of the channel. It records any other write to a channel.
-func (b *body) assignment(
+func (b *body) write(
 	scope *symbol.Symbol,
-	assign parser.IAssignmentContext,
-) (uint32, bool) {
-	target, err := scope.ResolveName(
-		b.ctx,
-		parser.AssignmentName(assign),
-		symbol.WithoutUsageTracking,
+	stmt parser.IStatementContext,
+) (uint32, parser.IExpressionContext, bool) {
+	var (
+		name  parser.Name
+		plain = true
 	)
+	expr, id, ok := parser.ChannelWrite(stmt)
+	if ok {
+		name = parser.IdentifierName(id)
+	} else if assign := stmt.Assignment(); assign != nil {
+		name, expr = parser.AssignmentName(assign), assign.Expression()
+		plain = assign.CompoundOp() == nil && assign.IndexOrSlice() == nil
+	} else {
+		return 0, nil, false
+	}
+	target, err := scope.ResolveName(b.ctx, name, symbol.WithoutUsageTracking)
 	if err != nil {
 		b.ok = false
-		return 0, false
+		return 0, nil, false
 	}
 	if target.Type.Kind != types.KindChan {
-		return 0, false
+		return 0, nil, false
 	}
 	if target.Kind != symbol.KindChannel || target.SourceID != nil {
 		b.ok = false
-		return 0, false
+		return 0, nil, false
 	}
 	key := uint32(target.ID)
-	plain := assign.CompoundOp() == nil && assign.IndexOrSlice() == nil
-	stored, value := target.Type.Unwrap(), b.typeMap[assign.Expression()]
+	stored, value := target.Type.Unwrap(), b.typeMap[expr]
 	// A number with no unit is written as it is, in the unit of the channel.
 	if value.Unwrap().Unit == nil {
 		value = types.WithUnit(value, stored.Unwrap().Unit)
 	}
 	if !plain || !types.Equal(value, stored) {
 		b.dirty.Add(key)
-		return 0, false
+		return 0, nil, false
 	}
-	return key, true
+	return key, expr, true
 }
 
 // visit walks the blocks of tree, and fails the body on a call to a function that

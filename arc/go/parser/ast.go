@@ -725,6 +725,17 @@ func AssignmentName(a IAssignmentContext) Name {
 	return Name{Head: a.IDENTIFIER().GetText()}
 }
 
+// ChannelWrite returns the value and the target of s, the statement `value -> target`
+// of a function body. It reports false when s is another statement, or lacks one of the
+// two after a parse error.
+func ChannelWrite(s IStatementContext) (IExpressionContext, IIdentifierContext, bool) {
+	expr, target := s.Expression(), s.Identifier()
+	if s.ARROW() == nil || expr == nil || target == nil {
+		return nil, nil, false
+	}
+	return expr, target, true
+}
+
 // AuthorityEntryName returns the channel that an authority entry names, and the zero
 // Name for the default entry.
 func AuthorityEntryName(e IAuthorityEntryContext) Name {

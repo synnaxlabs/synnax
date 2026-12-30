@@ -582,12 +582,29 @@ Functions can read from and write to channels:
 func controller(input chan f64, output chan f64, threshold f64) {
     value := input // read from channel (non-blocking)
     if value > threshold {
-        output = value // write to channel
+        value -> output // write to channel
     }
 }
 ```
 
 Functions can also reference global channels directly by name.
+
+```
+ChannelWrite ::= Expression '->' Target
+Target ::= Identifier ('.' Identifier)* | QuotedName
+```
+
+`value -> target` writes the value of one expression to one channel. The target is a
+channel name, a `chan` parameter, a `chan` field of a struct, or a variable that names a
+channel. In a function, `->` is a statement and not a flow: it runs one time when the
+function reaches it, and it cannot chain, end in a call, or write a variable.
+`target = value` is the same write.
+
+A write that starts a line is a statement of its own, also when it starts with `-` or
+`[`: `f()` and then `-1 -> output` is a call and a write. Any other line that starts
+with `-` or `[` continues the expression above it. A line above such a write that is
+only a value and no call has no effect, so it is an error: `a` and then `- b -> output`
+must be `(a - b) -> output`, or end its first line with the `-`.
 
 `time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
 the same call: the stamp that the sample was written with, or its arrival stamp for a
@@ -603,7 +620,7 @@ import time
 
 func stamp() {
     if pressure > 2.0 {
-        alarm_at = time.of(pressure) // the stamp of the value that the if read
+        time.of(pressure) -> alarm_at // the stamp of the value that the if read
     }
 }
 time.of(pressure) -> pressure_stamps
@@ -627,11 +644,11 @@ Untyped literals adopt it. All literals give `i64`.
 
 ```arc
 if pressure > 100 {
-    alarm = true
+    true -> alarm
 } else if pressure > 80 {
-    warning = true
+    true -> warning
 } else {
-    alarm = false
+    false -> alarm
 }
 ```
 
@@ -815,7 +832,7 @@ struct tank {
 tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}
 
 func shut(t tank) {
-    t.vlv = false
+    false -> t.vlv
 }
 
 sequence fill(t tank) {

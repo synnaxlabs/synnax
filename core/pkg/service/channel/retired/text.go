@@ -379,6 +379,10 @@ func (r *roles) walk(tree antlr.Tree) {
 	switch n := tree.(type) {
 	case parser.IAssignmentContext:
 		r.sites[n.GetStart().GetStart()] = site{role: roleWrite}
+	case parser.IStatementContext:
+		if _, target, ok := parser.ChannelWrite(n); ok {
+			r.sites[target.GetStart().GetStart()] = site{role: roleWrite}
+		}
 	case parser.IAuthorityEntryContext:
 		if name := parser.AuthorityEntryName(n); name.Head != "" {
 			start := n.GetStart().GetStart()
