@@ -2324,6 +2324,18 @@ func late() f32 {
 		Entry("from a variable of such a function", "q"),
 	)
 
+	It("Should get only the error of the constant at the top level", func(
+		ctx SpecContext,
+	) {
+		aCtx := analyzeAndExpectErrorWithResolver(
+			ctx, program+"tank_a := tank{pt = a_pt, limit = a_pt * 2}\n", resolver,
+		)
+		Expect(aCtx.Diagnostics.Errors()).To(HaveLen(1), aCtx.Diagnostics.String())
+		Expect(aCtx.Diagnostics.Errors()[0].Message).To(HaveSuffix(
+			"the value of field 'limit' of struct 'tank' must be a constant",
+		))
+	})
+
 	DescribeTable("Should accept",
 		func(ctx SpecContext, source string) {
 			analyzeAndExpectWithResolver(ctx, program+source, resolver)
