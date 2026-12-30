@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -113,6 +114,16 @@ func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idem
 // NewRetrieve opens a query for text styles.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
+}
+
+// Uses returns the ID of every record in snap that uses the text style with key, once
+// each.
+func (s *Service) Uses(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) ([]resource.ID, error) {
+	return resource.Uses(ctx, snap, s.table, key)
 }
 
 // NewWriter opens a Writer that changes text styles in tx.
