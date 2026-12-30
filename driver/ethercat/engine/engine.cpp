@@ -1692,7 +1692,7 @@ Engine::configure(const slave::Properties &slave, const Parameters &parameters) 
     if (!position)
         return x::errors::Error(
             errors::SLAVE_CONFIG_ERROR,
-            slave.name + " is not on " + this->network_name +
+            "Module " + slave.name + " is not on " + this->network_name +
                 ". Check its power and cabling."
         );
     const auto found = std::ranges::find(

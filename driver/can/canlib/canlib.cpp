@@ -340,7 +340,7 @@ class ChannelPort final : public can::Port {
         if (this->owner)
             return x::errors::Error(
                 transport::CONFIG_ERROR,
-                this->name + " runs at " + std::to_string(actual) +
+                "Interface " + this->name + " runs at " + std::to_string(actual) +
                     " bit/s when the Driver asks for " + std::to_string(wanted) + fix +
                     "."
             );
@@ -668,7 +668,8 @@ public:
             return err;
         return x::errors::Error(
             type,
-            this->name + ": failed to " + op + ": " + this->host->text(status)
+            "Interface " + this->name + ": failed to " + op + ": " +
+                this->host->text(status)
         );
     }
 

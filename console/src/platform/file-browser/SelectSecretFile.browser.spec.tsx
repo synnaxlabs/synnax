@@ -162,7 +162,7 @@ describe("FileBrowser.SelectSecretFile", () => {
   it("should show the error when the rack fails to list the folder", async () => {
     await renderSelect([createListing({ secretsDir: SECRETS_DIR })]);
     fireEvent.click(await findDialogTriggerByText("Select a file"));
-    await screen.findByText(`${SECRETS_DIR} does not exist.`);
+    await screen.findByText(`The folder ${SECRETS_DIR} does not exist.`);
     expect(screen.getByText("Failed to list files")).toBeDefined();
   });
 });

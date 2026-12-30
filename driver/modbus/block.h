@@ -37,10 +37,10 @@ inline x::errors::Error wrap(
     const common::Block &b,
     const std::vector<std::string> &names
 ) {
-    std::string joined;
-    for (const auto &name: names) {
-        if (!joined.empty()) joined += ", ";
-        joined += name;
+    std::string joined = names.size() == 1 ? "Channel " : "Channels ";
+    for (std::size_t i = 0; i < names.size(); i++) {
+        if (i > 0) joined += ", ";
+        joined += names[i];
     }
     return errors::wrap_channel_error(err, joined, table + " " + addresses(b));
 }

@@ -446,7 +446,7 @@ Close the other program. The Driver then opens the adapter by itself.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> is down. To bring it up, run `<command>` as root."}>
+<Problem.Item message={"Interface <interface> is down. To bring it up, run `<command>` as root."}>
 <Problem.Cause>
 
 The interface exists, but it is not up. The Driver has no permission to set it up, or
@@ -461,7 +461,7 @@ Run the command in the message. To have the Driver do it after each reboot, see
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> cannot run at <rate> bit/s. Change the bitrate of the bus."}>
+<Problem.Item message={"Interface <interface> cannot run at <rate> bit/s. Change the bitrate of the bus."}>
 <Problem.Cause>
 
 The Driver gave the interface the settings of the bus, and the adapter does not support
@@ -477,7 +477,7 @@ again.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> did not start: <reason>"}>
+<Problem.Item message={"Interface <interface> did not start: <reason>"}>
 <Problem.Cause>
 
 The adapter took the settings of the bus, but did not go on the bus. The Driver tries
@@ -491,7 +491,7 @@ Unplug the adapter and plug it in again.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run `<command>` as root."}>
+<Problem.Item message={"Interface <interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run `<command>` as root."}>
 <Problem.Cause>
 
 A bus setting does not match the interface. CAN FD, the data bitrate, and listen-only
@@ -521,7 +521,7 @@ Use the same settings in both, or close the other program.
 
 <Problem.Item
   message={
-    "<interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, and that another node acknowledges frames."
+    "Interface <interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, and that another node acknowledges frames."
   }
 >
 <Problem.Cause>

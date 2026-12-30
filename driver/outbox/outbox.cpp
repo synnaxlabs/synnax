@@ -337,7 +337,10 @@ x::errors::Error Outbox::load(
         }
         if (record->type == HEADER_TYPE) continue;
         if (!cluster.has_value())
-            return x::errors::Error(CORRUPT, path.string() + " has no cluster");
+            return x::errors::Error(
+                CORRUPT,
+                "the file " + path.string() + " has no cluster"
+            );
         auto [request, decode_err] = decode(*record);
         if (*cluster != this->cfg.cluster) {
             // A call that does not decode still counts, as it is deleted too.

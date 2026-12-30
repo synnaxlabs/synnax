@@ -579,7 +579,7 @@ TEST_F(ModbusWriteTest, testRefusedCommandKeepsOthers) {
     EXPECT_EQ(warning.message, "Failed to write commands");
     EXPECT_EQ(
         warning.description,
-        coil_ch.name +
+        "Channel " + coil_ch.name +
             " (coils 0): Slave device or server failure. Check the device, then send "
             "the command again."
     );

@@ -131,7 +131,7 @@ x::errors::Error disable_dewesoft_filter(const std::vector<std::string> &interfa
         if (!guid)
             return x::errors::Error(
                 errors::FILTER_ERROR,
-                iface + " is not a Windows network adapter."
+                "Interface " + iface + " is not a Windows network adapter."
             );
         guids.push_back(*guid);
     }

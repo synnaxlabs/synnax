@@ -118,7 +118,7 @@ class ModbusInvalidConfig(SimulatorCase):
         )
         message = assert_start_rejected(self.client, task, "invalid address")
         expected = (
-            "Failed to read data: modbus_inv_addr_ch (input registers 65000): "
+            "Failed to read data: Channel modbus_inv_addr_ch (input registers 65000): "
             "Illegal data address"
         )
         assert message == expected, f"Rejection should be {expected!r}, got {message!r}"

@@ -146,7 +146,7 @@ std::pair<bool, x::errors::Error> Keys::load() {
             false,
             x::errors::Error(
                 journal::CORRUPT,
-                this->path.string() + " is cut off after byte " +
+                "the file " + this->path.string() + " is cut off after byte " +
                     std::to_string(reader->pos())
             )
         };

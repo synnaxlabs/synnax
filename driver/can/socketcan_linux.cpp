@@ -226,7 +226,10 @@ x::errors::Error filter_socket(
             static_cast<socklen_t>(raw.size() * sizeof(can_filter))
         ) == 0)
         return x::errors::NIL;
-    return os(transport::CONFIG_ERROR, port + ": failed to set the filters");
+    return os(
+        transport::CONFIG_ERROR,
+        "Interface " + port + ": failed to set the filters"
+    );
 }
 
 /// @brief RECOVERY_FRAMES is the number of frames with no bus error after which the
@@ -322,9 +325,16 @@ class Socket final : public Port {
     [[nodiscard]] x::errors::Error failed(const std::string &op, const int code) const {
         const auto &port = interface_name(this->props);
         if (code == ENETDOWN)
-            return x::errors::Error(transport::UNREACHABLE_ERROR, port + " went down.");
+            return x::errors::Error(
+                transport::UNREACHABLE_ERROR,
+                "Interface " + port + " went down."
+            );
         if (code == ENODEV || code == ENXIO) return check(std::nullopt, this->props);
-        return os(transport::UNREACHABLE_ERROR, port + ": failed to " + op, code);
+        return os(
+            transport::UNREACHABLE_ERROR,
+            "Interface " + port + ": failed to " + op,
+            code
+        );
     }
 
     /// @returns the state of the controller when a poll gives l. A kernel driver that
@@ -419,7 +429,7 @@ class Socket final : public Port {
             if (err)
                 return x::errors::Error(
                     transport::UNREACHABLE_ERROR,
-                    interface_name(this->props) + ": " + err.data()
+                    "Interface " + interface_name(this->props) + ": " + err.data()
                 );
             f.time = r.host.value_or(x::telem::Timestamp::now());
             f.adapter_time = r.adapter;
@@ -492,7 +502,11 @@ public:
         if (code == ENODEV || down == ENODEV) return this->failed("restart", ENODEV);
         this->downed = code != 0;
         if (code != 0)
-            return os(transport::CONFIG_ERROR, port + ": failed to restart", code);
+            return os(
+                transport::CONFIG_ERROR,
+                "Interface " + port + ": failed to restart",
+                code
+            );
         this->health = {};
         this->changed = true;
         return x::errors::NIL;
@@ -885,7 +899,9 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
         if (code != 0)
             return {
                 *l,
-                os(transport::UNREACHABLE_ERROR, port + ": failed to set up", code)
+                os(transport::UNREACHABLE_ERROR,
+                   "Interface " + port + ": failed to set up",
+                   code)
             };
         // The interface comes up only here, after the kernel gave back each setting, so
         // that a listen-only bus never acknowledges a frame.
@@ -894,7 +910,9 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
         if (start_code != 0)
             return {
                 *l,
-                os(transport::UNREACHABLE_ERROR, port + " did not start", start_code),
+                os(transport::UNREACHABLE_ERROR,
+                   "Interface " + port + " did not start",
+                   start_code),
             };
         l->up = true;
         this->setups->leave(*l, props);
@@ -933,7 +951,7 @@ Backend::open(const synnax::can::bus::Bus &props, const std::vector<Filter> &fil
                 SOL_CAN_RAW,
                 CAN_RAW_FD_FRAMES,
                 1,
-                port + ": failed to turn on CAN FD frames"
+                "Interface " + port + ": failed to turn on CAN FD frames"
             ))
             return {nullptr, err};
     if (const auto err = set_option(
@@ -942,7 +960,7 @@ Backend::open(const synnax::can::bus::Bus &props, const std::vector<Filter> &fil
             SOL_CAN_RAW,
             CAN_RAW_RECV_OWN_MSGS,
             1,
-            port + ": failed to turn on the copies of sent frames"
+            "Interface " + port + ": failed to turn on the copies of sent frames"
         ))
         return {nullptr, err};
     if (const auto err = filter_socket(fd, this->calls, port, filters))
@@ -953,7 +971,7 @@ Backend::open(const synnax::can::bus::Bus &props, const std::vector<Filter> &fil
             SOL_CAN_RAW,
             CAN_RAW_ERR_FILTER,
             ERROR_CLASSES,
-            port + ": failed to set the error filter"
+            "Interface " + port + ": failed to set the error filter"
         ))
         return {nullptr, err};
     if (const auto err = set_option(
@@ -963,7 +981,7 @@ Backend::open(const synnax::can::bus::Bus &props, const std::vector<Filter> &fil
             SO_TIMESTAMPING,
             SOF_TIMESTAMPING_RX_SOFTWARE | SOF_TIMESTAMPING_SOFTWARE |
                 SOF_TIMESTAMPING_RX_HARDWARE | SOF_TIMESTAMPING_RAW_HARDWARE,
-            port + ": failed to turn on receive times"
+            "Interface " + port + ": failed to turn on receive times"
         ))
         return {nullptr, err};
     if (const auto err = set_option(
@@ -972,7 +990,7 @@ Backend::open(const synnax::can::bus::Bus &props, const std::vector<Filter> &fil
             SOL_SOCKET,
             SO_RXQ_OVFL,
             1,
-            port + ": failed to turn on the count of dropped frames"
+            "Interface " + port + ": failed to turn on the count of dropped frames"
         ))
         return {nullptr, err};
     sockaddr_can addr{};
@@ -982,7 +1000,10 @@ Backend::open(const synnax::can::bus::Bus &props, const std::vector<Filter> &fil
             .bind(fd.get(), reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) <
         0) {
         if (errno == ENODEV) return {nullptr, check(std::nullopt, props)};
-        return {nullptr, os(transport::CRITICAL_ERROR, port + ": failed to bind")};
+        return {
+            nullptr,
+            os(transport::CRITICAL_ERROR, "Interface " + port + ": failed to bind")
+        };
     }
     return {
         std::make_unique<Socket>(std::move(fd), props, this->calls, l, this->setups),

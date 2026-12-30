@@ -214,7 +214,8 @@ TEST_F(LogixReadTest, Converts) {
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(
         res.warning.description,
-        narrow.name + " (Count): its value does not fit in a uint8 channel."
+        "Channel " + narrow.name +
+            " (Count): its value does not fit in a uint8 channel."
     );
 }
 
@@ -263,7 +264,7 @@ TEST_F(LogixReadTest, BadValueSkips) {
     EXPECT_EQ(fr.at<float>(live.key, 0), 2.5F);
     EXPECT_EQ(
         res.warning.description,
-        missing.name +
+        "Channel " + missing.name +
             " (Missing): the controller has no tag or array element of this name."
     );
 }

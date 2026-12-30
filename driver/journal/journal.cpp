@@ -120,25 +120,28 @@ std::pair<Header, x::errors::Error> decode_header(
             {},
             x::errors::Error(
                 UNKNOWN_VERSION,
-                path + " has version " + std::to_string(header.version)
+                "the file " + path + " has version " + std::to_string(header.version)
             )
         };
     if (static_cast<std::uint32_t>(
             absl::ComputeCrc32c({buf.data(), HEADER_SUM_OFFSET})
         ) != get<std::uint32_t>(buf.data() + HEADER_SUM_OFFSET))
-        return {{}, x::errors::Error(CORRUPT, path + " has a damaged start")};
+        return {
+            {},
+            x::errors::Error(CORRUPT, "the file " + path + " has a damaged start")
+        };
     header.flags = get<std::uint16_t>(buf.data() + FLAGS_OFFSET);
     header.salt = get<std::uint32_t>(buf.data() + SALT_OFFSET);
     header.sync_bytes = get<std::uint64_t>(buf.data() + SYNC_BYTES_OFFSET);
     header.max_payload = get<std::uint32_t>(buf.data() + MAX_PAYLOAD_OFFSET);
     if (header.version == 0)
-        return {{}, x::errors::Error(CORRUPT, path + " has version 0")};
+        return {{}, x::errors::Error(CORRUPT, "the file " + path + " has version 0")};
     if (const auto unknown = header.flags & REQUIRED_FLAGS & ~flags; unknown != 0)
         return {
             {},
             x::errors::Error(
                 UNKNOWN_FLAG,
-                path + " has flags " + std::to_string(unknown) +
+                "the file " + path + " has flags " + std::to_string(unknown) +
                     " that a newer Driver writes. Update the Driver to read it."
             )
         };
@@ -445,7 +448,7 @@ Reader::read(const std::uint64_t pos, char *dst, const std::size_t size) {
     if (n < len)
         return x::errors::Error(
             BASE_ERROR,
-            this->cfg.path.string() + " is shorter than at open"
+            "the file " + this->cfg.path.string() + " is shorter than at open"
         );
     if (to != dst) {
         this->buf_pos = pos;
@@ -593,20 +596,35 @@ std::pair<std::optional<Slots>, x::errors::Error> load_slots(
     // A crash during the first commit can leave zeros.
     if (zeros({head.data(), n})) return {std::nullopt, x::errors::NIL};
     if (n < head.size())
-        return {{}, x::errors::Error(CORRUPT, path.string() + " has no full start")};
+        return {
+            {},
+            x::errors::Error(
+                CORRUPT,
+                "the file " + path.string() + " has no full start"
+            )
+        };
     auto [header, h_err] = decode_header(head, magic, 0, path.string());
     if (h_err) return {{}, h_err};
     if (header.max_payload < OFFSET_SIZE || header.max_payload > MAX_PAYLOAD)
         return {
             {},
-            x::errors::Error(CORRUPT, path.string() + " has a bad max_payload")
+            x::errors::Error(
+                CORRUPT,
+                "the file " + path.string() + " has a bad max_payload"
+            )
         };
     const auto size = slot_size(header);
     std::string buf(2 * size, '\0');
     std::tie(n, err) = file.read(HEADER_SIZE, buf.data(), buf.size());
     if (err) return {{}, err};
     if (n < buf.size())
-        return {{}, x::errors::Error(CORRUPT, path.string() + " is missing a slot")};
+        return {
+            {},
+            x::errors::Error(
+                CORRUPT,
+                "the file " + path.string() + " is missing a slot"
+            )
+        };
     Slots slots{.header = header};
     bool found = false;
     for (std::uint64_t i = 0; i < 2; i++) {
@@ -619,7 +637,13 @@ std::pair<std::optional<Slots>, x::errors::Error> load_slots(
     // A commit writes only the slot that does not hold the newest offset, so a crash
     // cannot tear both.
     if (!found)
-        return {{}, x::errors::Error(CORRUPT, path.string() + " has no valid slot")};
+        return {
+            {},
+            x::errors::Error(
+                CORRUPT,
+                "the file " + path.string() + " has no valid slot"
+            )
+        };
     return {slots, x::errors::NIL};
 }
 }
