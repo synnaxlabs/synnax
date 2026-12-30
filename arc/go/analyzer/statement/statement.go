@@ -749,7 +749,7 @@ func declareLocal[T antlr.ParserRuleContext](
 	if expr != nil {
 		if channel := aliasedChannel(ctx, typeCtx, expr); channel != nil {
 			// An alias copies the key of its channel and reads no sample.
-			atypes.CheckChannel(ctx, channel)
+			atypes.CheckChannel(ctx.Child(expr), channel)
 		} else {
 			expression.Analyze(ctx.Child(expr))
 		}
@@ -795,8 +795,7 @@ func declareLocal[T antlr.ParserRuleContext](
 }
 
 // aliasedChannel returns the channel that a declaration with the type of typeCtx and
-// the
-// value expr makes an alias of, or nil when it makes none.
+// the value expr makes an alias of, or nil when it makes none.
 func aliasedChannel[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	typeCtx parser.ITypeContext,

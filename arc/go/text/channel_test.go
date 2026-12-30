@@ -85,6 +85,10 @@ var _ = Describe("Channel", func() {
 		Entry("an alias in an expression", "f := frame\nf + 1 -> level", "frame", 2, 0),
 		Entry("an alias in a function",
 			"func h() f32 {\n    x := frame\n    return x\n}", "frame", 3, 11),
+		Entry("an alias with a type in a function",
+			"func h() {\n    x chan f32 := frame\n}", "frame", 2, 18),
+		Entry("an alias of an alias in a function",
+			"func h() {\n    x := frame\n    y := x\n}", "frame", 3, 9),
 		Entry("a variable that reads the channel", "x := frame * 2", "frame", 1, 5),
 		Entry(
 			"a reassigned variable that reads the channel",
