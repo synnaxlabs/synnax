@@ -86,6 +86,33 @@ describe("Ranger.Select", () => {
       .toBe("rgb(18, 52, 86)");
   });
 
+  it("should pick a range on a click on its labels", async () => {
+    const label = await client.labels.create({
+      name: id.create(),
+      color: { type: "fixed", value: "#3774D0" },
+    });
+    const rng = await client.ranges.create({
+      name: `labeled-${id.create()}`,
+      timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
+    });
+    await client.ranges.editLabels(rng.key, { added: [label.key] });
+    onTestFinished(async () => {
+      await client.ranges.delete(rng.key);
+      await client.labels.delete(label.key);
+    });
+    const onChange = vi.fn();
+    const c = await render(<Ranger.Select value={undefined} onChange={onChange} />, {
+      wrapper,
+    });
+    await c.getByRole("button").click();
+    await c.getByPlaceholder("Search ranges...").fill(rng.name);
+    await c
+      .getByRole("option", { name: new RegExp(rng.name) })
+      .getByText(label.name)
+      .click();
+    expect(onChange.mock.lastCall?.[0]).toBe(rng.key);
+  });
+
   it("should fold the labels, then cut the name, and never cut the time", async () => {
     const labels = await client.labels.create(
       ["#3774D0", "#22A06B"].map((value) => ({
