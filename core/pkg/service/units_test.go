@@ -139,11 +139,11 @@ var _ = Describe("Units on screens", func() {
 		key, name = ch.Key(), ch.Name
 		proj := project.Project{Name: "Stand"}
 		sch = schematic.Schematic{Name: "stand", Nodes: nodes("bar")}
-		tbl = table.Table{
+		tbl = defaults.Fill(table.Table{
 			Name:    "stand",
 			Columns: []table.Column{{Key: "a", Size: 80}, {Key: "b", Size: 80}},
 			Rows:    rows("bar"),
-		}
+		})
 		plot = defaults.Fill(lineplot.LinePlot{
 			Name:     "stand",
 			Channels: lineplot.Channels{Y1: []channel.Key{key}},
