@@ -23,13 +23,13 @@ const TALL = 0.6;
  *
  * @param surfaceRef - Holds the modal surface.
  * @param drawn - Whether the modal draws. It is placed each time this turns true.
- * @param fullHeight - The tallest the modal gets in normal use, in pixels. Defaults to
- * its height when it is placed.
+ * @param fullHeight - The tallest the modal gets in normal use, in pixels. A modal that
+ * is taller when it is placed goes by its own height.
  */
 export const useModalPlacement = (
   surfaceRef: RefObject<HTMLElement | null>,
   drawn: boolean,
-  fullHeight?: number,
+  fullHeight = 0,
 ): void => {
   const place = (): void => {
     const surface = surfaceRef.current;
@@ -37,7 +37,7 @@ export const useModalPlacement = (
     const { style } = surface;
     // The top limits the height, so it must not cut the height that this reads.
     style.setProperty(TOP, "0px");
-    const height = fullHeight ?? surface.offsetHeight;
+    const height = Math.max(fullHeight, surface.offsetHeight);
     if (height > window.innerHeight * TALL)
       style.setProperty(TOP, `clamp(0px, (100% - ${height}px) / 2, 8%)`);
     else style.removeProperty(TOP);

@@ -1207,6 +1207,12 @@ describe("Dialog", () => {
         expect(small.above).toBeCloseTo(full.above, 0);
       });
 
+      it("should go by its own height when it opens taller than its full height", async () => {
+        const { above } = await measureOpen(0.88);
+        const fullHeight = window.innerHeight * 0.7;
+        expect((await measureOpen(0.88, { fullHeight })).above).toBeCloseTo(above, 0);
+      });
+
       it("should keep a modal in the window when its full height does not fit", async () => {
         const fullHeight = window.innerHeight * 2;
         expect((await measureOpen(0.1, { fullHeight })).above).toBe(0);

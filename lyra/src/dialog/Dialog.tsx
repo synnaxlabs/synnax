@@ -147,7 +147,8 @@ const Modal = ({
 export interface DialogProps extends Flex.BoxProps<"div"> {
   /**
    * The tallest a modal gets in normal use, in pixels. Set it on a modal that grows, so
-   * it opens where it fits at that height. Defaults to its height when it opens.
+   * it opens where it fits at that height. A modal that opens taller goes by its own
+   * height.
    */
   fullHeight?: number;
 }
