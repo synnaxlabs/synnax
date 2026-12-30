@@ -19,7 +19,8 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
   warningsDelayed: true,
 };
 
-/** The notification rule of the progress of a copy, which no thing owns. */
+/** The notification rules of the progress of a copy, which no thing owns. */
 export const NOTIFICATION_KEY_RULES: Notifications.KeyRules = {
   [Task.PROGRESS_KEY_PREFIX]: NOTIFICATION_RULE,
+  [Task.RANGES_PROGRESS_KEY_PREFIX]: NOTIFICATION_RULE,
 };

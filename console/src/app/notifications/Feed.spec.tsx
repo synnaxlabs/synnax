@@ -380,24 +380,30 @@ describe("Notifications.useForward", () => {
     expect(screen.queryByText(info)).toBeNull();
   });
 
-  it("should notify the progress of a copy only on an error", async () => {
-    await renderForward();
-    const key = `${CoreLink.Task.PROGRESS_KEY_PREFIX}${uniqueName("core")}`;
-    const write = async (variant: "info" | "error"): Promise<string> => {
-      const { message } = await client.statuses.set({
-        key,
-        name: "",
-        variant,
-        message: uniqueName("copied"),
-        time: TimeStamp.now(),
-      });
-      return message;
-    };
-    const progress = await write("info");
-    await settleWrites(client);
-    expect(screen.queryByText(progress)).toBeNull();
-    expect(await screen.findByText(await write("error"))).toBeTruthy();
-  });
+  it.each([
+    ["channels", CoreLink.Task.PROGRESS_KEY_PREFIX],
+    ["ranges", CoreLink.Task.RANGES_PROGRESS_KEY_PREFIX],
+  ])(
+    "should notify the progress of a copy of %s only on an error",
+    async (_, prefix) => {
+      await renderForward();
+      const key = `${prefix}${uniqueName("core")}`;
+      const write = async (variant: "info" | "error"): Promise<string> => {
+        const { message } = await client.statuses.set({
+          key,
+          name: "",
+          variant,
+          message: uniqueName("copied"),
+          time: TimeStamp.now(),
+        });
+        return message;
+      };
+      const progress = await write("info");
+      await settleWrites(client);
+      expect(screen.queryByText(progress)).toBeNull();
+      expect(await screen.findByText(await write("error"))).toBeTruthy();
+    },
+  );
 
   it("should notify a Sift upload only on an error", async () => {
     await renderForward();

@@ -17,6 +17,9 @@ export const COPY_TYPE = link.copy.TASK_TYPE;
 /** Starts the key of the progress status of the copy to each Core. */
 export const PROGRESS_KEY_PREFIX = `${COPY_TYPE}:`;
 
+/** Starts the key of the progress status of the ranges to each Core. */
+export const RANGES_PROGRESS_KEY_PREFIX = `${COPY_TYPE}_ranges:`;
+
 export const deployCopyConfigZ = link.copy.configZ.extend({
   sources: link.copy.sourceZ
     .array()
