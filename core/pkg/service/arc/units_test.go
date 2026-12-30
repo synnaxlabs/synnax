@@ -732,7 +732,7 @@ var _ = Describe("Units", func() {
 				ConsistOf(HaveField("Changes", ConsistOf(
 					channel.UnitChange{
 						Line:    1,
-						Message: "no longer: lc_input converts from psi to bar",
+						Message: "lc_input converts from psi to bar until this change",
 					},
 				)))),
 			Entry("a number with no unit", "lc_input > 50 -> au_out", "bar", BeEmpty()),

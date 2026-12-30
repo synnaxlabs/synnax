@@ -150,8 +150,7 @@ func sameProgram(a, b arc.Program) (bool, error) {
 
 // analyzeUnits returns the diagnostics of the source of a as if base were its base,
 // with each conversion between units, which it reads as view does. It reads through
-// snap
-// and records each lookup in lookups.
+// snap and records each lookup in lookups.
 func (s *Service) analyzeUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -191,11 +190,11 @@ func (s *Service) analyzeUnits(
 // each conversion that is gone. A line is from 1.
 func unitChanges(before, after diagnostics.Diagnostics) []channel.UnitChange {
 	var changes []channel.UnitChange
-	add := func(d diagnostics.Diagnostic, prefix string) {
+	add := func(d diagnostics.Diagnostic, suffix string) {
 		changes = append(changes, channel.UnitChange{
 			Line: d.Range.Start.Line + 1,
-			Message: prefix +
-				strings.TrimPrefix(d.Message, codes.UnitConverted.Message+": "),
+			Message: strings.TrimPrefix(d.Message, codes.UnitConverted.Message+": ") +
+				suffix,
 			Refused: d.Severity == protocol.DiagnosticSeverityError,
 		})
 	}
@@ -208,7 +207,7 @@ func unitChanges(before, after diagnostics.Diagnostics) []channel.UnitChange {
 				return d.Range == b.Range &&
 					(d.Code == b.Code || d.Severity == protocol.DiagnosticSeverityError)
 			}) {
-			add(b, "no longer: ")
+			add(b, " until this change")
 		}
 	}
 	slices.SortStableFunc(changes, func(a, b channel.UnitChange) int {

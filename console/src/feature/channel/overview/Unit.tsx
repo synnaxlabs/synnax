@@ -106,12 +106,16 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
         {(effects.length > 0 || hidden > 0) &&
           " These automations and calculations change:"}
       </Text.Text>
-      <PlatformArc.UnitEffects effects={effects} />
-      {hidden > 0 && (
-        <Text.Text level="small" color={9}>
-          {hidden}
-          {effects.length > 0 && " more"} that you cannot open
-        </Text.Text>
+      {(effects.length > 0 || hidden > 0) && (
+        <Flex.Box y gap="medium" className={CSS.BE("channel-overview", "effects")}>
+          <PlatformArc.UnitEffects effects={effects} />
+          {hidden > 0 && (
+            <Text.Text level="small" color={9}>
+              {hidden}
+              {effects.length > 0 && " more"} that you cannot open
+            </Text.Text>
+          )}
+        </Flex.Box>
       )}
       <Flex.Box x gap="small" className={CSS.BE("channel-overview", "confirm")}>
         <Button.Button variant="outlined" onClick={onCancel}>
