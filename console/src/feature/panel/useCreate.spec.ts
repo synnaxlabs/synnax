@@ -67,9 +67,10 @@ describe("useCreate", () => {
     );
     const second = Session.Panel.selectSelected(store.getState());
     if (second == null) throw new Error("no panel selected after second create");
+    // The client shows the plain name until the Core answers with a free one.
     await waitFor(async () => {
       const doc = await client.panels.retrieve(second);
-      expect(doc.name).toEqual("New panel");
+      expect(doc.name).toEqual("New panel (1)");
     });
   });
 });
