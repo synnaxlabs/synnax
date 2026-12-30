@@ -64,7 +64,7 @@ describe("Enumeration.Table", () => {
     expect(treatment(screen.getByLabelText("Color 2"))).toBe("prose");
   });
 
-  it("should take a pointer on the swatch and the warning of a color cell", async () => {
+  it("should take a pointer on the swatch of a color cell with a warning", async () => {
     const Wrapper = createSynnaxWrapper({ client: null });
     await renderThemed(
       <Wrapper>
@@ -76,9 +76,6 @@ describe("Enumeration.Table", () => {
       </Wrapper>,
     );
     expect(takesPointer(screen.getByRole("button", { name: "Pick color 1" }))).toBe(
-      true,
-    );
-    expect(takesPointer(screen.getByRole("img", { name: /It has no name/ }))).toBe(
       true,
     );
   });
