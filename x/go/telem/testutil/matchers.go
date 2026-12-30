@@ -110,63 +110,33 @@ func (m *seriesMatcher) FailureMessage(actual any) string {
 	if !ok {
 		return fmt.Sprintf("Expected Series but got %K", actual)
 	}
-	var (
-		differences    []string
-		dataTypesEqual = actualSeries.DataType == m.expected.DataType
-	)
-	if !m.excludedFields.Contains("DataType") && !dataTypesEqual {
+	var differences []string
+	differ := func(field string, expected, actual any) {
 		differences = append(differences, fmt.Sprintf(
-			"DataType:\n\tExpected: %v\n\tActual: %v",
-			m.expected.DataType,
-			actualSeries.DataType,
+			"%s:\n\tExpected: %v\n\tActual: %v",
+			field,
+			expected,
+			actual,
 		))
 	}
-	if !m.excludedFields.Contains("TimeRange") &&
-		actualSeries.TimeRange != m.expected.TimeRange {
-		differences = append(differences, fmt.Sprintf(
-			"TimeRange:\n\tExpected: %s\n\tActual: %s",
-			m.expected.TimeRange,
-			actualSeries.TimeRange,
-		))
+	compare := func(field string, expected, actual any) {
+		if !m.excludedFields.Contains(field) && actual != expected {
+			differ(field, expected, actual)
+		}
 	}
-	if !m.excludedFields.Contains("Alignment") &&
-		actualSeries.Alignment != m.expected.Alignment {
-		differences = append(differences, fmt.Sprintf(
-			"Alignment:\n\tExpected: %v\n\tActual: %v",
-			m.expected.Alignment,
-			actualSeries.Alignment,
-		))
-	}
+	compare("DataType", m.expected.DataType, actualSeries.DataType)
+	compare("TimeRange", m.expected.TimeRange, actualSeries.TimeRange)
+	compare("Alignment", m.expected.Alignment, actualSeries.Alignment)
 	if !m.excludedFields.Contains("Alignment") &&
 		actualSeries.Multiple() != m.expected.Multiple() {
-		differences = append(differences, fmt.Sprintf(
-			"AlignmentMultiple:\n\tExpected: %d\n\tActual: %d",
-			m.expected.Multiple(),
-			actualSeries.Multiple(),
-		))
+		differ("AlignmentMultiple", m.expected.Multiple(), actualSeries.Multiple())
 	}
-	if !m.excludedFields.Contains("Clock") &&
-		actualSeries.Clock != m.expected.Clock {
-		differences = append(differences, fmt.Sprintf(
-			"Clock:\n\tExpected: %d\n\tActual: %d",
-			m.expected.Clock,
-			actualSeries.Clock,
-		))
-	}
-	if !m.excludedFields.Contains("Unit") && actualSeries.Unit != m.expected.Unit {
-		differences = append(differences, fmt.Sprintf(
-			"Unit:\n\tExpected: %d\n\tActual: %d",
-			m.expected.Unit,
-			actualSeries.Unit,
-		))
-	}
-	if dataTypesEqual && !m.excludedFields.Contains("Data") &&
+	compare("Clock", m.expected.Clock, actualSeries.Clock)
+	compare("Unit", m.expected.Unit, actualSeries.Unit)
+	if actualSeries.DataType == m.expected.DataType &&
+		!m.excludedFields.Contains("Data") &&
 		!bytes.Equal(actualSeries.Data, m.expected.Data) {
-		differences = append(differences, fmt.Sprintf(
-			"Data:\n\tExpected: %v\n\tActual: %v",
-			m.expected.DataString(),
-			actualSeries.DataString(),
-		))
+		differ("Data", m.expected.DataString(), actualSeries.DataString())
 	}
 	return "Series did not match:\n" + formatDifferences(differences)
 }
