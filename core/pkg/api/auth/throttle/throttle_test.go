@@ -1,0 +1,200 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package throttle_test
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+)
+
+var _ = Describe("Config", func() {
+	It("Should take each field that the override sets", func() {
+		clock := timetestutil.NewClock(time.Unix(0, 0))
+		base := throttle.Config{Clock: xtime.Real, Counters: 1}
+		Expect(base.Override(throttle.Config{})).To(Equal(base))
+		Expect(base.Override(throttle.Config{Clock: clock, Counters: 2})).
+			To(Equal(throttle.Config{Clock: clock, Counters: 2}))
+	})
+	It("Should refuse a config with no clock", func() {
+		Expect(throttle.Config{Counters: 1}.Validate()).
+			To(MatchError(ContainSubstring("clock: must be non-nil")))
+	})
+	It("Should refuse a negative number of counters", func() {
+		Expect(throttle.New(throttle.Config{Counters: -1})).Error().
+			To(MatchError(ContainSubstring("counters")))
+	})
+})
+
+var _ = Describe("Throttle", func() {
+	const local = "10.0.0.1"
+	var (
+		clock *timetestutil.Clock
+		t     *throttle.Throttle
+	)
+	from := func(ctx context.Context, remote string) freighter.Context {
+		return freighter.Context{Context: ctx, Remote: address.Address(remote)}
+	}
+	wrong := func() error { return auth.ErrInvalidCredentials }
+	// fail runs a failed check and returns how long the Throttle holds its answer.
+	fail := func(ctx context.Context, username, remote string) time.Duration {
+		GinkgoHelper()
+		start := clock.Now()
+		result := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			result <- t.Check(from(ctx, remote), username, wrong)
+		}()
+		var (
+			err  error
+			held time.Duration
+		)
+		Eventually(func() bool {
+			select {
+			case err = <-result:
+				return true
+			default:
+				return clock.Pending() == 1
+			}
+		}).Should(BeTrue())
+		if clock.Pending() == 1 {
+			held = clock.Deadlines()[0].Sub(start)
+			clock.Advance(held)
+			Eventually(result).Should(Receive(&err))
+		}
+		Expect(err).To(MatchError(auth.ErrInvalidCredentials))
+		return held
+	}
+	failures := func(
+		ctx context.Context,
+		count int,
+		username, remote string,
+	) []time.Duration {
+		GinkgoHelper()
+		held := make([]time.Duration, count)
+		for i := range held {
+			held[i] = fail(ctx, username, remote)
+		}
+		return held
+	}
+	BeforeEach(func() {
+		clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
+		t = MustSucceed(throttle.New(throttle.Config{Clock: clock}))
+	})
+	It("Should hold each failure for longer, up to 4 seconds", func(ctx SpecContext) {
+		Expect(failures(ctx, 7, "alice", local+":1")).To(Equal([]time.Duration{
+			0, 0, 0, time.Second, 2 * time.Second, 4 * time.Second, 4 * time.Second,
+		}))
+	})
+	It("Should count every letter case of a username as one", func(ctx SpecContext) {
+		failures(ctx, 3, "alice", local+":1")
+		Expect(fail(ctx, "ALICE", "10.0.0.2:1")).To(Equal(time.Second))
+	})
+	It("Should answer a correct password at once and clear the failures", func(
+		ctx SpecContext,
+	) {
+		failures(ctx, 6, "alice", local+":1")
+		Expect(t.Check(from(ctx, local+":1"), "alice", func() error { return nil })).
+			To(Succeed())
+		Expect(clock.Pending()).To(BeZero())
+		Expect(failures(ctx, 4, "alice", local+":1")).
+			To(Equal([]time.Duration{0, 0, 0, time.Second}))
+	})
+	It("Should answer a correct password while it holds failures", func(
+		ctx SpecContext,
+	) {
+		failures(ctx, 3, "alice", local+":1")
+		result := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			result <- t.Check(from(ctx, local+":1"), "alice", wrong)
+		}()
+		Eventually(clock.Pending).Should(Equal(1))
+		Expect(t.Check(from(ctx, local+":1"), "alice", func() error { return nil })).
+			To(Succeed())
+		Expect(clock.Pending()).To(Equal(1))
+		clock.Advance(time.Second)
+		Eventually(result).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
+	})
+	It("Should count the time of the check in the delay", func(ctx SpecContext) {
+		failures(ctx, 3, "alice", local+":1")
+		Expect(t.Check(from(ctx, local+":1"), "alice", func() error {
+			clock.Advance(time.Second)
+			return auth.ErrInvalidCredentials
+		})).To(MatchError(auth.ErrInvalidCredentials))
+	})
+	It("Should forget failures 15 minutes after the last one", func(ctx SpecContext) {
+		failures(ctx, 6, "alice", local+":1")
+		clock.Advance(14 * time.Minute)
+		Expect(fail(ctx, "alice", local+":1")).To(Equal(4 * time.Second))
+		clock.Advance(15*time.Minute + time.Second)
+		Expect(fail(ctx, "alice", local+":1")).To(BeZero())
+	})
+	DescribeTable("Should hold failures of many usernames from one network",
+		func(ctx SpecContext, format, same, other string) {
+			for i := range 20 {
+				Expect(fail(ctx, fmt.Sprint("user", i), fmt.Sprintf(format, i+1))).
+					To(BeZero())
+			}
+			Expect(fail(ctx, "bob", other)).To(BeZero())
+			Expect(fail(ctx, "carol", same)).To(Equal(time.Second))
+		},
+		Entry("IPv4", "10.0.0.1:%d", "10.0.0.1:99", "10.0.0.2:99"),
+		Entry("IPv4 in IPv6", "[::ffff:10.0.0.1]:%d", "10.0.0.1:99", "10.0.0.2:99"),
+		Entry(
+			"IPv6",
+			"[2001:db8::%x]:1",
+			"[2001:db8::ffff]:1",
+			"[2001:db8:0:1::1]:1",
+		),
+	)
+	It("Should count only the username of a request with no address", func(
+		ctx SpecContext,
+	) {
+		for i := range 30 {
+			Expect(fail(ctx, fmt.Sprint("user", i), "")).To(BeZero())
+		}
+	})
+	It("Should keep no more counts than its counters", func(ctx SpecContext) {
+		t = MustSucceed(throttle.New(throttle.Config{Clock: clock, Counters: 1}))
+		for i := range 3 {
+			Expect(fail(ctx, fmt.Sprint("user", i), "")).To(BeZero())
+		}
+		Expect(fail(ctx, "alice", "")).To(Equal(time.Second))
+	})
+	It("Should not hold or count another error", func(ctx SpecContext) {
+		broken := errors.New("broken")
+		for range 10 {
+			Expect(t.Check(from(ctx, local+":1"), "alice", func() error {
+				return broken
+			})).To(MatchError(broken))
+		}
+		Expect(fail(ctx, "alice", local+":1")).To(BeZero())
+	})
+	It("Should stop holding an answer when the request ends", func(ctx SpecContext) {
+		failures(ctx, 3, "alice", local+":1")
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(t.Check(from(ended, local+":1"), "alice", wrong)).
+			To(MatchError(auth.ErrInvalidCredentials))
+		Expect(clock.Pending()).To(BeZero())
+	})
+})

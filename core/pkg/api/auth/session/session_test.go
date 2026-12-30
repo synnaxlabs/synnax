@@ -11,6 +11,7 @@ package session_test
 
 import (
 	"context"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -37,6 +39,7 @@ var _ = Describe("ServiceConfig", func() {
 			Auth:     &auth.Service{},
 			Password: &password.Service{},
 			User:     &user.Service{},
+			Throttle: &throttle.Throttle{},
 		}
 	}
 
@@ -72,6 +75,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *session.ServiceConfig) { c.User = nil },
 				"user: must be non-nil",
 			),
+			Entry(
+				"throttle",
+				func(c *session.ServiceConfig) { c.Throttle = nil },
+				"throttle: must be non-nil",
+			),
 		)
 	})
 
@@ -83,6 +91,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -92,6 +101,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 		})
 	})
 })
@@ -117,7 +127,7 @@ var _ = Describe("Disabled password method", func() {
 			Authenticators: auth.Authenticators{
 				APIKey: apiKeySvc,
 			},
-		})))
+		})), newClock())
 		proof := passwordProof(own.Username, own.Password)
 		Expect(disabled.Create(
 			requestCtx(ctx),
@@ -188,6 +198,42 @@ var _ = Describe("Create", func() {
 			requestCtx(ctx),
 			session.CreateRequest{Proof: passwordProof(creds.Username, "wrong")},
 		)).Error().To(MatchError(auth.ErrInvalidCredentials))
+	})
+	DescribeTable("Should hold the answer to the fourth wrong password",
+		func(ctx SpecContext, username string) {
+			clock := newClock()
+			svc := newService(authSvc, clock)
+			attempt := func() error {
+				_, err := svc.Create(
+					requestCtx(ctx),
+					session.CreateRequest{Proof: passwordProof(username, "wrong")},
+				)
+				return err
+			}
+			for range 3 {
+				Expect(attempt()).To(MatchError(auth.ErrInvalidCredentials))
+			}
+			result := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				result <- attempt()
+			}()
+			Eventually(clock.Pending).Should(Equal(1))
+			Expect(result).ToNot(Receive())
+			clock.Advance(time.Second)
+			Eventually(result).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
+		},
+		Entry("for a known username", creds.Username),
+		Entry("for an unknown username", "nobody"),
+	)
+	It("Should answer each wrong API key at once", func(ctx SpecContext) {
+		svc := newService(authSvc, newClock())
+		for range 10 {
+			Expect(svc.Create(
+				requestCtx(ctx),
+				session.CreateRequest{Proof: keyProof("syk_wrong")},
+			)).Error().To(HaveOccurred())
+		}
 	})
 	It("Should reject a proof with no method", func(ctx SpecContext) {
 		Expect(apiSvc.Create(
