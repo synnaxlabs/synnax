@@ -20,6 +20,10 @@ from synnax.telem import CrudeTimeSpan, TimeSpan, Timestamp
 _logger = logging.getLogger(__name__)
 
 DEFAULT_RENEW_LEAD = 0.2
+_DOCS = (
+    "https://docs.synnaxlabs.com/reference/client/connect"
+    "#renew-an-api-key-before-it-expires"
+)
 
 
 class _Stopped(Exception):
@@ -61,6 +65,9 @@ class APIKeyRenewer:
         self._renew_lead = renew_lead
         self._retry_base = TimeSpan.from_seconds(retry_base_interval)
         self._retry_max = TimeSpan.from_seconds(retry_max_interval)
+        # How far this host's clock is ahead of the Core's, by the last rotation.
+        # Without it, a host clock far ahead would find each new key due at once.
+        self._clock_skew = 0
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -102,11 +109,10 @@ class APIKeyRenewer:
             elif self._save is None:
                 _logger.warning(
                     "The API key %r expires at %s. The Core then ends the session of "
-                    "this client and closes its streams. Replace the key before then, "
-                    "or give api_key and save_api_key to the client so that it renews "
-                    "the key.",
+                    "this client and closes its streams. To keep them open, see %s",
                     key.name,
                     key.expires,
+                    _DOCS,
                 )
                 return
             else:
@@ -120,11 +126,14 @@ class APIKeyRenewer:
         lifetime = int(key.expires) - int(key.created)
         due = int(key.expires) - int(lifetime * self._renew_lead)
         waited = False
-        while (left := TimeSpan(due - int(Timestamp.now()))) > 0:
+        while (left := self._until(due)) > 0:
             # Windows refuses a wait of more than 49 days.
             self._wait(min(left, TimeSpan.DAY))
             waited = True
         return waited
+
+    def _until(self, time: int) -> TimeSpan:
+        return TimeSpan(time - (int(Timestamp.now()) - self._clock_skew))
 
     def _wait(self, span: TimeSpan) -> None:
         if self._stop_event.wait(span.seconds):
@@ -163,7 +172,16 @@ class APIKeyRenewer:
         raise NotFoundError("the API key of this client was not found")
 
     def _rotate(self) -> apikey.APIKey:
-        _, key = self._client.rotate_api_key(self._save_rotated)
+        rotated_at = 0
+
+        def save(token: str) -> None:
+            # Before the save, because its retries can take longer than the skew.
+            nonlocal rotated_at
+            rotated_at = int(Timestamp.now())
+            self._save_rotated(token)
+
+        _, key = self._client.rotate_api_key(save)
+        self._clock_skew = rotated_at - int(key.created)
         return key
 
     def _save_rotated(self, token: str) -> None:

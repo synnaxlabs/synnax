@@ -10,6 +10,7 @@
 import logging
 import pickle
 import queue
+import threading
 from collections.abc import Callable, Iterator
 from typing import Any
 from uuid import uuid4
@@ -17,6 +18,7 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
+from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
 from synnax.auth.apikey.client import _RetrieveResponse
 from synnax.auth.client import _APIKeyRotateResponse
@@ -260,6 +262,48 @@ class TestAPIKeyRenewerRetry:
         )
         assert auth.proof == sy.auth.APIKeyProof(key="new")
         assert len(caplog.records) == 3
+
+    def test_host_clock_ahead(self) -> None:
+        """Should wait out the lifetime of a new key when the host clock is ahead of the
+        clock of the Core, which sets the times of the key.
+        """
+        lifetime = sy.TimeSpan.MILLISECOND * 600
+
+        def create_early() -> sy.auth.apikey.APIKey:
+            created = sy.Timestamp.now() - sy.TimeSpan.HOUR
+            return _key(created + lifetime).model_copy(update={"created": created})
+
+        transport = MockUnaryClient(
+            # The first rotation needs an answer in the list before its own.
+            responses=[_RetrieveResponse(keys=[create_early()]), Empty()]
+        )
+        times: list[sy.Timestamp] = []
+        done = threading.Event()
+
+        def answer(ctx: Context, next_: Next) -> Context:
+            if ctx.target == "/auth/api-key/rotate":
+                key = create_early()
+                transport.responses = [
+                    _APIKeyRotateResponse(token=_TOKEN, key=key),
+                    _RetrieveResponse(keys=[key]),
+                    Empty(),
+                ]
+            return next_(ctx)
+
+        def save(_: str) -> None:
+            times.append(sy.Timestamp.now())
+            if len(times) == 2:
+                done.set()
+
+        auth = sy.auth.Client(
+            transport=transport, proof=sy.auth.APIKeyProof(key=_TOKEN)
+        )
+        transport.use(answer)
+        renewer = sy.auth.APIKeyRenewer(auth, save=save, renew_lead=0.5)
+        renewer.start()
+        assert done.wait(_TIMEOUT)
+        renewer.stop()
+        assert times[1] - times[0] > sy.TimeSpan.MILLISECOND * 250
 
     def test_renewed_by_another_client(self, caplog: pytest.LogCaptureFixture) -> None:
         """Should not warn when another client renewed the key during the wait."""

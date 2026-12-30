@@ -306,8 +306,8 @@ class Synnax(framer.Client):
             raises, the old token stays in use, and the client tries again. It needs
             the api_key argument, and the next start must read the token that it
             stored. Without it, the client logs a warning before the key expires. Give
-            each process its own key, because a renewal ends the use of the old token
-            in every other process.
+            each client its own key, because a renewal ends the use of the old token
+            in every other client.
         :param api_key_renew_lead: The part of the key's lifetime that is left when the
             client renews it, or warns: 0.2 renews a key of 30 days 6 days before its
             expiry.

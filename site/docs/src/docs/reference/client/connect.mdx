@@ -275,13 +275,14 @@ earlier or later, set [`api_key_renew_lead`](#python-api-key-renew-lead).
   again.
 - **Without `save_api_key`, the client does not renew the key.** It logs a warning when
   20% of the lifetime is left.
-- **Give each process its own key.** After a renewal, the first login with the new token
-  ends the use of the old token. Another process that has the old token then fails at
-  its next login. For the same reason, a client with `save_api_key` cannot go to a
+- **Give each client its own key.** After a renewal, the first login with the new token
+  ends the use of the old token. Another client that has the old token then fails at its
+  next login. For the same reason, a client with `save_api_key` cannot go to a
   [worker process](#use-the-client-in-worker-processes).
 - **The client renews only a key that you give in `api_key`**, not the key of `sy login`
-  or an environment variable. Do not renew the key of Synnax Desktop: Synnax Desktop
-  does that itself.
+  or an environment variable. Do not renew the key of Synnax Desktop, also when you
+  copied it to `api_key`. Synnax Desktop makes a new key before the old one expires, so
+  create the client again to use it.
 
 <Divider.Divider x />
 
