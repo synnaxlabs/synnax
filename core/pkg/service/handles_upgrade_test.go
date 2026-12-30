@@ -21,6 +21,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -119,6 +121,66 @@ var _ = Describe("Handles of an older release", func() {
 				),
 			))
 		})
+	})
+
+	It("Should give Arcs and their directories the names that imports use", func(
+		ctx SpecContext,
+	) {
+		handles := make(map[string]string)
+		names := func(l *service.Layer) {
+			GinkgoHelper()
+			clear(handles)
+			var arcs []arc.Arc
+			Expect(l.Arc.NewRetrieve().Entries(&arcs).Exec(ctx, n.DB)).To(Succeed())
+			for _, a := range arcs {
+				handles[a.Base().Name] = a.Base().Handle
+			}
+			for _, d := range retrieveAll[directory.Key, *directory.Directory](
+				ctx,
+				n.DB,
+			) {
+				if d.Parent != nil {
+					handles[d.Name] = d.Handle
+				}
+			}
+		}
+		start(ctx, func(l *service.Layer) {
+			w := l.Arc.NewWriter(nil)
+			var root directory.Directory
+			Expect(l.Arc.NewDirectoryRetrieve().Entry(&root).Exec(ctx, n.DB)).
+				To(Succeed())
+			lib := directory.Directory{Name: "Tank_Lib", Handle: "other"}
+			Expect(w.CreateDirectory(ctx, &lib, root.Key)).To(Succeed())
+			text := arc.Source{Variant: arc.TextSource{}}
+			for _, a := range []arc.Arc{
+				{Variant: arc.ModuleArc{Base: arc.Base{
+					Name: "Tank", Handle: "a", Directory: &lib.Key, Source: text,
+				}}},
+				{Variant: arc.AutomationArc{Base: arc.Base{
+					Name: "Fill the tank", Handle: "b", Source: text,
+				}}},
+			} {
+				Expect(w.Create(ctx, &a)).To(Succeed())
+			}
+		})
+		// An older release stored no handle.
+		for _, a := range retrieveAll[arc.Key, *arc.Arc](ctx, n.DB) {
+			b := a.Base()
+			b.Handle = ""
+			a.SetBase(b)
+			storeOld(ctx, n.DB, a)
+		}
+		for _, d := range retrieveAll[directory.Key, *directory.Directory](ctx, n.DB) {
+			d.Handle = ""
+			storeOld(ctx, n.DB, d)
+		}
+		forgetApplied(ctx, n.DB, handlesStep)
+		start(ctx, names)
+		Expect(handles).To(Equal(map[string]string{
+			"Tank_Lib":      "Tank_Lib",
+			"Tank":          "Tank",
+			"Fill the tank": "Fill_the_tank",
+		}))
 	})
 
 	It("Should tell the hardware of two stands apart by rack", func(ctx SpecContext) {
