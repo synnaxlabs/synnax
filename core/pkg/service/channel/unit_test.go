@@ -29,8 +29,6 @@ import (
 
 var _ = Describe("Unit", func() {
 	type units = map[channel.UnitKey]string
-	// lostUnit is the entry for the samples whose unit a repair lost.
-	const lostUnit channel.UnitKey = math.MaxUint16
 
 	Describe("Set", func() {
 		number := channel.Channel{Name: "pt_1", DataType: telem.Float32T}
@@ -73,9 +71,6 @@ var _ = Describe("Unit", func() {
 			Entry("the unit of labeled old data", channel.UnitKey(1),
 				units{0: "V", 1: ""}, "V",
 				channel.UnitKey(0), units{0: "V", 1: ""}),
-			Entry("a unit that only lost data has", channel.UnitKey(0),
-				units{lostUnit: "psi"}, "psi",
-				channel.UnitKey(1), units{1: "psi", lostUnit: "psi"}),
 		)
 
 		It("Should not change the units of the channel it was given", func() {
@@ -213,8 +208,7 @@ var _ = Describe("Unit", func() {
 				Expect(apply(ctx, ch.Key(), set("psi"))).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"cannot change the unit while writer [PT Read]<read> has the "+
-							"channel open",
+						`cannot change the unit while "PT Read" has the channel open`,
 					)),
 				))
 				stored := retrieveChannel(ctx, svc, db, ch.Key())
@@ -299,26 +293,20 @@ var _ = Describe("Unit", func() {
 			Expect(stored.Units).To(Equal(units{0: "psi"}))
 		})
 
-		It("Should label the samples whose unit a repair lost, never new ones", func(
+		DescribeTable("Should refuse to label an entry that the channel has not", func(
 			ctx SpecContext,
+			key channel.UnitKey,
 		) {
 			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), set("psi"), label(lostUnit, "psi"))).
-				To(BeEmpty())
-			stored := retrieveChannel(ctx, svc, db, ch.Key())
-			Expect(stored.Unit).To(Equal(channel.UnitKey(1)))
-			Expect(stored.Units).To(Equal(units{1: "psi", lostUnit: "psi"}))
-		})
-
-		It("Should refuse to label a unit that the channel never had", func(
-			ctx SpecContext,
-		) {
-			ch := create(ctx)
-			Expect(apply(ctx, ch.Key(), label(3, "psi"))).Error().To(SatisfyAll(
+			Expect(apply(ctx, ch.Key(), label(key, "psi"))).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("has no unit 3")),
+				MatchError(ContainSubstring("has no unit %d", key)),
 			))
-		})
+		},
+			Entry("for a unit that it never had", channel.UnitKey(3)),
+			Entry("for samples whose unit a repair lost",
+				channel.UnitKey(math.MaxUint16)),
+		)
 
 		DescribeTable("Should keep the unit through a change of the data type", func(
 			ctx SpecContext,

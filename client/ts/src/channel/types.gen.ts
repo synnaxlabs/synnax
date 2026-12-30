@@ -262,8 +262,8 @@ const payloadZSchema = z.object({
   unit: z.string().default(""),
   /**
    * units is the text of each unit that the channel has had. Key 0 is for the samples
-   * from before the channel had a unit, and key 65535 for the ones whose unit a repair
-   * lost.
+   * from before the channel had a unit. Samples whose unit a repair lost have key
+   * 65535, which never has an entry.
    */
   units: zod.nullToUndefined(z.record(unitKeyZ, z.string())),
   /**

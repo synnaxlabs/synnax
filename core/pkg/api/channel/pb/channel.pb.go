@@ -123,8 +123,8 @@ type Channel struct {
 	// unit is the unit of new samples and of reads, such as psi. Empty means no unit.
 	Unit string `protobuf:"bytes,17,opt,name=unit,proto3" json:"unit,omitempty"`
 	// units is the text of each unit that the channel has had. Key 0 is for the samples
-	// from before the channel had a unit, and key 65535 for the ones whose unit a repair
-	// lost.
+	// from before the channel had a unit. Samples whose unit a repair lost have key
+	// 65535, which never has an entry.
 	Units map[uint32]string `protobuf:"bytes,18,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// unit_key is the entry of units that new samples are in. Its text is unit. Two
 	// entries can have one text, so the text alone does not name the entry.

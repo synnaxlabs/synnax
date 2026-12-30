@@ -57,8 +57,8 @@ type Channel struct {
 	Unit uint32 `protobuf:"varint,8,opt,name=unit,proto3" json:"unit,omitempty"`
 	// units is the text of each unit that the channel has had, such as psi. The Core
 	// never deletes an entry, because stored samples point at it. Key 0 is for the
-	// samples from before the channel had a unit, and key 65535 for the ones whose unit a
-	// repair lost. Both have no entry until a person labels them.
+	// samples from before the channel had a unit, and has no entry until a person labels
+	// them. Samples whose unit a repair lost have key 65535, which never has an entry.
 	Units         map[uint32]string `protobuf:"bytes,9,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

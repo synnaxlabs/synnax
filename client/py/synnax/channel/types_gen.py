@@ -269,8 +269,8 @@ class Payload(BaseModel):
         project: Is the project that holds the channel. Absent when global.
         unit: Is the unit of new samples and of reads, such as psi. Empty means no unit.
         units: Is the text of each unit that the channel has had. Key 0 is for the
-            samples from before the channel had a unit, and key 65535 for the ones whose
-            unit a repair lost.
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
         unit_key: Is the entry of units that new samples are in. Its text is unit. Two
             entries can have one text, so the text alone does not name the entry.
     """
@@ -309,8 +309,8 @@ class New(Payload):
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
         units: Is the text of each unit that the channel has had. Key 0 is for the
-            samples from before the channel had a unit, and key 65535 for the ones whose
-            unit a repair lost.
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
         unit_key: Is the entry of units that new samples are in. Its text is unit. Two
             entries can have one text, so the text alone does not name the entry.
     """

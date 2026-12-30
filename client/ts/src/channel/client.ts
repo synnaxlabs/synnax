@@ -153,8 +153,7 @@ export class Channel {
   readonly unit: string;
   /**
    * The text of each unit that the channel has had. {@link UNLABELED_UNIT} is for the
-   * samples from before it had one, and {@link LOST_UNIT} for the ones whose unit a
-   * repair lost.
+   * samples from before it had one.
    */
   readonly units?: Record<UnitKey, string>;
   /** The entry of {@link units} that new samples are in. */

@@ -60,8 +60,8 @@ return.
 
 <Field.Item label="Units" field="units" type="object" changeable={false}>
   Each unit that the channel has had, by its key. Key `0` is for the samples from before
-  the channel had a unit. Key `65535` is for samples whose unit a repair of the Core's
-  data lost.
+  the channel had a unit. Samples whose unit a repair of the Core's data lost have key
+  `65535`, which is never in this list.
 </Field.Item>
 
 <Field.Item
@@ -299,9 +299,7 @@ such as `next`. For example, `'PT-01'`.
   </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item
-  message={"cannot change the unit while writer <name> has the channel open"}
->
+<Problem.Item message={'cannot change the unit while "<name>" has the channel open'}>
   <Problem.Cause>
     A task or a script writes to the channel. Synnax would store its next samples with
     no unit.

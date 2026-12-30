@@ -90,11 +90,6 @@ describe("unit", () => {
       ],
     ],
     [
-      "a label of the samples with a lost unit",
-      "psi",
-      [channel.labelUnit({ key: channel.LOST_UNIT, unit: "psi" })],
-    ],
-    [
       "a label of a channel with no unit",
       undefined,
       [channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" })],

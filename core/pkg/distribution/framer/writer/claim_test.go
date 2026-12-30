@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -98,11 +99,11 @@ var _ = Describe("Claim", func() {
 	})
 
 	Describe("For a change of the unit", func() {
-		refusal := func(holder string) OmegaMatcher {
+		refusal := func(name string) OmegaMatcher {
 			return SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"cannot change the unit while writer "+holder+
+					"cannot change the unit while "+strconv.Quote(name)+
 						" has the channel open: stop it, change the unit, then "+
 						"start it again",
 				)),
@@ -112,8 +113,7 @@ var _ = Describe("Claim", func() {
 		It("Should name a writer that has the channel open", func(ctx SpecContext) {
 			cfg.ControlSubject = control.Subject{Key: "task-1", Name: "PT Read"}
 			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
-			Expect(db.svc.ClaimUnit(keys[0])).Error().
-				To(refusal("[PT Read]<task-1>"))
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("PT Read"))
 			Expect(w.Close()).To(Succeed())
 			release := MustSucceed(db.svc.ClaimUnit(keys[0]))
 			release()
@@ -127,7 +127,7 @@ var _ = Describe("Claim", func() {
 			cfg.ControlSubject = control.Subject{Key: "second", Name: "Second"}
 			second := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
 			Expect(first.Close()).To(Succeed())
-			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("[Second]<second>"))
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("Second"))
 			Expect(second.Close()).To(Succeed())
 		})
 

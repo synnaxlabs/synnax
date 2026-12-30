@@ -22,7 +22,8 @@ const (
 	// UnlabeledUnit is the entry of Channel.Units for the samples from before the
 	// channel had a unit, or for the first unit of a channel created with one.
 	UnlabeledUnit UnitKey = 0
-	// lostUnit is the entry of Channel.Units for the samples whose unit a repair lost.
+	// lostUnit is the key of the samples whose unit a repair lost. Channel.Units never
+	// has it, because two repairs can lose two units.
 	lostUnit UnitKey = math.MaxUint16
 )
 
@@ -61,7 +62,7 @@ func setUnit(c Channel, text string) (Channel, error) {
 // returns an error wrapping validate.ErrValidation when c has no such entry.
 func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	text = normalizeUnit(text)
-	if _, ok := c.Units[key]; !ok && key != UnlabeledUnit && key != lostUnit {
+	if _, ok := c.Units[key]; !ok && key != UnlabeledUnit {
 		return Channel{}, validate.PathedError(
 			validate.Errorf("channel %q has no unit %d", c.Name, key),
 			"key",
@@ -83,12 +84,11 @@ func normalizeUnit(text string) string {
 	return strings.TrimSpace(text)
 }
 
-// findUnit returns the highest entry of units with text, and whether there is one. New
-// samples never take lostUnit.
+// findUnit returns the highest entry of units with text, and whether there is one.
 func findUnit(units map[UnitKey]string, text string) (key UnitKey, ok bool) {
 	ok = units[UnlabeledUnit] == text
 	for k, t := range units {
-		if t == text && k != lostUnit && k >= key {
+		if t == text && k >= key {
 			key, ok = k, true
 		}
 	}
@@ -99,9 +99,7 @@ func findUnit(units map[UnitKey]string, text string) (key UnitKey, ok bool) {
 func nextUnit(units map[UnitKey]string) UnitKey {
 	var last UnitKey
 	for k := range units {
-		if k != lostUnit {
-			last = max(last, k)
-		}
+		last = max(last, k)
 	}
 	return last + 1
 }

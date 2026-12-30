@@ -391,7 +391,7 @@ func (s *Service) ClaimUnit(key channel.Key) (release func(), err error) {
 	}
 	holder := "a writer"
 	if subject, ok := s.claims.holder(key); ok {
-		holder = "writer " + subject.String()
+		holder = strconv.Quote(subject.Name)
 	}
 	return nil, errors.Wrapf(
 		validate.ErrValidation,
