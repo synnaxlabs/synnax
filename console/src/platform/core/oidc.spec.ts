@@ -372,7 +372,7 @@ describe("oidc", () => {
         "/?error=access_denied&error_description=Denied&state=s",
       );
       expect(() => Core.completeBrowserLogin()).toThrow(
-        new Core.UnfinishedLoginError("Denied"),
+        new Core.UnfinishedLoginError("Denied."),
       );
     });
 
