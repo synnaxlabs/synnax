@@ -45,6 +45,7 @@ const (
 	headerHost                 = "Host"
 	headerOrigin               = "Origin"
 	headerSecWebSocketProtocol = "Sec-WebSocket-Protocol"
+	headerUnencrypted          = "Synnax-Unencrypted"
 )
 
 func subprotocolToken(header string) (string, bool) {
@@ -148,9 +149,18 @@ func setByBrowser(name string) bool {
 	return name == headerOrigin || strings.HasPrefix(name, "Sec-Fetch-")
 }
 
-// requestSecurityInfo reads the TLS state of the connection that carries r.
+// MarkUnencrypted marks r, which a server passes on, as a request that its client sent
+// without TLS. The next server then takes r for one without TLS on any connection. The
+// mark can only take trust away, so a client gains nothing when it sets the mark.
+func MarkUnencrypted(r *http.Request) { r.Header.Set(headerUnencrypted, "true") }
+
+// requestSecurityInfo reads the TLS state of the connection that carries r. It returns
+// none when r has the mark of MarkUnencrypted.
 func requestSecurityInfo(r *http.Request) freighter.SecurityInfo {
 	var info freighter.SecurityInfo
+	if _, marked := r.Header[headerUnencrypted]; marked {
+		return info
+	}
 	if r.TLS != nil {
 		info.TLS.Used = true
 		info.TLS.ConnectionState = *r.TLS
@@ -161,8 +171,9 @@ func requestSecurityInfo(r *http.Request) freighter.SecurityInfo {
 	return info
 }
 
-// UsesTLS returns true if the client sent r over TLS. A server behind a cmux listener
-// needs ConnContext for it.
+// UsesTLS returns true if the client sent r over TLS, on each connection that r took to
+// this server. A server behind a cmux listener needs ConnContext for it, and one that
+// passes requests on needs MarkUnencrypted.
 func UsesTLS(r *http.Request) bool { return requestSecurityInfo(r).TLS.Used }
 
 type tlsConnKey struct{}
