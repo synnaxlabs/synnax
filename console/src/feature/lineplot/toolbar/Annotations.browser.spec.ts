@@ -164,6 +164,14 @@ describe("lineplot/toolbar/Annotations", () => {
     });
   });
 
+  it("shows three digits of a position under one", async () => {
+    await createRule();
+    const input = getLabeledInput("Position");
+    fireEvent.change(input, { target: { value: "0.0344738" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(input.value).toBe("0.0345"));
+  });
+
   it("persists a line dash change to the server", async () => {
     const { key } = await createRule();
     const input = getLabeledInput("Line dash");

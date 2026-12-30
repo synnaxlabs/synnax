@@ -556,8 +556,8 @@ describe("LinePlot", () => {
     };
 
     it.each([
-      ["the unit of its axis", "psi", "0.50psi"],
-      ["its own text on an axis with no unit", "", "0.50of max"],
+      ["the unit of its axis", "psi", "0.500psi"],
+      ["its own text on an axis with no unit", "", "0.500of max"],
     ])("should show %s after the position of a rule", async (_, units, expected) => {
       const { tag } = await renderRule(units);
       await waitFor(() => expect(tag?.textContent).toContain(expected));

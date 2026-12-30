@@ -87,6 +87,17 @@ const setup = async (
 };
 
 describe("Rule", () => {
+  it.each([
+    [0, "0.00"],
+    [1, "1.00"],
+    [-725.18868, "-725.19"],
+    [0.5, "0.500"],
+    [-0.0344738, "-0.0345"],
+    [1e-300, `0.${"0".repeat(100)}`],
+  ])("should format the position %d as %s", (position, expected) => {
+    expect(Rule.formatPosition(position)).toBe(expected);
+  });
+
   it("should render inside the plot viewport", async () => {
     const { container } = await setup();
     expect(
@@ -144,6 +155,11 @@ describe("Rule", () => {
     await waitFor(() => expect(getByText("2.50")).toBeDefined());
     act(() => leaf.setState((p) => ({ ...p, value: null })));
     await waitFor(() => expect(getByText("1.00")).toBeDefined());
+  });
+
+  it("should keep three digits of a position under one", async () => {
+    const { getByText } = await setup(<LinePlot.Viewport />, { position: 0.0344738 });
+    expect(getByText("0.0345")).toBeDefined();
   });
 
   it("should show the position again after a commit of no number", async () => {

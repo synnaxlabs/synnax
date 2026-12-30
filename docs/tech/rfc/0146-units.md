@@ -339,7 +339,8 @@ error in it, which the links of its last good compile can miss.
 - **A plot axis** gets the unit that it draws in, which is that of its first channel
   (§3.7). A change of another channel of the axis writes nothing, and that line
   converts. An axis also gets its unit when a person types a limit or adds a rule, so
-  the limit means the same after its first channel is removed.
+  the limit means the same after its first channel is removed. A limit from before its
+  channel had a unit takes the first one here, in phase 7.
 - **`units` of an Arc and a calculation** is a list of a channel and a `UnitKey`. It is
   not a map, because a map key cannot carry the link to its channel (RFC 0143 §3.6). It
   is on the Arc, not in its task config, because the numbers are in the Arc: a copy, a
@@ -410,10 +411,11 @@ can edit it can change it. A pick changes only that readout, cell, or axis.
 
 - **Schematics and tables**: The unit changes in edit mode, in the properties or the
   context menu. In view mode it is plain text. A setpoint follows the same rule, and
-  sends its command in the unit that its writer named at its open. It sends nothing when
-  its unit cannot convert to that one, and says why. Open: a readout in another unit
-  than its channel always shows its unit, also in a cell or beside a sparkline where a
-  narrow readout leaves it out today (`docs/agents/ux/symbols.md`); by default it does.
+  sends its command in the unit that its writer named at its open. When its own unit
+  cannot convert to that one, it shows and sends in that one. Open: a readout in another
+  unit than its channel always shows its unit, also in a cell or beside a sparkline
+  where a narrow readout leaves it out today (`docs/agents/ux/symbols.md`); by default
+  it does.
 - **Plots**: A plot has no edit mode, so a person who can edit it clicks the unit on the
   axis.
 - **Two units on one axis**: The lines draw in the axis unit, which starts as the unit

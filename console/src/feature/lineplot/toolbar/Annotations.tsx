@@ -193,7 +193,7 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
         <Input.Item label="Position">
           <Input.Numeric
             onChange={handleChangePosition}
-            value={Number(rule.position.toFixed(2))}
+            value={Number(LinePlot.Rule.formatPosition(rule.position))}
             endContent={units === "" ? undefined : units}
             className={CSS.BE("line-plot", "toolbar", "annotations-position")}
           />
