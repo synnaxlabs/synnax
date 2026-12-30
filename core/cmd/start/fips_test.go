@@ -40,10 +40,10 @@ var _ = Describe("EnterFIPSMode", func() {
 	DescribeTable("Should refuse a setting that is not a boolean",
 		func(value any) {
 			viper.Set(start.FlagFIPS, value)
-			Expect(start.EnterFIPSMode()).To(MatchError(And(
+			Expect(start.EnterFIPSMode()).To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("--fips must be true or false")),
-			)))
+			))
 		},
 		Entry("on", "on"),
 		Entry("yes", "yes"),
