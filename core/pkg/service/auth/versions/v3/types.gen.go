@@ -35,9 +35,9 @@ type Origin struct {
 	Address string `json:"address" msgpack:"address"`
 }
 
-// SessionOrigin stores the origin of a session beside it, so the check of each request
+// StoredOrigin stores the origin of a session beside it, so the check of each request
 // does not read the origin.
-type SessionOrigin struct {
+type StoredOrigin struct {
 	// Key is the key of the session.
 	Key SessionKey `json:"key" msgpack:"key"`
 	// Subject is the user or rack that logged in.
@@ -48,7 +48,7 @@ type SessionOrigin struct {
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (s SessionOrigin) Validate() error {
+func (s StoredOrigin) Validate() error {
 	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(s.Subject.Validate(), "subject") })
 	return v.Error()

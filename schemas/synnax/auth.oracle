@@ -49,7 +49,7 @@ Origin struct {
     @go marshal
 }
 
-SessionOrigin struct {
+StoredOrigin struct {
     key     SessionKey  {
         @doc value "is the key of the session."
         @key

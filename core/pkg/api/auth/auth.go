@@ -59,7 +59,7 @@ func CredentialTables() []string {
 func MirrorTables() []string {
 	return []string{
 		types.Name[auth.EndedSession](),
-		types.Name[auth.SessionOrigin](),
+		types.Name[auth.StoredOrigin](),
 	}
 }
 

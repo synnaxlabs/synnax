@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -806,6 +807,50 @@ var _ = Describe("Service", func() {
 			_, token := logIn(ctx)
 			revoke(ctx, auth.EndReasonRevoked, uuid.New())
 			MustSucceed(svc.Authenticate(ctx, token))
+		})
+	})
+	Describe("An end reason that storage refuses", func() {
+		var (
+			failure = errors.New("disk failed")
+			session auth.Session
+			token   string
+			restore func()
+		)
+		JustBeforeEach(func(ctx SpecContext) {
+			session, token = logIn(ctx)
+			restore = store.FailOp(hookkv.OpSet, []byte("EndedSession"), failure)
+			DeferCleanup(restore)
+		})
+		changePassword := func(ctx SpecContext) {
+			GinkgoHelper()
+			changed := hash(pw, "another-password")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return pw.NewWriter(tx).SetHash(ctx, alice, changed)
+			})).To(Succeed())
+		}
+		It("Should keep the session that a person revokes", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Revoke(ctx, auth.EndReasonRevoked, session.Key)
+			})).To(MatchError(failure))
+			MustSucceed(svc.Authenticate(ctx, token))
+		})
+		It("Should keep refusing a changed password", func(ctx SpecContext) {
+			changePassword(ctx)
+			Expect(svc.Authenticate(ctx, token)).Error().To(MatchError(failure))
+			restore()
+			Expect(svc.Authenticate(ctx, token)).Error().
+				To(HaveWireType("sy.auth.invalid_token.password_changed"))
+		})
+		It("Should end a stream at the next check", func(ctx SpecContext) {
+			ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
+			defer release()
+			changePassword(ctx)
+			Expect(svc.CheckHolds(ctx)).To(MatchError(failure))
+			Expect(ended).ToNot(BeClosed())
+			restore()
+			Expect(svc.CheckHolds(ctx)).To(Succeed())
+			Expect(ended).To(BeClosed())
 		})
 	})
 	Describe("Writer.Delete", func() {
