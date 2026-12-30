@@ -21,7 +21,7 @@ import {
   commitFieldInput,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, getInputItem } from "@/testutil";
+import { findDialogTriggerByText, getInputItem, openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -129,6 +129,7 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue(server.name);
+    await openSection("Timing");
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "30");
     pressSubmit();
     expect(await result()).toBe(server.key);

@@ -22,6 +22,7 @@ import { Modbus } from "@/feature/modbus";
 import { expectNarrowPort } from "@/platform/address/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
+import { openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -157,6 +158,7 @@ describe("Modbus.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue(server.name);
+    await openSection("Timing");
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "500");
     await testAndSubmit(scan);
     expect(await result()).toBe(server.key);

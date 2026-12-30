@@ -44,6 +44,7 @@ import {
   getInputBounds,
   getInputItem,
   isPlutoDisabled,
+  openSection,
   setViewport,
 } from "@/testutil";
 
@@ -457,6 +458,7 @@ describe("OPCUA.Server.useConnectModal", () => {
 
   it("should read a request timeout typed alone as seconds", async () => {
     const { scan, result } = await openOnRunningRack();
+    await openSection("Timing");
     const field = screen.getByDisplayValue("5s");
     fireEvent.focus(field);
     fireEvent.change(field, { target: { value: "10" } });

@@ -19,7 +19,7 @@ import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
-import { findDialogTriggerByText } from "@/testutil";
+import { findDialogTriggerByText, openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -157,6 +157,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     const broker = await createTypedBroker(client, rack.key);
     await openEdit(broker.key);
     await screen.findByDisplayValue(broker.name);
+    await openSection("Sparkplug B");
     clickButton("Primary host");
     fireEvent.change(await screen.findByLabelText(/^Host ID/), {
       target: { value: "scada" },
@@ -169,6 +170,19 @@ describe("MQTT.Broker.useConnectModal", () => {
         sparkplug: { mode: { type: "primary", hostId: "scada" } },
       }),
     );
+  });
+
+  it("should open the Sparkplug section on a missing host ID", async () => {
+    const broker = await createTypedBroker(client, (await createRack()).key);
+    await openEdit(broker.key);
+    await screen.findByDisplayValue(broker.name);
+    await openSection("Sparkplug B");
+    clickButton("Primary host");
+    fireEvent.click(screen.getByRole("button", { name: /^Sparkplug B/ }));
+    expect(screen.queryByLabelText(/^Host ID/)).toBeNull();
+    pressSubmit();
+    expect(await screen.findByLabelText(/^Host ID/)).toBeTruthy();
+    expect(screen.getByText("Host ID is required")).toBeTruthy();
   });
 
   it("should show the default port of the transport", async () => {
@@ -241,6 +255,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
+      await openSection("Timing");
       commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("30s"), "45s");
       pressSubmit();
       await waitFor(async () =>
@@ -256,6 +271,7 @@ describe("MQTT.Broker.useConnectModal", () => {
         keepAlive: Number(TimeSpan.seconds(45).valueOf()),
       });
       await openEdit(broker.key);
+      await openSection("Timing");
       expect(await screen.findByDisplayValue("45s")).toBeTruthy();
     });
 
@@ -263,6 +279,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
+      await openSection("Timing");
       commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("30s"), "45");
       pressSubmit();
       await waitFor(async () =>
@@ -276,6 +293,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
+      await openSection("Timing");
       const input = await screen.findByDisplayValue<HTMLInputElement>("30s");
       fireEvent.focus(input);
       fireEvent.change(input, { target: { value: "1.5s" } });
@@ -288,6 +306,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
+      await openSection("Timing");
       const input = await screen.findByDisplayValue<HTMLInputElement>("30s");
       fireEvent.focus(input);
       fireEvent.change(input, { target: { value: "65536s" } });
@@ -301,6 +320,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       const broker = await createTypedBroker(client, rack.key);
       await openEdit(broker.key);
       await screen.findByDisplayValue(broker.name);
+      await openSection("Sparkplug B");
       commitFieldInput(
         screen.getByPlaceholderText<HTMLInputElement>("All groups"),
         "plant, line 2,",
@@ -319,6 +339,7 @@ describe("MQTT.Broker.useConnectModal", () => {
         sparkplug: { groups: ["plant", "line 2"] },
       });
       await openEdit(broker.key);
+      await openSection("Sparkplug B passive, plant, line 2");
       expect(await screen.findByDisplayValue("plant, line 2")).toBeTruthy();
     });
   });

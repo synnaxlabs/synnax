@@ -37,6 +37,16 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
   initialValues: INITIAL_VALUES,
 });
 
+const TIMING_PATHS = [formPath.timeout];
+
+const summarizeTiming: Form.OptionalSectionProps["summarize"] = (get) =>
+  `${new TimeSpan(get(formPath.timeout).value).toString()} timeout`;
+
+const REQUEST_PATHS = [formPath.maxConcurrentRequests];
+
+const summarizeRequests: Form.OptionalSectionProps["summarize"] = (get) =>
+  `${get(formPath.maxConcurrentRequests).value} at once`;
+
 const AddressField = (): ReactElement => {
   const transport = Form.useFieldValue(formPath.transport.type);
   return (
@@ -109,7 +119,12 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
       <Form.Section title="Security">
         <SecurityFields />
       </Form.Section>
-      <Form.Section title="Timing">
+      <Form.OptionalSection
+        title="Timing"
+        paths={TIMING_PATHS}
+        summarize={summarizeTiming}
+        defaults={INITIAL_VALUES}
+      >
         <Form.Field<number> path={formPath.timeout} label="Timeout" padHelpText={false}>
           {(p) => (
             <Input.TimeSpan
@@ -121,15 +136,20 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
             />
           )}
         </Form.Field>
-      </Form.Section>
-      <Form.Section title="Requests">
+      </Form.OptionalSection>
+      <Form.OptionalSection
+        title="Requests"
+        paths={REQUEST_PATHS}
+        summarize={summarizeRequests}
+        defaults={INITIAL_VALUES}
+      >
         <Form.NumericField
           path={formPath.maxConcurrentRequests}
           label="Max concurrent"
           padHelpText={false}
           inputProps={MAX_CONCURRENT_INPUT_PROPS}
         />
-      </Form.Section>
+      </Form.OptionalSection>
     </PlatformDevice.ConnectForm>
   );
 };

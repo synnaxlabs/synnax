@@ -18,7 +18,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
-import { getInputItem } from "@/testutil";
+import { getInputItem, openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -235,6 +235,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Headers and query parameters");
     fireEvent.change(await screen.findByDisplayValue("temps"), {
       target: { value: "pressures" },
     });
@@ -257,6 +258,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Messages");
     commitFieldInput(
       await screen.findByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
       "512 KiB",

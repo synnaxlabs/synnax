@@ -50,8 +50,9 @@ and it runs MQTT tasks wherever the Core runs, Docker included.
    **Port** empty for the default.
 5. Under **Security**, set the [authentication](#authentication) and the
    [encryption](#tls) that the broker uses.
-6. Under **Sparkplug B**, keep **Passive** unless your edge nodes need a
-   [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id).
+6. If your edge nodes need a
+   [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id), open
+   **Sparkplug B**, select **Primary host**, and enter it in **Host ID**.
 7. Click **Connect**.
 
 The Console saves the broker. The Core checks the connection within 5 seconds, and the
