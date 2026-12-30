@@ -13,7 +13,6 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -514,20 +513,8 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					expectNext(ctx, idx, data, []int64{10, 11, 12})
 					return
 				}
-				dir := strconv.Itoa(int(data))
-				Eventually(func() []string {
-					infos, err := base.List(dir)
-					if err != nil {
-						return nil
-					}
-					var segs []string
-					for _, info := range infos {
-						if strings.HasSuffix(info.Name(), ".seg") {
-							segs = append(segs, info.Name())
-						}
-					}
-					return segs
-				}).Should(BeEmpty())
+				Eventually(func() []string { return segmentNames(base, data) }).
+					Should(BeEmpty())
 				reopened(ctx, idx, data)
 				Expect(values(ctx, data)).To(BeEmpty())
 				expectNext(ctx, idx, data, nil)
@@ -584,19 +571,8 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						expectNext(ctx, idx, data, []int64{10, 11, 12})
 						return
 					}
-					Eventually(func() []string {
-						infos, err := base.List(strconv.Itoa(int(data)))
-						if err != nil {
-							return nil
-						}
-						var segs []string
-						for _, info := range infos {
-							if strings.HasSuffix(info.Name(), ".seg") {
-								segs = append(segs, info.Name())
-							}
-						}
-						return segs
-					}).Should(BeEmpty())
+					Eventually(func() []string { return segmentNames(base, data) }).
+						Should(BeEmpty())
 					reopened(ctx, idx, data)
 					Expect(values(ctx, data)).To(BeEmpty())
 					expectNext(ctx, idx, data, nil)

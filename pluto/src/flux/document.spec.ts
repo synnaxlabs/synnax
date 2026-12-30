@@ -460,6 +460,19 @@ describe("createDocumentForm", () => {
       });
     });
 
+    it("should keep the other entry when it removes two that repeat a key", async () => {
+      const own = { key: "own", status: "st-c" };
+      const t = await createTask({
+        alerts: [{ key: "a", status: "st-a" }, own, { key: "a", status: "st-b" }],
+      });
+      const { result } = await renderEntryForm(t.key);
+      act(() => {
+        Form.fieldListUtils(result.current.form, path.config.alerts).remove("a");
+      });
+      await act(async () => expect(await result.current.flush()).toBe(true));
+      expect((await fetchStored(t.key)).config).toMatchObject({ alerts: [own] });
+    });
+
     describe("an entry with a key that reads as another index", () => {
       const renderIndexKeyForm = async () => {
         const t = await createTask({ alerts: INDEX_KEYED });

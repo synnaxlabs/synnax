@@ -25,6 +25,8 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -37,6 +39,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/thread/thread.h"
 
+#include "driver/bypass/bypass.h"
 #include "driver/bypass/outage.h"
 #include "driver/control/state.h"
 #include "driver/pipeline/acquisition.h"
@@ -62,6 +65,9 @@ inline const x::errors::Error SPOOL_UNREADY("bypass.spool_unready", "");
 /// authorities.
 constexpr size_t AUTHORITIES_OVERHEAD = sizeof(::driver::pipeline::Authorities) +
                                         2 * ALLOCATION_OVERHEAD;
+
+/// @brief the size of the largest message that the Core receives.
+constexpr size_t MAX_MESSAGE_SIZE = size_t{32} * 1024 * 1024;
 
 /// @brief returns the channels of a frame that the subject of a forwarder may write.
 /// Called from the forwarder thread and from spill threads, at the same time.
@@ -358,6 +364,10 @@ struct ForwarderConfig {
     /// once it has sent an op. The bound is longer for a Core slower than an eighth of
     /// it per op.
     x::telem::TimeSpan stall_floor = 2 * x::telem::MILLISECOND;
+    /// @brief the bytes of a frame, overhead included, past which a write splits it
+    /// between its time groups. The Core refuses a frame that does not fit in one
+    /// message.
+    size_t max_frame_size = MAX_MESSAGE_SIZE;
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
@@ -740,6 +750,9 @@ class Forwarder {
     /// @brief the channels and time of the frame that the backlog waits to send.
     std::vector<std::uint32_t> turn_channels;
     x::telem::Timestamp turn_time{0};
+    const size_t max_frame_size;
+    /// @brief the time groups of the config, which first_part() cuts a frame between.
+    const Origin origin;
     std::thread thread;
 
     /// @brief ends the wait in opened() with the result of the first open.
@@ -3955,7 +3968,7 @@ class Forwarder {
     /// @brief waits while the queue is late, as a write to a direct Core writer waits
     /// for the Core. It polls for SPIN before it sleeps. It does not wait once the Core
     /// takes no op for stall(), loses the writer, or interrupt() runs. After stall() in
-    /// all, it stops waiting and unpaces the queue, so no later write waits on it.
+    /// all, it stops waiting and stops pacing the queue, so no later write waits on it.
     void wait_for_pace() {
         if (!this->late() || this->stalled()) return;
         const auto began = this->clock();
@@ -4207,7 +4220,9 @@ public:
         read_stored(cfg.read_stored),
         read_times(cfg.read_times),
         order(cfg.spool != nullptr ? &cfg.spool->order() : nullptr),
-        owner(this->order != nullptr ? this->order->owner() : spool::Order::DRAINER) {
+        owner(this->order != nullptr ? this->order->owner() : spool::Order::DRAINER),
+        max_frame_size(cfg.max_frame_size),
+        origin(0, this->config.time_groups) {
         this->thread = std::thread([this] { this->run(); });
     }
 
@@ -4239,11 +4254,12 @@ public:
     /// space while a Core writer is open, and drops and counts fr while none is. While
     /// the spool refuses frames, it also waits while a Core writer is open. interrupt()
     /// ends either wait. A frame larger than the whole budget goes through when the
-    /// queue of this forwarder is empty.
+    /// queue of this forwarder is empty. A frame over max_frame_size goes as several
+    /// frames, each with whole time groups. A single group over it still goes alone.
     /// @param routed tells which channels of fr the task held at the write, when the
     /// control state could tell. The spool then keeps those instead of filtering fr.
-    /// @returns the Core error that stopped the forwarder, if any. fr is unchanged
-    /// then.
+    /// @returns the Core error that stopped the forwarder, if any. fr then holds only
+    /// what the forwarder did not take.
     x::errors::Error write(x::telem::Frame &fr, control::Routed routed = {}) {
         if (auto err = this->write_frame(fr, std::move(routed))) return err;
         if (fr.channels == nullptr) fr = this->take_spent();
@@ -4282,8 +4298,91 @@ private:
                 }
             }
         }
+        auto bytes = frame_bytes(fr);
+        if (bytes <= this->max_frame_size)
+            return this->enqueue(fr, bytes, filtered, held, dropped);
+        const bool grouped = fr.groups != nullptr;
+        if (!grouped) {
+            const auto writer = fr.writer;
+            this->origin.group(fr);
+            fr.writer = writer;
+        }
+        // The caller can keep fr, on an error or when the queue is full. Groups left on
+        // it would give each series that the caller emplaces next no group.
+        x::defer::defer ungroup([&fr, grouped] {
+            if (!grouped) fr.groups.reset();
+        });
+        while (bytes > this->max_frame_size) {
+            const auto first = this->first_part(fr);
+            if (first.empty()) break;
+            const auto in = [&first](const std::uint32_t key) {
+                return first.contains(key);
+            };
+            const auto out = [&first](const std::uint32_t key) {
+                return !first.contains(key);
+            };
+            auto part = fr.keep(in);
+            std::optional<x::telem::Frame> part_held;
+            if (held) part_held = held->keep(in);
+            auto part_dropped = dropped;
+            if (auto err = this->enqueue(
+                    part,
+                    frame_bytes(part),
+                    filtered,
+                    part_held,
+                    part_dropped
+                ))
+                return err;
+            fr = std::move(fr).keep(out);
+            if (held) held = std::move(*held).keep(out);
+            bytes = frame_bytes(fr);
+        }
+        return this->enqueue(fr, bytes, filtered, held, dropped);
+    }
+
+    /// @brief finds the first time groups of fr that fit in max_frame_size together, or
+    /// the first group alone when it does not fit. The Core stores each group under its
+    /// own clock, so groups can go in separate frames. The series in no group stay
+    /// together.
+    /// @param fr holds the group of each of its series.
+    /// @returns the channels of those groups, or none when they are all of fr.
+    [[nodiscard]] std::unordered_set<std::uint32_t>
+    first_part(const x::telem::Frame &fr) const {
+        std::vector<std::uint32_t> order;
+        std::unordered_map<std::uint32_t, size_t> sizes;
+        for (size_t i = 0; i < fr.size(); i++) {
+            const auto [size, added] = sizes.try_emplace(fr.groups->at(i), 0);
+            if (added) order.push_back(size->first);
+            size->second += SERIES_OVERHEAD + fr.series->at(i).byte_size();
+        }
+        if (fr.times != nullptr)
+            for (const auto &t: *fr.times)
+                if (const auto size = sizes.find(t.group); size != sizes.end())
+                    size->second += SERIES_OVERHEAD + t.series.byte_size();
+        std::unordered_set<std::uint32_t> groups;
+        size_t bytes = FRAME_OVERHEAD;
+        for (const auto group: order) {
+            bytes += sizes.at(group);
+            if (!groups.empty() && bytes > this->max_frame_size) break;
+            groups.insert(group);
+        }
+        std::unordered_set<std::uint32_t> channels;
+        if (groups.size() == order.size()) return channels;
+        for (size_t i = 0; i < fr.size(); i++)
+            if (groups.contains(fr.groups->at(i))) channels.insert(fr.channels->at(i));
+        return channels;
+    }
+
+    /// @brief hands fr to the queue, or to a spill when the budget is full. filtered,
+    /// held, and dropped are as queue_frame takes them.
+    x::errors::Error enqueue(
+        x::telem::Frame &fr,
+        const size_t bytes,
+        const bool filtered,
+        std::optional<x::telem::Frame> &held,
+        std::vector<std::uint32_t> &dropped
+    ) {
         this->wait_for_pace();
-        const auto bytes = frame_bytes(fr);
         while (true) {
             std::shared_ptr<Spill> run;
             if (this->spilling.load(std::memory_order_relaxed)) {

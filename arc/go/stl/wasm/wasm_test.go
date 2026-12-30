@@ -153,7 +153,7 @@ func newProgramHarness(
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
+	MustSucceed(series.NewHost(ctx, wasmRT, seriesState, stringsState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
@@ -2354,6 +2354,40 @@ stage {
 			Expect(h.Output("double", 0).Len()).To(BeZero())
 			Expect(h.Done()).To(BeFalse())
 		})
+
+		It("Should keep the data of the last string output after a cycle with none",
+			func(ctx SpecContext) {
+				g := stringInputGraph("echo", types.String(), `{
+					if s == "trap" {
+						items := [1]
+						i i64 := len(s)
+						items[i] = 2
+					}
+					return s
+				}`, "s")
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				n := h.CreateNode(ctx, "echo")
+				send := func(value string, second telem.TimeStamp) {
+					h.SetInput(
+						"src_s",
+						0,
+						telem.NewSeriesV(value),
+						telem.NewSeriesSecondsTSV(second),
+					)
+					h.NextChanged(ctx, n, "echo")
+				}
+				send("a1", 1)
+				held := h.Output("echo", 0)
+				send("trap", 2)
+				Expect(h.Errors()).To(HaveLen(1))
+				for i, value := range []string{"b2-long", "c3", "d4"} {
+					send(value, telem.TimeStamp(3+i))
+					Expect(h.Output("echo", 0)).To(MatchSeriesDataV(value))
+					Expect(held).To(MatchSeriesDataV("a1"))
+				}
+			},
+		)
 
 		It("Should repeat a shorter string input over two cycles",
 			func(ctx SpecContext) {

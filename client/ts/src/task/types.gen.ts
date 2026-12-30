@@ -21,6 +21,7 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
+import { group } from "@/group";
 import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -83,6 +84,36 @@ export interface TareZ extends TareZSchema {}
  */
 export const tareZ: TareZ = tareZSchema;
 export interface Tare extends z.infer<typeof tareZ> {}
+const channelSlotZSchema = z.object({
+  /**
+   * path is the path of the slot in the task, in the form of the path of a set action:
+   * a segment into a list names the key of the entry, or its position when the entry
+   * has no key, such as a message of an ICD. The path of a validation error always
+   * names the position.
+   */
+  path: z
+    .string()
+    .array()
+    .default(() => []),
+  /**
+   * name is the name of the channel that a deploy creates for the slot. A slot that the
+   * task skips has the name that it gets once it is enabled. Empty when the slot holds
+   * a channel, or when the name is not known yet.
+   */
+  name: z.string().default(""),
+  /**
+   * dataType is the data type of the channel of the slot after the next deploy. Absent
+   * when the slot then has no channel.
+   */
+  dataType: telem.dataTypeZ.optional(),
+  /** accepts holds the data types that a channel of the slot may have. */
+  accepts: telem.dataTypeZ.array().default(() => []),
+});
+type ChannelSlotZSchema = typeof channelSlotZSchema;
+export interface ChannelSlotZ extends ChannelSlotZSchema {}
+/** ChannelSlot is a place in the config of a task that holds the key of a channel. */
+export const channelSlotZ: ChannelSlotZ = channelSlotZSchema;
+export interface ChannelSlot extends z.infer<typeof channelSlotZ> {}
 const keyedConfigZSchema = z.object({
   /** key is the unique identifier for the stored configuration record. */
   key: z.uuid().default(uuid.create),
@@ -234,6 +265,8 @@ export const payloadZ = <
     internal: z.boolean().default(false),
     status: status.statusZ({ details: statusDetailsZ(statusData) }).optional(),
     project: zod.nullToUndefined(project.keyZ),
+    channelGroup: zod.nullToUndefined(group.keyZ),
+    channelSlots: zod.nullToUndefined(channelSlotZ.array()),
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   key: Key;
@@ -246,6 +279,8 @@ export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   internal: boolean;
   status?: Status<S["statusData"]>;
   project?: project.Key;
+  channelGroup?: group.Key;
+  channelSlots?: ChannelSlot[];
 }
 
 const persistConfigZSchema = startConfigZ.extend({
@@ -264,6 +299,8 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   after: cursorZ.optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
+  /** includeChannelSlots includes the channel_slots of each record. */
+  includeChannelSlots: z.boolean().optional(),
 });
 type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
 export interface RetrieveRequestZ extends RetrieveRequestZSchema {}

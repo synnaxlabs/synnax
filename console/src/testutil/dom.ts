@@ -221,6 +221,28 @@ export const getInputItem = (labelText: string): HTMLElement => {
 export const getLabeledInput = (labelText: string): HTMLInputElement =>
   getBySelector<HTMLInputElement>(getInputItem(labelText), "input");
 
+/** @returns the status that the border of a labeled input shows, if any. */
+export const getFieldStatus = (labelText: string): "error" | "warning" | undefined => {
+  const { classList } = getBySelector(getInputItem(labelText), ".lyra-input");
+  return (["error", "warning"] as const).find((variant) =>
+    classList.contains(`lyra--status-${variant}`),
+  );
+};
+
+/**
+ * Waits for a labeled input to show variant on its border, and expects the help text
+ * under it to read message.
+ */
+export const expectFieldStatus = async (
+  labelText: string,
+  variant: "error" | "warning",
+  message: string,
+): Promise<void> => {
+  await waitFor(() => expect(getFieldStatus(labelText)).toBe(variant));
+  const help = getBySelector(getInputItem(labelText), ".lyra-input-help-text");
+  expect(help.textContent).toBe(message);
+};
+
 /**
  * Hides the name of a collapsible select trigger, as a narrow layout does. jsdom
  * applies no stylesheets, so the trigger otherwise always fits its name.
@@ -310,14 +332,11 @@ export const getInputTable = (labelText: string): InputTable => {
 export const getSwitchInput = (labelText: string): HTMLInputElement =>
   getBySelector<HTMLInputElement>(getInputItem(labelText), "input[type='checkbox']");
 
-/**
- * Reports whether the pluto select button showing `label` is currently selected.
- * jsdom applies no CSS, so selection must be asserted through the class flip.
- */
+/** Reports whether the select button showing `label` is currently selected. */
 export const isSelectButtonSelected = (label: string): boolean => {
   const el = screen.getByText(label).closest("button");
   if (el == null) throw new Error(`select button "${label}" not found`);
-  return el.className.includes("lyra-context--selected");
+  return el.getAttribute("aria-pressed") === "true";
 };
 
 /**

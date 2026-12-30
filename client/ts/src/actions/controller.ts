@@ -26,12 +26,16 @@ import type { z } from "zod";
 import { type DispatchPayload, isPathAction } from "@/actions/actions";
 import type { batch } from "@/batch";
 import {
+  asTooLarge,
   AuthError,
   InternalError,
   isConnectionError,
   isRefusal,
   NotCachedError,
   NotFoundError,
+  ReversalTooLargeError,
+  sizeChecked,
+  TooLargeError,
 } from "@/errors";
 import { query } from "@/query";
 
@@ -64,6 +68,10 @@ interface UndoState<Action> {
   /** The ticks of the remote touches of each target, in order. */
   remoteTouched: Record<string, number[]>;
 }
+
+// isStale reports whether another writer touched a target after the entry was made.
+const isStale = <A>(state: UndoState<A>, { targets, madeAt }: Entry<A>): boolean =>
+  targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt);
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
 
@@ -235,32 +243,56 @@ export interface Transaction<Action> {
  * after the sent actions. Reports only errors decoded from this dispatch's response
  * to onResponseError. A send without that evidence never retries a batch.
  */
-export type SendDispatch<Key, Action> = (
-  key: Key,
-  actions: Action[],
-  dispatchKey: string,
-  onResponseError?: (error: Error) => void,
-) => Promise<Action[]>;
+export interface SendDispatch<Key, Action> {
+  (
+    key: Key,
+    actions: Action[],
+    dispatchKey: string,
+    onResponseError?: (error: Error) => void,
+  ): Promise<Action[]>;
+  /**
+   * Checks an edit before the cached doc takes it.
+   * @throws {TooLargeError} if the edit is too large to send.
+   */
+  check?: (key: Key, actions: Action[]) => void;
+}
 
 /** Builds the send for a domain's dispatch endpoint, which posts to the target. */
-export const sender =
-  <Key, Action>(
-    unary: UnaryClient,
-    target: string,
-    reqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: Action[] }>,
-    resZ: z.ZodType<{ actions: Action[] }>,
-  ): SendDispatch<Key, Action> =>
-  async (key, actions, dispatchKey, onResponseError) =>
+export const sender = <Key, Action>(
+  unary: UnaryClient,
+  target: string,
+  reqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: Action[] }>,
+  resZ: z.ZodType<{ actions: Action[] }>,
+): SendDispatch<Key, Action> => {
+  const send: SendDispatch<Key, Action> = async (
+    key,
+    actions,
+    dispatchKey,
+    onResponseError,
+  ) =>
     (
-      await unary.send(
-        target,
-        { key, dispatchKey, actions },
-        reqZ,
-        resZ,
-        undefined,
-        onResponseError,
+      await sizeChecked(
+        async () =>
+          await unary.send(
+            target,
+            { key, dispatchKey, actions },
+            reqZ,
+            resZ,
+            undefined,
+            onResponseError,
+          ),
+        "change",
       )
     ).actions;
+  send.check = (key, actions) => {
+    try {
+      unary.checkSize?.(target, { key, dispatchKey: id.create(), actions }, reqZ);
+    } catch (e) {
+      throw asTooLarge(e, "change");
+    }
+  };
+  return send;
+};
 
 /** Rewrites an action batch against the current document before replay. */
 export type Preprocess<State, Action> = (state: State, actions: Action[]) => Action[];
@@ -341,6 +373,12 @@ export interface ControllerParams<
    * received so far, to every document.
    */
   applied: () => Promise<void>;
+  /**
+   * Replaces each named reference to a deleted record in the actions of an undo or a
+   * redo. The Core refuses a reference to a record that it does not hold. Defaults to
+   * no change.
+   */
+  inlineDeleted?: <T>(actions: T) => T;
   reduce: Reducer<State, Action>;
   /** Sends dispatches to the Core. Supplied by the caller so the controller stays free
    *  of network concerns. Omit it for documents that take no dispatches. */
@@ -377,7 +415,7 @@ export interface ControllerParams<
 
 type CacheHooks = Pick<
   ControllerParams<record.Key, query.Data, unknown>,
-  "onError" | "onEpoch" | "onStreamDown" | "onMissed" | "applied"
+  "onError" | "onEpoch" | "onStreamDown" | "onMissed" | "applied" | "inlineDeleted"
 >;
 
 /** The hooks of a controller whose store the cache owns. */
@@ -387,6 +425,7 @@ export const cacheHooks = (cache: query.Cache): CacheHooks => ({
   onStreamDown: (callback) => cache.onStreamDown(callback),
   onMissed: (callback) => cache.onMissed(callback),
   applied: async () => await cache.applied(),
+  inlineDeleted: (actions) => cache.inlineDeleted(actions),
 });
 
 /** A read that wrote a doc, with the seq of the Core read and the tick of the write. */
@@ -448,6 +487,11 @@ interface Queued<State, Action> {
   rollback: destructor.Destructor;
   /** Makes the edit again on the current document. Null when nothing is left to do. */
   remake: () => Made<State, Action> | null;
+  /**
+   * Runs when the edit is refused as too large on its own, after its rollback. Returns
+   * the error for the caller.
+   */
+  tooLarge?: (refusal: Error) => Error;
 }
 
 /** An edit to queue, and the cached doc before and after it. */
@@ -491,6 +535,11 @@ const revert = (batch: Batch<unknown, unknown>): void =>
 interface Prepared<Action> {
   actions: Action[];
   commit: (applied: Applied<Action>) => destructor.Destructor;
+  /**
+   * Runs when the actions are refused as too large on their own. Returns the error for
+   * the caller.
+   */
+  tooLarge?: (refusal: Error) => Error;
 }
 
 /**
@@ -560,6 +609,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.params = {
       onError: opts.onError,
       applied: opts.applied,
+      inlineDeleted: opts.inlineDeleted ?? ((actions) => actions),
       reduce: opts.reduce,
       send: opts.send,
       encode: opts.encode,
@@ -678,10 +728,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * own. A transaction keeps its edits together. When the send resolves, the cached doc
    * also holds the actions that the Core added. Sends nothing for no actions.
    * @throws {Error} if the cached doc cannot hold an action, before any send.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    * @throws {Error} if the send fails, after the actions roll back.
    */
   async send(key: Key, actions: Action[]): Promise<void> {
     if (actions.length === 0) return;
+    this.params.send?.check?.(key, actions);
     const made = (): Made<State, Action> => {
       const current = this.docs.get(key);
       return {
@@ -774,12 +827,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       } catch (e) {
         const error = errors.fromUnknown(e);
         // Middleware can fail a different request after this dispatch committed.
-        const splittable =
+        const canSplit =
           sent == null &&
           !batch.confirmed &&
           error === responseError &&
           isRefusal(error);
-        this.fail(key, batch, queue, error, splittable);
+        this.fail(key, batch, queue, error, canSplit);
       }
     }
     this.queues.delete(key);
@@ -792,7 +845,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     failed: Batch<State, Action>,
     queue: Queue<State, Action>,
     error: Error,
-    splittable: boolean,
+    canSplit: boolean,
   ): void {
     const batches = [failed, ...queue.waiting];
     queue.sending = undefined;
@@ -800,9 +853,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     batches.toReversed().forEach(revert);
     const keys = batches.map(({ entry }) => entry.dispatchKey);
     this.discard(key, keys, () => {
+      let refusal = error;
+      // A batch of more edits can be too large when none of them is.
+      if (failed.members.length === 1 && TooLargeError.matches(error))
+        refusal = failed.members[0].edit.tooLarge?.(error) ?? error;
       for (const batch of batches)
         for (const member of batch.members) {
-          if (batch === failed && !splittable) member.result.reject(error);
+          if (batch === failed && !canSplit) member.result.reject(refusal);
           else
             this.remake(key, queue, member, batch === failed ? error : batch.refusal);
           member.after?.forEach((apply) => this.atBoundary(key, apply));
@@ -1151,10 +1208,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (entryKey != null) idx = stack.findLastIndex((e) => e.key === entryKey);
     else {
       const limit = Math.max(0, stack.length - STALE_AUTO_ADVANCE_CAP);
-      for (; idx >= limit; idx--) {
-        const { targets, madeAt } = stack[idx];
-        if (!targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt)) break;
-      }
+      while (idx >= limit && isStale(state, stack[idx])) idx--;
       if (idx < limit && stack.length > 0) {
         this.updateUndo(key, (s) => ({ ...s, [side]: s[side].slice(0, limit) }));
         return null;
@@ -1165,9 +1219,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const other = side === "undo" ? "redo" : "undo";
     return {
       entryKey: entry.key,
-      actions: this.params.compact(side === "undo" ? entry.inverse : entry.forward),
+      actions: this.params.inlineDeleted(
+        this.params.compact(side === "undo" ? entry.inverse : entry.forward),
+      ),
       commit: (applied?: Applied<Action>) => {
         let moved = entry;
+        // The undo can remove what another writer put inside the value, such as the
+        // channel that a deploy gave an entry, so the redo of path actions brings back
+        // what the undo removed.
+        if (side === "undo" && applied != null && entry.forward.every(isPathAction))
+          moved = { ...entry, forward: applied.inverse };
         if (side === "redo" && applied != null) {
           // The doc can have changed since the edit, so an undo reverses the redo, and
           // only a change after the redo makes it stale.
@@ -1210,10 +1271,21 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const prepared = prepare(current);
     if (prepared == null) return null;
     const { actions } = prepared;
+    try {
+      this.params.send?.check?.(key, actions);
+    } catch (e) {
+      const error = errors.fromUnknown(e);
+      throw TooLargeError.matches(e) ? (prepared.tooLarge?.(error) ?? error) : error;
+    }
     const { next, ...applied } = this.params.reduce(current, actions);
     const rollback = prepared.commit({ processed: actions, ...applied });
     return {
-      edit: { actions, rollback, remake: () => this.make(key, prepare) },
+      edit: {
+        actions,
+        rollback,
+        remake: () => this.make(key, prepare),
+        tooLarge: prepared.tooLarge,
+      },
       doc: { current, next },
     };
   }
@@ -1223,9 +1295,35 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     let entryKey: string | undefined;
     return this.applySend(key, () => {
       const prepared = this.prepareReversal(key, side, entryKey);
-      if (prepared != null) entryKey = prepared.entryKey;
-      return prepared;
+      if (prepared == null) return null;
+      const dropped = (entryKey = prepared.entryKey);
+      return {
+        ...prepared,
+        tooLarge: (refusal) => this.dropEntry(key, side, dropped, refusal),
+      };
     });
+  }
+
+  // Drops an entry that can never be sent, so that it does not block the others. The
+  // entries below it that share a target need it reversed first, so they go too.
+  private dropEntry(
+    key: Key,
+    side: "undo" | "redo",
+    entryKey: string,
+    refusal: Error,
+  ): Error {
+    const state = this.undos.get(key);
+    const stack = state?.[side] ?? [];
+    const idx = stack.findLastIndex((e) => e.key === entryKey);
+    if (state == null || idx === -1) return refusal;
+    const targets = new Set(stack[idx].targets);
+    const below = stack.slice(0, idx);
+    const kept = below.filter((e) => !e.targets.some((t) => targets.has(t)));
+    this.updateUndo(key, (s) => ({ ...s, [side]: kept }));
+    // An undo or redo skips a stale entry, so it counts neither as lost nor as left.
+    const live = (entries: typeof stack) =>
+      entries.filter((e) => !isStale(state, e)).length;
+    return new ReversalTooLargeError(refusal, live(below) > live(kept), live(kept) > 0);
   }
 
   /**
@@ -1234,6 +1332,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * rethrows on send failure.
    * @returns true.
    * @throws {NotCachedError} if the doc isn't cached, before any change.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    */
   async dispatch(
     key: Key,
@@ -1295,6 +1395,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   /**
    * Apply and send the top live undo entry, moving it to the redo stack. Returns false
    * when nothing is undoable. Rolls back and rethrows on send failure.
+   * @throws {ReversalTooLargeError} if the entry is too large to send. The doc keeps
+   * the change, and the next undo skips the entry and those that touch the same parts.
+   * @throws {TooLargeError} if the entry is too large only with the edits it joined. It
+   * stays on the stack.
    */
   async undo(key: Key): Promise<boolean> {
     return await this.reverse(key, "undo");
