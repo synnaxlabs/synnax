@@ -311,6 +311,12 @@ func coreConfig(
 			telem.Size(v.GetInt64(FlagDiskReserve)) * telem.Megabyte,
 		)
 	}
+	// The config file of a service has no line for the default.
+	if v.IsSet(FlagBackgroundDiskRate) {
+		cfg.backgroundDiskRate = new(
+			telem.Size(v.GetInt64(FlagBackgroundDiskRate)) * telem.Megabyte,
+		)
+	}
 	return defaultCoreConfig().Override(cfg), nil
 }
 
@@ -369,6 +375,7 @@ func configFromFlags(ins alamos.Instrumentation, v *viper.Viper) CoreConfig {
 		updateBackupDisabled:   new(v.GetBool(FlagNoUpdateBackup)),
 		secretsKeyResetAllowed: v.GetBool(FlagResetSecretsKey),
 		readsChecked:           new(v.GetBool(FlagCheckReads)),
+		compressionDisabled:    new(v.GetBool(FlagNoCompression)),
 		enabledIntegrations:    v.GetStringSlice(FlagEnableIntegrations),
 		disabledIntegrations:   v.GetStringSlice(FlagDisableIntegrations),
 		authMethods:            authMethodsFromViper(v),

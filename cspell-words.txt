@@ -211,6 +211,7 @@ copyrightignore
 coredumpctl
 coverprofile
 cpath
+cppcoreguidelines
 cppjson
 cppnaming
 cppprimitives
@@ -377,6 +378,7 @@ gbytes
 gctx
 genproto
 genrule
+getaffinity
 getconf
 getfixturevalue
 getifaddr
@@ -668,8 +670,10 @@ nmake
 nmea
 noautostart
 nobrowse
+nodesource
 nodesselection
 nodiscard
+nodistro
 nodrag
 nohup
 nolint
@@ -775,6 +779,7 @@ protowire
 prrt
 prüfstand
 psapi
+psig
 psnet
 pwdb
 pymodbus
@@ -880,6 +885,7 @@ scrollport
 sddl
 sdset
 sdshow
+seccomp
 secrettestutil
 secretversions
 sectestutil
@@ -1038,6 +1044,7 @@ thingpb
 thrmcpl
 thrmstr
 timegroup
+timerslack
 timespan
 timestamppb
 timestampstoreturn
