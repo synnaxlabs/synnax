@@ -21,6 +21,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -103,5 +104,36 @@ var _ = Describe("NewNameMigration", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(s.Name).To(Equal("cDAQ-9189"))
 		Expect(s.Message).To(Equal("Connected"))
+	})
+})
+
+var _ = Describe("Stored layout", func() {
+	It("Should decode the fields in the order that earlier builds wrote", func() {
+		c := v1.Chassis{
+			Key:          uuid.New(),
+			Rack:         0x0001_0002,
+			Name:         "cDAQ-9189",
+			Serial:       "01A",
+			ResourceName: "{GUID}",
+			Model:        "NI cDAQ-9189",
+			Group:        new(uuid.New()),
+			Project:      new(uuid.New()),
+		}
+		w := orc.NewWriter(0)
+		w.Write(c.Key[:])
+		w.Uint32(uint32(c.Rack))
+		w.String(c.Name)
+		w.String(c.Serial)
+		w.String(c.ResourceName)
+		w.String(c.Model)
+		w.Bool(true)
+		w.Write(c.Group[:])
+		w.Bool(true)
+		w.Write(c.Project[:])
+		r := orc.NewReader(nil)
+		r.ResetBytes(w.Bytes())
+		var decoded v1.Chassis
+		Expect(decoded.DecodeOrc(r)).To(Succeed())
+		Expect(decoded).To(Equal(c))
 	})
 })
