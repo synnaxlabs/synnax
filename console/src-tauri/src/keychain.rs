@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! Session tokens for the Cores the Console connects to, kept in the operating
-//! system's keychain so they never reach the Console's stored state.
+//! Session tokens for the Cores the Console connects to, and the account link of Synnax
+//! Desktop, kept in the operating system's keychain so they never reach the Console's
+//! stored state.
 
 use std::sync::Mutex;
 

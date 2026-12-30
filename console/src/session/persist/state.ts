@@ -45,6 +45,28 @@ export interface KVOpener {
 /** Strips state that must not reach disk, returning what gets written. */
 export type ExcludeFn<S extends object> = (state: S) => S;
 
+/** Keeps secrets of the global slices in a secret store, not in the session file. */
+export interface Vault<S extends object> {
+  /** Removes the secrets from the state, or from some of its slices. */
+  strip: <P extends Partial<S>>(state: P) => P;
+  /**
+   * Resolves the state with its secrets. Secrets that an earlier release left in the
+   * state move to the secret store first.
+   * @throws if the secret store cannot be read or written.
+   */
+  open: (state: S) => Promise<S>;
+  /**
+   * Stores the secrets of the state when they changed.
+   * @throws if the secret store cannot be written.
+   */
+  write: (state: S) => Promise<void>;
+  /**
+   * Deletes every stored secret.
+   * @throws if the secret store cannot be written.
+   */
+  clear: () => Promise<void>;
+}
+
 type SliceKey<S extends object> = keyof S & string;
 
 /**
@@ -168,6 +190,8 @@ export interface Config<S extends object> {
   /** How window-scoped slices split across windows. Required for that scope. */
   lens?: Lens | null;
   exclude?: Array<ExcludeFn<S>>;
+  /** Holds the secrets of the state. Without one, they go to the session file. */
+  vault?: Vault<S>;
   /**
    * Carries the previous release's state over the first time the store is opened.
    * Consulted only while the store is still empty, so it never overwrites what this
@@ -356,6 +380,23 @@ class Partition<S extends object> {
     return true;
   }
 
+  /**
+   * Removes the secrets that an earlier release wrote to any slot of the ring.
+   * @throws {Error} if the store refuses a read or the write.
+   */
+  async scrub(strip: Vault<S>["strip"]): Promise<void> {
+    const entries: Entry[] = [];
+    for (let slot = 0; slot < HISTORY_LENGTH; slot++) {
+      const key = this.stateKey(slot);
+      const data = (await this.db.get(key)) as Partial<S> | null;
+      if (data == null) continue;
+      const value = strip(data);
+      if (value !== data) entries.push({ key, value });
+    }
+    if (entries.length > 0) await this.db.setMany(entries);
+    if (this.committed != null) this.committed = strip(this.committed);
+  }
+
   private keys(): Array<SliceKey<S>> {
     return record.keys(this.schemas);
   }
@@ -420,6 +461,7 @@ class Engine<S extends object> {
   private readonly getWindows: (state: S) => string[];
   private readonly lens: Lens | null;
   private readonly exclude: Array<ExcludeFn<S>>;
+  private readonly vault?: Vault<S>;
   private readonly migrate?: () => Promise<Partial<S>>;
 
   /**
@@ -439,6 +481,7 @@ class Engine<S extends object> {
     getWindows = () => [],
     lens = null,
     exclude = [],
+    vault,
     migrate,
     openKV = openSugaredKV,
     onError = console.error,
@@ -461,6 +504,7 @@ class Engine<S extends object> {
         key in scopes.window ? sharedOf<S, SliceKey<S>>(lens, slice) : slice;
     }
     this.exclude = exclude;
+    this.vault = vault;
     this.migrate = migrate;
     this.onError = onError;
     this.reload = reload;
@@ -478,6 +522,7 @@ class Engine<S extends object> {
   async persist(rawState: S, context: Context): Promise<void> {
     let state = deep.copy(rawState);
     this.exclude.forEach((exclude) => (state = exclude(state)));
+    state = await this.lock(state);
     const partitions = [
       ...this.activePartitions(context),
       ...this.windowPartitions(context, state),
@@ -554,10 +599,11 @@ class Engine<S extends object> {
       if (await partition.revert()) return;
   }
 
-  /** Clear the entire store. */
+  /** Clear the entire store, and the vault. */
   async clear(): Promise<void> {
     this.partitions.clear();
     await this.db.clear();
+    await this.vault?.clear();
   }
 
   /**
@@ -585,6 +631,7 @@ class Engine<S extends object> {
     try {
       Object.assign(state, await this.readMigrated());
       Object.assign(state, await this.global().read());
+      Object.assign(state, await this.unlock(state));
       const { core } = this.getContext(state);
       if (core != null) Object.assign(state, await this.core(core).read());
       const context = this.getContext(state);
@@ -603,6 +650,31 @@ class Engine<S extends object> {
       this.unreadable = true;
     }
     this.initialState = state;
+  }
+
+  // A failure leaves the file as it is, so a secret that could not move is not lost.
+  private async unlock(state: S): Promise<S> {
+    if (this.vault == null) return state;
+    try {
+      const unlocked = await this.vault.open(state);
+      await this.global().scrub(this.vault.strip);
+      return unlocked;
+    } catch (err) {
+      this.onError(new Error("failed to open the secret store", { cause: err }));
+      return state;
+    }
+  }
+
+  // The state is saved without a secret the vault refused, and the next save tries the
+  // vault again.
+  private async lock(state: S): Promise<S> {
+    if (this.vault == null) return state;
+    try {
+      await this.vault.write(state);
+    } catch (err) {
+      this.onError(new Error("failed to write the secret store", { cause: err }));
+    }
+    return this.vault.strip(state);
   }
 
   /**

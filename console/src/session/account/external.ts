@@ -9,3 +9,4 @@
 
 export * from "@/session/account/selectors";
 export * from "@/session/account/slice";
+export * from "@/session/account/vault";
