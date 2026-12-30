@@ -1144,6 +1144,8 @@ var _ = Describe("Copy", func() {
 			Should(SatisfyAll(
 				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Cannot read the progress of the copy"),
+				HaveField("Description", ContainSubstring("retention rules can delete "+
+					"samples here that are not copied yet")),
 			))
 		here.arrive(ctx, other, keys, 1)
 

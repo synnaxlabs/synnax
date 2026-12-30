@@ -75,7 +75,8 @@ func unreadError(err error) error {
 	return driver.Failure{
 		Message: "Cannot read the progress of the copy",
 		Description: "This Core cannot read what it knows of the other Core, so the " +
-			"task copies nothing. The log of this Core has details. " + err.Error(),
+			"task copies nothing. Until it can, retention rules can delete samples " +
+			"here that are not copied yet. The error is: " + err.Error(),
 	}
 }
 
