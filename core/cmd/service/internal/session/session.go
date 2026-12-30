@@ -104,19 +104,9 @@ func Run(ctx context.Context, cfg Config) error {
 	}()
 	// The state folder and the logs are in this folder, so it closes before they open.
 	start.RestrictConfigDir(ins, cfg.Path)
-	reporterCfg := installation.ReporterConfig{
-		Instrumentation: ins.Child("installation"),
-		Dir:             cfg.StateDir,
-		Version:         version.Get(),
-		Data:            data,
-		ConsoleUpdates:  new(installation.ConsoleUpdates(cfg.Path)),
-	}
-	if settings, err := setting.Read(cfg.Path); err == nil {
-		reporterCfg.Settings = &settings
-	} else if configErr == nil {
-		ins.L.Warn("the Core reports no settings", zap.Error(err))
-	}
-	reporter, err := installation.OpenReporter(reporterCfg)
+	reporter, err := installation.OpenReporter(
+		reporterConfig(cfg, ins, data, configErr),
+	)
 	if err != nil {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
 	}
@@ -172,6 +162,30 @@ func Run(ctx context.Context, cfg Config) error {
 		return nil
 	}
 	return err
+}
+
+// reporterConfig returns the config of the Reporter of a Core that holds its data in
+// data. It has no settings when the config file cannot give them, and logs a warning
+// unless configErr, the error of readConfig, already tells why.
+func reporterConfig(
+	cfg Config,
+	ins alamos.Instrumentation,
+	data string,
+	configErr error,
+) installation.ReporterConfig {
+	reporterCfg := installation.ReporterConfig{
+		Instrumentation: ins.Child("installation"),
+		Dir:             cfg.StateDir,
+		Version:         version.Get(),
+		Data:            data,
+		ConsoleUpdates:  new(installation.ConsoleUpdates(cfg.Path)),
+	}
+	if settings, err := setting.Read(cfg.Path); err == nil {
+		reporterCfg.Settings = &settings
+	} else if configErr == nil {
+		ins.L.Warn("the Core reports no settings", zap.Error(err))
+	}
+	return reporterCfg
 }
 
 // readConfig reads the config file at path, and gives each entry of the log to copies.
