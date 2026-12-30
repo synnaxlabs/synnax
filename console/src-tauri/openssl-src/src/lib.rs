@@ -64,6 +64,11 @@ impl Build {
 
         let msvc = target.contains("msvc");
         run(&mut configure(&target, &src, &root));
+        if msvc {
+            // install_dev copies this file, and /Z7 makes none.
+            let pdb = src.join("ossl_static.pdb");
+            fs::write(&pdb, "").unwrap_or_else(|e| panic!("cannot write {pdb:?}: {e}"));
+        }
         for goal in ["build_libs", "install_dev"] {
             let mut make = if msvc {
                 cc::windows_registry::find(&target, "nmake.exe")
@@ -104,8 +109,9 @@ fn configure(target: &str, src: &Path, root: &Path) -> Command {
         .args(["no-shared", "no-tests", "no-docs", "no-comp"])
         .args(["no-engine", "no-legacy", "no-ssl3", "no-weak-ssl-ciphers"]);
     if target.contains("msvc") {
-        // The assembly needs NASM.
-        configure.arg("no-asm");
+        // The assembly needs NASM. /Z7 keeps the debug information in the objects: the
+        // linker warns when it cannot find a separate file, and warnings fail the build.
+        configure.args(["no-asm", "/Z7"]);
         return configure;
     }
     let compiler = cc::Build::new().get_compiler();
