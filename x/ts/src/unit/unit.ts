@@ -36,10 +36,10 @@ shared.forEach((text) => FOLDED.delete(text));
 
 /**
  * @returns the unit that text names, by its symbol, an alias, or its name. A text of
- * three or more characters matches in any case when only one unit fits. The first m or M
- * of a symbol must then have its own case, because it tells milli from mega, unless the
- * text is all in capitals. It is undefined for text that names no unit, or that could
- * name two, such as C.
+ * three or more characters matches in any case when only one unit fits. The first m or
+ * M of a symbol must then have its own case, because it tells milli from mega, unless
+ * the text is all in capitals. It is undefined for text that names no unit, or that
+ * could name two, such as C.
  */
 export const find = (text: string): Unit | undefined => {
   text = text
