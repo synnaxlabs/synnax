@@ -64,7 +64,12 @@ func createUser(ctx SpecContext, username string) user.User {
 	))
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return passwordSvc.NewWriter(tx).
-			Set(ctx, u.ResourceID(), username, hash(passwordSvc, "synnax-password"))
+			Set(
+				ctx,
+				u.ResourceID(),
+				username,
+				hash(ctx, passwordSvc, "synnax-password"),
+			)
 	})).To(Succeed())
 	return u
 }
@@ -633,7 +638,7 @@ var _ = Describe("Service", func() {
 						ctx,
 						created.ResourceID(),
 						username,
-						hash(passwordSvc, "synnax-password"),
+						hash(ctx, passwordSvc, "synnax-password"),
 					)
 				})).To(Succeed())
 				Expect(del(

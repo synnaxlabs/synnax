@@ -16,7 +16,7 @@ its own. Each series names its clock, and a series whose type differs from the s
 agreed type carries a 1-byte type code. Every frame the Core sends holds the time of its
 data, unless the request marks a key untimed. A reader gets a channel's time with
 `frame.time(channel)`, and calculation inputs on two clocks pair by sample time. Each
-index channel becomes a clock at the upgrade, and the typed device links a port to a
+index channel becomes a clock at the upgrade, and the entry of a task links a port to a
 channel. Each code cite is at `main` commit `715fdee9d7f`, unless the text names a tag.
 
 ## 1 Motivation
@@ -1161,8 +1161,10 @@ continuation. A partial group from a task fails loud, as a partial index group d
   `core/pkg/service/mqtt/edge_task.go:688-698`), so a channel with no index keeps its
   own time and never takes the arrival time.
 
-**Port maps**: The phases below keep the link rule that `main` gives each channel field.
-Item 6 of the amendments to RFC 0081 below changes it later. In these phases, most typed
+**Port maps**: Phase 54 takes the port maps off the typed devices, and the entry of a
+task then holds the only link between a port and a channel (item 3 of the amendments to
+RFC 0081 below). Until then, the phases below keep the link rule that `main` gives each
+channel field, which item 6 of those amendments changes. In these phases, most typed
 devices declare `@ref kind use` with `@ref on_delete restrict`, map values included
 (`schemas/synnax/ni_device.oracle:187-207`). The read channels of the serial port, the
 TCP and WebSocket servers, the UDP socket, and the CAN bus detach
@@ -1197,22 +1199,26 @@ field of its typed device in a new schema version:
 
 **Amendments to RFC 0081:**
 
-1. **§4.1**: No typed device stores an index key, and a channel appears once across the
-   port maps of a device.
+1. **§4.1**: No typed device stores an index key or, from Phase 54 of this RFC, a
+   channel.
 2. **Task configs** (RFC 0081 Phase 22): A config holds the typed device key, ports,
    hardware facts, and scales, and no clock. Until Phase 54 of this RFC the Console
    still makes data channels.
-3. **Provisioning** (Phase 54 of this RFC): Saving a hardware task makes the channels it
-   lacks and updates the device bindings in the same transaction, for every integration
-   whose tasks make channels: NI, LabJack, OPC UA, EtherCAT, Modbus, Logix, HTTP, Kafka,
-   MQTT, RTSP, CAN, serial, TCP, UDP, and WebSocket. No client builds channel names or
-   device bindings after that. The save reads and writes the device inside its
-   transaction, and Gorp runs one write transaction at a time (`gorp/gorp.go`), so two
-   saves on one device keep the bindings of both. An injected proposer per integration
-   gives names (the port) and a folder named after the device. The folder sits at the
-   root of the device's owner: the top of the channel tree for a Core-wide device, and
-   the project's root once projects own channels. A folder name that is taken there gets
-   a number (`mod1_2`), so two devices with one name get two folders.
+3. **Provisioning** (Phase 54 of this RFC): A deploy makes the channels that the task
+   lacks, in the Core and in one transaction, for every integration whose tasks make
+   channels: NI, LabJack, OPC UA, EtherCAT, Modbus, Logix, HTTP, Kafka, MQTT, RTSP, CAN,
+   serial, TCP, UDP, and WebSocket. No client builds channel names after that. Each
+   integration names the places in its config that hold a channel, and the Core decides
+   the rest:
+   - The entry of the task is the only link between a port and a channel, so the port
+     maps leave the typed devices. A channel stays the same channel, with its name and
+     its history, when its port or its device changes. The upgrade writes the channel of
+     each port into the entries that name none.
+   - A new entry gets a new channel. A port never brings an old channel back.
+   - A blank name becomes the device name and the port, such as `daq_left_ai_0`. A taken
+     name gets a number, such as `daq_left_ai_0_2`.
+   - A task has one folder for its new channels. With none, they go to the top level.
+     There is no automatic folder for a device.
 4. **Names and paths**: A device name follows the channel name rule of RFC 0119 and is
    unique across device types within a project's path space: the project's own devices
    and the Core-wide ones. Two projects may each hold a device named `mod1`, and a
@@ -1261,7 +1267,8 @@ field of its typed device in a new schema version:
    config of a task still refuses the delete of a channel that it names. With
    `restrict`, no one could delete a channel whose task is gone, as no form edits the
    bindings. An RTSP camera keeps `restrict`: its read task names a path, not a channel,
-   so nothing else would refuse the delete of a channel in use.
+   so nothing else would refuse the delete of a channel in use. These bindings go in
+   Phase 54 (item 3), and the camera's channel moves into the config of its read task.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
 new fields and no break):
@@ -1708,7 +1715,7 @@ what had landed when they were written. A landed phase gets no new issue.
 | 51    | Document time without index channels                         | `site/docs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 50                                             |
 | 52    | Allow data type changes                                      | `cesium`, `cesium/internal/state`, `cesium/internal/unary`, `cesium/internal/domain`, `cesium/internal/index`, `core/pkg/distribution/framer`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/transport/grpc/framer`, `core/pkg/transport/http/framer`, `core/pkg/api/framer`, `core/pkg/service/icd`, `core/pkg/service/arc`, `console/src/feature/channel`, `core/pkg/service/sift`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `client/cpp/framer`, `client/cpp/channel`, `driver/bypass`, `x/go/telem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 11, 14                                         |
 | 53    | Delete the old Cesium format                                 | `cesium`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 1                                              |
-| 54    | Create task channels in the Core at task save                | `core/pkg/service/task`, `core/pkg/service/ni`, `core/pkg/service/labjack`, `core/pkg/service/opcua`, `core/pkg/service/ethercat`, `core/pkg/service/modbus`, `core/pkg/service/logix`, `core/pkg/service/http`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `core/pkg/service/rtsp`, `core/pkg/service/can`, `core/pkg/service/serial`, `core/pkg/service/tcp`, `core/pkg/service/udp`, `core/pkg/service/websocket`, `console/src/platform/task`, `console/src/platform/icd`, `console/src/platform/bus`, `console/src/feature`, `client/py/synnax`                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 50                                             |
+| 54    | Create task channels in the Core at a deploy                 | `core/pkg/service/task`, `core/pkg/service/ni`, `core/pkg/service/labjack`, `core/pkg/service/opcua`, `core/pkg/service/ethercat`, `core/pkg/service/modbus`, `core/pkg/service/logix`, `core/pkg/service/http`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `core/pkg/service/rtsp`, `core/pkg/service/can`, `core/pkg/service/serial`, `core/pkg/service/tcp`, `core/pkg/service/udp`, `core/pkg/service/websocket`, `console/src/platform/task`, `console/src/platform/icd`, `console/src/platform/bus`, `console/src/feature`, `client/py/synnax`                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 50                                             |
 | 55    | Pair rack calculation inputs in a C++ join node              | `arc/cpp/stl`, `driver/arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 21, 41                                         |
 
 ## 6 What this RFC does not cover
@@ -1773,8 +1780,12 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     would make live equal history and make a fast input wait.
 13. **Running operations keep `main`'s behavior**: A history read counts from the read
     start, and live counts from its open.
-14. **Port links on the device, not in the task config**: A port keeps its channel
-    across a task delete and create, at the cost of two hops from channel to task.
+14. **Port links in the task config, not on the device**: The entry of a task is the
+    only link between a port and a channel, so one record says which channel an entry
+    uses. Cost: a port does not bring its old channel back after its task is deleted and
+    made again. The new entry gets a new channel, unless the user selects the old one.
+    Rejected: port links on the device, which keep the channel of a port across a task
+    delete and create, but need two hops from a channel to its task.
 15. **An exact lookup accepts device paths**: A string that matches a channel path and a
     device path of two channels fails and names both. Rejected: device paths that
     resolve only in search and pickers, which never break a lookup.

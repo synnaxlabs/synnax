@@ -9,9 +9,6 @@
 
 import type { CSSProperties } from "react";
 
-/** The key of what is not saved data, for the light. */
-export const OTHER = "other";
-
 export interface LightProps {
   /** The key of the item under the pointer, anywhere on the page. */
   lit?: string;

@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uniqueName } from "@synnaxlabs/x/testutil";
-
 import { Schematic } from "@/feature/schematic";
 import { describeContextMenu } from "@/platform/vis/testutil";
 
@@ -16,7 +14,7 @@ describeContextMenu({
   namespace: "Schematic",
   noun: "schematic",
   ContextMenu: Schematic.ContextMenu,
-  create: async (client, project) =>
-    await client.schematics.create({ project, name: uniqueName("schematic") }),
+  create: async (client, project, name) =>
+    await client.schematics.create({ project, name }),
   retrieve: async (client, key) => await client.schematics.retrieve(key),
 });

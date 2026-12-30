@@ -47,8 +47,9 @@ const RELEASED_NAMES = [
   "valve_panel_a",
 ];
 
-// Text is up to 3 px wider on some systems, so it takes no room.
-const NO_TEXT = ".react-flow__node * { font-size: 0; }";
+// Text is up to 3 px wider on some systems, so it takes no room. A text sets its own
+// size, which only an important rule replaces.
+const NO_TEXT = ".react-flow__node * { font-size: 0 !important; }";
 
 // More frames than any part takes to draw after the parts it waits for.
 const FRAMES = 6;

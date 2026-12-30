@@ -13,7 +13,7 @@ import { log } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Log, Panel as PPanel } from "@synnaxlabs/pluto";
+import { Log, Panel as PPanel, Text } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Channels } from "@/feature/log/toolbar/Channels";
@@ -29,6 +29,7 @@ const Internal = (): ReactElement => {
   const dispatch = Session.useDispatch();
   const selected = Session.Log.useSelectSelectedToolbarTab();
   const name = Log.useName();
+  const project = Log.useProject();
   const key = Log.useKey();
   const handleTabSelect = (tab: string) =>
     dispatch(
@@ -54,7 +55,7 @@ const Internal = (): ReactElement => {
                 resourceID={log.resourceID(key)}
               />
             </Flex.Box>
-            <Tabs.Selector>
+            <Tabs.Selector sizing="content">
               <Tabs.Tab itemKey="channels">Channels</Tabs.Tab>
               <Tabs.Tab itemKey="properties">Properties</Tabs.Tab>
             </Tabs.Selector>
@@ -65,7 +66,9 @@ const Internal = (): ReactElement => {
             <Channels />
           </Tabs.Content>
           <Tabs.Content itemKey="properties">
-            <Properties />
+            <Text.ProjectProvider value={project}>
+              <Properties />
+            </Text.ProjectProvider>
           </Tabs.Content>
         </Base.Body>
       </Tabs.Frame>

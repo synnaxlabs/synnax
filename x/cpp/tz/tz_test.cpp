@@ -203,7 +203,7 @@ TEST(DatabaseTest, ReturnsTheSameZoneForANameLoadedTwice) {
 /// @brief it should give a NOT_FOUND error that quotes a name that is not a zone.
 TEST(DatabaseTest, RejectsANameThatIsNotAZone) {
     Database db;
-    for (const auto *name: {"America/Denvr", "", "PST"}) {
+    for (const auto *name: {"America/Nowhere", "", "PST"}) {
         const auto [zone, err] = db.load(name);
         EXPECT_EQ(zone, nullptr) << name;
         EXPECT_TRUE(err.matches(x::errors::NOT_FOUND)) << name;

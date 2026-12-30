@@ -18,9 +18,10 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Table } from "@synnaxlabs/pluto";
-import { color as xcolor } from "@synnaxlabs/x";
+import { color as xcolor, type location } from "@synnaxlabs/x";
 import { Fragment, type ReactElement, useState } from "react";
 
+import { ALIGN_X, ALIGN_Y } from "@/feature/table/align";
 import { MultiEdit } from "@/platform/multiedit";
 
 export interface SelectionProps {
@@ -43,6 +44,39 @@ export const FillField = ({ cellKeys }: SelectionProps): ReactElement => {
       values={values}
       onChange={(fill) => dispatch(Table.setFillColor(rows, cellKeys, fill))}
     />
+  );
+};
+
+/** Edits where the cells show their content. Renders nothing for controls alone. */
+export const AlignField = ({ cellKeys }: SelectionProps): ReactElement | null => {
+  const { places, align } = Table.useAlign({ cellKeys });
+  if (places.length === 0) return null;
+  return (
+    <Input.Item label="Alignment" padHelpText={false}>
+      <Flex.Box x align="center">
+        <Select.Buttons<location.XY["x"]>
+          value={MultiEdit.common(places.map(({ x }) => x))}
+          onChange={(x: location.XY["x"]) => align({ x })}
+        >
+          {ALIGN_X.map(({ key, name, Icon }) => (
+            <Select.Item key={key} itemKey={key} tooltip={name} aria-label={name}>
+              <Icon />
+            </Select.Item>
+          ))}
+        </Select.Buttons>
+        <Divider.Divider y />
+        <Select.Buttons<location.XY["y"]>
+          value={MultiEdit.common(places.map(({ y }) => y))}
+          onChange={(y: location.XY["y"]) => align({ y })}
+        >
+          {ALIGN_Y.map(({ key, name, Icon }) => (
+            <Select.Item key={key} itemKey={key} tooltip={name} aria-label={name}>
+              <Icon />
+            </Select.Item>
+          ))}
+        </Select.Buttons>
+      </Flex.Box>
+    </Input.Item>
   );
 };
 
@@ -169,27 +203,44 @@ export const BordersSection = ({ cellKeys }: SelectionProps): ReactElement => {
 /** Edits the settings of the whole table, for when no cell is selected. */
 export const TableForm = (): ReactElement => {
   const gridlines = Table.useGridlines();
+  const { count, most, freeze } = Table.useFreeze();
   const dispatch = Table.useSingleDispatch();
   return (
-    <Flex.Box y full>
-      <Form.Sections x>
-        <Form.Section title="Table">
-          <Input.Item label="Gridlines" padHelpText={false}>
-            <Select.Buttons<table.Gridlines>
-              value={gridlines}
-              onChange={(value: table.Gridlines) => dispatch(Table.setGridlines(value))}
-            >
-              <Select.Item itemKey="always">Always</Select.Item>
-              <Select.Item itemKey="editing">While editing</Select.Item>
-              <Select.Item itemKey="never">Never</Select.Item>
-            </Select.Buttons>
-          </Input.Item>
-        </Form.Section>
-      </Form.Sections>
-      <Text.Text status="disabled" center>
+    <Form.Sections x>
+      <Form.Section title="Table">
+        <Input.Item label="Gridlines" padHelpText={false}>
+          <Select.Buttons<table.Gridlines>
+            value={gridlines}
+            onChange={(value: table.Gridlines) => dispatch(Table.setGridlines(value))}
+          >
+            <Select.Item itemKey="always">Always</Select.Item>
+            <Select.Item itemKey="editing">While editing</Select.Item>
+            <Select.Item itemKey="never">Never</Select.Item>
+          </Select.Buttons>
+        </Input.Item>
+        <Input.Item label="Frozen rows" padHelpText={false}>
+          <Input.Numeric
+            aria-label="Frozen rows"
+            value={count.y}
+            onChange={(value) => freeze("y", value)}
+            integer
+            bounds={{ lower: 0, upper: most.y }}
+          />
+        </Input.Item>
+        <Input.Item label="Frozen columns" padHelpText={false}>
+          <Input.Numeric
+            aria-label="Frozen columns"
+            value={count.x}
+            onChange={(value) => freeze("x", value)}
+            integer
+            bounds={{ lower: 0, upper: most.x }}
+          />
+        </Input.Item>
+      </Form.Section>
+      <Text.Text status="disabled" center grow>
         No cell selected. Select a cell to view its properties.
       </Text.Text>
-    </Flex.Box>
+    </Form.Sections>
   );
 };
 

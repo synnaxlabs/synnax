@@ -37,6 +37,7 @@ import { Schematic } from "@/schematic";
 import type { Lens } from "@/schematic/lens";
 import { PartsMenu } from "@/schematic/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { latestSample } from "@/vis/latestSample/aether";
@@ -1459,6 +1460,26 @@ describe("Schematic", () => {
     await waitFor(() => expect(tooltip.textContent).toContain(name));
     expect(tooltip.textContent).toContain("Stale timeout");
   });
+
+  it.each([
+    ["button", "Abort"],
+    ["setpoint", "Set"],
+  ] as const)(
+    "should say over a grayed out %s that it has no channel",
+    async (variant, text) => {
+      const { utils } = await renderSchematic(
+        [{ key: "c1", name: "Abort", position: xy.ZERO, config: { variant } }],
+        { editable: false, registry: { ...button.REGISTRY, ...STALE_REGISTRY } },
+      );
+      const control = await utils.findByRole("button", { name: text });
+      expect(control.classList).toContain("lyra--disabled");
+      await userEvent.hover(control);
+      const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
+      const reason = await within(tooltip).findByText("No channel set");
+      expect(reason.querySelector(".lyra-icon--none")).not.toBeNull();
+      expect(reason.closest(".lyra--status-warning")).toBeNull();
+    },
+  );
 
   // Hovers the valve until its tooltip shows, and clicks it to open its command menu.
   const openValveMenu = async () => {
