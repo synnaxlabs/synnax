@@ -233,9 +233,10 @@ const useClipboardBase = ({
       Math.max(...at.map(({ x }) => x)) + 1,
     );
     const targets = at.map(({ x, y }) => grown.rows[y].cells[x]);
+    const byMark = Map.groupBy(cells, ({ merge }) => merge);
     const marks = Merge.remark(
       at.map(({ cell: { merge: mark }, copy }) => ({ mark, copy })),
-      (mark) => cells.filter(({ merge }) => merge === mark).length,
+      (mark) => byMark.get(mark)?.length ?? 0,
     );
     const merges = Merge.mergesOf(grown);
     const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {

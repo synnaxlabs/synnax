@@ -592,6 +592,7 @@ export class Client extends query.Retriever<
     store.subscribe((event) => {
       if (event.variant === "delete") slotAnswers.evict(event.key);
     });
+    const encodeAll = actions.createEncodeAll(reduceAll, encode);
     // Every write to a task reaches the client as actions, the config hash included.
     const dispatcher = new actions.Controller<Key, Omit<Task, "status">, Action>({
       store,
@@ -603,7 +604,7 @@ export class Client extends query.Retriever<
         const { next, inverse, targets } = reduceAll(payload, acts);
         return { next: next === payload ? task : this.sugar(next), inverse, targets };
       },
-      encode: (task, action) => encode(task.payload, action),
+      encode: (task, acts) => encodeAll(task.payload, acts),
       createOf: (action) => {
         const created = createOf(action);
         if (created == null) return undefined;
