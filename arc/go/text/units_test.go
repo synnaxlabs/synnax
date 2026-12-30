@@ -122,7 +122,7 @@ var _ = Describe("Units of channels", func() {
 			"cannot write psi to 'temp_k' (K)"),
 		Entry("a channel in another unit than its channel parameter",
 			"func f(c chan f64 bar) { out = c * 2.0 }\nplain -> f(c=p_psi)",
-			"expected chan f64 bar, got chan f64 psi"),
+			"expected f64 bar, got f64 psi in argument 'c' of 'f'"),
 		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
 			"incompatible units: °C vs K"),
 	)
