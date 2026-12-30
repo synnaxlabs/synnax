@@ -243,14 +243,15 @@ func (s *heldSubscribe) factory() driver.Factory {
 }
 
 // closeUnder waits for the held subscribe, calls closeConn, and lets the subscribe go
-// on once the connection of its client is closed.
+// on once the connection of its client is closed. A failed check also lets it go on, so
+// that the task can stop.
 func (s *heldSubscribe) closeUnder(closeConn func()) {
 	GinkgoHelper()
+	defer close(s.release)
 	var client paho.Client
 	Eventually(s.client).Should(Receive(&client))
 	closeConn()
 	Eventually(client.IsConnectionOpen).Should(BeFalse())
-	close(s.release)
 }
 
 type subscribeHoldingClient struct {
