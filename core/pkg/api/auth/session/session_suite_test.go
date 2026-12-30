@@ -12,6 +12,7 @@ package session_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 func TestSession(t *testing.T) {
@@ -41,7 +43,9 @@ func TestSession(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db          *gorp.DB
+	db *gorp.DB
+	// clock is the clock of authSvc.
+	clock       *timetestutil.Clock
 	authSvc     *auth.Service
 	passwordSvc *password.Service
 	apiKeySvc   *apikey.Service
@@ -70,7 +74,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db, root = services.DB, services.Root
 	passwordSvc, userSvc = services.Password, services.User
 	apiKeySvc, rbacSvc = services.APIKey, services.RBAC
-	authSvc = services.OpenAuth(ctx, nil)
+	clock = timetestutil.NewClock(time.Now())
+	authSvc = services.OpenAuth(ctx, nil, auth.ServiceConfig{Clock: clock})
 	createUser, createKey, grant = services.CreateUser, services.CreateKey, services.Grant
 	apiSvc = newService(authSvc)
 	binder := services.NewBinder()
