@@ -9,6 +9,7 @@
 
 import "schemas/synnax/color"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/patch"
 
@@ -25,29 +26,37 @@ Style struct {
         @doc value "is the key of the text style."
         @key
     }
-    name    string       {
+    name    string         {
         @doc value     "is the name of the text style."
         @index sibling project
         @index sorted
         @patch
         @search
     }
-    size    uint8        {
+    size    uint8          {
         @doc value "is the font size in pixels."
         @patch
     }
-    weight  uint16       {
+    weight  uint16         {
         @doc value "is the font weight, as in CSS."
         @patch
     }
-    color   color.Ref?   {
+    color   color.Ref?     {
         @doc value """
             is the color of the text, a named color or a fixed color. When absent, the
             theme picks the color.
         """
         @patch
     }
-    project project.Key? {
+    uses    resource.ID[]? {
+        @doc value  """
+            are the resources that use the text style and that the caller can read,
+            filled only when a retrieve request asks for them.
+        """
+        @go marshal omit
+        @include
+    }
+    project project.Key?   {
         @doc value     "is the project that holds the text style. Absent when global."
         @patch
         @ref kind      place
@@ -91,4 +100,31 @@ Where filter Style {
 
     @doc value         "is a filter that selects text styles."
     @go request_output "core/pkg/api/text"
+}
+
+Ref union on type {
+    named {
+        key Key {
+            @doc value     "is the key of the text style."
+            @ref kind      use
+            @ref on_delete inline
+        }
+
+        @doc value "is a reference to a text style."
+    }
+    fixed {
+        size   uint8  {
+            @doc value "is the font size in pixels."
+        }
+        weight uint16 {
+            @doc value "is the font weight, as in CSS."
+        }
+
+        @doc value "is a size and a weight with no name."
+    }
+
+    @doc value  """
+        is the size and weight of an item's text: a text style or fixed values.
+    """
+    @go marshal
 }

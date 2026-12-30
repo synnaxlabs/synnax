@@ -8,7 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { color as clientColor, DataType, table } from "@synnaxlabs/client";
-import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  dispatchesTo,
+  holdChanges,
+  spyOnSend,
+  trackRequests,
+  waitForCacheCurrent,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
@@ -104,12 +111,9 @@ describe("Table", () => {
   let key: table.Key;
   let recorder: canvasTest.Recorder;
 
-  beforeEach(async () => {
-    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
-    recorder = canvasTest.record();
-    wrapper = await createAsyncSynnaxWrapper({
-      client,
+  const createWrapper = async (viewer = client) =>
+    await createAsyncSynnaxWrapper({
+      client: viewer,
       additionalRegistry: {
         ...aetherTable.REGISTRY,
         ...value.REGISTRY,
@@ -122,6 +126,12 @@ describe("Table", () => {
       telemFactories: [new ValueFactory()],
       controlled: true,
     });
+
+  beforeEach(async () => {
+    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
+    recorder = canvasTest.record();
+    wrapper = await createWrapper();
     const project = await client.projects.create({ name: `center ${id.create()}` });
     // A value cell, not a text cell: value is the variant that draws on the
     // canvas, so its recorded draw calls pin the centering offset into the
@@ -797,6 +807,12 @@ describe("Table", () => {
         })),
         columns: INDICES.map(() => ({ size: COL_SIZE })),
       });
+      // A color that another spec file saves in the Core renders every text cell. The
+      // table hears of no change once it is loaded, so no such render counts.
+      const viewer = createTestClient();
+      const changes = holdChanges(viewer);
+      const requests = trackRequests(viewer);
+      const wrapper = await createWrapper(viewer);
       await loadTable(wrapper, tableKey);
       const cell = vi.spyOn(Cell.REGISTRY[variant], "Content");
       const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
@@ -810,6 +826,14 @@ describe("Table", () => {
       );
       const { rerender } = render(element(props), { wrapper });
       await waitFor(() => expect(new Set(rendered()).size).toBe(9));
+      await waitForCacheCurrent(viewer);
+      changes.engage();
+      // The last change can still start a request, so one idle look is not enough.
+      let idle = 0;
+      await waitFor(() => {
+        idle = requests.idle() ? idle + 1 : 0;
+        expect(idle).toBeGreaterThan(1);
+      });
       const rerenderWith = (next: Partial<Table.TableProps>): string[] => {
         cell.mockClear();
         rerender(element(next));
@@ -820,7 +844,7 @@ describe("Table", () => {
         const config = { ...Cell.defaultConfig("text"), value: "edited" };
         await act(
           async () =>
-            await client.tables.dispatch(
+            await viewer.tables.dispatch(
               tableKey,
               table.setCell({ cell: { key, config } }),
             ),

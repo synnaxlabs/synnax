@@ -300,6 +300,7 @@ func (ws *Writers) OpenWriter(
 	if err = w.adapt(ctx, cfg); err != nil {
 		return nil, err
 	}
+	w.indexGroups()
 	return w, nil
 }
 

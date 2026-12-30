@@ -7,61 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  labjack,
-  NotFoundError,
-  type rack,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax } from "@synnaxlabs/pluto";
+import { NotFoundError, type rack, type Synnax } from "@synnaxlabs/client";
 import { errors } from "@synnaxlabs/x";
-import { useEffect, useRef } from "react";
-import * as z from "zod";
 
-import { HARDWARE } from "@/feature/labjack/device/hardware";
+import { ADAPTER, HARDWARE } from "@/feature/labjack/device/hardware";
 import { SCAN_TYPE } from "@/feature/labjack/device/types";
 import { Device } from "@/platform/device";
 import type { Notifications } from "@/platform/notifications";
 
-const detailsZ = z.object({ unconfiguredLabJackDevice: labjack.device.keyZ });
+const { useListenForChanges, Notification } = Device.createFoundNotifications({
+  hardware: HARDWARE,
+  adapter: ADAPTER,
+  detailsKey: "unconfiguredLabJackDevice",
+  message: (model) => `LabJack ${model.toUpperCase()} connected`,
+  onAdded: (client, handler) =>
+    client.labjack.devices.onSet((d, origin, added) => {
+      if (origin !== "stream" || !added) return;
+      const { key, name } = d;
+      handler({ key, name, model: d.model, configured: d.identifier !== "" });
+    }),
+});
 
-/**
- * Notifies once for each unconfigured typed LabJack device that arrives on the change
- * stream and is new to the cache, such as a device that the Driver finds. A device
- * written while the stream is down arrives through a fetch and gives no notice.
- */
-export const useListenForChanges = (): void => {
-  const client = Synnax.use();
-  const addStatus = Status.useAdder();
-  const notified = useRef(new Set<labjack.device.Key>());
-  useEffect(
-    () =>
-      client?.labjack.devices.onSet((dev, origin, added) => {
-        if (
-          origin !== "stream" ||
-          !added ||
-          dev.identifier !== "" ||
-          notified.current.has(dev.key)
-        )
-          return;
-        notified.current.add(dev.key);
-        addStatus<typeof detailsZ>({
-          variant: "info",
-          name: dev.name,
-          message: `LabJack ${dev.model.toUpperCase()} connected`,
-          details: { unconfiguredLabJackDevice: dev.key },
-        });
-      }),
-    [client, addStatus],
-  );
-};
-
-const Notification = Device.createConfigureNotification(
-  detailsZ,
-  (details) => details.unconfiguredLabJackDevice,
-  HARDWARE,
-);
+export { useListenForChanges };
 
 export const NOTIFICATIONS: Notifications.Notification[] = [Notification];
 
@@ -84,7 +51,7 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
  * the typed device table. */
 export const SCANNER = {
   scanType: SCAN_TYPE,
-  hasConfiguredDevice: async (client: Client, rack: rack.Key): Promise<boolean> =>
+  hasConfiguredDevice: async (client: Synnax, rack: rack.Key): Promise<boolean> =>
     (await client.labjack.devices.retrieve({ where: { rack: { eq: rack } } })).some(
       ({ identifier }) => identifier !== "",
     ),
