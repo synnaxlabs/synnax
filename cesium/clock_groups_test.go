@@ -280,7 +280,7 @@ var _ = Describe("ClockGroups", func() {
 
 		It("Should tell which samples the DB reports as late after a delete in a part",
 			func(ctx SpecContext) {
-				// The samples left end at the second 10, and the deleted ones began at 30.
+				// What is left ends at the second 10. What goes begins at 30.
 				Expect(db.DeleteTimeRange(
 					ctx, keys(d1), nil, (30 * telem.SecondTS).Range(60*telem.SecondTS),
 				)).To(Succeed())
@@ -302,9 +302,7 @@ var _ = Describe("ClockGroups", func() {
 				}))
 			})
 
-		It("Should give its last known time and report a part that it cannot read", func(
-			ctx SpecContext,
-		) {
+		It("Should report a part that it cannot read", func(ctx SpecContext) {
 			// The DB keeps the parts that it wrote in memory, and a new one reads them.
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
