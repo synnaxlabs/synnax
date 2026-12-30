@@ -21,7 +21,7 @@ import { CSS } from "@/css";
 import { AddCountControl } from "@/table/AddCountControl";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
-import type { ConfirmLosses } from "@/table/change";
+import type { ChooseList, ConfirmLosses } from "@/table/change";
 import { useClipboard } from "@/table/clipboard";
 import {
   BOLD_COMMAND,
@@ -57,6 +57,7 @@ import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
 import { type Sized, type Sizes, totalOf } from "@/table/sizing";
 import { useShown, useSurface, type UseSurfaceProps } from "@/table/surface";
+import { useTexts } from "@/table/texts";
 
 // These are hooks because the compiler caches a hook's result. Each axis keeps its own,
 // so a row that changes size renders no other row.
@@ -118,10 +119,15 @@ export interface TableProps
    */
   onChangeVariant?: (cells: string[], variant: Cell.Variant) => void;
   /**
-   * Asks before a drop of channels in edit mode removes content from cells. Without it,
-   * the table takes no channels.
+   * Asks before a drop or a paste of channels in edit mode removes content from cells.
+   * Without it, the table takes no dropped channels.
    */
   confirmLosses?: ConfirmLosses;
+  /**
+   * Asks whether a pasted list of channel names goes in as channels or as text. Without
+   * it, the names go in as text.
+   */
+  chooseList?: ChooseList;
 }
 
 export const Table = ({
@@ -134,6 +140,7 @@ export const Table = ({
   commands,
   onChangeVariant,
   confirmLosses,
+  chooseList,
   visible,
   onFreeSpaceChange,
   className,
@@ -157,6 +164,7 @@ export const Table = ({
     scroll,
     scrolled,
     send,
+    requestTexts,
     onScroll,
     onPointerDown,
   } = useSurface({
@@ -222,8 +230,16 @@ export const Table = ({
     onDropVariant: onChangeVariant,
     confirmLosses,
   });
+  const { publish, textOf } = useTexts({
+    cells: selected,
+    visible,
+    request: requestTexts,
+  });
   const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
     selected,
+    textOf,
+    confirmLosses,
+    chooseList,
     onPaste: (overwritten) => {
       if (overwritten.length > 0) selection.select(overwritten);
     },
@@ -398,47 +414,49 @@ export const Table = ({
               <tbody>
                 <Aether.Composite path={path}>
                   <Cell.Editable value={editable}>
-                    <Selection.Context value={selected}>
-                      {showIndicators && (
-                        <Indicator.Columns
-                          columns={columns}
-                          selected={touched.columns}
-                          allSelected={
-                            rows.length > 0 && whole.rows.length === rows.length
-                          }
-                          editable={editable}
-                          onSelect={handleColSelect}
-                          onSelectAll={selection.selectAll}
-                          onResizeStart={resize.startColumn}
-                          onFit={resize.fitColumn}
-                          onMovePress={editable ? moves.columns.press : undefined}
-                          shifts={movedColumns?.shifts}
-                          lefts={lefts}
-                        />
-                      )}
-                      {rows.map((row, rowIndex) => (
-                        <Row
-                          key={row.key}
-                          index={rowIndex}
-                          itemKey={row.key}
-                          columns={columns}
-                          size={row.size}
-                          selected={touched.rows.includes(rowIndex)}
-                          editable={editable}
-                          last={rowIndex === rows.length - 1}
-                          corners={corners}
-                          bottomInsets={drawn.bottomInsets[rowIndex]}
-                          showIndicator={showIndicators}
-                          onSelect={handleRowSelect}
-                          onResizeStart={resize.startRow}
-                          onMovePress={editable ? moves.rows.press : undefined}
-                          shift={movedRows?.shifts[rowIndex]}
-                          colShifts={movedColumns?.shifts}
-                          top={tops?.[rowIndex]}
-                          lefts={lefts}
-                        />
-                      ))}
-                    </Selection.Context>
+                    <Cell.ShownText value={publish}>
+                      <Selection.Context value={selected}>
+                        {showIndicators && (
+                          <Indicator.Columns
+                            columns={columns}
+                            selected={touched.columns}
+                            allSelected={
+                              rows.length > 0 && whole.rows.length === rows.length
+                            }
+                            editable={editable}
+                            onSelect={handleColSelect}
+                            onSelectAll={selection.selectAll}
+                            onResizeStart={resize.startColumn}
+                            onFit={resize.fitColumn}
+                            onMovePress={editable ? moves.columns.press : undefined}
+                            shifts={movedColumns?.shifts}
+                            lefts={lefts}
+                          />
+                        )}
+                        {rows.map((row, rowIndex) => (
+                          <Row
+                            key={row.key}
+                            index={rowIndex}
+                            itemKey={row.key}
+                            columns={columns}
+                            size={row.size}
+                            selected={touched.rows.includes(rowIndex)}
+                            editable={editable}
+                            last={rowIndex === rows.length - 1}
+                            corners={corners}
+                            bottomInsets={drawn.bottomInsets[rowIndex]}
+                            showIndicator={showIndicators}
+                            onSelect={handleRowSelect}
+                            onResizeStart={resize.startRow}
+                            onMovePress={editable ? moves.rows.press : undefined}
+                            shift={movedRows?.shifts[rowIndex]}
+                            colShifts={movedColumns?.shifts}
+                            top={tops?.[rowIndex]}
+                            lefts={lefts}
+                          />
+                        ))}
+                      </Selection.Context>
+                    </Cell.ShownText>
                   </Cell.Editable>
                 </Aether.Composite>
               </tbody>
