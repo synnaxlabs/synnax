@@ -341,6 +341,12 @@ export interface ControllerParams<
    * received so far, to every document.
    */
   applied: () => Promise<void>;
+  /**
+   * Replaces each named reference to a deleted record in the actions of an undo or a
+   * redo. The Core refuses a reference to a record that it does not hold. Defaults to
+   * no change.
+   */
+  inlineDeleted?: <T>(actions: T) => T;
   reduce: Reducer<State, Action>;
   /** Sends dispatches to the Core. Supplied by the caller so the controller stays free
    *  of network concerns. Omit it for documents that take no dispatches. */
@@ -377,7 +383,7 @@ export interface ControllerParams<
 
 type CacheHooks = Pick<
   ControllerParams<record.Key, query.Data, unknown>,
-  "onError" | "onEpoch" | "onStreamDown" | "onMissed" | "applied"
+  "onError" | "onEpoch" | "onStreamDown" | "onMissed" | "applied" | "inlineDeleted"
 >;
 
 /** The hooks of a controller whose store the cache owns. */
@@ -387,6 +393,7 @@ export const cacheHooks = (cache: query.Cache): CacheHooks => ({
   onStreamDown: (callback) => cache.onStreamDown(callback),
   onMissed: (callback) => cache.onMissed(callback),
   applied: async () => await cache.applied(),
+  inlineDeleted: (actions) => cache.inlineDeleted(actions),
 });
 
 /** A read that wrote a doc, with the seq of the Core read and the tick of the write. */
@@ -560,6 +567,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.params = {
       onError: opts.onError,
       applied: opts.applied,
+      inlineDeleted: opts.inlineDeleted ?? ((actions) => actions),
       reduce: opts.reduce,
       send: opts.send,
       encode: opts.encode,
@@ -1165,7 +1173,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const other = side === "undo" ? "redo" : "undo";
     return {
       entryKey: entry.key,
-      actions: this.params.compact(side === "undo" ? entry.inverse : entry.forward),
+      actions: this.params.inlineDeleted(
+        this.params.compact(side === "undo" ? entry.inverse : entry.forward),
+      ),
       commit: (applied?: Applied<Action>) => {
         let moved = entry;
         // The undo can remove what another writer put inside the value, such as the

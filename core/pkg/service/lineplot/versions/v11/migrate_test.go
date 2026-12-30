@@ -76,6 +76,7 @@ var _ = Describe("Migration", func() {
 			Axes: v10.Axes{
 				X1: v10.Axis{LabelLevel: xtext.LevelH5},
 				Y1: v10.Axis{LabelLevel: xtext.LevelSmall},
+				Y2: v10.Axis{LabelLevel: "huge"},
 				Y4: v10.Axis{LabelLevel: xtext.LevelTiny},
 			},
 		}))
@@ -86,6 +87,8 @@ var _ = Describe("Migration", func() {
 		Expect(lp.Axes.X1.LabelStyle).To(Equal(fixed(14, 450)))
 		Expect(lp.Axes.X1.LabelColor).To(BeNil())
 		Expect(lp.Axes.Y1.LabelStyle).To(Equal(fixed(12, 400)))
+		By("Drawing a level that is not valid as a paragraph, as v0.62 did")
+		Expect(lp.Axes.Y2.LabelStyle).To(Equal(fixed(13, 400)))
 		Expect(lp.Axes.Y4.LabelStyle).To(Equal(fixed(11, 400)))
 	})
 

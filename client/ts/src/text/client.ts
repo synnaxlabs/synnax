@@ -87,6 +87,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, St
       name: "text styles",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+      inline: ({ size, weight }) => ({ type: "fixed", size, weight }),
     });
     // Every write to a text style reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Style, Action>({
