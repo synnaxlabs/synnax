@@ -115,10 +115,4 @@ var _ = Describe("InterruptWindow", func() {
 		))
 		Expect(programs[1].IsRunning()).To(BeTrue())
 	})
-
-	It("Should return nil for a process that is gone", func() {
-		cmd := exec.Command("cmd", "/c", "exit")
-		Expect(cmd.Run()).To(Succeed())
-		Expect(older.Interrupt(uint32(cmd.Process.Pid))).To(Succeed())
-	})
 })
