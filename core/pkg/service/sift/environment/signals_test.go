@@ -10,6 +10,8 @@
 package environment_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -49,7 +51,7 @@ var _ = Describe("Signals", Ordered, func() {
 			)
 		})).To(Succeed())
 		apiKey = secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Sift API key"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))

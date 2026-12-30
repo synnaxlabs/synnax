@@ -330,7 +330,7 @@ void run(
         for (size_t i = 1; i < keys.size(); i++)
             fr.emplace(keys[i], x::telem::Series(values));
         const auto before = now_ns();
-        if (auto err = writer->write_and_clear(fr))
+        if (auto err = writer->write_and_swap(fr))
             throw std::runtime_error(err.message());
         write_times.push_back(now_ns() - before);
         sent++;

@@ -19,7 +19,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
+	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -42,6 +45,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Streamer", Ordered, func() {
@@ -55,10 +60,14 @@ var _ = Describe("Streamer", Ordered, func() {
 		writerSvc    *writer.Service
 		iteratorSvc  *iterator.Service
 		channelGraph *calcgraph.Graph
+		// logs holds the warnings of the distribution layer.
+		logs *observer.ObservedLogs
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node = testutil.NewNode(ctx)
+		var ins alamos.Instrumentation
+		ins, logs = alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
+		node = testutil.NewNode(ctx, distribution.LayerConfig{Instrumentation: ins})
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: node.DB,
 		}))
@@ -69,19 +78,10 @@ var _ = Describe("Streamer", Ordered, func() {
 			DB:        node.DB,
 			NameRules: NameRules(),
 		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groups,
-		}))
+		channelSvc = OpenService(ctx, node, statusSvc, groups)
 		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		}))
 		creator = calctestutil.Creator{
 			DB:          node.DB,
@@ -106,7 +106,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Status:      statusSvc,
 			Group:       groups,
 		}))
-		calc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		calc = MustOpen(calculation.OpenService(calculation.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Writer:       writerSvc,
@@ -589,7 +589,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:           keys,
 				ControlSubject: testSubject,
 			}))
-			keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+			keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:        []channel.Key{calculation.Key()},
@@ -636,7 +636,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Keys:           keys,
 					ControlSubject: testSubject,
 				}))
-				keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+				keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:        []channel.Key{},
@@ -700,14 +700,14 @@ var _ = Describe("Streamer", Ordered, func() {
 					ControlSubject: testSubject,
 				}))
 				keysB := channel.Keys{dataB.Key()}
-				keysA = append(channel.Keys{wA.Clocks[dataA.Key()]}, keysA...)
+				keysA = append(channel.Keys{wA.Clocks()[dataA.Key()]}, keysA...)
 				wB := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          telem.SecondTS,
 					Keys:           keysB,
 					ControlSubject: testSubject,
 					Sync:           new(true),
 				}))
-				keysB = append(channel.Keys{wB.Clocks[dataB.Key()]}, keysB...)
+				keysB = append(channel.Keys{wB.Clocks()[dataB.Key()]}, keysB...)
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:        []channel.Key{calculation.Key()},
@@ -842,7 +842,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:           keys,
 				ControlSubject: testSubject,
 			}))
-			keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+			keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:        []channel.Key{calculation.Key()},
 				SendOpenAck: true,
@@ -894,7 +894,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				}))
 			}
 			broken, healthy := createDouble(), createDouble()
-			calc := MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
+			calc := MustSucceed(calculation.OpenService(calculation.ServiceConfig{
 				DB:           node.DB,
 				Framer:       node.Framer,
 				Writer:       writerSvc,
@@ -1277,7 +1277,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				samples ...[]byte,
 			) frame.Frame {
 				return frame.NewMulti(
-					[]channel.Key{s.w.Clocks[s.video], s.video},
+					[]channel.Key{s.w.Clocks()[s.video], s.video},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(second),
 						video(samples...),
@@ -1320,7 +1320,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			) {
 				s := openWith(ctx, streamer.Config{}, true)
 				write(s, frame.NewMulti(
-					[]channel.Key{s.w.Clocks[s.video], s.video},
+					[]channel.Key{s.w.Clocks()[s.video], s.video},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 						video(delta(1), delta(2), key(3), delta(4)),
@@ -1363,7 +1363,7 @@ var _ = Describe("Streamer", Ordered, func() {
 
 			It("Should keep the times that the reader asks for", func(ctx SpecContext) {
 				s := openWith(ctx, streamer.Config{Backlog: 3}, true)
-				clock := s.w.Clocks[s.video]
+				clock := s.w.Clocks()[s.video]
 				update(s, s.video, clock)
 				queueFrame(s, timed(s, 10, key(1)))
 				s.now.Add(int64(3 * telem.Second))
@@ -1622,7 +1622,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Keys:           keys,
 					ControlSubject: testSubject,
 				}))
-				keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+				keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:             []channel.Key{calculation.Key()},
@@ -1693,7 +1693,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:           keys,
 				ControlSubject: testSubject,
 			}))
-			keys = append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+			keys = append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:             []channel.Key{total.Key()},
 				SendOpenAck:      true,
@@ -1783,39 +1783,52 @@ var _ = Describe("Streamer", Ordered, func() {
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
 			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
-			inlet, outlet := confluencetestutil.Attach(s)
+			_, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
-			// Nobody reads the streamer, so its buffers fill and the relay drops
-			// frames. The pause lets the stages fill the buffers after them.
-			for batch := range 2 {
-				if batch > 0 {
-					time.Sleep(300 * time.Millisecond)
-				}
-				for range 1000 {
-					Expect(w.Write(frame.NewUnary(
-						ch.Key(),
-						telem.NewSeriesV[float32](1),
-					))).To(BeTrue())
-				}
+			write := func(value float32) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV(value),
+				))).To(BeTrue())
 			}
+			// Nobody reads the streamer, so its buffers fill. The relay warns about the
+			// first frame that it drops.
+			warnings := func() int {
+				return logs.FilterMessageSnippet("dropping frames").Len()
+			}
+			before := warnings()
+			Eventually(func() int {
+				for range 100 {
+					write(1)
+				}
+				return warnings()
+			}).
+				WithContext(ctx).
+				WithTimeout(10*time.Second).
+				Should(BeNumerically(">", before), "the relay reported no drop")
+			// A frame from after the drop arrives after the marker. The relay can drop
+			// that frame too, so each turn writes another one.
 			var data, markers, firstMarker int
-			for done := false; !done; {
-				select {
-				case res := <-outlet.Outlet():
-					if !res.Missed {
-						data++
-						continue
-					}
+			for later := false; !later; {
+				write(2)
+				var res streamer.Response
+				Eventually(outlet.Outlet()).
+					WithPolling(100 * time.Microsecond).
+					Should(Receive(&res))
+				if res.Missed {
 					if markers == 0 {
 						firstMarker = data
 					}
 					markers++
-				case <-time.After(500 * time.Millisecond):
-					done = true
+					continue
+				}
+				data++
+				for _, series := range res.Frame.Get(ch.Key()).Series {
+					later = later || slices.Contains(series.Unmarshal[float32](), 2)
 				}
 			}
-			Expect(data).To(BeNumerically(">", 0))
 			if cfg.MissedRequested {
 				Expect(markers).To(BeNumerically(">", 0))
 				// The frames buffered before the drop arrive first.
@@ -1824,14 +1837,15 @@ var _ = Describe("Streamer", Ordered, func() {
 				Expect(markers).To(BeZero())
 			}
 			Expect(w.Close()).To(Succeed())
-			inlet.Close()
+			// After a close of the inlet, each stage first sends the responses it
+			// holds.
+			cancel()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		},
 		Entry("requested", streamer.Config{MissedRequested: true}),
 		Entry("requested through a throttle", streamer.Config{
 			MissedRequested: true,
-			// Fast enough to fill the streamer with responses before the writes end.
-			ThrottleRate: 100_000,
+			ThrottleRate:    100_000,
 		}),
 		Entry("not requested", streamer.Config{}),
 	)
@@ -1867,7 +1881,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ControlSubject: testSubject,
 			}))
 			return source{
-				clock:  w.Clocks[input.Key()],
+				clock:  w.Clocks()[input.Key()],
 				input:  input.Key(),
 				sum:    sum.Key(),
 				double: calculate("return %s * 2", input.Name).Key(),

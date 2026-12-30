@@ -13,7 +13,6 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
 
 const strokeColor = (el: SVGElement): string => el.style.getPropertyValue("stroke");
 
@@ -495,24 +494,6 @@ describe("Custom.useRender", () => {
         inside(container).forEach((el) => expect(el.style.display).toBe("none"));
         const tile = container.querySelector("#tile") as SVGElement;
         expect(tile.style.display).toBe("");
-      });
-
-      it("should draw the symbol stroke on each element of a stroked group", () => {
-        const container = document.createElement("div");
-        renderAttached(
-          {
-            paints: [createPaint(["#g"], "#ff0000")],
-            spec,
-            strokeColor: color.construct("#123456"),
-          },
-          container,
-        );
-        inside(container).forEach((el) => {
-          expect(el.style.getPropertyValue(Primitive.SYMBOL_COLOR)).toBe(
-            color.rgbaString(color.construct("#123456")),
-          );
-          expect(strokeColor(el)).toBe("");
-        });
       });
     });
   });

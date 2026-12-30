@@ -12,6 +12,7 @@ import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import { project } from "@/project";
 import {
   type Action,
   createReduceAll,
@@ -24,6 +25,7 @@ const documentZ = z.object({
   name: z.string(),
   data: specZ,
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(project.keyZ),
 });
 
 const applyPath = (state: Draft<Symbol>, action: patch.Action): HandlerResult =>
@@ -36,7 +38,7 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a symbol in order. Path actions edit only the symbol's name, data,
- * and group.
+ * group, and project.
  * @throws {Error} if the symbol cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

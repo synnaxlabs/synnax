@@ -159,6 +159,27 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
         font-weight: 450;
     }
 
+    /* A narrow column crops the empty sides of the drawing instead of shrinking its
+       text, so the badges move in from the cropped side. */
+    @container (width <= 560px) {
+        .automate-diagram-svg {
+            display: block;
+            width: max(100%, 484px);
+            height: auto;
+
+            /* The crop is centered until it would reach the badges. */
+            margin-inline-start: min((100% - max(100%, 484px)) / 2, 100% - 405px);
+        }
+
+        .automate-diagram-svg .diagram-badges {
+            transform: translateX(-70px);
+        }
+
+        .automate-diagram-svg .diagram-badge-sm {
+            font-size: 9.5px;
+        }
+    }
+
     .automate-diagram-svg .flow-line {
         animation: flow-dash 0.8s linear infinite;
     }
@@ -312,9 +333,21 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
         z-index: 1;
     }
 
+    .automate-bento-graphic text {
+        font-size: 13px;
+    }
+
     @media (width <= 900px) {
         .automate-bento {
             grid-template-columns: repeat(2, 1fr);
+        }
+
+        .automate-bento-graphic {
+            width: 100%;
+        }
+
+        .automate-bento-graphic text {
+            font-size: 14px;
         }
     }
 
@@ -327,6 +360,10 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
         .automate-bento-card {
             grid-template-rows: auto;
             grid-row: span 1;
+        }
+
+        .handoff-bar-label {
+            font-size: 10px;
         }
     }
 </style>

@@ -24,7 +24,8 @@ var _ = Describe("UniqueError", func() {
 		err := gorp.UniqueError{
 			Space:  "namespace.item",
 			Holder: gorp.NewTarget("item", uint32(7)),
-			Value:  "pt",
+			Value:  "stand_3 pt",
+			Held:   "pt",
 		}
 		Expect(err).To(MatchError(query.ErrUniqueViolation))
 		Expect(err.Error()).

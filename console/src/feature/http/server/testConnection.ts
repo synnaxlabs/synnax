@@ -9,7 +9,7 @@
 
 import {
   type http,
-  rack as clientRack,
+  rack,
   type secret,
   type Synnax,
   type task,
@@ -90,7 +90,7 @@ export const testConnection = async (
       args,
     });
   const grant = await client.secrets.grant({
-    subject: clientRack.resourceID(server.rack),
+    subject: rack.resourceID(server.rack),
     secrets,
     certificates,
     command: { task: scanTask.key, type: TEST_CONNECTION_COMMAND_TYPE, args },

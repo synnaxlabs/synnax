@@ -56,6 +56,38 @@ var _ = Describe("The status command", func() {
 		Expect(cmd.Execute()).To(Succeed())
 		Expect(out.String()).To(ContainSubstring("Configuration:\n"))
 	})
+
+	DescribeTable("Should show each address of the config file",
+		func(listen, want string) {
+			GinkgoT().Setenv("ProgramData", GinkgoT().TempDir())
+			Expect(os.MkdirAll(service.ConfigDir(), 0o755)).To(Succeed())
+			Expect(os.WriteFile(
+				service.ConfigPath(),
+				[]byte("data: 'C:\\data'\nlisten:"+listen),
+				0o600,
+			)).To(Succeed())
+			cmd := service.NewCmd()
+			out := new(bytes.Buffer)
+			cmd.SetOut(out)
+			cmd.SetArgs([]string{"status"})
+			Expect(cmd.Execute()).To(Succeed())
+			Expect(out.String()).To(ContainSubstring("  Listen:       " + want + "\n"))
+		},
+		Entry("an address", " localhost:9091\n", "localhost:9091"),
+		Entry("a list", "\n  - address: localhost:9091\n    loopback: true\n"+
+			"  - address: 10.0.0.5:9092\n", "localhost:9091, 10.0.0.5:9092"),
+		Entry("a list with an item that is no map",
+			"\n  - 7\n  - address: localhost:9091\n", "localhost:9091"),
+	)
+})
+
+var _ = Describe("CertsDir", func() {
+	It("Should return no directory when there is no service", func() {
+		if _, installed, err := service.Lookup(); installed || err != nil {
+			Skip("this computer has a Core service")
+		}
+		Expect(service.CertsDir()).To(BeEmpty())
+	})
 })
 
 var _ = Describe("WriteConfig", func() {
@@ -241,8 +273,9 @@ var _ = Describe("The answer flag", func() {
 	// The specs of the management tool read the same file.
 	var contract struct {
 		Windows struct {
-			Pipe     string   `json:"pipe"`
-			Commands []string `json:"commands"`
+			Pipe         string   `json:"pipe"`
+			Commands     []string `json:"commands"`
+			UserCommands []string `json:"user_commands"`
 		} `json:"windows"`
 	}
 	BeforeEach(func() {
@@ -252,8 +285,8 @@ var _ = Describe("The answer flag", func() {
 			&contract,
 		)).To(Succeed())
 	})
-	// execute returns the error of a command that changes nothing: the port is not a
-	// number, and before that, a user without the rights gets another error.
+	// execute returns the error of a command that changes nothing, because the port is
+	// not a number.
 	execute := func(args ...string) error {
 		cmd := service.NewCmd()
 		cmd.SilenceErrors = true
@@ -274,12 +307,19 @@ var _ = Describe("The answer flag", func() {
 		))
 		pipe := testutil.DeferClose(os.NewFile(uintptr(handle), id))
 		want := execute()
-		Expect(want).To(MatchError(Or(
-			ContainSubstring("a port is a number"),
-			ContainSubstring("run this command as an administrator"),
-		)))
+		Expect(want).To(MatchError(ContainSubstring("a port is a number")))
 		Expect(execute("--answer", id)).To(MatchError(want.Error()))
 		Expect(answer.Read(pipe)).To(MatchError(want.Error()))
+	})
+
+	It("Should refuse a path, which the rights of an administrator would open", func() {
+		cmd := service.NewCmd()
+		cmd.SilenceErrors = true
+		path := filepath.Join(GinkgoT().TempDir(), "support.zip")
+		cmd.SetArgs([]string{"support-file", path, "--answer", id})
+		cmd.SetErr(GinkgoWriter)
+		Expect(cmd.Execute()).To(MatchError(ContainSubstring("takes no path")))
+		Expect(path).ToNot(BeAnExistingFile())
 	})
 
 	It("Should be on each command of the management tool", func() {
@@ -296,7 +336,19 @@ var _ = Describe("The answer flag", func() {
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
-		Expect(checked).To(Equal(5))
+		Expect(checked).To(Equal(23))
+		Expect(contract.Windows.Commands).
+			To(ContainElements(contract.Windows.UserCommands))
+	})
+
+	It("Should save a support file", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "support.zip")
+		cmd := service.NewCmd()
+		cmd.SetArgs([]string{"support-file", path})
+		cmd.SetOut(GinkgoWriter)
+		cmd.SetErr(GinkgoWriter)
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(path).To(BeARegularFile())
 	})
 
 	It("Should not follow the folder that the user set", func() {

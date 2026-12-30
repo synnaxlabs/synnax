@@ -11,6 +11,7 @@ package launch_test
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"time"
 
@@ -70,6 +71,17 @@ func (g recordGate) Off() (bool, error) {
 	return held != nil, err
 }
 
+var _ = Describe("Administrator", func() {
+	It("Should return the person who used sudo, only for root", func() {
+		GinkgoT().Setenv("SUDO_USER", "ana")
+		want := "ana"
+		if os.Geteuid() != 0 {
+			want = MustSucceed(user.Current()).Username
+		}
+		Expect(launch.Administrator()).To(Equal(want))
+	})
+})
+
 var _ = Describe("Hold", func() {
 	var (
 		dir string
@@ -82,18 +94,12 @@ var _ = Describe("Hold", func() {
 
 	It("Should turn the start off and record who did it", func() {
 		before := telem.NewTimeStamp(time.Now())
-		Expect(launch.Hold(dir, g)).To(Succeed())
+		Expect(launch.Hold(dir, "ana", g)).To(Succeed())
 		Expect(g.off).To(BeTrue())
 		held := MustSucceed(installation.ReadHold(dir))
-		Expect(held.User).ToNot(BeEmpty())
+		Expect(held.User).To(Equal("ana"))
 		Expect(held.StartType).To(Equal(installation.StartTypeDelayed))
 		Expect(held.Created).To(BeNumerically(">=", before))
-	})
-
-	It("Should record the administrator that asks for the hold", func() {
-		Expect(launch.HoldAs(dir, "ana", g)).To(Succeed())
-		Expect(g.off).To(BeTrue())
-		Expect(MustSucceed(installation.ReadHold(dir)).User).To(Equal("ana"))
 	})
 
 	It("Should keep the record of a hold that exists", func() {
@@ -104,7 +110,7 @@ var _ = Describe("Hold", func() {
 		}
 		Expect(installation.WriteHold(dir, held)).To(Succeed())
 		g.off = true
-		Expect(launch.Hold(dir, g)).To(Succeed())
+		Expect(launch.Hold(dir, "ana", g)).To(Succeed())
 		Expect(g.off).To(BeTrue())
 		Expect(installation.ReadHold(dir)).To(HaveValue(Equal(held)))
 	})
@@ -115,7 +121,7 @@ var _ = Describe("Hold", func() {
 			Created:   telem.TimeStamp(1),
 			StartType: installation.StartTypeAutomatic,
 		})).To(Succeed())
-		Expect(launch.Hold(dir, g)).To(Succeed())
+		Expect(launch.Hold(dir, "ana", g)).To(Succeed())
 		held := MustSucceed(installation.ReadHold(dir))
 		Expect(held.Created).To(BeNumerically(">", telem.TimeStamp(1)))
 		Expect(held.StartType).To(Equal(installation.StartTypeDelayed))
@@ -123,14 +129,14 @@ var _ = Describe("Hold", func() {
 
 	It("Should change nothing when it cannot ask whether the start is off", func() {
 		g.offErr = errors.New("no answer")
-		Expect(launch.Hold(dir, g)).To(MatchError("no answer"))
+		Expect(launch.Hold(dir, "ana", g)).To(MatchError("no answer"))
 		Expect(g.off).To(BeFalse())
 		Expect(installation.ReadHold(dir)).To(BeNil())
 	})
 
 	It("Should record nothing when the start stays on", func() {
 		g.err = errors.New("denied")
-		Expect(launch.Hold(dir, g)).To(MatchError("denied"))
+		Expect(launch.Hold(dir, "ana", g)).To(MatchError("denied"))
 		Expect(installation.ReadHold(dir)).To(BeNil())
 	})
 
@@ -176,7 +182,7 @@ var _ = Describe("Hold", func() {
 		})
 
 		It("Should return the error of a hold", func() {
-			Expect(launch.HoldAs(dir, "ana", g)).To(Succeed())
+			Expect(launch.Hold(dir, "ana", g)).To(Succeed())
 			Expect(launch.CheckStart(dir, g)).
 				To(MatchError(HavePrefix("ana stopped the Core on ")))
 		})
@@ -193,7 +199,7 @@ var _ = Describe("Hold", func() {
 		})
 
 		It("Should fail when it cannot read the record of a hold", func() {
-			Expect(launch.HoldAs(dir, "ana", g)).To(Succeed())
+			Expect(launch.Hold(dir, "ana", g)).To(Succeed())
 			Expect(os.WriteFile(filepath.Join(dir, "hold.json"), []byte("{"), 0o600)).
 				To(Succeed())
 			Expect(launch.CheckStart(dir, g)).

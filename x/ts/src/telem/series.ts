@@ -901,7 +901,7 @@ export class Series<T extends TelemValue = TelemValue> {
     // Adding a zero offset would turn -0 into 0.
     if (this.sampleOffset === 0) return v;
     if (typeof this.sampleOffset === "bigint" && typeof v === "number")
-      return BigInt(Math.round(v)) + this.sampleOffset;
+      return Number.isFinite(v) ? BigInt(Math.round(v)) + this.sampleOffset : v;
     return math.add(v, this.sampleOffset);
   }
 

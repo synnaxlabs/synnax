@@ -17,6 +17,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -34,9 +35,6 @@ type LocalKey = v1.LocalKey
 // Name is a human-readable name for a channel. It can hold any visible text, but no '.'
 // and no invisible character. A name is unique in its group.
 type Name = v1.Name
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v1.CommandStatePair
 
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
@@ -130,6 +128,9 @@ type Tombstone struct {
 	Name Name `json:"name" msgpack:"name"`
 	// Group is the group of the deleted channel, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project of a channel deleted from the top of the project. Absent
+	// for a channel deleted from a group or from the top of the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -7,15 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot } from "@synnaxlabs/client";
+import { DataType, lineplot } from "@synnaxlabs/client";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { box, type xy } from "@synnaxlabs/x";
+import { box, TimeRange, TimeStamp, type xy } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
+  client,
   ContentInPointer,
   createPreloadedState,
   renderLinePlot,
@@ -48,6 +51,44 @@ describe("LinePlot tab content", () => {
         ),
       ).toBeDefined();
     });
+  });
+
+  it("should keep both views of a plot open when a line changes", async () => {
+    const TwoViews = () => {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <ContentInPointer />
+          {open && <ContentInPointer />}
+          <button onClick={() => setOpen(true)}>Open second view</button>
+        </>
+      );
+    };
+    const [data] = await client.channels.create([
+      { name: uniqueName("lp_views_data"), dataType: DataType.FLOAT64 },
+    ]);
+    const range = await client.ranges.create({
+      name: uniqueName("lp_views_range"),
+      timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(5)),
+    });
+    const { key } = await renderLinePlot(TwoViews, {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges: [{ variant: "key", key: range.key }],
+      },
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    await screen.findByText(data.name);
+    fireEvent.click(screen.getByText("Open second view"));
+    await waitFor(() => expect(screen.getAllByText(data.name)).toHaveLength(2));
+    const { lines } = await client.linePlots.retrieve({ key });
+    const label = uniqueName("Thrust");
+    await client.linePlots.dispatch(
+      key,
+      lineplot.setLineLabel({ key: lines[0].key, label }),
+    );
+    await waitFor(() => expect(screen.getAllByText(label)).toHaveLength(2));
   });
 
   describe("keys", () => {

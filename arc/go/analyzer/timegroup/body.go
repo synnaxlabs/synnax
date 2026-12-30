@@ -129,7 +129,12 @@ func (b *body) assignment(
 	}
 	key := uint32(target.ID)
 	plain := assign.CompoundOp() == nil && assign.IndexOrSlice() == nil
-	if !plain || !types.Equal(b.typeMap[assign.Expression()], target.Type.Unwrap()) {
+	stored, value := target.Type.Unwrap(), b.typeMap[assign.Expression()]
+	// A number with no unit is written as it is, in the unit of the channel.
+	if value.Unwrap().Unit == nil {
+		value = types.WithUnit(value, stored.Unwrap().Unit)
+	}
+	if !plain || !types.Equal(value, stored) {
 		b.dirty.Add(key)
 		return 0, false
 	}

@@ -7,12 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, enumeration, schematic } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  enumeration,
+  schematic,
+  type text,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { computed, renderThemed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, id, type location, scale, type text, uuid } from "@synnaxlabs/x";
+import { box, color, id, type location, scale, uuid } from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -35,6 +41,8 @@ const client = createTestClient();
 
 // The theme that the worker draws with.
 const THEME = theme.themeZ.parse(theme.SYNNAX_LIGHT);
+
+const DARK = color.construct("#1a1a1a");
 
 const LAYOUT = {
   region: box.ZERO,
@@ -330,9 +338,9 @@ describe("Readout", () => {
       });
     });
 
-    it("should show the dashes and no badge for a channel with no data", async () => {
+    it("should show the dashes under the unknown badge with no data", async () => {
       const s = await setup({ channel: await createChannel() });
-      await expectShown(s, { number: "--" });
+      await expectShown(s, { number: "--", unknown: true });
     });
 
     it("should show the dashes and no badge with no channel", async () => {
@@ -357,26 +365,24 @@ describe("Readout", () => {
     it("should draw the dashes in gray l9 and a number in gray l11", async () => {
       const channel = await createChannel();
       const s = await setup({ channel });
-      await expectShown(s, { number: "--" });
+      await expectShown(s, { number: "--", unknown: true });
       expect(s.numberColor()).toEqual(THEME.colors.gray.l9);
       s.sources.get(channel)?.setValue(4);
       await expectShown(s, { number: "4.00" });
       expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
     });
 
-    it.each<[string, text.Level | undefined, Component.Size, text.Level]>([
-      ["a new readout", undefined, "medium", "h4"],
-      ["a stored h5", "h5", "small", "h5"],
-      ["a stored h3", "h3", "large", "h3"],
-    ])("should size %s to its level", async (_, level, size, shown) => {
+    it.each<[string, text.Ref | undefined, number, Component.Size]>([
+      ["a new readout", undefined, 16, "medium"],
+      ["a readout of 14 px", { type: "fixed", size: 14, weight: 400 }, 14, "small"],
+      ["a readout of 21 px", { type: "fixed", size: 21, weight: 400 }, 21, "large"],
+    ])("should size the text and the box of %s", async (_, textStyle, px, size) => {
       const channel = await createChannel();
-      const s = await setup({ channel, level }, { values: { [channel]: 1 } });
+      const s = await setup({ channel, textStyle }, { values: { [channel]: 1 } });
       await expectShown(s, { number: "1.00" });
+      expect(s.fontHeight()).toBe(px);
       expect(s.find(".pluto-readout").getBoundingClientRect().height).toBe(
         Component.HEIGHTS[size],
-      );
-      expect(`${s.fontHeight()}px`).toBe(
-        resolve(`var(--pluto-${shown}-size)`, "font-size"),
       );
     });
   });
@@ -408,11 +414,18 @@ describe("Readout", () => {
     it("should draw its text in gray l11, and the dashes in gray l9", async () => {
       const channel = await createChannel(DataType.STRING);
       const s = await setup({ channel });
-      await expectShown(s, { text: "--" });
+      await expectShown(s, { text: "--", unknown: true });
       expect(s.textColor()).toEqual(THEME.colors.gray.l9);
       s.textSources.get(channel)?.setValue("armed");
       await expectShown(s, { text: "armed" });
       expect(s.textColor()).toEqual(THEME.colors.gray.l11);
+    });
+
+    it("should draw the dashes in the quiet color of its fill", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const s = await setup({ channel, fillColor: { type: "fixed", value: DARK } });
+      await expectShown(s, { text: "--", unknown: true });
+      expect(s.textColor()).toEqual(theme.mutedTextOn(THEME, DARK));
     });
 
     it("should draw its text in the text color that it sets", async () => {
@@ -511,6 +524,15 @@ describe("Readout", () => {
       setReading(s, 1);
       await expectShown(s, { name: "Open" });
       expect(computed(shown(), "color")).toBe(resolve("var(--pluto-gray-l11)"));
+    });
+
+    it("should show the dashes in the quiet color of its fill", async () => {
+      const s = await named(undefined, { fillColor: { type: "fixed", value: DARK } });
+      await expectShown(s, { name: "--", unknown: true });
+      const dashes = s.find(".pluto-readout__content .lyra-text");
+      expect(color.construct(computed(dashes, "color"))).toEqual(
+        theme.mutedTextOn(THEME, DARK),
+      );
     });
 
     it("should show a name in the text color that it sets", async () => {

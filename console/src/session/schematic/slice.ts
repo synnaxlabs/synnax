@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { schematic } from "@synnaxlabs/client";
+import { schematic, text } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import {
   type Control,
@@ -18,17 +18,13 @@ import {
   Schematic,
   Viewport,
 } from "@synnaxlabs/pluto";
-import { color, control as xcontrol, narrow, sticky, xy } from "@synnaxlabs/x";
+import { color, control as xcontrol, narrow, sticky } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
 
-const viewportZ = z.object({
-  position: xy.xyZ.default({ x: 0, y: 0 }),
-  zoom: z.number().default(1),
-  mode: Viewport.modeZ.default("select"),
-});
-export interface Viewport extends z.infer<typeof viewportZ> {}
+// A schematic fits its contents each time it shows, so the session keeps no view of it.
+const viewportZ = z.object({ mode: Viewport.modeZ.default("select") });
 
 const legendStateZ = z.object({
   visible: z.boolean().default(true),
@@ -77,7 +73,6 @@ const stateZ = z.object({
   legend: legendStateZ.prefault({}),
   toolbar: toolbarStateZ.prefault({}),
   editable: z.boolean().default(true),
-  fitViewOnResize: z.boolean().default(false),
   tooltipsDisabled: z.boolean().default(false),
   lens: lensZ.default("all"),
   viewport: viewportZ.prefault({}),
@@ -129,14 +124,21 @@ const migrateV0 = (raw: unknown): unknown => {
   return { ...raw, version: 1, windows };
 };
 
+const copiedZ = z.object({
+  config: schematic.elementConfigZ,
+  /** The size and the weight of each text style in the config, by the style's key. */
+  looks: z.record(text.keyZ, text.fixedRefZ),
+});
+export interface Copied extends z.infer<typeof copiedZ> {}
+
 export const sliceStateZ = z.preprocess(
   migrateV0,
   z.object({
     version: z.literal(1).default(1),
     /** A window is a viewport, so each holds its own view of every document. */
     windows: z.record(z.string(), windowStateZ).default({}),
-    /** The config of the element whose properties were copied last, for a paste. */
-    copied: schematic.elementConfigZ.nullable().default(null),
+    /** The properties copied last, for a paste. */
+    copied: copiedZ.nullable().default(null),
     /** The symbols placed last, in any schematic, newest first. */
     recentSymbols: z.string().array().default([]),
   }),
@@ -209,10 +211,6 @@ export interface SetEditablePayload extends KeyedPayload {
   editable: boolean;
 }
 
-export interface SetFitViewOnResizePayload extends KeyedPayload {
-  fitViewOnResize: boolean;
-}
-
 export interface SetTooltipsDisabledPayload extends KeyedPayload {
   tooltipsDisabled: boolean;
 }
@@ -229,10 +227,6 @@ export interface SetLayersPayload extends KeyedPayload {
   layers: LayersState;
 }
 
-export interface SetViewportPayload extends KeyedPayload {
-  viewport: Diagram.Viewport;
-}
-
 export interface SetViewportModePayload extends KeyedPayload {
   mode: Viewport.Mode;
 }
@@ -241,16 +235,14 @@ export interface RemovePayload {
   keys: string[];
 }
 
-export interface CopyPropertiesPayload {
-  config: schematic.ElementConfig;
-}
+export interface CopyPropertiesPayload extends Copied {}
 
 export interface RecordSymbolUsePayload {
   /** The key of the symbol in the symbols tab. */
   symbol: string;
 }
 
-const MAX_RECENT_SYMBOLS = 20;
+export const MAX_RECENT_SYMBOLS = 20;
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
 const initializeDocument = Window.createDocumentInitializer(stateZ);
@@ -277,9 +269,9 @@ export const { actions, reducer } = createSlice({
       },
     ),
     setControlStatus: withSelectedState<SetControlStatusPayload, SliceState>(
-      (state, { payload: { status: control } }) => {
-        state.control.status = control;
-        if (control !== "acquired") return;
+      (state, { payload: { status } }) => {
+        state.control.status = status;
+        if (status !== "acquired") return;
         clearSelection(state);
         state.editable = false;
       },
@@ -344,11 +336,6 @@ export const { actions, reducer } = createSlice({
         if (!editable) clearSelection(state);
       },
     ),
-    setFitViewOnResize: withSelectedState<SetFitViewOnResizePayload, SliceState>(
-      (state, { payload: { fitViewOnResize } }) => {
-        state.fitViewOnResize = fitViewOnResize;
-      },
-    ),
     setTooltipsDisabled: withSelectedState<SetTooltipsDisabledPayload, SliceState>(
       (state, { payload: { tooltipsDisabled } }) => {
         state.tooltipsDisabled = tooltipsDisabled;
@@ -369,11 +356,6 @@ export const { actions, reducer } = createSlice({
         state.layers = layers;
       },
     ),
-    setViewport: withSelectedState<SetViewportPayload, SliceState>(
-      (state, { payload: { viewport } }) => {
-        state.viewport = { ...state.viewport, ...viewport };
-      },
-    ),
     setViewportMode: withSelectedState<SetViewportModePayload, SliceState>(
       (state, { payload: { mode } }) => {
         state.viewport.mode = mode;
@@ -383,7 +365,7 @@ export const { actions, reducer } = createSlice({
       Window.removeDocuments(state, payload.keys);
     },
     copyProperties: (state, { payload }: PayloadAction<CopyPropertiesPayload>) => {
-      state.copied = payload.config;
+      state.copied = payload;
     },
     recordSymbolUse: (
       state,
@@ -412,12 +394,10 @@ export const {
   setPropertiesTab,
   setChanging,
   setEditable,
-  setFitViewOnResize,
   setTooltipsDisabled,
   setLens,
   setSnap,
   setLayers,
-  setViewport,
   setViewportMode,
   remove,
   copyProperties,
@@ -456,12 +436,10 @@ export const MIDDLEWARE = [
     setPropertiesTab,
     setChanging,
     setEditable,
-    setFitViewOnResize,
     setTooltipsDisabled,
     setLens,
     setSnap,
     setLayers,
-    setViewport,
     setViewportMode,
   ]),
 ];

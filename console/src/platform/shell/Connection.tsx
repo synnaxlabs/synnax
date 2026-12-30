@@ -19,6 +19,7 @@ import type { ReactElement } from "react";
 
 import { Connection as PlatformConnection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
+import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 
 /* Rejected credentials, an unlicensed Core, and an incompatible Core mean the Core
@@ -38,12 +39,11 @@ const summarize = (status?: connection.Status | null): Summary => {
   return { variant: status.variant, label: PlatformConnection.label(status) };
 };
 
-export interface ConnectionCore {
+export interface ConnectionCore extends Session.Core.Trust {
   name: string;
   host: string;
   port: number | string;
   insecure?: boolean;
-  cnsa2?: boolean;
 }
 
 export interface ConnectionProps {
@@ -65,19 +65,20 @@ export const Connection = ({ core }: ConnectionProps): ReactElement | null => {
     client.params.host === core.host &&
     Number(client.params.port) === Number(core.port) &&
     (core.insecure ?? false) === client.params.insecure;
-  const stopped = Session.Core.proxyStatusOf(core?.cnsa2);
+  const reach: Session.Core.Reach | undefined =
+    core == null
+      ? undefined
+      : { ...core, port: Number(core.port), insecure: core.insecure ?? false };
+  const stopped = Session.Core.proxyStatusOf(reach);
   const checked = Synnax.useCheckConnection(
-    isActive || core == null || stopped != null
+    isActive || reach == null || stopped != null
       ? null
-      : Session.Core.reachParamsOf({
-          host: core.host,
-          port: Number(core.port),
-          insecure: core.insecure ?? false,
-          cnsa2: core.cnsa2,
-        }),
+      : Session.Core.reachParamsOf(reach),
   );
+  const status = isActive ? live : checked;
+  const untrusted = Trust.useStatus(reach, status);
   if (core == null) return null;
-  const { variant, label } = summarize(stopped ?? (isActive ? live : checked));
+  const { variant, label } = summarize(stopped ?? untrusted ?? status);
   return (
     <Tooltip.Dialog location="bottom">
       <Flex.Box y gap="tiny">

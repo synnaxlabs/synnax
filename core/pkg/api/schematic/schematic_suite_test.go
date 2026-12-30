@@ -23,6 +23,7 @@ import (
 	apischematic "github.com/synnaxlabs/synnax/pkg/api/schematic"
 	apisymbol "github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	apitext "github.com/synnaxlabs/synnax/pkg/api/text"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -40,6 +41,7 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,8 +62,7 @@ var (
 	rbacSvc      *rbac.Service
 	schematicSvc *schematic.Service
 	apiSvc       *apischematic.Service
-	// create, del, dispatch, retrieve, dispatchSymbol, and importFile run their routes
-	// as the API layer binds them.
+	// The handlers below run their routes as the API layer binds them.
 	create freighter.UnaryHandler[
 		apischematic.CreateRequest,
 		apischematic.CreateResponse,
@@ -72,6 +73,7 @@ var (
 		apischematic.RetrieveRequest,
 		apischematic.RetrieveResponse,
 	]
+	createSymbol   freighter.UnaryHandler[apisymbol.CreateRequest, apisymbol.CreateResponse]
 	dispatchSymbol freighter.UnaryHandler[apisymbol.DispatchRequest, apisymbol.DispatchResponse]
 	importFile     freighter.UnaryHandler[apiimex.ImportRequest, apiimex.ImportResponse]
 	proj           project.Project
@@ -118,11 +120,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "suite-root", Password: "p"},
+			auth.Credentials{Username: "suite-root", Password: "synnax-password"},
 			rbacSvc.Builtin.OwnerKey,
 		),
 	)
 	enumSvc := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	imexSvc := imex.NewService()
 	schematicSvc = MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{
 		DB:          db,
@@ -139,6 +142,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:                db,
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
+		Shipped:           apitext.ShippedRecords(),
 	}))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
@@ -147,6 +151,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	symbolSvc := MustSucceed(apisymbol.NewService(apisymbol.ServiceConfig{
 		Symbol: schematicSvc.Symbol,
 	}))
+	createSymbol = bind.Write(binder, symbolSvc.Create)
 	dispatchSymbol = bind.Write(binder, symbolSvc.Dispatch)
 	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 		ImEx:    imexSvc,

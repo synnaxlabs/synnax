@@ -31,7 +31,7 @@ CONFIG="$DIR/config.yaml"
 DATA="$DIR/data"
 LINK=/usr/local/bin/synnax
 JOBS=/Library/LaunchDaemons
-TOOL="/Applications/Synnax Core.app"
+TOOL="/Applications/Synnax Core Manager.app"
 AGENT=/Library/LaunchAgents/com.synnaxlabs.core.manager.plist
 INSTALL_LOG=/var/log/install.log
 WORK=$(mktemp -d)
@@ -95,7 +95,23 @@ install_fails() {
     [ "$code" != 0 ] || fail "$2, but the install exited with 0"
 }
 
-install_errors() { sudo grep "Error: " "$INSTALL_LOG" | tail -3; }
+# Prints the last errors of the package scripts. Other programs write to this log too.
+install_errors() {
+    sudo grep "package_script_service.* Error: " "$INSTALL_LOG" | tail -3
+}
+
+# Waits until the log of the installer has an error with the text $1. macOS can write
+# the output of a script to the log after the installer exits.
+wait_install_error() {
+    local deadline=$((SECONDS + 30))
+    until install_errors | grep -F "$1"; do
+        if [ $SECONDS -ge $deadline ]; then
+            install_errors || true
+            fail "after 30 s, no error in $INSTALL_LOG says '$1'"
+        fi
+        sleep 1
+    done
+}
 
 post() {
     curl --silent --fail --max-time 5 --header "Content-Type: application/json" \
@@ -110,6 +126,17 @@ wait_core() {
     until version=$(answer | jq -r .node_version) && [ "$version" = "$1" ]; do
         [ $SECONDS -lt $deadline ] \
             || fail "after 90 s, Core '$version' answers on port $PORT, not Core $1"
+        sleep 1
+    done
+}
+
+# Waits until the state says that the Core serves, and so holds its addresses and its CA.
+# The Core writes the state at most once per second.
+wait_state() {
+    local deadline=$((SECONDS + 30))
+    until [ "$(state core .phase)" = running ]; do
+        [ $SECONDS -lt $deadline ] \
+            || fail "after 30 s, the state of the Core is '$(state core .phase)'"
         sleep 1
     done
 }
@@ -157,6 +184,34 @@ wait_update() {
     [ "$now" = "$1" ] || fail "the last update is $now, not $1"
 }
 
+# Waits until the last move of the data ended, and checks that the data is in $1.
+wait_move() {
+    local deadline=$((SECONDS + 180)) now
+    until [[ "$(state move .phase)" =~ ^(done|failed)$ ]]; do
+        [ $SECONDS -lt $deadline ] || fail "after 180 s, the move did not end"
+        sleep 1
+    done
+    now=$(state move '"\(.phase) to \(.to)\(.error // "")"')
+    [ "$now" = "done to $1" ] || fail "the last move is $now, not done to $1"
+}
+
+# Ejects the disk $1. macOS itself can use a disk for some seconds after it comes, but
+# nothing of Synnax may use one that the Core left.
+eject() {
+    local deadline=$((SECONDS + 60)) device output users
+    # A try can unmount the disk and still not eject it. Only the device is left then.
+    device=$(df "$1" | awk 'NR == 2 { print $1 }')
+    until output=$(hdiutil detach "$device" 2>&1); do
+        # lsof fails when no program uses the disk any more.
+        users=$(sudo lsof -n +f -- "$1" | awk 'NR > 1 { print $1 }' | sort -u | xargs) \
+            || true
+        echo "$output In use by: $users"
+        ! grep -qiE "(^| )synnax" <<< "$users" || fail "Synnax still uses $1: $users"
+        [ $SECONDS -lt $deadline ] || fail "after 60 s, $1 is still in use by '$users'"
+        sleep 1
+    done
+}
+
 hash_of() { sudo shasum -a 256 "$1" | cut -d " " -f 1; }
 
 # Logs in as the user of the first setup. The password stays out of the arguments.
@@ -185,6 +240,17 @@ uninstall_core() {
         || fail "launchd still has the job of the Core"
 }
 
+# Installer finds the format of a page from its text, as textutil does with no file name.
+pages() {
+    local page text
+    pkgutil --expand "$NEW" "$WORK/pages"
+    for page in "$WORK/pages/Resources/"{welcome,conclusion}.html; do
+        text=$(textutil -convert txt -stdin -stdout < "$page")
+        [ -n "$text" ] || fail "$(basename "$page") is empty"
+        ! grep -F "<" <<< "$text" || fail "$(basename "$page") shows as code"
+    done
+}
+
 fresh_install() {
     install_core "$OLD"
     wait_core "$OLD_VERSION"
@@ -192,6 +258,26 @@ fresh_install() {
     [ "$(readlink "$LINK")" = "$CORE" ] || fail "$LINK is no link to the Core"
     "$LINK" version | grep -F "$OLD_VERSION"
     ! pgrep -x synnax-manager || fail "an install with no window opened the tool"
+}
+
+# A new Core uses TLS with a certificate of its own CA, and only programs on this Mac
+# reach it, with or without TLS.
+encrypted() {
+    local address
+    wait_state
+    [ "$(state core '.addresses | map([.secure, .loopback, .plain_loopback]) | tojson')" \
+        = "[[true,true,true]]" ] || fail "the Core serves $(state core .addresses)"
+    state core .ca.certificate > "$WORK/ca.crt"
+    curl --silent --fail --max-time 5 --cacert "$WORK/ca.crt" --request POST \
+        --header "Content-Type: application/json" --data "{}" \
+        "https://localhost:$PORT/api/v1/connectivity/check" > /dev/null \
+        || fail "the CA in the state does not prove the Core"
+    answer > /dev/null || fail "a program on this Mac needs TLS"
+    address=$(ipconfig getifaddr en0) || fail "this Mac has no network"
+    ! curl --silent --insecure --max-time 5 "https://$address:$PORT" > /dev/null \
+        || fail "the Core answers other computers at $address"
+    "$LINK" service status | grep -F "Certificate code: " \
+        || fail "the status has no certificate code"
 }
 
 first_setup() {
@@ -256,6 +342,53 @@ older_version() {
     [ "$(answer | jq -r .node_version)" = "$NEW_VERSION" ] || fail "the Core changed"
 }
 
+# Moves the data to another disk and back, as a person whose disk is full does. macOS
+# lets every user open the files on a disk that is new to it.
+moves_to_disk() {
+    local key disk="/Volumes/Core data" new image="$WORK/disk.sparseimage" output
+    new="$disk/Synnax Core"
+    key=$(cluster)
+    hdiutil create -quiet -type SPARSE -size 20g -fs APFS -volname "Core data" "$image"
+    hdiutil attach -quiet -owners off "$image"
+    ! output=$(sudo "$CORE" service move "$new" 2>&1) \
+        || fail "the data moved to a disk that every user can open"
+    grep -F "Ignore ownership" <<< "$output" || fail "the refusal says '$output'"
+    sudo test ! -e "$new" || fail "the refused move left $new"
+
+    sudo diskutil enableOwnership "$disk"
+    sudo "$CORE" service move "$new"
+    wait_move "$new"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the Core started with new data"
+    log_in "$WORK/password" > /dev/null || fail "the password changed"
+    [ "$(stat -f "%Su %Lp" "$new")" = "root 700" ] \
+        || fail "the new folder has the access $(stat -f "%Su %Lp" "$new")"
+    wait_state
+    [ "$(state core .data)" = "$new" ] || fail "the state names $(state core .data)"
+    sudo test -e "$DATA" || fail "the move removed the old folder"
+
+    # The Core of a disk that is not there makes no new data in its place.
+    sudo "$CORE" service stop
+    eject "$disk"
+    ! output=$(sudo "$CORE" service start 2>&1) \
+        || fail "the Core started without its disk"
+    grep -F "$new is not there" <<< "$output" || fail "the start says '$output'"
+    [ "$(state core .cause.type)" = data_missing ] \
+        || fail "the cause in the state is $(state core .cause)"
+    [ ! -e "$disk" ] || fail "the Core made a folder in place of its disk"
+    # launchd starts the Core again until the disk is there.
+    hdiutil attach -quiet -owners on "$image"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the Core started with new data"
+
+    sudo rm -rf "$DATA"
+    sudo "$CORE" service move "$DATA"
+    wait_move "$DATA"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the Core started with new data"
+    eject "$disk"
+}
+
 opens_the_tool() {
     local deadline=$((SECONDS + 60)) person
     person=$(stat -f %Su /dev/console)
@@ -289,8 +422,7 @@ failed_update() {
     wait_update "failed from $OLD_VERSION to $NEW_VERSION"
     wait_core "$OLD_VERSION"
     [ "$(cluster)" = "$key" ] || fail "Core $OLD_VERSION does not open its data again"
-    install_errors | grep -F "Update to Core $NEW_VERSION failed" \
-        || fail "$INSTALL_LOG does not say why the install failed"
+    wait_install_error "Update to Core $NEW_VERSION failed"
 
     sudo "$CORE" update retry
     install_core "$NEW"
@@ -314,8 +446,14 @@ lost_binary() {
 }
 
 uninstall() {
-    local key
+    local key config
     key=$(cluster)
+    # The settings of an install from before Cores encrypted connections, with the note
+    # of a person. The command writes them only when the file is not there.
+    sudo rm "$CONFIG"
+    sudo "$CORE" service install --config "" --insecure
+    echo "# Ask Ana first." | sudo tee -a "$CONFIG" > /dev/null
+    config=$(hash_of "$CONFIG")
     uninstall_core
     [ ! -L "$LINK" ] || fail "$LINK is left"
     sudo test -e "$CONFIG" || fail "the uninstall removed the settings"
@@ -324,6 +462,10 @@ uninstall() {
     wait_core "$NEW_VERSION"
     [ "$(cluster)" = "$key" ] || fail "a new install does not open the kept data"
     [ "$(state core .setup)" = null ] || fail "a new install asks for a setup again"
+    [ "$(hash_of "$CONFIG")" = "$config" ] || fail "the install changed $CONFIG"
+    wait_state
+    [ "$(state core '.addresses[0].secure')" = false ] \
+        || fail "the install encrypted a Core that a person set up without it"
 }
 
 # An uninstall that cannot move the tool leaves the window, the job that answers it, and
@@ -362,8 +504,7 @@ by_hand() {
     echo "$key" > "$WORK/key"
 
     install_fails "$NEW" "another Core uses port $PORT"
-    install_errors | grep -F "port $PORT is in use by" \
-        || fail "$INSTALL_LOG does not name the program on the port"
+    wait_install_error "port $PORT is in use by"
     cmp "$STABLE" "$LINK" || fail "the install changed $LINK"
     [ "$(cluster)" = "$key" ] || fail "the install stopped the Core that ran"
     kill "$pid"
@@ -390,11 +531,14 @@ if [ -e "$DIR" ] || [ -e "$LINK" ] || [ -e "$TOOL" ]; then
     fail "This Mac has a Core or its data. Use a throwaway Mac."
 fi
 
+check "Installer shows its pages as text" pages
 check "A fresh install starts the service" fresh_install
+check "A new Core encrypts connections, and serves only this Mac" encrypted
 check "The first setup replaces the password" first_setup
 check "An install of a newer version updates the Core" update
 check "An install of the same version keeps or starts the Core" same_version
 check "An older package changes nothing" older_version
+check "An administrator moves the data to another disk and back" moves_to_disk
 check "An install with a window opens the tool for the logged in user" opens_the_tool
 check "An update that fails puts the old Core back" failed_update
 check "An install puts back a Core that an update lost" lost_binary

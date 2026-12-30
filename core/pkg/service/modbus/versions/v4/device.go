@@ -20,6 +20,11 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 )
 
+// MigrateReadChannel lifts a v3 read channel to v4, with no scale.
+func MigrateReadChannel(ctx context.Context, old v3.ReadChannel) (ReadChannel, error) {
+	return autoMigrateReadChannel(ctx, old)
+}
+
 // MigrateReadConfig lifts a v3 read config to v4. It keys the server by the key that
 // the device cutover gives it.
 func MigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, error) {

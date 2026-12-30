@@ -29,6 +29,12 @@ import {
   type Trace,
 } from "@/lineplot/aether/coordinates";
 import type { Strip } from "@/lineplot/aether/frame";
+import {
+  hold as holdView,
+  type PersistedView,
+  xValuesOf,
+} from "@/lineplot/aether/persistedView";
+import { next, type View } from "@/lineplot/aether/view";
 import { YAxis, type YAxisLayout } from "@/lineplot/aether/YAxis";
 import { range } from "@/lineplot/range/aether";
 import { axis } from "@/vis/axis";
@@ -87,7 +93,7 @@ const BREAK_HIT_DISTANCE = axis.BREAK_WIDTH / 2 + 2;
 /** The plot state that sets the coordinates of an x axis. */
 export type CoordinatesProps = Pick<
   AxisProps,
-  "hold" | "viewport" | "breaksHidden" | "openBreaks"
+  "hold" | "viewport" | "resets" | "open" | "yFrame" | "breaksHidden" | "openBreaks"
 >;
 
 /** What an x axis draws in a frame. */
@@ -117,6 +123,8 @@ export interface XAxisLayout {
    * when the frame drew the ticks.
    */
   segmentSnapshot: SegmentSnapshot | null;
+  /** The view of an axis with live data, or undefined. */
+  view: View | undefined;
 }
 
 const PASSES = [AXES, BREAKS];
@@ -135,7 +143,8 @@ export class XAxis
    */
   layout(ctx: AxisLayoutContext): XAxisLayout {
     const { plot, canvases } = ctx;
-    const { coordinates, traces, error, segmentSnapshot } = this.iCoordinates(ctx);
+    const { coordinates, traces, error, segmentSnapshot, view } =
+      this.iCoordinates(ctx);
     const segments = coordinates.segments.map(({ position, scale }) => ({
       position,
       decimalToDataScale: scale.reverse(),
@@ -155,8 +164,14 @@ export class XAxis
       children: [],
       error,
       segmentSnapshot,
+      view,
     };
-    const yCtx = { ...ctx, coordinates };
+    const yCtx = {
+      ...ctx,
+      coordinates,
+      held: isHeld(view, ctx.hold),
+      wasHeld: isHeld(this.internal.view, ctx.hold),
+    };
     this.yAxes.forEach((element) => {
       try {
         const y = element.layout(yCtx);
@@ -194,6 +209,12 @@ export class XAxis
     return layout;
   }
 
+  /** Keeps the view of layout when its frame drew the ticks, as BaseAxis does. */
+  override afterDraw(layout: XAxisLayout): void {
+    super.afterDraw(layout);
+    if (layout.axis != null) this.internal.view = layout.view;
+  }
+
   /**
    * @returns the gap whose break is under point. In the breaks pass, it is a closed gap
    * whose band runs through the plot or a range strip. In the axes pass, it is any gap
@@ -224,7 +245,7 @@ export class XAxis
    */
   breaks(props: CoordinatesProps, req: BreaksRequest): BreaksChange | null {
     const { action, viewport } = req;
-    const before = this.coordinates({ ...props, viewport });
+    const before = this.shown({ ...props, viewport });
     const shown = before.gaps.filter((g) => g.open).map((g) => g.bounds.lower);
     let openBreaks: number[];
     if (action.variant === "all")
@@ -237,7 +258,7 @@ export class XAxis
       openBreaks = gap.open ? shown.filter((l) => l !== lower) : [...shown, lower];
     }
     if (array.equalAsSets(openBreaks, props.openBreaks)) return null;
-    const after = this.coordinates({ ...props, openBreaks, viewport: box.DECIMAL });
+    const after = this.shown({ ...props, openBreaks, viewport: box.DECIMAL });
     const view = (b: box.Box) => remap(before, after, b, true);
     return {
       openBreaks,
@@ -245,6 +266,26 @@ export class XAxis
       held: req.held.map(view),
       selection: remap(before, after, req.selection, false),
     };
+  }
+
+  /**
+   * @returns the viewport of props for a later mount: its times and values when the
+   * view keeps them, as in a pause, or else its position across the current home view.
+   */
+  persistedView(props: CoordinatesProps): PersistedView {
+    const { viewport, hold } = props;
+    const { view, traces } = this.iCoordinates(props);
+    if (view == null || view.motion === "home") return positionOf(viewport);
+    if (isHeld(view, hold)) {
+      const y = this.yAxes.flatMap((el) => {
+        const values = el.heldValues(props);
+        return values == null ? [] : [[el.axisKey, values] as const];
+      });
+      const held = holdView(this.state.type, view.values, Object.fromEntries(y));
+      if (held != null) return held;
+    }
+    const [pieces] = this.iSegments(hold, () => traces, view.collapsed);
+    return positionOf(remap(view.coordinates, place(pieces, props), viewport, true));
   }
 
   /**
@@ -268,6 +309,11 @@ export class XAxis
     return this.childrenOfType<range.Provider>(range.Provider.TYPE);
   }
 
+  /** Has each line tell the page what it lost at now. */
+  checkLost(now: TimeStamp): void {
+    this.yAxes.forEach((el) => el.checkLost(now));
+  }
+
   get loading(): boolean {
     return this.yAxes.some((el) => el.loading);
   }
@@ -280,6 +326,14 @@ export class XAxis
     const [bound, err] = this.iBounds(hold, this.traces.bind(this));
     if (err != null) throw err;
     return bound;
+  }
+
+  // shown returns the coordinates that the boxes of the plot are in: those of the last
+  // frame when it holds a view, with the open breaks of props.
+  private shown(props: CoordinatesProps): Coordinates {
+    const { view } = this.internal;
+    if (view?.resets !== props.resets) return this.coordinates(props);
+    return place(view.pieces, props, view.coordinates.extent);
   }
 
   // gaps returns the gaps of coordinates, or the gaps that the breaks hide while
@@ -308,6 +362,8 @@ export class XAxis
   private iCoordinates({
     hold,
     viewport,
+    resets,
+    open,
     breaksHidden,
     openBreaks,
   }: CoordinatesProps): {
@@ -315,6 +371,7 @@ export class XAxis
     traces: Trace[];
     error: Error | null;
     segmentSnapshot: SegmentSnapshot | null;
+    view: View | undefined;
   } {
     const { type } = this.state;
     const [traces, err] = this.iTraces();
@@ -324,13 +381,39 @@ export class XAxis
       () => traces,
       collapsed,
     );
-    const { segments, gaps } = join(pieces, openBreaks);
-    const s = spans(align(traces), type, segments);
+    const aligned = align(traces);
+    const create = (p: bounds.Bounds[], extent?: bounds.Bounds): Coordinates => {
+      const { segments, gaps } = join(p, openBreaks);
+      const s = spans(aligned, type, segments);
+      return new Coordinates(segments, viewport, s, gaps, extent);
+    };
+    const prev = this.internal.view;
+    const openValues = xValuesOf(type, open);
+    let newest = newestSample(traces) ?? prev?.newest;
+    // An axis with no live data has a view only to show the times it opens on.
+    if (openValues != null && (prev == null || prev.opening === true))
+      newest = newestSample(traces) ?? pieces[pieces.length - 1].upper;
+    const view =
+      newest == null
+        ? undefined
+        : next(prev, {
+            x: box.xBounds(viewport),
+            resets,
+            newest,
+            pieces,
+            openBreaks,
+            collapsed,
+            hold,
+            openValues,
+            loading: traces.length === 0 || traces.some((t) => t.loading),
+            create,
+          });
     return {
-      coordinates: new Coordinates(segments, viewport, s, gaps),
+      coordinates: view?.coordinates ?? create(pieces),
       traces,
       error: err ?? boundsErr,
       segmentSnapshot,
+      view,
     };
   }
 
@@ -403,6 +486,29 @@ export class XAxis
     );
   }
 }
+
+// isHeld returns whether a view keeps its times and values. A pause keeps those of any
+// zoomed view.
+const isHeld = (view: View | undefined, hold: boolean): boolean =>
+  view != null && (view.motion === "stay" || (hold && view.motion !== "home"));
+
+/** @returns the positions of a viewport. */
+export const positionOf = (viewport: box.Box): PersistedView => ({
+  variant: "position",
+  x: box.xBounds(viewport),
+  // A box drawn from its top has its y bounds the other way around.
+  y: bounds.construct(box.yBounds(viewport)),
+});
+
+// place returns coordinates with no spans that place pieces across extent.
+const place = (
+  pieces: bounds.Bounds[],
+  { openBreaks, viewport }: CoordinatesProps,
+  extent?: bounds.Bounds,
+): Coordinates => {
+  const { segments, gaps } = join(pieces, openBreaks);
+  return new Coordinates(segments, viewport, undefined, gaps, extent);
+};
 
 // remap returns the box across the home view of after that holds the x values of b
 // across the home view of before. A view that falls inside a closed gap keeps its

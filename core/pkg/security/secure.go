@@ -27,7 +27,6 @@ import (
 // secureProvider implements the Provider interface for a Core that serves TLS.
 type secureProvider struct {
 	loader   *cert.Loader
-	tls      *tls.Certificate
 	certPool *x509.CertPool
 	// refused holds the remote hosts that the provider refused.
 	refused onceSet
@@ -79,10 +78,6 @@ func newSecureProvider(cfg ProviderConfig) (Provider, error) {
 	}
 	for _, ca := range cas {
 		p.certPool.AddCert(ca)
-	}
-	p.tls, err = l.LoadNodeTLS()
-	if err != nil {
-		return nil, err
 	}
 	return p, nil
 }
@@ -143,14 +138,13 @@ func (p *secureProvider) baseTLSConfig(
 	getCert func(*tls.ClientHelloInfo) (*tls.Certificate, error),
 ) *tls.Config {
 	cfg := &tls.Config{
-		GetCertificate:       getCert,
-		RootCAs:              p.certPool,
-		ClientAuth:           tls.NoClientCert,
-		ClientCAs:            p.certPool,
-		GetClientCertificate: p.getClientCert,
-		MinVersion:           tls.VersionTLS13,
-		NextProtos:           []string{"h2", "http/1.1"},
-		CurvePreferences:     p.KeyExchange.groups(),
+		GetCertificate:   getCert,
+		RootCAs:          p.certPool,
+		ClientAuth:       tls.NoClientCert,
+		ClientCAs:        p.certPool,
+		MinVersion:       tls.VersionTLS13,
+		NextProtos:       []string{"h2", "http/1.1"},
+		CurvePreferences: p.KeyExchange.groups(),
 	}
 	cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 		if !p.warnRefused(hello) {
@@ -274,10 +268,4 @@ func remoteHost(conn net.Conn) string {
 		return h
 	}
 	return host
-}
-
-func (p *secureProvider) getClientCert(
-	*tls.CertificateRequestInfo,
-) (*tls.Certificate, error) {
-	return p.tls, nil
 }

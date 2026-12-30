@@ -13,8 +13,8 @@ package v14
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
@@ -344,7 +344,17 @@ func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
 func (el EdgeLabel) EncodeOrc(w *orc.Writer) error {
 	w.String(el.Text)
 	w.Bool(el.Hidden)
-	w.String(string(el.Level))
+	if err := el.TextStyle.EncodeOrc(w); err != nil {
+		return err
+	}
+	if el.TextColor != nil {
+		w.Bool(true)
+		if err := el.TextColor.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(el.Positions != nil)
 	if el.Positions != nil {
 		w.Uint32(uint32(len(el.Positions)))
@@ -366,12 +376,21 @@ func (el *EdgeLabel) DecodeOrc(r *orc.Reader) error {
 	if el.Hidden, err = r.Bool(); err != nil {
 		return err
 	}
+	if err = el.TextStyle.DecodeOrc(r); err != nil {
+		return err
+	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		el.Level = text.Level(rawV)
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			el.TextColor = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -719,11 +738,21 @@ func (isc *InputSymbolConfig) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (lc LabelConfig) EncodeOrc(w *orc.Writer) error {
-	w.String(string(lc.Level))
 	w.String(string(lc.Direction))
 	w.Uint16(uint16(lc.MaxInlineSize))
 	w.String(string(lc.Align))
 	w.String(lc.Text)
+	if err := lc.TextStyle.EncodeOrc(w); err != nil {
+		return err
+	}
+	if lc.TextColor != nil {
+		w.Bool(true)
+		if err := lc.TextColor.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(lc.Hidden)
 	return nil
 }
@@ -731,13 +760,6 @@ func (lc LabelConfig) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (lc *LabelConfig) DecodeOrc(r *orc.Reader) error {
 	var err error
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		lc.Level = text.Level(rawV)
-	}
 	{
 		rawV, err := r.String()
 		if err != nil {
@@ -757,6 +779,22 @@ func (lc *LabelConfig) DecodeOrc(r *orc.Reader) error {
 	}
 	if lc.Text, err = r.String(); err != nil {
 		return err
+	}
+	if err = lc.TextStyle.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			lc.TextColor = &hv
+		}
 	}
 	if lc.Hidden, err = r.Bool(); err != nil {
 		return err
@@ -1037,8 +1075,10 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		w.Uint16(uint16(v.InlineSize))
 		w.String(string(v.Align))
 		w.Bool(v.AutoFitDisabled)
-		w.String(string(v.Level))
 		w.String(v.Value)
+		if err := v.TextStyle.EncodeOrc(w); err != nil {
+			return err
+		}
 	case ReadoutNodeConfig:
 		w.String("readout")
 		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
@@ -1046,6 +1086,14 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		}
 		if err := v.ReadoutConfig.EncodeOrc(w); err != nil {
 			return err
+		}
+		if v.FillColor != nil {
+			w.Bool(true)
+			if err := v.FillColor.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
 		}
 		if v.StrokeColor != nil {
 			w.Bool(true)
@@ -1061,7 +1109,9 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-		w.String(string(v.Level))
+		if err := v.TextStyle.EncodeOrc(w); err != nil {
+			return err
+		}
 	case CylinderNodeConfig:
 		w.String("cylinder")
 		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
@@ -1142,7 +1192,9 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Units)
 		w.Bool(v.LevelHidden)
 		w.String(string(v.CaretSide))
-		w.String(string(v.Level))
+		if err := v.TextStyle.EncodeOrc(w); err != nil {
+			return err
+		}
 		if v.StrokeColor != nil {
 			w.Bool(true)
 			if err := v.StrokeColor.EncodeOrc(w); err != nil {
@@ -1664,14 +1716,10 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		if v.AutoFitDisabled, err = r.Bool(); err != nil {
 			return err
 		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Level = text.Level(rawV)
-		}
 		if v.Value, err = r.String(); err != nil {
+			return err
+		}
+		if err = v.TextStyle.DecodeOrc(r); err != nil {
 			return err
 		}
 		nc.Variant = v
@@ -1682,6 +1730,19 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		if err := v.ReadoutConfig.DecodeOrc(r); err != nil {
 			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv color.Ref
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.FillColor = &hv
+			}
 		}
 		{
 			present, err := r.Bool()
@@ -1709,12 +1770,8 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				v.InlineSize = &hv
 			}
 		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Level = text.Level(rawV)
+		if err = v.TextStyle.DecodeOrc(r); err != nil {
+			return err
 		}
 		nc.Variant = v
 	case "cylinder":
@@ -1865,12 +1922,8 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			v.CaretSide = spatial.OuterLocation(rawV)
 		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Level = text.Level(rawV)
+		if err = v.TextStyle.DecodeOrc(r); err != nil {
+			return err
 		}
 		{
 			present, err := r.Bool()
@@ -2558,7 +2611,9 @@ func (sic ScaleIndicatorConfig) EncodeOrc(w *orc.Writer) error {
 	w.Bool(sic.ScaleHidden)
 	w.String(string(sic.Side))
 	w.String(string(sic.CaretSide))
-	w.String(string(sic.Level))
+	if err := sic.TextStyle.EncodeOrc(w); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -2670,12 +2725,8 @@ func (sic *ScaleIndicatorConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		sic.CaretSide = spatial.OuterLocation(rawV)
 	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		sic.Level = text.Level(rawV)
+	if err = sic.TextStyle.DecodeOrc(r); err != nil {
+		return err
 	}
 	return nil
 }

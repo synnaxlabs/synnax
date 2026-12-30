@@ -21,20 +21,6 @@ import (
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = versions.Key
 
-// FlexAlignment is a flex alignment for laid-out content.
-type FlexAlignment = versions.FlexAlignment
-
-const (
-	// FlexAlignmentStart aligns content to the start.
-	FlexAlignmentStart FlexAlignment = versions.FlexAlignmentStart
-	// FlexAlignmentCenter aligns content to the center.
-	FlexAlignmentCenter FlexAlignment = versions.FlexAlignmentCenter
-	// FlexAlignmentEnd aligns content to the end.
-	FlexAlignmentEnd FlexAlignment = versions.FlexAlignmentEnd
-	// FlexAlignmentStretch stretches content to fill the available space.
-	FlexAlignmentStretch FlexAlignment = versions.FlexAlignmentStretch
-)
-
 // CellConfig is the configuration of one cell. The variant selects which Pluto cell
 // component renders the cell.
 type CellConfig = versions.CellConfig
@@ -108,6 +94,38 @@ const (
 
 // Sparkline is a small plot of recent samples, which a readout cell draws.
 type Sparkline = versions.Sparkline
+
+// LineStyle is how a line is drawn.
+type LineStyle = versions.LineStyle
+
+const (
+	// LineStyleSolid draws an unbroken line.
+	LineStyleSolid LineStyle = versions.LineStyleSolid
+	// LineStyleDashed draws a dashed line.
+	LineStyleDashed LineStyle = versions.LineStyleDashed
+	// LineStyleDotted draws a dotted line.
+	LineStyleDotted LineStyle = versions.LineStyleDotted
+	// LineStyleNone draws no line, and hides the gridline.
+	LineStyleNone LineStyle = versions.LineStyleNone
+)
+
+// Line is a line on one edge of a cell.
+type Line = versions.Line
+
+// Borders are the lines on the edges of a cell.
+type Borders = versions.Borders
+
+// Gridlines is when a table shows the thin lines between its cells.
+type Gridlines = versions.Gridlines
+
+const (
+	// GridlinesAlways shows the gridlines at all times.
+	GridlinesAlways Gridlines = versions.GridlinesAlways
+	// GridlinesEditing shows the gridlines only while a person edits the table.
+	GridlinesEditing Gridlines = versions.GridlinesEditing
+	// GridlinesNever never shows the gridlines.
+	GridlinesNever Gridlines = versions.GridlinesNever
+)
 
 // Where is a filter that selects tables.
 type Where struct {

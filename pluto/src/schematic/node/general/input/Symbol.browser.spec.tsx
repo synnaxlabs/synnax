@@ -40,6 +40,7 @@ describe("Input.Symbol staleness", () => {
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const Wrapper = createSynnaxWrapper({
       client: null,
+      controlled: true,
       additionalRegistry: { ...stringValue.REGISTRY, ...input.REGISTRY },
       telemFactories: [telemTest.createRemoteFactory(core)],
       renderContext: canvasTest.record(),
@@ -72,7 +73,7 @@ describe("Input.Symbol staleness", () => {
     await expect
       .element(screen.getByTestId("reading").getByRole("img", { name: "Stale" }))
       .toBeInTheDocument();
-    vi.advanceTimersByTime(TimeSpan.seconds(10).milliseconds);
+    vi.advanceTimersByTime(TimeSpan.minutes(1).milliseconds);
     await scheduler.nextFrame();
     expect(
       screen.getByTestId("idle").getByRole("img", { name: "Stale" }).query(),

@@ -93,36 +93,9 @@ func newBinaryEncoder(m BinaryMessage, report Report) (*BinaryEncoder, error) {
 	for _, f := range m.Payload.Fields {
 		byKey[binaryKey(f)] = f
 	}
-	var id *icd.FieldIdentifier
-	if m.Payload.Identifier != nil {
-		switch v := m.Payload.Identifier.Variant.(type) {
-		case icd.FieldIdentifier:
-			id = &v
-		case icd.CANIdentifier:
-			// A CAN task writes the identifier in the frame, not the payload.
-		default:
-			panic(errors.Newf("codec: unknown identifier %T", v))
-		}
-	}
-	if id != nil {
-		if _, _, err = icd.IdentifierBits(*id, m.Payload); err != nil {
-			if err = report(
-				icd.FieldKey{},
-				errors.Wrap(err, "identifier"),
-			); err != nil {
-				return nil, err
-			}
-			id = nil
-		} else if _, ok := bound[id.Field]; ok {
-			if err = report(id.Field, errors.Wrapf(
-				validate.ErrValidation,
-				"field %s holds the identifier, so it cannot take a channel",
-				byKey[id.Field].Base().Name,
-			)); err != nil {
-				return nil, err
-			}
-			delete(bound, id.Field)
-		}
+	id, err := fieldIdentifier(m, byKey, bound, report)
+	if err != nil {
+		return nil, err
 	}
 	e := &BinaryEncoder{
 		name:   m.Name,
@@ -147,6 +120,44 @@ func newBinaryEncoder(m BinaryMessage, report Report) (*BinaryEncoder, error) {
 	return e, nil
 }
 
+// fieldIdentifier returns the identifier of m that a field in byKey holds, or nil when
+// m has none or its identifier fails. It deletes a binding to that field from bound. It
+// passes each error to report.
+func fieldIdentifier(
+	m BinaryMessage,
+	byKey map[icd.FieldKey]icd.BinaryField,
+	bound map[icd.FieldKey]int,
+	report Report,
+) (*icd.FieldIdentifier, error) {
+	if m.Payload.Identifier == nil {
+		return nil, nil
+	}
+	var id icd.FieldIdentifier
+	switch v := m.Payload.Identifier.Variant.(type) {
+	case icd.FieldIdentifier:
+		id = v
+	case icd.CANIdentifier:
+		// A CAN task writes the identifier in the frame, not the payload.
+		return nil, nil
+	default:
+		panic(errors.Newf("codec: unknown identifier %T", v))
+	}
+	if _, _, err := icd.IdentifierBits(id, m.Payload); err != nil {
+		return nil, report(icd.FieldKey{}, errors.Wrap(err, "identifier"))
+	}
+	if _, ok := bound[id.Field]; ok {
+		if err := report(id.Field, errors.Wrapf(
+			validate.ErrValidation,
+			"field %s holds the identifier, so it cannot take a channel",
+			byKey[id.Field].Base().Name,
+		)); err != nil {
+			return nil, err
+		}
+		delete(bound, id.Field)
+	}
+	return &id, nil
+}
+
 func binaryBase(f icd.BinaryField) icd.BaseField { return f.Base().BaseField }
 
 // addField sets field i of e to f, the field of binding, or -1 for none. id is the
@@ -165,25 +176,9 @@ func (e *BinaryEncoder) addField(
 	at := func(key icd.FieldKey, err error) error {
 		return report(key, errors.Wrapf(err, "field %s", b.Name))
 	}
-	field, err := newBinaryEncodeField(f)
+	field, err := newCheckedField(f, binding, m, at)
 	if err != nil {
-		if err = at(icd.FieldKey{}, err); err != nil {
-			return err
-		}
-		field = binaryEncodeField{base: b.BaseField, condition: condition{mux: -1}}
-	} else {
-		if binding >= 0 {
-			if err = field.bind(m.Bindings[binding].DataType); err != nil {
-				if err = at(b.Key, err); err != nil {
-					return err
-				}
-			}
-		}
-		if err = field.bits.CheckLength(m.Payload); err != nil {
-			if err = at(icd.FieldKey{}, err); err != nil {
-				return err
-			}
-		}
+		return err
 	}
 	field.binding = binding
 	if binding >= 0 {
@@ -200,6 +195,41 @@ func (e *BinaryEncoder) addField(
 	e.length = max(e.length, field.bits.End())
 	e.fields[i] = field
 	return nil
+}
+
+// newCheckedField returns the encode field of f, the field of binding of m, or -1 for
+// none. It passes each error to at, with the key of f for one of its binding. It
+// returns a placeholder that every payload holds when the layout of f fails.
+func newCheckedField(
+	f icd.BinaryField,
+	binding int,
+	m BinaryMessage,
+	at func(icd.FieldKey, error) error,
+) (binaryEncodeField, error) {
+	b := f.Base()
+	field, err := newBinaryEncodeField(f)
+	if err != nil {
+		if err = at(icd.FieldKey{}, err); err != nil {
+			return binaryEncodeField{}, err
+		}
+		return binaryEncodeField{
+			base:      b.BaseField,
+			condition: condition{mux: -1},
+		}, nil
+	}
+	if binding >= 0 {
+		if err = field.bind(m.Bindings[binding].DataType); err != nil {
+			if err = at(b.Key, err); err != nil {
+				return binaryEncodeField{}, err
+			}
+		}
+	}
+	if err = field.bits.CheckLength(m.Payload); err != nil {
+		if err = at(icd.FieldKey{}, err); err != nil {
+			return binaryEncodeField{}, err
+		}
+	}
+	return field, nil
 }
 
 // checkSelection refuses a bound field that a fixed multiplexor value never selects,

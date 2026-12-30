@@ -8,22 +8,22 @@
 // included in the file licenses/APL.txt.
 
 import { Select } from "@synnaxlabs/lyra/select";
-import { Status as Base } from "@synnaxlabs/lyra/status";
+import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
 import { VARIANT_ITEMS } from "@/status/variantItems";
 
 export interface SelectMultipleVariantProps extends Omit<
-  Select.MultipleSimpleProps<Base.Variant>,
+  Select.MultipleSimpleProps<Status.Variant>,
   "children" | "resourceName" | "multiple"
 > {}
 
 export const SelectMultipleVariants = (
   props: SelectMultipleVariantProps,
 ): ReactElement => (
-  <Select.Simple<Base.Variant> icon={icon} {...props} multiple resourceName="variant">
+  <Select.Simple<Status.Variant> icon={icon} {...props} multiple resourceName="variant">
     {VARIANT_ITEMS}
   </Select.Simple>
 );
 
-const icon = <Base.Indicator variant="success" />;
+const icon = <Status.Indicator variant="success" />;

@@ -1461,5 +1461,45 @@ describe("Lists", () => {
       release();
       expect(vi.getTimerCount()).toBe(0);
     });
+
+    it("should notify no subscriber that joins a list maintained before the close", async () => {
+      const { table, lists } = setup([rec("1", "a")]);
+      const kept = lists.list({ order: byName });
+      kept.onChange(vi.fn());
+      await kept.retrieve();
+      lists.close();
+      const late = vi.fn();
+      kept.onChange(late);
+      table.set("2", rec("2", "b"));
+      expect(late).not.toHaveBeenCalled();
+    });
+
+    it("should fetch nothing and set no timer for a change after a subscriber joins a search list maintained before the close", async () => {
+      const { table, lists, fetch } = setup([rec("1", "a")]);
+      const kept = lists.list({ searchTerm: "a" });
+      kept.onChange(vi.fn());
+      await kept.retrieve();
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      lists.close();
+      kept.onChange(vi.fn());
+      table.set("2", rec("2", "ab"));
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10 * space.DEFAULT_DEBOUNCE.milliseconds);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("should notify no subscriber that joins a list read but never maintained before the close", async () => {
+      const { table, lists } = setup([rec("1", "a")]);
+      const kept = lists.list({ order: byName });
+      await kept.retrieve();
+      lists.close();
+      const late = vi.fn();
+      kept.onChange(late);
+      table.set("2", rec("2", "b"));
+      expect(late).not.toHaveBeenCalled();
+    });
   });
 });

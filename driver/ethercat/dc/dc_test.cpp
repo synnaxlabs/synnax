@@ -412,7 +412,7 @@ TEST(Resolve, RefusesASYNC1ShiftBeforeSYNC0) {
     };
     const auto err = resolve(mode, x::telem::MILLISECOND).second;
     ASSERT_OCCURRED_AS(err, errors::SLAVE_CONFIG_ERROR);
-    EXPECT_EQ(err.data(), "SYNC1 shift of -100us is under the limit of 0ns");
+    EXPECT_EQ(err.data(), "SYNC1 shift of -100us is under the limit of 0s");
 }
 
 /// @brief it should mark process data with a SYNC0 cycle of 100 us or more, and not

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -34,6 +35,11 @@ var _ = Describe("Code", func() {
 				storage.ErrRefused,
 			),
 			exit.DataRefused,
+		),
+		Entry(
+			"a data folder on a disk that is not connected",
+			errors.Mark(errors.New("not there"), installation.ErrDataMissing),
+			exit.Failure,
 		),
 		Entry(
 			"a Driver that cannot load",
@@ -87,13 +93,18 @@ var _ = Describe("Cause", func() {
 		),
 		Entry(
 			"a full disk that also refuses the data",
-			errors.Mark(diskFull, storage.ErrRefused),
-			installation.DiskFullCause{BaseCause: base(diskFull.Error())},
+			errors.Mark(ErrDiskFull, storage.ErrRefused),
+			installation.DiskFullCause{BaseCause: base(ErrDiskFull.Error())},
 		),
 		Entry(
 			"refused data",
 			errors.Mark(errors.New("newer data"), storage.ErrRefused),
 			installation.DataRefusedCause{BaseCause: base("newer data")},
+		),
+		Entry(
+			"a data folder on a disk that is not connected",
+			errors.Mark(errors.New("not there"), installation.ErrDataMissing),
+			installation.DataMissingCause{BaseCause: base("not there")},
 		),
 		Entry(
 			"a Driver that cannot load",

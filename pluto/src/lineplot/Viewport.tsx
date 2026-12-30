@@ -13,7 +13,6 @@ import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { box, xy } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -22,14 +21,17 @@ import {
 } from "react";
 
 import { CSS } from "@/css";
+import { lineplot } from "@/lineplot/aether";
 import { useContext, useFetchContext } from "@/lineplot/Frame";
 import { Viewport as Base } from "@/viewport";
 
 export interface ViewportProps
   extends
     PropsWithChildren,
-    Base.UseProps,
+    Omit<Base.UseProps, "initial">,
     Pick<Base.MaskProps, "onDragOver" | "onDrop" | "onDragEnter" | "onDragLeave"> {
+  /** The view of the plot when it mounts. A new one resets the plot to it. */
+  initial?: lineplot.PersistedView;
   /** Set while a drag that the plot area can take is in progress. */
   "data-droppable"?: true;
   /** Set while a drag that the plot area can take is over it. */
@@ -39,7 +41,7 @@ export interface ViewportProps
 export const Viewport = ({
   ref,
   children,
-  initial = box.DECIMAL,
+  initial = lineplot.HOME_VIEW,
   onChange,
   "data-droppable": droppable,
   "data-drag-over": dragOver,
@@ -51,6 +53,7 @@ export const Viewport = ({
 }: ViewportProps): ReactElement => {
   const {
     setViewport,
+    openView,
     setViewportElement,
     frameRef,
     closeBreaks,
@@ -65,8 +68,9 @@ export const Viewport = ({
   useLayoutEffect(() => {
     if (initialRef.current !== initial) closeBreaks();
     initialRef.current = initial;
-    setViewport({ box: initial, mode: "zoom", cursor: xy.ZERO, stage: "start" });
-  }, [setViewport, initial]);
+    openView(initial);
+  }, [openView, initial]);
+  const initialBox = lineplot.viewportOf(initial);
 
   const handleChange = (e: Base.UseEvent): void => {
     setViewport(e);
@@ -77,7 +81,7 @@ export const Viewport = ({
     onChange: handleChange,
     selectBound,
     frameRef,
-    initial,
+    initial: initialBox,
     ref,
     ...rest,
   });

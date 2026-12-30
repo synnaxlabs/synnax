@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -18,6 +17,7 @@ import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Pane } from "@/feature/schematic/symbol/edit/pane";
+import { useUpdate } from "@/feature/schematic/symbol/edit/useUpdate";
 import { useValues } from "@/feature/schematic/symbol/edit/useValues";
 
 const path = Schematic.Symbol.formPath;
@@ -45,14 +45,9 @@ export const CommandInspector = ({
   const commands = Form.useFieldValue(path.data.commands);
   const command = commands.find((c) => c.key === key);
   const interactions = Form.useFieldValue(path.data.interactions);
-  const { get, set } = Form.useContext();
+  const update = useUpdate(path.data.commands[key]);
   const values = useValues(command?.state ?? NONE);
   if (command == null) return null;
-  // A late commit of the number field reads the command as it is then.
-  const update = (next: Partial<schematic.symbol.Command>) => {
-    const current = get(path.data.commands[key], { optional: true })?.value;
-    if (current != null) set(path.data.commands[key], { ...current, ...next });
-  };
   // A fixed value starts at the default of an enumeration state, an entry of it.
   const start = (state?: string): number => {
     const found = states.find((s) => s.key === state);
@@ -108,13 +103,10 @@ export const CommandInspector = ({
               triggerProps={{ "aria-label": "State" }}
               footer={
                 !toggled && (
-                  <>
-                    <Divider.Divider x />
-                    <Select.Item<string> itemKey={NONE} textValue="No state">
-                      <Icon.None />
-                      No state
-                    </Select.Item>
-                  </>
+                  <Select.Item<string> itemKey={NONE} textValue="No state">
+                    <Icon.None />
+                    No state
+                  </Select.Item>
                 )
               }
             >

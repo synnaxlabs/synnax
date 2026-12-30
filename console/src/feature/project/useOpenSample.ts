@@ -9,7 +9,7 @@
 
 import { DisconnectedError, type project } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Synnax } from "@synnaxlabs/pluto";
 
 import { create, exists, KEYS } from "@/feature/project/sample";
 import sequence from "@/feature/project/sampleSequence.arc?raw";
@@ -37,7 +37,7 @@ const load = async (store: Session.Store, key: project.Key): Promise<void> => {
  * exists, the callback asks before it resets the sample.
  */
 export const useOpenSample = (): (() => void) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const store = Session.useStore();
   const confirm = Modals.useConfirm();
   const handleError = Status.useErrorHandler();

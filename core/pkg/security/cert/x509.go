@@ -17,7 +17,17 @@ import (
 	"time"
 )
 
-func newBasex509() (*x509.Certificate, error) {
+// caYears is how long a new CA is valid. Each person who trusts a Core trusts its CA,
+// and a new one makes them do it again, so it lasts as long as the Core.
+const caYears = 20
+
+// nodeLifetime is how long a new node certificate is valid. Apple devices refuse one
+// that is valid for more than 825 days.
+const nodeLifetime = 365 * 24 * time.Hour
+
+// newBasex509 returns the common fields of a certificate that is valid from the day
+// before now, for a client whose clock is behind.
+func newBasex509(now time.Time) (*x509.Certificate, error) {
 	sn, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
 		return nil, err
@@ -25,8 +35,7 @@ func newBasex509() (*x509.Certificate, error) {
 	return &x509.Certificate{
 		SerialNumber: sn,
 		Subject:      pkix.Name{CommonName: "Synnax CA"},
-		NotBefore:    time.Now().Add(-time.Hour * 24),
-		NotAfter:     time.Now().Add(time.Hour * 24 * 365),
+		NotBefore:    now.Add(-24 * time.Hour),
 		KeyUsage:     x509.KeyUsageKeyAgreement | x509.KeyUsageDigitalSignature,
 	}, nil
 }

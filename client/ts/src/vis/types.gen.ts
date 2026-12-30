@@ -71,7 +71,7 @@ const stalenessConfigZSchema = z.object({
   /** stalenessTimeout is the span after which the value is considered stale. */
   stalenessTimeout: telem.numericTimeSpanZ
     .check(z.gte(1000000000), z.lte(9007199254740991))
-    .default(5000000000),
+    .default(30000000000),
 });
 type StalenessConfigZSchema = typeof stalenessConfigZSchema;
 export interface StalenessConfigZ extends StalenessConfigZSchema {}
@@ -92,7 +92,6 @@ const readoutConfigZSchema = numericTelemConfigZ.extend(stalenessConfigZ.shape).
   units: z.string().default(""),
   redline: xcolor.scaleZ.prefault({}),
   textColor: zod.nullToUndefined(color.refZ),
-  fillColor: zod.nullToUndefined(color.refZ),
 });
 type ReadoutConfigZSchema = typeof readoutConfigZSchema;
 export interface ReadoutConfigZ extends ReadoutConfigZSchema {}

@@ -66,7 +66,7 @@ def require_named_params[**P, R](
             except TypeError as e:
                 if (
                     "positional argument" in str(e)
-                    and "were given" in str(e)
+                    and " given" in str(e)
                     and not binds(*args, **kwargs)
                 ):
                     func_name = f.__qualname__

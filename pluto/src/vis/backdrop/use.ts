@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import { useEffect } from "react";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
@@ -22,13 +20,11 @@ export interface UseProps extends z.input<typeof backdrop.Backdrop.z> {
  * use fills the shapes on the lower canvas of the view it draws in, under the fills of
  * the view's other elements.
  */
-export const use = ({ aetherKey, ...rest }: UseProps): void => {
-  const memoProps = useMemoDeepEqual(rest);
-  const { setState } = Aether.useLifecycle({
+export const use = ({ aetherKey, ...state }: UseProps): void => {
+  Aether.useUnidirectional({
     aetherKey,
     type: backdrop.Backdrop.TYPE,
     schema: backdrop.Backdrop.z,
-    initialState: memoProps,
+    state,
   });
-  useEffect(() => setState(memoProps), [memoProps, setState]);
 };

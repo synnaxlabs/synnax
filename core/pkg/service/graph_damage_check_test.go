@@ -19,7 +19,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs/errorfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -29,7 +28,6 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -48,7 +46,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/io/fs/testutil/pebblefs"
-	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -264,22 +261,6 @@ var _ = Describe("Check: damage around the upgrade of graph Arcs", func() {
 				Dirname: dir, FS: disk, KVFS: pebblefs.New(disk),
 			}))
 		}
-		// records returns each pair of the key-value store. No Core has it open.
-		records := func() map[string]string {
-			GinkgoHelper()
-			db := MustSucceed(pebble.Open(path.Join(dir, "kv"), &pebble.Options{
-				FS: pebblefs.New(disk), Logger: pebblekv.NewNoopLogger(),
-			}))
-			defer func() { Expect(db.Close()).To(Succeed()) }()
-			it := MustSucceed(db.NewIter(nil))
-			defer func() { Expect(it.Close()).To(Succeed()) }()
-			out := make(map[string]string)
-			for ok := it.First(); ok; ok = it.Next() {
-				out[string(it.Key())] = string(it.Value())
-			}
-			Expect(it.Error()).To(Succeed())
-			return out
-		}
 		// expectUpgraded checks the three Arcs after the upgrade.
 		expectUpgraded := func(ctx context.Context, c core) {
 			GinkgoHelper()
@@ -337,19 +318,8 @@ var _ = Describe("Check: damage around the upgrade of graph Arcs", func() {
 				[]string{"trig", "other", "valve", "flag"},
 				func(cs []channelv1.Channel) { cs[3].DataType = telem.Uint8T },
 			)
-			clockKey, dataKey := hostKeyV062(c.Node, 1), hostKeyV062(c.Node, 2)
-			daqTime := channelv1.Channel{
-				Name: "daq_time", Leaseholder: clockKey.Lease(),
-				LocalKey: clockKey.LocalKey(), LocalIndex: clockKey.LocalKey(),
-				DataType: telem.TimestampT, IsIndex: true,
-			}
-			ai0 = channelv1.Channel{
-				Name: "ai_0", Leaseholder: dataKey.Lease(),
-				LocalKey: dataKey.LocalKey(), LocalIndex: clockKey.LocalKey(),
-				DataType: telem.Float32T,
-			}
-			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](c.DB).
-				Set(ctx, &daqTime, &ai0)).To(Succeed())
+			var daqTime channelv1.Channel
+			daqTime, ai0 = storeV062Clock(ctx, c.Node)
 			valve = storedGraph{name: "Valve", graph: graphWrite(free[0], free[2])}
 			alarm = storedGraph{
 				name: "Alarm", graph: graphCompare(free[0], free[1]),
@@ -373,26 +343,7 @@ var _ = Describe("Check: damage around the upgrade of graph Arcs", func() {
 			for _, info := range MustSucceed(ts.List("")) {
 				Expect(ts.Remove(info.Name())).To(Succeed())
 			}
-			oldKey := func(ch channelv1.Channel, data []byte) oldlayout.Key {
-				return oldlayout.Key{
-					Channel: oldlayout.Channel{
-						Name: ch.Name, DataType: ch.DataType, IsIndex: ch.IsIndex,
-						Key: uint32(ch.Key()), Index: uint32(daqTime.Key()), Version: 3,
-					},
-					Counter: 1,
-					Files:   map[uint16][]byte{1: data},
-					Pointers: []oldlayout.Pointer{{
-						TimeRange: telem.SecondTS.Range(3*telem.SecondTS + 1),
-						File:      1,
-						Size:      uint32(len(data)),
-					}},
-				}
-			}
-			Expect(oldlayout.Write(
-				ts,
-				oldKey(daqTime, telem.NewSeriesSecondsTSV(1, 2, 3).Data),
-				oldKey(ai0, telem.NewSeriesV[float32](10, 20, 30).Data),
-			)).To(Succeed())
+			writeV062Data(ts, daqTime, ai0)
 			disk.Writeback()
 		})
 
@@ -421,9 +372,12 @@ var _ = Describe("Check: damage around the upgrade of graph Arcs", func() {
 							if !strings.HasSuffix(i.Name(), ".log") {
 								return false
 							}
-							f := MustSucceed(
-								disk.Open(path.Join(kv, i.Name()), os.O_RDONLY),
-							)
+							f, err := disk.Open(path.Join(kv, i.Name()), os.O_RDONLY)
+							// The store removes old logs in the background.
+							if errors.Is(err, os.ErrNotExist) {
+								return false
+							}
+							Expect(err).ToNot(HaveOccurred())
 							defer func() { Expect(f.Close()).To(Succeed()) }()
 							b := make([]byte, MustSucceed(f.Stat()).Size())
 							if len(b) > 0 {
@@ -459,7 +413,7 @@ var _ = Describe("Check: damage around the upgrade of graph Arcs", func() {
 					if ended || len(after) >= 8 {
 						return nil
 					}
-					if landed() {
+					if len(after) > 0 || landed() {
 						after = append(after, stops("after the step")...)
 						return nil
 					}
@@ -508,13 +462,15 @@ var _ = Describe("Check: damage around the upgrade of graph Arcs", func() {
 		)
 
 		It("Should give v0.62 its graphs back with an undo", func(ctx SpecContext) {
-			old := records()
+			old := kvRecords(path.Join(dir, "kv"), pebblefs.New(disk))
 			for range 2 {
 				Expect(upgrade(ctx, disk, nothing)).To(Succeed())
 			}
-			Expect(records()).ToNot(Equal(old))
+			Expect(
+				kvRecords(path.Join(dir, "kv"), pebblefs.New(disk)),
+			).ToNot(Equal(old))
 			Expect(MustSucceed(backups(disk).Undo()).Backup.Version).To(Equal(from))
-			Expect(records()).To(Equal(old))
+			Expect(kvRecords(path.Join(dir, "kv"), pebblefs.New(disk))).To(Equal(old))
 			Expect(upgrade(ctx, disk, nothing)).To(Succeed())
 		}, SpecTimeout(time.Minute))
 	})

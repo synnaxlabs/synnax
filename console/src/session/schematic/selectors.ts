@@ -10,15 +10,16 @@
 import { schematic } from "@synnaxlabs/client";
 import {
   Access,
-  type Control,
   type Diagram,
   type Properties,
   Schematic,
+  type Viewport,
 } from "@synnaxlabs/pluto";
 import type { control, record } from "@synnaxlabs/x";
 import { useSelector, useStore } from "react-redux";
 
 import {
+  type Copied,
   type LayersState,
   type LegendState,
   type Lens,
@@ -28,7 +29,6 @@ import {
   type StoreState,
   type ToolbarState,
   type ToolbarTab,
-  type Viewport,
   ZERO_STATE,
 } from "@/session/schematic/slice";
 import { Window } from "@/session/window";
@@ -45,30 +45,25 @@ const createSelector = <R>(selector: (params: KeyedSelectorParams) => R) => {
   return Schematic.Scope.bindHook(useSelect);
 };
 
-const createGetter = <R>(selector: (params: KeyedSelectorParams) => R) => {
-  const useGetter = (): ((args?: { key?: schematic.Key }) => R) => {
-    const store = useStore<StoreState>();
-    const scopeKey = Schematic.Scope.useOptional();
-    return (args) =>
-      selector({
-        state: store.getState(),
-        key: Schematic.Scope.require(args?.key ?? scopeKey),
-      });
-  };
-  return useGetter;
-};
-
 const selectState = ({ state, key }: KeyedSelectorParams): State =>
   Window.selectDocument(state, selectSliceState(state), key) ?? ZERO_STATE;
 
-export const useGet = createGetter(selectState);
+/** @returns a function that reads the state of the schematic when it runs. */
+export const useGet = (): ((args?: { key?: schematic.Key }) => State) => {
+  const store = useStore<StoreState>();
+  const scopeKey = Schematic.Scope.useOptional();
+  return (args) =>
+    selectState({
+      state: store.getState(),
+      key: Schematic.Scope.require(args?.key ?? scopeKey),
+    });
+};
 
-const selectCopied = (state: StoreState): schematic.ElementConfig | null =>
+const selectCopied = (state: StoreState): Copied | null =>
   selectSliceState(state).copied;
 
-/** @returns the config of the element whose properties were copied last, or null. */
-export const useSelectCopied = (): schematic.ElementConfig | null =>
-  useSelector(selectCopied);
+/** @returns the properties copied last, or null. */
+export const useSelectCopied = (): Copied | null => useSelector(selectCopied);
 
 const selectRecentSymbols = (state: StoreState): string[] =>
   selectSliceState(state).recentSymbols;
@@ -76,11 +71,8 @@ const selectRecentSymbols = (state: StoreState): string[] =>
 /** @returns the symbols placed last, in any schematic, newest first. */
 export const useSelectRecentSymbols = (): string[] => useSelector(selectRecentSymbols);
 
-/**
- * @returns a function that reads the config of the element whose properties were
- * copied last, or null, when it runs.
- */
-export const useGetCopied = (): (() => schematic.ElementConfig | null) => {
+/** @returns a function that reads the properties copied last, or null, when it runs. */
+export const useGetCopied = (): (() => Copied | null) => {
   const store = useStore<StoreState>();
   return () => selectCopied(store.getState());
 };
@@ -90,13 +82,8 @@ const selectSelected = (params: KeyedSelectorParams): string[] =>
 
 export const useSelectSelected = createSelector(selectSelected);
 
-const selectControlStatus = (params: KeyedSelectorParams): Control.Status =>
-  selectState(params).control.status;
-
-export const useSelectControlStatus = createSelector(selectControlStatus);
-
 const selectControlIsAcquired = (params: KeyedSelectorParams): boolean =>
-  selectControlStatus(params) === "acquired";
+  selectState(params).control.status === "acquired";
 
 export const useSelectControlIsAcquired = createSelector(selectControlIsAcquired);
 
@@ -149,11 +136,6 @@ export const selectEditable = (params: KeyedSelectorParams): boolean =>
 
 const useSelectEditableBase = createSelector(selectEditable);
 
-const selectFitViewOnResize = (params: KeyedSelectorParams): boolean =>
-  selectState(params).fitViewOnResize;
-
-export const useSelectFitViewOnResize = createSelector(selectFitViewOnResize);
-
 const selectTooltipsDisabled = (params: KeyedSelectorParams): boolean =>
   selectState(params).tooltipsDisabled;
 
@@ -173,14 +155,13 @@ const selectLayers = (params: KeyedSelectorParams): LayersState =>
 
 export const useSelectLayers = createSelector(selectLayers);
 
-export const selectViewport = (params: KeyedSelectorParams): Viewport =>
-  selectState(params).viewport;
+export const selectViewportMode = (params: KeyedSelectorParams): Viewport.Mode =>
+  selectState(params).viewport.mode;
 
-export const useSelectViewport = createSelector(selectViewport);
-export const useGetViewport = createGetter(selectViewport);
+export const useSelectViewportMode = createSelector(selectViewportMode);
 
 export interface UseSelectEditableReturn {
-  isCurrentlyEditable: boolean;
+  editing: boolean;
   canEdit: boolean;
 }
 
@@ -190,6 +171,5 @@ export const useSelectEditable = (args?: {
   const key = Schematic.useKey(args?.key);
   const hasUpdatePermission = Access.useUpdateGranted(schematic.resourceID(key));
   const editable = useSelectEditableBase(args);
-  const isCurrentlyEditable = hasUpdatePermission && editable;
-  return { canEdit: hasUpdatePermission, isCurrentlyEditable };
+  return { canEdit: hasUpdatePermission, editing: hasUpdatePermission && editable };
 };

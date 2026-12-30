@@ -22,6 +22,7 @@ const createDevice = (): ni.device.Device =>
     resourceName: "Mod1",
     model: "PXIe-4300",
     chassis: CHASSIS,
+    hardware: { aiMinRate: 1 },
   });
 
 describe("ni.device reduceAll", () => {
@@ -31,7 +32,7 @@ describe("ni.device reduceAll", () => {
       ni.device.set({ path: ["name"], value: "R" }),
     ]);
     expect(next.name).toBe("R");
-    expect(next.analogInput).toBe(prev.analogInput);
+    expect(next.hardware).toBe(prev.hardware);
   });
 
   it("should set the alias", () => {
@@ -61,9 +62,9 @@ describe("ni.device reduceAll", () => {
 
   it("should decode a nested snake_case path into the camelCase field", () => {
     const { next } = ni.device.reduceAll(createDevice(), [
-      ni.device.set({ path: ["analog_input", "channels", "3"], value: 42 }),
+      ni.device.set({ path: ["hardware", "ai_min_rate"], value: 42 }),
     ]);
-    expect(next.analogInput.channels).toEqual({ 3: 42 });
+    expect(next.hardware?.aiMinRate?.valueOf()).toBe(42);
   });
 
   it("should return an inverse that restores the device", () => {

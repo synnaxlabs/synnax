@@ -462,9 +462,10 @@ class TestLogin:
         first = clusters.get()
         assert first is not None
         other_username = f"cli-{uuid4()}"
-        other = create_user(client, other_username, "password123", empty_role.key)
+        other = create_user(client, other_username, "synnax-password", empty_role.key)
         assert connect.log_in(
-            Scripted(host, port, other_username, "password123", "y").prompt, clusters
+            Scripted(host, port, other_username, "synnax-password", "y").prompt,
+            clusters,
         )
         first_key = sy.auth.api_key_id(first.options.api_key)
         assert first_key in key_ids(client)
@@ -480,10 +481,10 @@ class TestLogin:
         """Should end the session it logged in with once the key is saved."""
         host, port, _, _ = login_info
         username = f"cli-{uuid4()}"
-        user = create_user(client, username, "password123", empty_role.key)
+        user = create_user(client, username, "synnax-password", empty_role.key)
         subject = sy.user.resource_id(user.key)
         assert connect.log_in(
-            Scripted(host, port, username, "password123", "y").prompt, clusters
+            Scripted(host, port, username, "synnax-password", "y").prompt, clusters
         )
         assert client.auth.sessions.retrieve([subject]) == []
         client.users.delete(user.key)
@@ -498,11 +499,11 @@ class TestLogin:
         """Should end the session it logged in with when the config write fails."""
         host, port, _, _ = login_info
         username = f"cli-{uuid4()}"
-        user = create_user(client, username, "password123", empty_role.key)
+        user = create_user(client, username, "synnax-password", empty_role.key)
         subject = sy.user.resource_id(user.key)
         block_config_writes(clusters)
         assert not connect.log_in(
-            Scripted(host, port, username, "password123", "y").prompt, clusters
+            Scripted(host, port, username, "synnax-password", "y").prompt, clusters
         )
         assert client.auth.sessions.retrieve([subject]) == []
         client.users.delete(user.key)

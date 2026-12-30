@@ -121,7 +121,7 @@ export const parseSVG = (svg: string): SVGSVGElement | null => {
 
 /// VISUAL_ELEMENTS are the SVG tags that carry paint (fill/stroke) and therefore
 /// participate in region extraction and color normalization.
-export const VISUAL_ELEMENTS = [
+const VISUAL_ELEMENTS = [
   "path",
   "rect",
   "circle",
@@ -155,7 +155,7 @@ export const isRendered = (el: Element): boolean => {
 
 /// collectVisualElements returns every painted shape in the tree, skipping shapes that
 /// live inside non-rendering containers (defs, clipPath, mask, ...).
-export const collectVisualElements = (svg: Element): SVGElement[] =>
+const collectVisualElements = (svg: Element): SVGElement[] =>
   VISUAL_ELEMENTS.flatMap((tag) =>
     Array.from(svg.querySelectorAll<SVGElement>(tag)),
   ).filter(isRendered);
@@ -177,7 +177,7 @@ const parsePaint = (paint: string): color.Color | undefined => {
 };
 
 /**
- * Resolves an SVG paint value to a Color. A missing or unparseable paint reads as
+ * Resolves an SVG paint value to a Color. A missing or unparsable paint reads as
  * fully transparent, which is how an unpainted element renders.
  */
 const normalizeColor = (colorStr: string | null | undefined): color.Color => {
@@ -199,29 +199,15 @@ const REGION_ID_ATTRIBUTE = "data-region-id";
 const hasName = (el: Element): boolean =>
   el.id.length > 0 || (el.getAttribute(REGION_ID_ATTRIBUTE) ?? "") !== "";
 
-/** Returns a CSS selector that matches the element within its SVG. */
-export const selector = (element: Element): string => {
-  if (element.id) return `#${CSS.escape(element.id)}`;
-  const dataRegionId = element.getAttribute(REGION_ID_ATTRIBUTE);
-  if (dataRegionId) return `[data-region-id="${CSS.escape(dataRegionId)}"]`;
-  if (element.classList.length > 0)
-    return `.${Array.from(element.classList, CSS.escape).join(".")}`;
-  const tagName = element.tagName.toLowerCase();
-  const parent = element.parentElement;
-  if (!parent) return tagName;
-  let index = 1;
-  let sibling = element.previousElementSibling;
-  while (sibling) {
-    if (sibling.tagName.toLowerCase() === tagName) index++;
-    sibling = sibling.previousElementSibling;
-  }
-  const parentSelector =
-    parent.tagName.toLowerCase() === "svg"
-      ? ""
-      : parent instanceof SVGElement
-        ? `${selector(parent)} > `
-        : "";
-  return `${parentSelector}${tagName}:nth-of-type(${index})`;
+/**
+ * @returns the selector of the id or data-region-id of shape.
+ * @throws if shape has neither. {@link nameAll} gives one to every shape.
+ */
+export const nameOf = (shape: Element): string => {
+  if (shape.id.length > 0) return `#${CSS.escape(shape.id)}`;
+  const regionID = shape.getAttribute(REGION_ID_ATTRIBUTE) ?? "";
+  if (regionID === "") throw new Error(`the ${shape.localName} has no name`);
+  return `[${REGION_ID_ATTRIBUTE}="${CSS.escape(regionID)}"]`;
 };
 
 /** Region is a part of a drawing whose elements share one stroke and fill color. */
@@ -233,6 +219,10 @@ export interface Region {
   fillColor: color.Color;
 }
 
+/**
+ * Groups the shapes of a drawing by their colors.
+ * @throws if a shape has no name. {@link normalizeSVG} gives one to every shape.
+ */
 export const extract = (svgElement: SVGElement): Region[] => {
   const visualElements = collectVisualElements(svgElement);
   const groups = new Map<string, ElementGroup>();
@@ -244,7 +234,7 @@ export const extract = (svgElement: SVGElement): Region[] => {
       .elements.push(element);
   });
   return Array.from(groups.values()).map((group, index) => {
-    const selectors = group.elements.map(selector);
+    const selectors = group.elements.map(nameOf);
     const uniqueSelectors = unique.unique(selectors);
     const regionIndex = index + 1;
     return {
@@ -356,15 +346,6 @@ export const nameAll = (markup: string): string => {
   return new XMLSerializer().serializeToString(root);
 };
 
-/**
- * @returns the selector of the id or data-region-id of shape.
- * @throws if shape has neither. {@link nameAll} gives one to every shape.
- */
-export const nameOf = (shape: Element): string => {
-  if (!hasName(shape)) throw new Error(`the ${shape.localName} has no name`);
-  return selector(shape);
-};
-
 /// normalizeElement rewrites an SVG in place into the canonical symbol form: every
 /// painted element's effective fill and stroke (resolved via resolveColors) are
 /// flattened onto presentation attributes, <style> blocks are removed, and each shape
@@ -398,7 +379,7 @@ const paintToAttribute = (computed: string): string | null => {
   if (trimmed.startsWith("url(")) return trimmed;
   if (trimmed === "none") return "none";
   const parsed = parsePaint(trimmed);
-  // Fall back to the raw computed value for anything unparseable (e.g. context-fill);
+  // Fall back to the raw computed value for anything unparsable (e.g. context-fill);
   // it remains a valid presentation-attribute value.
   return parsed == null ? trimmed : color.hex(parsed);
 };

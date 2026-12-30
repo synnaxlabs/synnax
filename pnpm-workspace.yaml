@@ -22,7 +22,6 @@ packages:
   - pluto
   - site/common
   - site/docs
-  - site/foundation
   - site/portal
   - site/www
   - studio
@@ -52,8 +51,9 @@ lockfile:
 overrides:
   # GHSA-9wv6-86v2-598j. Lift when @vercel/routing-utils ships a fixed version.
   '@vercel/routing-utils>path-to-regexp': 6.3.0
-  # GHSA-g3hv-75wg-m249 and GHSA-3924-r96c-gp9w. Lift when vsce moves to it.
-  minimatch@10: ^11.0.10
+  # GHSA-g3hv-75wg-m249, GHSA-3924-r96c-gp9w, and GHSA-p9q2-3w37-w9wr. Lift when vsce
+  # moves to it.
+  minimatch@10: ^11.0.25
   # GHSA-72fp-85cc-g945 and others. node-pre-gyp 2.0.3 asks for tar 7, but loads it
   # only in its install and package commands, which @vercel/nft never calls. Lift when
   # node-pre-gyp allows tar 8.
@@ -175,8 +175,7 @@ catalog:
   astro: ^7.5.2
   # Pinned: a compiler upgrade can change what gets memoized.
   babel-plugin-react-compiler: 1.0.0
-  compromise: ^14.22.0
-  compromise-dates: ^3.13.0
+  cspell: ^9.8.0
   d3-scale: ^4.0.3
   d3-time: ^3.1.1
   dompurify: ^3.5.2
@@ -202,7 +201,7 @@ catalog:
   mathjs: ^15.3.0
   mdast-util-gfm: ^3.1.0
   mdast-util-to-markdown: ^2.2.6
-  playwright: ^1.66.0
+  playwright: ^1.66.1
   pluralize: ^8.0.0
   postcss: ^8.5.35
   postcss-html: ^2.0.1
@@ -258,8 +257,6 @@ catalogs:
 # Dependencies do not install agent skills into the repository.
 permissions:
   '@reduxjs/toolkit':
-    skills: false
-  compromise:
     skills: false
   posthog-js:
     skills: false

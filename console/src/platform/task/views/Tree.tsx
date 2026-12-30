@@ -40,24 +40,17 @@ export interface ChannelIconProps {
   channel: deep.Target<channel.Key>;
   /** Deploying the task skips the channel. */
   skipped: boolean;
-  /** Deploying the task replaces the channel with a new one. */
-  replaced?: boolean;
-  /** The stored channel that deploying keeps when the form has none, or 0. */
-  stored?: channel.Key;
 }
 
 /** Marks a tree item whose channel deploying creates, or whose channel is gone. */
 export const ChannelIcon = ({
   channel,
   skipped,
-  replaced = false,
-  stored = 0,
 }: ChannelIconProps): ReactElement | null => {
   // A path through a union variant that the form does not hold has no channel.
-  const own = Form.useFieldValue(channel, { optional: true });
-  const key = primitive.isNonZero(own) ? own : stored;
+  const key = Form.useFieldValue(channel, { optional: true });
   const result = Channel.useResultName(primitive.isNonZero(key) ? { key } : null);
-  if (replaced || !primitive.isNonZero(key))
+  if (!primitive.isNonZero(key))
     return skipped ? null : (
       <Message
         variant="info"
@@ -142,10 +135,6 @@ export interface TreeFieldItemProps extends Tree.ItemRenderProps<string> {
   off: boolean;
   /** Deploying the task skips the channel. */
   skipped: boolean;
-  /** Deploying the task replaces the channel with a new one. */
-  replaced?: boolean;
-  /** The stored channel that deploying keeps when the form has none, or 0. */
-  stored?: channel.Key;
   /** Trails the label, such as an enabled checkbox. */
   children?: ReactNode;
 }
@@ -157,8 +146,6 @@ export const TreeFieldItem = ({
   channel,
   off,
   skipped,
-  replaced,
-  stored,
   children,
   ...props
 }: TreeFieldItemProps): ReactElement => (
@@ -172,14 +159,7 @@ export const TreeFieldItem = ({
     >
       {label === "" ? emptyLabel : label}
     </Text.Text>
-    {channel != null && (
-      <ChannelIcon
-        channel={channel}
-        skipped={skipped}
-        replaced={replaced}
-        stored={stored}
-      />
-    )}
+    {channel != null && <ChannelIcon channel={channel} skipped={skipped} />}
     {children}
   </Tree.Item>
 );
@@ -236,7 +216,6 @@ export const TreeList = ({
       </Menu.ContextMenu>
       {!isPreview && (
         <Button.CreateListItem
-          size="small"
           onClick={onAdd}
           disabled={addDisabled || addDisabledReason != null}
           tooltip={addDisabledReason}

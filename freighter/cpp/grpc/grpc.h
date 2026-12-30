@@ -28,14 +28,13 @@
 #include "grpcpp/security/tls_certificate_provider.h"
 #include "grpcpp/security/tls_certificate_verifier.h"
 #include "grpcpp/security/tls_credentials_options.h"
+#include "openssl/err.h"
+#include "openssl/pem.h"
+#include "openssl/x509.h"
 
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/fs/fs.h"
-
-#include "openssl/err.h"
-#include "openssl/pem.h"
-#include "openssl/x509.h"
 
 namespace freighter::grpc {
 namespace priv {
@@ -259,6 +258,9 @@ public:
             GRPC_ARG_MAX_RECONNECT_BACKOFF_MS,
             static_cast<int>(MAX_RECONNECT_BACKOFF.count())
         );
+        // The server bounds its messages. With the default of 4 MiB, a call that reads
+        // a longer sample fails each time.
+        args.SetMaxReceiveMessageSize(-1);
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
         return {channel, x::errors::NIL};
