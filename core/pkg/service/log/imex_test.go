@@ -525,8 +525,20 @@ var _ = Describe("ImEx", func() {
 						return textSvc.NewWriter(tx).Delete(ctx, style.Key)
 					})).To(Succeed())
 				}
-				env = WireRoundTrip(env)
-				_, res := importAndRetrieve(ctx, env)
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
+					return err
+				})).To(Succeed())
+				var res log.Log
+				Expect(svc.NewRetrieve().
+					Where(log.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
 				want := texttestutil.Builtin("Label")
 				if held {
 					want = texttestutil.Ref(style)

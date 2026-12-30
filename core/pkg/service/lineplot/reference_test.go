@@ -332,8 +332,11 @@ var _ = Describe("Text style references", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &plot)
 			})).To(Succeed())
-			Expect(textSvc.Uses(ctx, db.OpenSnapshot(ctx), gone.Key)).
-				To(Equal([]resource.ID{plot.ResourceID()}))
+			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				Expect(textSvc.Uses(ctx, snap, gone.Key)).
+					To(Equal([]resource.ID{plot.ResourceID()}))
+				return nil
+			})).To(Succeed())
 			rec := &Recorder[lineplot.Key, lineplot.Action]{}
 			DeferCleanup(svc.OnAction(rec.Record))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
