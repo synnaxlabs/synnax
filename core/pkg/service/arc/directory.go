@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -75,7 +76,9 @@ func (w Writer) ApplyDirectory(
 	var (
 		added []directory.Action
 		moved bool
-		proj  *project.Key
+		// pathChanged is false for a new name alone, which no import path holds.
+		pathChanged bool
+		proj        *project.Key
 	)
 	if err := w.directories.NewWriter(w.tx).Update(ctx, key, func(
 		d directory.Directory,
@@ -105,6 +108,8 @@ func (w Writer) ApplyDirectory(
 			added = append(added, newDirectoryProjectAction(at.project))
 		}
 		moved, proj = !sameProject(at.project, d.Project), at.project
+		pathChanged = moved || next.Handle != d.Handle ||
+			at.directory != lo.FromPtr(d.Parent)
 		next.Parent, next.Project = &at.directory, at.project
 		return next, nil
 	}); err != nil {
@@ -114,7 +119,9 @@ func (w Writer) ApplyDirectory(
 	if len(added) > 0 {
 		w.directoryDispatcher.WithDispatchKey("").Attach(w.tx, key, added...)
 	}
-	w.pathChanges.Add(w.tx, struct{}{})
+	if pathChanged {
+		w.pathChanges.Add(w.tx, struct{}{})
+	}
 	if !moved {
 		return nil
 	}

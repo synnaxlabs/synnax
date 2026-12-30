@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/handle"
-	"github.com/synnaxlabs/x/set"
 )
 
 // FillHandles gives each stored Arc and directory with no handle one from its name. An
@@ -65,7 +64,7 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 		if u.turn == turnNamed {
 			e.handle = e.name
 		} else {
-			e.handle = s.neighborsOf(at, beside[at.directory]).freeHandle(e)
+			e.handle = w.neighborsAmong(at, beside[at.directory], e.id).freeHandle(e)
 		}
 		beside[at.directory] = append(beside[at.directory], e)
 		if err := w.storeHandle(ctx, e); err != nil {
@@ -73,20 +72,6 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 		}
 	}
 	return nil
-}
-
-// neighborsOf returns the entries of beside that share names with an entry at.
-func (s *Service) neighborsOf(at placement, beside []entry) neighbors {
-	near := neighbors{at: at, reserved: make(set.Set[string])}
-	if at.directory == s.root {
-		near.reserved = s.reserved
-	}
-	for _, e := range beside {
-		if meets(e.project, at.project) {
-			near.entries = append(near.entries, e)
-		}
-	}
-	return near
 }
 
 // turn is when an entry chooses its handle in FillHandles.

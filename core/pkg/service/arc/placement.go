@@ -300,22 +300,29 @@ func (w Writer) neighbors(
 		Exec(ctx, w.tx); err != nil {
 		return neighbors{}, err
 	}
+	beside := make([]entry, 0, len(arcs)+len(dirs))
+	for _, a := range arcs {
+		beside = append(beside, arcEntry(a))
+	}
+	for _, d := range dirs {
+		beside = append(beside, directoryEntry(d))
+	}
+	return w.neighborsAmong(at, beside, id), nil
+}
+
+// neighborsAmong returns what neighbors does from beside, the entries of the directory
+// of at.
+func (w Writer) neighborsAmong(at placement, beside []entry, id resource.ID) neighbors {
 	near := neighbors{at: at}
 	if at.directory == w.root {
 		near.reserved = w.reserved
 	}
-	add := func(e entry) {
+	for _, e := range beside {
 		if e.id != id && meets(e.project, at.project) {
 			near.entries = append(near.entries, e)
 		}
 	}
-	for _, a := range arcs {
-		add(arcEntry(a))
-	}
-	for _, d := range dirs {
-		add(directoryEntry(d))
-	}
-	return near, nil
+	return near
 }
 
 // meets reports whether entries of the projects a and b beside each other share names
