@@ -85,10 +85,12 @@ export const List = <C extends Channel>({
     <ChannelList<C>
       {...rest}
       rowErrors={
-        rowErrors && {
-          ...rowErrors,
-          fields: { ...rowErrors.fields, ...CHANNEL_FIELDS },
-        }
+        rowErrors == null
+          ? undefined
+          : {
+              ...rowErrors,
+              fields: { ...rowErrors.fields, ...CHANNEL_FIELDS },
+            }
       }
       header={
         map != null ? (
