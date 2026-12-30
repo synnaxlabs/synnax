@@ -10,8 +10,6 @@
 package cesium_test
 
 import (
-	"strings"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,47 +17,11 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/testutil"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
-
-// logSyncFS fails the next sync of a log file once armed, after the write of its frame,
-// as a disk that fails an fsync does.
-type logSyncFS struct {
-	xfs.FS
-	armed, failed *atomic.Bool
-}
-
-func (f logSyncFS) Sub(name string) (xfs.FS, error) {
-	if name != "" {
-		return f.FS.Sub(name)
-	}
-	return f, nil
-}
-
-func (f logSyncFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") {
-		return file, err
-	}
-	return logSyncFile{File: file, fs: f}, nil
-}
-
-type logSyncFile struct {
-	xfs.File
-	fs logSyncFS
-}
-
-func (f logSyncFile) Sync() error {
-	if f.fs.armed.CompareAndSwap(true, false) {
-		f.fs.failed.Store(true)
-		return errors.New("disk failed")
-	}
-	return f.File.Sync()
-}
 
 var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 	It("Should read every live sample after the restart that the failed log needs",
@@ -70,7 +32,11 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 				n                      = 1 << 19
 			)
 			mem := xfs.NewMem()
-			fs := logSyncFS{FS: mem, armed: &atomic.Bool{}, failed: &atomic.Bool{}}
+			var (
+				faults syncFaults
+				errs   errorLog
+			)
+			fs := syncFaultFS{FS: mem, faults: &faults}
 			fake := timetestutil.NewClock(time.Unix(0, 0))
 			open := func(fs xfs.FS) *cesium.DB {
 				GinkgoHelper()
@@ -80,6 +46,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 					cesium.WithFS(fs),
 					heldIdentity(fs),
 					cesium.WithClock(fake),
+					errs.handler(),
 					cesium.WithGCConfig(rewrite.GCConfig{Rate: 1 << 20}),
 				))
 			}
@@ -134,19 +101,19 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 				stamp(0).Range(stamp(1<<17)),
 			)).To(Succeed())
 			Eventually(fake.Pending).Should(Equal(2))
-			fs.armed.Store(true)
-			Eventually(func() bool {
+			faults.logSyncs.Store(true)
+			Eventually(func() []error {
 				fake.Advance(time.Second)
-				return fs.failed.Load()
-			}).Should(BeTrue())
+				return errs.sent()
+			}).Should(ContainElement(MatchError(cesium.ErrLogSyncFailed)))
 			// The log fails at the sync of the entry of the Replace, after the write of
 			// its frame.
-			failure := MatchError(SatisfyAll(
-				ContainSubstring(
+			failure := SatisfyAll(
+				MatchError(ContainSubstring(
 					"log 1 failed, and no entry is durable until a restart",
-				),
-				ContainSubstring("disk failed"),
-			))
+				)),
+				MatchError(errSyncFault),
+			)
 			Expect(stop()).To(failure)
 			Expect(db.Close(ctx)).To(failure)
 			// A restart reads the log as the failed sync left it.
