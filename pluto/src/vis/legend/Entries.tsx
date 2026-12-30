@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { color } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Color } from "@synnaxlabs/lyra/color";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -16,7 +16,12 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
-import { type color, compare, type optional, type state } from "@synnaxlabs/x";
+import {
+  type color as xcolor,
+  compare,
+  type optional,
+  type state,
+} from "@synnaxlabs/x";
 import {
   type HTMLAttributes,
   memo,
@@ -26,11 +31,16 @@ import {
   useRef,
 } from "react";
 
+import { Color } from "@/color";
 import { CSS } from "@/css";
 
 export interface EntryData {
   /** The color of the swatch. An entry with no color has no swatch. */
-  color?: color.Crude;
+  color?: xcolor.Crude;
+  /** The stored reference that color comes from. Absent when the theme picks color. */
+  pickedColor?: color.Ref;
+  /** The color that the theme picks when the user picks Auto. Defaults to color. */
+  autoColor?: xcolor.Crude;
   key: string;
   label: string;
   visible: boolean;
@@ -46,7 +56,8 @@ export interface EntriesProps {
   allowVisibleChange?: boolean;
   background?: Theming.Shade;
   data: optional.Optional<EntryData, "visible">[];
-  onColorChange?: (key: string, color: color.Color) => void;
+  /** Called with undefined when the user picks Auto. */
+  onColorChange?: (key: string, color?: color.Ref) => void;
   onLabelChange?: (key: string, label: string) => void;
   /**
    * Called when the user toggles the visibility of an entry. isolated is true when the
@@ -148,7 +159,17 @@ const Entry = ({
   background,
   ...rest
 }: EntryProps): ReactElement => {
-  const { color, key, label, visible, start, end, faded = false } = entry;
+  const {
+    color: shownColor,
+    pickedColor,
+    autoColor,
+    key,
+    label,
+    visible,
+    start,
+    end,
+    faded = false,
+  } = entry;
   const hover = useHover(key, onHoverChange);
   return (
     <Flex.Box
@@ -166,17 +187,22 @@ const Entry = ({
       {...rest}
     >
       <Flex.Box align="center" gap="small" x className={CSS.BE("legend-entry", "body")}>
-        {color != null && (
+        {shownColor != null && (
           <Color.Swatch
             draggable={false}
-            onChange={onColorChange == null ? undefined : (c) => onColorChange(key, c)}
+            onChange={
+              onColorChange == null
+                ? undefined
+                : (c?: color.Ref) => onColorChange(key, c)
+            }
             size="tiny"
             variant="text"
-            value={color}
+            value={pickedColor}
+            fallback={autoColor ?? shownColor}
             onVisibleChange={onColorPickerVisibleChange}
           />
         )}
-        {(start != null || (indented && color == null)) && (
+        {(start != null || (indented && shownColor == null)) && (
           <span className={CSS.BE("legend-entry", "start")}>{start}</span>
         )}
         <Text.MaybeEditable

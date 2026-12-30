@@ -180,11 +180,11 @@ const useLinesBase = (params: KeyParams): DerivedLine[] => {
   }));
 };
 
-const useRangeColorsBase = (params: KeyParams): xcolor.Color[] => {
+const useRangeColorsBase = (params: KeyParams): ResolvedColor[] => {
   const stored = useRanges(params).map((r) => r.color);
   const series = Color.useSeries();
   const auto = autoKeys(stored, seriesKeys(series));
-  return useResolvedColors(stored, auto, series).map((r) => r.color);
+  return useResolvedColors(stored, auto, series);
 };
 
 /**

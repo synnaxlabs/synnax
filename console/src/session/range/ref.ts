@@ -10,7 +10,6 @@
 import type { ranger } from "@synnaxlabs/client";
 import { type LinePlot, Ranger } from "@synnaxlabs/pluto";
 import {
-  type color,
   dynamicWindow,
   staticWindow,
   TimeSpan,
@@ -92,7 +91,7 @@ const windowLabel = (w: Window): string =>
  */
 export const useResolveRanges = (
   refs: ranger.Ref[],
-  colors: color.Crude[],
+  colors: Pick<LinePlot.ResolvedColor, "color" | "pickedColor">[],
 ): LinePlot.RangeSpec[] => {
   const keys = refs.filter((r) => r.variant === "key").map((r) => r.key);
   const { data } = Ranger.useResultMultiple(keys.length === 0 ? null : { keys });
@@ -105,7 +104,8 @@ export const useResolveRanges = (
           key: windowKey(window),
           window,
           label: windowLabel(window),
-          color: colors[i],
+          color: colors[i].color,
+          pickedColor: colors[i].pickedColor,
           zero:
             window.variant === "static"
               ? TimeStamp.z.parse(window.timeRange.start)
@@ -121,7 +121,8 @@ export const useResolveRanges = (
         key: r.key,
         window: staticWindow(range.timeRange),
         label: range.name,
-        color: colors[i],
+        color: colors[i].color,
+        pickedColor: colors[i].pickedColor,
         zero: t0 ?? range.timeRange.start,
         customZero: t0 != null,
       },

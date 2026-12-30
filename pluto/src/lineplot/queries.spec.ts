@@ -659,7 +659,7 @@ describe("lineplot queries", () => {
       );
     });
 
-    it("useRangeColors resolves the stored color of each range", async () => {
+    it("useRangeColors resolves the stored and the auto color of each range", async () => {
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
         colors: LinePlot.useRangeColors({ key: created.key }),
@@ -682,8 +682,13 @@ describe("lineplot queries", () => {
       });
       const series = (await retrieveSeries()).map((c) => c.light);
       // The auto color resolves once the series colors load.
-      await waitFor(() => expect(series).toContainEqual(result.current.colors[1]));
-      expect(result.current.colors[0]).toEqual(red);
+      await waitFor(() =>
+        expect(series).toContainEqual(result.current.colors[1].color),
+      );
+      expect(result.current.colors[0]).toMatchObject({
+        color: red,
+        pickedColor: { type: "fixed", value: red },
+      });
     });
 
     it("useYAxisChannels returns one axis's channels and updates after setChannels", async () => {
@@ -1785,7 +1790,7 @@ describe("lineplot queries", () => {
       entry(
         "useRangeColors",
         (key) => LinePlot.useRangeColors({ key }),
-        (c) => c[0],
+        (c) => c[0]?.color,
       ),
     ];
 
