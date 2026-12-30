@@ -17,9 +17,9 @@ nothing that the agent wrote. From the checkout that the agent started on, it ap
 change.patch, pushes it as one commit to the branch, and opens a review/human pull
 request with title.txt, body.md, and images/. The agent writes title.txt last, so with
 no title there is no pull request, and the issue gets comment.md instead. It opens no
-pull request for a change to PROTECTED. With --failed, for an agent job that failed with
-no finished work, it says so once per run, without DONE: Agent - Requeue can run that
-job again.
+pull request for a change to a file that runs in CI or steers a later agent. With
+--failed, for an agent job that failed with no finished work, it says so once per run,
+without DONE: Agent - Requeue can run that job again.
 
 The branch name ends in a hash of the change, so a rerun finds the branch and the pull
 request of an attempt that failed halfway.
@@ -45,13 +45,25 @@ import gh
 from flake_agent import DONE
 
 LABEL = "review/human"
-PROTECTED = (
-    ".github/workflows/",
-    ".github/agents/",
-    ".github/scripts/",
-    ".github/actions/",
-    "infra/agent-cli/",
+PROTECTED = (".githooks/", ".github/", "docs/agents/", "infra/agent-cli/")
+# The lists that a check makes a normal code change keep up to date.
+LISTS = (
+    ".github/dead-code-py.json",
+    ".github/exports-go.json",
+    ".github/exports-go/",
+    ".github/exports-py.json",
 )
+# The files and folders that an agent CLI loads from any folder of a checkout.
+AGENT_CONFIG = {
+    ".agents",
+    ".claude",
+    ".codex",
+    ".mcp.json",
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "CLAUDE.local.md",
+    "CLAUDE.md",
+}
 # GitHub refuses a longer body or title.
 MAX_TEXT = 60_000
 MAX_TITLE = 200
@@ -78,6 +90,13 @@ def apply(patch: Path) -> list[str]:
     git("apply", "--index", "--binary", str(patch))
     names = git("diff", "--cached", "--name-only", "--no-renames", "-z")
     return [name for name in names.split("\0") if name]
+
+
+def is_protected(path: str) -> bool:
+    """Tells whether the path runs in CI or steers a later agent."""
+    if path.startswith(LISTS):
+        return False
+    return path.startswith(PROTECTED) or not AGENT_CONFIG.isdisjoint(path.split("/"))
 
 
 def pull_body(handoff: Path, *, issue: int, run_url: str, store: Store) -> str:
@@ -135,7 +154,7 @@ def deliver(
         return comment(
             text or "The agent ended with no finished change and no comment."
         )
-    protected = [path for path in paths if path.startswith(PROTECTED)]
+    protected = [path for path in paths if is_protected(path)]
     if protected:
         names = ", ".join(f"`{path}`" for path in protected)
         return comment(

@@ -215,6 +215,18 @@ class TestComment:
             ".github/agents/setup.sh",
             ".github/scripts/fork_approved.sh",
             ".github/actions/setup-uv/action.yaml",
+            ".github/labeler.yml",
+            ".github/flakes.json",
+            ".githooks/pre-commit",
+            ".claude/settings.json",
+            "console/.claude/skills/x/SKILL.md",
+            ".agents/skills/x/SKILL.md",
+            ".codex/config.toml",
+            ".mcp.json",
+            "AGENTS.md",
+            "x/go/AGENTS.md",
+            "pluto/CLAUDE.md",
+            "docs/agents/testing.md",
             "infra/agent-cli/package.json",
         ],
     )
@@ -226,6 +238,23 @@ class TestComment:
         assert f"`{name}`" in job.comments[0]
         assert job.pulls == []
         assert job.branches == []
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            ".github/dead-code-py.json",
+            ".github/exports-go.json",
+            ".github/exports-go/sy-1-plot.json",
+            ".github/exports-py.json",
+            "docs/tech/rfc/0001-agents.md",
+            "scripts/tests/test_fix.py",
+        ],
+    )
+    def test_should_open_a_pull_request_for_a_file_that_steers_no_agent(
+        self, job: Job, name: str
+    ) -> None:
+        job.change(name)
+        assert job.run() == "https://pull"
 
 
 class TestWorkflow:
