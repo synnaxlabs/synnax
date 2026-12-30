@@ -229,6 +229,15 @@ describe("Cache", () => {
       expect(changed).toHaveLength(3);
     });
 
+    it("should report a table that is created after the subscription", () => {
+      const cache = makeEngine();
+      const handler = vi.fn();
+      cache.onRecordChange(handler);
+      const docs = cache.createTable<string, Doc>({ name: "docs" });
+      docs.set("a", { key: "a", name: "first" });
+      expect(handler).toHaveBeenCalledExactlyOnceWith("a");
+    });
+
     it("should leave out a record that a fetch finds", async () => {
       const cache = makeEngine();
       const docs = cache.createTable<string, Doc>({
