@@ -51,7 +51,7 @@ done
 # The image joins every action key, so the remote cache never serves a tool that a host
 # build linked against a newer glibc, or an LTO object from another GCC. Binaries link
 # libstdc++ and libgcc statically, so they do not depend on the copies that a system
-# ships. Bazel's toolchain names -lstdc++ itself, so -static-libstdc++ alone has no
+# ships. Bazel's toolchain names the library itself, so -static-libstdc++ alone has no
 # effect. An -O3 compile of a Driver file takes up to 2 GB, so eight at once fill the 16
 # GB of an Ubuntu build bot. Bazel rates a compile at a fixed small amount of memory, so
 # only --jobs limits them.
