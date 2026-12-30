@@ -14,8 +14,10 @@
 // records share one.
 //
 // A schema describes the record at its current version, as a file holds it. It leaves
-// out a field with `@go imex omit`, the key of the record, and each reference to where
-// the record sits. A field that holds the key of another record holds its path.
+// out a field with `@go imex omit`, the key and the handle of the record, and each
+// reference to where the record sits. A field that holds the key of another record
+// holds
+// its path.
 package jsonschema
 
 import (
