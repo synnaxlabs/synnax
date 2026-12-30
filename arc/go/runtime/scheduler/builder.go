@@ -242,7 +242,7 @@ func (b *builder) build(prog ir.IR) *Scheduler {
 		if !ok {
 			continue
 		}
-		if prog.Nodes[target].TakesChannel(edge.Target.Param) {
+		if prog.Nodes[target].WritesThrough(edge.Target.Param) {
 			continue
 		}
 		conditional := edge.Kind == ir.EdgeKindConditional

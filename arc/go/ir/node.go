@@ -18,7 +18,7 @@ import (
 )
 
 // IsEntryNode reports whether n is an entry node: it reads no channels and has no
-// incoming edges, except the ones that name the channel of an input. Entry nodes fire
+// incoming edges, except the ones that name a channel that it writes. Entry nodes fire
 // once per activation.
 func (n Node) IsEntryNode(edges Edges) bool {
 	if len(n.Channels.Read) > 0 {
@@ -26,16 +26,19 @@ func (n Node) IsEntryNode(edges Edges) bool {
 	}
 	for i := range edges {
 		target := &edges[i].Target
-		if target.Node == n.Key && !n.TakesChannel(target.Param) {
+		if target.Node == n.Key && !n.WritesThrough(target.Param) {
 			return false
 		}
 	}
 	return true
 }
 
-// TakesChannel reports whether the input param of n names a channel. An edge into it
-// gives the channel to n and never runs n.
-func (n Node) TakesChannel(param string) bool {
+// WritesThrough reports whether the input param of n names a channel and n reads no
+// channel. An edge into param then gives n the channel to write and never runs n.
+func (n Node) WritesThrough(param string) bool {
+	if len(n.Channels.Read) > 0 {
+		return false
+	}
 	for i := range n.Inputs {
 		if n.Inputs[i].Name == param {
 			return n.Inputs[i].Type.Kind == types.KindChan

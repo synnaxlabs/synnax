@@ -634,6 +634,20 @@ TEST(IRTest, testIRToStringMultipleEntriesTreeIndentation) {
     ASSERT_NE(str.find("n2.output => n1.input"), std::string::npos);
 }
 
+/// @brief it should tell an input that names a channel to write from other inputs
+TEST(IRTest, testWritesThrough) {
+    Node n;
+    ASSERT_FALSE(writes_through(n, "target"));
+    n.inputs.push_back(types::Param{.name = "target"});
+    n.inputs[0].type.kind = types::Kind::U8;
+    ASSERT_FALSE(writes_through(n, "target"));
+    n.inputs[0].type.kind = types::Kind::Chan;
+    ASSERT_TRUE(writes_through(n, "target"));
+    ASSERT_FALSE(writes_through(n, "other"));
+    n.channels.read[1] = "ch";
+    ASSERT_FALSE(writes_through(n, "target"));
+}
+
 /// @brief it should not count an edge that names the channel of an input as a flow
 TEST(IRTest, testIsEntryNode) {
     IR ir;

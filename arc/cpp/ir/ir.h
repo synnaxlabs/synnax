@@ -41,21 +41,22 @@ inline const Node *find_node(const IR &ir, const std::string &key) {
     return nullptr;
 }
 
-/// @brief reports whether the input param of n names a channel. An edge into it gives
-/// the channel to n and never runs n.
-inline bool takes_channel(const Node &n, const std::string &param) {
-    return std::any_of(n.inputs.begin(), n.inputs.end(), [&](const types::Param &p) {
-        return p.name == param && p.type.kind == types::Kind::Chan;
-    });
+/// @brief reports whether the input param of n names a channel and n reads no channel.
+/// An edge into param then gives n the channel to write and never runs n.
+inline bool writes_through(const Node &n, const std::string &param) {
+    return n.channels.read.empty() &&
+           std::ranges::any_of(n.inputs, [&](const types::Param &p) {
+               return p.name == param && p.type.kind == types::Kind::Chan;
+           });
 }
 
 /// @brief reports whether n is an entry node: it reads no channels and has no incoming
-/// edges, except the ones that name the channel of an input. Entry nodes fire once per
+/// edges, except the ones that name a channel that it writes. Entry nodes fire once per
 /// activation.
 inline bool is_entry_node(const IR &ir, const Node &n) {
     if (!n.channels.read.empty()) return false;
     for (const auto &e: ir.edges)
-        if (e.target.node == n.key && !takes_channel(n, e.target.param)) return false;
+        if (e.target.node == n.key && !writes_through(n, e.target.param)) return false;
     return true;
 }
 

@@ -45,6 +45,37 @@ TEST_F(SchedulerTest, ReRunsAnAlreadyVisitedNodeWhenALaterNodeWritesBackToIt) {
     EXPECT_EQ(b.next_called, 1);
 }
 
+/// @brief it should run a node again when the channel of an input changes only if the
+/// node reads a channel.
+TEST_F(SchedulerTest, RunsANodeAgainOnANewChannelOnlyIfItReadsAChannel) {
+    auto &reader = mock("reader");
+    auto &writer = mock("writer");
+    mock("alias").on_next = mark_on_next(0);
+    const auto taker = [](const std::string &key) {
+        auto n = ir_node(key);
+        n.inputs.push_back(types::Param{.name = "channel"});
+        n.inputs[0].type.kind = types::Kind::Chan;
+        return n;
+    };
+    auto reads = taker("reader");
+    reads.channels.read[1] = "ch";
+    auto writes = taker("writer");
+    writes.channels.write[1] = "ch";
+    const auto s = build(program_of(
+        {reads, writes, ir_node("alias", {"output"})},
+        {continuous_edge("alias", "output", "reader", "channel"),
+         continuous_edge("alias", "output", "writer", "channel")},
+        root_with_strata({stratum_of({
+            ir::node_member("reader"),
+            ir::node_member("writer"),
+            ir::node_member("alias"),
+        })})
+    ));
+    s->next(tick(x::telem::MICROSECOND));
+    EXPECT_EQ(reader.next_called, 2);
+    EXPECT_EQ(writer.next_called, 1);
+}
+
 /// @brief it should run the node that holds the channel of an alias as soon as its
 /// source changes.
 TEST_F(SchedulerTest, RunsTheNodeThatHoldsTheChannelOfAnAliasAtOnce) {
