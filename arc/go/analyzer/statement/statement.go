@@ -376,7 +376,7 @@ func followChannel[T antlr.ParserRuleContext](
 }
 
 // rejectTypedChannelRead reports that sym, which decl gives a type, reads a channel.
-// The fix removes the type. It adds a cast when the value has a different type.
+// The fix removes the type. It adds a cast when the value has a different unit.
 func rejectTypedChannelRead[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	sym *symbol.Symbol,
@@ -399,7 +399,7 @@ func rejectTypedChannelRead[T antlr.ParserRuleContext](
 	switch {
 	case types.Equal(value, sym.Type):
 		d = d.WithEdits("Remove the type", removeType)
-	case sym.Type.IsNumeric() && (value.IsNumeric() || value.Kind == types.KindBool):
+	case sym.Type.IsNumeric():
 		start, end := expr.GetStart(), expr.GetStop()
 		cast := sym.Type.String() + "(" +
 			start.GetInputStream().GetText(start.GetStart(), end.GetStop()) + ")"

@@ -3944,7 +3944,7 @@ var _ = Describe("A variable with a type that reads a channel", func() {
 				Name: "samples", Kind: symbol.KindChannel,
 				Type: types.Chan(types.F32()), ID: 3,
 			},
-		)...)
+		))
 		aCtx := context.NewRoot(ctx, MustSucceed(parser.Parse(source)), root)
 		analyzer.AnalyzeProgram(aCtx)
 		return *aCtx.Diagnostics
