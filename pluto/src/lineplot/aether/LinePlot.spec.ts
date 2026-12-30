@@ -1344,7 +1344,9 @@ describe("LinePlot tracks", () => {
   });
 
   it("should ask for one more frame when the plot box it moves to moves the tracks again", () => {
-    const p = mount(1, true);
+    // The labels of these values are shorter than those below, as the y track does not
+    // shrink for a label that is a few characters shorter.
+    const p = mount(10, true);
     const strip = vi.spyOn(range.Provider.prototype, "layout");
     const stripOf = (height: number) => (props: range.LayoutContext) => ({
       props,
