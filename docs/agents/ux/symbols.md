@@ -105,6 +105,23 @@
 - A stale reading freezes the marks at 40% opacity. Reduce motion holds the marks still.
   A line has no glow.
 
+## Default colors
+
+- A part with no color of its own draws in one gray, gray l10, on both themes: a pipe, a
+  tank, a vessel, a valve, a pump, and the lines and fills of every other symbol. It is
+  the gray of the symbol names. `theme.symbolColor` holds it. Rejected: the brightest
+  ink on pipes and tanks, which is too bright, and tanks brighter than their pipes.
+- A wire with no color (a connection, a capillary, or an electric, power, or data line)
+  stays one step lighter, at gray l9, so the pipes lead. A pneumatic or hydraulic signal
+  draws as a tube, in the default gray.
+- A color that a person picks never changes with this default. A gray picked for a
+  symbol draws as black or white, whichever the theme reads as ink. A gray picked for a
+  line draws as picked.
+- The text of a text box and of a readout stays gray l11. The border of a readout is
+  gray l6.
+- The color picker shows the color that the part draws in while its color is Auto. For
+  the level of a tank, that is the tint of its wall.
+
 ## Line parts
 
 - A line part sits on its pipe and takes the width of the widest pipe at its ports. It
@@ -994,8 +1011,8 @@
 - An ISO symbol shows its state with a fill: its body fills at 40% of the symbol's color
   while it is open, running, or on, as a full design valve does, and is empty while it
   is not. It never turns gray, and the colors of its entries never show. A symbol with
-  no color strokes and fills in the theme's ink. Each ISO symbol with a state has a body
-  that can fill, so the blades of an agitator are a closed ribbon, not a line. A
+  no color strokes and fills in the default color. Each ISO symbol with a state has a
+  body that can fill, so the blades of an agitator are a closed ribbon, not a line. A
   normally open solenoid fills its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
@@ -1270,9 +1287,12 @@
 - A locked symbol, and each member of a locked group, stays editable in Properties.
   Paste makes unlocked copies.
 - The layers panel shows in edit mode only, as an island at the top left of the canvas,
-  built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
-  search action that swaps the title for a field. Its button keeps one place open or
-  closed. Closed, only the button shows, as a 24 px outlined square.
+  built like a toolbar: its button and the title in a `Toolbar.Header`, and a search
+  action that swaps the title for a field. The button draws the panel icon
+  (`Icon.Sidebar`), which also hides the list in Settings and in the task forms. It
+  keeps one place open or closed. Closed, only the button shows, as a 24 px outlined
+  square. Rejected: the layers icon, which does not say that it opens or closes; a caret
+  with the word "Layers"; and an X.
 - The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
   Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
   default. The width and the open state are per schematic, in the session.

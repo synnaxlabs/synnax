@@ -7,9 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# The Windows station. It runs the Core, the runner of `test.hitl.yaml`, and the NI,
-# LabJack, CAN, EtherCAT, and serial tests. `integration/tests/hitl/station.py` lists
-# its hardware. `.github/scripts/check_station.py` describes the fields.
+# The Windows station. It runs the Core, the runner of `test.hitl.yaml` and
+# `check.stations.yaml`, and the NI, LabJack, CAN, EtherCAT, and serial tests.
+# `integration/tests/hitl/station.py` lists its hardware.
+# `.github/scripts/check_station.py` describes the fields.
 
 system = "windows"
 
@@ -76,6 +77,7 @@ name = "PROCTHROTTLEMIN"
 value = "100"
 
 # A stuck `sshd-session` takes a whole core from the timing tests.
+# The security of the task must keep a read entry for `hitl-runner`, `(A;;FR;;;<SID>)`.
 [items.stuck-ssh-cleanup]
 read = "task"
 name = "Stop stuck sshd-session"

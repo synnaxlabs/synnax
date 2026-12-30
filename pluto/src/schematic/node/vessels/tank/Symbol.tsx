@@ -22,6 +22,7 @@ import { Scale } from "@/schematic/node/common/scale";
 import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Coil } from "@/schematic/node/vessels/coil";
+import { autoLevelColor } from "@/schematic/node/vessels/tank/level";
 import {
   Drawing,
   type Geometry,
@@ -141,9 +142,10 @@ const Filled = (props: VesselProps): ReactElement => {
   });
   const t = Theming.use();
   const resolve = Color.useResolve();
+  const stroke = resolve(config.strokeColor);
   // An unset fill or level color is Auto: the medium in the color the wall draws in,
   // mixed over the ground so the canvas paints it opaque.
-  const wall = theme.legible(resolve(config.strokeColor) ?? t.colors.gray.l11, t);
+  const wall = theme.symbolColor(t, stroke);
   const ground = t.colors.gray.l0;
   const autoLevel = config.levelColor == null;
   const { outer, covers, coverPath } = props.geometry;
@@ -153,7 +155,7 @@ const Filled = (props: VesselProps): ReactElement => {
     faded,
     ...vis,
     units: Readout.useUnit(channel, units).unit,
-    color: autoLevel ? color.over(wall, ground, Flow.TINT.level) : vis.color,
+    color: autoLevel ? autoLevelColor(t, stroke) : vis.color,
     surfaceColor: autoLevel ? color.setOpacity(wall, 1) : undefined,
     backgroundColor:
       config.fillColor == null

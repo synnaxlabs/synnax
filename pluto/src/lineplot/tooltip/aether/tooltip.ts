@@ -271,10 +271,11 @@ export class Tooltip
     const start = new TimeStamp(hidden.lower);
     const end = new TimeStamp(hidden.upper);
     const span = new TimeSpan(hidden.upper - hidden.lower);
+    const now = TimeStamp.now();
     const listed: Row[] = [
       { label: "Hidden", value: span.toString("semantic"), bold: true },
-      { label: "From", value: start.toString("dateTime", "local") },
-      { label: "To", value: end.toString("dateTime", "local") },
+      { label: "From", value: start.toString("dateTime", "local", now) },
+      { label: "To", value: end.toString("dateTime", "local", now) },
       { label: "Click to show", color: this.internal.hintColor },
     ];
     this.drawList(listed, region, cursor);
