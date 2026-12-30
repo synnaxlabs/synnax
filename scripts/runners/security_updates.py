@@ -74,12 +74,16 @@ def postpone(stamp: Path, *, until: float) -> None:
     os.utime(stamp, (until, until))
 
 
-def notify_ready(address: str) -> None:
+def socket_address(name: str) -> str:
+    """The address of a socket that systemd names. It writes the first byte of an
+    abstract one, which is zero, as @."""
+    return "\0" + name[1:] if name.startswith("@") else name
+
+
+def notify_ready(name: str) -> None:
     """Tells systemd, at its notify socket, that the GitHub runner can start."""
-    if address.startswith("@"):
-        address = "\0" + address[1:]
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
-        s.sendto(b"READY=1", address)
+        s.sendto(b"READY=1", socket_address(name))
 
 
 class Updates:
@@ -117,16 +121,19 @@ class Updates:
         self.process = None
         return code == 0 and not self.stopped
 
-    def run(self) -> bool:
-        """Installs the security updates.
-
-        :returns: whether every step ended by itself, with no error."""
-        # A crash of the machine can cut dpkg short, and apt refuses to work until this
-        # runs. A kill would cut it short again, so nothing stops it.
+    def repair(self) -> None:
+        """Finishes the work of a dpkg that was cut short, such as by a crash of the
+        machine. Until then, each apt-get install fails, in every job. A kill would cut
+        it short again, so nothing stops it."""
         subprocess.run(
             ["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"],
             check=False,
         )
+
+    def install(self) -> bool:
+        """Installs the security updates.
+
+        :returns: whether every step ended by itself, with no error."""
         return self.step("apt-get", "update", "-qq") and self.step("unattended-upgrade")
 
 
@@ -192,12 +199,14 @@ def main(
     timer.daemon = True
     timer.start()
     try:
+        # At each boot, as the last run may be why dpkg needs it.
+        updates.repair()
         if not due(stamp, now=time.time()):
             print("the next security updates are not due", flush=True)
             return 0
         # Before the run, so a run that the machine does not survive counts too.
         postpone(stamp, until=time.time() + RETRY)
-        if updates.run():
+        if updates.install():
             postpone(stamp, until=time.time() + INTERVAL)
     finally:
         timer.cancel()

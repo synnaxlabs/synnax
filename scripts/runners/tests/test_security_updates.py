@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -39,6 +40,7 @@ from security_updates import (
     pending,
     postpone,
     report,
+    socket_address,
 )
 
 ME = {"region": "us-east-2", "instanceId": "i-0f44"}
@@ -64,6 +66,9 @@ class Host:
     def __init__(self, path: Path) -> None:
         self.bin = path / "bin"
         self.bin.mkdir()
+        sleep = shutil.which("sleep")
+        assert sleep is not None
+        (self.bin / "sleep").symlink_to(sleep)
         self.log = path / "calls"
         self.runs = path / "runs"
         self.go = path / "go"
@@ -92,7 +97,8 @@ class Host:
 @pytest.fixture
 def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
     h = Host(tmp_path)
-    monkeypatch.setenv("PATH", f"{h.bin}:{os.environ['PATH']}")
+    # Nothing else is on the PATH, so no spec can run the package tools of the machine.
+    monkeypatch.setenv("PATH", str(h.bin))
     monkeypatch.setenv("CALLS", str(h.log))
     monkeypatch.setenv("RUNS", str(h.runs))
     monkeypatch.setenv("GO", str(h.go))
@@ -140,27 +146,14 @@ class TestNotifyReady:
             notify_ready(address)
             assert s.recv(64) == b"READY=1"
 
-    def test_should_send_to_an_abstract_socket(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        sent: list[str] = []
-
-        class Socket(socket.socket):
-            def sendto(self, data: Any, address: Any) -> int:  # type: ignore[override]
-                sent.append(address)
-                return len(data)
-
-        monkeypatch.setattr(socket, "socket", Socket)
-        notify_ready("@notify")
-        assert sent == ["\0notify"]
+    def test_should_address_an_abstract_socket(self) -> None:
+        assert socket_address("@notify") == "\0notify"
 
 
 class TestUpdates:
-    def test_should_repair_dpkg_and_read_the_lists_before_the_upgrade(
-        self, host: Host
-    ) -> None:
-        assert Updates(lambda: 30).run()
-        assert host.calls == [DPKG, UPDATE, "unattended-upgrade"]
+    def test_should_read_the_lists_before_the_upgrade(self, host: Host) -> None:
+        assert Updates(lambda: 30).install()
+        assert host.calls == [UPDATE, "unattended-upgrade"]
 
     def test_should_let_the_package_in_progress_finish_when_no_time_is_left(
         self, host: Host
@@ -176,8 +169,8 @@ class TestUpdates:
         assert host.calls[-1] == "finished"
 
     def test_should_not_start_a_step_with_no_time_left(self, host: Host) -> None:
-        assert not Updates(lambda: 0).run()
-        assert host.calls == [DPKG]
+        assert not Updates(lambda: 0).install()
+        assert not host.log.exists()
 
     def test_should_end_a_step_that_a_stop_met_at_its_start(self, host: Host) -> None:
         host.set("apt-get", "exec sleep 30")
@@ -198,7 +191,7 @@ class TestUpdates:
     @pytest.mark.parametrize("tool", ["apt-get", "unattended-upgrade"])
     def test_should_report_a_step_that_fails(self, host: Host, tool: str) -> None:
         host.set(tool, "exit 1")
-        assert not Updates(lambda: 30).run()
+        assert not Updates(lambda: 30).install()
         assert host.calls[-1].startswith(tool)
 
 
@@ -305,12 +298,19 @@ class TestMain:
     def test_should_run_once_in_the_interval(self, host: Host, boot: Boot) -> None:
         boot.run()
         assert INTERVAL - 60 < boot.next_run <= INTERVAL
-        calls = len(host.calls)
+        assert host.calls == [DPKG, UPDATE, "unattended-upgrade"]
         boot.ready.clear()
         assert boot.run() == 0
         assert boot.ready.is_set()
-        assert len(host.calls) == calls
+        assert host.calls.count("unattended-upgrade") == 1
         assert len(boot.ssm.items) == 1
+
+    def test_should_repair_dpkg_at_a_boot_with_no_run_due(
+        self, host: Host, boot: Boot
+    ) -> None:
+        postpone(boot.stamp, until=time.time() + RETRY)
+        boot.run()
+        assert host.calls == [DPKG]
 
     def test_should_start_the_runner_while_dpkg_hangs(
         self, host: Host, boot: Boot
@@ -323,10 +323,10 @@ class TestMain:
             host.let_go()
 
         started: list[bool] = []
-        thread = threading.Thread(target=runner)
+        thread = threading.Thread(target=runner, daemon=True)
         thread.start()
         boot.run(uptime=READY_AT, count=9)
-        thread.join()
+        thread.join(5)
         assert started == [True]
         # The repair ended by itself, and no later step started.
         assert host.calls == [DPKG, "configured"]
@@ -334,7 +334,7 @@ class TestMain:
     def test_should_start_the_runner_when_the_updates_raise(
         self, host: Host, boot: Boot
     ) -> None:
-        (host.bin / "dpkg").write_text("#!/no/such/shell\n")
+        (host.bin / "dpkg").unlink()
         with pytest.raises(FileNotFoundError):
             boot.run()
         assert boot.ready.is_set()
@@ -358,10 +358,10 @@ class TestMain:
             host.let_go()
 
         host.set("dpkg", CONFIGURE)
-        thread = threading.Thread(target=machine)
+        thread = threading.Thread(target=machine, daemon=True)
         thread.start()
         boot.run()
-        thread.join()
+        thread.join(5)
         assert host.calls == [DPKG, "configured"]
 
     def test_should_end_the_upgrade_after_its_package_when_the_machine_stops(
@@ -372,10 +372,10 @@ class TestMain:
             os.kill(os.getpid(), signal.SIGTERM)
 
         host.set("unattended-upgrade", UPGRADE)
-        thread = threading.Thread(target=machine)
+        thread = threading.Thread(target=machine, daemon=True)
         thread.start()
         boot.run()
-        thread.join()
+        thread.join(5)
         assert host.calls[-1] == "finished"
 
 
