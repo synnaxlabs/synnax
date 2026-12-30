@@ -134,7 +134,7 @@ func poke(c chan struct{}) {
 }
 
 // end forgets the progress when it is that of the task with key. The next save deletes
-// its status.
+// what the table holds of it, and its status.
 func (p *progress) end(key task.Key) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

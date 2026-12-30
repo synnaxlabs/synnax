@@ -49,11 +49,11 @@ const taskType = "link_copy"
 // FactoryConfig is the configuration of a Factory.
 type FactoryConfig struct {
 	alamos.Instrumentation
-	// DB opens the transactions that status writes run in.
+	// DB stores what this Core knows of each copy.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Status stores the progress of each copy.
+	// Status shows the progress of each copy.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -331,6 +331,9 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	if len(cfg.Sources) == 0 {
 		return Plan{}, errNoSources
 	}
+	if f.progress.unread != nil {
+		return Plan{}, f.progress.unread
+	}
 	var l link.Link
 	if err := f.cfg.Link.NewRetrieve().
 		Where(link.MatchKeys(cfg.Link)).
@@ -359,9 +362,6 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	}
 	if err = p.validate(); err != nil {
 		return Plan{}, err
-	}
-	if f.progress.unread != nil {
-		return Plan{}, f.progress.unread
 	}
 	unknown := p.here
 	if known, ok := f.progress.find(id.ClusterKey); ok {

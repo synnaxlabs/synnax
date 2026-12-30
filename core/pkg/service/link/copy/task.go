@@ -76,7 +76,8 @@ func unreadError(err error) error {
 		Message: "Cannot read the progress of the copy",
 		Description: "This Core cannot read what it knows of the other Core, so the " +
 			"task copies nothing. Until it can, retention rules can delete samples " +
-			"here that are not copied yet. The error is: " + err.Error(),
+			"here that are not copied yet. When it can again, delete the task and make " +
+			"it again, so that no sample is missed. The error is: " + err.Error(),
 	}
 }
 
@@ -131,12 +132,16 @@ func newCopyTask(
 	return ct, nil
 }
 
-// open refuses only a task without sources. What a source names and no task can copy is
-// a warning, since a channel can change that way after the deploy, and the others go
-// on. The link can be down at a start, so the run reaches the other Core.
+// open refuses only a task without sources, and each task while this Core cannot read
+// the progress. What a source names and no task can copy is a warning, since a channel
+// can change that way after the deploy, and the others go on. The link can be down at a
+// start, so the run reaches the other Core.
 func (t *copyTask) open(context.Context) (func(context.Context) error, error) {
 	if len(t.cfg.Sources) == 0 {
 		return nil, errNoSources
+	}
+	if t.progress.unread != nil {
+		return nil, t.progress.unread
 	}
 	return t.run, nil
 }

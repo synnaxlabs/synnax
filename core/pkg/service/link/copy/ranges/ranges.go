@@ -59,7 +59,7 @@ func statusKey(there uuid.UUID) status.Key {
 // Config is the configuration of a Registry.
 type Config struct {
 	alamos.Instrumentation
-	// DB opens the transactions that status writes run in.
+	// DB stores the progress to each other Core.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
@@ -259,8 +259,8 @@ func (r *Registry) Refused(there uuid.UUID) int {
 	return len(p.refused)
 }
 
-// Message returns the message by which a person finds the status with the
-// progress of the ranges to the Core with the name there.
+// Message returns the message by which a person finds the status with the progress of
+// the ranges to the Core with the name there.
 func Message(there string) string { return messagePrefix + there }
 
 // at returns the progress of the ranges to the Core with cluster key there.

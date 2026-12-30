@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -1128,36 +1129,45 @@ var _ = Describe("Copy", func() {
 		here.arrive(ctx, other, keys, 1, 3, 5)
 	})
 
-	It("Should copy nothing while it cannot read its progress", func(ctx SpecContext) {
-		keys := here.channels(ctx, nil, "p_01")
-		here.store(ctx, keys, 1)
-		t := here.newTask(ctx, "Copy", everything())
-		stop := here.start(ctx, t)
-		here.arrive(ctx, other, keys, 1)
-		stop()
-		here.close()
-		testutil.Corrupt[uuid.UUID, *linkcopy.Memory](ctx, here.DB)
-		here.reopen(ctx)
-		here.store(ctx, keys, 5)
-		DeferCleanup(here.start(ctx, t))
-		Eventually(here.statusOf).WithArguments(ctx, t).
-			WithTimeout(10 * time.Second).
-			Should(SatisfyAll(
+	DescribeTable("Should copy nothing while it cannot read its progress",
+		func(ctx SpecContext, corrupt func(context.Context, *gorp.DB)) {
+			through, proxy := here.LinkThrough(ctx, other, "Lab")
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			t := here.newTask(ctx, "Copy", wholeCore(through))
+			stop := here.start(ctx, t)
+			here.arrive(ctx, other, keys, 1)
+			stop()
+			here.close()
+			corrupt(ctx, here.DB)
+			// A person sees the cause also while the link is down.
+			proxy.Cut()
+			here.reopen(ctx)
+			here.store(ctx, keys, 5)
+			DeferCleanup(here.start(ctx, t))
+			Expect(here.statusOf(ctx, t)).To(SatisfyAll(
 				HaveField("Variant", status.VariantError),
-				HaveField("Message", "Failed to run task"),
+				HaveField("Message", "Failed to start task"),
 				HaveField("Description", SatisfyAll(
 					ContainSubstring("cannot read what it knows of the other Core"),
-					ContainSubstring(
-						"retention rules can delete samples here that are "+
-							"not copied yet",
-					),
+					ContainSubstring("retention rules can delete samples here that "+
+						"are not copied yet"),
+					ContainSubstring("delete the task and make it again"),
 				)),
 			))
-		here.arrive(ctx, other, keys, 1)
+			Expect(here.factory.Plan(ctx, wholeCore(through))).Error().
+				To(MatchError(ContainSubstring("Cannot read the progress of the copy")))
 
-		By("Still deleting tasks")
-		here.deleteTask(ctx, here.newTask(ctx, "Other", everything()))
-	})
+			By("Copying nothing once the link is back")
+			proxy.Restore()
+			here.arrive(ctx, other, keys, 1)
+
+			By("Still deleting tasks")
+			here.deleteTask(ctx, here.newTask(ctx, "Other", everything()))
+		},
+		Entry("of the channels", testutil.Corrupt[uuid.UUID, *linkcopy.Memory]),
+		Entry("of the ranges", testutil.Corrupt[uuid.UUID, *ranges.Memory]),
+	)
 
 	DescribeTable("Should end the progress with its task",
 		func(ctx SpecContext, restarts bool) {

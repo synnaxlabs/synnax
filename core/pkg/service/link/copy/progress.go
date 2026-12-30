@@ -38,9 +38,8 @@ import (
 )
 
 // memoryTableName names the table that holds what this Core knows of each other Core.
-// It
-// has no reference to the task, as the store refuses to delete any task while it cannot
-// read a record with one.
+// It has no reference to the task, as the store refuses to delete any task while it
+// cannot read a record with one.
 const memoryTableName = "link_copy_memory"
 
 // changeSaveInterval is how often the factory saves new deletes and late data. A crash
@@ -126,9 +125,6 @@ func (r *registry) claim(
 	cfg Config,
 	name string,
 ) (*progress, error) {
-	if r.unread != nil {
-		return nil, r.unread
-	}
 	p := r.at(there)
 	if err := p.claim(ctx, t, cfg, name); err != nil {
 		return nil, err
