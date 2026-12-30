@@ -18,7 +18,9 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -63,6 +65,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 import { Auth } from "@/feature/auth";
+import { Core } from "@/platform/core";
 import {
   createHold,
   serveOIDC,
@@ -786,6 +789,7 @@ describe("Auth login", () => {
         {
           token: INVITE_CODE,
           credentials: { username: "ada", password: "invited-password" },
+          client: Core.clientName(),
           cookie: false,
         },
       ]);
@@ -1133,6 +1137,16 @@ describe("Auth login", () => {
       "an invalid token",
       new InvalidTokenError("invalid token"),
       "Your session ended. Log in again.",
+    ],
+    [
+      "a revoked session",
+      new SessionRevokedError("session revoked"),
+      "Your session ended. Log in again.",
+    ],
+    [
+      "a changed password",
+      new PasswordChangedError("password changed"),
+      "Your password changed. Log in with the new one.",
     ],
     [
       "an expired token",

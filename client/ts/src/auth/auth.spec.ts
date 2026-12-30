@@ -20,7 +20,9 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
   ValidationError,
 } from "@/index";
 import {
@@ -33,6 +35,7 @@ import {
   testClientParams,
 } from "@/testutil";
 import { Transport } from "@/transport";
+import { user } from "@/user";
 
 const DUMMY_CTX: Context = {
   target: "test",
@@ -177,6 +180,125 @@ describe("auth", () => {
     });
   });
 
+  describe("revocation", () => {
+    const REVOKED = [SessionRevokedError, PasswordChangedError];
+    it.each(REVOKED)("should decode %o", (ErrorType) => {
+      const decoded = errors.decode({ type: ErrorType.TYPE, data: "refused" });
+      expect(ErrorType.matches(decoded)).toBe(true);
+      expect(InvalidTokenError.matches(decoded)).toBe(true);
+    });
+
+    // One client of a new user, and an administrator that can end its sessions.
+    const openRevocable = async (authority: "password" | "key") => {
+      const admin = createTestClient();
+      const { key: role } = await createEmptyRole(admin);
+      const { username, password, user: u } = await createTestUser(admin, { role });
+      const id = user.resourceID(u.key);
+      const credentials = { username, password };
+      const transport = createTransport();
+      const onFailure = vi.fn();
+      const client = new auth.Client(
+        transport.unary,
+        authority === "password"
+          ? { credentials }
+          : {
+              apiKey: (await admin.auth.apiKeys.create({ subject: id, name: "k" }))
+                .token,
+            },
+        { onFailure },
+      );
+      transport.use(client.middleware());
+      const [session] = await client.sessions.retrieve();
+      const open = async () => await admin.auth.sessions.retrieve([id]);
+      return { admin, id, client, credentials, session, onFailure, open };
+    };
+
+    it("should not log in again with a password after a revocation", async () => {
+      const { admin, client, credentials, session, onFailure, open } =
+        await openRevocable("password");
+      await admin.auth.sessions.delete(session.key);
+      for (let i = 0; i < 2; i++)
+        await expect(client.sessions.retrieve()).rejects.toThrow(SessionRevokedError);
+      expect(await open()).toEqual([]);
+      expect(onFailure).toHaveBeenCalledOnce();
+      client.setCredentials(credentials);
+      expect(await client.sessions.retrieve()).toHaveLength(1);
+    });
+
+    it("should say that the password changed after a reset", async () => {
+      const { admin, id, client, onFailure } = await openRevocable("password");
+      await admin.auth.passwords.set({ subject: id, password: "a-new-long-password" });
+      await expect(client.sessions.retrieve()).rejects.toThrow(PasswordChangedError);
+      expect(PasswordChangedError.matches(onFailure.mock.calls[0][0])).toBe(true);
+    });
+
+    it("should log in again with an API key after a revocation", async () => {
+      const { admin, client, session, onFailure } = await openRevocable("key");
+      await admin.auth.sessions.delete(session.key);
+      const [next] = await client.sessions.retrieve();
+      expect(next.key).not.toEqual(session.key);
+      expect(onFailure).not.toHaveBeenCalled();
+    });
+
+    it("should report a resumed session as revoked on each request", async () => {
+      const { admin, client: opener, session } = await openRevocable("password");
+      const token = opener.token;
+      await admin.auth.sessions.delete(session.key);
+      const transport = createTransport();
+      const client = new auth.Client(transport.unary, { token });
+      transport.use(client.middleware());
+      for (let i = 0; i < 2; i++)
+        await expect(client.sessions.retrieve()).rejects.toThrow(SessionRevokedError);
+    });
+
+    it.each([InvalidTokenError, ExpiredTokenError])(
+      "should log in again when a session ended with %o",
+      async (ErrorType) => {
+        const { client, mw, onFailure } = createRetryClient();
+        const tokens: (string | undefined)[] = [];
+        await mw(DUMMY_CTX, async () => {
+          tokens.push(client.token);
+          if (tokens.length === 1) throw new SessionEndedError();
+          if (tokens.length === 2) throw new ErrorType();
+          return DUMMY_CTX;
+        });
+        expect(tokens).toHaveLength(3);
+        expect(tokens[1]).toEqual(tokens[0]);
+        expect(tokens[2]).not.toEqual(tokens[0]);
+        expect(onFailure).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should log in at once with an API key when a stream ended", async () => {
+      const { client, onFailure } = await openRevocable("key");
+      const tokens: (string | undefined)[] = [];
+      await client.middleware()(DUMMY_CTX, async () => {
+        tokens.push(client.token);
+        if (tokens.length === 1) throw new SessionEndedError();
+        return DUMMY_CTX;
+      });
+      expect(tokens).toHaveLength(2);
+      expect(tokens[1]).not.toEqual(tokens[0]);
+      expect(onFailure).not.toHaveBeenCalled();
+    });
+
+    it("should ask why a stream ended before it logs in again", async () => {
+      const { client, mw, onFailure } = createRetryClient();
+      const tokens: (string | undefined)[] = [];
+      await expect(
+        mw(DUMMY_CTX, async () => {
+          tokens.push(client.token);
+          throw tokens.length === 1
+            ? new SessionEndedError()
+            : new SessionRevokedError();
+        }),
+      ).rejects.toThrow(SessionRevokedError);
+      expect(tokens[0]).toBeDefined();
+      expect(tokens).toEqual([tokens[0], tokens[0]]);
+      expect(onFailure).toHaveBeenCalledOnce();
+    });
+  });
+
   describe("retrieveMethods", () => {
     const client = auth.createTokenlessClient({
       host: testClientParams().host,
@@ -243,6 +365,15 @@ describe("auth", () => {
       expect(session.subject.type).toBe("user");
     });
 
+    it("should name the client of the session", async () => {
+      const { session } = await auth.createSession(
+        tokenless,
+        { method: "password", ...TEST_CREDENTIALS },
+        "Test bench",
+      );
+      expect(session.client).toEqual("Test bench");
+    });
+
     it("should reject a wrong password", async () => {
       await expect(
         auth.createSession(tokenless, {
@@ -255,6 +386,24 @@ describe("auth", () => {
   });
 
   describe("redeemInvite", () => {
+    it("should send the name of the client", async () => {
+      // The test Core accepts no provider, so the spec stops at the request.
+      const send = vi.fn().mockRejectedValue(new Error("stop"));
+      await expect(
+        auth.redeemInvite({ send, use: vi.fn() } as unknown as UnaryClient, {
+          token: "syi_token",
+          credentials: {
+            provider: "idp",
+            code: "code",
+            verifier: "verifier",
+            redirectUri: "http://127.0.0.1:4242/callback",
+          },
+          name: "Test bench",
+        }),
+      ).rejects.toThrow("stop");
+      expect(send.mock.calls[0][1]).toMatchObject({ client: "Test bench" });
+    });
+
     it("should refuse an invite while the Core accepts no provider", async () => {
       await expect(
         auth.redeemInvite(
@@ -278,6 +427,26 @@ describe("auth", () => {
   });
 
   describe("redeemInviteWithPassword", () => {
+    it("should name the client of the session it opens", async () => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const invited = await client.users.create({ name: id.create(), role });
+      const { token } = await client.auth.oidc.invites.create(invited.key);
+      const { session } = await auth.redeemInviteWithPassword(
+        auth.createTokenlessClient({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
+          insecure: true,
+        }),
+        {
+          token,
+          credentials: { username: id.create(), password: "invited-password" },
+          name: "Test bench",
+        },
+      );
+      expect(session.client).toEqual("Test bench");
+    });
+
     it("should refuse a short password before it sends the invite", async () => {
       await expect(
         auth.redeemInviteWithPassword(

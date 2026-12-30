@@ -109,16 +109,20 @@ var _ = Describe("Session", func() {
 			Expect(
 				MustSucceed(create.RequestTranslator.Backward(
 					ctx,
-					&grpcauth.SessionCreateRequest{Proof: &grpcauth.Proof{
-						Method: string(svcauth.MethodAPIKey),
-						Key:    "syk_secret",
-					}},
+					&grpcauth.SessionCreateRequest{
+						Proof: &grpcauth.Proof{
+							Method: string(svcauth.MethodAPIKey),
+							Key:    "syk_secret",
+						},
+						Client: "C++ client",
+					},
 				)),
-			).To(Equal(session.CreateRequest{Proof: svcauth.Proof{
-				Variant: svcauth.APIKeyProof{
+			).To(Equal(session.CreateRequest{
+				Proof: svcauth.Proof{Variant: svcauth.APIKeyProof{
 					APIKeyCredentials: svcauth.APIKeyCredentials{Key: "syk_secret"},
-				},
-			}}))
+				}},
+				Client: "C++ client",
+			}))
 		})
 		It("Should translate an OIDC proof", func(ctx SpecContext) {
 			Expect(

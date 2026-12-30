@@ -88,6 +88,28 @@ describe("User.ProfileSettings", () => {
     await expect.poll(async () => (await client.users.retrieve(u.key)).name).toBe(name);
   });
 
+  it("should log out the other sessions of the user, and keep this one", async () => {
+    const { username, as } = await logInAs("Engineer");
+    await as.auth.sessions.retrieve();
+    const others = ["Bench script", "Night shift"].map((clientName) =>
+      createTestClient({ username, password: PASSWORD, clientName }),
+    );
+    for (const other of others) await other.auth.sessions.retrieve();
+    await renderAs(as, <User.ProfileSettings />);
+    expect(await screen.findByText("Bench script")).toBeTruthy();
+    expect(await screen.findByText("Night shift")).toBeTruthy();
+    expect(screen.getAllByText("This session")).toHaveLength(1);
+    await clickAndSettle("Log out other sessions");
+    expect((await as.auth.sessions.retrieve()).length).toBe(3);
+    const confirm = await screen.findAllByRole("button", { name: /^Log out/ });
+    fireEvent.click(confirm[confirm.length - 1]);
+    expect(await screen.findByText("Logged out 2 sessions")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Bench script")).toBeNull());
+    const left = await as.auth.sessions.retrieve();
+    expect(left.map((s) => s.key)).toEqual([as.auth.session?.key]);
+    expect(screen.queryByText("Log out other sessions")).toBeNull();
+  });
+
   it("should show the name as text to a user who cannot rename users", async () => {
     const { u, as } = await logInAs("Engineer");
     await renderAs(as, <User.ProfileSettings />);

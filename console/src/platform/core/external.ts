@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/platform/core/clientName";
 export * from "@/platform/core/CopyLinkToolbarButton";
 export * from "@/platform/core/detectConnection";
 export * from "@/platform/core/invite";

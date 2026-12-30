@@ -312,7 +312,12 @@ func (s *Service) Set(
 	if !replaced {
 		return SetResponse{}, nil
 	}
-	session, token, err := w.Open(ctx, subject, current.Key)
+	session, token, err := w.Open(
+		ctx,
+		subject,
+		current.Key,
+		apiauth.OriginOf(ctx, own.Client),
+	)
 	if err != nil {
 		return SetResponse{}, err
 	}

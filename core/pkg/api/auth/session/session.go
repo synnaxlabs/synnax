@@ -110,6 +110,9 @@ type User struct {
 type CreateRequest struct {
 	// Proof is what the subject presents. Its method selects the authenticator.
 	Proof auth.Proof `json:"proof"`
+	// Client names the client for the session's owner, such as "Console on macOS". When
+	// it is empty, the session keeps the user agent of the request.
+	Client string `json:"client"`
 	// Cookie asks for the token in a cookie that page scripts cannot read, in place of
 	// the response body. A browser client sets it. Only the HTTP transport honors it.
 	Cookie bool `json:"cookie"`
@@ -132,7 +135,11 @@ func (s *Service) Create(
 	ctx context.Context,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	session, tk, err := s.auth.LogIn(ctx, req.Proof)
+	session, tk, err := s.auth.LogIn(
+		ctx,
+		req.Proof,
+		apiauth.OriginOf(ctx, req.Client),
+	)
 	if err != nil {
 		return CreateResponse{}, err
 	}
@@ -276,5 +283,6 @@ func (s *Service) Delete(
 	return struct{}{}, w.Revoke(
 		ctx,
 		auth.EndReasonRevoked,
-		lo.Without(req.Keys, own)...)
+		lo.Without(req.Keys, own)...,
+	)
 }

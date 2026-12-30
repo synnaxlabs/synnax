@@ -175,9 +175,10 @@ using SetStatusDone = std::function<
 /// means the outbox dropped the call. The outbox sends no other call until it returns.
 using RangeDone = std::function<void(const x::errors::Error &)>;
 
-/// @returns whether synnax::errors::classify sorts err as REJECTED, so a retry cannot
-/// succeed. The outbox retries every other error, also one that classify calls a bug,
-/// and warns through on_stuck when the retries last.
+/// @returns whether synnax::errors::classify sorts err as REJECTED and err is no
+/// refused login, so a retry cannot succeed. A refused login keeps the calls until an
+/// operator fixes the credentials. The outbox retries every other error, also one that
+/// classify calls a bug, and warns through on_stuck when the retries last.
 [[nodiscard]] bool rejected(const x::errors::Error &err);
 
 /// @brief a queue of Core calls on disk, which one thread sends in order. A push puts

@@ -209,6 +209,7 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
   const dispatch = Session.useDispatch();
   const core = Session.Core.useSelectSelected();
   const client = Synnax.use();
+  const refreshSessions = Credential.Session.useRefresh();
   // A login that fails during the change throws the same error, but ends the session.
   const currentError = useFieldError(
     (error) =>
@@ -223,6 +224,8 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
       // a client built later from the record, as after a Core switch, logs in with it
       if (own && core != null && core.password !== "")
         dispatch(Session.Core.set({ ...core, password }));
+      // the change ends sessions, and the session list has no live updates
+      refreshSessions({ subject });
       setPassword("");
       setCurrentPassword("");
       onMessage("Successfully changed password");

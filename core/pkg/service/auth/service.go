@@ -14,14 +14,17 @@ import (
 	"maps"
 	"runtime/pprof"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -145,7 +148,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
-		Migrations:      []gorp.Migration{v3.NewMigration(s.version)},
+		Migrations:      []gorp.Migration{v3.NewMigration(s.version), v4.Migration},
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
@@ -452,14 +455,35 @@ func (s *Service) Accepts(method Method) error {
 	return nil
 }
 
-// LogIn checks the proof with the authenticator for its method and opens a session for
-// the identity it proves. It returns the session and its token, which is shown once. A
-// proof for a method with no authenticator is a validation error. It returns
-// [ErrInvalidCredentials] and opens nothing when the credential changes or stops
-// logging in after the check.
+// Origin is where a login came from. A session keeps it to help a person recognize the
+// session, and nothing grants access by it.
+type Origin struct {
+	// Client is the name the client gave, or its user agent. The session keeps at most
+	// 128 characters of it, without control characters.
+	Client string
+	// Address is the IP address of the client's end of the connection.
+	Address string
+}
+
+const maxClientLength = 128
+
+// cleanClient returns name as a session stores it.
+func cleanClient(name string) string {
+	runes := []rune(strings.Map(func(r rune) rune {
+		return lo.Ternary(unicode.IsPrint(r), r, -1)
+	}, strings.ToValidUTF8(name, "")))
+	return string(runes[:min(len(runes), maxClientLength)])
+}
+
+// LogIn checks the proof with the authenticator for its method and opens a session from
+// origin for the identity it proves. It returns the session and its token, which is
+// shown once. A proof for a method with no authenticator is a validation error. It
+// returns [ErrInvalidCredentials] and opens nothing when the credential changes or
+// stops logging in after the check.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
+	origin Origin,
 ) (Session, string, error) {
 	method, err := proof.method()
 	if err != nil {
@@ -489,7 +513,7 @@ func (s *Service) LogIn(
 		if err != nil {
 			return err
 		}
-		session, token, err = s.NewWriter(tx).open(ctx, identity)
+		session, token, err = s.NewWriter(tx).open(ctx, identity, origin)
 		return err
 	}); err != nil {
 		return Session{}, "", err
@@ -814,29 +838,42 @@ func (w Writer) SetCredentialVersion(
 	return w.svc.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, w.tx)
 }
 
-// Open opens a session for the subject on the credential at its version in tx, and
-// returns the session and its token, which is shown once. It returns an error wrapping
-// query.ErrNotFound when no authenticator holds the credential, and one wrapping
-// [ErrInvalidCredentials] when the credential no longer logs in.
+// Open opens a session from origin for the subject on the credential at its version in
+// tx, and returns the session and its token, which is shown once. It returns an error
+// wrapping query.ErrNotFound when no authenticator holds the credential, and one
+// wrapping [ErrInvalidCredentials] when the credential no longer logs in.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,
 	credential uuid.UUID,
+	origin Origin,
 ) (Session, string, error) {
 	v, err := w.svc.version(ctx, w.tx, credential)
 	if err != nil {
 		return Session{}, "", err
 	}
-	return w.open(ctx, Identity{Subject: subject, Credential: credential, Version: v})
+	return w.open(
+		ctx,
+		Identity{Subject: subject, Credential: credential, Version: v},
+		origin,
+	)
 }
 
-func (w Writer) open(ctx context.Context, identity Identity) (Session, string, error) {
+func (w Writer) open(
+	ctx context.Context,
+	identity Identity,
+	origin Origin,
+) (Session, string, error) {
+	now := w.svc.now()
 	session := Session{
 		Key:               uuid.New(),
 		Subject:           identity.Subject,
 		Credential:        identity.Credential,
 		CredentialVersion: identity.Version,
-		LastActive:        w.svc.now(),
+		LastActive:        now,
+		Created:           now,
+		Client:            cleanClient(origin.Client),
+		Address:           origin.Address,
 	}
 	token, hash, err := NewToken(tokenPrefix, session.Key)
 	if err != nil {
