@@ -187,12 +187,18 @@ var _ = Describe("Units", func() {
 
 		It("Should make an automation ignore the first unit of a channel it writes",
 			func(ctx SpecContext) {
-				adopt(ctx, map[channel.Key]channel.UnitLabel{
-					out.Key(): {New: "psi"},
-				}, nil)
-				Expect(units(ctx, key)).To(ConsistOf(
-					channel.UnitUse{Channel: out.Key(), Unit: ignored},
-				))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					Expect(svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitLabel{
+						out.Key(): {New: "psi"},
+					}, nil)).To(Succeed())
+					var a arc.Arc
+					Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).
+						Exec(ctx, tx)).To(Succeed())
+					Expect(a.Base().Units).To(ConsistOf(
+						channel.UnitUse{Channel: out.Key(), Unit: ignored},
+					))
+					return nil
+				})).To(Succeed())
 			})
 
 		It("Should make a graph ignore the first units of the channels of its nodes",
@@ -220,9 +226,7 @@ var _ = Describe("Units", func() {
 					}),
 				})).To(Succeed())
 				Eventually(func() []channel.UnitUse { return units(ctx, graph) }).
-					Should(ConsistOf(
-						channel.UnitUse{Channel: sink.Key(), Unit: ignored},
-					))
+					Should(BeEmpty())
 			})
 
 		It("Should name each channel once", func(ctx SpecContext) {
@@ -273,6 +277,57 @@ var _ = Describe("Units", func() {
 			Eventually(func() []channel.UnitUse { return units(ctx, key) }).
 				Should(ConsistOf(channel.UnitUse{Channel: bar.Key(), Unit: ignored}))
 		})
+	})
+
+	Describe("Resync", func() {
+		// settled creates an Arc that reads a channel, makes it ignore the first unit
+		// of the channel, psi, and returns its entries after a resync that began later.
+		// The
+		// resync is the one that stores the read of au_plain, which the edit adds.
+		settled := func(ctx SpecContext, t arc.Type, raw string) []channel.UnitUse {
+			GinkgoHelper()
+			ch := late(ctx, "au_first")
+			key := create(ctx, t, "au_settled", raw)
+			used(ctx, key, ch.Key())
+			label(ctx, &ch, "psi")
+			adopt(ctx, first(ch), nil)
+			line := "\nau_plain -> au_first"
+			if t == arc.TypeModule {
+				line = "\nfunc other() f64 { return au_plain }"
+			}
+			replaceText(ctx, retrieveArc(ctx, key).Base(), 901, "au", raw+line)
+			used(ctx, key, ch.Key(), plain.Key())
+			return units(ctx, key)
+		}
+		DescribeTable("Should follow a unit that changes nothing",
+			func(ctx SpecContext, t arc.Type, raw string) {
+				Expect(settled(ctx, t, raw)).To(BeEmpty())
+			},
+			Entry("beside a number", arc.TypeAutomation, "au_first > 50 -> au_out"),
+			Entry("beside a number in the same unit", arc.TypeAutomation,
+				"au_first > 50psi -> au_out"),
+			Entry("in a function of a module", arc.TypeModule,
+				"export func hot() bool { return au_first > 50 }"),
+			Entry("in a value that a module does not export", arc.TypeModule,
+				"limit := au_first"),
+		)
+		DescribeTable("Should keep ignoring a unit that changes a number",
+			func(ctx SpecContext, t arc.Type, raw string) {
+				Expect(settled(ctx, t, raw)).To(HaveLen(1))
+			},
+			Entry("beside a number in another unit", arc.TypeAutomation,
+				"au_first > 50bar -> au_out"),
+			Entry("on its way to a channel in another unit", arc.TypeAutomation,
+				"au_first -> au_bar"),
+			Entry("where the text does not compile with the unit", arc.TypeAutomation,
+				"au_first > 50K -> au_out"),
+			Entry("in a function of a module", arc.TypeModule,
+				"export func hot() bool { return au_first > 50bar }"),
+			Entry("where a module does not compile with the unit", arc.TypeModule,
+				"export func hot() bool { return au_first > 50K }"),
+			Entry("in a channel that a module exports", arc.TypeModule,
+				"export limit := au_first"),
+		)
 	})
 
 	Describe("Create", func() {

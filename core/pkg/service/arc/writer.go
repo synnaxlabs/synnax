@@ -425,11 +425,20 @@ func (w Writer) hash(
 	return hash, hashes, nil
 }
 
-// sync stores the channel lists of b, a build of a's content, then rewrites an
-// automation's task config or a module's compile status from b.
+// sync stores the channel lists of b, a build of a's content, and drops the units that
+// a
+// ignores for nothing. It then rewrites an automation's task config or a module's
+// compile status from b.
 func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
 	if err := w.syncKeys(ctx, a.Base(), b); err != nil {
 		return err
+	}
+	if b.settled {
+		if err := w.storeBase(ctx, a.Base().Key, func(b *Base) {
+			b.Units = channel.FollowUnits(b.Units)
+		}); err != nil {
+			return err
+		}
 	}
 	if module, ok := a.Variant.(ModuleArc); ok {
 		return w.syncStatus(ctx, module, b)

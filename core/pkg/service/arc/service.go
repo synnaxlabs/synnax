@@ -266,6 +266,7 @@ func (s *Service) checkedRoot(
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
 	base Base,
+	opts ...symbol.RootOption,
 ) (*symbol.Symbol, *resolver.BareGuard, error) {
 	channels := func(units []channel.UnitUse) symbol.Resolver {
 		return readOnlyTimes{
@@ -293,6 +294,7 @@ func (s *Service) checkedRoot(
 		s.checkedModuleSource(snap, lookups, base.Project, channels),
 		nil,
 		true,
+		opts...,
 	)
 	guard.Bind(root)
 	return root, guard, nil
@@ -307,6 +309,7 @@ func (s *Service) newRoot(
 	source func(context.Context, string) (arctext.Module, error),
 	paths func(context.Context) ([]string, error),
 	hidden bool,
+	opts ...symbol.RootOption,
 ) *symbol.Symbol {
 	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
@@ -314,13 +317,11 @@ func (s *Service) newRoot(
 		Ambient:            standardSymbols,
 		ChannelNamesHidden: hidden,
 	})
-	return symbol.NewRoot(
-		channels,
-		standardSymbols(),
+	return symbol.NewRoot(channels, standardSymbols(), append([]symbol.RootOption{
 		symbol.WithModules(loader),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
 		symbol.WithChannelNamesHidden(hidden),
-	)
+	}, opts...)...)
 }
 
 func standardSymbols() []*symbol.Symbol {
@@ -862,6 +863,9 @@ type Build struct {
 	err error
 	// reads and writes hold the channels that a compile that passed found, sorted.
 	reads, writes []channel.Key
+	// settled is true when the Arc ignores the unit of a channel and does the same with
+	// the unit. Only a resync finds it.
+	settled bool
 	// entry is the Arc that the build compiled.
 	entry Arc
 	// lookups holds each read that the compile made, the read of the Arc included.
@@ -873,15 +877,29 @@ type Build struct {
 // is not an error, since the Build holds the failure. Build returns query.ErrNotFound
 // when no Arc has key, and resolver.ErrLookupsChanged as CompileConsistent does.
 func (s *Service) Build(ctx context.Context, key Key) (Build, error) {
+	return s.build(ctx, key, nil)
+}
+
+// build is Build, and calls inspect with each build that passed, before its snapshot
+// closes. A nil inspect does nothing.
+func (s *Service) build(
+	ctx context.Context,
+	key Key,
+	inspect func(context.Context, gorp.Snapshot, *Build) error,
+) (Build, error) {
 	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
 		snap gorp.Snapshot,
 		lookups *resolver.Lookups,
 	) (Build, error) {
 		b, err := s.buildIn(ctx, snap, lookups, key)
-		if err != nil || b.err == nil {
+		if err != nil {
 			return b, err
 		}
-		err = s.buildFailed(ctx, snap, &b)
+		if b.err != nil {
+			err = s.buildFailed(ctx, snap, &b)
+		} else if inspect != nil {
+			err = inspect(ctx, snap, &b)
+		}
 		return b, err
 	})
 }

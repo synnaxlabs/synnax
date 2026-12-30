@@ -75,6 +75,18 @@ var _ = Describe("Units of a program", func() {
 		})
 	})
 
+	Describe("FollowUnits", func() {
+		It("Should drop the entries that ignore the unit of a channel", func() {
+			uses := []channel.UnitUse{
+				{Channel: a, Unit: ignored},
+				{Channel: b, Unit: 1},
+			}
+			Expect(channel.FollowUnits(uses)).
+				To(Equal([]channel.UnitUse{{Channel: b, Unit: 1}}))
+			Expect(uses).To(HaveLen(2))
+		})
+	})
+
 	Describe("KeepUnits", func() {
 		It("Should drop the units of the channels that are not in use", func() {
 			uses := []channel.UnitUse{{Channel: a}, {Channel: b}}

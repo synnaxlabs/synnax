@@ -203,11 +203,17 @@ type syncKey struct {
 }
 
 // resync stores the channel lists of an Arc's compile and, unless k is a fill, rewrites
-// an automation's task config or a module's compile status from its content. It runs on
+// an automation's task config or a module's compile status from its content. It then
+// also makes an Arc that does the same with the units it ignores follow them. It runs
+// on
 // the task-sync debouncer and compiles the stored Arc before its transaction opens.
 func (s *Service) resync(ctx context.Context, k syncKey) {
+	settle := s.settle
+	if k.fill {
+		settle = nil
+	}
 	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
-		b, err := s.Build(ctx, k.arc)
+		b, err := s.build(ctx, k.arc, settle)
 		if errors.Is(err, resolver.ErrLookupsChanged) {
 			trigger(s.cfg.L, s.taskSync, k)
 			return nil
