@@ -1,0 +1,150 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package schematic
+
+import (
+	"context"
+	"maps"
+	"slices"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
+	"github.com/synnaxlabs/x/patch"
+)
+
+// AdoptUnits gives each symbol and line that shows a channel of first the unit of that
+// channel in place of a typed unit that would change its number, as vis.AdoptUnits
+// says. first maps each channel that has its first unit now to the text of the unit. It
+// checks nothing else in a schematic, so one that an older rule allowed still changes.
+func (s *Service) AdoptUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	first map[channel.Key]string,
+) error {
+	keys := slices.Collect(maps.Keys(first))
+	var using []Schematic
+	if err := gorp.BindValues(s.table.NewRetrieve().
+		Where(gorp.Or(
+			s.indexes.nodesConfigChannel.Filter(keys...),
+			s.indexes.nodesConfigCommandChannel.Filter(keys...),
+			s.indexes.nodesConfigStateChannel.Filter(keys...),
+			s.indexes.nodesConfigStatesSourceKey.Filter(keys...),
+			s.indexes.edgesConfigStatesSourceKey.Filter(keys...),
+		)), &using).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, sch := range using {
+		sets, err := vis.AdoptUnits(ctx, tx, unitTexts(sch), first, s.cfg.Units)
+		if err != nil {
+			return err
+		}
+		if len(sets) == 0 {
+			continue
+		}
+		acts := make([]Action, len(sets))
+		for i, set := range sets {
+			acts[i] = newSetAction(set)
+		}
+		if sch, err = Reduce(sch, acts...); err != nil {
+			return err
+		}
+		if err = s.table.NewCreate().Entry(&sch).Exec(ctx, tx); err != nil {
+			return err
+		}
+		s.state.Dispatcher().Attach(tx, sch.Key, acts...)
+	}
+	return nil
+}
+
+// adoptAllUnits gives sch, from a file whose typed units are only text, the units of
+// its channels, as vis.AdoptAllUnits does.
+func (s *Service) adoptAllUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	sch *Schematic,
+) error {
+	sets, err := vis.AdoptAllUnits(ctx, snap, unitTexts(*sch), s.cfg.Units)
+	if err != nil {
+		return err
+	}
+	for _, set := range sets {
+		if *sch, err = apply(*sch, set); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unitTexts returns the unit of each symbol and line of s that shows one. The commands
+// of a symbol take no part, because its command field shows no unit.
+func unitTexts(s Schematic) []vis.UnitText {
+	var texts []vis.UnitText
+	add := func(
+		list, key, variant string,
+		text string,
+		path []string,
+		channels ...channel.Key,
+	) {
+		if text == "" {
+			return
+		}
+		texts = append(texts, vis.UnitText{
+			At: patch.Set{
+				Path: slices.Concat(
+					[]string{list, key, "config"},
+					path,
+					[]string{"units"},
+				),
+				Guards: []patch.Guard{{
+					Path:  []string{list, key, "config", "variant"},
+					Value: variant,
+				}},
+			},
+			Text:     text,
+			Channels: channels,
+		})
+	}
+	addStates := func(list, key, variant string, states []StateBinding) {
+		for _, b := range states {
+			if b.Units == nil || b.Source == nil {
+				continue
+			}
+			if src, ok := b.Source.Variant.(ChannelSource); ok && src.Key != nil {
+				add(list, key, variant, *b.Units, []string{"states", b.Key}, *src.Key)
+			}
+		}
+	}
+	for _, n := range s.Nodes {
+		node := func(kind NodeConfigType, text string, channels ...channel.Key) {
+			add("nodes", n.Key, string(kind), text, nil, channels...)
+		}
+		switch c := n.Config.Variant.(type) {
+		case ReadoutNodeConfig:
+			node(ReadoutNodeConfigType, c.Units, c.Channel)
+		case GaugeNodeConfig:
+			node(GaugeNodeConfigType, c.Units, c.Channel)
+		case ScaleNodeConfig:
+			node(ScaleNodeConfigType, c.Units, c.Channel)
+		case TankNodeConfig:
+			node(TankNodeConfigType, c.Units, c.Channel)
+		case SetpointNodeConfig:
+			node(SetpointNodeConfigType, c.Units, c.CommandChannel, c.StateChannel)
+		case SymbolNodeConfig:
+			addStates("nodes", n.Key, string(SymbolNodeConfigType), c.States)
+		}
+	}
+	for _, e := range s.Edges {
+		kind, states := lineBindings(e.Config)
+		addStates("edges", e.Key, string(kind), states)
+	}
+	return texts
+}

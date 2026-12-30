@@ -101,6 +101,13 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
 	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
+	// FirstUnits runs in tx after channels that never had a unit get one, through Apply
+	// or AddUnits. units maps each of them to the text of its unit. Until then, a unit
+	// that a record shows beside a number of the channel is only text, so the records
+	// that show another one change with the channel to keep the number.
+	//
+	// [OPTIONAL] - Defaults to doing nothing.
+	FirstUnits func(ctx context.Context, tx gorp.Tx, units map[Key]string) error
 	// Outputs returns the keys of the channels that calculations write, as snap holds
 	// them, whether or not a subject can retrieve the calculations. MatchCalculated
 	// matches these channels.
@@ -145,6 +152,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
+	c.FirstUnits = override.Nil(c.FirstUnits, other.FirstUnits)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
 	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c

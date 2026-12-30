@@ -91,6 +91,7 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	first := make(map[Key]string)
 	for _, c := range channels {
 		text, err := parseUnit(units[c.Key()])
 		if err != nil {
@@ -111,8 +112,76 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 			c.Key(),
 			NewLabelUnitAction(LabelUnitPayload{Key: key, Unit: text}),
 		)
+		if len(c.Units) == 0 {
+			first[c.Key()] = text
+		}
+	}
+	return w.firstUnits(ctx, first)
+}
+
+// firstUnits runs the FirstUnits hook of the Service for the channels of units, which
+// maps each channel that never had a unit to the text of its first one.
+func (w Writer) firstUnits(ctx context.Context, units map[Key]string) error {
+	if f := w.svc.cfg.FirstUnits; f != nil && len(units) > 0 {
+		return f(ctx, w.tx, units)
 	}
 	return nil
+}
+
+// UnitTexts returns the text of the unit of each channel of keys, as snap holds them,
+// without the channels that have no unit or do not exist. A channel with samples in a
+// unit, but no unit for its new ones, gives the first unit that it had.
+func (s *Service) UnitTexts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) (map[Key]string, error) {
+	return s.unitTexts(ctx, snap, gorp.MatchKeys[Key, *Channel](keys...))
+}
+
+// AllUnitTexts returns what UnitTexts returns for every channel that snap holds.
+func (s *Service) AllUnitTexts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) (map[Key]string, error) {
+	return s.unitTexts(ctx, snap, gorp.Match(
+		func(_ gorp.Context, c *Channel) (bool, error) { return len(c.Units) > 0, nil },
+	))
+}
+
+func (s *Service) unitTexts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	filter gorp.Filter[Key, *Channel],
+) (map[Key]string, error) {
+	var channels []Channel
+	if err := gorp.BindValues(s.table.NewRetrieve().
+		Where(filter).
+		SkipMissingKeys(), &channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	units := make(map[Key]string)
+	for _, c := range channels {
+		if text := unitText(c); text != "" {
+			units[c.Key()] = text
+		}
+	}
+	return units, nil
+}
+
+// unitText returns the unit of the new samples of c, or else the first unit that c had
+// for others, or empty text for none.
+func unitText(c Channel) string {
+	if text := c.UnitText(); text != "" {
+		return text
+	}
+	for _, key := range slices.Sorted(maps.Keys(c.Units)) {
+		if text := c.Units[key]; text != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never
