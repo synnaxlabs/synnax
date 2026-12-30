@@ -626,7 +626,7 @@ var _ = Describe("@ref", func() {
 		),
 		Entry(
 			"a UUID key",
-			`spare label.Key = "" @ref on_delete detach @ref kind use`,
+			`spare label.Key = 0 @ref on_delete detach @ref kind use`,
 			"(label.Key{})",
 		),
 	)
@@ -1409,7 +1409,7 @@ var _ = Describe("@ref", func() {
 
 		It("Should reset a zero UUID key to its composite zero", func() {
 			generate("", `
-				tag label.Key = "" @ref on_delete restrict @ref kind use
+				tag label.Key = 0 @ref on_delete restrict @ref kind use
 			`).
 				ToContain("if e.Tag != (label.Key{}) {", "e.Tag = label.Key{}")
 		})
