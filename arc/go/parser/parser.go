@@ -354,7 +354,7 @@ func parseOnce[T any](
 func parseExact[T any](
 	stream *antlr.CommonTokenStream,
 	limit *depthLimit,
-	errLis antlr.ErrorListener,
+	errLis *errorListener,
 	parseFn func(*ArcParser) T,
 ) (T, *depthExceeded) {
 	var (
@@ -368,13 +368,32 @@ func parseExact[T any](
 	result, exceeded := parseWithinLimit(parser, limit, parseFn)
 	if exceeded == nil && sllErr.reported {
 		stream.Seek(0)
-		parser.SetTokenStream(stream)
+		errLis.reach = &reachStream{CommonTokenStream: stream}
+		parser.SetTokenStream(errLis.reach)
 		parser.RemoveErrorListeners()
 		parser.AddErrorListener(errLis)
 		parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		result, exceeded = parseWithinLimit(parser, limit, parseFn)
 	}
 	return result, exceeded
+}
+
+// reachStream records how far the newest prediction reads.
+type reachStream struct {
+	*antlr.CommonTokenStream
+	// farthest is the index of the last token that the prediction reads.
+	farthest int
+}
+
+// Mark starts a prediction.
+func (s *reachStream) Mark() int {
+	s.farthest = s.Index()
+	return s.CommonTokenStream.Mark()
+}
+
+func (s *reachStream) Consume() {
+	s.CommonTokenStream.Consume()
+	s.farthest = max(s.farthest, s.Index())
 }
 
 // parseWithinLimit runs parseFn, returning the depth limit's panic as exceeded.
@@ -424,6 +443,8 @@ type errorListener struct {
 	position func(line, column int) (int, int)
 	// first is the token of the first syntax error, nil when there is none.
 	first antlr.Token
+	// reach is the stream of the parse, nil when no parser reads it.
+	reach *reachStream
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -487,7 +508,7 @@ func (e *errorListener) SyntaxError(
 	line,
 	column int,
 	msg string,
-	_ antlr.RecognitionException,
+	cause antlr.RecognitionException,
 ) {
 	if e.position != nil {
 		line, column = e.position(line, column)
@@ -500,6 +521,11 @@ func (e *errorListener) SyntaxError(
 		d = d.WithNote(hint)
 	} else if t, ok := offending.(antlr.Token); ok && e.Empty() {
 		e.first = t
+		// A prediction with full context reports its first token, not the token that no
+		// alternative accepts.
+		if _, ok := cause.(*antlr.NoViableAltException); ok && e.reach != nil {
+			e.first = e.reach.Get(e.reach.farthest)
+		}
 	}
 	e.Add(d)
 }
