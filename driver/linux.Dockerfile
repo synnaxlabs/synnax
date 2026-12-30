@@ -7,10 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# The Linux and NI Linux Real-Time Drivers build here. Ubuntu 24.04 ships glibc 2.39, the
-# oldest glibc the Driver supports (NI Linux Real-Time 25.0 and later). The LTO plugin of
-# GCC goes where ar and ld find it, so archives index the LTO objects they hold. CI pushes
-# this image to ghcr.io/synnaxlabs/driver-builder.
+# The Linux and NI Linux Real-Time Drivers build here. Ubuntu 24.04 ships glibc 2.39,
+# the oldest glibc the Driver supports (NI Linux Real-Time 25.0 and later). The LTO
+# plugin of GCC goes where ar and ld find it, so archives index the LTO objects they
+# hold. CI pushes this image to ghcr.io/synnaxlabs/driver-builder.
 FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 ARG BAZELISK_VERSION=1.31.0
