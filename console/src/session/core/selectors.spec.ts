@@ -31,16 +31,6 @@ const storeWith = (cores: Core.Core[], selected?: string): Core.StoreState => ({
 
 describe("Core selectors", () => {
   describe("raw selectors", () => {
-    describe("selectSelectedKey", () => {
-      it("should return the selected key", () => {
-        expect(Core.selectSelectedKey(storeWith([CORE_A], KEY_A))).toBe(KEY_A);
-      });
-
-      it("should return undefined when nothing is selected", () => {
-        expect(Core.selectSelectedKey(storeWith([CORE_A]))).toBeUndefined();
-      });
-    });
-
     describe("selectState", () => {
       it("should resolve a Core by explicit key", () => {
         expect(Core.selectState(storeWith([CORE_A, CORE_B]), KEY_B)).toEqual(CORE_B);

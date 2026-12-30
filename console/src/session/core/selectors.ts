@@ -19,7 +19,7 @@ import { Select } from "@/session/select";
 
 const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
 
-export const selectSelectedKey = (state: StoreState): string | undefined =>
+const selectSelectedKey = (state: StoreState): string | undefined =>
   selectSliceState(state).selected;
 
 export const useSelectSelectedKey = (): string | undefined =>

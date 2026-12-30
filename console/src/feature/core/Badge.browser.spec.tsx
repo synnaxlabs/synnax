@@ -327,11 +327,11 @@ describe("Core.Badge", () => {
     const { container, store } = await renderWithConsole(<Core.Badge />, {
       preloadedState: createStateWithUser("Core-user"),
     });
-    expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY);
+    expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY);
     clickAccountBadge(container);
     fireEvent.click(await screen.findByText("Log out"));
     await waitFor(() =>
-      expect(Session.Core.selectSelectedKey(store.getState())).toBeUndefined(),
+      expect(Session.Core.selectSelected(store.getState())?.key).toBeUndefined(),
     );
   });
 
@@ -343,7 +343,7 @@ describe("Core.Badge", () => {
     clickCoreBadge(container);
     fireEvent.click(await screen.findByText("Disconnect"));
     await waitFor(() =>
-      expect(Session.Core.selectSelectedKey(store.getState())).toBeUndefined(),
+      expect(Session.Core.selectSelected(store.getState())?.key).toBeUndefined(),
     );
   });
 });

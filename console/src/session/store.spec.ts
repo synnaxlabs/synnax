@@ -99,7 +99,7 @@ describe("createStore", () => {
     const store = await createStore({ enablePersistence: false });
     store.dispatch(Session.Core.select(REMOTE_KEY));
     store.dispatch(Session.Nav.showBottom({ windowKey: MAIN_WINDOW }));
-    expect(Session.Core.selectSelectedKey(store.getState())).toBe(REMOTE_KEY);
+    expect(Session.Core.selectSelected(store.getState())?.key).toBe(REMOTE_KEY);
     expect(
       store.getState()[Session.Nav.SLICE_NAME].windows[MAIN_WINDOW]?.bottom.visible,
     ).toBe(true);
@@ -116,7 +116,7 @@ describe("createStore", () => {
         },
       }),
     });
-    expect(Session.Core.selectSelectedKey(store.getState())).toBe(REMOTE_KEY);
+    expect(Session.Core.selectSelected(store.getState())?.key).toBe(REMOTE_KEY);
   });
 
   it("should hold the invite the address brought and never store it", async () => {
@@ -153,7 +153,7 @@ describe("createStore", () => {
       "Core selection not persisted yet",
     );
     const reloaded = await createStore();
-    expect(Session.Core.selectSelectedKey(reloaded.getState())).toBe(REMOTE_KEY);
+    expect(Session.Core.selectSelected(reloaded.getState())?.key).toBe(REMOTE_KEY);
   });
 
   it("should keep the account link and analytics choice across launches", async () => {
@@ -237,7 +237,7 @@ describe("createStore", () => {
       expect(Session.Core.selectState(store.getState(), legacyKey)?.name).toBe(
         "Legacy",
       );
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(legacyKey);
+      expect(Session.Core.selectSelected(store.getState())?.key).toBe(legacyKey);
     } finally {
       localStorage.removeItem("persisted-state.json:console-version");
       localStorage.removeItem("persisted-state.json:console-persisted-state.3");
@@ -611,6 +611,6 @@ describe("reducer", () => {
         },
       }),
     );
-    expect(Session.Core.selectSelectedKey(next)).toBe(REMOTE_KEY);
+    expect(Session.Core.selectSelected(next)?.key).toBe(REMOTE_KEY);
   });
 });
