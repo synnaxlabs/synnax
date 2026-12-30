@@ -108,6 +108,7 @@ autosequence
 aveva
 awst
 azerty
+backchannel
 backplane
 backticked
 badc
