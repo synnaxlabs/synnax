@@ -144,7 +144,7 @@ class TestFetchHistory:
     ) -> None:
         upstream = write_files(tmp_path / "upstream", {"core/main.go": "old\n"})
         init_repo(upstream)
-        git(upstream, "config", "uploadpack.allowFilter", "true")
+        git(upstream, "config", "uploadPack.allowFilter", "true")
         git(upstream, "add", ".")
         git(upstream, "commit", "-q", "-m", "base")
         git(upstream, "switch", "-q", "-c", "change")
