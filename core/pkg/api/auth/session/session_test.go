@@ -11,11 +11,13 @@ package session_test
 
 import (
 	"context"
+	"fmt"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
@@ -235,6 +237,35 @@ var _ = Describe("Create", func() {
 				session.CreateRequest{Proof: keyProof("syk_wrong")},
 			)).Error().To(MatchError(auth.ErrInvalidCredentials))
 		}
+	})
+	It("Should not slow API keys and session tokens in a password flood", func(
+		ctx SpecContext,
+	) {
+		clock := newClock()
+		svc := newService(authSvc, clock)
+		key := createKey(ctx, root.ResourceID())
+		wrong := func(username string) (freighter.Context, session.CreateRequest) {
+			dropped, cancel := context.WithCancel(ctx)
+			cancel()
+			req := requestCtx(dropped)
+			req.Remote = "10.0.0.1:1"
+			return req, session.CreateRequest{Proof: passwordProof(username, "wrong")}
+		}
+		for i := range 36 {
+			Expect(svc.Create(wrong(fmt.Sprint("nobody", i)))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		}
+		By("taking every place of the network")
+		Expect(clock.Pending()).To(Equal(16))
+		Expect(svc.Create(wrong("nobody"))).Error().To(MatchError(context.Canceled))
+		req := requestCtx(ctx)
+		req.Remote = "10.0.0.1:1"
+		created := MustSucceed(
+			svc.Create(req, session.CreateRequest{Proof: keyProof(key)}),
+		)
+		MustSucceed(svc.Renew(authed(ctx, created.Token), struct{}{}))
+		Expect(clock.Pending()).To(Equal(16))
+		clock.Advance(4 * time.Second)
 	})
 	It("Should reject a proof with no method", func(ctx SpecContext) {
 		Expect(apiSvc.Create(

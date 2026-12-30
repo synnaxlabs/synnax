@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package throttle slows down repeated failed password checks. It holds the answer of a
-// failed check and never refuses one, so nobody can keep a person with the correct
-// password out.
+// failed check, and limits how many checks run or wait at once. It never refuses a
+// check, so nobody can keep a person with the correct password out.
 package throttle
 
 import (
@@ -17,6 +17,7 @@ import (
 	"context"
 	"hash/maphash"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -31,9 +32,12 @@ import (
 )
 
 const (
-	// freeUsername and freeAddress are the failures that cost no delay. Many people can
-	// share one address behind a proxy or a NAT, so an address gets more.
-	freeUsername, freeAddress = 3, 20
+	// freeUsername and freeNetwork are the failures that cost no delay. Many people can
+	// share one address behind a proxy or a NAT, so a network gets more.
+	freeUsername, freeNetwork = 3, 20
+	// accountLimit is how many checks of one username run or hold their answer at once
+	// for one network, and networkLimit is how many do for all its usernames.
+	accountLimit, networkLimit = 4, 16
 	// firstDelay is the delay of the first failure past the free ones. Each later one
 	// doubles it, up to maxDelay.
 	firstDelay = time.Second
@@ -50,10 +54,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to the system clock.
 	Clock xtime.Clock
-	// Counters is how many failure counts the Throttle keeps for usernames, and again
-	// for addresses. Two names that hash to one counter share its count.
+	// Counters is the length of each table that the Throttle keeps: the failures and
+	// the places of usernames, and those of networks. Two names that hash to one entry
+	// share
+	// it.
 	//
-	// [OPTIONAL] - Defaults to 8192, which takes 512 KiB in total.
+	// [OPTIONAL] - Defaults to 8192, which takes 1 MiB in total.
 	Counters int
 }
 
@@ -95,14 +101,22 @@ func (c *counter) add(now time.Time, free int) time.Duration {
 	return delay
 }
 
-// Throttle counts failed password checks by username and by address. It is safe for
-// concurrent use.
+// places limits the checks that run or hold their answer at once.
+type places struct {
+	taken int
+	// waiting holds the checks in line. A closed channel has the place.
+	waiting []chan struct{}
+}
+
+// Throttle limits password checks by username and by network, and counts the failed
+// ones. It is safe for concurrent use.
 type Throttle struct {
 	clock xtime.Clock
 	seed  maphash.Seed
 	mu    sync.Mutex
-	// usernames and addresses never grow, so a flood of names costs no memory.
-	usernames, addresses []counter
+	// The tables never grow, so a flood of names costs no memory.
+	usernames, networks          []counter
+	accountPlaces, networkPlaces []places
 }
 
 // New returns a Throttle with no failures.
@@ -112,18 +126,26 @@ func New(cfgs ...Config) (*Throttle, error) {
 		return nil, err
 	}
 	return &Throttle{
-		clock:     cfg.Clock,
-		seed:      maphash.MakeSeed(),
-		usernames: make([]counter, cfg.Counters),
-		addresses: make([]counter, cfg.Counters),
+		clock:         cfg.Clock,
+		seed:          maphash.MakeSeed(),
+		usernames:     make([]counter, cfg.Counters),
+		networks:      make([]counter, cfg.Counters),
+		accountPlaces: make([]places, cfg.Counters),
+		networkPlaces: make([]places, cfg.Counters),
 	}, nil
 }
 
-// Check runs check, a check of the password of username, and returns its error. When
-// the error is [auth.ErrInvalidCredentials], Check first waits until the delay that the
-// failures of the username and of the remote address of ctx earned has passed since the
-// call, or until ctx ends. A check that succeeds returns at once and clears the
-// failures of the username. Whether the username exists changes nothing.
+// Check runs check, a check of the password of username, and returns its error. First
+// it takes a place of the username on the remote network of ctx, and one of the
+// network.
+// With no free place, Check waits for one for up to 4 seconds since the call, and then
+// runs check without it, so a correct password always gets its answer. It returns the
+// error of ctx, and runs no check, when ctx ends in that wait.
+//
+// When the error is [auth.ErrInvalidCredentials], Check waits until the delay that the
+// failures earned has passed since the call, or until ctx ends. The places stay taken
+// for the whole delay. A check that succeeds returns at once and clears the failures of
+// the username. Whether the username exists changes nothing.
 func (t *Throttle) Check(
 	ctx freighter.Context,
 	username string,
@@ -131,33 +153,127 @@ func (t *Throttle) Check(
 ) error {
 	start := t.clock.Now()
 	// a name that the fold refuses matches only itself
-	name := t.of(t.usernames, cmp.Or(password.FoldUsername(username), username))
-	err := check()
-	if err == nil {
+	username = cmp.Or(password.FoldUsername(username), username)
+	network, known := networkOf(string(ctx.Remote))
+	leave, err := t.enter(ctx, username, network, known, start.Add(maxDelay))
+	if err != nil {
+		return err
+	}
+	defer func() { leave() }()
+	name := at(t, t.usernames, username)
+	if err = check(); err == nil {
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		*name = counter{}
 		return nil
 	}
-	if errors.Is(err, auth.ErrInvalidCredentials) {
-		t.wait(ctx, start.Add(t.fail(name, string(ctx.Remote))))
+	if !errors.Is(err, auth.ErrInvalidCredentials) {
+		return err
+	}
+	until := start.Add(t.fail(name, network, known))
+	if !until.After(t.clock.Now()) {
+		return err
+	}
+	// the timer, and so the places, outlive a client that drops the request
+	held, leaveLater := make(chan struct{}), leave
+	leave = func() {}
+	t.clock.RunAt(until, func() {
+		leaveLater()
+		close(held)
+	})
+	select {
+	case <-held:
+	case <-ctx.Done():
 	}
 	return err
 }
 
-func (t *Throttle) of(counters []counter, name string) *counter {
-	return &counters[maphash.String(t.seed, name)%uint64(len(counters))]
+// enter takes a place of username on network, then one of network when it is known. A
+// check in line for its username takes no place of the network from other people. enter
+// returns the function that frees the places.
+func (t *Throttle) enter(
+	ctx context.Context,
+	username, network string,
+	known bool,
+	deadline time.Time,
+) (leave func(), err error) {
+	account := at(t, t.accountPlaces, network+" "+username)
+	leaveAccount, err := t.take(ctx, account, accountLimit, deadline)
+	if err != nil || !known {
+		return leaveAccount, err
+	}
+	leaveNetwork, err := t.take(
+		ctx,
+		at(t, t.networkPlaces, network),
+		networkLimit,
+		deadline,
+	)
+	if err != nil {
+		leaveAccount()
+		return nil, err
+	}
+	return func() { leaveNetwork(); leaveAccount() }, nil
 }
 
-func (t *Throttle) fail(name *counter, remote string) time.Duration {
+// at returns the entry of table that name hashes to.
+func at[E any](t *Throttle, table []E, name string) *E {
+	return &table[maphash.String(t.seed, name)%uint64(len(table))]
+}
+
+func (t *Throttle) fail(name *counter, network string, known bool) time.Duration {
 	now := t.clock.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delay := name.add(now, freeUsername)
-	if network, ok := networkOf(remote); ok {
-		delay = max(delay, t.of(t.addresses, network).add(now, freeAddress))
+	if known {
+		delay = max(delay, at(t, t.networks, network).add(now, freeNetwork))
 	}
 	return delay
+}
+
+// take takes one of limit places of p, and waits for it until the deadline. It returns
+// the function that frees the place, which does nothing when the deadline came first.
+func (t *Throttle) take(
+	ctx context.Context,
+	p *places,
+	limit int,
+	deadline time.Time,
+) (free func(), err error) {
+	free = func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if len(p.waiting) == 0 {
+			p.taken--
+			return
+		}
+		// the place goes to the first in line, so taken stays the same
+		close(p.waiting[0])
+		p.waiting = slices.Delete(p.waiting, 0, 1)
+	}
+	t.mu.Lock()
+	if p.taken < limit {
+		p.taken++
+		t.mu.Unlock()
+		return free, nil
+	}
+	turn := make(chan struct{})
+	p.waiting = append(p.waiting, turn)
+	t.mu.Unlock()
+	expired := make(chan struct{})
+	timer := t.clock.RunAt(deadline, func() { close(expired) })
+	defer timer.Stop()
+	select {
+	case <-turn:
+	case <-expired:
+	case <-ctx.Done():
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if i := slices.Index(p.waiting, turn); i >= 0 {
+		p.waiting = slices.Delete(p.waiting, i, i+1)
+		return func() {}, ctx.Err()
+	}
+	return free, nil
 }
 
 // networkOf returns the IPv4 address of remote, or its /64 network for IPv6, since one
@@ -172,17 +288,4 @@ func networkOf(remote string) (string, bool) {
 		return ip.String(), true
 	}
 	return netip.PrefixFrom(ip, 64).Masked().String(), true
-}
-
-func (t *Throttle) wait(ctx context.Context, until time.Time) {
-	if !until.After(t.clock.Now()) {
-		return
-	}
-	done := make(chan struct{})
-	timer := t.clock.RunAt(until, func() { close(done) })
-	defer timer.Stop()
-	select {
-	case <-done:
-	case <-ctx.Done():
-	}
 }

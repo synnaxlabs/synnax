@@ -195,12 +195,145 @@ var _ = Describe("Throttle", func() {
 		}
 		Expect(fail(ctx, "alice", local+":1")).To(BeZero())
 	})
-	It("Should stop holding an answer when the request ends", func(ctx SpecContext) {
+	It("Should answer nothing late to a request that ended", func(ctx SpecContext) {
 		failures(ctx, 3, "alice", local+":1")
 		ended, cancel := context.WithCancel(ctx)
-		cancel()
-		Expect(t.Check(from(ended, local+":1"), "alice", wrong)).
-			To(MatchError(auth.ErrInvalidCredentials))
-		Expect(clock.Pending()).To(BeZero())
+		Expect(t.Check(from(ended, local+":1"), "alice", func() error {
+			cancel()
+			return auth.ErrInvalidCredentials
+		})).To(MatchError(auth.ErrInvalidCredentials))
+		clock.Advance(time.Second)
+	})
+	Describe("Places", func() {
+		// start runs a check in the background. It returns the channel that closes when
+		// the check runs, and the one that gets its result.
+		start := func(
+			ctx context.Context,
+			username, remote string,
+			result error,
+		) (<-chan struct{}, <-chan error) {
+			ran, done := make(chan struct{}), make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				done <- t.Check(from(ctx, remote), username, func() error {
+					close(ran)
+					return result
+				})
+			}()
+			return ran, done
+		}
+		// drop sends a wrong password, and drops the request once the check ran.
+		drop := func(ctx context.Context, username, remote string) {
+			GinkgoHelper()
+			dropped, cancel := context.WithCancel(ctx)
+			defer cancel()
+			Expect(t.Check(from(dropped, remote), username, func() error {
+				cancel()
+				return auth.ErrInvalidCredentials
+			})).To(MatchError(auth.ErrInvalidCredentials))
+		}
+		// fill takes the 4 places of alice on the local network for 4 seconds.
+		fill := func(ctx context.Context) {
+			GinkgoHelper()
+			failures(ctx, 5, "alice", local+":1")
+			for range 4 {
+				drop(ctx, "alice", local+":1")
+			}
+			Expect(clock.Pending()).To(Equal(4))
+		}
+		It("Should keep the places of dropped requests until their delay ends", func(
+			ctx SpecContext,
+		) {
+			fill(ctx)
+			clock.Advance(time.Second)
+			ran, done := start(ctx, "alice", local+":2", nil)
+			Eventually(clock.Pending).Should(Equal(5))
+			clock.Advance(3*time.Second - 1)
+			Expect(ran).ToNot(BeClosed())
+			clock.Advance(1)
+			Eventually(ran).Should(BeClosed())
+			Eventually(done).Should(Receive(Succeed()))
+		})
+		It("Should run a check that waited 4 seconds for a place", func(
+			ctx SpecContext,
+		) {
+			block := make(chan struct{})
+			var blocked []<-chan error
+			for range 4 {
+				entered, done := make(chan struct{}), make(chan error, 1)
+				go func() {
+					defer GinkgoRecover()
+					done <- t.Check(from(ctx, local+":1"), "alice", func() error {
+						close(entered)
+						<-block
+						return nil
+					})
+				}()
+				Eventually(entered).Should(BeClosed())
+				blocked = append(blocked, done)
+			}
+			ran, done := start(ctx, "alice", local+":2", nil)
+			Eventually(clock.Pending).Should(Equal(1))
+			clock.Advance(4*time.Second - 1)
+			Expect(ran).ToNot(BeClosed())
+			clock.Advance(1)
+			Eventually(done).Should(Receive(Succeed()))
+			By("giving the place of a correct password to the next check at once")
+			_, next := start(ctx, "alice", local+":2", nil)
+			Eventually(clock.Pending).Should(Equal(1))
+			close(block)
+			Eventually(next).Should(Receive(Succeed()))
+			for _, done := range blocked {
+				Eventually(done).Should(Receive(Succeed()))
+			}
+			Expect(clock.Pending()).To(BeZero())
+		})
+		It("Should run no check of a request that ends in the line", func(
+			ctx SpecContext,
+		) {
+			fill(ctx)
+			dropped, cancel := context.WithCancel(ctx)
+			ran, done := start(dropped, "alice", local+":2", nil)
+			Eventually(clock.Pending).Should(Equal(5))
+			cancel()
+			Eventually(done).Should(Receive(MatchError(context.Canceled)))
+			clock.Advance(4 * time.Second)
+			Expect(ran).ToNot(BeClosed())
+		})
+		DescribeTable("Should not slow a correct password while a guesser fills alice",
+			func(ctx SpecContext, username, remote string) {
+				fill(ctx)
+				Expect(t.Check(from(ctx, remote), username, func() error {
+					return nil
+				})).To(Succeed())
+				clock.Advance(4 * time.Second)
+			},
+			Entry("of another username on the network", "bob", local+":2"),
+			Entry("of alice on another network", "alice", "10.0.0.2:1"),
+		)
+		It("Should limit the checks of many usernames from one network", func(
+			ctx SpecContext,
+		) {
+			for i := range 22 {
+				fail(ctx, fmt.Sprint("user", i), local+":1")
+			}
+			for i := range 16 {
+				drop(ctx, fmt.Sprint("other", i), local+":1")
+			}
+			Expect(clock.Pending()).To(Equal(16))
+			Expect(t.Check(from(ctx, "10.0.0.2:1"), "bob", func() error {
+				return nil
+			})).To(Succeed())
+			dropped, cancel := context.WithCancel(ctx)
+			ran, done := start(dropped, "carol", local+":2", nil)
+			Eventually(clock.Pending).Should(Equal(17))
+			cancel()
+			Eventually(done).Should(Receive(MatchError(context.Canceled)))
+			Expect(ran).ToNot(BeClosed())
+			_, done = start(ctx, "carol", local+":2", nil)
+			Eventually(clock.Pending).Should(Equal(17))
+			clock.Advance(4 * time.Second)
+			Eventually(done).Should(Receive(Succeed()))
+		})
 	})
 })
