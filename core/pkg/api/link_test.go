@@ -110,7 +110,7 @@ var _ = Describe("Restrict", func() {
 				ctx,
 				caller.ResourceID(),
 				creds.Username,
-				MustSucceed(svc.Password.Hash(creds.Password)),
+				MustSucceed(svc.Password.Hash(ctx, creds.Password)),
 			)
 		})).To(Succeed())
 		MustSucceed(rbactestutil.Grant(
@@ -301,7 +301,7 @@ var _ = Describe("Restrict", func() {
 				channel.ResourceID(ch.Key()),
 			))
 			creds := auth.Credentials{Username: u.Name, Password: "synnax-password"}
-			hash := MustSucceed(svc.Password.Hash(creds.Password))
+			hash := MustSucceed(svc.Password.Hash(ctx, creds.Password))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Password.NewWriter(tx).
 					Set(ctx, user.ResourceID(u.Key), creds.Username, hash)
@@ -388,7 +388,7 @@ var _ = Describe("Restrict", func() {
 				channel.ResourceID(live.Key()),
 			))
 			creds := auth.Credentials{Username: u.Name, Password: "synnax-password"}
-			hash := MustSucceed(svc.Password.Hash(creds.Password))
+			hash := MustSucceed(svc.Password.Hash(ctx, creds.Password))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Password.NewWriter(tx).
 					Set(ctx, user.ResourceID(u.Key), creds.Username, hash)
