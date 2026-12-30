@@ -50,7 +50,8 @@ func (p Pointer) StartAfter(prev Pointer) telem.TimeStamp {
 	return p.First
 }
 
-// Segment is a file of samples of one key, with one data type and one clock.
+// Segment is a file of samples of one key, with one data type, one unit, and one
+// clock.
 type Segment struct {
 	// ID is the identity of the segment, from 1.
 	ID uint64
@@ -63,6 +64,9 @@ type Segment struct {
 	File uint16
 	// DataType is the data type code of the samples.
 	DataType uint8
+	// Unit is the key of the unit of the samples, or 0 for no unit. The state compares
+	// units and never reads their meaning.
+	Unit uint16
 	// Sealed is true when the segment never grows again.
 	Sealed bool
 	// Checked is true for a version 0 segment that has its check file, so that each of
