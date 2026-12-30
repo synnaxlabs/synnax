@@ -10,7 +10,7 @@
  */
 
 .console-record-page__scroll {
-    container: record-page / inline-size;
+    container: record-page / size;
     width: 100%;
     height: 100%;
     overflow-y: var(--pluto-scrollbar-overflow);
@@ -57,6 +57,15 @@
         grid-column: 2;
         justify-self: end;
     }
+}
+
+/* The menu of a record is longer than a usual dialog, so it takes the height it needs, as
+   a context menu does. */
+.console-record-page__menu {
+    --pluto-dialog-max-height: 100vh;
+
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 /* The parents never wrap. A long name fades instead. */
@@ -134,7 +143,7 @@
 }
 
 /* Too little room beside the actions, so the parents take a line of their own. */
-@container record-page (width < 90rem) {
+@container record-page (width < 56rem) {
     .console-record-page__header > .console-record-page__crumbs {
         grid-row: 2;
         grid-column: 1 / -1;
@@ -165,5 +174,20 @@
         & > .console-record-page__field-actions {
             grid-area: 1 / 2 / 3 / 3;
         }
+    }
+}
+
+/* A short pane, such as half of a split, keeps its height for the sections. */
+@container record-page (height < 100rem) {
+    .console-record-page {
+        padding-block: 3rem 5rem;
+
+        & > :where(:not(:first-child)) {
+            margin-top: 3rem;
+        }
+    }
+
+    .console-record-page__header {
+        row-gap: 1rem;
     }
 }
