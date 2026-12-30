@@ -22,8 +22,8 @@ import type { Icon } from "@/icon";
 export interface TriggerProps extends Button.ButtonProps {
   hideCaret?: boolean;
   /**
-   * Whether the trigger holds the value of a form field, as a select does. A status then
-   * colors only the border of an outlined trigger, not its content.
+   * Whether the trigger holds the value of a form field, as a select does. A status
+   * then colors only the border of an outlined trigger, not its content.
    */
   field?: boolean;
 }

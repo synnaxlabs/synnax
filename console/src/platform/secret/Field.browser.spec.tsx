@@ -153,7 +153,7 @@ describe("Secret.Field", () => {
   });
 
   it.each(["error", "warning"] as const)(
-    "shows an %s on its border, not on its icon or its name",
+    "shows its %s status on its border, not on its icon or its name",
     async (status) => {
       const s = await createSecret(client, created);
       const { wrapper } = await createConsoleWrapper({ client });
