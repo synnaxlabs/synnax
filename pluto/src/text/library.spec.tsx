@@ -95,6 +95,7 @@ describe("Text.usePageProps", () => {
   it.each([
     [13, 18],
     [12, 16],
+    [27, 41],
     [28, 42],
   ])("should draw %i px text on a line of %i px", (size, lineHeight) => {
     const { result } = renderHook(

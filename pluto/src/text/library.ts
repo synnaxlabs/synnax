@@ -33,10 +33,10 @@ export interface PageProps extends Pick<Text.TextProps, "weight" | "color" | "st
 
 /**
  * Returns the props that draw a Lyra text in the look, at the line height that the
- * theme gives its size.
+ * theme gives its size, in whole pixels as the CSS of the theme rounds it.
  */
 export const usePageProps = ({ size, weight, color }: aetherText.Look): PageProps => {
-  const lineHeight = theme.lineHeight(Theming.use(), size);
+  const lineHeight = Math.round(theme.lineHeight(Theming.use(), size));
   return {
     weight,
     color,

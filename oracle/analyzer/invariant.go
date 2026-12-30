@@ -209,16 +209,11 @@ var uuidPattern = regexp.MustCompile(
 // bytes, or a default that a struct inherits.
 func checkLiteralDefaults(c *analysisCtx) {
 	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
-		switch f.Default.Kind {
-		case resolution.ValueKindArray, resolution.ValueKindStruct:
-		case resolution.ValueKindString:
-			if resolution.PrimitiveBase(f.Type, c.table) != "uuid" {
-				return
-			}
-		case resolution.ValueKindInt,
-			resolution.ValueKindFloat,
-			resolution.ValueKindBool,
-			resolution.ValueKindIdent:
+		k := f.Default.Kind
+		isUUIDText := k == resolution.ValueKindString &&
+			resolution.PrimitiveBase(f.Type, c.table) == "uuid"
+		if k != resolution.ValueKindArray && k != resolution.ValueKindStruct &&
+			!isUUIDText {
 			return
 		}
 		literal{c: c, typ: typ, field: f}.check(f.Name, f.Type, *f.Default)
