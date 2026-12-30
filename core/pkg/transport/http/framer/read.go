@@ -309,8 +309,7 @@ func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 // openColumns opens an iterator for every column over the rows of its channel. A column
 // whose channel has no sample in the rows gets no iterator and is done at once. It
 // returns a validation error when the samples of a channel are in two units. On
-// failure,
-// it closes the iterators it opened.
+// failure, it closes the iterators it opened.
 func openColumns(ctx context.Context, res ReadResponse, columns []*column) error {
 	ranges, err := rowRanges(ctx, res, columns)
 	if err != nil {
