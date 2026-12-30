@@ -42,29 +42,10 @@ import (
 // Store persists the configuration records of one task type. A record's key is the key
 // of its task, and deleting the task deletes the record.
 type Store interface {
+	preparer
 	channelReader
 	// Type returns the task type whose records the store owns.
 	Type() string
-	// Prepare decodes data into the store's record type under key and validates it
-	// against snap, writing nothing. name is the name of the task that owns the record.
-	// It returns the record to write, or an error wrapping validate.ErrValidation when
-	// data does not decode or fails validation.
-	Prepare(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		key uuid.UUID,
-		name string,
-		data msgpack.EncodedJSON,
-	) (Record, error)
-	// Convert is Prepare for a config that an older Core stored. It accepts one that
-	// breaks a rule of ServiceConfig.ValidateSave, so the user can open it and fix it.
-	Convert(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		key uuid.UUID,
-		name string,
-		data msgpack.EncodedJSON,
-	) (Record, error)
 	// Edit applies the path actions at cursors to the record stored under key, removes
 	// each part that references a part of a record that no longer exists, as Detach
 	// does, then prepares the result as Prepare does. An error of a check against other
@@ -123,6 +104,30 @@ type Store interface {
 	Version() imex.Version
 	// SetHooks sets the hooks of the store. Call it before the store serves writes.
 	SetHooks(hooks Hooks)
+}
+
+// preparer is the part of Store that builds the record of a whole config.
+type preparer interface {
+	// Prepare decodes data into the store's record type under key and validates it
+	// against snap, writing nothing. name is the name of the task that owns the record.
+	// It returns the record to write, or an error wrapping validate.ErrValidation when
+	// data does not decode or fails validation.
+	Prepare(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		name string,
+		data msgpack.EncodedJSON,
+	) (Record, error)
+	// Convert is Prepare for a config that an older Core stored. It accepts one that
+	// breaks a rule of ServiceConfig.ValidateSave, so the user can open it and fix it.
+	Convert(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		name string,
+		data msgpack.EncodedJSON,
+	) (Record, error)
 }
 
 // channelReader is the part of Store that reads the channels of a stored record.
