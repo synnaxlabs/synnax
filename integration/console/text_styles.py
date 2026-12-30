@@ -7,10 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import time
 from collections.abc import Callable
 
-from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError, expect
+from playwright.sync_api import Locator, expect
 
 import synnax as sy
 from console.base import ResourceClient
@@ -18,8 +17,6 @@ from console.layout import LayoutClient
 from synnax import text
 
 _SEARCH_PLACEHOLDER = "Search text styles"
-_POLL_MS = 100
-_CORE_TIMEOUT_S = 5
 
 
 class TextStyleClient(ResourceClient):
@@ -64,11 +61,10 @@ class TextStyleClient(ResourceClient):
         """Delete a text style from its menu and confirm it."""
         self.layout.delete_with_confirmation(self.item(name))
         expect(self.item(name)).to_have_count(0, timeout=5000)
-        deadline = time.monotonic() + _CORE_TIMEOUT_S
-        while self.client.text_styles.retrieve(names=[name]):
-            if time.monotonic() >= deadline:
-                raise PlaywrightTimeoutError(f"The Core did not delete {name}")
-            self.page.wait_for_timeout(_POLL_MS)
+        self._wait_for_none(
+            lambda: self.client.text_styles.retrieve(names=[name]),
+            f"The Core did not delete {name}",
+        )
 
     def search(self, term: str) -> None:
         """Show the Text styles page with only the styles that match term."""
@@ -87,14 +83,9 @@ class TextStyleClient(ResourceClient):
         :returns: The style as the Core holds it.
         :raises PlaywrightTimeoutError: If the Core holds none in time.
         """
-        deadline = time.monotonic() + _CORE_TIMEOUT_S
-        while True:
-            found = self.client.text_styles.retrieve(names=[name])
-            if len(found) == 1 and check(found[0]):
-                return found[0]
-            if time.monotonic() >= deadline:
-                raise PlaywrightTimeoutError(message)
-            self.page.wait_for_timeout(_POLL_MS)
+        return self._wait_for_one(
+            lambda: self.client.text_styles.retrieve(names=[name]), check, message
+        )
 
     @staticmethod
     def _type_size(item: Locator, size: int) -> None:

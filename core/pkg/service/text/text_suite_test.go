@@ -28,7 +28,7 @@ func TestText(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-// createOne creates s through CreateMany and writes the stored scale back to s.
+// createOne creates s through CreateMany and writes the stored text style back to s.
 func createOne(
 	ctx context.Context,
 	w text.Writer,
