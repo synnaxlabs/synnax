@@ -1432,6 +1432,9 @@ struct Output {
     /// @brief the name of the Synnax channel commands are read from, bound by the
     /// owning task.
     std::string cmd_ch_name;
+    /// @brief the unit of the Synnax channel commands are read from, bound by the
+    /// owning task.
+    synnax::channel::Unit cmd_ch_unit;
     /// @brief the key of the Synnax channel output state is written to.
     synnax::channel::Key state_ch_key = 0;
     /// @brief the resolved state channel, bound by the owning task.

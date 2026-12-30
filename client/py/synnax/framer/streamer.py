@@ -48,11 +48,16 @@ class _Request(BaseModel):
     throttle_rate: float | None = None
     exclude_groups: list[int] = []
     missed_requested: bool = False
+    units: channel.UnitSelection | None = None
+    ack_requested: bool = False
 
 
 class _Response(BaseModel):
     frame: FramePayload
     missed: bool = False
+    ack: bool = False
+    # The unit of each channel, in the reply to an open and in an ack.
+    units: channel.UnitSelection | None = None
 
 
 def _report_missed(on_missed: Callable[[], None] | None) -> None:
@@ -132,9 +137,15 @@ class Streamer:
             throttle_rate=throttle_rate,
             exclude_groups=exclude_groups or [],
         )
-        self._stream.send(self._request(keys=self._adapter.keys, missed_requested=True))
+        self._stream.send(
+            self._request(
+                keys=self._adapter.keys,
+                missed_requested=True,
+                units=self._adapter.take_units(),
+            )
+        )
         try:
-            self._stream.receive()
+            self._adapter.fix_units(self._stream.receive().units)
         except BaseException:
             self._stream.close()
             raise
@@ -175,9 +186,12 @@ class Streamer:
                 res = self._stream.receive(timeout=remaining)
             except TimeoutError:
                 return None
-            if not res.missed:
+            if res.missed:
+                _report_missed(self._on_missed)
+            elif res.ack:
+                self._adapter.fix_units(res.units)
+            else:
                 return self._adapter.adapt(Frame(res.frame))
-            _report_missed(self._on_missed)
 
     def update(self, channels: channel.Params) -> None:
         """Replaces the list of channels to stream with the new list.
@@ -186,7 +200,12 @@ class Streamer:
         :raises NotFoundError: If any of the channels in the list are not found.
         """
         self._adapter.update(channels)
-        self._stream.send(self._request(keys=self._adapter.keys))
+        units = self._adapter.take_units()
+        self._stream.send(
+            self._request(
+                keys=self._adapter.keys, units=units, ack_requested=units is not None
+            )
+        )
 
     @deprecate_positional("timeout")
     def close(self, *, timeout: CrudeTimeSpan | None = None) -> None:
@@ -285,9 +304,13 @@ class AsyncStreamer:
         self._stream = await client.stream(_ENDPOINT, _Request, _Response)
         async with drop_on_failure(self._stream):
             await self._stream.send(
-                self._request(keys=self._adapter.keys, missed_requested=True)
+                self._request(
+                    keys=self._adapter.keys,
+                    missed_requested=True,
+                    units=self._adapter.take_units(),
+                )
             )
-            await self._stream.receive()
+            self._adapter.fix_units((await self._stream.receive()).units)
 
     @overload
     def read(self, *, timeout: CrudeTimeSpan) -> Coroutine[Any, Any, Frame | None]:
@@ -335,9 +358,15 @@ class AsyncStreamer:
                 if self._dropped:
                     raise EOF from e
                 raise
-            if not res.missed:
-                return self._adapter.adapt(Frame(res.frame))
-            _report_missed(self._on_missed)
+            if res.missed:
+                _report_missed(self._on_missed)
+            elif res.ack:
+                self._adapter.fix_units(res.units)
+            else:
+                fr = Frame(res.frame)
+                if not self._adapter.knows_units(fr):
+                    await asyncio.to_thread(self._adapter.learn_units, fr)
+                return self._adapter.adapt(fr)
 
     async def update(self, channels: channel.Params) -> None:
         """Replaces the list of channels to stream with the new list.
@@ -351,7 +380,14 @@ class AsyncStreamer:
             # apply runs on it, so that a concurrent read never sees half an update.
             found = await asyncio.to_thread(self._adapter.retrieve, channels)
             self._adapter.apply(found)
-            await self._stream.send(self._request(keys=self._adapter.keys))
+            units = self._adapter.take_units()
+            await self._stream.send(
+                self._request(
+                    keys=self._adapter.keys,
+                    units=units,
+                    ack_requested=units is not None,
+                )
+            )
 
     async def close_loop(self) -> None:
         """Closes the sending end of the streamer, requiring the caller to process all

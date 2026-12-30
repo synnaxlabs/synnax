@@ -3356,6 +3356,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustls-openssl"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ddabe409dbf2e374bae07c4b8cc90dbb890de5a47890312c46951661eb78760c"
+dependencies = [
+ "foreign-types 0.3.2",
+ "once_cell",
+ "openssl",
+ "openssl-sys",
+ "rustls",
+ "zeroize",
+]
+
+[[package]]
 name = "rustls-pki-types"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3909,6 +3923,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
+ "rustls-openssl",
  "rustls-platform-verifier",
  "serde",
  "serde_json",

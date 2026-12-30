@@ -46,20 +46,17 @@ public:
                         message =
                             "The program panicked before its memory was available.";
                     } else {
-                        const auto mem_span = self->memory->data(*self->store);
-                        const uint8_t *mem_data = mem_span.data();
-                        const size_t mem_size = mem_span.size();
-                        if (ptr + len > mem_size)
+                        const auto text = stl::read_memory(
+                            *self->memory,
+                            *self->store,
+                            ptr,
+                            len
+                        );
+                        if (!text)
                             message =
                                 "The program panicked with an unreadable message.";
                         else
-                            message = "The program panicked: " +
-                                      std::string(
-                                          reinterpret_cast<const char *>(
-                                              mem_data + ptr
-                                          ),
-                                          len
-                                      );
+                            message = "The program panicked: " + std::string(*text);
                     }
                     std::fprintf(stderr, "WASM panic: %s\n", message.c_str());
                     self->handler(

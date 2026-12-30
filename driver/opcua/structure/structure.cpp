@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <memory>
 #include <new>
+#include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,9 +54,21 @@ find_member(const UA_DataType &type, const std::string &name) {
             &place.is_array
         ))
         return {{}, invalid(std::string(type.typeName) + " has no member " + name)};
-    for (std::size_t i = 0; i < type.membersSize; ++i)
-        if (name == type.members[i].memberName) place.member = &type.members[i];
+    // Takes the first match, as the lookup of the offset does.
+    place.member = std::find_if(
+        type.members,
+        type.members + type.membersSize,
+        [&name](const UA_DataTypeMember &m) { return name == m.memberName; }
+    );
     return {place, x::errors::NIL};
+}
+
+/// @returns the first name that two members of a structure type share, or nullopt.
+std::optional<std::string> repeated_member(const UA_DataType &type) {
+    std::set<std::string> names;
+    for (const auto &member: Types::members(type))
+        if (!names.insert(member.name).second) return member.name;
+    return std::nullopt;
 }
 
 /// @returns one value of a type as JSON text.
@@ -102,6 +117,22 @@ struct Definition {
     std::size_t id;
     const UA_Variant *definition;
     const UA_QualifiedName *name;
+
+    /// @returns whether a member of the type is of the data type.
+    [[nodiscard]] bool uses(const UA_NodeId &data_type) const {
+        if (this->definition->type != &UA_TYPES[UA_TYPES_STRUCTUREDEFINITION])
+            return false;
+        const auto &sd = *static_cast<const UA_StructureDefinition *>(
+            this->definition->data
+        );
+        return std::any_of(
+            sd.fields,
+            sd.fields + sd.fieldsSize,
+            [&data_type](const UA_StructureField &f) {
+                return UA_NodeId_equal(&f.dataType, &data_type);
+            }
+        );
+    }
 };
 }
 
@@ -284,6 +315,10 @@ std::pair<Types, x::errors::Error> Types::read(
                 fail(d, UA_StatusCode_name(status));
                 continue;
             }
+            if (const auto name = repeated_member(entry->type); name.has_value()) {
+                fail(d, "it has two members named " + *name);
+                continue;
+            }
             entry->array = {
                 .next = const_cast<UA_DataTypeArray *>(out.head()),
                 .typesSize = 1,
@@ -292,6 +327,22 @@ std::pair<Types, x::errors::Error> Types::read(
             };
             out.entries.push_back(std::move(entry));
             progress = true;
+        }
+    }
+    // A type fails with the failure of a member type. The loop also visits the failures
+    // that it adds, so a type that contains the type at fault at any depth names it.
+    std::vector<std::string> causes;
+    causes.reserve(out.failures.size());
+    for (const auto &[_, reason]: out.failures)
+        causes.push_back(reason);
+    for (std::size_t k = 0; k < out.failures.size(); ++k) {
+        const auto cause = causes[k];
+        for (std::size_t i = 0; i < definitions.size(); ++i) {
+            const auto failed = out.failures[k].first.resolve({}).value();
+            if (done[i] || !definitions[i].uses(failed)) continue;
+            done[i] = true;
+            fail(definitions[i], cause);
+            causes.push_back(cause);
         }
     }
     for (std::size_t i = 0; i < definitions.size(); ++i)

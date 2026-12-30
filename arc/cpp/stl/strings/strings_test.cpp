@@ -62,6 +62,8 @@ const std::string_view STR_WAT = R"wat(
     (call $len (local.get 0)))
   (func (export "from_oob") (result i32)
     (call $from_lit (i32.const 65530) (i32.const 100)))
+  (func (export "from_wrapped") (result i32)
+    (call $from_lit (i32.const 0xFFFFFF00) (i32.const 0x200)))
   (func (export "call_from_i32") (param i32) (result i32)
     (call $from_i32 (local.get 0)))
   (func (export "call_from_u32") (param i32) (result i32)
@@ -148,6 +150,13 @@ TEST(StrModule, FromLiteralReturnsZeroForOutOfBounds) {
     StrModuleFixture f;
     const auto result = f.call("from_oob");
     EXPECT_EQ(result.i32(), 0);
+}
+
+/// @brief it should return no string when the end of the literal is past the last
+/// 32-bit address.
+TEST(StrModule, FromLiteralReturnsZeroForAnEndPastTheAddressSpace) {
+    StrModuleFixture f;
+    EXPECT_EQ(f.call("from_wrapped").i32(), 0);
 }
 
 TEST(StrModule, ConcatCombinesTwoStrings) {

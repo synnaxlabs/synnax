@@ -102,8 +102,10 @@ TEST(ControlPipeline, SetChannelsReachesOpenStreamer) {
     control.start();
     ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 1);
     ASSERT_EVENTUALLY_TRUE(sink->opens.load() >= 1);
-    ASSERT_NIL(control.set_channels({2}));
+    const synnax::framer::Units units{{2, {.key = 1, .text = "psi"}}};
+    ASSERT_NIL(control.set_channels({2}, units));
     ASSERT_EQ(sets->snapshot(), std::vector<std::vector<synnax::channel::Key>>{{2}});
+    ASSERT_EQ(sets->units(), std::vector{units});
     control.stop();
 }
 
@@ -114,11 +116,19 @@ TEST(ControlPipeline, SetChannelsAppliesToNextOpen) {
         std::make_shared<std::vector<x::telem::Frame>>()
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
-    ASSERT_NIL(control.set_channels({3}));
+    const synnax::channel::Unit psi{.key = 1, .text = "psi"};
+    const synnax::channel::Unit volts{.key = 0, .text = "V"};
+    auto control = Control(
+        factory,
+        {.channels = {1, 2}, .units = {{1, psi}, {2, psi}}},
+        sink,
+        x::breaker::Config{}
+    );
+    ASSERT_NIL(control.set_channels({1, 3}, {{3, volts}}));
     control.start();
     ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 1);
-    ASSERT_EQ(factory->config.channels, std::vector<synnax::channel::Key>{3});
+    ASSERT_EQ(factory->config.channels, (std::vector<synnax::channel::Key>{1, 3}));
+    ASSERT_EQ(factory->config.units, (synnax::framer::Units{{1, psi}, {3, volts}}));
     control.stop();
 }
 
@@ -688,7 +698,10 @@ public:
 
     void close_send() override { this->closed.set_value(); }
 
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 

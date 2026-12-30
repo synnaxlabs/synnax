@@ -119,6 +119,35 @@ var _ = Describe("Claim", func() {
 			release()
 		})
 
+		It("Should let the unit change while the only writer names its own", func(
+			ctx SpecContext,
+		) {
+			db.addUnit(keys[0], 1, "psi")
+			cfg.Units = map[channel.Key]string{keys[0]: "psi"}
+			named := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+			release()
+			cfg.ControlSubject = control.Subject{Key: "second", Name: "Second"}
+			cfg.Units = map[channel.Key]string{keys[0]: " "}
+			second := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("Second"))
+			Expect(second.Close()).To(Succeed())
+			Expect(named.Close()).To(Succeed())
+		})
+
+		DescribeTable("Should let the unit change while the writer names a key",
+			func(ctx SpecContext, unit uint16) {
+				db.addUnit(keys[0], 1, "psi")
+				cfg.UnitKeys = map[channel.Key]uint16{keys[0]: unit}
+				w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+				release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+				release()
+				Expect(w.Close()).To(Succeed())
+			},
+			Entry("Of a unit that the channel had", uint16(1)),
+			Entry("Of samples with no unit", uint16(0)),
+		)
+
 		It("Should name the writer that is left when another one closes", func(
 			ctx SpecContext,
 		) {

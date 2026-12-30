@@ -29,8 +29,9 @@ const (
 	reservedExtensionFlags byte        = 0b1111_0100
 	typeKindPos            bit.FlagPos = 0
 	clockKindPos           bit.FlagPos = 1
+	unitKindPos            bit.FlagPos = 2
 	// reservedKinds are the override kinds that no codec sets yet.
-	reservedKinds byte = 0b1111_1100
+	reservedKinds byte = 0b1111_1000
 	// noOverride is the next override ordinal that ends the chain.
 	noOverride uint32 = math.MaxUint32
 )
@@ -60,6 +61,9 @@ type agreement struct {
 	// clocks holds the agreed clock of each requested key, in key order. Zero is no
 	// clock.
 	clocks []uint32
+	// units holds the agreed unit of each requested key, in key order. A state starts
+	// at zero, the unit of a channel that never had one.
+	units []uint16
 	// declared holds the declared clock keys, ascending. Each is a timestamp key that
 	// is its own clock.
 	declared channel.Keys
@@ -88,7 +92,9 @@ type decoding struct {
 type agreed struct {
 	dataType telem.DataType
 	// clock is the agreed clock of the key. Zero is no clock.
-	clock  uint32
+	clock uint32
+	// unit is the agreed unit of the key.
+	unit   uint16
 	layout layout
 	// density is the bytes per sample of a fixed layout.
 	density telem.Density
@@ -150,6 +156,7 @@ func newState(keys channel.Keys, dataTypes []telem.DataType) *state {
 	s.enc = agreement{
 		dataTypes: make([]telem.DataType, n),
 		clocks:    make([]uint32, n),
+		units:     make([]uint16, n),
 		all:       s.keys,
 	}
 	for i, key := range keys {
@@ -213,6 +220,8 @@ func (c *Codec) codeOf(
 type frameDiff struct {
 	// clocks is not zero when a series has a clock other than its key's agreed clock.
 	clocks uint32
+	// units is not zero when a series has a unit other than its key's agreed unit.
+	units uint16
 	// types is true when a series needs a type override.
 	types bool
 	// declared is true when the frame holds a declared clock.
@@ -220,11 +229,13 @@ type frameDiff struct {
 }
 
 // steady returns true when the frame needs no override.
-func (d frameDiff) steady() bool { return d.clocks == 0 && !d.types }
+func (d frameDiff) steady() bool {
+	return d.clocks == 0 && d.units == 0 && !d.types
+}
 
 // plan returns the extension flags of the next frame of ag, and fills c.codes, c.kinds,
-// and c.clocks with its type codes, its override kinds, and the agreed clocks it
-// leaves. It does not change ag.
+// c.clocks, and c.units with its type codes, its override kinds, and the agreed clocks
+// and units that it leaves. It does not change ag.
 func (c *Codec) plan(
 	ctx context.Context,
 	merged []mergedSeriesInfo,
@@ -262,8 +273,8 @@ func (c *Codec) plan(
 	return ext, nil
 }
 
-// planOverrides sets the override kinds of each series in c.kinds and the agreed clocks
-// that the frame leaves in c.clocks.
+// planOverrides sets the override kinds of each series in c.kinds, and the agreed
+// clocks and units that the frame leaves in c.clocks and c.units.
 func (c *Codec) planOverrides(
 	ctx context.Context,
 	merged []mergedSeriesInfo,
@@ -272,6 +283,7 @@ func (c *Codec) planOverrides(
 ) (byte, error) {
 	ext = overridesPresentFlagPos.Set(ext, true)
 	c.clocks = append(c.clocks[:0], ag.clocks...)
+	c.units = append(c.units[:0], ag.units...)
 	for _, msi := range merged {
 		var kinds byte
 		s := msi.series
@@ -288,6 +300,10 @@ func (c *Codec) planOverrides(
 		if s.Clock != c.clocks[msi.index] {
 			kinds = clockKindPos.Set(kinds, true)
 			c.clocks[msi.index] = s.Clock
+		}
+		if s.Unit != c.units[msi.index] {
+			kinds = unitKindPos.Set(kinds, true)
+			c.units[msi.index] = s.Unit
 		}
 		c.kinds = append(c.kinds, kinds)
 	}
@@ -349,6 +365,9 @@ func (c *Codec) planSize(ext byte) int {
 		if clockKindPos.Get(kinds) {
 			size += 4
 		}
+		if unitKindPos.Get(kinds) {
+			size += 2
+		}
 	}
 	return size
 }
@@ -377,6 +396,9 @@ func (c *Codec) writeOverride(ordinal int, s telem.Series) {
 	if clockKindPos.Get(kinds) {
 		c.buf.Uint32(s.Clock)
 	}
+	if unitKindPos.Get(kinds) {
+		c.buf.Uint16(s.Unit)
+	}
 	c.buf.Uint32(c.nextOverride(ordinal + 1))
 }
 
@@ -386,6 +408,7 @@ func (c *Codec) commit(ext byte, ag *agreement) {
 	ag.typesDeclared = true
 	if overridesPresentFlagPos.Get(ext) {
 		copy(ag.clocks, c.clocks)
+		copy(ag.units, c.units)
 	}
 	if clocksDeclaredFlagPos.Get(ext) {
 		ag.declared = slices.Clone(c.declared)
@@ -566,9 +589,9 @@ func (c *Codec) readKinds(ordinal uint32) (byte, error) {
 	return kinds, nil
 }
 
-// readOverride reads the override of the series at ordinal, whose key is at pos in
-// the keys of the state, and returns how the series decodes. A clock override becomes
-// the agreed clock of the key.
+// readOverride reads the override of the series at ordinal, whose key is at pos in the
+// keys of the state, and returns how the series decodes. A clock or a unit override
+// becomes the agreed clock or unit of the key.
 func (c *Codec) readOverride(h *decodeHeader, ordinal uint32, pos int) (agreed, error) {
 	ag := &h.state.dec
 	kinds, err := c.readKinds(ordinal)
@@ -589,12 +612,19 @@ func (c *Codec) readOverride(h *decodeHeader, ordinal uint32, pos int) (agreed, 
 			return agreed{}, err
 		}
 		out = newAgreed(dt, a.clock)
+		out.unit = a.unit
 	}
 	if clockKindPos.Get(kinds) {
 		if a.clock, err = c.reader.Uint32(); err != nil {
 			return agreed{}, err
 		}
 		out.clock = a.clock
+	}
+	if unitKindPos.Get(kinds) {
+		if a.unit, err = c.reader.Uint16(); err != nil {
+			return agreed{}, err
+		}
+		out.unit = a.unit
 	}
 	if h.next, err = c.reader.Uint32(); err != nil {
 		return agreed{}, err

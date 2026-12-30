@@ -433,4 +433,12 @@ TEST_F(LoadFileTest, MissingFileIsNotAnError) {
     ASSERT_NIL(load_file((path.string() + ".missing")));
     EXPECT_EQ(load("FILE_ONLY", std::string("default")), "default");
 }
+
+/// @brief it should return the error of a file that is too large.
+TEST_F(LoadFileTest, UnreadableFileIsAnError) {
+    write("FILE_ONLY=/tmp/ca.crt\n");
+    std::filesystem::resize_file(path, fs::MAX_READ_SIZE + 1);
+    ASSERT_OCCURRED_AS(load_file(path.string()), fs::READ_ERROR);
+    EXPECT_EQ(load("FILE_ONLY", std::string("default")), "default");
+}
 }

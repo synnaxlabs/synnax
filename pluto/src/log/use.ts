@@ -22,6 +22,9 @@ import { log } from "@/log/aether";
 // Formatting the entry cap takes seconds on a slow machine.
 const COPY_TIMEOUT = TimeSpan.seconds(30);
 
+const DEFAULT_TIMESTAMP_PRECISION =
+  log.logStateZ.shape.timestampPrecision.parse(undefined);
+
 export interface UseProps
   extends
     optional.Optional<
@@ -81,7 +84,7 @@ export const use = ({
   visible = true,
   channelNamesHidden = false,
   timestampsHidden = false,
-  timestampPrecision = 0,
+  timestampPrecision = DEFAULT_TIMESTAMP_PRECISION,
   timeZone = "local",
   channels: rawChannels,
   telem,
