@@ -125,7 +125,8 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
   update: async ({ client, value, reset }) => {
-    reset(await client.colors.create(value()));
+    const { name, ...rest } = value();
+    reset(await client.colors.create({ ...rest, name: name.trim() }));
   },
 });
 

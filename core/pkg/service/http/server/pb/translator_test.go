@@ -53,25 +53,6 @@ var _ = Describe("Translator", func() {
 				Headers:     []http.Header{{Name: "Accept", Value: "text/plain"}},
 				QueryParams: []http.QueryParam{},
 			},
-			Reads: []server.Read{{
-				Key: "2",
-				Request: server.ReadRequest{
-					Method: http.MethodGet,
-					Path:   "/temp",
-					Query:  []http.QueryParam{{Parameter: "unit", Value: "C"}},
-				},
-				Pointer: "/value",
-				Channel: 2,
-			}},
-			Writes: []server.Write{{
-				Key: "3",
-				Request: server.Request{
-					Method: http.MethodPost,
-					Path:   "/setpoint",
-					Query:  []http.QueryParam{},
-				},
-				Channel: 3,
-			}},
 		}
 		encoded := MustSucceed(pb.ServerToPB(s))
 		Expect(pb.ServerFromPB(encoded)).To(Equal(s))

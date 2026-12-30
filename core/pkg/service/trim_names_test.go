@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -302,6 +303,31 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 			return d.ResourceID()
 		}),
 	)
+
+	It("Should number an Arc whose trimmed name is taken in its folder", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+		keys := storeArcs(ctx, n, []string{"", ""}, nil)
+		var stored []arc.Arc
+		Expect(gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc]().
+			Where(gorp.MatchKeys[arc.Key, *arc.Arc](keys...)), &stored).
+			Exec(ctx, n.DB)).To(Succeed())
+		for i, name := range []string{"Pump", "Pump "} {
+			b := stored[i].Base()
+			b.Name = name
+			stored[i].SetBase(b)
+			Expect(gorp.WrapWriter[arc.Key, *arc.Arc](n.DB).Set(ctx, &stored[i])).
+				To(Succeed())
+		}
+		forgetApplied(ctx, n.DB, "Arc", "v63_trim_names")
+		forgetApplied(ctx, n.DB, "Composition", "v63_number_duplicate_names")
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(l.Arc.NewRetrieve().Entries(&stored).Exec(ctx, n.DB)).To(Succeed())
+		names := lo.Map(stored, func(a arc.Arc, _ int) string { return a.Base().Name })
+		Expect(names).To(ConsistOf("Pump", "Pump (1)"))
+	})
 
 	DescribeTable(
 		"Should copy the corrected name of a device to its typed device and its status",

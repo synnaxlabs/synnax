@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "client/cpp/synnax.h"
+#include "x/cpp/strings/strings.h"
 
 #include "driver/opcua/certificate/records.h"
 
@@ -46,7 +47,9 @@ x::errors::Error Records::sync(const std::string &rack_name) {
     if (err) return err;
     std::vector<synnax::certificate::FileCertificate> wanted;
     std::vector<std::pair<std::string, std::string>> state;
-    const auto prefix = rack_name.empty() ? "" : rack_name + " ";
+    // The Core refuses a name with whitespace at an end.
+    const std::string rack_prefix(x::strings::trim_unicode(rack_name));
+    const auto prefix = rack_prefix.empty() ? "" : rack_prefix + " ";
     for (std::size_t i = 0; i < ids.size(); i++) {
         synnax::certificate::FileCertificate file;
         file.name = prefix + (i == 0 ? CURRENT_NAME : NEXT_NAME);
