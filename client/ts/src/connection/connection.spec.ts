@@ -387,7 +387,7 @@ describe("connection", () => {
       const tls = { insecure: true, secure: true };
       const status = await connection.check({ host, port, ...tls });
       expect(status.variant).toEqual("error");
-      expect(status.description).toContain("insecure and secure disagree");
+      expect(status.description).toContain("Insecure and secure disagree");
       expect(ValidationError.matches(status.details.error)).toBe(true);
     });
   });
