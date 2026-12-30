@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { scrollGaps } from "@synnaxlabs/lyra/styletest";
 import { Diagram } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -317,6 +318,17 @@ describe("Command.Sheet", () => {
       const body = get(".console-shortcut-sheet__body");
       expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
       expect(body.scrollWidth).toEqual(body.clientWidth);
+    });
+
+    it("should keep the place of its columns when it starts to scroll", async () => {
+      await renderSheet(<Schematic />);
+      toggleSheet();
+      const { fits, scrolls } = scrollGaps(
+        get(".console-shortcut-sheet__columns"),
+        get(".console-shortcut-sheet__body"),
+      );
+      expect(scrolls).toEqual(fits);
+      expect(fits.right).toBe(fits.left);
     });
   });
 
