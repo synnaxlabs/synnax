@@ -233,8 +233,10 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 		Entry("a task", "Task", func(
 			ctx SpecContext, db *gorp.DB, name string,
 		) resource.ID {
-			t := task.Task{Key: uuid.New(), Name: name, Type: "http_read"}
+			t := task.Task{Key: uuid.New(), Name: name, Type: pagerduty.AlertTaskType}
 			Expect(gorp.WrapWriter[task.Key, *task.Task](db).Set(ctx, &t)).To(Succeed())
+			Expect(gorp.WrapWriter[uuid.UUID, *pagerduty.TaskConfig](db).
+				Set(ctx, &pagerduty.TaskConfig{Key: t.Key})).To(Succeed())
 			return t.ResourceID()
 		}),
 		Entry("an NI chassis", "ni_chassis", func(
