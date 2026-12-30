@@ -296,6 +296,20 @@ func (s *sender) copyOf(
 	return channel.Channel{}, query.ErrNotFound
 }
 
+// settle waits until this Core knows that the copies of keys hold every sample up to
+// second last. A sample shows on the other Core before the answer to its commit is
+// back.
+func (s *sender) settle(ctx context.Context, keys channel.Keys, last telem.TimeStamp) {
+	GinkgoHelper()
+	Eventually(s.factory.Unsent).WithArguments(ctx).WithTimeout(20 * time.Second).
+		Should(SatisfyAll(
+			HaveLen(len(keys)),
+			HaveEach(HaveField(
+				"TimeRange.Start", BeNumerically(">", last*telem.SecondTS),
+			)),
+		))
+}
+
 // arrive waits until the copy on to of each of keys holds exactly values.
 func (s *sender) arrive(
 	ctx context.Context,
@@ -417,10 +431,8 @@ var _ = Describe("Copy", func() {
 		t := here.newTask(ctx, "Copy", wholeCore(through))
 		stop := here.start(ctx, t)
 		here.arrive(ctx, other, keys, 1, 2)
+		here.settle(ctx, keys, 2)
 		stop()
-		Expect(here.factory.Unsent(ctx)).To(ConsistOf(
-			HaveField("TimeRange.Start", BeNumerically(">", 2*telem.SecondTS)),
-		))
 		proxy.Cut()
 		other = testutil.ServeRebuilt(ctx, "Lab", backup)
 		proxy.LeadTo(other)
@@ -1554,6 +1566,7 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys, 1)
 			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
 			here.arrive(ctx, other, keys, 1)
+			here.settle(ctx, keys, 1)
 			for range 2000 {
 				Expect(here.factory.Unsent(ctx)).To(HaveLen(1))
 			}
@@ -1568,6 +1581,7 @@ var _ = Describe("Copy", func() {
 			t := here.newTask(ctx, "Copy", everything())
 			stop := here.start(ctx, t)
 			here.arrive(ctx, other, keys, 1, 2)
+			here.settle(ctx, keys, 2)
 			stop()
 			here.store(ctx, keys, 8)
 			Expect(here.factory.Unsent(ctx)).To(ConsistOf(SatisfyAll(

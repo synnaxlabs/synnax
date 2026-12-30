@@ -44,6 +44,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -380,20 +381,14 @@ func execCommand(
 	args any,
 ) task.Status {
 	GinkgoHelper()
-	key := uuid.New().String()
+	key, answerTo := uuid.New().String(), tasktestutil.HearAnswers(statusSvc, t)
 	Expect(dt.Exec(ctx, task.Command{
 		Task: t.Key,
 		Type: typ,
 		Key:  key,
 		Args: toJSON(args),
 	})).To(Succeed())
-	var stat task.Status
-	Eventually(func() (task.Status, error) {
-		var err error
-		stat, err = taskStatus(ctx, t)
-		return stat, err
-	}).WithTimeout(10 * time.Second).Should(HaveField("Details.Cmd", key))
-	return stat
+	return answerTo(ctx, key)
 }
 
 // uploadStatus retrieves the status of the upload with key, or returns

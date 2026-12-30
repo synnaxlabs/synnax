@@ -10,6 +10,7 @@
 package testutil_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -72,10 +74,11 @@ func openTargets(ctx SpecContext) (
 
 var _ = Describe("Tasks", func() {
 	var (
-		db     *gorp.DB
-		svc    *arctask.Service
-		tasks  *tasktestutil.Tasks
-		arcKey arc.Key
+		db       *gorp.DB
+		statuses *status.Service
+		svc      *arctask.Service
+		tasks    *tasktestutil.Tasks
+		arcKey   arc.Key
 	)
 	createArc := func(ctx SpecContext) arc.Key {
 		GinkgoHelper()
@@ -96,8 +99,10 @@ var _ = Describe("Tasks", func() {
 		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
 		arcKey = createArc(ctx)
 		svc = MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db}))
+		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:        db,
+			Status:    statuses,
 			Stores:    svc.Stores(),
 			MatchArcs: svc.MatchArcs,
 		}))
@@ -122,6 +127,41 @@ var _ = Describe("Tasks", func() {
 		}
 		Expect(names).To(HaveLen(2))
 		Expect(names).ToNot(ContainElement(""))
+	})
+
+	It("Should hear the first answer to a command, also once another status took its "+
+		"place", func(ctx SpecContext) {
+		create := func() task.Task {
+			GinkgoHelper()
+			return task.Task{Key: MustSucceed(tasks.Create(
+				ctx, svc.Config, msgpack.EncodedJSON{"arc_key": arcKey.String()},
+			))}
+		}
+		set := func(t task.Task, cmdKey, message string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return statuses.NewWriter(tx).Set(ctx, &task.Status{
+					Key:     t.Key.String(),
+					Owner:   new(t.ResourceID()),
+					Variant: status.VariantError,
+					Message: message,
+					Time:    telem.Now(),
+					Details: task.StatusDetails{Cmd: cmdKey},
+				})
+			})).To(Succeed())
+		}
+		t, other := create(), create()
+		set(t, "early", "before it listens")
+		answerTo := tasktestutil.HearAnswers(statuses, t)
+		set(other, "test", "of another task")
+		set(t, "test", "the answer")
+		set(t, "test", "sent again")
+		set(t, "", "the task works")
+		Expect(answerTo(ctx, "test").Message).To(Equal("the answer"))
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(InterceptGomegaFailures(func() { answerTo(ended, "early") })).
+			ToNot(BeEmpty())
 	})
 
 	It("Should return no name for a task that does not exist", func(ctx SpecContext) {
