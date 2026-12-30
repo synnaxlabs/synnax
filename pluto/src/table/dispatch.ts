@@ -15,7 +15,8 @@ import { Scope } from "@/table/scope";
 
 const base = Flux.createDispatch<table.Key, table.Table, table.Action>({
   domain: (client) => client.tables,
-  // Each edit keeps the merged cells of the table right.
+  // Keeps merged cells whole. The form of one cell and the preview of a resize skip
+  // this, because neither changes which cells a merged cell holds.
   preprocess: Merge.settle,
   tooLarge: {
     message: "Too many cells to change at once",
