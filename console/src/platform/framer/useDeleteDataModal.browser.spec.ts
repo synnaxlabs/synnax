@@ -303,6 +303,15 @@ describe("useDeleteDataModal", () => {
       await waitFor(() => findButton("Delete 96 B"));
     });
 
+    it("should show the size after a move out of the data once the Core saves it", async () => {
+      const { slow, range, between, hold, readOld } = await setup();
+      const moved = slow.ranges.setTimeRange(range.key, between(30, 40));
+      await readOld();
+      hold.release();
+      await moved;
+      await waitFor(() => findButton("Delete 160 B"));
+    });
+
     it("should show the size after a delete once the Core saves it", async () => {
       const { slow, range, hold, readOld } = await setup();
       const deleted = slow.ranges.delete(range.key);

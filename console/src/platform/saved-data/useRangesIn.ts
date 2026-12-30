@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type label, query, type ranger } from "@synnaxlabs/client";
+import type { label, ranger } from "@synnaxlabs/client";
 import { Ranger, Synnax } from "@synnaxlabs/pluto";
 import { destructor, type TimeRange } from "@synnaxlabs/x";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { DrawnRange } from "@/platform/saved-data/layout";
 
@@ -30,23 +30,24 @@ export interface RangesResult {
   error?: Error;
 }
 
-/** Counts the changes to the ranges in the time, and each save of one by the Core. */
-const useChangesIn = (time?: TimeRange): number => {
+/**
+ * Counts the changes to the ranges, and each save of one by the Core. A range that left
+ * still counts, because the Core can save the change that took it out later.
+ */
+const useChanges = (ranges?: ranger.Range[]): number => {
   const client = Synnax.use();
   const [count, setCount] = useState(0);
-  const timeKey = time?.toString();
+  const seen = useRef(new Set<ranger.Key>());
+  useEffect(() => ranges?.forEach(({ key }) => seen.current.add(key)), [ranges]);
   useEffect(() => {
-    if (client == null || time == null) return;
-    const handleChange = (range: ranger.Range): void => {
-      if (range.timeRange.overlapsWith(time)) setCount((n) => n + 1);
+    if (client == null) return;
+    const handleChange = (key: ranger.Key): void => {
+      if (seen.current.has(key)) setCount((n) => n + 1);
     };
-    const offSet = client.ranges.onSet(handleChange);
-    const offDelete = client.ranges.onDelete((key) => {
-      const last = client.ranges.watch(key).getCached();
-      if (query.Deleted.matches(last)) handleChange(last.corpse);
-    });
+    const offSet = client.ranges.onSet(({ key }) => handleChange(key));
+    const offDelete = client.ranges.onDelete(handleChange);
     return () => destructor.unwind(offSet, offDelete);
-  }, [client, timeKey]);
+  }, [client]);
   return count;
 };
 
@@ -59,7 +60,7 @@ export const useRangesIn = (time?: TimeRange): RangesResult => {
   // that what is drawn from it does too.
   const [last, setLast] = useState(near.data);
   if (near.data != null && near.data !== last) setLast(near.data);
-  const changes = useChangesIn(time);
+  const changes = useChanges(near.data);
   const ranges = (near.data ?? last)?.map(({ key, name, timeRange, labels = [] }) => ({
     key,
     name,
