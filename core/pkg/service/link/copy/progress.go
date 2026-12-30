@@ -154,6 +154,16 @@ func (r *registry) claim(
 	return p, nil
 }
 
+// stopBack ends the read-back that a person asked the task with key for, also while the
+// task does not reach the other Core.
+func (r *registry) stopBack(ctx context.Context, key task.Key) {
+	for _, p := range r.all() {
+		if p.stopBack(key) {
+			p.save(ctx)
+		}
+	}
+}
+
 func (r *registry) all() []*progress {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -174,6 +184,7 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 			if p.deletes.Add(c.Key, c.TimeRange) {
 				p.unsaved.Store(true)
 			}
+			p.kept.Add(c.Key, c.TimeRange)
 		case framer.HistoryLost, framer.HistoryExpired:
 		default:
 		}
@@ -228,6 +239,9 @@ type progress struct {
 	there   uuid.UUID
 	fills   *late.Fills
 	deletes *engine.Deletes
+	// kept holds the deletes here since a person asked for a read-back, while the other
+	// Core keeps what is deleted here. It makes none of them, and no save holds them.
+	kept *engine.Deletes
 	// unsaved is set while a change waits for the next save of the registry.
 	unsaved atomic.Bool
 	// mu is taken before a transaction or a snapshot of the DB, never inside one.
@@ -264,6 +278,7 @@ func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
 		there:     there,
 		fills:     late.NewFills(maxFills),
 		deletes:   engine.NewDeletes(),
+		kept:      engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),
 		lost:      make(set.Set[channel.Key]),
@@ -302,10 +317,16 @@ func (p *progress) load(s status.Status[Details]) {
 func (p *progress) trackLocked() {
 	keys := channel.Keys(slices.Collect(maps.Keys(p.positions)))
 	p.fills.Track(keys)
-	if p.keepsDeleted {
+	if !p.keepsDeleted {
+		p.deletes.Track(keys)
+		p.kept.Track(nil)
+		return
+	}
+	p.deletes.Track(nil)
+	if p.status.Details.ReadBack == nil {
 		keys = nil
 	}
-	p.deletes.Track(keys)
+	p.kept.Track(keys)
 }
 
 // claim makes t, which copies the samples from from on, the task of the progress. It
@@ -376,12 +397,42 @@ func (p *progress) forgetLocked() {
 	p.trackLocked()
 }
 
-// askBack makes the samples in tr the ones to read back, or none when tr is nil.
-func (p *progress) askBack(tr *telem.TimeRange) {
+// askBack makes the samples in tr the ones to read back.
+func (p *progress) askBack(tr telem.TimeRange) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.askLocked(&tr)
+}
+
+// askLocked does what askBack does. p.mu must be held.
+func (p *progress) askLocked(tr *telem.TimeRange) {
 	p.status.Details.ReadBack, p.back = tr, ""
+	// A person who asks again also wants what was deleted before.
+	p.kept.Track(nil)
+	p.trackLocked()
 	p.onAsk()
+}
+
+// stopBack ends the read-back that a person asked the task with key for, and reports
+// whether there was one.
+func (p *progress) stopBack(key task.Key) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.status.Details.Task != key || p.status.Details.ReadBack == nil {
+		return false
+	}
+	p.askLocked(nil)
+	return true
+}
+
+// backDeletes returns the deletes here whose samples a read-back leaves out.
+func (p *progress) backDeletes() *engine.Deletes {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.keepsDeleted {
+		return p.kept
+	}
+	return p.deletes
 }
 
 // backAsked returns the time range of the samples to read back, or nil without one. The
@@ -411,6 +462,7 @@ func (p *progress) endBack(ctx context.Context, text string) {
 	defer p.mu.Unlock()
 	if ctx.Err() == nil {
 		p.status.Details.ReadBack, p.back = nil, text
+		p.trackLocked()
 		p.unsaved.Store(true)
 	}
 }

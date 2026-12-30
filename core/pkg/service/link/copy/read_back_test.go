@@ -394,6 +394,75 @@ var _ = Describe("Read back", func() {
 		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(int64(9)))
 	})
 
+	It("Should stop while the task does not reach the other Core", func(
+		ctx SpecContext,
+	) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		t := here.newTask(ctx, "Copy", wholeCore(through))
+		running, stop := here.open(ctx, t)
+		here.arrive(ctx, other, keys, 1, 2)
+		here.lose(ctx, keys)
+		proxy.Cut()
+		here.readBack(ctx, running, t, all)
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(20 * time.Second).
+			Should(HaveField("Details.ReadBack", Equal(all)))
+		stop()
+		here.reopen(ctx)
+		running, stop = here.open(ctx, t)
+		defer stop()
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(10 * time.Second).
+			Should(HaveField("Message", "Cannot copy to Lab"))
+		here.readBack(ctx, running, t, nil)
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(20 * time.Second).
+			Should(HaveField("Details.ReadBack", BeNil()))
+		proxy.Restore()
+		here.store(ctx, keys, 5)
+		here.arrive(ctx, other, keys, 1, 2, 5)
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(5)))
+	})
+
+	It("Should not bring back what a person deletes meanwhile, also when the other "+
+		"Core keeps it", func(ctx SpecContext) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2, 3, 4)
+		cfg := wholeCore(through)
+		cfg.KeepsDeleted = true
+		t := here.newTask(ctx, "Copy", cfg)
+		running, stop := here.open(ctx, t)
+		defer stop()
+		here.arrive(ctx, other, keys, 1, 2, 3, 4)
+		remove := func(value telem.TimeStamp) {
+			GinkgoHelper()
+			at := value * telem.SecondTS
+			Expect(
+				here.Framer.DeleteTimeRange(ctx, keys, at.SpanRange(1)),
+			).To(Succeed())
+		}
+		remove(1)
+		proxy.Cut()
+		here.readBack(ctx, running, t, all)
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(20 * time.Second).
+			Should(describes("The samples to read back wait for the link."))
+		remove(2)
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(3), int64(4)))
+		proxy.Restore()
+		here.regain(ctx, keys, 1, 3, 4)
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(20 * time.Second).
+			Should(describes("The samples of this copy are back."))
+		here.arrive(ctx, other, keys, 1, 2, 3, 4)
+
+		here.readBack(ctx, running, t, all)
+		here.regain(ctx, keys, 1, 2, 3, 4)
+	})
+
 	It("Should refuse the command while the task does not copy", func(
 		ctx SpecContext,
 	) {
