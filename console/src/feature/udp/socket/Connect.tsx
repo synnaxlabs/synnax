@@ -31,6 +31,8 @@ const RemoteFields = (): ReactElement => {
     Form.useFieldValue(remotePath, { optional: true }) ?? ZERO_REMOTE;
   const hostStatus = Form.useFieldState(shownRemote.host, { optional: true })?.status;
   const portStatus = Form.useFieldState(shownRemote.port, { optional: true })?.status;
+  Form.useStatusDisplay(shownRemote.host);
+  Form.useStatusDisplay(shownRemote.port);
   const handleChange = (next: typeof ZERO_REMOTE) =>
     next.host.trim() === "" && next.port === 0
       ? remove(remotePath)

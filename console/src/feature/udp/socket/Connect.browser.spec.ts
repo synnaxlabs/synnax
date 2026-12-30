@@ -9,8 +9,10 @@
 
 import { type rack, udp } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
@@ -18,7 +20,7 @@ import { expectNarrowPort } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
-import { setViewport } from "@/testutil";
+import { CaptureStatuses, setViewport } from "@/testutil";
 
 const client = createTestClient();
 
@@ -52,15 +54,19 @@ const saveAndRetrieve = async (
 
 const openNew = async () => {
   const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
+  let statuses: Status.NotificationSpec[] = [];
   const opened = await renderModalOpener(
     UDP.Socket.useConnectModal,
     [{ rack: rack.key }],
-    { client },
+    {
+      client,
+      extra: createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
+    },
   );
   fireEvent.change(await screen.findByPlaceholderText("Device name"), {
     target: { value: uniqueName("udp") },
   });
-  return { ...opened, rack };
+  return { ...opened, rack, statuses: () => statuses };
 };
 
 describe("UDP.Socket.useConnectModal", () => {
@@ -165,8 +171,8 @@ describe("UDP.Socket.useConnectModal", () => {
     );
   });
 
-  it("should show a remote host that is not a host on its field", async () => {
-    await openNew();
+  it("should show a remote host that is not a host only on its field", async () => {
+    const { statuses } = await openNew();
     const host = screen.getByPlaceholderText(REMOTE);
     fireEvent.change(host, { target: { value: "plc:502" } });
     commitFieldInput(portInputs()[1], "5031");
@@ -175,6 +181,17 @@ describe("UDP.Socket.useConnectModal", () => {
       host,
       "Host must be a hostname or an IP address, with no scheme, port, path, or brackets",
     );
+    expect(statuses()).toEqual([]);
+  });
+
+  it("should ask for the port that it sends to only on its field", async () => {
+    const { statuses } = await openNew();
+    fireEvent.change(screen.getByPlaceholderText(REMOTE), {
+      target: { value: "10.0.0.7" },
+    });
+    pressSubmit();
+    await expectFieldError(portInputs()[1], "Port must be between 1 and 65535");
+    expect(statuses()).toEqual([]);
   });
 
   it("should show a blank remote host on its field", async () => {
