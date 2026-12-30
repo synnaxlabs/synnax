@@ -63,8 +63,8 @@ describe("Project.importBundle", () => {
     const { store } = await createConsoleWrapper({ client });
     await expect(
       Project.importBundle(`${src.name}.zip`, bundle, { client, store }),
-    ).rejects.toThrow(
-      new Error(`An Arc named "${taken.name}" already exists in Global`),
-    );
+    ).rejects.toMatchObject({
+      message: `An Arc named "${taken.name}" already exists in Global`,
+    });
   });
 });

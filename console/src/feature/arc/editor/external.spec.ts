@@ -57,8 +57,10 @@ describe("Arc.TABS restore", () => {
       expect(query.Deleted.matches(client.arcs.watch(a.key).getCached())).toBe(true),
     );
     await client.arcs.create(params);
-    await expect(restore({ client, resource: arc.resourceID(a.key) })).rejects.toThrow(
-      new Error("An Arc with this name already exists in Global"),
-    );
+    await expect(
+      restore({ client, resource: arc.resourceID(a.key) }),
+    ).rejects.toMatchObject({
+      message: "An Arc with this name already exists in Global",
+    });
   });
 });

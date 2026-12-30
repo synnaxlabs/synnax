@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client";
 import type { UploadBody } from "@synnaxlabs/freighter";
 import { Arc } from "@synnaxlabs/pluto";
+import { errors } from "@synnaxlabs/x";
 
 import type { Import } from "@/platform/import";
 import { Session } from "@/session";
@@ -33,7 +34,7 @@ export const importProject = async (
     return await client.projects.import(bundle, { filename, renameIfTaken: true });
   } catch (e) {
     if (PathError.matchExact(e)) throw Arc.toFailure(e);
-    throw e;
+    throw errors.fromUnknown(e);
   }
 };
 
