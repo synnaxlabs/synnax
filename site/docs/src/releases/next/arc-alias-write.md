@@ -2,6 +2,6 @@
 section: minor
 ---
 
-- When a stage starts, its lines take effect from top to bottom. `2 -> valve` below
-  `valve = b_vlv_cmd` now writes only to `b_vlv_cmd`. Before, it wrote to the channel
-  that `valve` named before that line.
+- In a stage, `valve = b_vlv_cmd` on a channel variable now takes effect in line order.
+  `2 -> valve` below that line writes only to `b_vlv_cmd`, and a write above it goes to
+  the channel that `valve` named before.

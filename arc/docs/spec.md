@@ -262,9 +262,9 @@ A variable's kind is inferred from its initializer:
   value.
 - **Channel read/write**: a bare channel reference (`c := valve_cmd`). Reads and writes
   the channel; `=` rebinds it to another channel of the same type. When a stage starts,
-  its lines take effect from top to bottom: `2 -> c` above `c = vent_cmd` writes the
-  earlier channel, and `2 -> c` below it writes `vent_cmd`. A flow that keeps running,
-  such as `sensor -> c`, uses the new channel from then on.
+  `=` and the uses of the variable take effect from top to bottom: `2 -> c` above
+  `c = vent_cmd` writes the earlier channel, and `2 -> c` below it writes `vent_cmd`. A
+  flow that keeps running, such as `sensor -> c`, uses the new channel from then on.
 - **Stage or sequence**: the name or a call of a top-level sequence or stage
   (`fill_a := fill(10, valve_a)`). The variable
   [names one copy of it](#members-of-a-stage-or-sequence).
