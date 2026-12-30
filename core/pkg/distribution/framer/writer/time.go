@@ -180,11 +180,10 @@ func checkGroupRecords(
 	}
 	for _, ch := range stored {
 		if key := ch.Key(); !grouped.Contains(key) {
-			return validate.PathedError(channelInvalid(
-				key,
-				"is in no time group. Each stored channel of the writer is in exactly "+
-					"one time group",
-			), "time_groups")
+			return validate.PathedError(channel.Error{Key: key, Err: validate.Errorf(
+				"is in no time group. Each stored channel of the writer is in exactly " +
+					"one time group.",
+			)}, "time_groups")
 		}
 	}
 	return nil
@@ -234,9 +233,9 @@ func timeOfError(source channel.Key, err error) error {
 	}
 	return validate.PathedError(channel.Error{Key: source, Err: errors.Combine(
 		errors.Mark(
-			invalid(
+			validate.Errorf(
 				"has no stored sample at the start. A writer with time_of starts "+
-					"at a stored sample of that channel",
+					"at a stored sample of that channel.",
 			),
 			cesium.ErrNoSampleAtStart,
 		),

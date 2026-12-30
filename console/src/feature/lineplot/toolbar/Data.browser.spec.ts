@@ -183,6 +183,14 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   describe("rolling window", () => {
+    it("names the dialog and the list of ranges", async () => {
+      await renderData();
+      openSearch();
+      const name = "Options for Ranges";
+      expect(screen.getByRole("dialog", { name })).toBeTruthy();
+      expect(screen.getByRole("listbox", { name })).toBeTruthy();
+    });
+
     it("lists the presets as a row, apart from the ranges", async () => {
       await renderData([]);
       openSearch();

@@ -153,9 +153,9 @@ bool with_number(const DataType &dt, const F &f) {
 }
 
 /// @brief returns s with its samples converted to dt and its alignment, time range,
-/// and clock kept. Numbers and timestamps convert as a static_cast does, with a float
-/// truncated toward zero for an integer type. A boolean is 1 or 0 as a number, and a
-/// number is true as a boolean unless it is 0. A uuid converts to a string as the
+/// clock, and unit kept. Numbers and timestamps convert as a static_cast does, with a
+/// float truncated toward zero for an integer type. A boolean is 1 or 0 as a number,
+/// and a number is true as a boolean unless it is 0. A uuid converts to a string as the
 /// canonical text of each value, and a string converts to a uuid by parsing that text.
 /// A string and JSON convert to each other as they are. It returns a shallow copy of s
 /// when dt is its data type.

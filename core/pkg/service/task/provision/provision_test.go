@@ -609,7 +609,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.1.channel")),
 					MatchError(ContainSubstring(
 						"AIN0 and AIN2 both use channel "+ch.Name+
-							". Give each its own channel, or switch one off, then deploy the task",
+							". Give each its own channel, or switch one off, then deploy the task.",
 					)),
 				))
 			})
@@ -713,7 +713,8 @@ var _ = Describe("Service", func() {
 					sameKey,
 					MatchError(ContainSubstring("AIN0 ("+ch.Name+") and AIN2 (")),
 					MatchError(ContainSubstring(
-						"Remove both, add them again with the channels they had",
+						"Remove both, add them again with the channels they had, then deploy "+
+							"the task.",
 					)),
 				))
 				var after task.Task
@@ -992,7 +993,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring(
 						"channel "+ch.Name+" holds "+string(ch.DataType)+", but "+
 							reason+". Pick another channel or Create channel, then "+
-							"deploy the task",
+							"deploy the task.",
 					)),
 				))
 				Expect(retrieveChannel(ctx, ch.Key())).To(Equal(ch))

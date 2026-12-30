@@ -64,8 +64,8 @@ const label = (expiry: Expiry.Expiry, max: TimeSpan | null): string => {
 
 const longestHelp = (max: TimeSpan | null): string =>
   max == null
-    ? "The key works until you delete it."
-    : `The key works for ${max.toString()}, the longest that the Core allows.`;
+    ? "The key works until you delete it"
+    : `The key works for ${max.toString()}, the longest that the Core allows`;
 
 const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const [name, setName] = useState("");

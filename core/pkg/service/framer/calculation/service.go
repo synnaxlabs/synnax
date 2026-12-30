@@ -539,6 +539,7 @@ func (s *Service) load(
 			Keys:      keys,
 			Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: before},
 			ChunkSize: chunkSize,
+			Units:     framer.UnitSelection{Stored: true},
 		})
 	})
 	if errors.Is(err, query.ErrUnsupported) {
@@ -555,12 +556,21 @@ func (s *Service) openCalculator(
 	if err != nil {
 		return nil, err
 	}
+	unitReader, err := s.cfg.Framer.NewUnitReader(
+		ctx,
+		framer.UnitSelection{},
+		mod.Dependencies.Reads.Slice(),
+	)
+	if err != nil {
+		return nil, err
+	}
 	calc, err := calculator.Open(
 		ctx,
 		calculator.Config{
 			Module:   mod,
 			TimeKeys: &s.state.timeKeys,
 			Load:     s.load,
+			Units:    unitReader,
 		},
 	)
 	if err != nil {
@@ -582,9 +592,10 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 }
 
 // sameModule reports whether a and b run the same calculation on channels of the same
-// types and clocks. The names of the channels can differ.
+// types and clocks, into the same unit. The names of the channels can differ.
 func sameModule(a, b compiler.Module) bool {
 	return a.Channel.Equals(b.Channel, "Name") &&
+		a.Channel.Unit == b.Channel.Unit &&
 		a.Calculation.Key == b.Calculation.Key &&
 		a.Calculation.Expression == b.Calculation.Expression &&
 		// A primary with no stamps of its own is not in the Primary of the module.

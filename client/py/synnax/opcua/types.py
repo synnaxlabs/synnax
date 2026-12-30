@@ -74,7 +74,7 @@ class ReadTask(
         *,
         device: server.Key | None = None,
         name: str = "",
-        sample_rate: CrudeRate = ReadConfig.model_fields["sample_rate"].default,
+        sample_rate: CrudeRate = 50,
         stream_rate: CrudeRate | None = None,
         data_saving_disabled: bool = False,
         auto_start: bool = False,

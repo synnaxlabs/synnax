@@ -15,6 +15,8 @@ from typing import TypeAlias
 from synnax.channel.types_gen import (
     Key as Key,
     Payload as Payload,
+    UnitKey as UnitKey,
+    UnitSelection as UnitSelection,
 )
 
 Params: TypeAlias = Key | str | Payload | Sequence[Key | str | Payload]

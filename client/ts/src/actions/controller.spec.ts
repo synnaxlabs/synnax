@@ -4767,6 +4767,136 @@ describe("actions.Controller", () => {
       await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 7 } });
       expect(fetch).toHaveBeenCalledTimes(2);
     });
+
+    describe("skim", () => {
+      const keyZ = z.string();
+      const actionParsed = vi.fn();
+      const actionZ = z.any().superRefine((action) => actionParsed(action));
+      const schema = actions.scopedZ(keyZ, actionZ) as unknown as z.ZodType<
+        actions.Frame<string, Action>
+      >;
+      const listed = (action: Action) => action.type === "set" && action.key === "name";
+
+      const setup = (opts: Parameters<typeof setupStore>[0] = {}) => {
+        actionParsed.mockClear();
+        const store = setupStore({ listed, ...opts });
+        const listener = store.controller.listener("docs_dispatch", schema);
+        const skim = (seq: number, acts: Action[], key = "k") =>
+          listener.skim?.({ key, dispatch_key: `r-${seq}`, seq, actions: acts });
+        // Reads each sample as the streamer does: skims it, or parses all of it.
+        const receive = (...samples: Array<[number, Action[], string?]>) =>
+          listener.onChange(
+            samples.map(
+              ([seq, acts, key = "k"]) =>
+                skim(seq, acts, key) ??
+                schema.parse({ key, dispatchKey: `r-${seq}`, seq, actions: acts }),
+            ),
+          );
+        return { ...store, listener, skim, receive };
+      };
+
+      it("applies an edit of a doc that the store holds", () => {
+        const { docs, skim, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        expect(skim(1, [set("a", 1)])).toBeUndefined();
+        void receive([1, [set("a", 1)]]);
+        expect(docs.get("k")).toEqual({ values: { a: 1 } });
+      });
+
+      it("parses no action of a doc that the store does not hold", () => {
+        const fetch = createFetch();
+        const { docs, errors, receive } = setup({ fetch });
+        void receive([1, [set("a", 1), set("b", 2)]]);
+        expect(actionParsed).not.toHaveBeenCalled();
+        expect(docs.has("k")).toBe(false);
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors).toEqual([]);
+      });
+
+      it("applies an edit when the doc is cached after the skim", () => {
+        const { docs, listener, skim } = setup();
+        const frame = skim(1, [set("a", 1)]);
+        if (frame == null) throw new Error("the edit was not skimmed");
+        prime(docs, "k", { a: 0, b: 2 });
+        void listener.onChange([frame]);
+        expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });
+      });
+
+      it("applies an edit that follows the create of its doc in one batch", () => {
+        const { docs, receive } = setup();
+        void receive(
+          [1, [{ type: "create", doc: { values: { a: 0 } } }]],
+          [2, [set("a", 5)]],
+        );
+        expect(docs.get("k")).toEqual({ values: { a: 5 } });
+      });
+
+      it("fetches the doc again when an edit comes during its fetch", async () => {
+        const answers = [
+          Promise.withResolvers<number>(),
+          Promise.withResolvers<number>(),
+        ];
+        let calls = 0;
+        const fetch = vi.fn(async (keys: string[]) => {
+          const a = await answers[calls++].promise;
+          return keys.map((key) => ({ key, values: { a } }));
+        });
+        const { docs, receive } = setup({ fetch });
+        void receive([1, [set("name", 1)]]);
+        await expect.poll(() => fetch.mock.calls.length).toBe(1);
+        void receive([2, [set("a", 2)]]);
+        answers[0].resolve(1);
+        await expect.poll(() => fetch.mock.calls.length).toBe(2);
+        answers[1].resolve(2);
+        await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 2 } });
+      });
+
+      it("fetches a doc that the store does not hold when a rename comes", async () => {
+        const fetch = createFetch();
+        const { docs, receive } = setup({ fetch });
+        void receive([1, [set("a", 1), set("name", 1)]]);
+        await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 7 } });
+        expect(fetch).toHaveBeenCalledExactlyOnceWith(["k"]);
+      });
+
+      it("skims an edit of a doc after its delete", () => {
+        const { docs, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        docs.delete("k");
+        void receive([1, [set("a", 1)]]);
+        expect(actionParsed).not.toHaveBeenCalled();
+        expect(docs.has("k")).toBe(false);
+      });
+
+      it("reports the actions that the schema rejects once the doc is cached", async () => {
+        const fetch = createFetch();
+        const { docs, errors, controller } = setupStore({ fetch });
+        const strict = actions.scopedZ(keyZ, z.object({ type: z.literal("set") }));
+        const listener = controller.listener(
+          "docs_dispatch",
+          strict as unknown as z.ZodType<actions.Frame<string, Action>>,
+        );
+        const frame = listener.skim?.({
+          key: "k",
+          dispatch_key: "r-1",
+          seq: 1,
+          actions: [{ type: "invalid" }],
+        });
+        if (frame == null) throw new Error("the edit was not skimmed");
+        prime(docs, "k", { a: 0 });
+        void listener.onChange([frame]);
+        expect(errors.map((e) => statusOf(e).message)).toEqual([
+          "Failed to apply a change from another session",
+        ]);
+        await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 7 } });
+      });
+
+      it("leaves a sample that is not a frame to the schema", () => {
+        const { listener } = setup();
+        expect(listener.skim?.("k")).toBeUndefined();
+        expect(listener.skim?.({ key: "k", seq: 1 })).toBeUndefined();
+      });
+    });
   });
 
   describe("defaults", () => {

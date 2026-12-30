@@ -15,7 +15,7 @@ import type { List } from "@/list";
 import { Body, type BodyProps } from "@/select/Body";
 import { Dialog as SelectDialog, type DialogProps } from "@/select/Dialog";
 import { Frame, type SingleFrameProps } from "@/select/Frame";
-import { usePlaceholder } from "@/select/placeholder";
+import { dialogLabel, usePlaceholder } from "@/select/placeholder";
 import { SingleTrigger, type SingleTriggerProps } from "@/select/SingleTrigger";
 
 export interface SingleProps<
@@ -92,6 +92,7 @@ export const Single = <K extends record.Key, E extends record.Keyed<K> | undefin
   ...rest
 }: SingleProps<K, E>): ReactElement => {
   const placeholder = usePlaceholder(resourceName);
+  const label = strings.capitalize(resourceName);
   return (
     <Dialog.Frame {...rest} variant={variant}>
       <Frame<K, E>
@@ -121,12 +122,17 @@ export const Single = <K extends record.Key, E extends record.Keyed<K> | undefin
           icon={icon}
           clearable={allowNone}
           placeholder={placeholder}
-          aria-label={strings.capitalize(resourceName)}
+          aria-label={label}
           disabled={disabled}
           preview={preview}
           {...triggerProps}
         />
-        <SelectDialog {...dialogProps} menu={menu} hasMenu={hasMenu}>
+        <SelectDialog
+          aria-label={dialogLabel(triggerProps?.["aria-label"] ?? label)}
+          {...dialogProps}
+          menu={menu}
+          hasMenu={hasMenu}
+        >
           <Body<K>
             onSearch={onSearch}
             resourceName={resourceName}
