@@ -347,7 +347,10 @@ a_run := fill(tank_a)
 start_a => a_run
 ```
 
-A function, a stage, or a sequence can also declare a struct variable of its own:
+A function, a stage, or a sequence can also declare a struct variable of its own. There,
+a value field takes a value such as `limit = base * 2`. At the top level it takes a
+constant. A value field does not follow a channel. For a value that changes with a
+channel, declare a `chan` field. This function has a struct of its own:
 
 ```arc channels="a_pt, a_vlv" bodies="protect"
 struct tank {

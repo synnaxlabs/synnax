@@ -250,6 +250,96 @@ trig => main()
 `),
 	)
 
+	DescribeTable("Should take the value of a field in a function",
+		func(ctx SpecContext, value string) {
+			Expect(lastI64(run(ctx, `
+base f32 := 6
+
+func six() f32 {
+    return 6
+}
+
+func f(input f32) {
+    x f32 := 6
+    other := tank{pt = b_pt, out = b_out, limit = x}
+    t := tank{pt = a_pt, out = a_out, limit = `+value+`}
+    x = 100
+    t.out = i64(t.pt + t.limit)
+}
+
+trig -> f(input=6)
+`), aOut)).To(Equal(int64(11)))
+		},
+		Entry("from a calculation", "2 * 3"),
+		Entry("from a local variable", "x"),
+		Entry("from a field of another struct", "other.limit"),
+		Entry("from a parameter", "input"),
+		Entry("from a top-level constant", "base"),
+		Entry("from a call", "six()"),
+		Entry("from a calculation that reads a channel", "b_pt - 1"),
+	)
+
+	DescribeTableSubtree("The value of a field in a stage",
+		func(value string) {
+			DescribeTable("Should reach",
+				func(ctx SpecContext, use string) {
+					Expect(lastI64(run(ctx, `
+base f32 := 6
+
+func six() f32 {
+    return 6
+}
+
+stage hold() {
+    x f32 := 6
+    other := tank{pt = b_pt, out = b_out, limit = x}
+    t := tank{pt = a_pt, out = a_out, limit = `+value+`}
+    `+use+`
+}
+
+trig > 0 => hold()
+`), aOut)).To(Equal(int64(11)))
+				},
+				Entry("a flow", "i64(t.pt + t.limit) -> t.out"),
+				Entry("a function", "report(t)"),
+				Entry("a sequence", "fill(t)"),
+			)
+		},
+		Entry("from a calculation", "2 * 3"),
+		Entry("from a local variable", "x"),
+		Entry("from a field of another struct", "other.limit"),
+		Entry("from a top-level constant", "base"),
+		Entry("from a call", "six()"),
+	)
+
+	It("Should take the value of a field in a sequence", func(ctx SpecContext) {
+		Expect(lastI64(run(ctx, `
+sequence main(start f32) {
+    t := tank{pt = a_pt, out = a_out, limit = start * 2}
+    stage hold {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+
+trig > 0 => main(3)
+`), aOut)).To(Equal(int64(11)))
+	})
+
+	DescribeTable("Should take the latest value of a channel in a function",
+		func(ctx SpecContext, body string) {
+			Expect(lastI64(run(ctx, "func f() {\n"+body+"\n}\ntrig -> f()\n"), aOut)).
+				To(Equal(int64(12)))
+		},
+		Entry(
+			"for a struct variable",
+			"    t := tank{pt = a_pt, out = a_out, limit = b_pt}\n    report(t)",
+		),
+		Entry(
+			"for an argument",
+			"    report(tank{pt = a_pt, out = a_out, limit = b_pt})",
+		),
+	)
+
 	It("Should make a value of the struct that a module exports", func(
 		ctx SpecContext,
 	) {
@@ -402,6 +492,12 @@ trig -> f()
 			"stage hold() {\n    1 -> a_out\n"+
 				"    t := tank{pt = a_pt, out = a_out, limit = 1}\n}",
 			"declare 't' at the top of the stage",
+		),
+		Entry(
+			"a value field that reads a channel in a stage",
+			"stage hold() {\n    t := tank{pt = a_pt, out = a_out, limit = b_pt * 2}\n"+
+				"    fill(t)\n}\ntrig => hold()",
+			"field 'limit' of struct 'tank' has the type f32, which cannot follow a channel",
 		),
 		Entry(
 			"a new channel for a field in a stage",

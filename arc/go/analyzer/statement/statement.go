@@ -319,43 +319,47 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 		bindStatefulInit(ctx, sym, expr)
 		return
 	}
-	// Channel read/write and folded initializers already carry their value.
-	if sym.SourceID != nil || sym.Type.Kind == types.KindChan {
-		return
+	if bindValue(ctx, sym, expr) {
+		sym.Type = types.ReadChan(sym.Type)
 	}
-	if expr == nil || sym.DefaultValue != nil {
-		return
+}
+
+// bindValue binds the initializer expr of the `:=` variable sym, which is outside a
+// function, and reports whether the value follows a channel. A value that reads no
+// channel is computed once per scope entry.
+func bindValue[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	sym *symbol.Symbol,
+	expr parser.IExpressionContext,
+) bool {
+	// Channel read/write and folded initializers already carry their value.
+	if expr == nil || sym.SourceID != nil || sym.Type.Kind == types.KindChan ||
+		sym.DefaultValue != nil {
+		return false
 	}
 	// A lone name bound to a reactive variable is itself reactive; one bound to a
 	// value variable is a computed copy and registers below.
 	if n := parser.ExpressionName(expr); n.Head != "" {
-		ref, rerr := ctx.Scope.ResolveName(ctx, n)
-		if rerr != nil {
-			return
+		ref, err := ctx.Scope.ResolveName(ctx, n)
+		if err != nil {
+			return false
 		}
 		if ref.Kind == symbol.KindStatefulVariable {
 			ctx.Diagnostics.Add(codes.StatefulVariable.Atf(ctx.AST,
 				"stateful variables cannot be assigned to ':=' variables"))
-			return
+			return false
 		}
 		if ref.IsReactive() {
-			sym.Type = types.ReadChan(sym.Type)
-			return
+			return true
 		}
 		if !ref.IsValueVariable() && !ref.IsSequenceInput() {
-			return
+			return false
 		}
 	}
-	// A complex initializer that reads channels is reactive: retype it as a
-	// read-only channel. One that reads none is computed once per scope entry.
-	if local != nil {
-		flow.AnalyzeSingleExpression(ctx.Child(expr))
-		flow.BindOutput(ctx, expr, sym.Type)
-		if synth, serr := ctx.Scope.Root().GetChildByParserRule(expr); serr == nil &&
-			len(synth.Channels.Read) > 0 {
-			sym.Type = types.ReadChan(sym.Type)
-		}
-	}
+	flow.AnalyzeSingleExpression(ctx.Child(expr))
+	flow.BindOutput(ctx, expr, sym.Type)
+	synth, err := ctx.Scope.Root().GetChildByParserRule(expr)
+	return err == nil && len(synth.Channels.Read) > 0
 }
 
 // bindStatefulInit binds the output of the initializer expr of the stateful variable

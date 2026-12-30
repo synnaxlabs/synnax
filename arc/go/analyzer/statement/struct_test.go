@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -128,6 +129,26 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("a calculation", "2 * 150"),
 		Entry("a top-level variable", "base"),
 		Entry("a calculation that reads a channel", "b_pt * 2"),
+		Entry("a call of a function", "f32(len(\"abc\"))"),
+	)
+
+	DescribeTableSubtree("A value that is no constant below the top level",
+		func(value string) {
+			DescribeTable("Should be accepted",
+				func(ctx SpecContext, head string) {
+					Expect(analyze(ctx, "base f32 := 300\n"+head+
+						"() {\n    y f32 := 2\n"+
+						"    x := tank{log = a_log, pt = a_pt, limit = "+value+"}\n}",
+					).Diagnostics).To(HaveNoDiagnostics())
+				},
+				Entry("in a function", "func f"),
+				Entry("in a stage", "stage s"),
+				Entry("in a sequence", "sequence s"),
+			)
+		},
+		Entry("a calculation", "2 * 150"),
+		Entry("a local variable", "y"),
+		Entry("a top-level variable", "base"),
 		Entry("a call of a function", "f32(len(\"abc\"))"),
 	)
 
@@ -255,22 +276,12 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry(
 			"a channel for a value field",
 			`tank_a := tank{log = a_log, pt = a_pt, limit = b_pt}`,
-			"field 'limit' of struct 'tank' cannot be a channel",
+			"field 'limit' of struct 'tank' has the type f32, which cannot follow a channel",
 		),
 		Entry(
 			"a channel of another type for a chan field",
 			`tank_a := tank{log = a_pt, pt = a_pt, limit = 300}`,
 			"type mismatch",
-		),
-		Entry(
-			"a value that is no constant in a function",
-			`func f() { x := tank{log = a_log, pt = a_pt, limit = 2 * 150} }`,
-			"the value of field 'limit' of struct 'tank' must be a constant",
-		),
-		Entry(
-			"a value that is no constant in a stage",
-			`stage s() { x := tank{log = a_log, pt = a_pt, limit = 2 * 150} }`,
-			"the value of field 'limit' of struct 'tank' must be a constant",
 		),
 		Entry(
 			"a type on a struct variable",
