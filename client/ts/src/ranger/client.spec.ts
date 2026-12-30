@@ -40,16 +40,20 @@ const createStreamedClient = async (send: Mock) => {
 
 describe("ranger.Client", () => {
   describe("parent read", () => {
+    const createPayload = (
+      overrides: Pick<ranger.Payload, "name"> & Partial<ranger.Payload>,
+    ): ranger.Payload =>
+      ranger.payloadZ.parse({
+        key: uuid.create(),
+        timeRange: { start: 0, end: 1 },
+        ...overrides,
+      });
+
     // Deletes a range while the client holds a parent, then fails the read it causes.
     const failParentRead = async (exc: Error): Promise<Mock> => {
       const onError = vi.spyOn(console, "error").mockReturnValue(undefined);
       onTestFinished(() => onError.mockRestore());
-      const parent = ranger.payloadZ.parse({
-        key: uuid.create(),
-        name: "Parent",
-        timeRange: { start: 0, end: 1 },
-        hasChildren: true,
-      });
+      const parent = createPayload({ name: "Parent", hasChildren: true });
       const { promise: read, reject } = Promise.withResolvers<unknown>();
       const send = vi
         .fn()
@@ -78,6 +82,45 @@ describe("ranger.Client", () => {
       expect(onError).toHaveBeenCalledTimes(1);
       const [reported] = onError.mock.calls[0];
       expect(InternalError.matches(reported)).toBe(true);
+    });
+
+    it("should keep the mark of a parent that gets a child during the read", async () => {
+      const [parent, emptied] = ["Parent", "Emptied"].map((name) =>
+        createPayload({ name, hasChildren: true }),
+      );
+      const { promise: read, resolve } = Promise.withResolvers<unknown>();
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce({ ranges: [parent, emptied] })
+        .mockReturnValueOnce(read);
+      const { ranges, push } = await createStreamedClient(send);
+      await ranges.retrieve([parent.key, emptied.key]);
+      await push(
+        new framer.Frame({ [ranger.DELETE_CHANNEL_NAME]: new Series([uuid.create()]) }),
+      );
+      expect(send).toHaveBeenCalledTimes(2);
+      const child = createPayload({ name: "Child", parent: parent.key });
+      await push(
+        new framer.Frame({
+          [ranger.ACTION_CHANNEL_NAME]: new Series([
+            {
+              key: child.key,
+              dispatchKey: "remote-dispatch",
+              seq: 1,
+              actions: [ranger.create({ range: child })],
+            },
+          ]),
+        }),
+      );
+      resolve({
+        ranges: [parent, emptied].map((range) => ({ ...range, hasChildren: false })),
+      });
+      // The other parent loses its mark once the client applies the read.
+      await expect
+        .poll(async () => (await ranges.retrieve(emptied.key)).hasChildren)
+        .toBe(false);
+      expect((await ranges.retrieve(parent.key)).hasChildren).toBe(true);
+      expect(send).toHaveBeenCalledTimes(2);
     });
   });
 
