@@ -219,7 +219,7 @@ func (s *Service) ImportOrder(
 		if err != nil {
 			return nil, err
 		}
-		reads[i] = slices.Concat(result.Deps, resets(c.Operations))
+		reads[i] = slices.Concat(result.Deps, Resets(c.Operations))
 	}
 	order := make([]int, 0, len(files))
 	seen := make(set.Set[int], len(files))
