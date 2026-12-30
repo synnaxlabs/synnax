@@ -9,13 +9,7 @@
 
 import "@/feature/http/task/Form.css";
 
-import {
-  channel,
-  DisconnectedError,
-  type enumeration,
-  http,
-  icd,
-} from "@synnaxlabs/client";
+import { DisconnectedError, type enumeration, http, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -56,17 +50,13 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
 
-const RATE_INPUT_PROPS = {
-  endContent: "Hz",
-  unit: "Hz",
-  className: CSS.B("rate-input"),
-} as const;
+const RATE_INPUT_PROPS = { className: CSS.B("rate-input") } as const;
 
 const Properties = () => (
   <>
     <Server.Select />
     <Flex.Box x grow wrap>
-      <PForm.NumericField
+      <Task.Fields.Rate
         path={root.config.rate}
         label="Rate"
         inputProps={RATE_INPUT_PROPS}
@@ -76,10 +66,6 @@ const Properties = () => (
     <Task.FolderField />
   </>
 );
-
-/** @returns the prefix of the channel names that deploying creates for a path. */
-const endpointPrefix = (deviceName: string, path: string): string =>
-  channel.escapeInvalidName(deviceName) + channel.escapeInvalidName(path);
 
 const READ_METHODS: readonly xhttp.Method[] = ["GET", "POST"];
 
@@ -134,15 +120,6 @@ const requestMessage = (
 const icdName = (name: string): string =>
   name.trim() === "" ? DEFAULT_READ_NAME : name;
 
-/** @returns the prefix of the channel names of the messages of an endpoint. */
-const usePrefix = (deviceName: string, path: deep.Path<ICDEndpoint>): string => {
-  const icdKey = PForm.useFieldValue(path.icd);
-  const write = PForm.useFieldValue(path.request, { optional: true });
-  const message = ICD.useMessage(icdKey, write?.message ?? "");
-  const { path: sent } = Server.requestOf(message ?? undefined, write?.bindings);
-  return endpointPrefix(deviceName, sent);
-};
-
 const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const path = icdPath(itemKey);
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
@@ -172,71 +149,11 @@ const SourceItem = (props: Tree.ItemRenderProps<string>) => {
   );
 };
 
-/** @returns the props that the panels of a message of an endpoint share. */
-const useMessageProps = (
-  device: http.server.Server,
-  path: deep.Path<ICDEndpoint>,
-  read: number,
-): Omit<ICD.MessageSectionsProps, "format"> => {
-  const prefix = usePrefix(device.name, path);
-  return {
-    path,
-    read,
-    prefix,
-    sourceLabel: "Poll time",
-  };
-};
-
-interface MessagePanelProps {
-  path: deep.Path<ICDEndpoint>;
-  /** The index of the message in the endpoint's reads. */
-  read: number;
-  format: ICD.FormatForm;
-  device: http.server.Server;
-}
-
-const MessageSections = ({ device, path, read, format }: MessagePanelProps) => {
-  const props = useMessageProps(device, path, read);
-  return <ICD.MessageSections {...props} format={format} />;
-};
-
-interface MessageDetailsProps extends MessagePanelProps {
-  onAddField: () => void;
-}
-
-const MessageDetails = ({
-  device,
-  path,
-  read,
-  format,
-  onAddField,
-}: MessageDetailsProps) => {
-  const props = useMessageProps(device, path, read);
-  return (
-    <ICD.MessageDetails
-      {...props}
-      format={format}
-      matchTitle="Responses"
-      anyLabel="Any response"
-      onAddField={onAddField}
-    />
-  );
-};
-
-interface FieldDetailsProps
-  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {}
-
-const FieldDetails = ({ device, ...rest }: FieldDetailsProps) => {
-  const prefix = usePrefix(device.name, rest.path);
-  return <ICD.FieldDetails {...rest} prefix={prefix} tareable />;
-};
-
 interface EndpointDetailsProps {
   /** The key of the endpoint. */
   endpoint: string;
   /** The open form of the ICD of the endpoint. Absent when the endpoint reads none. */
   format?: ICD.FormatForm;
-  device: http.server.Server;
   /** Adds a field to the message of an endpoint that reads one. */
   onAddField: () => void;
   /** Adds a message to the endpoint, for responses that its messages do not cover. */
@@ -258,7 +175,6 @@ interface EndpointDetailsProps {
 const EndpointDetails: FC<EndpointDetailsProps> = ({
   endpoint,
   format,
-  device,
   onAddField,
   onAddMessage,
   onAddRequest,
@@ -316,11 +232,11 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
           )}
         </RequestSection>
         {format != null && reads.length === 1 && (
-          <MessageSections
+          <ICD.MessageSections
             path={icdPath(endpoint)}
             read={0}
+            sourceLabel="Poll time"
             format={format}
-            device={device}
           />
         )}
       </PForm.Sections>
@@ -623,26 +539,28 @@ const Endpoints: FC<EndpointsProps> = ({
       </Text.Text>
     );
     details = (
-      <FieldDetails
+      <ICD.FieldDetails
         key={selected[0]}
         path={icdPath(ep.key)}
         read={current.read}
         field={current.field}
         format={format}
-        device={device}
         scales={ICD.scalesOf(endpoints)}
+        tareable
       />
     );
   } else if (ep != null && format != null && current?.kind === "message") {
     detailsPath = icdPath(ep.key).messages[current.read];
     title = <ICD.MessageLabel path={icdPath(ep.key)} read={current.read} />;
     details = (
-      <MessageDetails
+      <ICD.MessageDetails
         key={selected[0]}
         path={icdPath(ep.key)}
         read={current.read}
         format={format}
-        device={device}
+        sourceLabel="Poll time"
+        matchTitle="Responses"
+        anyLabel="Any response"
         onAddField={() => addField(ep.key, current.read)}
       />
     );
@@ -654,7 +572,6 @@ const Endpoints: FC<EndpointsProps> = ({
         key={ep.key}
         endpoint={ep.key}
         format={format}
-        device={device}
         onAddField={() => addField(ep.key, 0)}
         onAddMessage={() => handleAddMessage(ep.key)}
         onAddRequest={() => handleAddRequest(ep.key)}

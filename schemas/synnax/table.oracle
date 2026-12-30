@@ -112,6 +112,14 @@ Cell struct {
         """
         @patch
     }
+    merge      string?             {
+        @doc value """
+            is the same for each cell of a merged cell. The cells that share it show as
+            one cell when they fill a rectangle and only the first one has content. Else
+            each one shows on its own.
+        """
+        @patch
+    }
 
     @doc value  "is one cell of a row, with its key and config."
     @go marshal
@@ -331,16 +339,16 @@ Table struct {
     action Set = patch.Set {
         @doc value """
             replaces the value at a path in the table's name, group, project, gridlines,
-            or frozen row or column, or in the config, fill, borders, or alignment of a
-            cell. No-op when no row holds the cell.
+            or frozen row or column, or in the config, fill, borders, alignment, or
+            merge of a cell. No-op when no row holds the cell.
         """
     }
 
     action Remove = patch.Remove {
         @doc value """
             removes the table's group, project, gridlines, or frozen row or column, or
-            an entry or field in the config, fill, borders, or alignment of a cell.
-            No-op when no row holds the cell.
+            an entry or field in the config, fill, borders, alignment, or merge of a
+            cell. No-op when no row holds the cell.
         """
     }
 

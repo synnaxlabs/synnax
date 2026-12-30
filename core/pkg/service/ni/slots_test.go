@@ -12,6 +12,7 @@ package ni_test
 import (
 	"context"
 	"maps"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -185,7 +186,7 @@ var _ = Describe("Slots", func() {
 			for _, s := range found {
 				Expect(s.DataType).To(Equal(telem.Float64T))
 				Expect(s.Accepts).To(Equal(config.AnalogTypes()))
-				Expect(s.AnyKind).To(BeTrue())
+				Expect(s.Misfit).To(Equal(config.MisfitKeep))
 			}
 		},
 	)
@@ -221,7 +222,7 @@ var _ = Describe("Slots", func() {
 			Expect(found[1].DataType).To(Equal(dataType))
 			for _, s := range found {
 				Expect(s.Converts).To(BeTrue())
-				Expect(s.AnyKind).To(BeTrue())
+				Expect(s.Misfit).To(Equal(config.MisfitKeep))
 			}
 		},
 		Entry("analog", func() config.Store { return svc.AnalogWrite },
@@ -271,19 +272,43 @@ var _ = Describe("Slots", func() {
 		))
 	})
 
-	It("Should refuse an enabled entry with no device", func(ctx SpecContext) {
-		Expect(slots(ctx, svc.DigitalRead, map[string]any{
-			"key": "a", "device": nil,
-		})).Error().To(MatchError(
-			ContainSubstring("channels.0.device: choose a device"),
+	It("Should keep the names of the other entries when one has no device", func(
+		ctx SpecContext,
+	) {
+		found := MustSucceed(slots(ctx, svc.DigitalRead,
+			map[string]any{"key": "a", "device": nil},
+			map[string]any{"key": "b", "device": nil, "name": "door"},
+			map[string]any{"key": "c", "device": stand.Key.String(), "line": 3},
 		))
+		Expect(found).To(HaveLen(3))
+		for i, name := range []string{"", "door"} {
+			Expect(found[i].Name).To(Equal(name))
+			Expect(found[i].NotReady).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channels."+strconv.Itoa(i)+".device: choose a device",
+				)),
+			))
+		}
+		Expect(found[2].Name).To(Equal("stand_di_0_3"))
+		Expect(found[2].NotReady).ToNot(HaveOccurred())
 	})
 
-	It("Should need no device for a disabled entry", func(ctx SpecContext) {
-		found := MustSucceed(slots(ctx, svc.DigitalRead, map[string]any{
-			"key": "a", "device": nil, "disabled": true,
+	It("Should name a disabled entry when its device is there", func(ctx SpecContext) {
+		key := MustSucceed(tasks.Create(ctx, svc.DigitalRead, msgpack.EncodedJSON{
+			"channels": []map[string]any{
+				{"key": "a", "disabled": true},
+				{
+					"key": "b", "disabled": true, "device": stand.Key.String(),
+					"line": 3,
+				},
+			},
 		}))
-		Expect(found).To(HaveLen(1))
-		Expect(found[0].Disabled).To(BeTrue())
+		found := MustSucceed(svc.DigitalRead.Slots(ctx, env.DB, key))
+		Expect(found).To(HaveExactElements(
+			HaveField("Name", BeEmpty()),
+			HaveField("Name", "stand_di_0_3"),
+		))
+		Expect(found).To(HaveEach(HaveField("Disabled", BeTrue())))
 	})
 })
