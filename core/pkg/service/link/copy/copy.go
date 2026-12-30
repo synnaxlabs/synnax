@@ -84,6 +84,11 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	MetricsFolder func() group.Key
+	// IsMetric reports whether a channel of this Core, in any folder, holds one of its
+	// metrics. It is first called when MetricsFolder is.
+	//
+	// [REQUIRED]
+	IsMetric func(channel.Channel) bool
 	// SaveInterval is how often a task that copies saves its progress.
 	//
 	// [OPTIONAL] - Defaults to 10 s.
@@ -114,6 +119,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.MetricsFolder = override.Nil(c.MetricsFolder, other.MetricsFolder)
+	c.IsMetric = override.Nil(c.IsMetric, other.IsMetric)
 	c.SaveInterval = override.Numeric(c.SaveInterval, other.SaveInterval)
 	c.Retry = c.Retry.Override(other.Retry)
 	return c
@@ -132,6 +138,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("framer", c.Framer)
 	v.NotNil("task", c.Task)
 	v.NotNil("metrics_folder", c.MetricsFolder)
+	v.NotNil("is_metric", c.IsMetric)
 	v.Positive("save_interval", c.SaveInterval)
 	return v.Error()
 }

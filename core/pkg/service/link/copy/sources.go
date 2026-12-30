@@ -153,9 +153,9 @@ func (c FactoryConfig) resolve(
 		}
 		_, named := byItem[ch.ResourceID()]
 		switch {
-		case slices.ContainsFunc(paths[i].Folders, func(g group.Group) bool {
-			return g.Key == metrics
-		}):
+		case named && c.IsMetric(ch), slices.ContainsFunc(
+			paths[i].Folders, func(g group.Group) bool { return g.Key == metrics },
+		):
 			refused = append(refused, ch.Name+
 				" is a metric of this Core, and metrics stay on their Core.")
 		case named:
@@ -167,7 +167,8 @@ func (c FactoryConfig) resolve(
 				refused = append(refused, ch.Name+
 					" is a copy of a channel of another Core. Copy it from that Core.")
 			}
-		case ch.Virtual || c.Channel.IsBuiltin(ch.Key()) || !madeHere(ch, c.ClusterKey):
+		case ch.Virtual || c.IsMetric(ch) || c.Channel.IsBuiltin(ch.Key()) ||
+			!madeHere(ch, c.ClusterKey):
 			continue
 		}
 		resolved = append(

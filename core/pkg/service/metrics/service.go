@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"runtime/pprof"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -142,8 +143,10 @@ func (c ServiceConfig) Validate() error {
 // Service is used to collect metrics from the host machine (cpu, memory, disk) and
 // write them to channels.
 type Service struct {
-	cfg      ServiceConfig
-	group    group.Group
+	cfg   ServiceConfig
+	group group.Group
+	// prefix begins the name of each metrics channel.
+	prefix   string
 	metrics  []metric
 	channels []channel.Channel
 	// guard orders Run against Close.
@@ -191,12 +194,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{cfg: cfg}
+	s := &Service{
+		cfg:    cfg,
+		prefix: fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey),
+	}
 	if s.group, err = openFolder(ctx, cfg); err != nil {
 		return nil, err
 	}
-	namePrefix := fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey)
-	s.metrics, s.channels, err = s.createChannels(ctx, namePrefix)
+	s.metrics, s.channels, err = s.createChannels(ctx, s.prefix)
 	if errors.Is(err, license.ErrTooMany) {
 		if err := s.reportLimit(ctx, err); err != nil {
 			return nil, err
@@ -211,7 +216,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	}
 	// Do this in a separate transaction otherwise the Arc analyzer won't parse the
 	// calculated channel expressions.
-	if err := s.createCalculatedChannels(ctx, namePrefix); err != nil {
+	if err := s.createCalculatedChannels(ctx, s.prefix); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -319,6 +324,12 @@ func (s *Service) findOrCreate(
 
 // Folder returns the key of the folder that holds the metrics channels.
 func (s *Service) Folder() group.Key { return s.group.Key }
+
+// IsMetric reports whether ch holds a metric of the host, in any folder. It goes by the
+// name, as OpenService does when it looks for its channels.
+func (s *Service) IsMetric(ch channel.Channel) bool {
+	return strings.HasPrefix(ch.Name, s.prefix)
+}
 
 // Run writes the host metrics on each CollectionInterval until Close or until ctx ends.
 // On Close, Run flushes the metrics it collected and returns nil. When ctx ends first,

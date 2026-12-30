@@ -2239,6 +2239,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Task:            l.Task,
 		// Metrics opens later, and before the first task starts.
 		MetricsFolder: func() group.Key { return l.Metrics.Folder() },
+		IsMetric:      func(ch channel.Channel) bool { return l.Metrics.IsMetric(ch) },
 	}); !ok(err, l.LinkCopyFactory) {
 		return nil, err
 	}
