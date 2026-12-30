@@ -2503,6 +2503,10 @@ var _ = Describe("Compiler", func() {
 				n u8 := 5
 				return i64((0 - n))
 			}`, float64(251)),
+			Entry("u16 subtract a literal in another unit from 0", `{
+				n u16 s := (0 - u16 s(5000ms))
+				return i64(n)
+			}`, float64(65531)),
 			Entry("u8 cast of a negated literal", `{
 				return i64(u8(-5))
 			}`, float64(251)),

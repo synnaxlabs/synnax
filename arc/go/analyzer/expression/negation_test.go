@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -24,7 +25,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Negation of an unsigned series", func() {
+var _ = Describe("Negation of an unsigned value", func() {
 	channels := []symbol.Symbol{
 		{
 			Name: "samples",
@@ -191,5 +192,31 @@ var _ = Describe("Negation of an unsigned series", func() {
 		Entry("a cast to a signed type", "-i64(count) -> out"),
 		Entry("a cast of a negated literal", "func f() {\ny := u8(-5)\n}"),
 		Entry("a negated zero literal", "func f() {\ny u8 := -0\n}"),
+	)
+
+	DescribeTable("UnsignedNegations should give the target of a literal that converts",
+		func(bCtx SpecContext, source, target string) {
+			ctx := context.NewRoot(
+				bCtx, MustSucceed(parser.Parse(source)), NewRoot(nil, channels...),
+			)
+			analyzer.AnalyzeProgram(ctx)
+			found := expression.UnsignedNegations(ctx)
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].Target.String()).To(Equal(target))
+		},
+		Entry("a declaration", "func f() {\ny u16 s := -5000ms\n}", "u16 s"),
+		Entry("an assignment", "func f() {\ny u16 s := 1s\ny = -5000ms\n}", "u16 s"),
+		Entry("a result", "func f() u32 s {\nreturn -5000ms\n}", "u32 s"),
+		Entry("an argument",
+			"func g(a u8 s) {}\nfunc f() {\ng(-5000ms)\n}", "u8 s"),
+		Entry("an element of a series",
+			"func f() {\ny series u16 s := [1s, -5000ms]\n}", "u16 s"),
+		Entry("parentheses", "func f() {\ny u16 s := (-(5000ms))\n}", "u16 s"),
+		Entry("a literal in the unit of its target",
+			"func f() {\ny u16 s := -5s\n}", types.Type{}.String()),
+		Entry("a term of a sum",
+			"func f(x u16 s) {\ny u16 s := x + -5s\n}", types.Type{}.String()),
+		Entry("a value that is not a literal",
+			"func f(x u16 ms) {\ny u16 s := -x\n}", types.Type{}.String()),
 	)
 })

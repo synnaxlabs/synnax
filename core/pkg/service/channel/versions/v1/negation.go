@@ -20,9 +20,8 @@ import (
 // Negations rewrites text of a v0.62 Core, which accepted '-' on a value of an unsigned
 // type and wrapped the result. It writes `-x` as `(0 - x)`, which wraps to the same
 // value. A literal that takes the unit of its target, as in `y u16 s := -5000ms`, gets
-// a
-// cast to that type, since the subtraction would convert after it wraps. It runs after
-// the dash pass.
+// a cast to that type, since the subtraction would convert after it wraps. It runs
+// after the dash pass.
 type Negations struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames
