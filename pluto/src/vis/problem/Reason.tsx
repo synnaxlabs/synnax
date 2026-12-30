@@ -18,13 +18,18 @@ import type { ReactElement } from "react";
 import { CSS } from "@/css";
 import type { Cause, Kind } from "@/vis/problem/resolve";
 
-/** The icon of each kind of cause. The badge of a part shares the first two. */
+/** The icon of each kind of cause. The badges of a part share all but two of them. */
 export const ICONS: Record<Kind, Icon.FC> = {
   stale: Icon.TimeOutline,
   missing: Icon.QuestionMark,
   failed: Icon.Warning,
   setup: Icon.Settings,
+  unset: Icon.None,
 };
+
+/** @returns the tone of a cause: a warning for lost data, or gray for no channel. */
+export const toneOf = (kind: Kind): Pick<Text.TextProps, "status" | "color"> =>
+  kind === "unset" ? { color: 9 } : { status: "warning" };
 
 export interface ReasonProps {
   cause: Cause;
@@ -41,7 +46,7 @@ export const Reason = ({
   const via = parts.find(({ key }) => key === part)?.via;
   return (
     <Flex.Box y gap="tiny" className={CSS.B("problem-reason")}>
-      <Text.Text level="small" weight={500} status="warning">
+      <Text.Text level="small" weight={500} {...toneOf(kind)}>
         <Glyph />
         {source ?? message}
       </Text.Text>

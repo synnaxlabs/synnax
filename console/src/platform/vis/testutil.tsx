@@ -9,6 +9,7 @@
 
 import { NotFoundError, type project, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Canvas } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import type { record } from "@synnaxlabs/x";
@@ -20,7 +21,7 @@ import * as z from "zod";
 
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import type { ContextMenuProps } from "@/platform/vis/ContextMenu";
-import { openSubmenu } from "@/testutil";
+import { CaptureStatuses, openSubmenu } from "@/testutil";
 
 const pointerStateZ = z.looseObject({});
 
@@ -105,8 +106,8 @@ export interface DescribeContextMenuParams<R extends Visualization> {
   /** What a test title calls the visualization, such as "line plot". */
   noun: string;
   ContextMenu: FC<ContextMenuProps<string, R>>;
-  /** Creates a visualization in the project. */
-  create: (client: Synnax, project: string) => Promise<R>;
+  /** Creates a visualization with the name in the project. */
+  create: (client: Synnax, project: string, name: string) => Promise<R>;
   retrieve: (client: Synnax, key: string) => Promise<R>;
 }
 
@@ -122,7 +123,9 @@ export const describeContextMenu = <R extends Visualization>({
   const roles = new RoleClients(client);
   const createProject = async () =>
     await client.projects.create({ name: uniqueName("project") });
-  const createInProject = async () => await create(client, (await createProject()).key);
+  const createIn = async (project: string) =>
+    await create(client, project, uniqueName("vis"));
+  const createInProject = async () => await createIn((await createProject()).key);
   const findProject = async (name: string): Promise<HTMLElement> => {
     const menu = await openSubmenu("Move to project");
     fireEvent.change(within(menu).getByPlaceholderText("Search projects..."), {
@@ -174,10 +177,34 @@ export const describeContextMenu = <R extends Visualization>({
       );
     });
 
+    it(`should say why the Core refuses to move the ${noun} to a taken name`, async () => {
+      const created = await createInProject();
+      const to = await createProject();
+      await create(client, to.key, created.name);
+      let statuses: Status.NotificationSpec[] = [];
+      await renderResourceMenu(
+        <>
+          <ContextMenu keys={[created.key]} />
+          <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+        </>,
+        { client },
+      );
+      fireEvent.click(await findProject(to.name));
+      await waitFor(() =>
+        expect(statuses).toEqual([
+          expect.objectContaining({
+            message: "Failed to move to project",
+            description: `A ${noun} named ${created.name} already exists`,
+          }),
+        ]),
+      );
+      expect((await retrieve(client, created.key)).project).toBe(created.project);
+    });
+
     it(`should show the project that holds the ${noun} checked and disabled`, async () => {
       const from = await createProject();
       await createProject();
-      const created = await create(client, from.key);
+      const created = await createIn(from.key);
       await renderResourceMenu(<ContextMenu keys={[created.key]} />, { client });
       const current = await findProject(from.name);
       expect(current.getAttribute("aria-selected")).toBe("true");
