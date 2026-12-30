@@ -1135,6 +1135,29 @@ describe("Feed", () => {
       }
     });
 
+    it("should read a channel again when its unit changed", async () => {
+      const core = createCore();
+      const lookup = vi.fn(core.retrieveChannels);
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const { key } = core.data[0];
+      const sub = direct.subscribe(raw([key], dynamicWindow(TimeSpan.minutes(1))));
+      const handler = vi.fn();
+      direct.onHistoryChange(key, handler);
+      try {
+        await streaming(core);
+        core.changeUnit(key);
+        await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+        expect(lookup).toHaveBeenCalledWith(
+          [key],
+          expect.objectContaining({
+            refresh: true,
+          }),
+        );
+      } finally {
+        sub.close();
+      }
+    });
+
     it("should call the handler after a reconnect", async () => {
       const core = createCore();
       await using direct = core.openFeed(OPTIONS);
