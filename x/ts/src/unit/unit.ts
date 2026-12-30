@@ -104,3 +104,67 @@ export const differ = (a: string, b: string): boolean => {
     meanings(unitB).some((mb) => equivalent(ma, mb)),
   );
 };
+
+/** Turns a number in one unit into the same quantity in another. */
+export class Conversion {
+  // up and down are the ratio of the two sizes. One number for both would add stray
+  // digits to a round answer, such as 3 ft in inches.
+  private readonly up: number;
+  private readonly down: number;
+  // The zeros of the two units, or 0 when the ratio alone converts.
+  private readonly fromZero: number;
+  private readonly toZero: number;
+
+  private constructor(from: Unit, to: Unit) {
+    const up = from.factor * to.divisor;
+    const down = from.divisor * to.factor;
+    [this.up, this.down] = up === down ? [1, 1] : [up, down];
+    // To take 273.15 off a few nanokelvins and add it again would lose them, so units
+    // with one zero convert by the ratio alone.
+    const shift = to.zero - (from.zero * this.up) / this.down;
+    const shifts = Math.abs(shift) > 1e-12 * Math.abs(to.zero);
+    [this.fromZero, this.toZero] = shifts ? [from.zero, to.zero] : [0, 0];
+  }
+
+  /**
+   * @returns the conversion from one unit to another, by the texts that name them. It is
+   * undefined when either names no unit that Synnax knows, and when the two measure
+   * different things, such as psi and psig.
+   */
+  static between(from: string, to: string): Conversion | undefined {
+    const [a, b] = [find(from), find(to)];
+    if (a == null || b == null || a.kind !== b.kind) return undefined;
+    return new Conversion(a, b);
+  }
+
+  /** @returns value in the new unit. */
+  value(value: number): number {
+    return ((value - this.fromZero) * this.up) / this.down + this.toZero;
+  }
+}
+
+/** How a number shows on a screen that asks for a unit. */
+export interface Shown {
+  /** The unit to write beside the number. */
+  unit: string;
+  /** Turns the recorded number into the shown one. Absent shows the recorded number. */
+  conversion?: Conversion;
+  /** True when the number cannot show in the unit that the screen asks for. */
+  mismatched: boolean;
+}
+
+/**
+ * @returns how a number recorded in one unit shows on a screen that asks for another.
+ * An empty asked shows the recorded unit. An asked text that names no unit is only a
+ * suffix, and so is any text beside a number whose unit nobody knows.
+ */
+export const show = (recorded: string, asked: string): Shown => {
+  if (asked === "") return { unit: recorded, mismatched: false };
+  const conversion = Conversion.between(recorded, asked);
+  if (conversion != null) return { unit: asked, conversion, mismatched: false };
+  const mismatched =
+    recorded !== "" &&
+    find(asked) != null &&
+    (find(recorded) == null || differ(recorded, asked));
+  return { unit: mismatched ? recorded : asked, mismatched };
+};

@@ -26,6 +26,14 @@ interface FindCase {
   symbol: string | null;
 }
 
+interface ConvertCase {
+  name: string;
+  value: number;
+  from: string;
+  to: string;
+  expected: number;
+}
+
 interface DifferCase {
   name: string;
   a: string;
@@ -87,5 +95,59 @@ describe("unit", () => {
         expect(unit.differ(b, a)).toBe(differ);
       },
     );
+  });
+
+  describe("Conversion", () => {
+    it.each(readCases<ConvertCase>("convert.json"))(
+      "should give the exact answer for $name",
+      ({ value, from, to, expected }) => {
+        expect(unit.Conversion.between(from, to)?.value(value)).toBe(expected);
+      },
+    );
+
+    it.each([
+      {
+        name: "a gauge pressure and one that does not say its zero",
+        a: "psig",
+        b: "psi",
+      },
+      { name: "a pressure and a voltage", a: "psi", b: "V" },
+      { name: "a unit and text that names none", a: "psi", b: "counts" },
+      { name: "a unit and no text", a: "psi", b: "" },
+    ])("should not convert between $name", ({ a, b }) => {
+      expect(unit.Conversion.between(a, b)).toBeUndefined();
+      expect(unit.Conversion.between(b, a)).toBeUndefined();
+    });
+
+    it("should change no value between two units of one size", () => {
+      expect(unit.Conversion.between("hPa", "mbar")?.value(0.1)).toBe(0.1);
+    });
+  });
+
+  describe("show", () => {
+    it("should show the recorded unit when the screen asks for none", () => {
+      expect(unit.show("psi", "")).toEqual({ unit: "psi", mismatched: false });
+    });
+
+    it("should convert into the unit that the screen asks for", () => {
+      const { conversion, ...rest } = unit.show("bar", "psi");
+      expect(rest).toEqual({ unit: "psi", mismatched: false });
+      expect(conversion?.value(1)).toBeCloseTo(14.5037738, 6);
+    });
+
+    it.each([
+      { name: "the unit is not known", recorded: "", asked: "psi" },
+      { name: "the text names no unit", recorded: "psi", asked: "of propellant" },
+      { name: "people use one unit for the other", recorded: "psi", asked: "psig" },
+    ])("should show the text as a suffix when $name", ({ recorded, asked }) => {
+      expect(unit.show(recorded, asked)).toEqual({ unit: asked, mismatched: false });
+    });
+
+    it.each([
+      { name: "two kinds", recorded: "V", asked: "psi" },
+      { name: "text that names no unit", recorded: "counts", asked: "psi" },
+    ])("should keep the recorded unit of $name", ({ recorded, asked }) => {
+      expect(unit.show(recorded, asked)).toEqual({ unit: recorded, mismatched: true });
+    });
   });
 });
