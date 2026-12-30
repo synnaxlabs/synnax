@@ -926,15 +926,17 @@ var _ = Describe("Writer", func() {
 		)
 
 		Describe("Named data types of virtual channels", func() {
-			open := func(ctx SpecContext, ch channel.Channel) (*writer.Writer, error) {
+			open := func(
+				ctx SpecContext,
+				ch channel.Channel,
+				dt telem.DataType,
+			) (*writer.Writer, error) {
 				return writerSvc.Open(ctx, writer.Config{
 					ControlSubject: testSubject,
 					Keys:           channel.Keys{ch.Key()},
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
-					DataTypes: map[channel.Key]telem.DataType{
-						ch.Key(): telem.Float64T,
-					},
+					DataTypes:      map[channel.Key]telem.DataType{ch.Key(): dt},
 				})
 			}
 			declare := func(ctx SpecContext, dt telem.DataType) channel.Channel {
@@ -954,7 +956,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				ch := declare(ctx, telem.JSONT)
-				Expect(open(ctx, ch)).Error().To(And(
+				Expect(open(ctx, ch, telem.Float64T)).Error().To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("data_types: ")),
 					MatchError(ContainSubstring(
@@ -964,10 +966,28 @@ var _ = Describe("Writer", func() {
 				))
 			})
 
+			DescribeTable("Should say what is wrong with a name for a built-in channel",
+				func(ctx SpecContext, dt telem.DataType, message string) {
+					ch := declare(ctx, telem.JSONT)
+					Expect(open(ctx, ch, dt)).Error().To(And(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+				},
+				Entry("empty", telem.DataType(""), "has an empty data type"),
+				Entry(
+					"unknown",
+					telem.DataType("float"),
+					`has an unknown data type "float"`,
+				),
+			)
+
 			It("Should open with the data type of a built-in channel", func(
 				ctx SpecContext,
 			) {
-				w := MustSucceed(open(ctx, declare(ctx, telem.Float64T)))
+				w := MustSucceed(
+					open(ctx, declare(ctx, telem.Float64T), telem.Float64T),
+				)
 				Expect(w.Close()).To(Succeed())
 			})
 
@@ -975,7 +995,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				ch := createVirtual(ctx)
-				w := MustSucceed(open(ctx, ch))
+				w := MustSucceed(open(ctx, ch, telem.Float64T))
 				Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(1.5)))).
 					To(BeTrue())
 				Expect(w.Close()).To(Succeed())

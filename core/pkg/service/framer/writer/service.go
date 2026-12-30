@@ -201,14 +201,15 @@ func (s *Service) NewTimedStream(
 // validate.ErrValidation, when named holds another data type for a built-in channel of
 // channels. The data type of a built-in channel never changes, so its readers handle
 // one type. Any other channel takes a named type, so that a writer that opened before a
-// type change can write on.
+// type change can write on. The distribution writer refuses an empty or unknown type.
 func (s *Service) checkBuiltinTypes(
 	channels []channel.Channel,
 	named map[channel.Key]telem.DataType,
 ) error {
 	for _, ch := range channels {
 		dt, ok := named[ch.Key()]
-		if !ok || dt == ch.DataType || !s.cfg.Channel.IsBuiltin(ch.Key()) {
+		if !ok || dt == ch.DataType || telem.CodeOf(dt) == telem.DataTypeCodeUnknown ||
+			!s.cfg.Channel.IsBuiltin(ch.Key()) {
 			continue
 		}
 		return validate.PathedError(distchannel.Error{
