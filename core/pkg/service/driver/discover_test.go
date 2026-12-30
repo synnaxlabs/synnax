@@ -96,12 +96,20 @@ var _ = Describe("Discover", func() {
 		}
 
 		// expectFailure expects err to be a driver.Failure with message and a
-		// description that gives advice.
+		// description that ends with advice.
 		expectFailure := func(err error, message, advice string) {
 			GinkgoHelper()
 			f := MustBeOK(errors.AsType[driver.Failure](err))
 			Expect(f.Message).To(Equal(message))
-			Expect(f.Description).To(ContainSubstring(advice))
+			Expect(f.Description).To(HaveSuffix(". " + advice))
+		}
+
+		// expectRejected is expectFailure for a certificate that the client rejects.
+		expectRejected := func(err error, message, advice string) {
+			GinkgoHelper()
+			expectFailure(err, message, advice)
+			f := MustBeOK(errors.AsType[driver.Failure](err))
+			Expect(f.Description).To(HavePrefix("The certificate was rejected: "))
 		}
 
 		var server *httptest.Server
@@ -124,7 +132,7 @@ var _ = Describe("Discover", func() {
 					MinVersion: tls.VersionTLS12,
 					RootCAs:    x509.NewCertPool(),
 				}
-				expectFailure(
+				expectRejected(
 					handshake(ctx, server, cfg),
 					"Certificate not trusted",
 					"Set the CA certificate that signed the certificate of the server.",
@@ -135,7 +143,7 @@ var _ = Describe("Discover", func() {
 		It("Should not trust a certificate with an unhandled critical extension",
 			func(ctx SpecContext) {
 				server := critical()
-				expectFailure(
+				expectRejected(
 					handshake(ctx, server, trusting(server)),
 					"Certificate not trusted",
 					"Check the certificate of the server, or set the CA certificate "+
@@ -148,7 +156,7 @@ var _ = Describe("Discover", func() {
 			func(ctx SpecContext) {
 				cfg := trusting(server)
 				cfg.ServerName = "other.test"
-				expectFailure(
+				expectRejected(
 					handshake(ctx, server, cfg),
 					"Certificate does not match the address",
 					"Connect with a host name that the certificate names.",
