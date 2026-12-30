@@ -187,7 +187,7 @@ export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElem
 CreateGrantProbe.displayName = "CreateGrantProbe";
 
 export interface CreateTestDeviceOptions extends Partial<
-  Pick<ni.device.New, "key" | "name" | "rack" | "identifier">
+  Pick<ni.device.New, "key" | "name" | "rack" | "identifier" | "model">
 > {
   /** Whether the device has an identifier. Defaults to true. */
   configured?: boolean;
