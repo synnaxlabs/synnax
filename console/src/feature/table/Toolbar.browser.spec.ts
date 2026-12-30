@@ -175,7 +175,7 @@ describe("table/Toolbar", () => {
       },
     });
     expect(await screen.findByText("Selection")).toBeDefined();
-    expect(screen.getByText("Size")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Style Label" })).toBeDefined();
     await waitFor(() => expect(result.container.textContent).toContain("2 cells"));
   });
 
@@ -280,7 +280,7 @@ describe("table/Toolbar", () => {
     });
     await screen.findByText("Colors");
     expect(getHexInput("Fill").placeholder).toBe("Mixed");
-    expect(getHexInput("Text").placeholder).toBe("Auto");
+    expect(getHexInput("Color").placeholder).toBe("Auto");
   });
 
   it("recolors only the cells that hold a selection color", async () => {
@@ -790,7 +790,7 @@ describe("table/Toolbar", () => {
     });
     await screen.findByText("Fill");
     expect(getHexInput("Fill").placeholder).toBe("Mixed");
-    expect(getHexInput("Text").placeholder).toBe("Auto");
+    expect(getHexInput("Color").placeholder).toBe("Auto");
   });
 
   it("sets the weight and the alignment of every text cell", async () => {
