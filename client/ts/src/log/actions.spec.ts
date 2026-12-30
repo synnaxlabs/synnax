@@ -327,16 +327,16 @@ describe("log reducer", () => {
   describe("setTimestampPrecision", () => {
     it("should set the precision", () => {
       expect(
-        apply(createEmpty(), log.setTimestampPrecision({ timestampPrecision: 3 }))
+        apply(createEmpty(), log.setTimestampPrecision({ timestampPrecision: 6 }))
           .timestampPrecision,
-      ).toEqual(3);
+      ).toEqual(6);
     });
-    it("should round-trip the previous precision", () => {
-      const state = createEmpty({ timestampPrecision: 1 });
+    it("should round-trip a previous precision of 0", () => {
+      const state = createEmpty({ timestampPrecision: 0 });
       expect(
         roundTrip(state, log.setTimestampPrecision({ timestampPrecision: 2 }))
           .timestampPrecision,
-      ).toEqual(1);
+      ).toEqual(0);
     });
   });
 
