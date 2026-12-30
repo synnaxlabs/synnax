@@ -21,7 +21,8 @@ export const serve = async (
 ): Promise<PreviewServer> =>
   await preview({
     configFile: false,
-    logLevel: "warn",
+    // The proxy logs an error for each socket that a closing page drops.
+    logLevel: "silent",
     build: { outDir: dir },
     preview: {
       port: 0,
