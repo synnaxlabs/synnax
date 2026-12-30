@@ -3,7 +3,10 @@
   "type": "lineplot",
   "name": "Pressure",
   "title": {
-    "level": "h4",
+    "text_style": {
+      "type": "named",
+      "key": "Heading"
+    },
     "visible": false
   },
   "legend": {
@@ -35,7 +38,10 @@
       "key": "x1",
       "label": "",
       "label_direction": "x",
-      "label_level": "small",
+      "label_style": {
+        "type": "named",
+        "key": "Note"
+      },
       "manual_bounds": {
         "lower": false,
         "upper": false
@@ -50,7 +56,10 @@
       "key": "y1",
       "label": "",
       "label_direction": "y",
-      "label_level": "small",
+      "label_style": {
+        "type": "named",
+        "key": "Note"
+      },
       "manual_bounds": {
         "lower": false,
         "upper": false
@@ -61,7 +70,10 @@
       "key": "y2",
       "label": "",
       "label_direction": "y",
-      "label_level": "small",
+      "label_style": {
+        "type": "named",
+        "key": "Note"
+      },
       "manual_bounds": {
         "lower": false,
         "upper": false
@@ -72,7 +84,10 @@
       "key": "y3",
       "label": "",
       "label_direction": "y",
-      "label_level": "small",
+      "label_style": {
+        "type": "named",
+        "key": "Note"
+      },
       "manual_bounds": {
         "lower": false,
         "upper": false
@@ -83,7 +98,10 @@
       "key": "y4",
       "label": "",
       "label_direction": "y",
-      "label_level": "small",
+      "label_style": {
+        "type": "named",
+        "key": "Note"
+      },
       "manual_bounds": {
         "lower": false,
         "upper": false

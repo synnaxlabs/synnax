@@ -293,6 +293,56 @@ func (w *unitApply) readBase(
 	return recs, errors.Wrap(err, "the files that the unit applied last")
 }
 
+// nameDefaults returns recs, records of files, with the text of each link that holds
+// its default as an export writes it now. The env of the record keeps the default, so a
+// write needs no path for it.
+func (w *unitApply) nameDefaults(recs []*unitRecord) ([]*unitRecord, error) {
+	out := slices.Clone(recs)
+	for i, r := range recs {
+		format, err := w.cfg.ImEx.Format(r.env)
+		if err != nil {
+			return nil, r.at(err)
+		}
+		links := slices.DeleteFunc(recordLinks(format), func(l imex.Link) bool {
+			return l.Type != resource.TypeTextStyle
+		})
+		if len(links) == 0 {
+			continue
+		}
+		env, err := decodeText(File{Text: r.text})
+		if err != nil {
+			return nil, r.at(err)
+		}
+		var filled bool
+		if env, err = env.MapLinks(links, func(
+			l imex.Link,
+			_ []string,
+			name imex.Name,
+		) (imex.Name, bool, error) {
+			if !isDefault(l, name) {
+				return name, true, nil
+			}
+			filled = true
+			name, err := w.stored.recs.nameOf(l, name.Text)
+			return name, name != imex.Name{}, err
+		}); err != nil {
+			return nil, r.at(err)
+		}
+		if !filled {
+			continue
+		}
+		named := *r
+		if named.text, err = encode(env); err != nil {
+			return nil, r.at(err)
+		}
+		if named.content, err = contentOf(named.text, named.beside); err != nil {
+			return nil, r.at(err)
+		}
+		out[i] = &named
+	}
+	return out, nil
+}
+
 // readCore returns the records of the unit as the Core holds them, read from the files
 // that an export writes.
 func (w *unitApply) readCore() ([]*unitRecord, error) {
