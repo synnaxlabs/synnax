@@ -40,7 +40,7 @@ describe("CreateListItem", () => {
           <List.Scroll>
             <List.Items<string>>
               {({ key, ...p }) => (
-                <Select.Item key={key} {...p}>
+                <Select.Item key={key} {...p} gap="small">
                   <Icon.Add />
                   {p.itemKey}
                 </Select.Item>
@@ -56,7 +56,12 @@ describe("CreateListItem", () => {
     const layout = (el: Element) => {
       const { left, right, height } = el.getBoundingClientRect();
       const icon = el.querySelector("svg")?.getBoundingClientRect().left;
-      return { left, right, height, icon, fontSize: computed(el, "font-size") };
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.setStartAfter(el.querySelector("svg") ?? el);
+      // WebKit places text at fractions of a pixel.
+      const text = Math.round(range.getBoundingClientRect().left);
+      return { left, right, height, icon, text, fontSize: computed(el, "font-size") };
     };
     expect(layout(create)).toEqual(layout(item));
   });

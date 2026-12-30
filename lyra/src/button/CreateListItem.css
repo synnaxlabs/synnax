@@ -25,7 +25,7 @@
         padding: 1rem 2rem;
         min-height: 5.5rem;
         border-radius: var(--pluto-border-radius-small);
-        gap: 1.5rem;
+        gap: 1rem;
     }
 
     &.lyra-create-list-item--small {
