@@ -690,10 +690,25 @@ const renderMenuEntry = Component.renderProp((props: List.ItemProps<string>) => 
   </Select.Item>
 ));
 
+const entryMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => (
+  <Menu.Menu>
+    <Menu.Item itemKey="edit">{`menu for ${keys.join(",")}`}</Menu.Item>
+  </Menu.Menu>
+);
+
+interface MenuSingleProps extends Pick<
+  Select.SingleProps<string, MenuEntry>,
+  "hasMenu" | "closeOnMenuItem"
+> {
+  searchable?: boolean;
+}
+
 const MenuSingle = ({
   hasMenu,
-}: Pick<Select.SingleProps<string, MenuEntry>, "hasMenu">): ReactElement => {
-  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+  closeOnMenuItem,
+  searchable = false,
+}: MenuSingleProps): ReactElement => {
+  const { data, getItem, search } = List.useStaticData<string, MenuEntry>({
     data: MENU_ENTRIES,
   });
   const [value, setValue] = useState<string>();
@@ -706,12 +721,10 @@ const MenuSingle = ({
         onChange={setValue}
         resourceName="Entry"
         initialHover={1}
+        onSearch={searchable ? search : undefined}
         hasMenu={hasMenu}
-        menu={({ keys }) => (
-          <Menu.Menu>
-            <Menu.Item itemKey="edit">{`menu for ${keys.join(",")}`}</Menu.Item>
-          </Menu.Menu>
-        )}
+        closeOnMenuItem={closeOnMenuItem}
+        menu={entryMenu}
       >
         {renderMenuEntry}
       </Select.Single>
@@ -719,9 +732,58 @@ const MenuSingle = ({
   );
 };
 
-const openMenuSingle = async (
-  props: Pick<Select.SingleProps<string, MenuEntry>, "hasMenu"> = {},
-): Promise<void> => {
+interface ChosenSingleProps extends Pick<
+  Select.SingleProps<string, MenuEntry>,
+  "value" | "preview" | "triggerProps"
+> {}
+
+const ChosenSingle = ({
+  value,
+  preview,
+  triggerProps,
+}: ChosenSingleProps): ReactElement => {
+  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+    data: MENU_ENTRIES,
+  });
+  return (
+    <Shortcut.Provider>
+      <Select.Single<string, MenuEntry>
+        data={data}
+        getItem={getItem}
+        value={value}
+        onChange={() => {}}
+        resourceName="Entry"
+        preview={preview}
+        triggerProps={{ menu: entryMenu, ...triggerProps }}
+      >
+        {renderMenuEntry}
+      </Select.Single>
+    </Shortcut.Provider>
+  );
+};
+
+const ChosenMultiple = (): ReactElement => {
+  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+    data: MENU_ENTRIES,
+  });
+  return (
+    <Shortcut.Provider>
+      <Select.Multiple<string, MenuEntry>
+        data={data}
+        getItem={getItem}
+        value={["1", "2"]}
+        onChange={() => {}}
+        resourceName="Entry"
+        style={{ width: 600 }}
+        triggerProps={{ menu: entryMenu }}
+      >
+        {renderMenuEntry}
+      </Select.Multiple>
+    </Shortcut.Provider>
+  );
+};
+
+const openMenuSingle = async (props: MenuSingleProps = {}): Promise<void> => {
   await renderThemed(<MenuSingle {...props} />);
   await userEvent.click(page.getByRole("button", { name: "Entry" }));
   await expect.element(page.getByRole("option", { name: "Second" })).toBeVisible();
@@ -1854,6 +1916,20 @@ describe("Select", () => {
         .toBeVisible();
     });
 
+    it("should keep the focus in the search after a right click and Escape", async () => {
+      await openMenuSingle({ searchable: true });
+      const search = page.getByRole("textbox");
+      await expect.element(search).toHaveFocus();
+      await userEvent.click(page.getByRole("option", { name: "Second" }), {
+        button: "right",
+      });
+      const item = page.getByRole("menuitem", { name: "menu for 2" });
+      await expect.element(item).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(item).not.toBeInTheDocument();
+      await expect.element(search).toHaveFocus();
+    });
+
     it("should leave an option that hasMenu refuses to the platform", async () => {
       const prevented = vi.fn();
       const record = (e: MouseEvent): void => prevented(e.defaultPrevented);
@@ -1869,6 +1945,132 @@ describe("Select", () => {
       await userEvent.keyboard("{Escape}");
       await expect.element(second).not.toBeInTheDocument();
     });
+  });
+
+  describe("menu of a chosen item", () => {
+    it("should open over the trigger of a single select and leave the options closed", async () => {
+      await renderThemed(<ChosenSingle value="1" />);
+      await userEvent.click(page.getByText("First", { exact: true }), {
+        button: "right",
+      });
+      await expect
+        .element(page.getByRole("menuitem", { name: "menu for 1" }))
+        .toBeVisible();
+      await expect.element(page.getByRole("option")).not.toBeInTheDocument();
+    });
+
+    it("should give a single select with no value no menu", async () => {
+      await renderThemed(<ChosenSingle />);
+      await userEvent.click(page.getByRole("button", { name: "Entry" }), {
+        button: "right",
+      });
+      await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+    });
+
+    it("should open over the tag that the pointer is on", async () => {
+      await renderThemed(<ChosenMultiple />);
+      await userEvent.click(page.getByText("Second", { exact: true }), {
+        button: "right",
+      });
+      await expect
+        .element(page.getByRole("menuitem", { name: "menu for 2" }))
+        .toBeVisible();
+      await expect.element(page.getByRole("option")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a trigger with a menu", () => {
+    it("should open the menu of the chosen item while it is read-only", async () => {
+      await renderThemed(<ChosenSingle value="1" preview />);
+      await userEvent.click(page.getByText("First", { exact: true }), {
+        button: "right",
+      });
+      await expect
+        .element(page.getByRole("menuitem", { name: "menu for 1" }))
+        .toBeVisible();
+    });
+
+    it("should open no menu when it shows only an icon", async () => {
+      await renderThemed(
+        <ChosenSingle
+          value="1"
+          triggerProps={{ iconOnly: true, icon: <Icon.Device /> }}
+        />,
+      );
+      await userEvent.click(page.getByRole("button", { name: "Entry" }), {
+        button: "right",
+      });
+      await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+    });
+
+    it("should close its open options after an item of the menu acts", async () => {
+      await renderThemed(<ChosenSingle value="1" />);
+      const trigger = page.getByRole("button", { name: /First/ });
+      await userEvent.click(trigger);
+      const option = page.getByRole("option", { name: "Second" });
+      await expect.element(option).toBeVisible();
+      await userEvent.click(trigger, { button: "right" });
+      const item = page.getByRole("menuitem", { name: "menu for 1" });
+      await expect.element(item).toBeVisible();
+      await expect.element(option).toBeVisible();
+      await userEvent.click(item);
+      await expect.element(item).not.toBeInTheDocument();
+      await expect.element(option).not.toBeInTheDocument();
+    });
+  });
+
+  // A select in a list item would otherwise select that item too.
+  describe("a click on an item of a menu", () => {
+    it("should not reach the elements around a trigger", async () => {
+      const handleClick = vi.fn();
+      await renderThemed(
+        <div onClick={handleClick}>
+          <ChosenSingle value="1" />
+        </div>,
+      );
+      await userEvent.click(page.getByText("First", { exact: true }), {
+        button: "right",
+      });
+      const item = page.getByRole("menuitem", { name: "menu for 1" });
+      await userEvent.click(item);
+      await expect.element(item).not.toBeInTheDocument();
+      expect(handleClick).not.toHaveBeenCalled();
+    });
+
+    it("should not reach the elements around the select of an option", async () => {
+      const handleClick = vi.fn();
+      await renderThemed(
+        <div onClick={handleClick}>
+          <MenuSingle />
+        </div>,
+      );
+      await userEvent.click(page.getByRole("button", { name: "Entry" }));
+      await expect.element(page.getByRole("option", { name: "Second" })).toBeVisible();
+      handleClick.mockClear();
+      await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+      const item = page.getByRole("menuitem", { name: "menu for 2" });
+      await userEvent.click(item);
+      await expect.element(item).not.toBeInTheDocument();
+      expect(handleClick).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("closeOnMenuItem", () => {
+    it.each([
+      { closeOnMenuItem: true, open: 0 },
+      { closeOnMenuItem: false, open: 1 },
+    ])(
+      "should leave $open dialogs open after an item acts with $closeOnMenuItem",
+      async ({ closeOnMenuItem, open }) => {
+        await openMenuSingle({ closeOnMenuItem });
+        await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+        await userEvent.click(page.getByRole("menuitem", { name: "menu for 2" }));
+        await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+        await expect
+          .poll(() => page.getByRole("option", { name: "Second" }).elements())
+          .toHaveLength(open);
+      },
+    );
   });
 });
 
