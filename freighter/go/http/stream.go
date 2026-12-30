@@ -10,6 +10,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"sync"
@@ -125,6 +126,18 @@ func (c *streamCore[I, O]) setWriteDeadline() error {
 		return nil
 	}
 	return c.conn.SetWriteDeadline(time.Now().Add(c.writeDeadline))
+}
+
+// encode returns msg, encoded whole, in a buffer that releaseBuffer takes back. A codec
+// can write part of a message before it fails, and the peer would read that part as a
+// message, or join it to the next one.
+func (c *streamCore[I, O]) encode(msg WSMessage[O]) (*bytes.Buffer, error) {
+	buf := takeBuffer()
+	if err := c.codec.EncodeStream(buf, msg); err != nil {
+		releaseBuffer(buf)
+		return nil, err
+	}
+	return buf, nil
 }
 
 // receiveRaw reads the next message. It returns readErr when the connection fails, and
