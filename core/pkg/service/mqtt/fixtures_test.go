@@ -25,6 +25,7 @@ import (
 	"github.com/eclipse/paho.mqtt.golang/packets"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -222,24 +223,34 @@ func (c *subscribeStallingClient) Subscribe(
 	return stalledToken{}
 }
 
-// heldSubscribe holds the first subscribe of its factory's clients until the connection
-// of that client closes. The client is a real one, so it fails or blocks the subscribe
-// as it does when the connection closes under it.
-type heldSubscribe struct {
-	// queued holds the subscribe once the client has checked its connection, in place
-	// of before the call. The client then blocks for the write timeout.
+// heldCall holds the first subscribe or unsubscribe of its factory's clients until the
+// connection of that client closes. The client is a real one, so it fails or blocks the
+// call as it does when the connection closes under it.
+type heldCall struct {
+	// line is the line that Paho logs in the held call after it checked the connection
+	// and before it queues the packet.
+	line string
+	// queued holds the call at line, in place of before the call. The client then
+	// blocks for the write timeout.
 	queued bool
+	ins    alamos.Instrumentation
 	taken  atomic.Bool
-	// client receives the client whose subscribe is held.
+	// client receives the client whose call is held.
 	client chan paho.Client
-	// release closes to let the held subscribe go on.
+	// release closes to let the held call go on.
 	release chan struct{}
-	// returned closes when the held subscribe returns.
+	// returned closes when the held call returns.
 	returned chan struct{}
 }
 
-func newHeldSubscribe(queued bool) *heldSubscribe {
-	return &heldSubscribe{
+const (
+	subscribeLine   = "subscribe packet"
+	unsubscribeLine = "sending unsubscribe message"
+)
+
+func newHeldCall(line string, queued bool) *heldCall {
+	return &heldCall{
+		line:     line,
 		queued:   queued,
 		client:   make(chan paho.Client, 1),
 		release:  make(chan struct{}),
@@ -247,18 +258,19 @@ func newHeldSubscribe(queued bool) *heldSubscribe {
 	}
 }
 
-// heldSubscribeTimeout is the operation timeout of the factory of a heldSubscribe. It
-// is longer than the default timeout of Eventually, so a start that waits for it fails.
-const heldSubscribeTimeout = 3 * time.Second
+// heldCallTimeout is the operation timeout of the factory of a heldCall. It is longer
+// than the default timeout of Eventually, so a start or stop that waits for it fails.
+const heldCallTimeout = 3 * time.Second
 
-func (s *heldSubscribe) factory() driver.Factory {
+func (h *heldCall) factory() driver.Factory {
 	GinkgoHelper()
 	cfg := factoryConfig(64)
-	cfg.OperationTimeout = heldSubscribeTimeout
+	cfg.Instrumentation = h.ins
+	cfg.OperationTimeout = heldCallTimeout
 	cfg.NewClient = func(opts *paho.ClientOptions) paho.Client {
-		c := &subscribeHoldingClient{held: s}
-		if s.queued {
-			opts.SetLogger(slog.New(&subscribeLogHandler{
+		c := &holdingClient{held: h}
+		if h.queued {
+			opts.SetLogger(slog.New(&holdingLogHandler{
 				Handler: slog.DiscardHandler, client: c,
 			}))
 		}
@@ -268,55 +280,66 @@ func (s *heldSubscribe) factory() driver.Factory {
 	return runFactory(cfg)
 }
 
-// closeUnder waits for the held subscribe, calls closeConn, and lets the subscribe go
-// on once the connection of its client is closed. A failed check also lets it go on, so
-// that the task can stop.
-func (s *heldSubscribe) closeUnder(closeConn func()) {
+// closeUnder waits for the held call, calls closeConn, and lets the call go on once the
+// connection of its client is closed. A failed check also lets it go on, so that the
+// task can stop.
+func (h *heldCall) closeUnder(closeConn func()) {
 	GinkgoHelper()
-	defer close(s.release)
+	defer close(h.release)
 	var client paho.Client
-	Eventually(s.client).Should(Receive(&client))
+	Eventually(h.client).Should(Receive(&client))
 	closeConn()
 	Eventually(client.IsConnectionOpen).Should(BeFalse())
 }
 
-func (s *heldSubscribe) hold(c paho.Client) {
-	s.client <- c
-	<-s.release
+func (h *heldCall) hold(c paho.Client) {
+	h.client <- c
+	<-h.release
 }
 
-type subscribeHoldingClient struct {
+type holdingClient struct {
 	paho.Client
-	held *heldSubscribe
+	held *heldCall
 }
 
-func (c *subscribeHoldingClient) Subscribe(
+func (c *holdingClient) Subscribe(
 	topic string,
 	qos byte,
 	callback paho.MessageHandler,
 ) paho.Token {
-	if !c.held.taken.CompareAndSwap(false, true) {
+	return c.call(subscribeLine, func() paho.Token {
 		return c.Client.Subscribe(topic, qos, callback)
+	})
+}
+
+func (c *holdingClient) Unsubscribe(topics ...string) paho.Token {
+	return c.call(unsubscribeLine, func() paho.Token {
+		return c.Client.Unsubscribe(topics...)
+	})
+}
+
+func (c *holdingClient) call(line string, call func() paho.Token) paho.Token {
+	if c.held.line != line || !c.held.taken.CompareAndSwap(false, true) {
+		return call()
 	}
 	defer close(c.held.returned)
 	if !c.held.queued {
 		c.held.hold(c.Client)
 	}
-	return c.Client.Subscribe(topic, qos, callback)
+	return call()
 }
 
-// subscribeLogHandler holds the subscribe of client at the line that Paho logs after it
-// checked the connection and before it queues the packet.
-type subscribeLogHandler struct {
+// holdingLogHandler holds the call of client at the line of its heldCall.
+type holdingLogHandler struct {
 	slog.Handler
-	client *subscribeHoldingClient
+	client *holdingClient
 	seen   atomic.Bool
 }
 
-func (h *subscribeLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *holdingLogHandler) Enabled(context.Context, slog.Level) bool { return true }
 
-func (h *subscribeLogHandler) Handle(_ context.Context, r slog.Record) error {
-	if r.Message == "subscribe packet" && h.seen.CompareAndSwap(false, true) {
+func (h *holdingLogHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == h.client.held.line && h.seen.CompareAndSwap(false, true) {
 		h.client.held.hold(h.client.Client)
 	}
 	return nil
