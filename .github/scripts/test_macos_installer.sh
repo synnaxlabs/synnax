@@ -527,6 +527,40 @@ moves_data() {
     cmp "$STABLE" "$LINK" || fail "the uninstall changed $LINK"
 }
 
+# That Core has its settings in the file that it reads by default. The new Core goes on
+# with them and with a copy of the data.
+takes_over() {
+    local config=/usr/local/synnax/config.yaml data="$WORK/old" key pid address
+    sudo rm -rf "$DIR"
+    sudo mkdir -p "${config%/*}"
+    printf 'data: %s\ninsecure: true\nno-driver: true\n' "$data" \
+        | sudo tee "$config"
+    "$LINK" start > "$WORK/old.log" 2>&1 &
+    pid=$!
+    wait_core "$(version_of "$STABLE")"
+    key=$(cluster)
+    install_fails "$NEW" "a Core uses the data"
+    wait_install_error "another Core uses the data in $data"
+    kill "$pid"
+    wait "$pid" || true
+    install_core "$NEW"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the new Core has other data"
+    address=$(ipconfig getifaddr en0) || fail "this Mac has no network"
+    curl --silent --max-time 5 "http://$address:$PORT" > /dev/null \
+        || fail "other computers cannot connect as before"
+    uninstall_core
+    sudo rm -rf "$DIR"
+    # The old data did not change, so the old Core still opens it.
+    "$LINK" start > "$WORK/old.log" 2>&1 &
+    pid=$!
+    wait_core "$(version_of "$STABLE")"
+    [ "$(cluster)" = "$key" ] || fail "the old data is not there"
+    kill "$pid"
+    wait "$pid" || true
+    sudo rm -rf "${config%/*}"
+}
+
 if [ -e "$DIR" ] || [ -e "$LINK" ] || [ -e "$TOOL" ]; then
     fail "This Mac has a Core or its data. Use a throwaway Mac."
 fi
@@ -546,6 +580,7 @@ check "An uninstall keeps the settings and the data" uninstall
 check "An uninstall that failed finishes later" uninstall_again
 check "An install keeps the Core that a person starts by hand" by_hand
 check "The service opens the data of that Core" moves_data
+check "An install takes over a Core with a config file" takes_over
 
 if [ ${#FAILED[@]} != 0 ]; then
     printf 'Failed check: %s\n' "${FAILED[@]}"

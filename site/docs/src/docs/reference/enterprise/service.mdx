@@ -262,10 +262,16 @@ setting, edit `config.yaml`, then run `synnax service restart`. Running
 
 ### Keep the data of a Core that you started by hand
 
-A Core that you start in a terminal keeps its data in the `synnax-data` folder of the
-folder where you start it, or in the folder of its `--data` flag. The service has a data
-folder of its own, so it starts with no channels and none of your users. To move the old
-data to the service:
+A Core that you start in a terminal reads its settings from
+`/usr/local/synnax/config.yaml` when that file exists. The installer then gives the
+service those settings and a copy of the data. Stop the old Core with **Ctrl+C** before
+you open the installer. When it cannot copy the data, for example because `data` in the
+file is not a full path, it installs nothing and tells you why. The old folder does not
+change.
+
+Without that file, the service starts with no channels and none of your users. The old
+data is in the `synnax-data` folder of the folder where you started the Core, or in the
+folder of its `--data` flag. To move it to the service:
 
 1. Stop the old Core with **Ctrl+C**.
 2. Stop the service, and put its new data aside:

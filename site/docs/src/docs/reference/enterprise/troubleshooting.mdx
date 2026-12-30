@@ -106,7 +106,8 @@ The installer shows the cause in a window, and writes it to `/var/log/install.lo
 
 - **This Mac has a newer Core** -> an older Core cannot read the data of a newer one.
 - **This Mac already has the program /usr/local/bin/synnax** -> you can have a Core that
-  you start by hand. The installed Core does not use its data, and both need port 9090.
+  you start by hand. Both need port 9090, and the installed Core uses its data only when
+  `/usr/local/synnax/config.yaml` names the folder.
 - **Failed to install** or **Failed to update** -> the text names the cause.
 
 </Problem.Cause>

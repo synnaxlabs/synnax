@@ -83,9 +83,11 @@ function check() {
         return stop(
             "Warn",
             "This Mac already has the program /usr/local/bin/synnax",
-            "It stays as it is. If you start a Core with it, that Core keeps its own " +
-                "data, and the Core of this package starts with none. Only one of them " +
-                "can use port 9090, so stop the old Core before you continue."
+            "It stays as it is. If you start a Core with it, stop that Core before " +
+                "you continue, because only one Core can use port 9090. The new Core " +
+                "gets the settings and a copy of the data that " +
+                "/usr/local/synnax/config.yaml names. Without that file, it starts " +
+                "with no data."
         );
     return true;
 }

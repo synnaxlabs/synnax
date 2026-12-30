@@ -35,11 +35,17 @@ import (
 
 // configKeysToExclude contains keys that should not be written to the config file.
 // These are either service-specific (not needed at runtime) or internal.
-var configKeysToExclude = set.New("auto-start", "delayed-start", flagEncrypt)
+var configKeysToExclude = set.New(
+	"auto-start", "delayed-start", "config", flagEncrypt, flagCopyData,
+)
 
 // flagEncrypt makes WriteConfig write the settings of a new Core that serves TLS to
 // programs on this computer. No key of the config file has that name.
 const flagEncrypt = "encrypt"
+
+// flagCopyData makes an install on macOS copy the data of a Core that a person starts
+// by hand into the folder of the service.
+const flagCopyData = "copy-data"
 
 // configKeysIfSet contains keys whose value the Core picks at each start when the
 // config file has no line for them: FIPS from the mode of the system, the disk reserve

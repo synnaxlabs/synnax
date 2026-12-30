@@ -301,16 +301,19 @@ func newStatusCmd() *cobra.Command {
 }
 
 // syncFlagsToViper gives viper the flags of the install command, with the folders of
-// the service as the defaults of the paths.
+// the service as the defaults of the paths. With --copy-data, the data and certificates
+// folders keep the defaults of a Core that a person starts by hand.
 func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 	if err := viper.BindPFlags(cmd.Flags()); err != nil {
 		return err
 	}
-	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
 	viper.SetDefault(
 		instrumentation.FlagLogFilePath,
 		filepath.Join(ConfigDir(), "logs", "synnax.log"),
 	)
-	viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
+	if !viper.GetBool(flagCopyData) {
+		viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
+		viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
+	}
 	return nil
 }
