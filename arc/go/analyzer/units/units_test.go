@@ -126,7 +126,7 @@ var _ = Describe("Analysis", func() {
 					))
 			},
 			Entry("with a size", MustBeOK(units.Resolve("s")), "dimensionless, got s"),
-			Entry("with no size", units.Find("°C"), "dimensionless, got °C"),
+			Entry("with no size", units.In(types.F64(), "°C").Unit, "dimensionless, got °C"),
 		)
 	})
 
@@ -166,7 +166,7 @@ var _ = Describe("Analysis", func() {
 				MustBeOK(units.Resolve("psi")), MustBeOK(units.Resolve("s")),
 				units.ErrIncompatibleDimensions, "cannot convert"),
 			Entry("a unit with no size",
-				MustBeOK(units.Resolve("K")), units.Find("°C"),
+				MustBeOK(units.Resolve("K")), units.In(types.F64(), "°C").Unit,
 				units.ErrIncompatibleDimensions, "cannot convert K to °C"),
 			Entry(
 				"nil to dimensioned",

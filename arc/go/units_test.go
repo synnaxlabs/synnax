@@ -32,11 +32,11 @@ var _ = Describe("Units of channels", func() {
 				source,
 				channelSymbols(map[string]channelDef{
 					"p_psi": {
-						dt: types.WithUnit(types.F64(), units.Find("psi")),
+						dt: units.In(types.F64(), "psi"),
 						id: int(psiKey),
 					},
 					"out_bar": {
-						dt: types.WithUnit(types.F64(), units.Find("bar")),
+						dt: units.In(types.F64(), "bar"),
 						id: int(barKey),
 					},
 				}),

@@ -28,7 +28,7 @@ var _ = Describe("Units of channels", func() {
 		return symbol.Symbol{
 			Name: name,
 			Kind: symbol.KindChannel,
-			Type: types.WithUnit(types.Chan(value), units.Find(unit)),
+			Type: types.Chan(units.In(value, unit)),
 			ID:   id,
 		}
 	}
@@ -95,6 +95,15 @@ var _ = Describe("Units of channels", func() {
 		Entry("two units that convert", "p_psi > p_bar -> out_bool"),
 		Entry("a root of a value with a unit", "p_psi ^ 0.5 -> out"),
 		Entry("a number beside a unit that Arc cannot convert", "temp * 2.0 -> out"),
+		Entry("a channel with a unit for a channel parameter with none",
+			"func f(c chan f64) { out = c * 2.0 }\nplain -> f(c=p_psi)"),
+		Entry("a channel in the unit of a channel parameter",
+			"func f(c chan f64 psi) { out_bar = c }\nplain -> f(c=p_psi)"),
+		Entry("a channel with a unit in a field with none",
+			"struct tank {\n    pt chan f64,\n}\n"+
+				"ox := tank{pt = p_psi}\nox.pt * 2.0 -> out"),
+		Entry("a channel with a unit for a sequence parameter with none",
+			"sequence fill(pt chan f64) {\n    pt -> out\n}\nplain > 1.0 => fill(p_psi)"),
 	)
 
 	DescribeTable("Should refuse",
@@ -109,6 +118,9 @@ var _ = Describe("Units of channels", func() {
 		Entry("a plain write in a function that does not convert",
 			"func f(v f64 psi) { temp_k = v }\np_psi -> f(v=p_psi)",
 			"cannot write psi to 'temp_k' (K)"),
+		Entry("a channel in another unit than its channel parameter",
+			"func f(c chan f64 bar) { out = c * 2.0 }\nplain -> f(c=p_psi)",
+			"expected chan f64 bar, got chan f64 psi"),
 		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
 			"incompatible units: °C vs K"),
 	)

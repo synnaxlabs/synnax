@@ -119,7 +119,7 @@ func (r *symbolResolver) valueType(ch channel.Channel) types.Type {
 	if !unit.Measures(ch.DataType) {
 		return t
 	}
-	return types.WithUnit(t, arcunits.Find(channel.UnitOf(ch, r.units)))
+	return arcunits.In(t, channel.UnitOf(ch, r.units))
 }
 
 func (r *symbolResolver) toSymbol(ch channel.Channel) *symbol.Symbol {

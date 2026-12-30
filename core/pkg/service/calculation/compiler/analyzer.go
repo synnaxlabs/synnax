@@ -461,7 +461,7 @@ func (a *Analyzer) placeUnstored(
 	a.resolver.temp.unstored[at] = &symbol.Symbol{
 		Name: path,
 		Kind: symbol.KindChannel,
-		Type: types.WithUnit(t, arcunits.Find(channel.UnitOf(output, nil))),
+		Type: arcunits.In(t, channel.UnitOf(output, nil)),
 	}
 	return nil
 }

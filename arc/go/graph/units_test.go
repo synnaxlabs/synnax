@@ -25,7 +25,7 @@ var _ = Describe("Units of channels", func() {
 		return symbol.Symbol{
 			Name: name,
 			Kind: symbol.KindChannel,
-			Type: types.WithUnit(types.Chan(types.F64()), units.Find(unit)),
+			Type: types.Chan(units.In(types.F64(), unit)),
 			ID:   id,
 		}
 	}

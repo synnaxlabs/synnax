@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -254,6 +255,20 @@ var _ = Describe("Analyze", func() {
 		res := MustSucceed(analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "return 1 + 1 // two",
+		}))
+		Expect(res.ChanDataType).To(Equal(telem.Int64T))
+	})
+
+	It("Should give a whole number in ns a whole number output", func(ctx SpecContext) {
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{{
+			Name: "latency",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(units.In(types.I64(), "ns")),
+			ID:   1,
+		}}), nil)
+		res := MustSucceed(analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "return latency * 2",
 		}))
 		Expect(res.ChanDataType).To(Equal(telem.Int64T))
 	})

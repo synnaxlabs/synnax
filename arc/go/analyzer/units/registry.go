@@ -112,13 +112,18 @@ func Resolve(name string) (*types.Unit, bool) {
 	return &u, ok
 }
 
-// Find returns the unit that has the meaning of text in the rest of Synnax, such as pct
-// for %, or nil when text names no unit. A unit whose size Arc cannot hold, such as °C
-// or psig, has no scale, so it converts to no other unit.
-func Find(text string) *types.Unit {
-	u, ok := unit.Find(text)
+// In returns the numeric type t in the unit that text names in the rest of Synnax, such
+// as pct for %, or t with no unit when text names none. A unit whose size Arc cannot
+// hold, such as °C or psig, has no scale, so it converts to no other unit.
+func In(t types.Type, text string) types.Type {
+	shared, ok := unit.Find(text)
 	if !ok {
-		return nil
+		return types.WithUnit(t, nil)
 	}
-	return new(bySymbol[u.Symbol])
+	u := bySymbol[shared.Symbol]
+	// An i64 in a unit with the name ns is a timestamp in Arc.
+	if t.Kind == types.KindI64 && u.Name == types.TimeStamp().Unit.Name {
+		u.Name = shared.Name
+	}
+	return types.WithUnit(t, &u)
 }

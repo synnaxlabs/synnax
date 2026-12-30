@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/unit"
 )
@@ -91,12 +92,13 @@ var _ = Describe("Registry", func() {
 		)
 	})
 
-	Describe("Find", func() {
+	Describe("In", func() {
 		DescribeTable(
 			"Should return the unit that means the same",
 			func(text, name string) {
 				want := MustBeOK(units.Resolve(name))
-				Expect(units.Find(text)).To(Equal(want))
+				Expect(units.In(types.F64(), text)).
+					To(Equal(types.WithUnit(types.F64(), want)))
 			},
 			Entry("its own symbol", "psi", "psi"),
 			Entry("another symbol", "%", "pct"),
@@ -105,7 +107,7 @@ var _ = Describe("Registry", func() {
 			Entry("an absolute temperature", "K", "K"),
 		)
 		It("Should convert a unit that has no name in Arc", func() {
-			inches := units.Find("inHg")
+			inches := units.In(types.F64(), "inHg").Unit
 			Expect(inches.Name).To(Equal("inHg"))
 			Expect(units.ScaleFactor(inches, MustBeOK(units.Resolve("Pa")))).
 				To(BeNumerically("~", 3386.389, 1e-3))
@@ -113,7 +115,8 @@ var _ = Describe("Registry", func() {
 		DescribeTable(
 			"Should give no size to a unit that Arc cannot convert",
 			func(text string) {
-				Expect(units.Find(text)).To(Equal(&types.Unit{Name: text}))
+				Expect(units.In(types.F64(), text).Unit).
+					To(Equal(&types.Unit{Name: text}))
 			},
 			Entry("a temperature with an offset", "°C"),
 			Entry("a gauge pressure", "psig"),
@@ -121,12 +124,20 @@ var _ = Describe("Registry", func() {
 			Entry("a unit of a quantity that Arc has no name for", "kg/s"),
 		)
 		DescribeTable(
-			"Should return nil for text that names no unit",
-			func(text string) { Expect(units.Find(text)).To(BeNil()) },
+			"Should give no unit for text that names none",
+			func(text string) {
+				Expect(units.In(types.F64(), text)).To(Equal(types.F64()))
+			},
 			Entry("a unit that means two sizes", "ton"),
 			Entry("text that is no unit", "of max"),
 			Entry("no text", ""),
 		)
+		It("Should keep a whole number in ns from being a timestamp", func() {
+			t := units.In(types.I64(), "ns")
+			Expect(MustBeOK(t.ToTelem())).To(Equal(telem.Int64T))
+			Expect(units.ScaleFactor(MustBeOK(units.Resolve("ms")), t.Unit)).
+				To(Equal(1e6))
+		})
 	})
 
 	DescribeTable(
