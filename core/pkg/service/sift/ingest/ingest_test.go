@@ -734,32 +734,6 @@ var _ = Describe("Engine", func() {
 				}))
 			})
 
-			It("Should send each live sample in the unit of its channel", func(
-				ctx SpecContext,
-			) {
-				cfg, _ := liveConfig()
-				e := open(ctx, channel.Keys{ch.Key()}, cfg)
-				stop := stream(ctx, e, nil)
-				live()
-				now := telem.Now()
-				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{ch.Key()},
-					Start:          now,
-					ControlSubject: testSubject,
-					Units:          map[channel.Key]string{ch.Key(): "bar"},
-				}))
-				Expect(MustSucceed(w.Write(timed(
-					w,
-					[]telem.TimeStamp{now},
-					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(2.0)},
-				)))).To(BeTrue())
-				Eventually(func() []fake.Point {
-					return server.Points("stand", ch.Name)
-				}).Should(Equal([]fake.Point{point(now, 200.0)}))
-				Expect(w.Close()).To(Succeed())
-				Expect(stop()).To(Succeed())
-			})
-
 			It("Should leave out a channel with samples that do not convert, and send "+
 				"the others", func(ctx SpecContext) {
 				kept := createData(ctx, telem.Float64T)
@@ -1834,6 +1808,45 @@ var _ = Describe("Engine", func() {
 					point(at(4), 40.0),
 				}))
 				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+			It("Should send each live sample in the unit of its channel", func(
+				ctx SpecContext,
+			) {
+				ch := channel.Channel{
+					Name:     "units_" + uuid.New().String()[:8],
+					DataType: telem.Float64T,
+					Units: map[channel.UnitKey]string{
+						channel.UnlabeledUnit: "kPa",
+						1:                     "bar",
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				probe, waitLive := openProbe(ctx)
+				cfg, sent := liveConfig()
+				stop := stream(
+					ctx,
+					open(ctx, channel.Keys{ch.Key(), probe.Key()}, cfg),
+					ingest.Positions{ch.Key(): at(0), probe.Key(): at(0)},
+				)
+				waitLive(sent)
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{ch.Key()},
+					Units:            map[channel.Key]string{ch.Key(): "bar"},
+					Start:            at(1),
+					ControlSubject:   testSubject,
+					EnableAutoCommit: new(true),
+					Sync:             new(true),
+				}))
+				put(w, []int{1}, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeriesV(2.0),
+				})
+				Eventually(points(ch)).
+					Should(Equal([]fake.Point{point(at(1), 200.0)}))
+				Expect(w.Close()).To(Succeed())
+				Expect(stop()).To(Succeed())
 			})
 
 			It("Should send the samples that only storage holds before a live one",

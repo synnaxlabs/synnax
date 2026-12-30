@@ -451,8 +451,11 @@ var _ = Describe("Stored samples", func() {
 			GinkgoHelper()
 			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data.Key())}}},
-				Units:  map[cesium.ChannelKey]uint16{uint32(data.Key()): unit},
-				Start:  second * telem.SecondTS,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					uint32(data.Key()): telem.Float32T,
+				},
+				Units: map[cesium.ChannelKey]uint16{uint32(data.Key()): unit},
+				Start: second * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{w.Clocks()[0], uint32(data.Key())},
