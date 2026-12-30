@@ -204,11 +204,11 @@ Row struct extends v6.Row {}
 Column = v3.Column
 
 Table struct extends v6.Table {
+    gridlines Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+    }
     name      resource.Name {
         @doc value           "is a human-readable name for the table."
         @validate min_length 1
-    }
-    gridlines Gridlines = GridlinesAlways {
-        @doc value "is when the table shows the thin lines between its cells."
     }
 }

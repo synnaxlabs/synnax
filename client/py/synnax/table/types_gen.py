@@ -332,20 +332,20 @@ class Table(BaseModel):
     Attributes:
         key: Is the unique identifier for this table.
         name: Is a human-readable name for the table.
-        gridlines: Is when the table shows the thin lines between its cells.
         rows: Are the table rows in display order, top to bottom.
         columns: Are the table columns in display order, left to right.
         group: Is the group the table sits in, if any.
         project: Is the project that holds the table.
+        gridlines: Is when the table shows the thin lines between its cells.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: resource.Name = Field(min_length=1)
-    gridlines: Gridlines = "always"
     rows: list[Row] = Field(default_factory=list)
     columns: list[Column] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
+    gridlines: Gridlines = "always"
 
     @_override
     def __hash__(self) -> int:

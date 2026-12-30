@@ -74,6 +74,12 @@ Base struct {
         @index sorted
         @search
     }
+    source    Source = text {
+        @doc value "is the Arc's source code, written as text or drawn as a graph."
+    }
+    directory uuid?         {
+        @doc value "is the key of the directory that holds the Arc."
+    }
     reads     channel.Key[] = [] {
         @doc value """
             are the channels that the Arc reads, as the last compile of its source that
@@ -97,12 +103,6 @@ Base struct {
         @ref kind      place
         @ref on_delete cascade
         @ref owner
-    }
-    source    Source = text {
-        @doc value "is the Arc's source code, written as text or drawn as a graph."
-    }
-    directory uuid?         {
-        @doc value "is the key of the directory that holds the Arc."
     }
 
     @doc value  "carries the fields that every Arc shares."

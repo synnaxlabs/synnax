@@ -352,8 +352,6 @@ const tableZSchema = z.object({
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the table. */
   name: resource.nameZ.min(1, "Name is required"),
-  /** gridlines is when the table shows the thin lines between its cells. */
-  gridlines: gridlinesZ.default("always"),
   /** rows are the table rows in display order, top to bottom. */
   rows: rowZ.array().default(() => []),
   /** columns are the table columns in display order, left to right. */
@@ -362,6 +360,8 @@ const tableZSchema = z.object({
   group: zod.nullToUndefined(group.keyZ),
   /** project is the project that holds the table. */
   project: zod.nullToUndefined(project.keyZ),
+  /** gridlines is when the table shows the thin lines between its cells. */
+  gridlines: gridlinesZ.default("always"),
 });
 type TableZSchema = typeof tableZSchema;
 export interface TableZ extends TableZSchema {}

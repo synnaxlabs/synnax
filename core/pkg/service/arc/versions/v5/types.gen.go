@@ -70,6 +70,10 @@ type Base struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the module.
 	Name resource.Name `json:"name" msgpack:"name"`
+	// Source is the Arc's source code, written as text or drawn as a graph.
+	Source Source `json:"source" msgpack:"source"`
+	// Directory is the key of the directory that holds the Arc.
+	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.
@@ -80,10 +84,6 @@ type Base struct {
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
 	// Project is the project that holds the Arc. Absent when the Arc is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
-	// Source is the Arc's source code, written as text or drawn as a graph.
-	Source Source `json:"source" msgpack:"source"`
-	// Directory is the key of the directory that holds the Arc.
-	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

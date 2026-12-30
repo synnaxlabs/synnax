@@ -1698,15 +1698,15 @@ type Symbol struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the symbol.
 	Name resource.Name `json:"name" msgpack:"name"`
+	// Data is the complete symbol specification.
+	Data Spec `json:"data" msgpack:"data"`
+	// Group is the group the symbol sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the symbol. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Uses are the schematics that use the symbol and that the caller can read, filled
 	// only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
-	// Data is the complete symbol specification.
-	Data Spec `json:"data" msgpack:"data"`
-	// Group is the group the symbol sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
