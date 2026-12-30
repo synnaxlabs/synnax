@@ -190,7 +190,7 @@ export const createTreeItems = (
         {isSingle && hasUpdatePermission && (
           <Menu.Item itemKey="newGroup" onClick={createEmptyGroup}>
             <Icon.Group />
-            New group
+            Create group
           </Menu.Item>
         )}
         {creators.map(

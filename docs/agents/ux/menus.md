@@ -82,21 +82,21 @@
   buttons pinned under it. `Select` draws it when its `footer` starts with an option or
   a button, so a caller never adds one. A text hint there has no divider.
 - A select of things users make, such as labels or ranges, creates them in place. With
-  an empty search, a pinned "New <noun>" opens the create modal. While the user types,
-  it changes to "Create <noun> "text"", which creates the item at once and picks it. An
-  item that needs a choice from the user opens the create modal with the text as its
-  name: a label asks for its color. An enumeration asks for its entries, so a mistake
-  never strands an empty one. The Console never picks a color for the user. The option
-  hides when the text matches a name in any case, and after a click until the text
-  changes, so a second click makes no copy. It needs create permission. A filter never
-  creates. A new parent range covers the ranges that move into it. Under the divider,
-  the create option comes first, then "No <noun>". The "Replace with" select of the
-  enumeration delete dialog only picks: a new enumeration has only a blank entry for the
-  users to move to.
-- A create button at the foot of a dialog, such as "New project" in the project selector
-  or "Create palette", is a small `Button.CreateListItem` with its own margin: 1rem from
-  the sides and the bottom of the dialog. Under a hairline, it keeps the same 1rem
-  above, so its fill has an even edge. It matches a small button: 24 px, with 12 px
+  an empty search, a pinned "Create <noun>" opens the create modal. While the user
+  types, it adds the text, "Create <noun> "text"", which creates the item at once and
+  picks it. An item that needs a choice from the user opens the create modal with the
+  text as its name: a label asks for its color. An enumeration asks for its entries, so
+  a mistake never strands an empty one. The Console never picks a color for the user.
+  The option hides when the text matches a name in any case, and after a click until the
+  text changes, so a second click makes no copy. It needs create permission. A filter
+  never creates. A new parent range covers the ranges that move into it. Under the
+  divider, the create option comes first, then "No <noun>". The "Replace with" select of
+  the enumeration delete dialog only picks: a new enumeration has only a blank entry for
+  the users to move to.
+- A create button at the foot of a dialog, such as "Create project" in the project
+  selector or "Create palette", is a small `Button.CreateListItem` with its own margin:
+  1rem from the sides and the bottom of the dialog. Under a hairline, it keeps the same
+  1rem above, so its fill has an even edge. It matches a small button: 24 px, with 12 px
   text. A dialog never restyles it.
 - In a group, all items have an icon or none do.
 - "Copy" puts data on the clipboard. "Duplicate" makes a new resource. A menu never

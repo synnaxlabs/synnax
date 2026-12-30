@@ -114,9 +114,9 @@ describe("MovePicker.use", () => {
     );
   });
 
-  it("should mint a panel holding the tab when New panel is picked", async () => {
+  it("should mint a panel holding the tab when Create panel is picked", async () => {
     const { store, source, tab } = await createHarness();
-    const item = await screen.findByText("New panel");
+    const item = await screen.findByText("Create panel");
     await act(async () => {
       fireEvent.click(item);
     });
@@ -147,18 +147,20 @@ describe("MovePicker.use", () => {
       store.dispatch(Session.Panel.reconcileOrder({ panels: order }));
       store.dispatch(Session.Panel.reorder({ key: destination.key, index: 0 }));
     });
-    expect(rowNames()).toEqual([destination.name, other.name, "New panel"]);
+    expect(rowNames()).toEqual([destination.name, other.name, "Create panel"]);
     act(() => {
       store.dispatch(Session.Panel.reorder({ key: other.key, index: 0 }));
     });
-    expect(rowNames()).toEqual([other.name, destination.name, "New panel"]);
+    expect(rowNames()).toEqual([other.name, destination.name, "Create panel"]);
   });
 
-  it("should pin New panel under a divider below the panels", async () => {
+  it("should pin Create panel under a divider below the panels", async () => {
     const { destination } = await createHarness();
     await screen.findByText(destination.name);
     const list = screen.getByRole("listbox");
-    const item = screen.getByText("New panel").closest<HTMLElement>('[role="option"]');
+    const item = screen
+      .getByText("Create panel")
+      .closest<HTMLElement>('[role="option"]');
     expect(list.contains(item)).toBe(false);
     expect(item?.previousElementSibling?.classList).toContain("lyra-divider");
     expect(item?.previousElementSibling?.previousElementSibling).toBe(list);

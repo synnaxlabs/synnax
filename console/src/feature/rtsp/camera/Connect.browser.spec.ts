@@ -161,7 +161,7 @@ describe("RTSP.Camera.useConnectModal", () => {
       client,
     });
     fireEvent.click(await findDialogTriggerByText("No secret"));
-    fireEvent.click(await screen.findByText("New secret"));
+    fireEvent.click(await screen.findByText("Create secret"));
     expect(await screen.findByDisplayValue(`${camera.name} password`)).toBeTruthy();
   });
 

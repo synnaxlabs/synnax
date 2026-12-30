@@ -559,7 +559,9 @@ describe("ICD.Tree.use", () => {
       const [message] = ic.messages;
       const retrieveMessages = async () =>
         (await client.icds.retrieve({ key: ic.key })).messages;
-      fireEvent.click(await screen.findByRole("button", { name: "New text message" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create text message" }),
+      );
       const text = await waitFor(async () => {
         const messages = await retrieveMessages();
         expect(messages).toHaveLength(2);
@@ -569,7 +571,7 @@ describe("ICD.Tree.use", () => {
         name: "Message",
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
       });
-      fireEvent.click(screen.getByRole("button", { name: "New binary message" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create binary message" }));
       await waitFor(async () =>
         expect(await retrieveMessages()).toMatchObject([
           { key: message.key },

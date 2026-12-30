@@ -100,7 +100,7 @@ const Content = ({
             className={CSS.cls(ROW_CLASS, CSS.BE("panel-move-picker", "new"))}
           >
             <Icon.Add />
-            <Text.Text>New panel</Text.Text>
+            <Text.Text>Create panel</Text.Text>
           </Select.Item>
         </Select.Frame>
       </Modal.Body>

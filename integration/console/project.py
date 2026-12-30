@@ -174,7 +174,7 @@ class ProjectClient(ResourceClient):
         else:
             self._selector_trigger().click(timeout=5000)
             self.layout.page.locator("button.lyra-create-list-item").filter(
-                has_text="New project"
+                has_text="Create project"
             ).click(timeout=5000)
 
         self._submit_create_modal(name)

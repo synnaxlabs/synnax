@@ -413,7 +413,7 @@ const OpenCreateItem = <
   const fixed = useHasName(name);
   const listed = data.some((k) => getItem?.(k)?.name.toLowerCase() === lower);
   if (name !== "" && (fixed || listed || picked === lower)) return null;
-  const text = name === "" ? `New ${resourceName}` : `Create ${resourceName} "${name}"`;
+  const text = `Create ${resourceName}${name === "" ? "" : ` "${name}"`}`;
   const leaves = modal || name === "";
   const handleCreate = (next: string): void => {
     if (!leaves) setPicked(lower);
@@ -425,10 +425,10 @@ const OpenCreateItem = <
 };
 
 /**
- * A pinned option that creates an item from the search. It reads "New label" with no
- * search and Create label "text" with one, and it hides while an option, fixed or not,
- * has that name in any case. It never changes the selection, so `onCreate` picks what
- * it creates.
+ * A pinned option that creates an item from the search. It reads "Create label" with
+ * no search and Create label "text" with one, and it hides while an option, fixed or
+ * not, has that name in any case. It never changes the selection, so `onCreate` picks
+ * what it creates.
  */
 export const CreateItem = <
   K extends record.Key,

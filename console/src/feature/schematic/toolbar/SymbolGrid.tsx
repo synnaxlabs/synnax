@@ -317,7 +317,7 @@ const DuplicateTo = ({
           {canCreateGroup && (
             <Menu.Item itemKey="newGroup" onClick={() => handleDuplicate()}>
               <Icon.Add />
-              New group…
+              Create group…
             </Menu.Item>
           )}
         </Menu.Menu>

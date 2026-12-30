@@ -214,13 +214,13 @@ describe("Sift.Range.useUploadModal", () => {
     expect(screen.queryByText("stand")).toBeNull();
   });
 
-  it("should name a new asset only through New asset", async () => {
+  it("should name a new asset only through Create asset", async () => {
     const { rack, scan } = await createScanTask(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
     await openModal(rng.name, rng.key);
     await pickDevice(scan, dev.name, listAssets([]));
-    fireEvent.click(screen.getByRole("button", { name: /New asset/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Create asset/ }));
     fireEvent.change(await screen.findByPlaceholderText("Asset name"), {
       target: { value: " Rig 2 " },
     });
@@ -257,7 +257,7 @@ describe("Sift.Range.useUploadModal", () => {
     await openModal(rng.name, rng.key);
     await pickDevice(scan, dev.name, listAssets(["stand"]));
     await findDialogTriggerByText("stand");
-    fireEvent.click(screen.getByRole("button", { name: /New asset/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Create asset/ }));
     fireEvent.change(await screen.findByPlaceholderText("Asset name"), {
       target: { value: "   " },
     });
