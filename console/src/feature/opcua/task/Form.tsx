@@ -320,7 +320,9 @@ const describeMissing = ({ truncated, skipped }: Search): string | undefined => 
   const count = skipped.length;
   if (count > 0)
     notes.push(
-      `Some variables are missing from ${strings.count(count, "object")}. First reason: ${skipped[0]}`,
+      strings.completeSentence(
+        `Some variables are missing from ${strings.count(count, "object")}. First reason: ${skipped[0]}`,
+      ),
     );
   return notes.length === 0 ? undefined : notes.join(" ");
 };

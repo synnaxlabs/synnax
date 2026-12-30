@@ -155,6 +155,28 @@ valve_and_setpoint_sink(const std::shared_ptr<x::sync::List<x::telem::Frame>> &w
 }
 }
 
+/// @brief it should read each command in the unit of its channel, and name the unit of
+/// each state channel that has one.
+TEST(TestCommonWriteTask, SinkNamesTheUnitsOfItsChannels) {
+    auto state = state_channel();
+    state.unit_key = 2;
+    state.unit = "bar";
+    const synnax::channel::Unit psi{.key = 1, .text = "psi"};
+    const MockSink sink(
+        x::telem::HERTZ * 10,
+        std::vector<Sink::Output>{
+            {1, state, x::telem::FLOAT64_T, "setpoint_cmd", psi},
+            {4, std::nullopt, x::telem::UINT8_T, "valve_cmd"},
+        },
+        false
+    );
+    EXPECT_EQ(sink.streamer_config().units, (synnax::framer::Units{{1, psi}, {4, {}}}));
+    EXPECT_EQ(
+        sink.writer_config().units,
+        (synnax::framer::Units{{state.key, {.key = 2, .text = "bar"}}})
+    );
+}
+
 /// @brief a sink that skips each command of 0 and reports a warning for it. A command
 /// of 2 also warns, but fails with a temporary error.
 class SkippingSink final : public Sink {
@@ -703,7 +725,10 @@ public:
         std::lock_guard lock(this->queue->mu);
         this->queue->closed = true;
     }
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 };

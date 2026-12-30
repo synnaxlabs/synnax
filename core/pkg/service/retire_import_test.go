@@ -732,7 +732,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Expect(pathsOf(ctx)).To(Equal(before))
 		Expect(warnings(ctx)).To(ContainElement(HaveField("Description", SatisfyAll(
 			ContainSubstring("the time channel `feed_time`"),
-			HaveSuffix("could not create the channel of its times: "+refusal.Error()),
+			HaveSuffix("could not create the channel of its times: name is taken"),
 		))))
 	})
 
