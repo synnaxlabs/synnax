@@ -163,8 +163,6 @@ export interface LineSpec {
   color: color.Crude;
   /** The stored color of the line. Absent when the theme picks its color. */
   pickedColor?: clientColor.Ref;
-  /** The color that the theme picks for the line. */
-  autoColor?: color.Crude;
   label: string;
   visible: boolean;
   /** The y axis of the line. */

@@ -39,8 +39,6 @@ export interface EntryData {
   color?: xcolor.Crude;
   /** The stored reference that color comes from. Absent when the theme picks color. */
   pickedColor?: color.Ref;
-  /** The color that the theme picks when the user picks Auto. Defaults to color. */
-  autoColor?: xcolor.Crude;
   key: string;
   label: string;
   visible: boolean;
@@ -159,17 +157,7 @@ const Entry = ({
   background,
   ...rest
 }: EntryProps): ReactElement => {
-  const {
-    color: shownColor,
-    pickedColor,
-    autoColor,
-    key,
-    label,
-    visible,
-    start,
-    end,
-    faded = false,
-  } = entry;
+  const { color, pickedColor, key, label, visible, start, end, faded = false } = entry;
   const hover = useHover(key, onHoverChange);
   return (
     <Flex.Box
@@ -187,7 +175,7 @@ const Entry = ({
       {...rest}
     >
       <Flex.Box align="center" gap="small" x className={CSS.BE("legend-entry", "body")}>
-        {shownColor != null && (
+        {color != null && (
           <Color.Swatch
             draggable={false}
             onChange={
@@ -198,11 +186,11 @@ const Entry = ({
             size="tiny"
             variant="text"
             value={pickedColor}
-            fallback={autoColor ?? shownColor}
+            fallback={color}
             onVisibleChange={onColorPickerVisibleChange}
           />
         )}
-        {(start != null || (indented && shownColor == null)) && (
+        {(start != null || (indented && color == null)) && (
           <span className={CSS.BE("legend-entry", "start")}>{start}</span>
         )}
         <Text.MaybeEditable

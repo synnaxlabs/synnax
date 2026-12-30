@@ -49,7 +49,7 @@ export interface LegendProps extends Omit<
   ranges?: LegendRange[];
   hiddenRanges?: Set<string>;
   onRangeVisibleChange?: Base.EntriesProps["onVisibleChange"];
-  onRangeColorChange?: (key: string, color: color.Ref) => void;
+  onRangeColorChange?: Base.GroupedProps["onGroupColorChange"];
   /** Returns whether the entry of the key fades. */
   isFaded?: (key: string) => boolean;
   /** Called with the key of the line or range the pointer is on, or null. */

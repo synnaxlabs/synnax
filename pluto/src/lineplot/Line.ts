@@ -10,7 +10,6 @@
 import type { channel, color, lineplot } from "@synnaxlabs/client";
 import { useUniqueKey } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import type { color as xcolor } from "@synnaxlabs/x";
 import { useEffect } from "react";
 
 import { useContext } from "@/lineplot/Frame";
@@ -26,8 +25,6 @@ export interface LineProps extends Base.UseProps {
   axis?: lineplot.AxisKey;
   /** The stored color of the line, for its legend entry. */
   pickedColor?: color.Ref;
-  /** The color that the theme picks for the line, for its legend entry. */
-  autoColor?: xcolor.Crude;
   /** The channel of the x axis. Undefined when x is the time of the y channel. */
   xChannel?: channel.Key;
   yChannel?: channel.Key;
@@ -39,7 +36,6 @@ export const Line = ({
   aetherKey,
   color,
   pickedColor,
-  autoColor,
   label = "",
   legendGroup,
   visible = true,
@@ -54,18 +50,9 @@ export const Line = ({
   const { setLine, removeLine } = useContext("Line");
   useEffect(() => {
     if (!legend) return;
-    setLine({
-      key: cKey,
-      color,
-      pickedColor,
-      autoColor,
-      label,
-      visible,
-      legendGroup,
-      axis,
-    });
+    setLine({ key: cKey, color, pickedColor, label, visible, legendGroup, axis });
     return () => removeLine(cKey);
-  }, [label, color, pickedColor, autoColor, visible, legendGroup, legend, axis]);
+  }, [label, color, pickedColor, visible, legendGroup, legend, axis]);
   const reported = Base.use({ aetherKey: cKey, color, label, visible, ...rest });
   const lost = legend ? reported : line.NOT_LOST;
   const lostBy = (loss: Base.Loss): channel.Key[] => [
