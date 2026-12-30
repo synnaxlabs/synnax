@@ -230,6 +230,33 @@ await preloadTab();
 
 describe("Schematic toolbar Properties", () => {
   describe("single selection", () => {
+    it("takes back a weight and the color it keeps in one undo step", async () => {
+      const style = await createTextStyle({ color: fixed(GREEN) });
+      const { key } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: () =>
+          Schematic.Node.createConfig({
+            variant: "readout",
+            textStyle: { type: "named", key: style.key },
+          }),
+      });
+      const before = await retrieveConfig(key, "n1");
+      await openTab("Style");
+      const dialog = await openTextStyle(style.name);
+      fireEvent.click(within(dialog).getByText("Custom"));
+      fireEvent.click(within(dialog).getByText("Normal"));
+      await expect
+        .poll(async () => await retrieveConfig(key, "n1"))
+        .toMatchObject({
+          textStyle: { type: "fixed", size: 24, weight: 400 },
+          textColor: fixed(GREEN),
+        });
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+      await expect.poll(async () => await retrieveConfig(key, "n1")).toEqual(before);
+    });
+
     it("writes a name edit to the schematic, the breadcrumb, and the Text hint", async () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1"],
