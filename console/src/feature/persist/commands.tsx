@@ -15,6 +15,7 @@ import { Command } from "@/platform/command";
 const ClearCommand = Command.create({
   key: "local_storage_clear",
   name: "Clear local storage",
+  aliases: ["reset", "cache"],
   icon: <Icon.Eraser />,
   useOnSelect: useClear,
 });
