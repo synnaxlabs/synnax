@@ -328,6 +328,7 @@ describe("Command.create", () => {
       { term: "toggle", shown: "toggle" },
       { term: "togg", shown: "toggle" },
       { term: "toggle theme", shown: "toggle" },
+      { term: "toggle-theme", shown: "toggle" },
       { term: "dark", shown: "dark mode" },
       { term: "light mode", shown: "light mode" },
     ])("should show $shown after the name for $term", async ({ term, shown }) => {

@@ -63,8 +63,9 @@ const matchAlias = (
   aliases: string[],
   term: string,
 ): string | undefined => {
-  const missing = term
-    .split(/\s+/)
+  const missing = search
+    .words(term, "")
+    .map(({ index, length }) => term.slice(index, index + length))
     .filter((word) => !search.matches(name, word, { typos: false }));
   let best: string | undefined;
   let most = 0;
