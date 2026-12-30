@@ -10,7 +10,7 @@
 import { capture } from "@/index";
 
 /**
- * Docs `console/schematics/symbol-create-group`: in the symbols browser, click New
+ * Docs `console/schematics/symbol-create-group`: in the symbols browser, click Create
  * group at the end of the group list, name the group, and create it; the new group
  * joins the library and opens empty.
  */
@@ -24,7 +24,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.startShot(session, { hold: 1800 });
 
   await session.click(
-    page.getByRole("button", { name: "New group", exact: true }).first(),
+    page.getByRole("button", { name: "Create group", exact: true }).first(),
     { zoom: false },
   );
   const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
