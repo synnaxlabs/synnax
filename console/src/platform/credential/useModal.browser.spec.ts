@@ -778,7 +778,8 @@ describe("useModal", () => {
       params: { subject: user.resourceID(subject.key) },
     });
     const disabled = () => findButton("Set password").getAttribute("aria-disabled");
-    await screen.findByText("Use 15 to 256 characters");
+    // The new password and the password after a reset each state the limits.
+    expect(await screen.findAllByText("Use 15 to 256 characters")).toHaveLength(2);
     await type("New password", "a".repeat(14));
     expect(
       await screen.findAllByText("Password must be at least 15 characters long"),
