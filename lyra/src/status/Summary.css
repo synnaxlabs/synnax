@@ -14,6 +14,12 @@
 .lyra-status__summary.lyra--center {
     text-align: center;
 
+    /* Holds wrapped text off the edge of its container. A container with padding of its
+       own sets the inset to 0. */
+    & > .lyra-text {
+        margin-inline: var(--pluto-status-inset, 1.5rem);
+    }
+
     & > .lyra-status__description {
         max-width: 80rem;
         text-align: left;

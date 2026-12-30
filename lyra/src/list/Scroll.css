@@ -26,6 +26,8 @@
     }
 
     &:not(.lyra--direction-x) {
+        --pluto-status-inset: 0rem;
+
         padding: 1rem;
     }
 

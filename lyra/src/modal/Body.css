@@ -10,6 +10,8 @@
  */
 
 .lyra-modal__body {
+    --pluto-status-inset: 0rem;
+
     padding: 3rem var(--pluto-modal-body-inset) 6rem;
     min-height: 0;
     overflow-y: auto;

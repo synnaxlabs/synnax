@@ -1084,7 +1084,7 @@ const Content = ({
   else if (activeSample.variant === "error" && whole) {
     const topic = shown.name;
     pane = (
-      <Flex.Box center>
+      <Flex.Box center className={CSS.BE("kafka-discover", "failure")}>
         <Flex.Box y align="start" gap="medium">
           <Status.Summary center={false} status={activeSample.status} />
           <Button.Button variant="outlined" onClick={() => void loadSample(topic)}>

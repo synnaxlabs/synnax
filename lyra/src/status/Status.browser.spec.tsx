@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeStamp } from "@synnaxlabs/x";
+import type { CSSProperties } from "react";
 import { assert, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -58,9 +59,13 @@ describe("Status", () => {
         3,
       );
 
-    const renderSummary = async (center?: boolean, text: string = DESCRIPTION) => {
+    const renderSummary = async (
+      center?: boolean,
+      text: string = DESCRIPTION,
+      style?: CSSProperties,
+    ) => {
       const { getByText } = await renderThemed(
-        <div style={{ width: "1200px", height: "400px", display: "flex" }}>
+        <div style={{ width: "1200px", height: "400px", display: "flex", ...style }}>
           <Status.Summary
             variant="error"
             message="GPU required"
@@ -85,6 +90,24 @@ describe("Status", () => {
       const { box, rect } = await renderSummary(undefined, "Run on a GPU.");
       expect(rect.width).toBeLessThan(box.width / 2);
       expect(rect.left - box.left).toBeCloseTo(box.right - rect.right, 0);
+    });
+
+    it("should hold a wrapped description off the edges of a narrow box", async () => {
+      const { box, rect } = await renderSummary(undefined, DESCRIPTION, {
+        width: "240px",
+      });
+      const inset = Number.parseFloat(resolve("1.5rem", "width"));
+      expect(rect.left - box.left).toBeCloseTo(inset, 0);
+      expect(box.right - rect.right).toBeCloseTo(inset, 0);
+    });
+
+    it("should add no space in a container that clears the inset", async () => {
+      const { box, rect } = await renderSummary(undefined, DESCRIPTION, {
+        width: "240px",
+        "--pluto-status-inset": "0rem",
+      } as CSSProperties);
+      expect(rect.left).toBeCloseTo(box.left, 0);
+      expect(rect.right).toBeCloseTo(box.right, 0);
     });
 
     it("should start the description at the left edge when not centered", async () => {
