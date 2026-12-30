@@ -136,11 +136,17 @@ var _ = Describe("Units", func() {
 	in := func(text string) framer.UnitSelection {
 		return framer.UnitSelection{Texts: map[channel.Key]string{ch.Key(): text}}
 	}
-	// stream streams key, and returns the frames after the open acknowledgment.
-	stream := func(ctx context.Context, key channel.Key) func() telem.Series {
+	// stream streams key in the units of selection, and returns the frames after the
+	// open acknowledgment.
+	stream := func(
+		ctx context.Context,
+		key channel.Key,
+		selection framer.UnitSelection,
+	) func() telem.Series {
 		GinkgoHelper()
 		s := MustSucceed(svc.NewStreamer(ctx, framer.StreamerConfig{
 			Keys:        channel.Keys{key},
+			Units:       selection,
 			SendOpenAck: true,
 		}))
 		sCtx, cancel := signal.Isolated()
@@ -302,7 +308,7 @@ var _ = Describe("Units", func() {
 		It(
 			"Should give live samples in the unit of the channel",
 			func(ctx SpecContext) {
-				next := stream(ctx, ch.Key())
+				next := stream(ctx, ch.Key(), framer.UnitSelection{})
 				write(ctx, 1, 1, "bar")
 				s := next()
 				Expect(s.Unmarshal[float64]()).To(HaveExactElements(about(barInPSI)))
@@ -313,7 +319,8 @@ var _ = Describe("Units", func() {
 		It("Should calculate from live samples in the unit of the channel", func(
 			ctx SpecContext,
 		) {
-			next := stream(ctx, calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name)))
+			output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			next := stream(ctx, output, framer.UnitSelection{})
 			write(ctx, 1, 1, "bar")
 			Expect(next().Unmarshal[float64]()).
 				To(HaveExactElements(about(2 * barInPSI)))
@@ -322,7 +329,7 @@ var _ = Describe("Units", func() {
 		It("Should calculate into the unit that the output gets while it is streamed",
 			func(ctx SpecContext) {
 				output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
-				next := stream(ctx, output)
+				next := stream(ctx, output, framer.UnitSelection{})
 				write(ctx, 1, 1, "")
 				Expect(next().Unit).To(BeZero())
 				applyTo(ctx, output, channel.NewSetUnitAction(
@@ -335,24 +342,61 @@ var _ = Describe("Units", func() {
 					g.Expect(next().Unit).To(Equal(uint16(1)))
 				}).Should(Succeed())
 			})
+
+		It("Should keep the units of an open reader and an open writer when the "+
+			"channel gets another one", func(ctx SpecContext) {
+			ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			next := stream(ctx, ch.Key(), in("psi"))
+			w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{ch.Key()},
+				Units:          map[channel.Key]string{ch.Key(): "bar"},
+				Start:          telem.SecondTS,
+			}))
+			writeOne := func(second telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(second),
+						telem.NewSeriesV(1.0),
+					},
+				))).To(BeTrue())
+				Expect(next().Unmarshal[float64]()).
+					To(HaveExactElements(about(barInPSI)))
+			}
+			writeOne(1)
+			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}))
+			writeOne(2)
+			Expect(w.Close()).To(Succeed())
+			Expect(values(MustSucceed(read(ctx, ch.Key(), framer.UnitSelection{})))).
+				To(HaveExactElements(about(100), about(100)))
+		})
 	})
 
 	Describe("FixUnits", func() {
-		It("Should give the same numbers after the channel gets another label", func(
-			ctx SpecContext,
-		) {
-			write(ctx, 1, 1, "bar")
-			fixed := MustSucceed(svc.FixUnits(
-				ctx,
-				framer.UnitSelection{},
-				channel.Keys{ch.Key()},
-			))
-			before := values(MustSucceed(read(ctx, ch.Key(), fixed)))
-			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}))
-			Expect(fixed.Keys).To(Equal(map[channel.Key]uint16{ch.Key(): 0}))
-			Expect(before).To(HaveExactElements(about(barInPSI)))
-			Expect(values(MustSucceed(read(ctx, ch.Key(), fixed)))).To(Equal(before))
-		})
+		It(
+			"Should give the same numbers after the label of the unit is corrected",
+			func(
+				ctx SpecContext,
+			) {
+				write(ctx, 1, 1, "")
+				fixed := MustSucceed(svc.FixUnits(
+					ctx,
+					framer.UnitSelection{},
+					channel.Keys{ch.Key()},
+				))
+				Expect(fixed.Keys).To(Equal(map[channel.Key]uint16{ch.Key(): 0}))
+				apply(ctx, label(channel.UnlabeledUnit, "bar"))
+				Expect(values(MustSucceed(read(ctx, ch.Key(), fixed)))).
+					To(HaveExactElements(1.0))
+				Expect(values(MustSucceed(read(ctx, ch.Key(), in("psi"))))).
+					To(HaveExactElements(about(barInPSI)))
+			},
+		)
 
 		It("Should keep a unit that the channel never had as text", func(
 			ctx SpecContext,

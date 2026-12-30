@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, unit as xunit } from "@synnaxlabs/x";
+import { errors, unit as xUnit } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
@@ -51,7 +51,7 @@ export interface ReadUnitOptions {
 type KeyedUnits = string | Map<channel.Key, string>;
 
 const textOf = (crude: string): string => {
-  const text = xunit.normalize(crude);
+  const text = xUnit.normalize(crude);
   if (text === "") throw new ValidationError("a unit cannot be empty");
   return text;
 };
@@ -109,7 +109,7 @@ export const unitsOfWrite = async (
     throw new ValidationError(`cannot write samples in the unit "${STORED}"`);
   return Object.fromEntries(
     payloads
-      .filter(({ dataType }) => xunit.measures(dataType))
+      .filter(({ dataType }) => xUnit.measures(dataType))
       .map(({ key }) => [key, units]),
   );
 };
@@ -242,7 +242,7 @@ export class ReadUnits {
       const ch = this.channels.get(col);
       if (ch == null || series.unitKey === UNKNOWN) return;
       const text = series.unitKey === NAMED ? ch.text : ch.texts[series.unitKey];
-      if (text == null || text === "" || !xunit.measures(series.dataType)) return;
+      if (text == null || text === "" || !xUnit.measures(series.dataType)) return;
       series.unit = text;
       if (this.chosen === STORED || ch.text === "" || ch.text === text) return;
       series.targetUnit = ch.text;

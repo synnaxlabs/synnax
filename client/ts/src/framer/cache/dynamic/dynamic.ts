@@ -86,7 +86,7 @@ const shouldCompact = (buffer: Series): boolean => {
 
 /**
  * Grows written series in one leading buffer, and flushes it when a series does not fit
- * or does not continue it, or holds another data type. The buffer takes its data type
+ * or does not continue it, or holds another data type or unit. The buffer takes both
  * from the series written, so it needs no channel metadata.
  */
 export class Dynamic {
