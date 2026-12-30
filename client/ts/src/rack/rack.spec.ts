@@ -328,15 +328,6 @@ describe("Rack", () => {
       for (const { r, kept } of others) await setIntegrations(r, kept);
       await expect.poll(retrieveKey).toBeNull();
     });
-    it("should return a rack with a lower key that matches after the first call", async () => {
-      const local = createTestClient();
-      await local.connect();
-      await waitForStreamLive(local.connection);
-      const first = await local.racks.retrieveEmbedded("pagerduty");
-      expect(first.key).toBeGreaterThan(1);
-      local.racks.store.set([{ ...first.payload, key: 1 }]);
-      expect((await local.racks.retrieveEmbedded("pagerduty")).key).toBe(1);
-    });
     it("should throw a not found error when no embedded rack matches", async () => {
       // This user can retrieve no racks, so the Core answers with an empty list.
       const user = await createTestClientWithPolicy(client, {

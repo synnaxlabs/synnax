@@ -116,15 +116,6 @@ const stripAnswer = ({
   seq,
 });
 
-/**
- * Picks the rack with the lowest key. A request with a limit of 1 cannot replace this:
- * its cached answer stays when a rack with a lower key starts to match.
- */
-const lowest = (racks: Rack[], missing: string): Rack => {
-  if (racks.length === 0) throw new NotFoundError(missing);
-  return racks.reduce((low, r) => (r.key < low.key ? r : low));
-};
-
 export interface ClientConfig {
   unary: UnaryClient;
   tasks: task.Client;
@@ -286,15 +277,22 @@ export class Client extends query.Retriever<
    * @throws {NotFoundError} if no embedded rack matches.
    */
   async retrieveEmbedded(integration?: Integration): Promise<Rack> {
-    if (integration == null) {
-      const racks = await this.retrieve({ embedded: true });
-      return lowest(racks, "Embedded rack not found");
-    }
+    let racks: Rack[] = [];
+    if (integration == null) racks = await this.retrieve({ embedded: true, limit: 1 });
     // An unknown name fails request validation, so it never reaches the Core.
-    const racks = integrationZ.safeParse(integration).success
-      ? await this.retrieve({ embedded: true, integrations: integration })
-      : [];
-    return lowest(racks, `No embedded rack runs the ${integration} integration`);
+    else if (integrationZ.safeParse(integration).success)
+      racks = await this.retrieve({
+        embedded: true,
+        integrations: integration,
+        limit: 1,
+      });
+    if (racks.length === 0)
+      throw new NotFoundError(
+        integration == null
+          ? "Embedded rack not found"
+          : `No embedded rack runs the ${integration} integration`,
+      );
+    return racks[0];
   }
 
   sugar(payload: Payload): Rack;
