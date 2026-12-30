@@ -1071,6 +1071,8 @@
   row 24 px below, under the first of the row, and lands at the view center when that
   row leaves the view too. The add and the landing are one undo step. The canvas takes
   the focus, so ⌘D, R, and the arrow keys act on the new symbol at once.
+- A drag of a symbol from the Symbols tab puts no highlight on the canvas. A drag of
+  channels does.
 - ⌘D and Duplicate, after Paste in the menu of symbols, copy the selection right of
   itself by its width plus 24 px, with each line between two copies, and select the
   copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the
