@@ -189,13 +189,11 @@ var _ = Describe("Units", func() {
 				{Name: "no_unit", DataType: telem.Float64T},
 			}))
 		})
-		// stream writes a sample to each of keys, in a series with the unit given, and
-		// returns the unit of the series of each key that a streamer gets.
-		stream := func(
-			ctx SpecContext,
-			cfg writer.Config,
-			given uint16,
-		) map[channel.Key]uint16 {
+		// given is the unit of each series that stream writes.
+		const given uint16 = 9
+		// stream writes a sample to each of keys, and returns the unit of the series of
+		// each key that a streamer gets.
+		stream := func(ctx SpecContext, cfg writer.Config) map[channel.Key]uint16 {
 			GinkgoHelper()
 			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 				Keys:        cfg.Keys,
@@ -241,7 +239,7 @@ var _ = Describe("Units", func() {
 			ctx SpecContext,
 		) {
 			keys := testutil.ChannelKeys(channels)
-			Expect(stream(ctx, writer.Config{Keys: keys}, 9)).
+			Expect(stream(ctx, writer.Config{Keys: keys})).
 				To(Equal(map[channel.Key]uint16{
 					keys[0]: 3, keys[1]: 4, keys[2]: 5, keys[3]: 0,
 				}))
@@ -256,7 +254,7 @@ var _ = Describe("Units", func() {
 				Units: map[channel.Key]string{
 					keys[0]: "BAR", keys[1]: "kPa", keys[2]: "psi", keys[3]: " ",
 				},
-			}, 9)).To(Equal(map[channel.Key]uint16{
+			})).To(Equal(map[channel.Key]uint16{
 				keys[0]: 4, keys[1]: 5, keys[2]: 3, keys[3]: 0,
 			}))
 		})
@@ -270,7 +268,7 @@ var _ = Describe("Units", func() {
 				UnitKeys: map[channel.Key]uint16{
 					keys[0]: 4, keys[1]: 5, keys[2]: 0, keys[3]: 0,
 				},
-			}, 9)).To(Equal(map[channel.Key]uint16{
+			})).To(Equal(map[channel.Key]uint16{
 				keys[0]: 4, keys[1]: 5, keys[2]: 0, keys[3]: 0,
 			}))
 		})
@@ -282,7 +280,7 @@ var _ = Describe("Units", func() {
 			Expect(stream(ctx, writer.Config{
 				Keys:    channel.Keys{free},
 				Aligned: new(true),
-			}, 9)).To(Equal(map[channel.Key]uint16{free: 9}))
+			})).To(Equal(map[channel.Key]uint16{free: given}))
 		})
 	})
 })
