@@ -329,9 +329,8 @@ var _ = Describe("Output", func() {
 		}
 	})
 
-	It("Should give the result in the unit of the output", func(ctx SpecContext) {
-		input := virtual(ctx, telem.Float32T)
-		label := func(ch channel.Channel, unit string) {
+	Describe("Units", func() {
+		label := func(ctx context.Context, ch channel.Channel, unit string) {
 			GinkgoHelper()
 			commit(ctx, func(tx gorp.Tx) error {
 				_, err := svcs.Channel.NewWriter(tx).Apply(
@@ -342,14 +341,48 @@ var _ = Describe("Output", func() {
 				return err
 			})
 		}
-		label(input, "psi")
-		output := calculate(ctx, "return %s", input)
-		label(output, "kPa")
-		openRequest(ctx, live, output)
-		w := openSource(ctx, []channel.Channel{input})
-		out := openStream(output)
-		w.writeOnce(input, floats(0, 100))
-		out.expect(output, floats(0, 689.4757))
+
+		It("Should give the result in the unit of the output", func(ctx SpecContext) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "psi")
+			output := calculate(ctx, "return %s", input)
+			label(ctx, output, "kPa")
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, floats(0, 100))
+			out.expect(output, floats(0, 689.4757))
+		})
+
+		It("Should follow a label of the output while it runs", func(ctx SpecContext) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "psi")
+			output := calculate(ctx, "return %s", input)
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(100))
+			label(ctx, output, "kPa")
+			settle(ctx)
+			w.writeOnce(input, floats(100))
+			out.expect(output, floats(689.4757))
+		})
+
+		It("Should follow a label of an input while it runs", func(ctx SpecContext) {
+			input := virtual(ctx, telem.Float32T)
+			label(ctx, input, "psi")
+			output := calculate(ctx, "return %s + 100psi", input)
+			openRequest(ctx, live, output)
+			w := openSource(ctx, []channel.Channel{input})
+			out := openStream(output)
+			w.writeOnce(input, floats(0))
+			out.expect(output, floats(100))
+			label(ctx, input, "kPa")
+			settle(ctx)
+			w.writeOnce(input, floats(0))
+			out.expect(output, floats(689.4757))
+		})
 	})
 
 	It("Should take the clock and stamps of its stored primary", func(
