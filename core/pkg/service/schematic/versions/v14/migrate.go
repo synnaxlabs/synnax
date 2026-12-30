@@ -30,7 +30,8 @@ import (
 // MigrateSchematic lifts a v13 schematic to v14, which stores each stroke, fill, text,
 // level, and axis color of an edge, shape, or readout as a color reference. Each such
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
-// color. It gives each repeated key a new key; see uniqueKeys. It turns a switch
+// color, and a staleness timeout of 5 seconds, the old default, becomes the new
+// default. It gives each repeated key a new key; see uniqueKeys. It turns a switch
 // upright; see uprightSwitches. A secondary edge becomes a pipe; see MigrateEdgeConfig.
 // A group box lock and the text of a label move to their node; see MigrateNode. The
 // sides of a label and a control state move to the places of the node; see placeItems.
@@ -235,12 +236,14 @@ func MigrateScaleIndicatorConfig(
 }
 
 // migrateScaleIndicatorConfigStalenessConfig drops the staleness color, which v14 does
-// not store.
+// not store, and raises a timeout that is the old default.
 func migrateScaleIndicatorConfigStalenessConfig(
 	_ context.Context,
 	old v13.StalenessConfig,
 ) vis.StalenessConfig {
-	return vis.StalenessConfig{StalenessTimeout: old.StalenessTimeout}
+	return vis.StalenessConfig{
+		StalenessTimeout: vis.MigrateStalenessTimeout(old.StalenessTimeout),
+	}
 }
 
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
@@ -320,6 +323,7 @@ func migrateLook(
 		n.TextColor = fixed(o.TextColor)
 		n.TextStyle = text.FromCanvasLevel(o.Level)
 		n.Bounds = spatial.Endpoints(o.Bounds)
+		n.StalenessTimeout = vis.MigrateStalenessTimeout(o.StalenessTimeout)
 		return n
 	}
 	return migrated

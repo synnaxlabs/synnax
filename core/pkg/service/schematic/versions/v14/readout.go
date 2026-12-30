@@ -16,6 +16,7 @@ import (
 
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v3"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
@@ -77,7 +78,7 @@ func readoutNode(
 	if n.LabeledConfig, err = MigrateLabeledConfig(ctx, labeled); err != nil {
 		return ReadoutNodeConfig{}, false, err
 	}
-	n.StalenessTimeout = staleness.StalenessTimeout
+	n.StalenessTimeout = vis.MigrateStalenessTimeout(staleness.StalenessTimeout)
 	return n, true, nil
 }
 

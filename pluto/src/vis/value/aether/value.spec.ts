@@ -115,7 +115,7 @@ describe("value/aether/Value", () => {
     it("should apply defaults for unspecified fields", () => {
       const parsed = value.Value.z.parse({ box: BOX, telem: TELEM });
       expect(parsed.precision).toBe(2);
-      expect(parsed.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
+      expect(parsed.stalenessTimeout).toBe(TimeSpan.seconds(30).nanoseconds);
       expect(parsed.minWidth).toBe(60);
       expect(parsed.notation).toBe("standard");
       expect(parsed.look).toEqual({ size: 14, weight: 400 });

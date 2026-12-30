@@ -169,9 +169,9 @@ const useTextColor = ({
   textColor,
   fill,
 }: Pick<KindProps, "textColor" | "fill">): color.Color => {
-  const resolve = Color.useResolve();
+  const [picked] = Color.useValues([textColor]);
   const t = Theming.use();
-  return resolve(textColor) ?? theme.textOn(t, t.colors.gray.l11, fill);
+  return picked ?? theme.textOn(t, t.colors.gray.l11, fill);
 };
 
 // At the right of a column, every kind of content ends at one line. At the left, a
@@ -204,7 +204,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     fill,
     bottomInset = 0,
   } = props;
-  const resolve = Color.useResolve();
+  const [picked] = Color.useValues([textColor]);
   const t = Theming.use();
   const source = telem.streamChannelValue({ channel, rollingAverage });
   const hasRedline = redline.bands.length > 0;
@@ -216,7 +216,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     groupWidth,
     width: unitsLeft,
   } = Value.use({
-    look: { ...canvasLook(t, level), color: resolve(textColor) },
+    look: { ...canvasLook(t, level), color: picked },
     fill,
     aetherKey: cellKey,
     box: loading ? box.ZERO : b,
@@ -336,7 +336,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     fill,
     bottomInset = 0,
   } = props;
-  const resolve = Color.useResolve();
+  const [picked] = Color.useValues([textColor]);
   const t = Theming.use();
   const nameColor = useTextColor(props);
   const { states, ready, entry, unnamed, stale, received } = BaseReadout.useEntry({
@@ -378,7 +378,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
       )}
       {unnamed && (
         <Unnamed
-          look={{ ...canvasLook(t, level), color: resolve(textColor) }}
+          look={{ ...canvasLook(t, level), color: picked }}
           fill={fill}
           aetherKey={cellKey}
           box={b}

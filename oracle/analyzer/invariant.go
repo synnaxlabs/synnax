@@ -216,25 +216,24 @@ func checkLiteralDefaults(c *analysisCtx) {
 			!isUUIDText {
 			return
 		}
-		literal{c: c, typ: typ, field: f}.check(f.Name, f.Type, *f.Default)
+		literal{
+			c:       c,
+			subject: fmt.Sprintf("default of field %q in %q", f.Name, typ.Name),
+		}.check(f.Name, f.Type, *f.Default)
 	})
 }
 
-// literal is the literal that field, of the struct typ, defaults to.
+// literal checks a literal against the type it must fit.
 type literal struct {
-	c     *analysisCtx
-	typ   resolution.Type
-	field resolution.Field
+	c *analysisCtx
+	// subject names what holds the literal, for the reports.
+	subject string
+	// complete refuses {} for a struct that has a required field.
+	complete bool
 }
 
 func (l literal) report(problem string) {
-	l.c.diag.Add(diagnostics.Errorf(
-		nil,
-		"default of field %q in %q %s",
-		l.field.Name,
-		l.typ.Name,
-		problem,
-	))
+	l.c.diag.Add(diagnostics.Errorf(nil, "%s %s", l.subject, problem))
 }
 
 // check reports where val, or a value inside it, does not fit ref. name is the field
@@ -329,7 +328,7 @@ func (l literal) checkFields(
 		}
 		l.check(fv.Name, field.Type, fv.Value)
 	}
-	if len(seen) > 0 {
+	if len(seen) > 0 || l.complete {
 		l.checkRequired(resolved.Name, fields, seen)
 	}
 	return true
@@ -405,7 +404,8 @@ func (l literal) mismatch(
 		return primitive, val.Kind != resolution.ValueKindInt &&
 			val.Kind != resolution.ValueKindFloat
 	case resolution.IsNumberPrimitive(primitive):
-		return primitive, val.Kind != resolution.ValueKindInt
+		return primitive, val.Kind != resolution.ValueKindInt ||
+			!holdsInteger(primitive, val.IntValue)
 	}
 	return "", false
 }
