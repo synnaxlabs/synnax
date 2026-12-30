@@ -178,6 +178,19 @@ func press(limit f64) {
 The target is a channel name, a path in quotes, a `chan` parameter, a `chan` field of a
 struct, or a variable that names a channel. `channel = value` is the same write.
 
+A write that starts a line is always a new statement, also when it starts with `-` or
+`[`. To write a value that takes two lines, put it in parentheses, or end the first line
+with the operator:
+
+```arc channels="tank_pt, tank_error" bodies="error"
+func error(setpoint f64, offset f64) {
+    (tank_pt - setpoint
+        - offset) -> tank_error
+}
+```
+
+Without the parentheses, the first line fails with `this value has no effect`.
+
 In a function, `->` takes one value and one channel. It does not make a flow: a chain
 such as `a -> b -> c`, a call as the target, and `=>` are parse errors. To set a
 variable, use `=`. `1 -> count` on a variable fails with

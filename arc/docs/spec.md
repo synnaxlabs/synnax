@@ -593,7 +593,9 @@ function reaches it, and it cannot chain, end in a call, or write a variable.
 
 A write that starts a line is a statement of its own, also when it starts with `-` or
 `[`: `f()` and then `-1 -> output` is a call and a write. Any other line that starts
-with `-` or `[` continues the expression above it.
+with `-` or `[` continues the expression above it. A line above such a write that is
+only a value and no call has no effect, so it is an error: `a` and then `- b -> output`
+must be `(a - b) -> output`, or end its first line with the `-`.
 
 `time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
 the same call: the stamp that the sample was written with, or its arrival stamp for a

@@ -302,7 +302,7 @@ func parseWithContext[T any](
 	}
 	markCallParens(stream.GetAllTokens())
 	MarkStructBraces(stream.GetAllTokens())
-	markWriteBreaks(stream.GetAllTokens())
+	breaks := markWriteBreaks(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -326,6 +326,11 @@ func parseWithContext[T any](
 	}
 	if !diag.Ok() {
 		return zeroT, diag
+	}
+	if tree, ok := any(result).(antlr.Tree); ok && breaks {
+		if split := splitValues(tree); len(split) > 0 {
+			return zeroT, &split
+		}
 	}
 	return result, nil
 }

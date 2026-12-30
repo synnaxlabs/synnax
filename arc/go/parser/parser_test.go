@@ -10,6 +10,7 @@
 package parser_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -1125,8 +1126,8 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 					"f()\n-1 -> out", "f()", "-1->out"),
 				Entry("with a write of a series under a call",
 					"f()\n[1, 2] -> out", "f()", "[1,2]->out"),
-				Entry("with a write of one element under a series",
-					"s\n[1] -> out", "s", "[1]->out"),
+				Entry("with a write of one element under a call",
+					"f(x)\n[1] -> out", "f(x)", "[1]->out"),
 				Entry("with a write that ends on a later line",
 					"f()\n[\n1,\n-2\n]\n-> out", "f()", "[1,-2]->out"),
 				Entry("with a write that continues at an operator",
@@ -1164,6 +1165,34 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				Entry("in parentheses", "(f()\n-1) -> out", "(f()-1)->out"),
 				Entry("in the inputs of a call", "f(x\n-1) -> out", "f(x-1)->out"),
 			)
+
+			DescribeTable("Should reject a value that a write seems to continue",
+				func(body, fixed string) {
+					_, diag := parser.ParseBlock("{\n" + body + " -> out\n}")
+					Expect(*diag).To(HaveLen(1))
+					d := (*diag)[0]
+					Expect(d.Message).To(ContainSubstring("this value has no effect"))
+					Expect(d.Range.Start).To(Equal(protocol.Position{Line: 1}))
+					Expect(d.Fixes).To(HaveLen(1))
+					lines := strings.Split(body, "\n")
+					for _, e := range slices.Backward(d.Fixes[0].Edits) {
+						line := &lines[e.Range.Start.Line-1]
+						at := e.Range.Start.Character
+						*line = (*line)[:at] + e.NewText + (*line)[at:]
+					}
+					Expect(strings.Join(lines, "\n")).To(Equal(fixed))
+					MustSucceed(parser.ParseBlock("{\n" + fixed + " -> out\n}"))
+				},
+				Entry("at a '-'", "x * gain\n- offset", "(x * gain\n- offset)"),
+				Entry("at a '-' after a call in a value",
+					"f(x) + 1\n- y * 2", "(f(x) + 1\n- y * 2)"),
+				Entry("at a '['", "s\n[1]", "(s\n[1])"),
+			)
+
+			It("Should reject such a value in a nested block of a function", func() {
+				Expect(parser.Parse("func f() {\nif x {\na\n- b -> out\n}\n}")).Error().
+					To(MatchError(ContainSubstring("this value has no effect")))
+			})
 
 			// Old programs hold these, so they keep their meaning.
 			DescribeTable("Should not split a flow outside a function",

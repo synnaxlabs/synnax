@@ -13,13 +13,16 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/x/diagnostics"
+	"go.lsp.dev/protocol"
 )
 
 // markWriteBreaks separates each write of a function body that starts a line with '-'
 // or '[' from the line above, which could else continue into it: `f()` and then
 // `-1 -> cmd`. It gives the type WRITE_BREAK to the hidden token before the write, so
-// no other token moves.
-func markWriteBreaks(tokens []antlr.Token) {
+// no other token moves. It reports whether it marked one.
+func markWriteBreaks(tokens []antlr.Token) (marked bool) {
 	visible := make([]int, 0, len(tokens))
 	for i, t := range tokens {
 		if t.GetChannel() == antlr.TokenDefaultChannel {
@@ -52,12 +55,75 @@ func markWriteBreaks(tokens []antlr.Token) {
 			if inFunc && endsStatement(tokens[visible[i-1]].GetTokenType()) &&
 				startsLine(tokens, visible, i) && isWrite(tokens, visible, i) {
 				tokens[at-1] = writeBreak(tokens[at-1])
+				marked = true
 			}
 			if t.GetTokenType() == ArcLexerLBRACKET {
 				open = append(open, false)
 			}
 		}
 	}
+	return marked
+}
+
+// splitValues returns an error for each write under a WRITE_BREAK in node when the
+// statement above is a value and no call. That statement has no effect, so the two
+// lines look like one value: `a` and then `- b -> cmd`.
+func splitValues(node antlr.Tree) diagnostics.Diagnostics {
+	var diags diagnostics.Diagnostics
+	children := node.GetChildren()
+	if _, ok := node.(IBlockContext); ok {
+		for i := 1; i+1 < len(children); i++ {
+			leaf, ok := children[i].(antlr.TerminalNode)
+			if !ok || leaf.GetSymbol().GetTokenType() != ArcParserWRITE_BREAK {
+				continue
+			}
+			above, ok := children[i-1].(IStatementContext)
+			if !ok || above.Expression() == nil || above.ARROW() != nil ||
+				isCall(above.Expression()) {
+				continue
+			}
+			if write, ok := children[i+1].(IStatementContext); ok {
+				diags = append(diags, splitValue(above, write))
+			}
+		}
+	}
+	for _, child := range children {
+		diags = append(diags, splitValues(child)...)
+	}
+	return diags
+}
+
+func splitValue(above, write IStatementContext) diagnostics.Diagnostic {
+	insert := func(at protocol.Position, text string) protocol.TextEdit {
+		return protocol.TextEdit{
+			Range: protocol.Range{Start: at, End: at}, NewText: text,
+		}
+	}
+	start, end := diagnostics.TokenStart(above.GetStart()),
+		diagnostics.TokenEnd(above.GetStop())
+	d := codes.Syntax.Atf(
+		nil,
+		"this value has no effect, and the '%s' on the next line starts a new write",
+		write.GetStart().GetText(),
+	).WithRange(start, end)
+	if value, _, ok := ChannelWrite(write); ok {
+		d = d.WithEdits(
+			"Put the value of both lines in parentheses",
+			insert(start, "("),
+			insert(diagnostics.TokenEnd(value.GetStop()), ")"),
+		)
+	}
+	return d
+}
+
+// isCall reports whether expr is only a call, such as `f(x)`.
+func isCall(expr IExpressionContext) bool {
+	postfix := getPostfixExpression(expr)
+	if postfix == nil || postfix.GetChildCount() == 0 {
+		return false
+	}
+	_, ok := postfix.GetChild(postfix.GetChildCount() - 1).(IFunctionCallSuffixContext)
+	return ok
 }
 
 // writeBreak returns the hidden token t as a WRITE_BREAK that the parser reads.
