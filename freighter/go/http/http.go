@@ -154,9 +154,8 @@ func setByBrowser(name string) bool {
 // mark can only take trust away, so a client gains nothing when it sets the mark.
 func MarkUnencrypted(r *http.Request) { r.Header.Set(headerUnencrypted, "true") }
 
-// requestSecurityInfo reads the TLS state of the connection that carries r, or none
-// when
-// r has the mark of MarkUnencrypted.
+// requestSecurityInfo reads the TLS state of the connection that carries r. It returns
+// none when r has the mark of MarkUnencrypted.
 func requestSecurityInfo(r *http.Request) freighter.SecurityInfo {
 	var info freighter.SecurityInfo
 	if _, marked := r.Header[headerUnencrypted]; marked {
