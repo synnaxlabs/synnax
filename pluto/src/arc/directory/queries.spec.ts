@@ -68,6 +68,19 @@ describe("Arc.Directory", () => {
     expect(res.name).toBe(name);
   });
 
+  it("should create a directory with the name of a standard module", async () => {
+    const key = uuid.create();
+    const { result } = renderHook(() => Arc.Directory.useCreate(), { wrapper });
+    await act(async () => {
+      const data = { key, parent: root.key, name: "math" };
+      expect(await result.current.updateAsync(data)).not.toBe(false);
+    });
+    const [res] = await retrieveDirectories(key);
+    expect(res.name).toBe("math");
+    expect(res.handle).toMatch(/^math_\d+$/);
+    await client.arcs.directories.delete(key);
+  });
+
   it("should delete a directory with useDelete", async () => {
     const d = await client.arcs.directories.create({
       parent: root.key,
@@ -130,17 +143,6 @@ describe("Arc.Directory", () => {
       });
       expect(result.current.status.description).toBe(
         `Name "${name}" is already used in this folder`,
-      );
-    });
-
-    it("should keep the case of a name that starts the reason", async () => {
-      const { result } = renderHook(() => Arc.Directory.useCreate(), { wrapper });
-      await act(async () => {
-        const data = { parent: root.key, name: "math" };
-        expect(await result.current.updateAsync(data)).toBe(false);
-      });
-      expect(result.current.status.description).toBe(
-        '"math" is a standard module name and cannot go directly under Arcs',
       );
     });
   });
