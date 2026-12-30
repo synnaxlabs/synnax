@@ -237,7 +237,7 @@ LinePlot struct extends v10.LinePlot {
     ranges {
         @go imex omit
     }
-    rules {
+    rules  {
         @doc value "holds the rules drawn over the plot."
     }
 }
