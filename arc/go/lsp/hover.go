@@ -85,6 +85,9 @@ func (s *Server) Hover(
 	}
 
 	at := d.toRunes(params.Position)
+	if d.inText(at) {
+		return nil, nil
+	}
 	if decl, field := d.valueField(ctx, at); decl != nil {
 		param, _ := decl.Type.Inputs.Get(field)
 		return markdownHover(doc.New(
@@ -498,17 +501,25 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 		tokenType := t.GetTokenType()
 		tokenLine := t.GetLine()
 
+		comment := tokenType == parser.ArcLexerSINGLE_LINE_COMMENT ||
+			tokenType == parser.ArcLexerMULTI_LINE_COMMENT
+		code := !comment && tokenType != parser.ArcLexerWS &&
+			tokenType != antlr.TokenEOF
 		if tokenLine >= symLine {
+			// The comments above a line document only the declaration that starts it.
+			if code && tokenType != parser.ArcLexerEXPORT && tokenLine == symLine &&
+				t.GetStop() < start.GetStart() {
+				return ""
+			}
 			continue
 		}
 
-		if tokenType == parser.ArcLexerSINGLE_LINE_COMMENT ||
-			tokenType == parser.ArcLexerMULTI_LINE_COMMENT {
+		if comment {
 			if hasCodeBetween(tokens, i, symLine) || trailsCode(tokens, i) {
 				break
 			}
 			commentTokens = append([]string{t.GetText()}, commentTokens...)
-		} else if tokenType != parser.ArcLexerWS && tokenType != antlr.TokenEOF {
+		} else if code {
 			break
 		}
 	}

@@ -57,15 +57,16 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakHashes *bool
-	// MaxConcurrentHashes is the most password checks that run at once. A check
-	// includes the hash that upgrades the stored password or, in HashProven, hashes the
-	// new one. Without FIPS, a failed check also checks an Argon2id hash, which holds
-	// about 19 MiB.
+	// MaxConcurrentHashes is the most password checks and new hashes that run at once.
+	// A check includes the hash that upgrades the stored password or, in HashProven,
+	// hashes the new one. Without FIPS, a failed check also checks an Argon2id hash,
+	// which holds about 19 MiB.
 	//
-	// [OPTIONAL] - Defaults to the number of CPUs.
+	// [OPTIONAL] - Defaults to half of the CPUs, and at least 1, so that a flood of
+	// logins leaves CPU time for the rest of the Core.
 	MaxConcurrentHashes int
-	// HashWait is how long a password check waits for a free slot before it fails with
-	// [auth.ErrBusy].
+	// HashWait is how long a password check or a new hash waits for a free slot before
+	// it fails with [auth.ErrBusy].
 	//
 	// [OPTIONAL] - Defaults to 2 seconds.
 	HashWait time.Duration
@@ -126,7 +127,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		ServiceConfig{
 			FIPS:                new(false),
 			WeakHashes:          new(false),
-			MaxConcurrentHashes: runtime.NumCPU(),
+			MaxConcurrentHashes: max(1, runtime.GOMAXPROCS(0)/2),
 			HashWait:            2 * time.Second,
 		},
 		cfgs...,
@@ -392,28 +393,46 @@ func (h Hash) check(stored Password) error {
 
 // Hash hashes plaintext, a password to set, with the current algorithm. It returns a
 // validation error that names the limit when plaintext breaks a limit of [Plaintext],
-// and one that says so when plaintext is a common password.
-func (s *Service) Hash(plaintext string) (Hash, error) {
-	if err := (Plaintext{Password: plaintext}).Validate(); err != nil {
+// and one that says so when plaintext is a common password. It returns [auth.ErrBusy]
+// when no hash slot frees within the configured wait.
+func (s *Service) Hash(ctx context.Context, plaintext string) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
 		return Hash{}, err
 	}
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer release()
+	return Hash{value: s.current.hash(plaintext)}, nil
+}
+
+// validateNew checks that plaintext may become a password.
+func validateNew(plaintext string) error {
+	if err := (Plaintext{Password: plaintext}).Validate(); err != nil {
+		return err
+	}
 	if isCommon(plaintext) {
-		return Hash{}, validate.PathedError(
+		return validate.PathedError(
 			validate.Errorf("is too common, use a different one"),
 			"password",
 		)
 	}
-	return Hash{value: s.current.hash(plaintext)}, nil
+	return nil
 }
 
-// HashProven checks proof against the stored passwords, then hashes plaintext. A write
-// of the hash returns auth.ErrInvalidCredentials when the proven password changes
-// first. HashProven returns the errors of Authenticate and Hash.
+// HashProven checks proof against the stored passwords and hashes plaintext. A write of
+// the hash returns auth.ErrInvalidCredentials when the proven password changes first.
+// HashProven returns the errors of Authenticate and Hash, and a validation error of
+// plaintext before any error of proof.
 func (s *Service) HashProven(
 	ctx context.Context,
 	proof auth.PasswordProof,
 	plaintext string,
 ) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
+		return Hash{}, err
+	}
 	release, err := s.acquire(ctx)
 	if err != nil {
 		return Hash{}, err
@@ -424,12 +443,7 @@ func (s *Service) HashProven(
 		return Hash{}, err
 	}
 	identity := identityOf(p)
-	h, err := s.Hash(plaintext)
-	if err != nil {
-		return Hash{}, err
-	}
-	h.proven = &identity
-	return h, nil
+	return Hash{value: s.current.hash(plaintext), proven: &identity}, nil
 }
 
 func identityOf(p Password) auth.Identity {

@@ -9,10 +9,10 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { type box, type direction, math, xy } from "@synnaxlabs/x";
+import { type direction, math, xy } from "@synnaxlabs/x";
 import {
   type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
+  type PointerEvent,
   type ReactElement,
   type RefObject,
   useRef,
@@ -21,9 +21,10 @@ import {
 
 import { CSS } from "@/css";
 import { useDrag } from "@/table/drag";
+import { Frozen } from "@/table/frozen";
 import { Indicator } from "@/table/indicator";
 import { transform } from "@/table/shift";
-import { offsetOf, pointIn, type Sized } from "@/table/sizing";
+import { offsetOf, type Sized } from "@/table/sizing";
 
 /** A move of rows or columns in progress. */
 export interface Plan {
@@ -47,6 +48,8 @@ export interface UseDirectionProps {
   selected: string[];
   /** The table element. Rows and columns start one indicator in from its corner. */
   ref: RefObject<HTMLElement | null>;
+  /** The size of the first columns and rows that stay in view, in px. */
+  frozen: xy.XY;
   /**
    * Called on release with the finished move, resolved against the latest items. Escape
    * and a lost pointer drop the move.
@@ -58,7 +61,7 @@ export interface UseDirectionReturn {
   /** The move in progress against the latest items, or null between moves. */
   move: Preview | null;
   /** Handles a press on the indicator of the row or column with the given key. */
-  press: (key: string, e: ReactPointerEvent) => void;
+  press: (key: string, e: PointerEvent) => void;
   /** Reports, once, whether the latest press became a move. */
   consumeMoved: () => boolean;
 }
@@ -106,6 +109,7 @@ export const useDirection = ({
   items,
   selected,
   ref,
+  frozen,
   onMove,
 }: UseDirectionProps): UseDirectionReturn => {
   const [held, setHeld] = useState<Held | null>(null);
@@ -126,30 +130,32 @@ export const useDirection = ({
   };
   const startDrag = useDrag({
     ref,
-    onStart: (start: xy.XY) => {
+    inset: Indicator.SIZE,
+    frozen,
+    direction: dir,
+    onStart: (at: xy.XY) => {
       const items = itemsRef.current;
       const { key, keys } = pressedRef.current;
       const pressed = items.findIndex((item) => item.key === key);
-      if (ref.current == null || pressed === -1) return;
+      if (pressed === -1) return;
       movedRef.current = true;
       const sizes = items.map((item) => item.size);
       const indices = indicesOf(items, keys);
       const before = indices.filter((i) => i < pressed);
       const edge = offsetOf(sizes, pressed) - math.sum(before.map((i) => sizes[i]));
-      grabRef.current = pointIn(ref.current, Indicator.SIZE, start)[dir] - edge;
+      grabRef.current = at[dir] - edge;
       heldRef.current = { keys, to: landing(sizes, indices, edge) };
       setHeld(heldRef.current);
       Cursor.setGlobalStyle("grabbing");
     },
-    onMove: (_: box.Box, e: PointerEvent) => {
+    onMove: (at: xy.XY) => {
       const current = heldRef.current;
-      if (ref.current == null || current == null) return;
+      if (current == null) return;
       const items = itemsRef.current;
       const move = resolve(items, current);
       if (move == null) return;
-      const pos = pointIn(ref.current, Indicator.SIZE, e)[dir] - grabRef.current;
       const sizes = items.map((item) => item.size);
-      const to = landing(sizes, move.indices, pos);
+      const to = landing(sizes, move.indices, at[dir] - grabRef.current);
       if (to === current.to) return;
       heldRef.current = { keys: current.keys, to };
       setHeld(heldRef.current);
@@ -161,7 +167,7 @@ export const useDirection = ({
     },
     onCancel: end,
   });
-  const press = (key: string, e: ReactPointerEvent) => {
+  const press = (key: string, e: PointerEvent) => {
     movedRef.current = false;
     const selected = selectedRef.current;
     pressedRef.current = { key, keys: selected.includes(key) ? selected : [key] };
@@ -189,6 +195,20 @@ const order = (count: number, { indices, to }: Plan): number[] => {
 /** @returns the items in the order that a move in progress gives them. */
 export const arrange = <T,>(items: T[], move: Plan | null): T[] =>
   move == null ? items : order(items.length, move).map((i) => items[i]);
+
+/**
+ * @returns how many rows or columns stay in view once a move in progress lands, of the
+ * first ones that stay in view now.
+ */
+export const countAfter = (count: number, move: Plan | null): number =>
+  move == null ? count : Frozen.countAfter(count, steps(move));
+
+/** @returns the indices of the first count of total, in the order of the move. */
+export const firstOf = (total: number, count: number, move: Plan | null): number[] =>
+  arrange(
+    Array.from({ length: total }, (_, i) => i),
+    move,
+  ).slice(0, count);
 
 const shifts = (items: Array<{ size: number }>, move: Plan): number[] => {
   const sizes = items.map(({ size }) => size);
@@ -220,6 +240,8 @@ export interface OverlayProps {
   sizes: number[];
   /** Size of the table along the other axis, without the indicator strip. */
   span: number;
+  /** Where each row or column stays in view, if it does. */
+  places?: Frozen.Places;
 }
 
 /**
@@ -231,6 +253,7 @@ export const Overlay = ({
   move: { indices, shifts },
   sizes,
   span,
+  places,
 }: OverlayProps): ReactElement => {
   const length = Indicator.SIZE + span;
   return (
@@ -239,8 +262,8 @@ export const Overlay = ({
         const pos = Indicator.SIZE + offsetOf(sizes, i);
         const style: CSSProperties = {
           ...(dir === "y"
-            ? { top: pos, left: 0, height: sizes[i], width: length }
-            : { left: pos, top: 0, width: sizes[i], height: length }),
+            ? { marginTop: pos, top: places?.[i], height: sizes[i], width: length }
+            : { marginLeft: pos, left: places?.[i], width: sizes[i], height: length }),
           transform: transform(xy.construct(dir, shifts[i])),
         };
         return (

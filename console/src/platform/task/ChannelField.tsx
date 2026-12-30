@@ -10,7 +10,6 @@
 import type { channel, scale } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive } from "@synnaxlabs/x";
@@ -18,7 +17,7 @@ import type { ReactElement } from "react";
 
 import {
   useChannelSlot,
-  useOtherChannels,
+  useHeldChannels,
   usePlannedChannelName,
 } from "@/platform/task/channelSlots";
 import { useKey } from "@/platform/task/useKey";
@@ -30,8 +29,8 @@ const NEW: channel.Key = 0;
 export interface ChannelPaths {
   /** Holds the key of the channel, or 0 before deploying creates it. */
   path: deep.Target<channel.Key>;
-  /** Holds the name that deploying gives a new channel. */
-  namePath: deep.Target<string | undefined>;
+  /** Holds the name that deploying gives a new channel, for a task that stores one. */
+  namePath?: deep.Target<string | undefined>;
   /** Where an input saves its raw readings, which belong to the channel. */
   rawPath?: deep.Target<scale.RawReadings | undefined>;
 }
@@ -41,7 +40,7 @@ export interface ChannelSelectProps
     ChannelPaths,
     Pick<
       Channel.SelectSingleProps,
-      "dialogProps" | "triggerProps" | "preview" | "full"
+      "dialogProps" | "triggerProps" | "preview" | "full" | "initialVisible"
     > {}
 
 /**
@@ -58,13 +57,16 @@ export const ChannelSelect = ({
   const value = Form.useFieldValue(path);
   const taskKey = useKey();
   const slot = useChannelSlot(path);
-  const held = useOtherChannels(path);
+  const held = useHeldChannels();
   const handleChange = (next: channel.Key | null): void => {
     if (next == null || next === value) return;
     // One edit, so an undo brings back the channel with its raw readings.
     batch(() => {
       set(path, next);
-      if (primitive.isNonZero(get(namePath, { optional: true })?.value))
+      if (
+        namePath != null &&
+        primitive.isNonZero(get(namePath, { optional: true })?.value)
+      )
         set(namePath, "");
       if (rawPath != null && get(rawPath, { optional: true })?.value != null)
         set(rawPath, { channel: NEW });
@@ -100,19 +102,26 @@ export const ChannelSelect = ({
       }
       filter={isOpen}
       footer={
-        <>
-          <Menu.Divider />
-          <Select.Item<channel.Key> itemKey={NEW} textValue="New channel">
-            <Icon.Add />
-            New channel
-          </Select.Item>
-        </>
+        <Select.Item<channel.Key>
+          itemKey={NEW}
+          textValue="Create channel"
+          label={
+            <>
+              <Icon.Add />
+              New channel
+            </>
+          }
+        >
+          <Icon.Add />
+          Create channel
+        </Select.Item>
       }
     />
   );
 };
 
 export interface ChannelFieldProps extends ChannelPaths {
+  namePath: deep.Target<string | undefined>;
   /** The name of a new channel that the user does not name, if no channel has it. */
   defaultName: string;
 }

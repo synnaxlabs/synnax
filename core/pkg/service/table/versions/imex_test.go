@@ -100,7 +100,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(ok).To(BeTrue())
 		Expect(cell(t, "value").FillColor).To(BeNil())
 		Expect(value.TextColor).To(Equal(fixed(4)))
-		Expect(value.StalenessTimeout).To(Equal(5 * telem.Second))
+		Expect(value.StalenessTimeout).To(Equal(30 * telem.Second))
 		Expect(value.Redline.Bands).To(HaveLen(1))
 		Expect(value.Redline.Bands[0].Color).
 			To(Equal(color.Color{R: 6, G: 29, B: 29, A: 255}))

@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import geistMono from "@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2";
+import geistMonoTwo from "@fontsource/geist-mono/files/geist-mono-latin-200-normal.woff2";
+import geistMonoFour from "@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2";
+import geistMonoFive from "@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff2";
+import geistMonoSix from "@fontsource/geist-mono/files/geist-mono-latin-600-normal.woff2";
+import geistMonoSeven from "@fontsource/geist-mono/files/geist-mono-latin-700-normal.woff2";
 import interStandard from "@fontsource-variable/inter/files/inter-latin-standard-normal.woff2";
 import interWeight from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -27,7 +31,12 @@ const FONT_URLS: theming.FontSpec[] = [
   { name: "Inter Four", url: interWeight, weight: 400 },
   { name: "Inter Three", url: interWeight, weight: 300 },
   { name: "Inter Two", url: interWeight, weight: 200 },
-  { name: "Geist Mono", url: geistMono },
+  // Each weight of the code font is a file of its own.
+  { name: "Geist Mono", url: geistMonoTwo, weight: 200 },
+  { name: "Geist Mono", url: geistMonoFour, weight: 400 },
+  { name: "Geist Mono", url: geistMonoFive, weight: 500 },
+  { name: "Geist Mono", url: geistMonoSix, weight: 600 },
+  { name: "Geist Mono", url: geistMonoSeven, weight: 700 },
 ];
 
 const WorkerBridge = ({ children }: PropsWithChildren): ReactElement => {

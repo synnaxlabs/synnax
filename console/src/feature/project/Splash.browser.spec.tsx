@@ -37,7 +37,7 @@ describe("project/Splash", () => {
     it("should hide the project list and create action when there is no client", async () => {
       await renderWithConsole(<Project.Splash />);
       expect(screen.getByText("Projects")).toBeDefined();
-      expect(screen.queryByText("New project")).toBeNull();
+      expect(screen.queryByText("Create project")).toBeNull();
     });
 
     it("should report why the list is empty when it never loaded", async () => {
@@ -292,7 +292,7 @@ describe("project/Splash", () => {
       fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
       fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
 
-      fireEvent.click(screen.getByText("New project"));
+      fireEvent.click(screen.getByText("Create project"));
       await screen.findByPlaceholderText("Project name");
       fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
       await act(async () => {});
@@ -311,7 +311,7 @@ describe("project/Splash", () => {
       );
       const name = `proj-${id.create()}`;
 
-      fireEvent.click(await screen.findByText("New project"));
+      fireEvent.click(await screen.findByText("Create project"));
       fireEvent.change(await screen.findByPlaceholderText("Project name"), {
         target: { value: name },
       });

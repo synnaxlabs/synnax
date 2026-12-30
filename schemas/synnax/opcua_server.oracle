@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/certificate"
-import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
@@ -198,60 +197,6 @@ Connection struct {
     @go marshal
 }
 
-Read struct {
-    key     string      {
-        @doc value "is the channel key as a string, which keys the binding in the list."
-    }
-    node    string      {
-        @doc value          """
-            is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-            identifier alone in namespace 0.
-        """
-        @validate max_bytes 4096
-        @validate required
-    }
-    field   string = "" {
-        @doc value """
-            is the path to a member of the node's structure value. Names join with '.',
-            and '&' escapes the next character. Empty binds the whole value.
-        """
-    }
-    channel channel.Key {
-        @doc value         "is the channel that holds the samples of the node."
-        @ref direction     write
-        @ref kind          use
-        @ref on_delete     detach
-        @validate required
-    }
-
-    @doc value  "binds a node, or a member of its structure value, to a channel."
-    @go marshal
-}
-
-Write struct {
-    key     string      {
-        @doc value "is the channel key as a string, which keys the binding in the list."
-    }
-    node    string      {
-        @doc value          """
-            is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-            identifier alone in namespace 0.
-        """
-        @validate max_bytes 4096
-        @validate required
-    }
-    channel channel.Key {
-        @doc value         "is the channel that commands the node."
-        @ref direction     read
-        @ref kind          use
-        @ref on_delete     detach
-        @validate required
-    }
-
-    @doc value  "binds a node to the channel that commands it."
-    @go marshal
-}
-
 StatusDetails struct {
     rack      rack.Key {
         @doc value "is the key of the rack the server belongs to."
@@ -264,22 +209,6 @@ StatusDetails struct {
     }
 
     @doc value "identifies the server and rack that a status pertains to."
-}
-
-Unresolved union on kind {
-    read extends Read {
-        @doc value "is a read binding."
-    }
-    write extends Write {
-        @doc value "is a write binding."
-    }
-
-    @doc value  """
-        is a binding whose node ID names its namespace by index, as
-        ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI
-        when it connects to the server.
-    """
-    @go marshal
 }
 
 Status = status.Status<StatusDetails> {
@@ -311,20 +240,6 @@ Server struct {
     }
     connection Connection   {
         @doc value "holds the settings that the Driver connects with."
-        @patch
-    }
-    reads      Read[] = [] {
-        @doc value       "bind the nodes that read tasks sample to channels."
-        @patch
-        @validate unique channel
-    }
-    writes     Write[] = [] {
-        @doc value       "bind the nodes that write tasks command to channels."
-        @patch
-        @validate unique channel
-    }
-    unresolved Unresolved[] = [] {
-        @doc value "hold the bindings that wait for the scan task to resolve them."
         @patch
     }
     status     Status?      {
@@ -393,22 +308,6 @@ Server struct {
         @doc value """
             makes a secured connection trust the first certificate it receives again. It
             fails when the connection is not secured.
-        """
-    }
-
-    action Resolve {
-        key      string
-        from     string
-        node     string
-        endpoint string
-
-        @doc value """
-            moves the unresolved binding with the key into the reads or writes, with
-            node as its node ID. It does nothing when no unresolved binding has the key,
-            when the node ID of that binding is no longer from, or when the endpoint of
-            the server is no longer endpoint, so an edit that a user made after the scan
-            task read the server survives. The dispatch fails when the moved binding
-            duplicates a read or write of the same node.
         """
     }
 

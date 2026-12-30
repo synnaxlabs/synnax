@@ -22,6 +22,7 @@ export {
   setFillColor,
   setGridlines,
 } from "@/table/format";
+export { useFreeze } from "@/table/freeze";
 export * from "@/table/Icons";
 export * from "@/table/layout";
 export { Menu } from "@/table/menu";
