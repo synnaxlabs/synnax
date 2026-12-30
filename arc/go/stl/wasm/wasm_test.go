@@ -2480,10 +2480,9 @@ func total() {s series f64} f64 {
 x -> add(a=[1.0, 2.0] * 2.0) -> total()
 `, chans, channels.Digest{Key: 100, DataType: telem.Float64T})
 			DeferCleanup(h.Close)
-			argument, ok := lo.Find(h.analyzed.Edges, func(e ir.Edge) bool {
+			argument := MustBeOK(lo.Find(h.analyzed.Edges, func(e ir.Edge) bool {
 				return e.Target == ir.Handle{Node: "add_0", Param: "a"}
-			})
-			Expect(ok).To(BeTrue())
+			}))
 			shared := telem.NewSeriesV(telem.NewSeriesV(2.0, 4.0).Data)
 			h.SetInput(argument.Source.Node, 0, shared, stamps(1))
 			h.SetInput("on_x_0", 0, telem.NewSeriesV(1.0, 10.0), stamps(2))
