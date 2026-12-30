@@ -146,15 +146,14 @@ func resolveChannelSource(
 			ctx, xmath.MustNarrow[uint32](*variable.SourceID),
 		)
 	}
-	if scope.Type.Kind != types.KindChan ||
-		(scope.Kind != symbol.KindInput && scope.Kind != symbol.KindVariable) {
-		return nil, nil
-	}
+	holdsChannel := scope.Type.Kind == types.KindChan &&
+		(scope.Kind == symbol.KindInput || scope.Kind == symbol.KindVariable)
 	// A variable from outside the function has a key only when it aliases a channel.
-	if !expression.SameFunction(ctx.Scope, scope) && scope.SourceID == nil {
-		return nil, nil
+	if holdsChannel &&
+		(expression.SameFunction(ctx.Scope, scope) || scope.SourceID != nil) {
+		return scope, nil
 	}
-	return scope, nil
+	return nil, nil
 }
 
 // compileStatefulVariable handles stateful variable declarations (x $= expr).
