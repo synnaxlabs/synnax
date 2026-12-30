@@ -23,6 +23,7 @@ import (
 	colorv3 "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/defaults"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -186,10 +187,49 @@ var _ = Describe("MigrateCell", func() {
 			v6.ValueCellConfig{FillColor: &c, Redline: bands}, nil,
 		),
 	)
+	at := func(x spatial.XCenterLocation) *spatial.LocationXY {
+		return &spatial.LocationXY{X: x, Y: spatial.YCenterLocationCenter}
+	}
+	DescribeTable("Should move the alignment from the config to the cell",
+		func(
+			ctx SpecContext,
+			config v6.CellConfigVariant,
+			expected *spatial.LocationXY,
+		) {
+			got := MustSucceed(v7.MigrateCell(ctx, v6.Cell{
+				Key: "a", Config: defaults.Fill(v6.CellConfig{Variant: config}),
+			}))
+			Expect(got.Align).To(Equal(expected))
+			Expect(got.Validate()).To(Succeed())
+		},
+		Entry("text at the start",
+			v6.TextCellConfig{Align: v6.FlexAlignmentStart},
+			at(spatial.XCenterLocationLeft),
+		),
+		Entry("text at the end",
+			v6.TextCellConfig{Align: v6.FlexAlignmentEnd},
+			at(spatial.XCenterLocationRight),
+		),
+		Entry("stretched text, which drew at the start",
+			v6.TextCellConfig{Align: v6.FlexAlignmentStretch},
+			at(spatial.XCenterLocationLeft),
+		),
+		Entry("text in the center",
+			v6.TextCellConfig{Align: v6.FlexAlignmentCenter}, nil,
+		),
+		Entry("value", v6.ValueCellConfig{}, nil),
+	)
+
+	It("Should center text that stored no alignment", func(ctx SpecContext) {
+		got := MustSucceed(v7.MigrateCell(ctx, v6.Cell{
+			Key: "a", Config: v6.CellConfig{Variant: v6.TextCellConfig{}},
+		}))
+		Expect(got.Align).To(BeNil())
+	})
 })
 
 var _ = Describe("Migration", func() {
-	It("Should migrate the colors, timeout, and bounds of a table that v0.62 stored",
+	It("Should migrate the format, timeout, and bounds of a table that v0.62 stored",
 		func(ctx SpecContext) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
@@ -200,7 +240,7 @@ var _ = Describe("Migration", func() {
 				Name: "t",
 				Rows: []v6.Row{{Key: "r", Cells: []v6.Cell{
 					{Key: "text", Config: v6.CellConfig{Variant: v6.TextCellConfig{
-						Value: "Pressure", FillColor: c(1),
+						Value: "Pressure", FillColor: c(1), Align: v6.FlexAlignmentEnd,
 					}}},
 					{Key: "value", Config: v6.CellConfig{Variant: v6.ValueCellConfig{
 						RollingAverage:   -1,
@@ -236,11 +276,15 @@ var _ = Describe("Migration", func() {
 			Expect(ok).To(BeTrue())
 			Expect(text.Value).To(Equal("Pressure"))
 			Expect(cells[0].FillColor).To(Equal(fixed(1)))
+			Expect(cells[0].Align).To(Equal(&spatial.LocationXY{
+				X: spatial.XCenterLocationRight, Y: spatial.YCenterLocationCenter,
+			}))
 			Expect(text.TextColor).To(BeNil())
 			Expect(cells[1].Key).To(Equal("value"))
 			value, ok := cells[1].Config.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(cells[1].FillColor).To(BeNil())
+			Expect(cells[1].Align).To(BeNil())
 			Expect(value.TextColor).To(Equal(fixed(4)))
 			Expect(value.StalenessTimeout).To(Equal(2500 * telem.Millisecond))
 			Expect(value.RollingAverage).To(Equal(uint16(1)))
