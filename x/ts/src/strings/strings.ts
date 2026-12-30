@@ -105,8 +105,8 @@ const SPACE = /[\t-\r\u0085\p{Z}]/u;
 export const trimSpace = (str: string): string => {
   let start = 0;
   let end = str.length;
-  while (start < end && SPACE.test(str[start])) start++;
-  while (end > start && SPACE.test(str[end - 1])) end--;
+  while (start < end && SPACE.test(str.charAt(start))) start++;
+  while (end > start && SPACE.test(str.charAt(end - 1))) end--;
   return str.slice(start, end);
 };
 
