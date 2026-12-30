@@ -59,7 +59,8 @@ const MEBIBYTE = 1024 * 1024;
 
 const summarizeMessages: Form.OptionalSectionProps["summarize"] = (get) => {
   const size = get(formPath.maxMessageSize).value;
-  return size % MEBIBYTE === 0 ? `up to ${size / MEBIBYTE} MiB` : `up to ${size} bytes`;
+  if (size % MEBIBYTE === 0) return `up to ${size / MEBIBYTE} MiB`;
+  return `up to ${strings.count(size, "byte")}`;
 };
 
 const AddressField = (): ReactElement => {

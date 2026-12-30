@@ -54,12 +54,14 @@ describe("Modbus.Server.useConnectModal", () => {
       unitId: 7,
       bytesSwapped: true,
     },
+    requestPolicy?: modbus.server.New["requestPolicy"],
   ) => {
     const { rack, scan } = await createScanRack();
     const server = await client.modbus.servers.create({
       rack: rack.key,
       name: uniqueName("modbus_server"),
       connection,
+      requestPolicy,
     });
     return { server, scan };
   };
@@ -76,6 +78,35 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("1502")).toBeTruthy();
     expect(screen.getByDisplayValue("7")).toBeTruthy();
     expect(screen.getByText("Little-endian")).toBeTruthy();
+  });
+
+  it("should say what the closed sections of a server hold", async () => {
+    const { server } = await createServer(
+      {
+        transport: "tcp",
+        address: { host: "modbus-existing.local" },
+        timeout: TimeSpan.milliseconds(500),
+        retries: 0,
+      },
+      {
+        delay: TimeSpan.milliseconds(20),
+        maxReadRegisters: 50,
+        maxGap: 10,
+        writeFunction: "single",
+        maskWriteSupported: true,
+      },
+    );
+    await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByRole("button", {
+      name: "Timing 500ms timeout, 0 retries, 20ms delay 3 changed",
+    });
+    screen.getByRole("button", {
+      name: "Requests 50 registers, gaps up to 10, single writes, mask writes 4 changed",
+    });
   });
 
   it("should start the cursor on the name", async () => {

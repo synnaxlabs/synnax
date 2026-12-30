@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createTypedBroker } from "@/feature/mqtt/testutil";
+import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
@@ -43,6 +44,20 @@ describe("MQTT.Broker.useConnectModal", () => {
     expect(screen.getByDisplayValue(broker.address.host)).toBeTruthy();
   });
 
+  it("should say what the closed sections of a broker hold", async () => {
+    const rack = await createRack();
+    const broker = await client.mqtt.brokers.create({
+      rack: rack.key,
+      name: uniqueName("mqtt_broker"),
+      address: { host: "localhost" },
+      clientId: "press-1",
+      keepAlive: TimeSpan.seconds(45),
+    });
+    await openEdit(broker.key);
+    await screen.findByRole("button", { name: "Client ID press-1 1 changed" });
+    screen.getByRole("button", { name: "Timing 45s keep alive 1 changed" });
+  });
+
   it("should require a host", async () => {
     const rack = await createRack();
     await renderModalOpener(MQTT.Broker.useConnectModal, [{ rack: rack.key }], {
@@ -53,11 +68,13 @@ describe("MQTT.Broker.useConnectModal", () => {
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
-  it("should create a broker", async () => {
+  it("should create a broker and report it", async () => {
     const rack = await createRack();
+    const analytics = createTestSink();
     const name = uniqueName("mqtt_broker");
     await renderModalOpener(MQTT.Broker.useConnectModal, [{ rack: rack.key }], {
       client,
+      analytics,
     });
     fireEvent.change(await screen.findByPlaceholderText("Broker name"), {
       target: { value: name },
@@ -78,23 +95,36 @@ describe("MQTT.Broker.useConnectModal", () => {
         sparkplug: { mode: { type: "passive" } },
       });
     });
+    await waitFor(() =>
+      expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
+        integration: "mqtt",
+      }),
+    );
   });
 
-  it("should save an edit and keep the fields it did not change", async () => {
+  it("should save an edit, keep the fields it did not change, and report nothing", async () => {
     const rack = await createRack();
     const broker = await createTypedBroker(client, rack.key);
-    await openEdit(broker.key);
+    const analytics = createTestSink();
+    const { result } = await renderModalOpener(
+      MQTT.Broker.useConnectModal,
+      [{ deviceKey: broker.key }],
+      { client, analytics },
+    );
     const renamed = uniqueName("renamed");
     fireEvent.change(await screen.findByDisplayValue(broker.name), {
       target: { value: renamed },
     });
     pressSubmit();
-    await waitFor(async () =>
-      expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
-        name: renamed,
-        address: broker.address,
-        transport: broker.transport,
-      }),
+    expect(await result()).toBe(broker.key);
+    expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
+      name: renamed,
+      address: broker.address,
+      transport: broker.transport,
+    });
+    expect(analytics.capture).not.toHaveBeenCalledWith(
+      "device_connected",
+      expect.anything(),
     );
   });
 
@@ -181,8 +211,24 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Sparkplug B/ }));
     expect(screen.queryByLabelText(/^Host ID/)).toBeNull();
     pressSubmit();
-    expect(await screen.findByLabelText(/^Host ID/)).toBeTruthy();
+    await screen.findByLabelText(/^Host ID/);
     expect(screen.getByText("Host ID is required")).toBeTruthy();
+  });
+
+  it("should open the Sparkplug section on a host ID that the Core refuses", async () => {
+    const broker = await createTypedBroker(client, (await createRack()).key);
+    await openEdit(broker.key);
+    await screen.findByDisplayValue(broker.name);
+    await openSection("Sparkplug B");
+    clickButton("Primary host");
+    fireEvent.change(await screen.findByLabelText(/^Host ID/), {
+      target: { value: "plant/1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Sparkplug B/ }));
+    expect(screen.queryByLabelText(/^Host ID/)).toBeNull();
+    pressSubmit();
+    await screen.findByLabelText(/^Host ID/);
+    expect(screen.getByText(/Host ID must not be empty or hold/)).toBeTruthy();
   });
 
   it("should show the default port of the transport", async () => {

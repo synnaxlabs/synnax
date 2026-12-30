@@ -58,6 +58,18 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("/v2")).toBeTruthy();
   });
 
+  it("should say what the closed sections of a server hold", async () => {
+    const server = await createServer({
+      timeout: TimeSpan.milliseconds(100),
+      maxConcurrentRequests: 1,
+    });
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    await screen.findByRole("button", { name: "Timing 100ms timeout 1 changed" });
+    screen.getByRole("button", { name: "Requests 1 at once 1 changed" });
+  });
+
   it("should start the cursor on the name", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
     expect(await screen.findByLabelText("Name")).toHaveFocus();
@@ -477,12 +489,32 @@ describe("HTTP.Server.useConnectModal", () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
     fireEvent.click(await screen.findByText("Custom"));
     fireEvent.click(await screen.findByText("Expected value"));
-    expect(await screen.findByLabelText(/^JSON pointer/)).toHaveProperty(
-      "placeholder",
-      "Whole body",
-    );
+    expect(await screen.findByLabelText(/^JSON pointer/)).toBeTruthy();
     fireEvent.click(screen.getByText("Any success"));
     await waitFor(() => expect(screen.queryByLabelText(/^JSON pointer/)).toBeNull());
+  });
+
+  it("should ask for the JSON pointer of an expected value", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
+      target: { value: "weather.example.com" },
+    });
+    fireEvent.click(screen.getByText("Custom"));
+    fireEvent.click(await screen.findByText("Expected value"));
+    // A required field has a mark and no placeholder.
+    expect(await screen.findByLabelText("JSON pointer *")).toHaveProperty(
+      "placeholder",
+      "",
+    );
+    pressSubmit();
+    const field = getInputItem("JSON pointer");
+    expect(await within(field).findByText("JSON pointer is required")).toBeTruthy();
   });
 
   it("should save a number and a boolean as the expected value", async () => {

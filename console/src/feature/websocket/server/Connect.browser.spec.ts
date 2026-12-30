@@ -60,10 +60,13 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("feed.example.com")).toBeTruthy();
     expect(screen.getByDisplayValue("8443")).toBeTruthy();
     expect(screen.getByDisplayValue("/stream")).toBeTruthy();
+    screen.getByRole("button", {
+      name: "Headers and query parameters 1 header, 1 query parameter 2 changed",
+    });
+    screen.getByRole("button", { name: "Messages up to 65536 bytes 1 changed" });
     await openSection("Headers and query parameters");
     expect(screen.getByDisplayValue("temps")).toBeTruthy();
     expect(screen.getByDisplayValue("graphql-transport-ws")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Messages.*1 changed$/ })).toBeTruthy();
     await openSection("Messages");
     expect(screen.getByDisplayValue("65536")).toBeTruthy();
   });

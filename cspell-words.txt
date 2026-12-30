@@ -398,6 +398,7 @@ mbar
 Mbed
 mbedtls
 mbxprot
+mebibyte
 megasecond
 memkv
 memprofilerate
@@ -717,8 +718,8 @@ testonly
 testpackage
 testpass
 testpaths
-testutil
 testuser
+testutil
 testuuidentry
 textutil
 thans

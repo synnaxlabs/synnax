@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { rack, tls } from "@synnaxlabs/client";
+import type { certificate, rack, tls } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -46,10 +46,6 @@ export const EncryptionField = ({
       secured.serverTrust,
       type === "certificate_authority" ? { type, certificate: "" } : { type },
     );
-  const handleClientCertificate = (key: string) =>
-    key === ""
-      ? remove(secured.clientCertificate)
-      : set(secured.clientCertificate, key);
   return (
     <>
       <Input.Item label="Encryption" padHelpText={false}>
@@ -102,16 +98,24 @@ export const EncryptionField = ({
         />
       )}
       {transport.type === "tls" && (
-        <Input.Item label="Client certificate" padHelpText={false}>
-          <Certificate.Select
-            value={transport.clientCertificate ?? ""}
-            onChange={handleClientCertificate}
-            defaultName={`${name} client certificate`}
-            rack={rack}
-            allowNone
-            privateKeyRequired
-          />
-        </Input.Item>
+        <Form.Field<certificate.Key | undefined>
+          path={secured.clientCertificate}
+          label="Client certificate"
+          padHelpText={false}
+        >
+          {({ value, onChange }) => (
+            <Certificate.Select
+              value={value ?? ""}
+              onChange={(key) =>
+                key === "" ? remove(secured.clientCertificate) : onChange(key)
+              }
+              defaultName={`${name} client certificate`}
+              rack={rack}
+              allowNone
+              privateKeyRequired
+            />
+          )}
+        </Form.Field>
       )}
     </>
   );

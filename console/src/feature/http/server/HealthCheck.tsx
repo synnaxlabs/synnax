@@ -117,7 +117,7 @@ const RequestFields = (): ReactElement => {
             path={response.pointer}
             label="JSON pointer"
             padHelpText={false}
-            inputProps={POINTER_INPUT_PROPS}
+            required
           />
           <Form.Field
             path={response.expectedValueType}
@@ -190,8 +190,6 @@ export const HealthCheckFields = (): ReactElement => {
 };
 
 const NONE_INPUT_PROPS = { placeholder: "None" } as const;
-
-const POINTER_INPUT_PROPS = { placeholder: "Whole body" } as const;
 
 const MethodField = Form.buildSelectField<xhttp.Method>({
   fieldProps: { label: "Method", padHelpText: false },

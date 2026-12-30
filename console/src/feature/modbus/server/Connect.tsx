@@ -162,8 +162,15 @@ const REQUEST_PATHS = [
 ];
 
 const summarizeRequests: Form.OptionalSectionProps["summarize"] = (get) => {
-  const { maxReadRegisters, maxGap, writeFunction } = get(policyPath).value;
-  return `${maxReadRegisters} registers, gaps up to ${maxGap}, ${writeFunction} writes`;
+  const { maxReadRegisters, maxGap, writeFunction, maskWriteSupported } =
+    get(policyPath).value;
+  const parts = [
+    `${maxReadRegisters} registers`,
+    `gaps up to ${maxGap}`,
+    `${writeFunction} writes`,
+  ];
+  if (maskWriteSupported) parts.push("mask writes");
+  return parts.join(", ");
 };
 
 const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {

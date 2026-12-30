@@ -29,7 +29,7 @@ import { Text } from "@/text";
 export interface OptionalSectionProps extends PropsWithChildren {
   title: string;
   /** The paths of the fields in the section. */
-  paths: deep.Target<any>[];
+  paths: deep.Target<unknown>[];
   /** Says what the fields hold now, in a few words, such as "1s timeout". */
   summarize: (get: ContextValue["get"]) => string;
   /** The values of a new form. A field that differs from them counts as changed. */
