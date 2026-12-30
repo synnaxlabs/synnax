@@ -44,9 +44,9 @@ const (
 	// maxDelay stays under the 5 second read timeout of the Python client, which sends
 	// a request that times out again.
 	maxDelay = 4 * time.Second
-	// maxWait is the longest wait for a place. With the 2 seconds that a check can wait
+	// maxWait is the longest wait for a place. With the 3 seconds that a check can wait
 	// for a hash slot, it also stays under that timeout.
-	maxWait = 2500 * time.Millisecond
+	maxWait = 1500 * time.Millisecond
 	// memory is how long a failure counts after the last one.
 	memory = 15 * time.Minute
 )
@@ -138,7 +138,7 @@ func New(cfgs ...Config) (*Throttle, error) {
 
 // Check runs check, a check of the password of username, and returns its error. First
 // it takes a place of the username on the remote network of ctx, and one of the
-// network. With no free place, Check waits for one for up to 2.5 seconds since the
+// network. With no free place, Check waits for one for up to 1.5 seconds since the
 // call, and then runs check without it, so a correct password always gets its answer.
 // It returns the error of ctx, and runs no check, when ctx ends in that wait.
 //
