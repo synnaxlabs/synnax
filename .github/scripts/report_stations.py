@@ -10,7 +10,8 @@
 """Prints the problems that the jobs of check.stations.yaml found.
 
 A difference and a station that could not be read get different words. Prints nothing
-about a station that a hardware test kept from its check.
+about a station that a hardware test kept from its check, unless the test blocks the
+station for too long or the runner of the station is offline.
 
 Usage: report_stations.py. NEEDS holds the `needs` context of the job as JSON. Exits
 with 1 when there is a problem.
@@ -20,6 +21,7 @@ import json
 import os
 import sys
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 JOBS = {
@@ -33,10 +35,19 @@ JOBS = {
 """The stations of each job by the output that holds their problems. The first station
 of a job runs it."""
 
+SHARED = "network"
+"""The job whose stations the hardware tests use."""
 
-def report(needs: Mapping[str, Any]) -> list[str]:
+BLOCKED = timedelta(hours=4)
+"""How long a hardware test may keep the check away without a report. A run with its
+build takes up to about 3.5 hours."""
+
+
+def report(needs: Mapping[str, Any], now: datetime) -> list[str]:
     """Returns one line for the differences and one for the failed reads, if any."""
     plan = needs["plan"]
+    since = plan["outputs"].get("since")
+    blocked = bool(since) and now - datetime.fromisoformat(since) >= BLOCKED
     differs: list[str] = []
     unread: list[str] = []
     for job, stations in JOBS.items():
@@ -48,11 +59,18 @@ def report(needs: Mapping[str, Any]) -> list[str]:
                 unread += [f"{host}: {text}" for text in problems["unread"]]
             elif plan["result"] != "success":
                 unread.append(f"{host}: the check could not start")
-            elif "true" in (plan["outputs"].get("busy"), outputs.get("busy")):
-                continue
             elif plan["outputs"].get(job) != "true":
                 runner = next(iter(stations.values()))
                 unread.append(f"{host}: the runner on {runner} is offline")
+            elif job == SHARED and blocked:
+                unread.append(
+                    f"{host}: a hardware test has waited or run since {since}"
+                )
+            elif job == SHARED and "true" in (
+                plan["outputs"].get("busy"),
+                outputs.get("busy"),
+            ):
+                continue
             else:
                 unread.append(f"{host}: its check did not finish")
     lines = []
@@ -71,7 +89,7 @@ def report(needs: Mapping[str, Any]) -> list[str]:
 
 
 def main() -> None:
-    lines = report(json.loads(os.environ["NEEDS"]))
+    lines = report(json.loads(os.environ["NEEDS"]), datetime.now(UTC))
     print("\n".join(lines) or "No problem found.")
     sys.exit(1 if lines else 0)
 

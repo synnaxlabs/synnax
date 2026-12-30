@@ -9,7 +9,8 @@
 
 # Compares the software of the hardware test stations with infra/hitl-stations once a day.
 # It only reads. It stays out of the hitl concurrency group, where its run would cancel
-# a hardware test that waits. It does nothing while a hardware test runs or waits.
+# a hardware test that waits. It leaves the stations of the hardware tests alone while
+# one runs or waits, and reports a test that blocks them for hours.
 #
 # synnax-server-1 also reads the stations on its network. The cRIO is not checked, as the
 # station's only login to it is the administrator.
@@ -39,6 +40,7 @@ jobs:
       contents: read
     outputs:
       busy: ${{ steps.busy.outputs.busy }}
+      since: ${{ steps.busy.outputs.since }}
       network: ${{ steps.runners.outputs.network }}
       mac: ${{ steps.runners.outputs.mac }}
     steps:
@@ -56,13 +58,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: .github/scripts/hitl_busy.sh | tee -a "$GITHUB_OUTPUT"
 
-      # GITHUB_TOKEN cannot read the runners.
+      # GITHUB_TOKEN cannot read the runners. The runner of synnax-server-1 belongs to
+      # the organization, and those of synnax-server-3 belong to the repository.
       - name: Create an App token
         id: token
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RUNNERS_GH_CLIENT_ID }}
           private-key: ${{ secrets.RUNNERS_GH_APP_KEY }}
+          owner: ${{ github.repository_owner }}
           permission-administration: read
           permission-organization-self-hosted-runners: read
 
@@ -121,7 +125,7 @@ jobs:
           $busy = & "$env:ProgramFiles\Git\bin\bash.exe" .github/scripts/hitl_busy.sh
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Output $busy
-          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "$busy`n")
+          [IO.File]::AppendAllLines($env:GITHUB_OUTPUT, [string[]]$busy)
 
       - name: Check synnax-server-1
         id: server_1
@@ -156,7 +160,8 @@ jobs:
   mac:
     name: Check synnax-server-3
     needs: plan
-    if: needs.plan.outputs.busy == 'false' && needs.plan.outputs.mac == 'true'
+    # No hardware test uses this station, so a busy one does not hold it back.
+    if: needs.plan.outputs.mac == 'true'
     runs-on: [self-hosted, macos-build-bot]
     timeout-minutes: 10
     permissions:
