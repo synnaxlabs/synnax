@@ -183,11 +183,12 @@ Channel struct {
   `x/go/validate/identifier.go:18`). A name is valid UTF-8, is not empty after trimming,
   and holds no `.` and no character that shows as nothing or as a space other than
   U+0020: the categories `Cc`, `Cf`, `Zl`, `Zp`, and `Zs` except U+0020, the default
-  ignorable code points, and U+2800 (Braille pattern blank). Look-alike letters of two
-  scripts are out of scope. `PT-FU-01` and `Stand A` are legal. Group's folder writer
-  checks the rule on each create, rename, and move of a folder of scope `channel`,
-  through a check per scope that `layer.go` injects, so `group` imports nothing of
-  `channel`. Other folder types take no rule, as on `main`.
+  ignorable code points, and U+2800 (Braille pattern blank). The name of a channel also
+  does not start or end with a space, and the upgrade trims a stored one. Look-alike
+  letters of two scripts are out of scope. `PT-FU-01` and `Stand A` are legal. Group's
+  folder writer checks the rule on each create, rename, and move of a folder of scope
+  `channel`, through a check per scope that `layer.go` injects, so `group` imports
+  nothing of `channel`. Other folder types take no rule, as on `main`.
 - **One form**: The Core stores a name in NFC: it normalizes a name on write and a
   lookup string on read (`x/go/go.mod:26`). Two names are the same when their bytes are.
 - **One rule for every Core**: Channel folder names take the rule from Phase 6, and
@@ -1147,9 +1148,8 @@ another purpose heals by default, and only the dialog shows it.
 
 ## 7 Open questions
 
-1. Refuse leading and trailing spaces in a name. The lock bans three classes only.
-2. A cap on name length (none today), and the `description` cap of 1,024 characters.
-3. The place of the quotes group (Phases 5, 8, and 42) in the order.
+1. A cap on name length (none today), and the `description` cap of 1,024 characters.
+2. The place of the quotes group (Phases 5, 8, and 42) in the order.
 
 ## 8 What this RFC does not cover
 

@@ -33,7 +33,7 @@ const writerCreateGrowth = 5_000
 // BenchmarkWriterCreate measures a create of a batch of virtual channels in a table
 // that holds 1,000 to 6,000 channels.
 func BenchmarkWriterCreate(b *testing.B) {
-	for _, batch := range []int{1, 100} {
+	for _, batch := range []int{1, 100, 1_000} {
 		b.Run(fmt.Sprintf("batch=%d", batch), func(b *testing.B) {
 			env := newBenchEnv(b, 1_000)
 			b.Cleanup(func() { env.close(b) })

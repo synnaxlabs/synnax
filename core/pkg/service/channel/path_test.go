@@ -179,6 +179,16 @@ var _ = Describe("Paths", Ordered, func() {
 			)).To(Equal(composed + "_2"))
 		})
 
+		It("Should remove the spaces at the ends of the name", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			Expect(x.svc.FreeName(
+				ctx, x.db, nil, channel.Place{Name: " " + name + " "}, nil,
+			)).To(Equal(name))
+			Expect(x.svc.FreeName(
+				ctx, x.db, nil, channel.Place{Name: name + " "}, set.New(name),
+			)).To(Equal(name + "_2"))
+		})
+
 		It("Should step over the promised names", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			promised := set.New(name, name+"_2", top.Name+"_2")

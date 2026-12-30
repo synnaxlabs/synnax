@@ -193,12 +193,17 @@ func (c *clash) metricsFolder(index string) int {
 
 // base returns the name that the suffix of a moved item starts from: the rewrite of its
 // old name when a name pass renamed it, empty when that rewrite is empty, or else name.
-func (c *clash) base(id resource.ID, name, empty string) string {
+// sanitize is the rewrite of that name pass.
+func (c *clash) base(
+	id resource.ID,
+	name, empty string,
+	sanitize func(string) string,
+) string {
 	old, ok := c.from[id]
 	if !ok {
 		return normalizeName(name)
 	}
-	if rewritten := sanitizeName(old); rewritten != "" {
+	if rewritten := sanitize(old); rewritten != "" {
 		return rewritten
 	}
 	return empty
@@ -210,7 +215,12 @@ func (c *clash) moveChannel(
 	parent group.Key,
 	reason Reason,
 ) error {
-	first := c.base(ch.ResourceID(), ch.Name, "channel_"+ch.Key().String())
+	first := c.base(
+		ch.ResourceID(),
+		ch.Name,
+		"channel_"+ch.Key().String(),
+		sanitizeChannelName,
+	)
 	name := FreeName(first, func(name string) bool {
 		return c.names.Contains(name) ||
 			c.siblings.Contains(sibling{group: parent, name: name})
@@ -233,7 +243,7 @@ func (c *clash) moveChannel(
 func (c *clash) moveFolder(ctx context.Context, i int, reason Reason) error {
 	f, parent := c.folders[i], c.at[i].group
 	name := FreeName(
-		c.base(f.ResourceID(), f.Name, "folder"),
+		c.base(f.ResourceID(), f.Name, "folder", sanitizeName),
 		func(name string) bool {
 			return c.siblings.Contains(sibling{group: parent, name: name})
 		},

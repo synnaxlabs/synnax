@@ -49,6 +49,8 @@ const (
 	// member of the module of that name, which a stored Arc reads. A path through the
 	// folder would also name the member.
 	ReasonModule
+	// ReasonOuterSpace is a channel name that started or ended with whitespace.
+	ReasonOuterSpace
 )
 
 // renameReason returns why a name pass renames a resource that holds name: what in name

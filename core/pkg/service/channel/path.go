@@ -285,8 +285,10 @@ func (s *Service) VacantPlace(
 
 // FreeName returns the name that a new channel can take in place p of project, or of
 // the Core-wide part when project is nil: the name of p, or the name with _2, _3, and
-// so on when a channel, folder, or tombstone holds it. It steps over the names of
-// promised, which are in the form that FreeName returns.
+// so on when a channel, folder, or tombstone holds it. It removes the spaces at the
+// ends of the name, and steps over the names of promised, which are in the form that
+// FreeName
+// returns.
 func (s *Service) FreeName(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -294,7 +296,7 @@ func (s *Service) FreeName(
 	p Place,
 	promised set.Set[string],
 ) (string, error) {
-	p.Name = normalizeName(p.Name)
+	p.Name = strings.TrimSpace(normalizeName(p.Name))
 	at := placeOf(Channel{Name: p.Name, Group: p.Group, Project: project})
 	if !promised.Contains(p.Name) {
 		held, err := s.placeHeld(ctx, snap, at)
