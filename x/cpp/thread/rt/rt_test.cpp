@@ -12,10 +12,20 @@
 #include <sstream>
 
 #include "gtest/gtest.h"
+#if defined(__linux__)
+#include "absl/log/scoped_mock_log.h"
+#include "gmock/gmock.h"
+#include <sched.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#endif
 
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/thread/rt/rt.h"
+#if defined(__linux__)
+#include "x/cpp/testutil/syscall.h"
+#endif
 
 namespace x::thread::rt {
 TEST(RTConfigTest, DefaultConfig) {
@@ -96,6 +106,54 @@ TEST(RTConfigTest, ApplyWithMMCSS) {
     cfg.use_mmcss = true;
     apply_config(cfg);
 }
+
+#if defined(__linux__)
+/// @brief it should warn about each setting that the system refuses, and go on to the
+/// next one. The spec leaves out the memory lock, as ASan replaces mlockall.
+TEST(RTConfigTest, WarnsAboutEachRefusedSetting) {
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    for (const auto *line: {
+             "Failed to set SCHED_FIFO priority 50: Operation not permitted",
+             "failed to set timer slack: Invalid argument",
+         })
+        EXPECT_CALL(
+            log,
+            Log(absl::LogSeverity::kWarning, testing::_, testing::HasSubstr(line))
+        );
+    log.StartCapturingLogs();
+    testutil::with_refused(
+        {
+            {.call = SYS_sched_setscheduler, .err = EPERM},
+            {.call = SYS_prctl, .err = EINVAL, .value = PR_SET_TIMERSLACK},
+        },
+        [] { apply_config({.enabled = true, .priority = 50}); }
+    );
+}
+
+/// @brief it should warn about a core that the host does not have, and leave the thread
+/// on the cores it had.
+TEST(RTConfigTest, KeepsTheCoresWhenTheCoreIsMissing) {
+    constexpr int MISSING = CPU_SETSIZE - 1;
+    cpu_set_t before;
+    ASSERT_EQ(sched_getaffinity(0, sizeof(before), &before), 0);
+    if (CPU_ISSET(MISSING, &before)) GTEST_SKIP() << "the host has every core";
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(
+        log,
+        Log(absl::LogSeverity::kWarning,
+            testing::_,
+            testing::HasSubstr(
+                "Failed to set CPU affinity to core 1023: "
+                "Invalid argument"
+            ))
+    );
+    log.StartCapturingLogs();
+    apply_config({.cpu_affinity = MISSING});
+    cpu_set_t after;
+    ASSERT_EQ(sched_getaffinity(0, sizeof(after), &after), 0);
+    EXPECT_TRUE(CPU_EQUAL(&before, &after));
+}
+#endif
 
 TEST(RTConfigTest, HasRTSupportReturns) {
     [[maybe_unused]] bool supported = has_support();

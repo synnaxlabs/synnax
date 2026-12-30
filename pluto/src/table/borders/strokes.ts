@@ -83,6 +83,9 @@ export const showEdges = ({ x, y }: Strokes, covered: Covered): Strokes => {
 
 const OUTLINE: Stroke = { style: "solid", width: 2, grid: false };
 
+const emptyLanes = (count: number, length: number): Strokes["x"] =>
+  Array.from({ length: count }, () => new Array<undefined>(length).fill(undefined));
+
 /**
  * @returns one line round the selected cells.
  * @param covered - A selected cell there has no line at its near edge, which is the one
@@ -93,13 +96,29 @@ export const outline = (
   selected: string[],
   covered: Covered = {},
 ): Strokes => {
+  const height = rows.length;
+  const width = rows[0]?.cells.length ?? 0;
+  if (width === 0) return { x: [], y: [] };
+  const strokes: Strokes = {
+    x: emptyLanes(height + 1, width),
+    y: emptyLanes(width + 1, height),
+  };
   const keys = new Set(selected);
-  return collect(rows, ({ direction, index, before, after }) => {
-    const first = before != null && keys.has(before.cell.key);
-    const second = after != null && keys.has(after.cell.key);
-    const isCovered = index === covered[direction === "x" ? "y" : "x"];
-    return first === second || (second && isCovered) ? undefined : OUTLINE;
-  });
+  const isSelected = (y: number, x: number): boolean => {
+    const cell = rows[y]?.cells[x];
+    return cell != null && keys.has(cell.key);
+  };
+  // Only a selected cell has an edge to draw, so the rest of a table costs little.
+  rows.forEach(({ cells }, y) =>
+    cells.forEach(({ key }, x) => {
+      if (!keys.has(key)) return;
+      if (y !== covered.y && !isSelected(y - 1, x)) strokes.x[y][x] = OUTLINE;
+      if (!isSelected(y + 1, x)) strokes.x[y + 1][x] = OUTLINE;
+      if (x !== covered.x && !isSelected(y, x - 1)) strokes.y[x][y] = OUTLINE;
+      if (!isSelected(y, x + 1)) strokes.y[x + 1][y] = OUTLINE;
+    }),
+  );
+  return strokes;
 };
 
 /**

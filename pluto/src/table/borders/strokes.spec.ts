@@ -160,6 +160,25 @@ describe("Borders", () => {
         [false, null],
       ]);
     });
+
+    it("should draw a line round each of two cells that touch at a corner", () => {
+      const { x, y } = Borders.outline(createRows(), ["a1", "b2"]);
+      expect(x.map(isGrid)).toEqual([
+        [false, null],
+        [false, false],
+        [null, false],
+      ]);
+      expect(y.map(isGrid)).toEqual([
+        [false, null],
+        [false, false],
+        [null, false],
+      ]);
+    });
+
+    it("should draw nothing with no selected cell", () => {
+      const { x, y } = Borders.outline(createRows(), []);
+      expect([...x, ...y].flat().every((stroke) => stroke == null)).toBe(true);
+    });
   });
 
   describe("showEdges", () => {

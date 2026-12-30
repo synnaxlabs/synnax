@@ -10,9 +10,9 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <functional>
 #include <string>
+#include <system_error>
 
 #include <sys/select.h>
 #include <termios.h>
@@ -41,7 +41,8 @@ bool readable(const int fd, const int timeout_us) {
 x::errors::Error PseudoTerminal::open() {
     if (openpty(&this->controller, &this->terminal, nullptr, nullptr, nullptr) == -1)
         return x::errors::Error(
-            "Failed to open a pseudo-terminal: " + std::string(strerror(errno))
+            "Failed to open a pseudo-terminal: " +
+            std::generic_category().message(errno)
         );
     termios tios{};
     tcgetattr(this->terminal, &tios);
