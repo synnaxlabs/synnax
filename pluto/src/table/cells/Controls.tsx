@@ -146,6 +146,8 @@ const useSettable = (variant: Variant, props: UseCommandProps): UseSettableRetur
 interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   variant: Variant;
   deleted: boolean;
+  /** What a copy of the cell gives. A state before the control gives its own. */
+  text?: string;
   /** What the cell shows before its control. */
   state?: ReactNode;
   /** The problems of the state, when no state shows before the control. */
@@ -159,12 +161,14 @@ const Frame = ({
   variant,
   cellKey,
   deleted,
+  text,
   state,
   problems,
   controlRef,
   children,
 }: FrameProps): ReactElement => {
   const editable = useEditable();
+  useShownText(cellKey, deleted ? undefined : text);
   const faded = Problem.useIsFaded(cellKey);
   return (
     <Content kind="control" faded={faded}>
@@ -202,7 +206,7 @@ const Frame = ({
 /** Button is a cell that sends a command on a press. */
 export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElement => {
   const { cellKey, commandChannel, mode, onClickDelay, label } = props;
-  const resolve = Color.useResolve();
+  const [fillColor] = Color.useValues([props.fillColor]);
   const { deleted, disabled, guard } = useCommand("button", props);
   const handlers = BaseButton.use({
     aetherKey: cellKey,
@@ -216,7 +220,7 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
         {...handlers}
         mode={mode}
         onClickDelay={onClickDelay}
-        fillColor={resolve(props.fillColor)}
+        fillColor={fillColor}
         size="small"
         full="x"
         justify="center"
@@ -242,7 +246,7 @@ const SWITCH_STATES: Options.State[] = [OFF, ON];
 export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElement => {
   const { cellKey, commandChannel, stateChannel, stalenessTimeout, onClickDelay } =
     props;
-  const resolve = Color.useResolve();
+  const [fillColor] = Color.useValues([props.fillColor]);
   const { deleted, lost, disabled, guard, value, send } = useSettable("switch", props);
   const { key, unmatched, stale, received } = StateIndicator.use({
     aetherKey: stateKey(cellKey),
@@ -251,7 +255,6 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
     stalenessTimeout,
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
-  useShownText(cellKey, state?.name);
   const channel = commandChannel.toString();
   const lastSent = Command.useLastSent({ reported: { [channel]: value }, lost });
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
@@ -266,13 +269,14 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
     if (state == null || pending) ask();
     else sendAndRecord(state === ON ? OFF.value : ON.value);
   };
-  const tint = color.rgbaString(resolve(props.fillColor));
+  const tint = color.rgbaString(fillColor);
   const style: CSSProperties = { [COLOR]: tint };
   return (
     <Frame
       {...props}
       variant="switch"
       deleted={deleted}
+      text={state?.name}
       problems={
         <Problems
           cellKey={cellKey}
@@ -379,23 +383,23 @@ const NumberState = (props: NumberStateProps): ReactElement => {
 export const Setpoint = (
   props: VariantProps<table.SetpointCellConfig>,
 ): ReactElement => {
-  const { cellKey, units, level, onClickDelay } = props;
-  const resolve = Color.useResolve();
+  const { units, level, onClickDelay } = props;
+  const [fillColor] = Color.useValues([props.fillColor]);
   const { deleted, disabled, value, send } = useSettable("setpoint", props);
   const hasState = showsState(props, MIN_WIDTHS.setpoint);
-  useShownText(cellKey, hasState ? undefined : value?.toString());
   return (
     <Frame
       {...props}
       variant="setpoint"
       deleted={deleted}
+      text={hasState ? undefined : value?.toString()}
       state={hasState && <NumberState {...props} />}
     >
       <Command.NumberField
         value={value}
         onSend={send}
         units={box.width(props.box) < MIN_WIDTHS.setpoint ? undefined : units}
-        fillColor={resolve(props.fillColor)}
+        fillColor={fillColor}
         size={Component.TEXT_LEVEL_SIZES[level]}
         level={level}
         disabled={disabled}
@@ -460,28 +464,25 @@ const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement 
  * last commanded state, and the state that the device reports shows beside it.
  */
 export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
-  const { cellKey, enumeration, onClickDelay } = props;
-  const resolve = Color.useResolve();
+  const { enumeration, onClickDelay } = props;
+  const [fillColor] = Color.useValues([props.fillColor]);
   const { states: options } = Options.use(enumeration);
   const { deleted, disabled, value, send } = useSettable("select", props);
   const sent = options.find((o) => o.value === value);
   const hasState = showsState(props, MIN_WIDTHS.select);
-  useShownText(
-    cellKey,
-    hasState || sent == null ? undefined : Options.optionName(sent),
-  );
   return (
     <Frame
       {...props}
       variant="select"
       deleted={deleted}
+      text={hasState || sent == null ? undefined : Options.optionName(sent)}
       state={hasState && <OptionState {...props} />}
     >
       <Command.SelectField
         value={sent?.key ?? null}
         options={options}
         onSend={send}
-        fillColor={resolve(props.fillColor)}
+        fillColor={fillColor}
         size="small"
         level="h5"
         disabled={disabled}

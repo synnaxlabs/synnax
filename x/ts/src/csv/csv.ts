@@ -128,13 +128,18 @@ export const parseBlock = (
   let i = 0;
   const readField = (): string => {
     const open = skipSpaces(data, i);
-    const close = data.charAt(open) === '"' ? closingQuoteOf(data, open, delimiter) : -1;
+    const close =
+      data.charAt(open) === '"' ? closingQuoteOf(data, open, delimiter) : -1;
     if (close !== -1) {
       i = skipSpaces(data, close + 1);
       return data.slice(open + 1, close).replaceAll('""', '"');
     }
     const start = i;
-    while (i < data.length && data.charAt(i) !== delimiter && !isLineBreak(data.charAt(i)))
+    while (
+      i < data.length &&
+      data.charAt(i) !== delimiter &&
+      !isLineBreak(data.charAt(i))
+    )
       i++;
     return data.slice(start, i).trim();
   };

@@ -57,9 +57,9 @@ export const Text = ({
   textColor,
 }: VariantProps<table.TextCellConfig>): ReactElement => {
   const editable = useEditable();
-  const resolve = Color.useResolve();
   const t = Theming.use();
-  const text = resolve(textColor) ?? theme.textOn(t, t.colors.text, fill);
+  const [picked] = Color.useValues([textColor]);
+  const text = picked ?? theme.textOn(t, t.colors.text, fill);
   const handleValueChange = (value: string) =>
     onChange({ variant: "text", value, level, weight, textColor });
   const { size, lineHeight } = t.typography[level];

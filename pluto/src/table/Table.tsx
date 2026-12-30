@@ -239,7 +239,7 @@ export const Table = ({
   });
   const { publish, textOf } = useTexts({
     cells: selected,
-    enabled: editable && visible,
+    visible,
     request: requestTexts,
   });
   const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({

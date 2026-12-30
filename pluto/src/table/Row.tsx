@@ -175,13 +175,13 @@ const CoveredCell = memo(
     top,
   }: CoveredCellProps): ReactElement => {
     const selected = Selection.useIsMember(cellKey);
-    const resolve = Color.useResolve();
+    const [fill] = Color.useValues([fillColor]);
     return (
       <Cell.Cell
         cellKey={cellKey}
         box={box.construct(xy.ZERO, { width, height })}
         borderRadius={borderRadius}
-        fill={resolve(fillColor)}
+        fill={fill}
         shift={{ x: shiftX, y: shiftY }}
         left={left}
         top={top}
@@ -225,7 +225,7 @@ const VariantCell = memo(
   }: VariantCellProps): ReactElement => {
     const selected = Selection.useIsMember(cellKey);
     const dispatch = useSingleDispatch();
-    const resolve = Color.useResolve();
+    const [fill] = Color.useValues([fillColor]);
     const { path } = Aether.useUnidirectional({
       aetherKey: cellKey,
       type: aetherTable.Cell.TYPE,
@@ -241,7 +241,6 @@ const VariantCell = memo(
     const own = box.construct(xy.ZERO, { width, height });
     const b = area == null ? own : box.construct(xy.ZERO, area);
     const shift = { x: shiftX, y: shiftY };
-    const fill = resolve(fillColor);
     const handleChange = (next: table.CellConfig) => {
       dispatch(table.setChanged({ row, key: cellKey, base: config, next }));
     };

@@ -27,16 +27,20 @@ import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { Color } from "@/color";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { ValueFactory } from "@/table/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -112,6 +116,8 @@ describe("Table", () => {
         ...value.REGISTRY,
         ...bandStrip.REGISTRY,
         ...setpoint.REGISTRY,
+        ...button.REGISTRY,
+        ...stateIndicator.REGISTRY,
       },
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
@@ -775,7 +781,8 @@ describe("Table", () => {
     // keys of the cells whose content renders for each new set of props.
     const renderCounted = async (
       props: Partial<Table.TableProps>,
-      variant: "text" | "readout" = "text",
+      variant: Cell.Variant = "text",
+      fillColor?: clientColor.Ref,
     ) => {
       const project = await client.projects.create({ name: `renders ${id.create()}` });
       const { key: tableKey } = await client.tables.create({
@@ -783,7 +790,11 @@ describe("Table", () => {
         name: "renders_table",
         rows: INDICES.map((y) => ({
           size: ROW_SIZE,
-          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant } })),
+          cells: INDICES.map((x) => ({
+            key: `${y}${x}`,
+            config: { variant },
+            fillColor,
+          })),
         })),
         columns: INDICES.map(() => ({ size: COL_SIZE })),
       });
@@ -818,7 +829,12 @@ describe("Table", () => {
         expect(await screen.findByText("edited")).toBeTruthy();
         return [...new Set(rendered())];
       };
-      return { rerender: rerenderWith, edit };
+      const renderedFor = (change: () => void): string[] => {
+        cell.mockClear();
+        act(change);
+        return [...new Set(rendered())];
+      };
+      return { rerender: rerenderWith, edit, renderedFor };
     };
 
     it.each([false, true])(
@@ -852,6 +868,35 @@ describe("Table", () => {
       async (key) => {
         const { edit } = await renderCounted({});
         expect(await edit(key)).toEqual([key]);
+      },
+    );
+
+    it.each(Cell.variantZ.options)(
+      "should render no %s cell when a color that no cell uses changes",
+      async (variant) => {
+        const { key } = await client.colors.create({
+          name: id.create(),
+          light: "#123456",
+        });
+        const fill = { type: "fixed", value: color.construct("#ff0000") } as const;
+        const { rerender, renderedFor } = await renderCounted({}, variant, fill);
+        const { result } = renderHook(() => Color.useResultList({}), { wrapper });
+        const light = () => result.current.data?.find((c) => c.key === key)?.light;
+        await waitFor(() => expect(light()).toBeDefined());
+        const next = color.construct("#654321");
+        let sent: Promise<boolean> | undefined;
+        // A control renders again when its state arrives. This flushes such a render,
+        // so the next one comes from the color alone.
+        rerender({});
+        const rendered = renderedFor(() => {
+          sent = client.colors.dispatch(
+            key,
+            clientColor.set({ path: ["light"], value: next }),
+          );
+        });
+        expect(light()).toEqual(next);
+        expect(rendered).toEqual([]);
+        await sent;
       },
     );
 
@@ -917,6 +962,96 @@ describe("Table", () => {
         expect(document.querySelectorAll(".pluto-table-drop__target")).toHaveLength(1);
       });
       expect(cell).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("copying text", () => {
+    const PERIOD = 500;
+
+    // Only the interval that reads the values is under the control of the spec.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    // Renders one selected number, whose channel reads 12.5.
+    const renderNumber = async (props: Partial<Table.TableProps> = {}) => {
+      const channel = await client.channels.create({
+        name: `copied_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const { factory, sources } = TelemTest.createChannels({ [channel.key]: 12.5 });
+      const Wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: {
+          ...aetherTable.REGISTRY,
+          ...value.REGISTRY,
+          ...bandStrip.REGISTRY,
+        },
+        renderContext: recorder,
+        telemFactories: [factory],
+      });
+      const project = await client.projects.create({ name: `copied ${id.create()}` });
+      const config = { ...VALUE_CONFIG, channel: channel.key };
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "copied_table",
+        rows: [{ key: "r0", size: ROW_SIZE, cells: [{ key: "a", config }] }],
+        columns: [{ size: COL_SIZE }],
+      });
+      await loadTable(Wrapper, tableKey);
+      const content = vi.spyOn(Cell.REGISTRY.readout, "Content");
+      const texts = vi.spyOn(aetherTable.Table.prototype, "texts");
+      const { container } = render(
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table editable visible selected={["a"]} {...props} />
+        </Table.Suspended>,
+        { wrapper: Wrapper },
+      );
+      const copy = (): string | undefined => {
+        const data: Record<string, string> = {};
+        const el = container.querySelector(".pluto-table");
+        if (el == null) return undefined;
+        const setData = (type: string, text: string) => (data[type] = text);
+        fireEvent.copy(el, { clipboardData: { setData } });
+        return data["text/plain"];
+      };
+      return {
+        content,
+        texts,
+        copy,
+        copyLater: (): string | undefined => {
+          vi.advanceTimersByTime(PERIOD);
+          return copy();
+        },
+        send: async (sample: number) =>
+          await act(async () => sources.get(channel.key)?.setValue(sample)),
+      };
+    };
+
+    // A table can stop to be editable while the caller still holds a selection.
+    it.each([true, false])(
+      "should give the live number, and render no cell for it, with editable %s",
+      async (editable) => {
+        const { content, copyLater, send } = await renderNumber({ editable });
+        await expect.poll(copyLater).toBe("12.50");
+        content.mockClear();
+        await send(13);
+        await expect.poll(copyLater).toBe("13.00");
+        expect(content).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should read no value while the page or the table is hidden", async () => {
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      const { texts, copyLater } = await renderNumber();
+      await expect.poll(copyLater).toBe("");
+      vi.advanceTimersByTime(10 * PERIOD);
+      expect(texts).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      await expect.poll(copyLater).toBe("12.50");
     });
   });
 
@@ -1733,16 +1868,11 @@ describe("Table", () => {
         const c = await renderSizes([]);
         const handle = c.getByLabelText(`Resize ${name}`);
         await press(handle, 20);
-        // Spec files share one Core, so a named color from another file can render all
-        // cells once. A later move shows what the drag alone renders.
-        let position = 320;
-        await waitFor(async () => {
-          content.mockClear();
-          fireEvent.pointerMove(window, at(++position));
-          await act(scheduler.nextFrame);
-          const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
-          expect(new Set(rendered)).toEqual(new Set(of));
-        });
+        content.mockClear();
+        fireEvent.pointerMove(window, at(321));
+        await act(scheduler.nextFrame);
+        const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
+        expect(new Set(rendered)).toEqual(new Set(of));
       },
     );
 

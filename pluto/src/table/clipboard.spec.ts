@@ -9,6 +9,7 @@
 
 import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Status } from "@synnaxlabs/lyra/status";
 import { color, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ClipboardEvent, PropsWithChildren } from "react";
@@ -122,6 +123,7 @@ describe("table clipboard", () => {
       () => ({
         retrieve: Table.use({ key }),
         clipboard: Table.useClipboard({ key, selected, ...props }),
+        notifications: Status.useNotifications(),
       }),
       { wrapper },
     );
@@ -728,11 +730,46 @@ describe("table clipboard", () => {
       expect(configOf(result.current.retrieve, "a")).toMatchObject(valueCfg("A"));
     });
 
-    it("takes no block past the limit", async () => {
-      const { result, ev, onPaste } = await pasteText({ [TEXT]: "x\n".repeat(5_001) }, [
-        "d",
-      ]);
+    it("plans again when the table changes during the question", async () => {
+      const [ch] = await createChannels(1);
+      let answer = (_: boolean): void => {};
+      const confirmLosses = vi.fn(
+        async () => await new Promise<boolean>((resolve) => (answer = resolve)),
+      );
+      const { result, onPaste } = await pasteText({ [TEXT]: ch.name }, ["a"], {
+        confirmLosses,
+      });
+      await waitFor(() => expect(confirmLosses).toHaveBeenCalledOnce());
+      const { key } = result.current.retrieve;
+      const other = table.setCell({ cell: { key: "a", config: textCfg("new") } });
+      await act(async () => await client.tables.dispatch(key, other));
+      await act(async () => answer(true));
+      await waitFor(() => expect(onPaste).toHaveBeenCalledOnce());
+      expect(configOf(result.current.retrieve, "a")).toMatchObject(textCfg(ch.name));
+    });
+
+    it("takes back the whole paste in one undo", async () => {
+      const { result, onPaste } = await pasteText({ [TEXT]: "1\t2\n3\t4" }, ["i"]);
+      await waitFor(() => expect(onPaste).toHaveBeenCalledOnce());
+      const { key } = result.current.retrieve;
+      expect(result.current.retrieve.rows).toHaveLength(4);
+      expect(result.current.retrieve.columns).toHaveLength(4);
+      await act(async () => await client.tables.undo(key));
+      expect(result.current.retrieve.rows).toHaveLength(3);
+      expect(result.current.retrieve.columns).toHaveLength(3);
+      expect(configOf(result.current.retrieve, "i")).toMatchObject(valueCfg("I"));
+    });
+
+    // A whole column of a spreadsheet has more lines than a call takes arguments.
+    it.each([5_001, 1_000_000])("takes no block of %d lines", async (lines) => {
+      const data = { [TEXT]: "x\n".repeat(lines) };
+      const { result, ev, onPaste } = await pasteText(data, ["d"]);
       expect(ev.defaultPrevented).toBe(true);
+      await waitFor(() =>
+        expect(result.current.notifications.statuses).toMatchObject([
+          { variant: "warning", message: "Too many cells to paste" },
+        ]),
+      );
       expect(onPaste).not.toHaveBeenCalled();
       expect(result.current.retrieve?.rows).toHaveLength(3);
     });

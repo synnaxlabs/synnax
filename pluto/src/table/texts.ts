@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 import { type destructor, TimeSpan } from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
 
@@ -40,8 +41,8 @@ const createTexts = (): Texts => {
 export interface UseTextsProps {
   /** The cells that a copy can take. */
   cells: string[];
-  /** Whether a person can copy them now. */
-  enabled: boolean;
+  /** Whether the table is on screen, where a person can copy them. */
+  visible: boolean;
   request: UseSurfaceReturn["requestTexts"];
 }
 
@@ -53,12 +54,12 @@ export type UseTextsReturn = Pick<Texts, "publish" | "textOf">;
  */
 export const useTexts = ({
   cells,
-  enabled,
+  visible,
   request,
 }: UseTextsProps): UseTextsReturn => {
   const [{ publish, receive, textOf }] = useState(createTexts);
   useEffect(() => {
-    if (!enabled || cells.length === 0) return;
+    if (!visible || cells.length === 0) return;
     let isPending = false;
     let isOver = false;
     const ask = async (): Promise<void> => {
@@ -78,6 +79,6 @@ export const useTexts = ({
       isOver = true;
       clearInterval(timer);
     };
-  }, [cells, enabled, request, receive]);
+  }, [cells, visible, request, receive]);
   return { publish, textOf };
 };

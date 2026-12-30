@@ -179,6 +179,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_GIT_REMOTE, nil
 	case resource.TypeRetentionRule:
 		return Type_TYPE_RETENTION_RULE, nil
+	case resource.TypeTextStyle:
+		return Type_TYPE_TEXT_STYLE, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -293,6 +295,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeGitRemote, nil
 	case Type_TYPE_RETENTION_RULE:
 		return resource.TypeRetentionRule, nil
+	case Type_TYPE_TEXT_STYLE:
+		return resource.TypeTextStyle, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

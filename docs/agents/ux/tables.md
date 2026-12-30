@@ -126,8 +126,9 @@ other.
   names no channel, or several, and a warning lists the names.
 - A list of one column in which each line names one channel can mean two things, so the
   table asks: **Channels** or **Text**. One name alone goes in as text.
-- A list that goes in as channels goes down from the selected cell, as a drop does. An
-  empty line leaves its row alone.
+- A list that goes in as channels goes down from the selected cell, as a drop does. Each
+  line keeps its own row, so a command and its state make two readouts, not one control.
+  An empty line leaves its row alone.
 - A paste of text fills up to 5,000 cells.
 
 ## The fill handle

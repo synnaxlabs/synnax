@@ -120,7 +120,8 @@ export class Cell
 
   /** The value that the cell draws, or an empty string when it draws none. */
   get text(): string {
-    return this.parts.find((part) => part.text != null)?.text ?? "";
+    for (const { text } of this.parts) if (text != null) return text;
+    return "";
   }
 
   layout(ctx: CellLayoutContext): CellLayout | null {

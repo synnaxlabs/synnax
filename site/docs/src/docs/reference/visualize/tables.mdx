@@ -109,7 +109,8 @@ rows freezes too, and one that you move out scrolls again.
 
 ## Change the type of a cell
 
-Press **V** to open the component toolbar. Its **Cells** tab shows each type of cell.
+Press **Alt+B** (**Option+B** on macOS) to open the component toolbar. Its **Cells** tab
+shows each type of cell.
 
 - Drag a type onto a cell. If that cell is one of several selected cells, all of them
   change. The toolbar then opens the **Properties** of what you changed.
@@ -153,7 +154,7 @@ A channel often holds a state as a number, such as 0 for closed and 1 for open. 
 the name in place of the number:
 
 1. Select the readout cell and open its **Telemetry** tab.
-2. Pick an **Enumeration**. To make one, click **New enumeration**.
+2. Pick an **Enumeration**. To make one, click **Create enumeration**.
 
 The cell shows the name of the state, and a bar under it shows the color of the state. A
 value with no name in the enumeration shows as its number. An
@@ -164,7 +165,7 @@ schematic show the same names and colors.
 
 ## Command hardware from a cell
 
-1. Press **V** to open the component toolbar.
+1. Press **Alt+B** (**Option+B** on macOS) to open the component toolbar.
 2. Drag **Button**, **Switch**, **Setpoint**, or **Select** from the **Cells** tab onto
    a cell. A column that is too narrow for the cell gets wider.
 3. On the **Properties** tab, open **Control** and select the **Channel** under
@@ -201,7 +202,8 @@ alignment.
 
 ## Add fills and borders
 
-1. Select one or more cells, then press **V** to open the component toolbar.
+1. Select one or more cells, then press **Alt+B** (**Option+B** on macOS) to open the
+   component toolbar.
 2. To color the cells, pick a **Fill**. Text set to **Auto** turns light or dark so that
    it stays easy to read.
 3. To draw lines, click the edges under **Borders**: outside, between rows, between
@@ -302,7 +304,7 @@ paste brings the text of the cells, not their formats:
 
 To make a table from a channel list, copy the column with the channel names. When each
 line names one channel, the table asks how to paste them. Click **Channels** to get a
-readout or a control for each one, or click **Text** to keep the names.
+readout for each one, or click **Text** to keep the names.
 
 To use the values of a table in another program, copy the cells and paste them there.
 Each cell gives what it shows: its text, its value at the time of the copy, or the name
@@ -364,8 +366,8 @@ this Console window.
 
 ## Reference
 
-Press **V** or double-click the table to open the component toolbar. The header shows
-the type of the selected cell, with **Change** to switch it.
+Press **Alt+B** (**Option+B** on macOS) or double-click the table to open the component
+toolbar. The header shows the type of the selected cell, with **Change** to switch it.
 
 Every cell has these fields. The sizes are on the **Arrange** tab, and the others are on
 the **Style** tab.
@@ -402,7 +404,7 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
 | Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
-| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 5 s.    |
+| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 30 s.   |
 | Style     |           | Text, Size       | The color and the size of the value.                                                   |
 | Style     |           | Alignment        | Where the value sits in the cell. Default center, or left beside a sparkline.          |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
@@ -427,7 +429,7 @@ What each cell writes is on the [manual control](/reference/control/manual) page
 | Control | Command    | Channel     | All                      | The channel that the Console writes to when an operator uses the cell.                                |
 | Control | Command    | Delay       | Switch, setpoint, select | How long an operator must hold the control before it writes. For a button, it is under **Actuation**. |
 | Control | Actuation  | Mode, Delay | Button                   | **Fire** (the default), **Momentary**, or **Pulse**. A momentary button has no delay.                 |
-| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale indicator. Default 5 s.                    |
+| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale indicator. Default 30 s.                   |
 | Style   | Appearance | Label       | Button                   | The text of the button.                                                                               |
 | Style   | Appearance | Units, Size | Setpoint                 | The units after the number, such as psi, and the size of the text.                                    |
 | Style   | Appearance | Color       | All                      | The color of the control.                                                                             |

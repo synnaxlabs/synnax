@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type RefObject, useRef } from "react";
+import { type RefObject, useRef, useState } from "react";
+
+import { createCopies, useCopies } from "@/clipboard/Provider";
 
 /** Props for {@link useTriggers}. */
 export interface UseTriggersProps {
@@ -51,11 +53,6 @@ const readText = async (): Promise<string | null> => {
   }
 };
 
-interface Copied {
-  payload: string;
-  text?: string;
-}
-
 // Raises a flag for one call, also when the call throws.
 const withFlag = (flag: RefObject<boolean>, call: () => void): void => {
   flag.current = true;
@@ -69,7 +66,8 @@ const withFlag = (flag: RefObject<boolean>, call: () => void): void => {
 /**
  * Fires the clipboard events of an element from a menu. The handlers of the element do
  * the work, as they do for the keys. A copy handler calls `remember` with what it
- * writes, and removes the content when `isCutting` is true.
+ * writes, and removes the content when `isCutting` is true. A {@link Provider} shares
+ * the last copy with the other elements in it.
  */
 export const useTriggers = ({
   mime,
@@ -78,7 +76,8 @@ export const useTriggers = ({
   onBlocked,
 }: UseTriggersProps): UseTriggersReturn => {
   const cuttingRef = useRef(false);
-  const copiedRef = useRef<Copied | null>(null);
+  const [own] = useState(createCopies);
+  const copies = useCopies() ?? own;
 
   const exec = (command: "copy" | "paste"): boolean => {
     const el = container?.current;
@@ -109,7 +108,7 @@ export const useTriggers = ({
 
   const pasteText = async (): Promise<void> => {
     const text = await readText();
-    const copied = copiedRef.current;
+    const copied = copies.get(mime);
     // A web page can read only the text, so the same text means that the last copy is
     // still on the clipboard.
     if (text != null && text !== copied?.text) fire(TEXT, text);
@@ -119,17 +118,19 @@ export const useTriggers = ({
 
   const paste = (): void => {
     if (container?.current == null || exec("paste")) return;
-    if (takesText) void pasteText();
-    else if (copiedRef.current != null) fire(mime, copiedRef.current.payload);
+    if (takesText) {
+      void pasteText();
+      return;
+    }
+    const copied = copies.get(mime);
+    if (copied != null) fire(mime, copied.payload);
   };
 
   return {
     copy: () => void exec("copy"),
     cut,
     paste,
-    remember: (payload, text) => {
-      copiedRef.current = { payload, text };
-    },
+    remember: (payload, text) => copies.set(mime, { payload, text }),
     isCutting: () => cuttingRef.current,
   };
 };
