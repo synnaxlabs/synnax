@@ -113,7 +113,7 @@ const cursorZSchema = z.object({
   /** key is the key of the controller at the position. */
   key: keyZ,
   /** name is the name of the controller at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -147,7 +147,7 @@ const controllerZSchema = z.object({
   /** rack is the key of the rack whose Driver connects to the controller. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** name is a human-readable name for the controller. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ.min(1, "Name is required"),
   /**
    * address is the address of the controller, or of the Ethernet module in its chassis.
    * An absent port takes 44818.

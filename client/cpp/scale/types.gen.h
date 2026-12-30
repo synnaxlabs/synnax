@@ -19,6 +19,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/curve/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -79,7 +80,7 @@ struct Scale {
     /// @brief key is the key of the scale.
     Key key;
     /// @brief name is the name of the scale.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief raw_unit is the unit of the raw readings that the scale takes, such as V.
     std::string raw_unit = "";
     /// @brief scaled_unit is the unit of the scaled values that the scale gives, such
@@ -162,7 +163,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the scale at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -11,6 +11,7 @@ import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 
 Key = uuid {
@@ -133,8 +134,9 @@ Port struct {
     rack    rack.Key                  {
         @doc value "is the key of the rack whose Driver opens the port."
     }
-    name    string                    {
-        @doc value "is a human-readable name for the port."
+    name    resource.Name             {
+        @doc value           "is a human-readable name for the port."
+        @validate min_length 1
     }
     path    string                    {
         @doc value "is the path that opens the port, such as /dev/ttyUSB0 or COM3."

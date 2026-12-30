@@ -21,13 +21,16 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern1 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = v1.Key
@@ -366,7 +369,7 @@ type Device struct {
 	// Rack is the key of the rack the device is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Serial is the serial number of the device. Absent on simulated hardware.
 	Serial *string `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
@@ -409,13 +412,16 @@ type Device struct {
 func (d Device) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", d.Name)
+	if d.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(d.Name)), "Name must contain text and must not start or end with a space")
+	}
 	if d.Serial != nil {
 		v.NotEmptyString("serial", *d.Serial)
 	}
 	v.NotEmptyString("resource_name", d.ResourceName)
 	v.NotEmptyString("model", d.Model)
 	if d.Identifier != nil {
-		v.Ternary("identifier", !validatePattern0.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+		v.Ternary("identifier", !validatePattern1.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	}
 	if d.Hardware != nil {
 		v.Exec(func() error { return validate.PathedError(d.Hardware.Validate(), "hardware") })

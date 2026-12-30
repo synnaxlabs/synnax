@@ -21,6 +21,7 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
 )
 from synnax.resource import ID
@@ -153,7 +154,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -203,7 +204,7 @@ class Controller(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     address: net.Address
     path: str = Field(
         pattern="^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$",

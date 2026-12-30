@@ -10,6 +10,7 @@
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/patch"
@@ -25,13 +26,13 @@ Chassis struct {
         @doc value "uniquely identifies the chassis."
         @key
     }
-    rack          rack.Key     {
+    rack          rack.Key      {
         @doc value     "is the key of the rack the chassis is connected to."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name          string       {
+    name          resource.Name {
         @doc value     "is a human-readable name for the chassis."
         @filter
         @index sibling project
@@ -40,33 +41,7 @@ Chassis struct {
         @patch
         @search
     }
-    serial        string = "" {
-        @doc value    """
-            is the serial number of the chassis. Empty on simulated hardware.
-        """
-        @filter
-        @index lookup
-        @patch
-    }
-    resource_name string       {
-        @doc value    """
-            is the NI-MAX resource name of the chassis, a GUID that survives renames.
-        """
-        @filter
-        @index lookup
-        @patch
-    }
-    model         string       {
-        @doc value "is the product name of the chassis."
-        @filter
-        @patch
-    }
-    status        Status?      {
-        @doc value  "is the current operational status of the chassis."
-        @go marshal omit
-        @include
-    }
-    group         group.Key?   {
+    group         group.Key?    {
         @cpp omit
         @doc value     "is the group the chassis sits in, if any."
         @group pinned
@@ -75,7 +50,7 @@ Chassis struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project       project.Key? {
+    project       project.Key?  {
         @cpp omit
         @doc value     """
             is the project that holds the chassis. Absent when the chassis is global.
@@ -85,6 +60,32 @@ Chassis struct {
         @ref kind      place
         @ref on_delete cascade
         @ref owner
+    }
+    serial        string = "" {
+        @doc value    """
+            is the serial number of the chassis. Empty on simulated hardware.
+        """
+        @filter
+        @index lookup
+        @patch
+    }
+    resource_name string        {
+        @doc value    """
+            is the NI-MAX resource name of the chassis, a GUID that survives renames.
+        """
+        @filter
+        @index lookup
+        @patch
+    }
+    model         string        {
+        @doc value "is the product name of the chassis."
+        @filter
+        @patch
+    }
+    status        Status?       {
+        @doc value  "is the current operational status of the chassis."
+        @go marshal omit
+        @include
     }
 
     action Create {

@@ -24,6 +24,7 @@ import (
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
@@ -37,6 +38,8 @@ import (
 var validatePattern0 = regexp.MustCompile("^([a-zA-Z0-9_-][a-zA-Z0-9._-]{0,248}|[.][a-zA-Z0-9_-][a-zA-Z0-9._-]{0,247}|[.][.][a-zA-Z0-9._-]{1,247})$")
 
 var validatePattern1 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
+
+var validatePattern2 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies a Kafka cluster.
 type Key = uuid.UUID
@@ -452,7 +455,7 @@ type Cluster struct {
 	// Rack is the key of the rack that connects to the cluster.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the cluster.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Brokers are the bootstrap brokers of the cluster. A cluster has at least one, and
 	// a broker with no port takes 9092.
 	Brokers []net.Address `json:"brokers" msgpack:"brokers"`
@@ -500,6 +503,9 @@ func (c *Cluster) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (c Cluster) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", c.Name)
+	if c.Name != "" {
+		v.Ternary("name", !validatePattern2.MatchString(string(c.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.NotEmptySlice("brokers", c.Brokers)
 	for i := range c.Brokers {
 		v.Exec(func() error { return validate.PathedError(c.Brokers[i].Validate(), "brokers", strconv.Itoa(i)) })

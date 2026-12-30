@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/net"
@@ -95,7 +96,7 @@ Controller struct {
         @doc value "uniquely identifies the controller."
         @key
     }
-    rack    rack.Key     {
+    rack    rack.Key      {
         @doc value         """
             is the key of the rack whose Driver connects to the controller.
         """
@@ -104,18 +105,16 @@ Controller struct {
         @ref on_delete     restrict
         @validate required
     }
-    name    string       {
-        @doc value         "is a human-readable name for the controller."
+    name    resource.Name {
+        @doc value     "is a human-readable name for the controller."
         @filter
-        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
-    address net.Address  {
+    address net.Address   {
         @doc value """
             is the address of the controller, or of the Ethernet module in its chassis.
             An absent port takes 44818.
@@ -140,12 +139,12 @@ Controller struct {
         @patch
         @validate unique channel
     }
-    status  Status?      {
+    status  Status?       {
         @doc value  "is the current connection status of the controller."
         @go marshal omit
         @include
     }
-    group   group.Key?   {
+    group   group.Key?    {
         @cpp omit
         @doc value     "is the group the controller sits in, if any."
         @group pinned
@@ -154,7 +153,7 @@ Controller struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project project.Key? {
+    project project.Key?  {
         @cpp omit
         @doc value     """
             is the project that holds the controller. Absent when the controller is

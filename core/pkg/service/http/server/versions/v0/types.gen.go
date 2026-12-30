@@ -25,6 +25,7 @@ import (
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
@@ -40,7 +41,9 @@ var validatePattern0 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
 var validatePattern1 = regexp.MustCompile("^[^?#[:space:]]*$")
 
-var validatePattern2 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
+var validatePattern2 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern3 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
 
 // Key uniquely identifies an HTTP server.
 type Key = uuid.UUID
@@ -581,7 +584,7 @@ type Server struct {
 	// Rack is the key of the rack whose Driver connects to the server.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Transport is how the Driver connects to the server: in plain text or over TLS.
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
 	// Address is the address of the server. An absent port takes 443 over TLS and 80 in
@@ -646,7 +649,10 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (s Server) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", s.Name)
-	v.Ternary("base_path", !validatePattern2.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern2.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
+	v.Ternary("base_path", !validatePattern3.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", s.Timeout, 10000000)
 	v.LessThanEq("timeout", s.Timeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 1)

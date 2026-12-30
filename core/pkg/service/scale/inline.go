@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"go.uber.org/zap"
 )
 
@@ -82,9 +83,11 @@ func (s *Service) LiftInline(
 			)
 			continue
 		}
+		key := uuid.New()
 		sc := Scale{
-			Key:        uuid.New(),
-			Name:       name,
+			Key: key,
+			// A stored channel name can start or end with a space.
+			Name:       resource.CleanName(name, "Scale", key.String()),
 			RawUnit:    cmp.Or(old.RawUnit, in.Unit),
 			ScaledUnit: old.ScaledUnit,
 			Curve:      *old.Curve,

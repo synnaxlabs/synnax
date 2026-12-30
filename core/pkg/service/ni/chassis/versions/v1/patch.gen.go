@@ -20,16 +20,16 @@ func (cv *Chassis) Patch(c patch.Cursor) error {
 		return patch.Value(&cv.Rack, c.Next())
 	case "name":
 		return patch.Value(&cv.Name, c.Next())
+	case "group":
+		return patch.OptionalValue(&cv.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&cv.Project, c.Next())
 	case "serial":
 		return patch.Value(&cv.Serial, c.Next())
 	case "resource_name":
 		return patch.Value(&cv.ResourceName, c.Next())
 	case "model":
 		return patch.Value(&cv.Model, c.Next())
-	case "group":
-		return patch.OptionalValue(&cv.Group, c.Next())
-	case "project":
-		return patch.OptionalValue(&cv.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

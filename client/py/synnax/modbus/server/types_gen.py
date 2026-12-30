@@ -22,6 +22,7 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
 )
 from synnax.resource import ID
@@ -244,7 +245,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class TCPConnection(BaseConnection):
@@ -461,7 +462,7 @@ class Server(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     connection: Connection
     request_policy: RequestPolicy = Field(default_factory=lambda: RequestPolicy())
     reads: Annotated[

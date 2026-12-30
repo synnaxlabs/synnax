@@ -20,6 +20,7 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
 )
 from synnax.resource import ID
@@ -145,7 +146,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -180,25 +181,25 @@ class Chassis(BaseModel):
         key: Uniquely identifies the chassis.
         rack: Is the key of the rack the chassis is connected to.
         name: Is a human-readable name for the chassis.
+        group: Is the group the chassis sits in, if any.
+        project: Is the project that holds the chassis. Absent when the chassis is
+            global.
         serial: Is the serial number of the chassis. Empty on simulated hardware.
         resource_name: Is the NI-MAX resource name of the chassis, a GUID that survives
             renames.
         model: Is the product name of the chassis.
         status: Is the current operational status of the chassis.
-        group: Is the group the chassis sits in, if any.
-        project: Is the project that holds the chassis. Absent when the chassis is
-            global.
     """
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
+    group: group_.Key | None = None
+    project: project_.Key | None = None
     serial: str = ""
     resource_name: str = Field(min_length=1)
     model: str = Field(min_length=1)
     status: Status | None = None
-    group: group_.Key | None = None
-    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

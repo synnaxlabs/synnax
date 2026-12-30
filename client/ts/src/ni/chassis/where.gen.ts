@@ -131,11 +131,11 @@ export const LIST_FIELDS: readonly string[] = [
   "key",
   "rack",
   "name",
+  "group",
+  "project",
   "serial",
   "resource_name",
   "model",
-  "group",
-  "project",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

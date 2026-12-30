@@ -20,6 +20,7 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
 )
 from synnax.resource import ID
@@ -140,7 +141,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -187,7 +188,7 @@ class Master(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     interface: str = Field(min_length=1)
     network_name: str = ""
     slaves: list[UUID] = Field(default_factory=list)

@@ -55,9 +55,11 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 		resource.TypeNIChassis,
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Chassis]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Migrations:      []gorp.Migration{v1.Migration, pending},
+		DB:   cfg.DB,
+		Name: tableName,
+		Migrations: []gorp.Migration{
+			v1.Migration, pending, v1.NewNameMigration(cfg.Status),
+		},
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,

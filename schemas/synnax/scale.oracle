@@ -30,7 +30,7 @@ Scale struct {
         @doc value "is the key of the scale."
         @key
     }
-    name          string           {
+    name          resource.Name    {
         @doc value     "is the name of the scale."
         @index sibling project
         @index sorted

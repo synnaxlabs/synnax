@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 
 Key = v0.Key
@@ -30,10 +31,14 @@ Status = status.Status<StatusDetails> {
 }
 
 Chassis struct extends v0.Chassis {
-    group   group.Key?   {
+    name    resource.Name {
+        @doc value           "is a human-readable name for the chassis."
+        @validate min_length 1
+    }
+    group   group.Key?    {
         @doc value "is the group the chassis sits in, if any."
     }
-    project project.Key? {
+    project project.Key?  {
         @doc value """
             is the project that holds the chassis. Absent when the chassis is global.
         """

@@ -12,6 +12,7 @@
 package v0
 
 import (
+	"regexp"
 	"strconv"
 	"uuid"
 
@@ -23,6 +24,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
 // Key is the key of a scale.
 type Key = uuid.UUID
 
@@ -33,7 +36,7 @@ type Scale struct {
 	// Key is the key of the scale.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is the name of the scale.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// RawUnit is the unit of the raw readings that the scale takes, such as V.
 	RawUnit string `json:"raw_unit" msgpack:"raw_unit"`
 	// ScaledUnit is the unit of the scaled values that the scale gives, such as psi.
@@ -58,6 +61,9 @@ type Scale struct {
 func (s Scale) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", s.Name)
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.Exec(func() error { return validate.PathedError(s.Curve.Validate(), "curve") })
 	return v.Error()
 }

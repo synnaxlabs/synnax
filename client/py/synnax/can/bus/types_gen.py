@@ -20,6 +20,7 @@ from synnax import (
     channel as channel_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
 )
 from synnax.resource import ID
@@ -236,7 +237,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -288,7 +289,7 @@ class Bus(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     adapter: Adapter
     bitrate: int = Field(default=500000, gt=0, le=4294967295)
     fd: FD | None = None

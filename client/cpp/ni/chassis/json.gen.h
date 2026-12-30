@@ -17,6 +17,7 @@
 
 #include "client/cpp/ni/chassis/types.gen.h"
 #include "client/cpp/rack/key.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -24,15 +25,18 @@
 namespace synnax::ni::chassis {
 
 inline Chassis Chassis::parse(x::json::Parser parser) {
-    return Chassis{
+    Chassis result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .serial = parser.field<std::string>("serial", ""),
         .resource_name = parser.required_field<std::string>("resource_name"),
         .model = parser.required_field<std::string>("model"),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json Chassis::to_json() const {
@@ -115,7 +119,7 @@ inline x::json::json Identity::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

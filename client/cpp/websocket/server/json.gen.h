@@ -17,6 +17,7 @@
 
 #include "client/cpp/http/auth/json.gen.h"
 #include "client/cpp/rack/key.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/tls/json.gen.h"
 #include "client/cpp/websocket/server/types.gen.h"
@@ -47,7 +48,7 @@ inline Server Server::parse(x::json::Parser parser) {
     Server result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .transport = parser.has("transport")
                        ? ::synnax::tls::parse_transport(parser.child("transport"))
                        : ::synnax::tls::Transport{std::in_place_type<
@@ -74,6 +75,8 @@ inline Server Server::parse(x::json::Parser parser) {
     if (!parser.field_has_err("max_message_size") &&
         result.max_message_size > 268435456)
         parser.field_err("max_message_size", "must be less than or equal to 268435456");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     return result;
 }
 
@@ -120,7 +123,7 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

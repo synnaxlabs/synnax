@@ -22,6 +22,7 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/secret/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -333,7 +334,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the server at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -571,7 +572,7 @@ struct Server {
     /// @brief rack is the key of the rack whose Driver connects to the server.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the server.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief connection holds the settings that the Driver connects with.
     Connection connection;
     /// @brief reads bind the nodes that read tasks sample to channels.

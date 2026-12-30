@@ -22,6 +22,7 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     secret,
     status as status_,
 )
@@ -237,7 +238,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class ReadUnresolved(Read):
@@ -377,7 +378,7 @@ class Server(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     connection: Connection
     reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
         default_factory=list

@@ -22,6 +22,7 @@ from synnax import (
     icd,
     project as project_,
     rack as rack_,
+    resource,
     secret,
     status as status_,
     tls,
@@ -176,7 +177,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class NoneAuth(BaseModel):
@@ -254,7 +255,7 @@ class Cluster(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     brokers: list[net.Address] = Field(min_length=1)
     transport: Transport = Field(
         default_factory=lambda: PlaintextTransport(type="plaintext")

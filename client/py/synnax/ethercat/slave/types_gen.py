@@ -20,6 +20,7 @@ from synnax import (
     channel as channel_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
 )
 from synnax.ethercat import master as master_
@@ -296,7 +297,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class InputEntry(PDOEntry):
@@ -597,7 +598,7 @@ class Slave(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     serial: int = Field(default=0, ge=0, le=9007199254740991)
     vendor_id: int = Field(ge=0, le=4294967295)
     product_code: int = Field(ge=0, le=4294967295)

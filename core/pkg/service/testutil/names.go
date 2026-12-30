@@ -48,9 +48,6 @@ type Names[K gorp.Key, E gorp.Entry[K]] struct {
 	// EmptyName starts the name that NameMigration gives a record with a blank name,
 	// such as "Line plot".
 	EmptyName string
-	// AnyName is true for a service whose records do not follow the rule of
-	// resource.Name.
-	AnyName bool
 	// SharedNames is true for a service that lets two records have one name.
 	SharedNames bool
 }
@@ -126,9 +123,6 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 
 		ginkgo.DescribeTable("Should refuse a name that breaks the rule of names",
 			func(ctx ginkgo.SpecContext, format, message string) {
-				if n.AnyName {
-					ginkgo.Skip("the records take any name")
-				}
 				bad := strings.ReplaceAll(format, "Tank", name)
 				refused := gomega.SatisfyAll(
 					gomega.MatchError(validate.ErrValidation),

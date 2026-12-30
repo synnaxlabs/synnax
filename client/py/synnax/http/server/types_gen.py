@@ -22,6 +22,7 @@ from synnax import (
     icd,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
     tls,
 )
@@ -163,7 +164,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class StringResponse(BaseResponse):
@@ -303,7 +304,7 @@ class Server(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     transport: tls.Transport = Field(
         default_factory=lambda: tls.TLSTransport(type="tls")
     )

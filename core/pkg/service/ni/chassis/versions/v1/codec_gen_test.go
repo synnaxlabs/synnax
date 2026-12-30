@@ -42,21 +42,21 @@ var _ = Describe("Codec", func() {
 				Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack:         rack.Key(3),
 				Name:         "test_3",
-				Serial:       "test_4",
-				ResourceName: "test_5",
-				Model:        "test_6",
-				Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
-				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				Serial:       "test_6",
+				ResourceName: "test_7",
+				Model:        "test_8",
 			}),
 			Entry("zero values", v1.Chassis{
 				Key:          uuid.Nil(),
 				Rack:         rack.Key(0),
 				Name:         "",
+				Group:        nil,
+				Project:      nil,
 				Serial:       "",
 				ResourceName: "",
 				Model:        "",
-				Group:        nil,
-				Project:      nil,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -71,11 +71,11 @@ func BenchmarkEncodeDecodeChassis(b *testing.B) {
 		Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Rack:         rack.Key(3),
 		Name:         "test_3",
-		Serial:       "test_4",
-		ResourceName: "test_5",
-		Model:        "test_6",
-		Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
-		Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+		Serial:       "test_6",
+		ResourceName: "test_7",
+		Model:        "test_8",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -98,11 +98,11 @@ func FuzzDecodeChassis(f *testing.F) {
 			Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack:         rack.Key(3),
 			Name:         "test_3",
-			Serial:       "test_4",
-			ResourceName: "test_5",
-			Model:        "test_6",
-			Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
-			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Group:        new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			Serial:       "test_6",
+			ResourceName: "test_7",
+			Model:        "test_8",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -115,11 +115,11 @@ func FuzzDecodeChassis(f *testing.F) {
 			Key:          uuid.Nil(),
 			Rack:         rack.Key(0),
 			Name:         "",
+			Group:        nil,
+			Project:      nil,
 			Serial:       "",
 			ResourceName: "",
 			Model:        "",
-			Group:        nil,
-			Project:      nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

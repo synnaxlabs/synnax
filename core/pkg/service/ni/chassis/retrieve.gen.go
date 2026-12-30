@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
@@ -140,7 +141,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Chassis](
 			"search",
 			func(e *Chassis) []string {
-				return []string{e.Name}
+				return []string{string(e.Name)}
 			},
 		),
 		sibling: group.NewNameIndex("device", siblingOf),
@@ -219,7 +220,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Chassis] {
@@ -294,7 +295,7 @@ func MatchRacks(vals ...rack.Key) Filter {
 // MatchNames returns a filter for
 // chassis whose Name matches any of the
 // provided values.
-func MatchNames(vals ...string) Filter {
+func MatchNames(vals ...resource.Name) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
@@ -307,36 +308,6 @@ func MatchNames(vals ...string) Filter {
 				return want.Contains(e.Name), nil
 			}),
 		)
-	}
-}
-
-// MatchSerials returns a filter for
-// chassis whose Serial matches any of the
-// provided values.
-func MatchSerials(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
-		return r.indexes.serial.Filter(vals...)
-	}
-}
-
-// MatchResourceNames returns a filter for
-// chassis whose ResourceName matches any of the
-// provided values.
-func MatchResourceNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
-		return r.indexes.resourceName.Filter(vals...)
-	}
-}
-
-// MatchModels returns a filter for
-// chassis whose Model matches any of the
-// provided values.
-func MatchModels(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, *Chassis] {
-		want := set.New(vals...)
-		return gorp.Match(func(_ gorp.Context, e *Chassis) (bool, error) {
-			return want.Contains(e.Model), nil
-		})
 	}
 }
 
@@ -386,6 +357,36 @@ func MatchProjects(vals ...project.Key) Filter {
 func MatchHasProject(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
 		return r.indexes.project.FilterHolding(has)
+	}
+}
+
+// MatchSerials returns a filter for
+// chassis whose Serial matches any of the
+// provided values.
+func MatchSerials(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
+		return r.indexes.serial.Filter(vals...)
+	}
+}
+
+// MatchResourceNames returns a filter for
+// chassis whose ResourceName matches any of the
+// provided values.
+func MatchResourceNames(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
+		return r.indexes.resourceName.Filter(vals...)
+	}
+}
+
+// MatchModels returns a filter for
+// chassis whose Model matches any of the
+// provided values.
+func MatchModels(vals ...string) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Chassis] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Chassis) (bool, error) {
+			return want.Contains(e.Model), nil
+		})
 	}
 }
 

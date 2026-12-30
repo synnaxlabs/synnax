@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -63,6 +64,7 @@ var _ = svctestutil.DescribeNames(func(
 			))
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		AnyName:              true,
+		NameMigration:        v2.NewNameMigration(env.Status),
+		EmptyName:            "NI device",
 	}
 })

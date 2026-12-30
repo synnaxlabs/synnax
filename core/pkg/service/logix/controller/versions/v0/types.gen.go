@@ -23,13 +23,14 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("[^[:space:]]")
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 var validatePattern1 = regexp.MustCompile("^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$")
 
@@ -97,7 +98,7 @@ type Controller struct {
 	// Rack is the key of the rack whose Driver connects to the controller.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the controller.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Address is the address of the controller, or of the Ethernet module in its
 	// chassis. An absent port takes 44818.
 	Address net.Address `json:"address" msgpack:"address"`
@@ -148,7 +149,7 @@ func (c Controller) Validate() error {
 	v.NonZero("rack", c.Rack)
 	v.NotEmptyString("name", c.Name)
 	if c.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(c.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern0.MatchString(string(c.Name)), "Name must contain text and must not start or end with a space")
 	}
 	v.Ternary("path", !validatePattern1.MatchString(string(c.Path)), "Path must be pairs of a port and an address separated by commas, such as 1,0")
 	v.Unique("reads", "channel", len(c.Reads), func(i int) any { return c.Reads[i].Channel })
