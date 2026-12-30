@@ -100,12 +100,13 @@ export const Reset = ({ subject, onMessage }: ResetProps): ReactElement | null =
           variant="outlined"
           status={status.keepVariants(reset.variant, "loading") ?? "error"}
           disabled={hasPassword && (password === "" || problem != null)}
-          onClick={() =>
+          onClick={() => {
+            onMessage(null);
             reset.update({
               user: subject.key,
               password: hasPassword ? password : undefined,
-            })
-          }
+            });
+          }}
         >
           Reset sign-in
         </Button.Button>

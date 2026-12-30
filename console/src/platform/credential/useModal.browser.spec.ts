@@ -238,6 +238,10 @@ describe("useModal", () => {
     await screen.findByText("Successfully reset sign-in");
     await screen.findByText("No API keys");
     expect(await client.auth.passwords.retrieve({ subjects: [id] })).toHaveLength(0);
+    // a second reset removes the message of the first one before the confirm
+    fireEvent.click(findButton("Reset sign-in"));
+    await screen.findByText("Reset the sign-in of this user?");
+    expect(screen.queryByText("Successfully reset sign-in")).toBeNull();
   });
 
   it("should offer no reset to a caller who may not delete the user", async () => {
