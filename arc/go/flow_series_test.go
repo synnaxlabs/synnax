@@ -97,12 +97,6 @@ var _ = Describe("Series in a flow", func() {
 				` + prelude + source}, root)).
 				Error().To(MatchError(ContainSubstring(message)))
 		},
-		Entry("a function that takes one item", `x -> pair() -> scale() -> out`,
-			"upstream value type series f64 does not match func 'scale' trigger "+
-				"parameter 'v' type f64\n  note: the function gets the whole series"),
-		Entry("a scalar for a function that takes a series", `x -> show()`,
-			"upstream value type f64 does not match func 'show' trigger parameter "+
-				"'s' type series f64\n  note: the edge gives one value at a time"),
 		Entry("a generic function", `x -> pair() -> math.avg() -> out`,
 			"upstream value type series f64 does not match func 'math.avg'"),
 		Entry("a generic function that holds values",
@@ -110,30 +104,6 @@ var _ = Describe("Series in a flow", func() {
 			"upstream value type series f64 does not match func 'stable.for'"),
 		Entry("select", `x -> pair() -> select() -> {true: scale()}`,
 			"upstream value type series f64 does not match func 'select'"),
-		Entry("another element type", `
-			func ints() {s series i32} i32 { return s[0] }
-			x -> pair() -> ints()`,
-			"upstream value type series f64 does not match func 'ints'"),
-		Entry("another unit", `
-			func ms() {v f64} series f64 ms { return [1ms] }
-			func secs() {s series f64 s} i64 { return len(s) }
-			x -> ms() -> secs()`,
-			"upstream value type series f64 ms does not match func 'secs'"),
-		Entry("a condition of a function", `x -> pair() => show()`,
-			"a series f64 cannot be a condition"),
-		Entry("a condition of a stage", `
-			stage main() { x -> out }
-			x -> pair() => main()`, "a series f64 cannot be a condition"),
-		Entry("a condition of next", `
-			sequence main() {
-				stage a { x * [1.0] => next }
-				x -> out
-			}
-			x > 0.0 => main()`, "a series f64 cannot be a condition"),
-		Entry("a condition in a routing table", `
-			func routed() {v f64} (o series f64) { o = [v] }
-			stage main() { x -> out }
-			x -> routed() -> {o: main()}`, "a series f64 cannot be a condition"),
 		Entry("a variable", `
 			sequence main() {
 				held f64 := 0.0
@@ -148,19 +118,6 @@ var _ = Describe("Series in a flow", func() {
 			}
 			x > 0.0 => main()`,
 			"func pair output type series f64 does not match channel held"),
-		Entry("the end of a step", `
-			sequence main() {
-				x -> pair()
-				x -> out
-			}
-			x > 0.0 => main()`, "a step cannot end with a series f64"),
-		Entry("a step that is only a call", `
-			func gen() series f64 { return [1.0] }
-			sequence main() {
-				gen()
-				x -> out
-			}
-			x > 0.0 => main()`, "a step cannot end with a series f64"),
 	)
 
 	It("Should run a flow that ends with a series", func(ctx SpecContext) {

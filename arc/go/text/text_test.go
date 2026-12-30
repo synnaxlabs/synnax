@@ -13083,3 +13083,54 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		)
 	})
 })
+
+var _ = Describe("Series conditions", func() {
+	DescribeTable("Should refuse a series as a condition",
+		func(ctx SpecContext, source, message string) {
+			channel := func(name string, id int) symbol.Symbol {
+				return symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   id,
+				}
+			}
+			Expect(mustFailAnalyze(ctx, `
+func pair() {v f64} series f64 { return [v, v] }
+func show() {s series f64} i64 { return len(s) }
+`+source, channel("x", 1), channel("out", 2)).String()).
+				To(ContainSubstring(message))
+		},
+		Entry("before a function", `x -> pair() => show()`,
+			"a series f64 cannot be a condition"),
+		Entry("before a stage", `
+stage main() { x -> out }
+x -> pair() => main()`, "a series f64 cannot be a condition"),
+		Entry("before next", `
+sequence main() {
+	stage a { x * [1.0] => next }
+	x -> out
+}
+x > 0.0 => main()`, "a series f64 cannot be a condition"),
+		Entry("before a stage in a routing table", `
+func routed() {v f64} (o series f64) { o = [v] }
+stage main() { x -> out }
+x -> routed() -> {o: main()}`, "a series f64 cannot be a condition"),
+		Entry("before a function in a routing table", `
+func routed() {v f64} (o f64) { o = v }
+x -> routed() -> {o: pair() => show()}`, "a series f64 cannot be a condition"),
+		Entry("at the end of a step", `
+sequence main() {
+	x -> pair()
+	x -> out
+}
+x > 0.0 => main()`, "a step cannot end with a series f64"),
+		Entry("in a step that is only a call", `
+func gen() series f64 { return [1.0] }
+sequence main() {
+	gen()
+	x -> out
+}
+x > 0.0 => main()`, "a step cannot end with a series f64"),
+	)
+})

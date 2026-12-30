@@ -2461,6 +2461,45 @@ stage {
 		)
 	})
 
+	Describe("Series inputs", func() {
+		It("Should give each sample its own copy of a series", func(ctx SpecContext) {
+			chans := []symbol.Symbol{{
+				Name: "x",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   100,
+			}}
+			h := newTextHarness(ctx, `
+func add(a series f64) {v f64} series f64 {
+	a[0] = a[0] + v
+	return a
+}
+func total() {s series f64} f64 {
+	return s[0] + s[1]
+}
+x -> add(a=[1.0, 2.0] * 2.0) -> total()
+`, chans, channels.Digest{Key: 100, DataType: telem.Float64T})
+			DeferCleanup(h.Close)
+			argument, ok := lo.Find(h.analyzed.Edges, func(e ir.Edge) bool {
+				return e.Target == ir.Handle{Node: "add_0", Param: "a"}
+			})
+			Expect(ok).To(BeTrue())
+			shared := telem.NewSeriesV(telem.NewSeriesV(2.0, 4.0).Data)
+			h.SetInput(argument.Source.Node, 0, shared, stamps(1))
+			h.SetInput("on_x_0", 0, telem.NewSeriesV(1.0, 10.0), stamps(2))
+
+			Expect(h.Execute(ctx, "add_0")).To(HaveKey(ir.DefaultOutputParam))
+			Expect(h.Errors()).To(BeEmpty())
+			Expect(h.Output("add_0", 0)).To(MatchSeriesDataV(
+				telem.NewSeriesV(3.0, 4.0).Data, telem.NewSeriesV(12.0, 4.0).Data,
+			))
+			Expect(shared).To(MatchSeriesDataV(telem.NewSeriesV(2.0, 4.0).Data))
+
+			h.Execute(ctx, "total_0")
+			Expect(h.Output("total_0", 0)).To(MatchSeriesDataV(7.0, 16.0))
+		})
+	})
+
 	Describe("Series outputs", func() {
 		// stateful returns the graph of a function that gives the same series of 1 MiB
 		// for each sample. The series stays in a stateful variable, so only the output
