@@ -7,27 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
-import type { Draft } from "immer";
 import * as z from "zod";
 
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/access/role/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/access/role/actions.gen";
 import type { Role } from "@/access/role/types.gen";
 import { actions } from "@/actions";
 
 const documentZ = z.object({ name: z.string(), description: z.string() });
 
-const applyPath = (state: Draft<Role>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { role }) => actions.replace(state, role),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**
