@@ -126,15 +126,10 @@ const path = deep.path<z.infer<typeof fieldZ>>();
 interface FieldHarnessProps {
   of: channel.Channel[];
   initial?: channel.Channel[];
-  folders?: group.Key[];
 }
 
 /** Shows the chooser as a form field in a box with a set height. */
-const FieldHarness = ({
-  of,
-  initial = of,
-  folders,
-}: FieldHarnessProps): ReactElement => {
+const FieldHarness = ({ of, initial = of }: FieldHarnessProps): ReactElement => {
   const [query] = useState<PChannel.ListQuery>(() => ({
     where: { key: { in: keysOf(of) } },
   }));
@@ -142,7 +137,7 @@ const FieldHarness = ({
   return (
     <Flex.Box y role="group" style={{ width: 500, height: 600 }}>
       <Form.Form<typeof fieldZ> {...form}>
-        <Channel.ChooserField path={path.channels} query={query} folders={folders} />
+        <Channel.ChooserField path={path.channels} query={query} />
       </Form.Form>
     </Flex.Box>
   );
@@ -335,23 +330,6 @@ describe("Channel.Chooser", () => {
     const list = await screen.findByRole("tree", { name: "Channels" });
     const box = screen.getByRole("group").getBoundingClientRect();
     expect(list.getBoundingClientRect().height).toBeGreaterThan(box.height / 2);
-  });
-
-  it("should fill its form field with the channels in the folders, and open at them", async () => {
-    const outer = await createFolder("outer", 1);
-    const inner = await createFolder("inner", 2, group.resourceID(outer.key));
-    const { wrapper } = await createConsoleWrapper({ client });
-    await renderSuspended(
-      <FieldHarness
-        of={[...outer.channels, ...inner.channels]}
-        initial={[]}
-        folders={[inner.key]}
-      />,
-      { wrapper },
-    );
-    expect((await findCheck(`Select ${inner.name}`)).checked).toBe(true);
-    expect((await findCheck(`Select ${outer.channels[0].name}`)).checked).toBe(false);
-    expect(screen.getByText("2 selected")).toBeTruthy();
   });
 
   it("should clear the search on Escape", async () => {

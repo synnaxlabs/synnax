@@ -648,7 +648,8 @@ class TestAPIKeys:
         new_token, new_key = keyed.auth.rotate_api_key()
         assert new_key.name == "rotated"
         assert new_key.subject == key.subject
-        assert new_key.expires == new_key.created + lifetime
+        assert new_key.created == key.created
+        assert new_key.expires == new_key.rotated + lifetime
         keyed.auth.sessions.retrieve()
         assert keyed.auth.session is not None
         assert keyed.auth.session.key == session

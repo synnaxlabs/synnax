@@ -191,6 +191,7 @@ type groupRecord struct {
 type groupKey struct {
 	ch   channel.Channel
 	code telem.DataTypeCode
+	unit uint16
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
@@ -214,6 +215,15 @@ type groupKey struct {
 	// can be open. When split is not zero, the ones from it on go to the next segment.
 	ranges []keyRange
 	split  int
+}
+
+// stateKey returns the key, the data type, and the unit of lk for a state writer.
+func (lk *groupKey) stateKey() state.WriterKey {
+	return state.WriterKey{
+		Key:      lk.ch.Key,
+		DataType: uint8(lk.code),
+		Unit:     lk.unit,
+	}
 }
 
 // keyRange is a range of uncommitted samples of one key with consecutive alignments.
@@ -442,9 +452,12 @@ func readChannels(
 			code:   telem.CodeOf(ch.DataType),
 			newDir: !e.State.HasSegments(key),
 		}
+		if !ch.IsIndex {
+			lk.unit = cfg.Units[key]
+		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
-		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
+		keys = append(keys, lk.stateKey())
 	}
 	if _, ok := w.byKey[w.clock]; !ok && !picked {
 		w.placeOnClock(cfg.Start, source)
@@ -1333,6 +1346,7 @@ func (w *groupWriter) createSegment(lk *groupKey) error {
 		Clock:    w.clock,
 		Version:  cfg.Version,
 		DataType: uint8(lk.code),
+		Unit:     lk.unit,
 	})
 	lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	// The log must not name the file before its directory entry is durable, also
