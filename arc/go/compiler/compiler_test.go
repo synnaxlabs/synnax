@@ -2503,6 +2503,13 @@ var _ = Describe("Compiler", func() {
 				n u8 := 5
 				return i64((0 - n))
 			}`, float64(251)),
+			Entry("u8 cast of a negated literal", `{
+				return i64(u8(-5))
+			}`, float64(251)),
+			Entry("u8 to the power of a negated literal", `{
+				n u8 := 3
+				return i64(n ^ -1)
+			}`, float64(171)),
 			Entry("u8 compound add", `{
 				n u8 := 255
 				n += 1

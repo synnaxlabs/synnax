@@ -40,6 +40,17 @@ var _ = Describe("Unary Operations", func() {
 			int64(-100),
 		),
 
+		Entry(
+			"u32 negation",
+			"-u32(5)",
+			types.U32(),
+			OpI32Const,
+			int32(5),
+			OpI32Const,
+			int32(-1),
+			OpI32Mul,
+		),
+
 		// Unary Minus - Float negation
 		Entry(
 			"f32 negation",

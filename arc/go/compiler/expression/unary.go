@@ -36,7 +36,8 @@ func compileUnary(
 }
 
 // negatedLiteral returns the numeric literal that a negation applies to directly, and
-// false when the operand is another expression.
+// false when the operand is another expression or an unsigned literal, which keeps the
+// wrapping negation.
 func negatedLiteral(
 	ctx context.Context[parser.IUnaryExpressionContext],
 ) (context.Context[parser.INumericLiteralContext], bool) {
@@ -52,7 +53,11 @@ func negatedLiteral(
 	if num == nil {
 		return context.Context[parser.INumericLiteralContext]{}, false
 	}
-	return ctx.Child(num), true
+	numCtx := ctx.Child(num)
+	if numericLiteralType(numCtx).IsUnsignedInteger() {
+		return context.Context[parser.INumericLiteralContext]{}, false
+	}
+	return numCtx, true
 }
 
 func compileNegate(
@@ -63,11 +68,16 @@ func compileNegate(
 		return types.Type{}, err
 	}
 	switch innerType.Kind {
-	case types.KindI8, types.KindI16, types.KindI32:
+	case types.KindI8,
+		types.KindI16,
+		types.KindI32,
+		types.KindU8,
+		types.KindU16,
+		types.KindU32:
 		ctx.Writer.WriteI32Const(-1)
 		ctx.Writer.WriteBinaryOp(wasm.OpI32Mul)
 		ctx.Writer.WriteNarrow(innerType)
-	case types.KindI64:
+	case types.KindI64, types.KindU64:
 		ctx.Writer.WriteI64Const(-1)
 		ctx.Writer.WriteBinaryOp(wasm.OpI64Mul)
 	case types.KindF32:
@@ -88,8 +98,7 @@ func compileNegate(
 		types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool, types.KindStruct,
-		types.KindU8, types.KindU16, types.KindU32, types.KindU64:
+		types.KindBool, types.KindStruct:
 		fallthrough
 	default:
 		return types.Type{}, errors.Newf("cannot negate type %s", innerType)
