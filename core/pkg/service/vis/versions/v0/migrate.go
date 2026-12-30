@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of the settings that visualizations share, such
+// as when their data counts as stale. It is the current format.
 package v0
 
 import telem "github.com/synnaxlabs/x/telem/versions/v0"
