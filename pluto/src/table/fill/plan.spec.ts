@@ -296,6 +296,26 @@ describe("a fill of a table", () => {
     });
   });
 
+  describe("a merged cell", () => {
+    it("should repeat with its color", () => {
+      const look = { fillColor: table.cellZ.shape.fillColor.parse(RED), merge: "m" };
+      const t = tableOf([
+        [text("Tank 1", look), text("", { merge: "m" })],
+        [text(), text()],
+      ]);
+      const { next, merges } = fill(t, ["a1", "b1"], 1);
+      const [first, second] = next.rows[1].cells;
+      expect(first).toMatchObject({
+        config: { value: "Tank 2" },
+        fillColor: look.fillColor,
+      });
+      expect(first.merge).toBeDefined();
+      expect(second.merge).toBe(first.merge);
+      expect(first.merge).not.toBe("m");
+      expect(merges.get("a2")).toMatchObject({ end: { x: 1, y: 1 } });
+    });
+  });
+
   describe("past the end of the table", () => {
     it("should add rows, and keep the outer line at the edge", () => {
       const t = tableOf([

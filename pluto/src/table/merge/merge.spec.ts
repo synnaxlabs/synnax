@@ -11,6 +11,7 @@ import { table } from "@synnaxlabs/client";
 import type { direction } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { Table } from "@/table";
 import { insert } from "@/table/insert";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
@@ -359,6 +360,21 @@ describe("merged cells", () => {
           ["a", "b", "c", "d"],
         ],
       );
+    });
+
+    it("should stay for a color, also beside another edit", () => {
+      const next = settled(
+        TITLE,
+        [
+          ...Table.setCellFillColor("1", TITLE.rows[0].cells[0], RED),
+          setText("A2", "x"),
+        ],
+        [
+          ["Fuel 3x1", "<", "<", ""],
+          ["x", "b", "c", "d"],
+        ],
+      );
+      expect(cellOf(next, "A1")?.fillColor).toEqual(RED);
     });
 
     it("should come apart, with no old content, when a paste takes a mark", () => {
