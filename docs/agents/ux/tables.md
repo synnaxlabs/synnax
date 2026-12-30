@@ -147,8 +147,9 @@ and there is no fixed set of looks.
   height. So a heading stays over its numbers.
 - A number at the left leaves room for its minus sign, so its first digit stays in place
   for any sign.
-- A row keeps its stored height, whatever its cells hold. Text that does not fit ends
-  with "…" after its last whole line, and a tooltip gives the rest.
+- A row keeps its stored height, whatever its cells hold. Text that does not fit is cut
+  as other text is: one line fades at its end, more lines end with "…", and a tooltip
+  gives all of it.
 - The panel sets both directions with one control. The **Align** menu has only **Left**,
   **Center**, and **Right**, the ones that a column of numbers needs.
 - A change in one direction keeps the place of each cell in the other one.

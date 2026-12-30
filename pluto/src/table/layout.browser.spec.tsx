@@ -257,13 +257,29 @@ describe("Table layout", () => {
       await expect.poll(() => tooltip()?.textContent).toBe(LONG);
     });
 
-    it.each(["p", "h2"] as const)(
+    it.each(["left", "center", "right"] as const)(
+      "should fade the end of a line that is cut when it is at the %s",
+      async (x) => {
+        await show({ align: { x, y: "center" }, size: table.MIN_CELL_DIM });
+        const field = get("#top-left .lyra-text--editable");
+        expect(field.classList).toContain("lyra-text--overflow-fade");
+        const lines = linesOf("top-left");
+        expect(lines).toHaveLength(1);
+        expect(box.left(lines[0])).toBeGreaterThanOrEqual(
+          box.left(cellBox("top-left")),
+        );
+        await userEvent.hover(field);
+        await expect.poll(() => tooltip()?.textContent).toBe(LONG);
+      },
+    );
+
+    it.each(["p", "h1"] as const)(
       "should have no tooltip when a line in the size %s fits",
       async (level) => {
         await show({ level, texts: ["Tank", ""], size: 36 });
         const field = get("#top-left .lyra-text--editable");
         await userEvent.hover(field);
-        expect(field.scrollHeight).toBeLessThanOrEqual(field.clientHeight);
+        expect(field.scrollWidth).toBeLessThanOrEqual(field.clientWidth);
         expect(tooltip()).toBeNull();
       },
     );

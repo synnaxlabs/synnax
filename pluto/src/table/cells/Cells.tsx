@@ -75,6 +75,8 @@ export const Text = ({
     place.y === "center"
       ? 0
       : Math.max(0, Math.min(middle, height - middle) - line / 2);
+  const lines = Math.floor((height - inset) / line);
+  const cut = lines > 1 ? { lineClamp: lines } : { overflow: "fade" as const };
   const handleDoubleClick = ({ currentTarget }: MouseEvent): void => {
     if (editable) BaseText.edit(textID(cellKey), currentTarget);
   };
@@ -92,14 +94,15 @@ export const Text = ({
         color={color.cssString(text)}
         onChange={handleValueChange}
         style={{
-          justifyContent: FLEX[place.x],
+          // Cut text shows its start, wherever it is.
+          justifyContent: `safe ${FLEX[place.x]}`,
           textAlign: place.x,
           lineHeight: `${line}px`,
           minHeight: line,
           marginTop: place.y === "top" ? inset : 0,
           marginBottom: place.y === "bottom" ? inset : 0,
         }}
-        lineClamp={Math.max(1, Math.floor((height - inset) / line))}
+        {...cut}
         allowDoubleClick={false}
         allowEmpty
         outline={false}
