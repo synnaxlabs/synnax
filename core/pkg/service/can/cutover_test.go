@@ -14,15 +14,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/can"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
@@ -88,30 +85,13 @@ var _ = Describe("Cutover", func() {
 
 	It("Should move a CAN device into a bus under its key", func(ctx SpecContext) {
 		key := uuid.New()
-		chs := lo.Times(3, func(int) channel.Key {
-			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Uint8T,
-				Virtual:  true,
-			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return services.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			return ch.Key()
-		})
+
 		create(ctx, key.String(), map[string]any{
 			"backend":     "socketcan",
 			"port":        "can1",
 			"bitrate":     250000,
 			"fd":          map[string]any{"data_bitrate": 4000000},
 			"listen_only": true,
-			"read": map[string]any{
-				"entry#message": map[string]any{
-					"index":    chs[0],
-					"channels": map[string]any{"/rpm": chs[1]},
-				},
-			},
-			"write": map[string]any{"target#field": chs[2]},
 		})
 		svc := open(ctx)
 		Expect(retrieve(ctx, svc, key)).To(Equal(canbus.Bus{
@@ -124,40 +104,6 @@ var _ = Describe("Cutover", func() {
 			Bitrate:    250000,
 			Fd:         &canbus.FD{DataBitrate: 4000000},
 			ListenOnly: true,
-			Reads: map[string]canbus.ReadChannels{
-				"entry#message": {Channels: map[string]channel.Key{"/rpm": chs[1]}},
-			},
-			Writes: map[string]canbus.WriteChannel{"target#field": {Channel: chs[2]}},
-		}))
-		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
-	})
-
-	It("Should drop the channels that no longer exist and still move the device", func(
-		ctx SpecContext,
-	) {
-		chs := lo.Times(2, func(int) channel.Key {
-			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Uint8T,
-				Virtual:  true,
-			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return services.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			return ch.Key()
-		})
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return services.Channel.NewWriter(tx).Delete(ctx, chs[1], false)
-		})).To(Succeed())
-		key := uuid.New()
-		create(ctx, key.String(), map[string]any{
-			"port":  "can0",
-			"write": map[string]any{"kept#field": chs[0], "gone#field": chs[1]},
-		})
-		b := retrieve(ctx, open(ctx), key)
-		Expect(b.Writes).To(Equal(map[string]canbus.WriteChannel{
-			"kept#field": {Channel: chs[0]},
-			"gone#field": {},
 		}))
 		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
 	})

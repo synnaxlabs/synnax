@@ -48,7 +48,6 @@ const renderList = () =>
     <Task.Views.List<Item>
       path={path}
       createChannel={() => null}
-      resolve={() => null}
       listItem={listItem}
       columns={[]}
     />,
