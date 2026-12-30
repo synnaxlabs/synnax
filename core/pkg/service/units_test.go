@@ -16,9 +16,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -270,6 +273,58 @@ var _ = Describe("Units on screens", func() {
 			))
 			return nil
 		})).To(Succeed())
+	})
+
+	It("Should keep what each program does when its channel gets its first unit", func(
+		ctx SpecContext,
+	) {
+		ignored := []channel.UnitUse{{
+			Channel: key, Unit: channel.UnitKey(telem.UnknownUnit),
+		}}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "over",
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: name + " > 50psi -> over_out",
+			}}},
+		}}}
+		calc := calculation.Calculation{Expression: "return " + name + " + 50psi"}
+		inTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name: "over_out", DataType: telem.Uint8T, Virtual: true,
+			}); err != nil {
+				return err
+			}
+			if err := l.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
+				return err
+			}
+			_, err := l.Calculation.NewWriter(tx).
+				CreateOutput(ctx, &calc, channel.Channel{Name: "over_calculated"})
+			return err
+		})
+		automation := func() arc.Base {
+			GinkgoHelper()
+			var stored arc.Arc
+			Expect(l.Arc.NewRetrieve().
+				Where(arc.MatchKeys(a.Base().Key)).
+				Entry(&stored).
+				Exec(ctx, node.DB)).To(Succeed())
+			return stored.Base()
+		}
+		program := func() []byte {
+			GinkgoHelper()
+			return MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key)).Program.WASM
+		}
+		Eventually(func() []channel.Key { return automation().Reads }).
+			Should(ConsistOf(key))
+		before := program()
+		Expect(dispatch(ctx, label("K"))).To(Succeed())
+		Expect(automation().Units).To(Equal(ignored))
+		Expect(program()).To(Equal(before))
+		Expect(l.Calculation.NewRetrieve().
+			Where(calculation.MatchKeys(calc.Key)).
+			Entry(&calc).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(calc.Units).To(Equal(ignored))
 	})
 
 	It("Should change neither the channel nor the screens when the change fails", func(
