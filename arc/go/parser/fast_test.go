@@ -402,7 +402,7 @@ func specSources() []string {
 }
 
 // lineWrite matches a body with a line that starts with '-' or '[' before a '->'.
-var lineWrite = regexp.MustCompile(`(^|func)[^{]*\{[^{}]*\n\s*[-\[][^\n]*->`)
+var lineWrite = regexp.MustCompile(`(^|func)[^{]*\{[\s\S]*\n\s*[-\[][^\n]*->`)
 
 // writeBreaks returns each break before a write in tree.
 func writeBreaks(tree antlr.Tree) []antlr.Token {
