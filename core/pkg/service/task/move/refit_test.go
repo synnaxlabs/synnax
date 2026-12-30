@@ -53,7 +53,7 @@ var _ = Describe("Refit", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		dev, _ = createLabJack(ctx)
-		t4, _ = createLabJackModel(ctx, "T4")
+		t4, _ = createLabJackModel(ctx, "t4")
 		keys = createChannels(ctx, 6)
 	})
 	refit := func(ctx SpecContext, r move.Refit) (res move.Refitted, err error) {

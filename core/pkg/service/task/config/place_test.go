@@ -238,7 +238,7 @@ var _ = Describe("NewTextPlacement", func() {
 	It("Should return no edits for an entry that is already there", func(
 		ctx SpecContext,
 	) {
-		Expect(place(ctx, config.Point{Entry: "b", Address: "Speed"})).To(BeEmpty())
+		Expect(place(ctx, config.Point{Entry: "b", Address: "Speed"})).To(BeZero())
 	})
 
 	It("Should refuse an empty address", func(ctx SpecContext) {

@@ -43,6 +43,7 @@ func (w Writer) Replace(ctx context.Context, key, replacement Key) error {
 	if err := w.Delete(ctx, replacement); err != nil {
 		return err
 	}
+	w.replacing = true
 	return w.Apply(ctx, key,
 		NewSetAction(SetPayload{Path: []string{"serial"}, Value: next.Serial}),
 		NewSetAction(SetPayload{Path: []string{"model"}, Value: next.Model}),

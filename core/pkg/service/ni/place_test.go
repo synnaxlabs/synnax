@@ -294,7 +294,7 @@ var _ = Describe("Placement", func() {
 				Entry("a type that only another port takes", "analog read", "ai0",
 					map[string]any{
 						"type": "ai_current", "shunt_resistor_loc": "External",
-					}, "ai0 does not take current channels", false),
+					}, "port ai0 does not take current channels", false),
 				Entry("a type that no port takes", "analog read", "ai0",
 					map[string]any{"type": "ai_thermocouple"},
 					"the device does not take thermocouple channels", true),
@@ -302,7 +302,7 @@ var _ = Describe("Placement", func() {
 					"analog read", "ai1", map[string]any{
 						"type": "ai_voltage", "terminal_config": "Diff",
 						"range": rng(0, 1),
-					}, "ai1 does not take Diff inputs", false),
+					}, "port ai1 does not take Diff inputs", false),
 				Entry("a terminal configuration that no port takes", "analog read",
 					"ai1", map[string]any{
 						"type": "ai_voltage", "terminal_config": "NRSE",
@@ -324,7 +324,7 @@ var _ = Describe("Placement", func() {
 					"the device has no range from 0 to 1 A", true),
 				Entry("an output that only another port takes", "analog write", "ao1",
 					map[string]any{"type": "ao_voltage", "range": rng(0, 1)},
-					"ao1 does not take voltage channels", false),
+					"port ao1 does not take voltage channels", false),
 				Entry("a counter that no port takes", "counter read", "ctr0",
 					map[string]any{"type": "ci_frequency"},
 					"the device does not take frequency channels", true),

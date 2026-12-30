@@ -54,9 +54,16 @@ type Fit struct {
 // gives. The error also wraps validate.ErrValidation.
 var ErrNoAddress = errors.New("no address of the device can take the channel")
 
+// noAddressError is a validation error that ErrNoAddress matches too.
+type noAddressError struct{ error }
+
+func (e noAddressError) Unwrap() error { return e.error }
+
+func (noAddressError) Is(target error) bool { return target == ErrNoAddress }
+
 // NoAddress returns a validation error that ErrNoAddress matches.
 func NoAddress(format string, args ...any) error {
-	return errors.Mark(validate.Errorf(format, args...), ErrNoAddress)
+	return noAddressError{validate.Errorf(format, args...)}
 }
 
 // Placement says how the entries of a config move to other points.

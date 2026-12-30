@@ -120,7 +120,10 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			base := apidevice.ServiceConfig{Device: svc.LabJack.Devices}
+			base := apidevice.ServiceConfig{
+				Device: svc.LabJack.Devices,
+				Move:   svc.TaskMove,
+			}
 			Expect(apidevice.NewService(base, apidevice.ServiceConfig{
 				Status: svc.Status,
 			})).ToNot(BeNil())

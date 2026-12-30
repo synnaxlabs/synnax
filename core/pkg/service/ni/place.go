@@ -165,7 +165,7 @@ func checkPort(kind portKind, ports []port, number uint16, address string) error
 		return validate.Errorf("the device has no port %s", address)
 	}
 	if p.refuses != "" {
-		return validate.Errorf("%s does not take %s", address, p.refuses)
+		return validate.Errorf("port %s does not take %s", address, p.refuses)
 	}
 	return nil
 }
