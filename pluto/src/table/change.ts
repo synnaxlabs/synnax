@@ -11,6 +11,7 @@ import { table } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
 import { Cell } from "@/table/cells";
+import { Merge } from "@/table/merge";
 import { useRead, useSingleDispatch } from "@/table/queries";
 import { widen } from "@/table/sizing";
 
@@ -42,9 +43,10 @@ export type ChooseList = (list: NameList) => Promise<"channels" | "text" | null>
 
 interface Placed extends xy.XY, Pick<table.Cell, "key" | "config"> {}
 
-const find = ({ rows }: table.Table, cellKeys: string[]): Placed[] => {
-  const keys = new Set(cellKeys);
-  return rows.flatMap(({ cells }, y) =>
+// find returns the cells that show.
+const find = (t: table.Table, cellKeys: string[]): Placed[] => {
+  const keys = new Set(Merge.shownOf(Merge.mergesOf(t), cellKeys));
+  return t.rows.flatMap(({ cells }, y) =>
     cells.flatMap(({ key, config }, x) =>
       keys.has(key) ? [{ x, y, key, config }] : [],
     ),
@@ -69,11 +71,13 @@ const changeActions = (
   const changed = find(current, cellKeys).filter(
     ({ config }) => config.variant !== variant,
   );
-  const { minWidth = 0 } = Cell.REGISTRY[variant];
+  const { minWidth: width = 0 } = Cell.REGISTRY[variant];
+  const { columns } = current;
+  const merges = Merge.mergesOf(current);
   return [
     ...widen(
-      current.columns,
-      changed.map(({ x }) => ({ x, width: minWidth })),
+      columns,
+      changed.map(({ key, x }) => Merge.needOf(merges, columns, key, { x, width })),
     ),
     ...changed.map(({ key, config }) =>
       table.setCell({ cell: { key, config: Cell.changeConfig(config, variant) } }),

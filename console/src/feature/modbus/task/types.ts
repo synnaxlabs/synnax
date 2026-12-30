@@ -67,34 +67,14 @@ const SPACES: Partial<Record<ReadChannelType, ReadChannelType>> = {
 /** @returns the register type whose addresses a channel of the type uses. */
 export const spaceOf = (type: ReadChannelType): ReadChannelType => SPACES[type] ?? type;
 
-// Auto-generated channel names and binding keys keep the released type
-// spellings, so channels created before the labels were renamed keep matching.
-const NAME_TYPES: Record<ReadChannelType, string> = {
-  coil: "coil_input",
-  discrete_input: "discrete_input",
-  holding_register: "holding_register_input",
-  input_register: "register_input",
-  holding_register_string: "holding_register_input",
-  input_register_string: "register_input",
-  holding_register_bit: "holding_register_bit_input",
-  input_register_bit: "register_bit_input",
-};
-
-const readMapKey = (channel: ReadChannel) => {
-  let s = `${NAME_TYPES[channel.type]}-${channel.address.toString()}`;
-  const dataType = readDataType(channel);
-  if (dataType != null) s += `-${dataType}`;
-  if ("bit" in channel) s += `-${channel.bit}`;
-  return s.replaceAll("_", "-");
-};
-
-export const readChannelName = (deviceName: string, channel: ReadChannel) => {
-  let s = `${deviceName}_${NAME_TYPES[channel.type]}_${channel.address}`;
-  const dataType = readDataType(channel);
-  if (dataType != null) s += `_${new DataType(dataType).toString(true)}`;
-  if ("bit" in channel) s += `_${channel.bit}`;
-  return s;
-};
+/** @returns a text that two channels share when they read the same value. */
+const readKey = (channel: ReadChannel): string =>
+  [
+    spaceOf(channel.type),
+    channel.address,
+    readDataType(channel),
+    "bit" in channel ? channel.bit : null,
+  ].join(" ");
 
 export type WriteChannel = modbus.WriteChannel;
 export type WriteChannelType = modbus.WriteChannelType;
@@ -267,14 +247,14 @@ const validateReadChannels = ({
   value: channels,
   issues,
 }: z.core.ParsePayload<ReadChannel[]>) => {
-  const bindings = new Set<string>();
+  const read = new Set<string>();
   channels.forEach((ch, i) => {
     if (ch.disabled) return;
     const rangeIssue = addressRangeIssue(channels, ch, i);
     if (rangeIssue != null) issues.push(rangeIssue);
-    const binding = readMapKey(ch);
-    if (!bindings.has(binding)) {
-      bindings.add(binding);
+    const key = readKey(ch);
+    if (!read.has(key)) {
+      read.add(key);
       return;
     }
     issues.push({
