@@ -22,7 +22,7 @@ export const createHaulItem = (id: resource.ID): Haul.Item =>
   Mosaic.createTabCreateHaulItem(resource.idToString(id));
 
 /** Says why the layout refuses a drop of what another project holds. */
-const OTHER_PROJECT =
+export const OTHER_PROJECT =
   "What you dropped belongs to another project. Open it from its toolbar to switch to " +
   "that project.";
 
