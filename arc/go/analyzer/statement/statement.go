@@ -319,48 +319,47 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 		bindStatefulInit(ctx, sym, expr)
 		return
 	}
-	inferValueKind(ctx, sym, expr)
+	if bindValue(ctx, sym, expr) {
+		sym.Type = types.ReadChan(sym.Type)
+	}
 }
 
-// inferValueKind classifies the `:=` variable sym from its initializer expr.
-func inferValueKind[T antlr.ParserRuleContext](
+// bindValue binds the initializer expr of the `:=` variable sym, which is outside a
+// function, and reports whether the value follows a channel. A value that reads no
+// channel is computed once per scope entry.
+func bindValue[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	sym *symbol.Symbol,
 	expr parser.IExpressionContext,
-) {
+) bool {
 	// Channel read/write and folded initializers already carry their value.
-	if sym.SourceID != nil || sym.Type.Kind == types.KindChan {
-		return
-	}
-	if expr == nil || sym.DefaultValue != nil {
-		return
+	if expr == nil || sym.SourceID != nil || sym.Type.Kind == types.KindChan ||
+		sym.DefaultValue != nil {
+		return false
 	}
 	// A lone name bound to a reactive variable is itself reactive; one bound to a
 	// value variable is a computed copy and registers below.
-	reactive := false
 	if n := parser.ExpressionName(expr); n.Head != "" {
-		ref, rerr := ctx.Scope.ResolveName(ctx, n)
-		if rerr != nil {
-			return
+		ref, err := ctx.Scope.ResolveName(ctx, n)
+		if err != nil {
+			return false
 		}
 		if ref.Kind == symbol.KindStatefulVariable {
 			ctx.Diagnostics.Add(codes.StatefulVariable.Atf(ctx.AST,
 				"stateful variables cannot be assigned to ':=' variables"))
-			return
+			return false
 		}
-		reactive = ref.IsReactive()
-		if !reactive && !ref.IsValueVariable() && !ref.IsSequenceInput() {
-			return
+		if ref.IsReactive() {
+			return true
+		}
+		if !ref.IsValueVariable() && !ref.IsSequenceInput() {
+			return false
 		}
 	}
-	// A complex initializer that reads channels is reactive: retype it as a
-	// read-only channel. One that reads none is computed once per scope entry.
 	flow.AnalyzeSingleExpression(ctx.Child(expr))
 	flow.BindOutput(ctx, expr, sym.Type)
-	if synth, serr := ctx.Scope.Root().GetChildByParserRule(expr); serr == nil &&
-		(reactive || len(synth.Channels.Read) > 0) {
-		sym.Type = types.ReadChan(sym.Type)
-	}
+	synth, err := ctx.Scope.Root().GetChildByParserRule(expr)
+	return err == nil && len(synth.Channels.Read) > 0
 }
 
 // bindStatefulInit binds the output of the initializer expr of the stateful variable
@@ -457,11 +456,11 @@ func PromoteChannelReadLocals[T antlr.ParserRuleContext](ctx context.Context[T])
 			if !ok || c.Kind != symbol.KindFunction {
 				continue
 			}
-			name := declaredName(expr)
-			if name == "" {
+			decl, ok := expr.GetParent().(parser.ILocalVariableContext)
+			if !ok {
 				continue
 			}
-			sym, err := c.Resolve(ctx, name)
+			sym, err := c.Resolve(ctx, decl.IDENTIFIER().GetText())
 			if err != nil || !sym.IsComputed() || !synthReadsChannel(ctx, c, expr) {
 				continue
 			}
@@ -469,22 +468,6 @@ func PromoteChannelReadLocals[T antlr.ParserRuleContext](ctx context.Context[T])
 			changed = true
 		}
 	}
-}
-
-// declaredName returns the name of the `:=` variable, or of the field of a struct
-// variable, that expr initializes, and "" when it initializes neither.
-func declaredName(expr parser.IExpressionContext) string {
-	switch parent := expr.GetParent().(type) {
-	case parser.ILocalVariableContext:
-		return parent.IDENTIFIER().GetText()
-	case parser.IStructFieldValueContext:
-		if variable := parser.StructVariableOf(parent); variable != nil {
-			return symbol.FieldName(
-				variable.IDENTIFIER().GetText(), parent.IDENTIFIER().GetText(),
-			)
-		}
-	}
-	return ""
 }
 
 // synthReadsChannel reports whether synth's expression reads a channel directly,
@@ -500,7 +483,7 @@ func synthReadsChannel[T antlr.ParserRuleContext](
 	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
 		n := parser.PrimaryName(pe)
 		if ref, err := synth.ResolveName(ctx, n); err == nil &&
-			slices.ContainsFunc(ref.Values(), (*symbol.Symbol).IsReactive) {
+			ref.IsReactive() {
 			return true
 		}
 	}

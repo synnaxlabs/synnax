@@ -1119,10 +1119,6 @@ func bindStruct[T antlr.ParserRuleContext](
 			arg, ok = bindArg(ctx, value, body, name, field, kg, shell)
 		} else if holder != nil && holder.Field(f.Name) != nil {
 			named := holder.Field(f.Name)
-			if isExprReadVar(named) {
-				rejectChannelRead(ctx.Child(expr), body, name, field.Name)
-				return false
-			}
 			if f.Type.Kind == types.KindChan && named.Reassigned {
 				ctx.Diagnostics.Add(codes.NotConstant.Atf(
 					expr,
@@ -1144,19 +1140,6 @@ func bindStruct[T antlr.ParserRuleContext](
 	return true
 }
 
-// rejectChannelRead reports the argument of ctx, which reads a channel, for the value
-// parameter param of body, written as name.
-func rejectChannelRead(
-	ctx acontext.Context[parser.IExpressionContext],
-	body *symbol.Symbol,
-	name, param string,
-) {
-	ctx.Diagnostics.Add(codes.FuncArgValue.Atf(ctx.AST,
-		"argument for parameter '%s' of %s '%s' cannot read a channel",
-		param, flow.BodyNoun(body), name,
-	).WithNote("pass the channel to a chan parameter"))
-}
-
 // bindArg returns what a call of body, written as name, binds to param for expr.
 func bindArg[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
@@ -1173,7 +1156,10 @@ func bindArg[T antlr.ParserRuleContext](
 		return argument{body: ref}, ok
 	}
 	if param.Type.Kind != types.KindChan && readsChannel(ctx, expr) {
-		rejectChannelRead(ctx.Child(expr), body, name, param.Name)
+		ctx.Diagnostics.Add(codes.FuncArgValue.Atf(expr,
+			"argument for parameter '%s' of %s '%s' cannot read a channel",
+			param.Name, flow.BodyNoun(body), name,
+		).WithNote("pass the channel to a chan parameter"))
 		return argument{}, false
 	}
 	sym := body.FindChild(param.Name)
@@ -1354,8 +1340,7 @@ func readsChannel[T antlr.ParserRuleContext](
 	}
 	for _, primary := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
 		sym, err := ctx.Scope.ResolveName(ctx, parser.PrimaryName(primary))
-		if err == nil && (sym.Type.Kind == types.KindChan ||
-			slices.ContainsFunc(sym.Values(), isExprReadVar)) {
+		if err == nil && sym.Type.Kind == types.KindChan {
 			return true
 		}
 	}
@@ -3604,18 +3589,13 @@ func headVarReads[T antlr.ParserRuleContext](
 	var nodes []*ir.Node
 	for _, arg := range symbol.FunctionArguments(fn) {
 		for _, pe := range parser.CollectNamedPrimaries(arg.Expr, ctx.FmtStrings) {
-			named, err := ctx.Scope.ResolveName(ctx, parser.PrimaryName(pe))
-			if err != nil {
+			sym, err := ctx.Scope.ResolveName(ctx, parser.PrimaryName(pe))
+			if err != nil || !isExprReadVar(sym) {
 				continue
 			}
-			for _, sym := range named.Values() {
-				if !isExprReadVar(sym) {
-					continue
-				}
-				rn := shell.varNodes[sym].readNode(sym)
-				if rn != nil && !slices.Contains(nodes, rn) {
-					nodes = append(nodes, rn)
-				}
+			rn := shell.varNodes[sym].readNode(sym)
+			if rn != nil && !slices.Contains(nodes, rn) {
+				nodes = append(nodes, rn)
 			}
 		}
 	}

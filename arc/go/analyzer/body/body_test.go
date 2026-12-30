@@ -543,6 +543,44 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`, "cannot reassign top-level variable 't.p'"),
+			Entry("a channel for a value field of a struct variable", `
+				struct tank { limit f64 }
+				sequence main() {
+					p := pressure * 2.0
+					t := tank{limit = 1}
+					t.limit = pressure
+					stage s1 {
+					}
+				}
+			`, "field 'limit' of struct 'tank' has the type f64, which cannot follow a channel"),
+			Entry(
+				"a calculation that reads a channel for a value field of a struct variable",
+				`
+				struct tank { limit f64 }
+				sequence main() {
+					p := pressure * 2.0
+					t := tank{limit = 1}
+					t.limit = pressure * 2.0
+					stage s1 {
+					}
+				}
+			`,
+				"field 'limit' of struct 'tank' has the type f64, which cannot follow a channel",
+			),
+			Entry(
+				"a variable that reads a channel for a value field of a struct variable",
+				`
+				struct tank { limit f64 }
+				sequence main() {
+					p := pressure * 2.0
+					t := tank{limit = 1}
+					t.limit = p
+					stage s1 {
+					}
+				}
+			`,
+				"field 'limit' of struct 'tank' has the type f64, which cannot follow a channel",
+			),
 			Entry("a new value for a struct variable", `
 				struct tank { p chan f64 }
 				sequence main() {

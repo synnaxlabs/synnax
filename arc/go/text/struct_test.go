@@ -282,14 +282,6 @@ sequence fill(t tank) {
 			Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
 			Expect(diagnostics.Errors()[0].Message).To(ContainSubstring(want))
 		},
-		Entry("a value field that reads a channel", `
-stage hold() {
-    t := tank{pt = a_pt, out = a_out, limit = a_level * 2}
-    fill(t)
-}
-
-trig => hold()
-`, "argument for parameter 't.limit' of sequence 'fill' cannot read a channel"),
 		Entry("a channel field that gets another channel", `
 sequence main() {
     t := tank{pt = a_pt, out = a_out, limit = 1}
