@@ -51,10 +51,11 @@ export stage vent() {
 
 ## Import a module
 
-Each module and directory has a handle, which the Core makes from its first name. A
-handle holds only letters, digits, and underscores. A module named "Tank 1" has the
-handle `Tank_1`. The import path is the handles of the directories and the module,
-joined by `.`. This automation imports the module `tank` from the directory `lib`:
+Each module and directory has a handle, which the Core makes from the name that you
+create it with. A handle holds only letters, digits, and underscores. A module that you
+create as "Tank 1" has the handle `Tank_1`. The import path is the handles of the
+directories and the module, joined by `.`. This automation imports the module `tank`
+from the directory `lib`:
 
 ```arc channels="tank_pt, tank_pt_kpa, start_cmd, abort_cmd"
 import lib.tank

@@ -220,11 +220,11 @@ one reading.
 | Every other record and folder | Lowercase letters, digits, `_`. No digit first       | 63      |
 
 A record that text in a stable release names keeps its case: a channel, an Arc module,
-and an Arc directory. Every other handle is lowercase, so no two of them differ only in
-case, and no two files clash on a disk that ignores case. Channels share one file for
-each folder. A create refuses an Arc handle that differs only in case from another in
-its directory. An upgrade can leave two such Arcs, and an export then fails and names
-both.
+and an Arc directory. An Arc automation follows its modules. Every other handle is
+lowercase, so no two of them differ only in case, and no two files clash on a disk that
+ignores case. Channels share one file for each folder. A create refuses an Arc handle
+that differs only in case from another in its directory. An upgrade can leave two such
+Arcs, and an export then fails and names both.
 
 Some words cannot name a file: `folder`, whose file holds the name of a folder, and the
 device names of Windows (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to
@@ -235,10 +235,10 @@ and an export fails and names it.
 **Where a handle comes from**: A create can give one. When it gives none, the Core makes
 one from the name. It drops accents, folds to lowercase, turns each stretch of other
 characters into one `_`, trims, puts `_` before a first digit, and takes the first free
-suffix (`_2`, `_3`). For a channel or an Arc module it keeps the case. A name with no
-letter or digit gives the word for the type. A create that gives a taken handle fails,
-and the error names the holder. An import that makes a copy takes the first free suffix
-instead. A change to the name never changes the handle.
+suffix (`_2`, `_3`). For a channel, an Arc, or an Arc directory it keeps the case. A
+name with no letter or digit gives the word for the type. A create that gives a taken
+handle fails, and the error names the holder. An import that makes a copy takes the
+first free suffix instead. A change to the name never changes the handle.
 
 **A changed handle**: Every stored link holds a key, so links follow. A change to the
 handle of a channel or a channel folder has the plan of RFC 0119 §4.11, which rewrites
