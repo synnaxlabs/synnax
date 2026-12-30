@@ -60,6 +60,27 @@ describe("User.useRegisterModal", () => {
     );
   });
 
+  it("should keep a password manager from filling the viewer's own login", async () => {
+    await openModal(User.useRegisterModal, { client: createTestClient() });
+    const username = await screen.findByLabelText<HTMLInputElement>(/^Username/);
+    const password = screen.getByLabelText<HTMLInputElement>(/^Password/);
+    expect([username.name, username.autocomplete]).toEqual(["username", "username"]);
+    expect([password.name, password.autocomplete]).toEqual([
+      "password",
+      "new-password",
+    ]);
+    expect(username.form).not.toBeNull();
+    expect(password.form).toBe(username.form);
+  });
+
+  it("should open the role list without submitting the form", async () => {
+    await openModal(User.useRegisterModal, { client: createTestClient() });
+    await screen.findByText("Username");
+    fireEvent.click(await screen.findByText("Select role"));
+    await screen.findByText("Owner");
+    expect(screen.queryByText("Name is required")).toBeNull();
+  });
+
   it("should mark only the name and the role as required", async () => {
     await openModal(User.useRegisterModal);
     await screen.findByText("Username");
