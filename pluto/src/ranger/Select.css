@@ -1,0 +1,26 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The labels take only the space that the name leaves. A label that does not fit wraps
+   onto a second line, out of view. The empty box keeps the first line for itself, and
+   the margin takes back its gap. */
+.pluto-range__labels {
+    flex: 1 1 0;
+    min-width: 0;
+    height: var(--pluto-height-small);
+    margin-inline-start: -1.5rem;
+    overflow: hidden;
+
+    &::before {
+        content: "";
+        height: 100%;
+    }
+}

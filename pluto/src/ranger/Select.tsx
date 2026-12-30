@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/ranger/Select.css";
+
 import type { ranger } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import type { Dialog } from "@synnaxlabs/lyra/dialog";
@@ -121,12 +123,16 @@ const ListItem = ({
         parent={parent}
         showParent={showParent}
         timeRange={timeRange}
-        grow
+        overflow="clip"
       />
-      <Flex.Box x shrink={0}>
-        {showLabels && <Label.Tags keys={item.labels} />}
-        <Telem.Text.TimeRange level="tiny">{timeRange}</Telem.Text.TimeRange>
-      </Flex.Box>
+      {showLabels && item.labels.length > 0 && (
+        <Flex.Box x wrap justify="end" className={CSS.BE("range", "labels")}>
+          <Label.Tags keys={item.labels} />
+        </Flex.Box>
+      )}
+      <Telem.Text.TimeRange level="tiny" shrink={0}>
+        {timeRange}
+      </Telem.Text.TimeRange>
     </Base.Item>
   );
 };
