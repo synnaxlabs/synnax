@@ -63,7 +63,7 @@ when a task on the device starts, and closes it when the last task stops.
 from synnax import udp
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("udp")
+rack = client.racks.retrieve_embedded("udp")
 socket = client.udp.sockets.create(
     udp.socket.Socket(
         rack=rack.key,
@@ -80,7 +80,7 @@ Leave out `remote` when no task writes to the device or polls it.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("udp");
 const socket = await client.udp.sockets.create({
   name: "Flow controller",
   rack: rack.key,

@@ -308,7 +308,7 @@ class Client:
         res = self._client.send("/rack/retrieve", req, _RetrieveResponse)
         return sole("rack", req, res.racks) if single else res.racks
 
-    def retrieve_embedded_rack(self, integration: Integration | None = None) -> Rack:
+    def retrieve_embedded(self, integration: Integration | None = None) -> Rack:
         """Retrieves a rack embedded in the Core.
 
         :param integration: Keeps only an embedded rack that runs this integration.

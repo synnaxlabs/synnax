@@ -60,7 +60,7 @@ class _EmbeddedArcLoop(ArcLoopCase):
         return super().resources() | {resources.NI}
 
     def arc_rack(self) -> sy.Rack:
-        return self.client.racks.retrieve_embedded_rack()
+        return self.client.racks.retrieve_embedded()
 
     def teardown(self) -> None:
         # The Core deletes a task before its Driver stops it, and the Core keeps the

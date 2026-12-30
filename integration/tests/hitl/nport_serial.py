@@ -39,7 +39,7 @@ class NPortSerialLoopback(HardwareCase):
         return super().resources() | {resources.NPORT}
 
     def run(self) -> None:
-        rack = self.client.racks.retrieve_embedded_rack()
+        rack = self.client.racks.retrieve_embedded()
         found = [p.path for p in self.client.serial.list_ports(rack.key)]
         assert PORT in found, f"The Driver did not find {PORT}, only {found}"
         device = self.client.serial.ports.create(

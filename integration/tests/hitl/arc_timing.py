@@ -385,7 +385,7 @@ class _OnEmbeddedDriver(ArcCase):
     driver_is_local = True
 
     def _retrieve_rack(self) -> None:
-        self.rack = self.client.racks.retrieve_embedded_rack()
+        self.rack = self.client.racks.retrieve_embedded()
         self.log(f"Selecting rack: {self.rack.name} (key: {self.rack.key})")
 
 

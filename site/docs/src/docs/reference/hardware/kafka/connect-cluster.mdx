@@ -69,7 +69,7 @@ status of the cluster shows the result.
 from synnax import kafka
 from x import net
 
-rack = client.racks.retrieve(integration="kafka", one=True)
+rack = client.racks.retrieve_embedded("kafka")
 cluster = client.kafka.clusters.create(
     kafka.cluster.Cluster(
         name="Plant cluster",
@@ -86,7 +86,7 @@ cluster status shows the result.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1" });
+const rack = await client.racks.retrieveEmbedded("kafka");
 const cluster = await client.kafka.clusters.create({
   name: "Plant cluster",
   rack: rack.key,

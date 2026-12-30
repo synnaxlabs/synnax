@@ -1563,7 +1563,7 @@ class TestTaskClient:
             config={"routing_key": str(create_routing_key())},
         )
         client.tasks.configure(tsk)
-        assert tsk.rack == client.racks.retrieve_embedded_rack("pagerduty").key
+        assert tsk.rack == client.racks.retrieve_embedded("pagerduty").key
 
     def test_configure_rejects_task_no_embedded_rack_runs(
         self, client: sy.Synnax
@@ -1623,7 +1623,7 @@ class TestTaskClient:
         created = client.tasks.create(
             name=f"test {uuid4()}",
             type="tcp_read",
-            rack=client.racks.retrieve_embedded_rack().key,
+            rack=client.racks.retrieve_embedded().key,
             config={"device": str(server.key)},
         )
         tsk = client.tasks.retrieve(key=created.key)

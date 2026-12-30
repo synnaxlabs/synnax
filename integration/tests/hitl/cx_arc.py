@@ -56,7 +56,7 @@ class CXArcLoopOnCore(CXArcLoop):
     arc_name_prefix = "CXArcLoopOnCore"
 
     def arc_rack(self) -> sy.Rack:
-        return self.client.racks.retrieve_embedded_rack()
+        return self.client.racks.retrieve_embedded()
 
 
 class CXArcLoopOnServer2(CXArcLoop):
@@ -116,7 +116,7 @@ class CXArcLoopMove(CXArcLoopOnServer2):
         self._move_start = int(sy.Timestamp.now())
         tsk = self.client.arcs.update_task(
             self._arc(self.arc_name).arc_key,
-            rack=self.client.racks.retrieve_embedded_rack().key,
+            rack=self.client.racks.retrieve_embedded().key,
         )
         assert tsk is not None
         self.start_arc_task(tsk)

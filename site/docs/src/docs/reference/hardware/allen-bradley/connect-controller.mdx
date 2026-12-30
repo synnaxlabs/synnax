@@ -66,7 +66,7 @@ You need no extra software and no change to the program of the controller.
 from synnax import logix
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("logix")
+rack = client.racks.retrieve_embedded("logix")
 controller = client.logix.controllers.create(
     logix.controller.Controller(
         name="Pump skid PLC",
@@ -81,7 +81,7 @@ controller = client.logix.controllers.create(
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("logix");
 const controller = await client.logix.controllers.create({
   name: "Pump skid PLC",
   rack: rack.key,

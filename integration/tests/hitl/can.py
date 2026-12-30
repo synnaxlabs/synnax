@@ -58,7 +58,7 @@ def find_adapters(
     def listed() -> dict[can.bus.Backend, can.bus.Adapter] | None:
         nonlocal answer
         try:
-            rack = client.racks.retrieve_embedded_rack("can").key
+            rack = client.racks.retrieve_embedded("can").key
             listing = client.can.list_interfaces(rack)
         except (sy.NotFoundError, RuntimeError, TimeoutError) as e:
             # The Driver creates its scan task some seconds after the Core starts.
@@ -167,7 +167,7 @@ class StationCase(HardwareCase):
         tasks run on only one of them."""
         bus = self.client.can.buses.create(
             can.bus.Bus(
-                rack=self.client.racks.retrieve_embedded_rack("can").key,
+                rack=self.client.racks.retrieve_embedded("can").key,
                 name=f"HITL CAN {backend} {bitrate}",
                 adapter=self.adapters[backend],
                 bitrate=bitrate,

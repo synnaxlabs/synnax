@@ -281,6 +281,51 @@ describe("Rack", () => {
       expect(results.map((r) => r.name).sort()).toEqual(names);
     });
   });
+  describe("retrieveEmbedded", () => {
+    it("should retrieve the embedded rack with the lowest key", async () => {
+      const embedded = await client.racks.retrieve({ embedded: true });
+      const r = await client.racks.retrieveEmbedded();
+      expect(r.embedded).toBe(true);
+      expect(r.key).toBe(Math.min(...embedded.map(({ key }) => key)));
+    });
+    it("should retrieve the embedded rack that runs an integration", async () => {
+      const r = await client.racks.retrieveEmbedded("pagerduty");
+      expect(r.embedded).toBe(true);
+      expect(r.integrations).toContain("pagerduty");
+    });
+    it("should follow the integrations of the embedded racks", async () => {
+      const local = createTestClient();
+      await local.connect();
+      await waitForStreamLive(local.connection);
+      const racks = await client.racks.retrieve({ embedded: true });
+      const [low, high] = racks.sort((a, b) => a.key - b.key);
+      const setIntegrations = async (r: rack.Rack, value: rack.Integration[]) =>
+        await client.racks.dispatch(r.key, rack.set({ path: ["integrations"], value }));
+      const without = (r: rack.Rack) => r.integrations.filter((i) => i !== "ethercat");
+      onTestFinished(async () => {
+        await setIntegrations(low, low.integrations);
+        await setIntegrations(high, high.integrations);
+      });
+      await setIntegrations(low, without(low));
+      await setIntegrations(high, without(high));
+      const missing = local.racks.retrieveEmbedded("ethercat");
+      await expect(missing).rejects.toThrow(
+        new NotFoundError("No embedded rack runs the ethercat integration"),
+      );
+      const retrieveKey = async () =>
+        (await local.racks.retrieveEmbedded("ethercat").catch(() => null))?.key;
+      await setIntegrations(high, [...without(high), "ethercat"]);
+      await expect.poll(retrieveKey).toBe(high.key);
+      await setIntegrations(low, [...without(low), "ethercat"]);
+      await expect.poll(retrieveKey).toBe(low.key);
+    });
+    it("should throw a not found error for an unknown integration", async () => {
+      // @ts-expect-error - the name is not an integration.
+      await expect(client.racks.retrieveEmbedded("missing")).rejects.toThrow(
+        new NotFoundError("No embedded rack runs the missing integration"),
+      );
+    });
+  });
   describe("integrations", () => {
     it("should create a rack with integrations and retrieve them", async () => {
       const r = await client.racks.create({

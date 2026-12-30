@@ -13,6 +13,7 @@ import * as z from "zod";
 
 import type { role } from "@/access/role";
 import { actions } from "@/actions";
+import { NotFoundError } from "@/errors";
 import { group } from "@/group";
 import { query } from "@/query";
 import { createOf, reduceAll } from "@/rack/actions";
@@ -25,6 +26,7 @@ import {
 } from "@/rack/actions.gen";
 import {
   type Integration,
+  integrationZ,
   type Key,
   keyZ,
   type New,
@@ -113,6 +115,15 @@ const stripAnswer = ({
   records: records.map(stripStatus),
   seq,
 });
+
+/**
+ * Picks the rack with the lowest key. A request with a limit of 1 cannot replace this:
+ * its cached answer stays when a rack with a lower key starts to match.
+ */
+const lowest = (racks: Rack[], missing: string): Rack => {
+  if (racks.length === 0) throw new NotFoundError(missing);
+  return racks.reduce((low, r) => (r.key < low.key ? r : low));
+};
 
 export interface ClientConfig {
   unary: UnaryClient;
@@ -266,6 +277,24 @@ export class Client extends query.Retriever<
     this.store.set(res.racks.map(stripStatus));
     const sugared = this.sugar(res.racks);
     return isSingle ? sugared[0] : sugared;
+  }
+
+  /**
+   * Retrieves a rack embedded in the Core.
+   * @param integration - Keeps only an embedded rack that runs this integration.
+   * @returns The embedded rack with the lowest key that matches.
+   * @throws {NotFoundError} if no embedded rack matches.
+   */
+  async retrieveEmbedded(integration?: Integration): Promise<Rack> {
+    if (integration == null) {
+      const racks = await this.retrieve({ embedded: true });
+      return lowest(racks, "Embedded rack not found");
+    }
+    // An unknown name fails request validation, so it never reaches the Core.
+    const racks = integrationZ.safeParse(integration).success
+      ? await this.retrieve({ embedded: true, integrations: integration })
+      : [];
+    return lowest(racks, `No embedded rack runs the ${integration} integration`);
   }
 
   sugar(payload: Payload): Rack;

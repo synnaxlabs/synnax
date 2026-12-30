@@ -83,7 +83,7 @@ see why. When <Icon.Search /> is off, hover over it for the reason.
 ```python
 from synnax import can
 
-rack = client.racks.retrieve_embedded_rack("can")
+rack = client.racks.retrieve_embedded("can")
 bus = client.can.buses.create(
     can.bus.Bus(
         name="Engine",
@@ -110,7 +110,7 @@ adapter = can.bus.GsUSBAdapter(serial="0042002F3033510D35323839", interface=0)
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("can");
 const bus = await client.can.buses.create({
   name: "Engine",
   rack: rack.key,

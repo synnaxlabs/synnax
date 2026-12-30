@@ -90,7 +90,7 @@ A server on a serial port uses the same dialog:
 from synnax import modbus
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("modbus")
+rack = client.racks.retrieve_embedded("modbus")
 server = client.modbus.servers.create(
     modbus.server.Server(
         name="Pump skid PLC",
@@ -122,7 +122,7 @@ Python does not test the connection. `rack` sets the Driver that connects to the
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("modbus");
 await client.modbus.servers.create({
   name: "Pump skid PLC",
   rack: rack.key,

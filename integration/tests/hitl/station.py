@@ -87,7 +87,7 @@ def _address(ssh_host: str) -> str:
 def _ethercat_bus(client: sy.Synnax, timeout: sy.TimeSpan) -> object:
     return ethercat.wait_for_slaves(
         client,
-        client.racks.retrieve_embedded_rack().key,
+        client.racks.retrieve_embedded().key,
         dict(enumerate(ethercat.SLAVES, 1)),
         timeout=timeout,
     )

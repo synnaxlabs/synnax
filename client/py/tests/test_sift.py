@@ -38,7 +38,7 @@ def _create_environment(
 @pytest.fixture
 def sift_environment(client: sy.Synnax) -> sy.sift.environment.Environment:
     """A Sift environment on the rack of the Core, at an unreachable address."""
-    rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
+    rack = client.racks.retrieve_embedded(sy.sift.INTEGRATION)
     return _create_environment(client, rack)
 
 
