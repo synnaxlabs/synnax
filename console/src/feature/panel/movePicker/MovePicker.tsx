@@ -84,7 +84,7 @@ const Content = ({
       <Modal.Header closeHidden icon={<Icon.Panel />}>
         Move to panel
       </Modal.Header>
-      <Modal.Body>
+      <Modal.Body empty>
         <Select.Frame<panel.Key> data={data} allowNone onChange={handleChange}>
           <Select.List
             className={CSS.BE("panel-move-picker", "list")}
@@ -92,7 +92,9 @@ const Content = ({
           >
             <Select.Items<panel.Key>>{listItem}</Select.Items>
           </Select.List>
-          <Divider.Divider x className={CSS.BE("panel-move-picker", "divider")} />
+          {data.length > 0 && (
+            <Divider.Divider x className={CSS.BE("panel-move-picker", "divider")} />
+          )}
           <Select.Item
             itemKey={NEW_PANEL_KEY}
             align="center"
