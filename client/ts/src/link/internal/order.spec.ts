@@ -11,7 +11,12 @@ import { Unreachable } from "@synnaxlabs/freighter";
 import { TimeSpan, url } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { LinkDownError, LinkReleaseError, ValidationError } from "@/index";
+import {
+  AccessDeniedError,
+  LinkDownError,
+  LinkReleaseError,
+  ValidationError,
+} from "@/index";
 import { link } from "@/link/internal";
 import { ScriptedCore } from "@/link/internal/testutil";
 import type { rack } from "@/rack";
@@ -31,6 +36,7 @@ const plan = (
   activities: [],
   drivers: [],
   obstacles: [],
+  hasUnreadLinks: false,
   ...overrides,
 });
 
@@ -182,6 +188,39 @@ describe("updateInOrder", () => {
       expect(core.requests).toEqual(["resume"]);
     });
 
+    it("should end the order when the update still waits after it", async () => {
+      const core = new ScriptedCore("Core A", OLD);
+      core.work("download", "waiting");
+      const held = new Error("an administrator holds the Core");
+      core.answerUpdate = () => {
+        core.work("download", "waiting");
+        throw held;
+      };
+      core.onUpdate = [];
+      await expect(updateOne(core, IMPATIENT)).resolves.toMatchObject({
+        stage: "stopped",
+        stop: "not_started",
+        detail: held.message,
+      });
+      expect(core.requests).toEqual(["resume"]);
+    });
+
+    it("should keep its error when a later read fails once", async () => {
+      const core = new ScriptedCore("Core A", OLD);
+      core.answerUpdate = () => {
+        throw new Error("can still begin");
+      };
+      core.onUpdate = [
+        () => {
+          throw lost();
+        },
+      ];
+      await expect(updateOne(core, IMPATIENT)).resolves.toMatchObject({
+        stop: "not_started",
+        detail: "can still begin",
+      });
+    });
+
     it.each<[link.UpdateStop, string, (core: ScriptedCore) => void]>([
       [
         "busy",
@@ -224,6 +263,17 @@ describe("updateInOrder", () => {
         "went back from the release",
         (core) => {
           core.refusedVersion = NEW;
+        },
+      ],
+      [
+        "blocked",
+        "takes the person for no administrator",
+        (core) => {
+          core.steps = [
+            () => {
+              throw new AccessDeniedError("no administrator");
+            },
+          ];
         },
       ],
       [
@@ -307,6 +357,24 @@ describe("updateInOrder", () => {
       core.fail("The disk was full");
       core.onUpdate = [() => {}, () => core.work("install"), () => core.finish()];
       await expect(updateOne(core)).resolves.toMatchObject({ stage: "done" });
+    });
+
+    it("should be failed when the update fails again", async () => {
+      const core = new ScriptedCore("Core A", OLD);
+      core.work("install");
+      core.fail("The disk was full");
+      core.onUpdate = [
+        () => {},
+        () => {
+          core.work("install");
+          core.fail("The signature is wrong");
+        },
+      ];
+      await expect(updateOne(core)).resolves.toMatchObject({
+        stage: "stopped",
+        stop: "failed",
+        detail: "The signature is wrong",
+      });
     });
   });
 
@@ -393,7 +461,7 @@ describe("updateInOrder", () => {
   });
 
   describe("the signal", () => {
-    it("should let the Core in work finish and start no other", async () => {
+    it("should leave the Core in work alone and start no other", async () => {
       const far = new ScriptedCore("Far", OLD);
       const own = new ScriptedCore("Own", OLD);
       own.linkTo("far", far);
@@ -415,6 +483,48 @@ describe("updateInOrder", () => {
       expect(far.requests).toEqual(["update"]);
       expect(own.requests).toEqual([]);
       expect(far.isOpen).toBe(false);
+    });
+
+    it("should tell that the Core is done when it ends before a Driver", async () => {
+      const core = new ScriptedCore("Core A", OLD);
+      core.driver.version = OLD;
+      const controller = new AbortController();
+      core.onUpdate = [
+        () => {
+          core.finish();
+          controller.abort();
+        },
+      ];
+      const progress = await updateOne(
+        core,
+        { signal: controller.signal },
+        { drivers: [DRIVER] },
+      );
+      expect(progress).toMatchObject({
+        stage: "drivers",
+        drivers: [{ stage: "waiting" }],
+      });
+      expect(core.requests).toEqual(["update"]);
+    });
+
+    it("should tell that a Driver is done when it ends before the next", async () => {
+      const core = new ScriptedCore("Core A", NEW);
+      core.driver.version = NEW;
+      const controller = new AbortController();
+      const progress = await updateOne(
+        core,
+        {
+          signal: controller.signal,
+          onChange: ([progress]) => {
+            if (progress?.drivers[0]?.stage === "done") controller.abort();
+          },
+        },
+        { drivers: [DRIVER, { ...DRIVER, key: 8 }] },
+      );
+      expect(progress).toMatchObject({
+        stage: "drivers",
+        drivers: [{ stage: "done" }, { stage: "waiting" }],
+      });
     });
 
     it("should start nothing when it is over before", async () => {

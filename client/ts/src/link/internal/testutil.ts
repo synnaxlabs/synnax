@@ -139,7 +139,10 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
       phase,
       step,
       undo: false,
-      started: this.update?.started ?? new TimeStamp(++this.updates),
+      started:
+        this.update == null || this.update.phase === "failed"
+          ? new TimeStamp(++this.updates)
+          : this.update.started,
     };
   }
 
@@ -203,15 +206,20 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
     retrieve: async () => await Promise.resolve(this.running),
   };
 
+  /** Fails each read of the links. */
+  linksError?: Error;
+
   readonly links: OwnCaller["links"] = {
-    retrieve: async () =>
-      await Promise.resolve(
+    retrieve: async () => {
+      if (this.linksError != null) throw this.linksError;
+      return await Promise.resolve(
         this.linked.map(({ key, core }) => ({
           key,
           name: core.name,
           status: { details: { cluster: core.name, version: core.version } },
         })),
-      ),
+      );
+    },
     open: async (key) => {
       const found = this.linked.find((l) => l.key === key);
       if (found == null) throw new NotFoundError(`no link ${key}`);

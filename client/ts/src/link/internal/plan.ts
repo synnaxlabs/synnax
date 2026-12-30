@@ -7,15 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Copyright 2026 UpdateCaller Labs, Inc.
-//
-// Use of this software is governed by the Business Source License included in the file
-// licenses/BSL.txt.
-//
-// As of the Change Date specified in that file, in accordance with the Business Source
-// License, use of this software will be governed by the Apache License, Version 2.0,
-// included in the file licenses/APL.txt.
-
 import { errors, semver } from "@synnaxlabs/x";
 
 import { AccessDeniedError, LinkReleaseError } from "@/errors";
@@ -66,6 +57,11 @@ export interface PlannedCore {
   drivers: PlannedDriver[] | null;
   /** Why the Core cannot update from here. Empty when it can. */
   obstacles: UpdateObstacle[];
+  /**
+   * Whether the client could not read the links of the Core, as over a link between two
+   * minor releases. The plan then misses each Core that only those links lead to.
+   */
+  hasUnreadLinks: boolean;
 }
 
 const readTasks = async (
@@ -105,7 +101,13 @@ const readCore = async (
   version: string,
   core: Pick<PlannedCore, "key" | "path" | "name" | "version">,
 ): Promise<PlannedCore> => {
-  const base: PlannedCore = { ...core, activities: [], drivers: null, obstacles: [] };
+  const base: PlannedCore = {
+    ...core,
+    activities: [],
+    drivers: null,
+    obstacles: [],
+    hasUnreadLinks: true,
+  };
   try {
     const info = await installation.retrieveUpdate(client.installation);
     if (info == null) return { ...base, obstacles: ["no_service"] };
@@ -160,13 +162,14 @@ export const planUpdate = async (
   const opened: LinkedCaller[] = [];
 
   const follow = async ({ client, core }: Visit): Promise<Visit[]> => {
-    // A Core of another minor release does not tell its links.
-    const links = await client.links
-      .retrieve({ includeStatus: true })
-      .catch((error: unknown) => {
-        if (core.path.length === 0) throw errors.fromUnknown(error);
-        return [];
-      });
+    let links: Awaited<ReturnType<UpdateCaller["links"]["retrieve"]>>;
+    try {
+      links = await client.links.retrieve({ includeStatus: true });
+    } catch (error) {
+      if (core.path.length === 0) throw errors.fromUnknown(error);
+      return [];
+    }
+    core.hasUnreadLinks = false;
     return await Promise.all(
       links.map(async ({ key, name, status }): Promise<Visit> => {
         const linked = await client.links.open(key);

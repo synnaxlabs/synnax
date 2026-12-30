@@ -70,6 +70,18 @@ describe("planUpdate", () => {
     });
   });
 
+  it("should tell when it cannot read the links of a Core", async () => {
+    const own = new ScriptedCore("Own", OLD);
+    const middle = new ScriptedCore("Middle", NEW);
+    own.linkTo("middle", middle);
+    middle.linkTo("far", new ScriptedCore("Far", OLD));
+    middle.linksError = new LinkReleaseError("Middle runs 0.65.0");
+    await expect(link.planUpdate(own, NEW)).resolves.toMatchObject([
+      { name: "Middle", obstacles: [], hasUnreadLinks: true },
+      { name: "Own", hasUnreadLinks: false },
+    ]);
+  });
+
   it.each<[string, (core: ScriptedCore) => void]>([
     [
       "no_service",

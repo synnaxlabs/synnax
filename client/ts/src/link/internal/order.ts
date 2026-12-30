@@ -9,7 +9,7 @@
 
 import { type CrudeTimeSpan, errors, semver, sleep, TimeSpan } from "@synnaxlabs/x";
 
-import { isRefusal, LinkError, LinkReleaseError } from "@/errors";
+import { AccessDeniedError, isRefusal, LinkError, LinkReleaseError } from "@/errors";
 import { installation } from "@/installation/internal";
 import type { LinkedCaller, UpdateCaller } from "@/link/internal/caller";
 import {
@@ -26,7 +26,7 @@ import type { rack } from "@/rack";
  * - `blocked`: it does not let this connection update it.
  * - `busy`: another update of it goes on or waits.
  * - `refused`: it refused the request.
- * - `not_started`: it answers, and shows no update.
+ * - `not_started`: it answers, and no update goes on.
  * - `failed`: the update failed. The Core has its earlier release.
  * - `not_back`: it did not come back with the new release in time.
  * - `disk_full`: it has the new release and cannot save data.
@@ -170,7 +170,8 @@ const readBefore = async (
   try {
     info = await installation.retrieveUpdate(client);
   } catch (error) {
-    throw new Stop("unreachable", messageOf(error));
+    const reason = AccessDeniedError.matches(error) ? "blocked" : "unreachable";
+    throw new Stop(reason, messageOf(error));
   }
   if (info == null) throw new Stop("blocked", "no_service");
   return info;
@@ -206,11 +207,11 @@ const updateCore = async (
   const before = await readBefore(client);
   if (semver.newer(before.state.version, version))
     throw new Stop("blocked", `It has the newer release ${before.state.version}.`);
-  let detail: string | undefined;
+  let requestError: string | undefined;
   if (!semver.equal(before.state.version, version)) {
     watch.check();
     change({ stage: "updating" });
-    detail = await request(client, before, version);
+    requestError = await request(client, before, version);
   }
   // A Core shows the last update that failed until another one starts.
   const isEarlier = ({ phase, started }: NonNullable<typeof before.update>): boolean =>
@@ -219,6 +220,7 @@ const updateCore = async (
     started.equals(before.update.started);
 
   let answersOld = true;
+  let readError: string | undefined;
   watch.reset();
   do {
     let info: installation.UpdateState | null;
@@ -226,10 +228,11 @@ const updateCore = async (
       info = await installation.retrieveUpdate(client);
     } catch (error) {
       // A Core that restarts, or the link to it, fails in many ways.
-      detail = messageOf(error);
+      readError = messageOf(error);
       answersOld = false;
       continue;
     }
+    readError = undefined;
     if (info == null) continue;
     const { state, update } = info;
     if (semver.equal(state.version, version)) {
@@ -239,12 +242,13 @@ const updateCore = async (
       return;
     }
     answersOld = true;
-    if (update == null || isEarlier(update)) continue;
+    if (update == null || update.phase === "waiting" || isEarlier(update)) continue;
     if (update.phase === "failed") throw new Stop("failed", update.error);
     change({ step: update.step });
     watch.reset();
   } while (await watch.wait());
-  throw new Stop(answersOld ? "not_started" : "not_back", detail);
+  if (answersOld) throw new Stop("not_started", requestError);
+  throw new Stop("not_back", readError);
 };
 
 /** A Driver that has a newer patch than its Core keeps it, as its own update does. */
@@ -358,17 +362,18 @@ export const updateInOrder = async (
     };
     const changeDriver = (
       key: rack.Key,
-      change: Omit<DriverProgress, "driver">,
+      update: Omit<DriverProgress, "driver">,
     ): void => {
-      drivers = drivers.map((d) => (d.driver.key === key ? { ...d, ...change } : d));
+      drivers = drivers.map((d) => (d.driver.key === key ? { ...d, ...update } : d));
+      change({ stage: "drivers", step: undefined, drivers });
     };
     try {
       await withCaller(client, core.path, async (caller) => {
         await updateCore(caller.installation, version, watch, change);
+        if (drivers.length > 0) change({ stage: "drivers", step: undefined });
         for (const { driver } of drivers) {
           watch.check();
           changeDriver(driver.key, { stage: "updating" });
-          change({ stage: "drivers", step: undefined, drivers });
           try {
             const detail = await updateDriver(caller.racks, driver, watch);
             changeDriver(driver.key, {
