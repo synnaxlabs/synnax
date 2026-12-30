@@ -1357,7 +1357,7 @@ func renderRetarget(
 // variantLeaf names a union variant and its field that holds an inlined key.
 type variantLeaf struct{ variant, field string }
 
-// unionSites returns the paths from e to each union that holds the key of ref, the
+// unionSites returns the paths from e to each union that holds the key of ref, and the
 // variant fields that hold it. It returns an error when ref cannot inline.
 func (rd *renderer) unionSites(
 	ref *walkedRef,
@@ -1444,8 +1444,7 @@ type defaultedUnions struct {
 
 // defaultedUnion returns the union at the end of head as the only one of its value: the
 // element, variant, or optional struct that holds it, or else the entry. Defaults of
-// the
-// structs in between can set another default for the union than its own field does.
+// the structs in between can set another default for the union than its own field does.
 func (rd *renderer) defaultedUnion(head []refStep) defaultedUnions {
 	fields := head[:len(head)-1]
 	at := len(fields) - 1
