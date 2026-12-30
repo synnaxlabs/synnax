@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
@@ -79,10 +80,8 @@ var _ = Describe("CodeAction", func() {
 				MustSucceed(server.CodeAction(ctx, codeActionParams(diags[:1]))),
 			)
 			Expect(actions).To(HaveLen(1))
-			var got []string
-			for _, e := range actions[0].Edit.Changes[uri] {
-				got = append(got, e.NewText)
-			}
+			got := lo.Map(actions[0].Edit.Changes[uri],
+				func(e protocol.TextEdit, _ int) string { return e.NewText })
 			Expect(got).To(ConsistOf(edits))
 		},
 		Entry("a line break in a value",

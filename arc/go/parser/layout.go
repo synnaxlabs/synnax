@@ -10,6 +10,7 @@
 package parser
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -186,20 +187,22 @@ func layoutDiagnostics(
 // describe returns the kind of v and the title of its quick fix.
 func (v violation) describe() (diagnostics.Kind, string) {
 	switch v.rule {
-	case ruleItems, ruleComma:
-		if v.rule == ruleComma {
-			return codes.SharedLine, "Remove the comma"
-		}
+	case ruleItems:
 		return codes.SharedLine, "Put each one on its own line"
+	case ruleComma:
+		return codes.SharedLine, "Remove the comma"
 	case ruleValue:
 		return codes.UnusedValue, "Join the two lines into one value"
 	case ruleBracket:
 		return codes.LineBreak, "Move the line break"
+	case ruleLeading, ruleTrailing, ruleBrace, ruleSplit:
+		if len(v.edits) > 0 && strings.HasSuffix(v.edits[0].text, "(") {
+			return codes.LineBreak, "Put the value in parentheses"
+		}
+		return codes.LineBreak, "Join the lines"
+	default:
+		panic(fmt.Sprintf("[parser] unknown layout rule %d", v.rule))
 	}
-	if len(v.edits) > 0 && strings.HasSuffix(v.edits[0].text, "(") {
-		return codes.LineBreak, "Put the value in parentheses"
-	}
-	return codes.LineBreak, "Join the lines"
 }
 
 // detail returns what v is about, or "" when its kind tells all.
@@ -217,8 +220,11 @@ func (v violation) detail() string {
 		return "'" + text + "' must be on the line above"
 	case ruleComma:
 		return "a comma does not separate two lines"
+	case ruleItems, ruleValue, ruleSplit:
+		return ""
+	default:
+		panic(fmt.Sprintf("[parser] unknown layout rule %d", v.rule))
 	}
-	return ""
 }
 
 func (l *layout) add(rule layoutRule, at antlr.Token, edits ...edit) {

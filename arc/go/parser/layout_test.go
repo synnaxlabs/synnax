@@ -92,10 +92,9 @@ var _ = Describe("Lines", func() {
 	DescribeTable("Should reject and fix",
 		func(source string, kind diagnostics.Kind, message, fixed string) {
 			_, diag := parser.Parse(source)
-			Expect(diag).ToNot(BeNil())
+			Expect(diag).To(MatchError(ContainSubstring(message)))
 			d := (*diag)[0]
 			Expect(d.Code).To(Equal(kind.Code))
-			Expect(d.Message).To(ContainSubstring(message))
 			Expect(fix(source, d)).To(Equal(fixed))
 			MustSucceed(parser.Parse(fixed))
 		},
@@ -220,7 +219,7 @@ var _ = Describe("Lines", func() {
 			"stage s { a -> b, c -> d }",
 			"stages{a->b,c->d}",
 		),
-		Entry("a return", "func f() f64 {\nreturn\na\n}", "funcf()f64{returna}"),
+		Entry("a return", "func f() f64 {\nreturn\n5\n}", "funcf()f64{return5}"),
 	)
 })
 
