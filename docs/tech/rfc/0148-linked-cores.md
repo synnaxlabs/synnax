@@ -132,8 +132,9 @@ share it, and neither side knows who dialed.
   holds this list, because the older of two Cores needs it too. A later release can add
   a field to a call of the list, but never removes one, renames one, or changes its
   type. A Core also takes a request without the new field. A later release can add a
-  value, such as a new step of an update, so a reader takes a value that it does not
-  know. Open: whether a request to update a Driver, and a read of its state, cross too.
+  value, such as a new step of an update. So the client that updates linked Cores reads
+  only the fields that it needs, and takes a value that it does not know. Open: whether
+  a request to update a Driver, and a read of its state, cross too.
 
 ### 3.3 The pass-through
 
