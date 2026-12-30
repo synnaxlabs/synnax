@@ -45,7 +45,6 @@ const RemoteFields = () => {
             padHelpText={false}
             required
             grow
-            inputProps={HOST_INPUT_PROPS}
           />
           <Form.Field<number>
             path={shownRemote.port}
@@ -111,5 +110,3 @@ export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KE
 const HEADER = ["Device", "Connect", "UDP device"];
 
 const LOCAL_ADDRESS_INPUT_PROPS = { placeholder: "All interfaces" } as const;
-
-const HOST_INPUT_PROPS = { placeholder: "192.168.1.20" } as const;

@@ -92,7 +92,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
@@ -177,7 +177,7 @@ describe("Modbus.Server.useConnectModal", () => {
       expect(screen.getByLabelText<HTMLInputElement>("Unit ID").value).toBe("1"),
     );
     expect(screen.getByText("Little-endian")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("localhost")).toBeNull();
+    expect(screen.queryByLabelText(/^Host/)).toBeNull();
   });
 
   it("should fill the serial port with one that the Driver finds", async () => {
@@ -271,7 +271,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "tested.local" },
     });
     const cmd = await testAndSubmit(scan);
@@ -301,7 +301,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "unreachable.local" },
     });
     const { answered } = await answerNextCommand(client, scan, {

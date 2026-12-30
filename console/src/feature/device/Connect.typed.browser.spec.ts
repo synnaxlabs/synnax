@@ -46,7 +46,7 @@ describe("Device.useConnectModal with Modbus servers", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: host },
     });
     const { answered } = await answerNextCommand(client, scan, {
@@ -70,7 +70,7 @@ describe("Device.useConnectModal with typed serial ports", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
+    fireEvent.change(screen.getByLabelText(/^Port/), {
       target: { value: "/dev/ttyUSB7" },
     });
     pressSubmit();
@@ -122,7 +122,7 @@ describe("Device.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
       target: { value: uniqueName("can_bus") },
     });
-    fireEvent.change(screen.getByPlaceholderText("can0"), {
+    fireEvent.change(screen.getByLabelText(/^Interface/), {
       target: { value: "can1" },
     });
     pressSubmit();
@@ -142,7 +142,7 @@ describe("Device.useConnectModal for TCP", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "10.0.0.9" },
     });
     commitFieldInput(screen.getAllByLabelText<HTMLInputElement>(/^Port/)[0], "5030");

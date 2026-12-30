@@ -27,7 +27,7 @@ describe("CAN.Bus commands", () => {
     });
     await openCommandPalette("Connect CAN");
     await selectCommand("Connect CAN bus");
-    expect(await screen.findByPlaceholderText("can0")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Interface/)).toBeTruthy();
   });
 
   it("should offer the connect command to an engineer", async () => {

@@ -43,7 +43,6 @@ const PortInput = ({ value, onChange }: Input.Control<string>): ReactElement => 
     <Suggestions.FindInput
       value={value}
       onChange={onChange}
-      placeholder="/dev/ttyUSB0"
       findLabel="Find ports"
       listLabel="Serial ports"
       blocked={blocked}
