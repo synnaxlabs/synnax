@@ -167,12 +167,15 @@ a new secrets key must encrypt both data keys again.
   folder that the Core cannot write. The operator makes the new key first, and names its
   file to the command. After the command commits, the operator changes the setting. Only
   the new key starts the Core then.
-- **Rotated or lost**: The same transaction stores a fingerprint of the old key, and the
-  path of the file that held the new one. When a start gets a key with that fingerprint,
-  its error says that the key was rotated, and names that file. It does not suggest
+- **Rotated or lost**: Before the transaction, the command adds a line to
+  `<data>/secrets-key-rotations` and syncs it. The line holds the time, a fingerprint of
+  the old key, and the path of the file with the new key. The file keeps a line for each
+  rotation, and no restore of a backup changes it. A start reads it only when its key
+  does not open the data. When the key has one of these fingerprints, the error says
+  that the key was rotated, and names the file with the newest key. It does not suggest
   `--reset-secrets-key`. With that flag, the start also refuses, so a setting that is
   out of date cannot clear the secrets and passwords. When the new key is really lost,
-  the operator resets with any other key.
+  the operator resets with a key that was never in use.
 - **Nodes**: One Core has one data folder and one secrets key, so there is one rotation.
   Cores do not form a cluster, and linked Cores each have their own key.
 - **Retiring the old key**: After the commit, the old key opens only the backups from
@@ -180,9 +183,14 @@ a new secrets key must encrypt both data keys again.
   setting gave.
 - **Backup from before the rotation**: It opens only with the old key. A backup of the
   whole data folder holds that key by default. When the key is in another place, the
-  operator keeps the old key with the backup. The backups that updates make in
-  `backups/` hold metadata without the key, so an undo of an update from before the
-  rotation needs the old key too. The command says so before it starts.
+  operator keeps the old key with the backup.
+- **Undo of an update from before the rotation**: The backups that updates make in
+  `backups/` hold metadata without the key. An undo of such a backup compares its time
+  with the last rotation. When the backup is older, the undo refuses before it changes
+  anything, and says that it needs the old key. The operator can name a file with that
+  key. The undo checks that the key opens the backup, then puts back the key with the
+  data. When a setting gives the key, the operator changes the setting back. The rotate
+  command names the backups that need the old key before it starts.
 - **Create requests**: The Core hashes each keyed create, and seals the token of a new
   API key for a replay, under keys that it derives from the secrets key. It keeps these
   records for 14 days by default (RFC 0122). The new key cannot open or compare them, so
