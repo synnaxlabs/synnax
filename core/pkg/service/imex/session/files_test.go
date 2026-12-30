@@ -763,6 +763,8 @@ var _ = Describe("Tree", func() {
 			resource.TypeTCPServer,
 			resource.TypeUDPSocket,
 			resource.TypeWebsocketServer,
+			// No file holds a text style yet.
+			resource.TypeTextStyle,
 		))
 	})
 
