@@ -24,20 +24,6 @@
 
 namespace synnax::channel {
 
-inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
-    return CommandStatePair{
-        .command = parser.required_field<Key>("command"),
-        .state = parser.field<std::optional<Key>>("state"),
-    };
-}
-
-inline x::json::json CommandStatePair::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["command"] = this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
-    return j;
-}
-
 inline Channel Channel::parse(x::json::Parser parser) {
     Channel result{
         .key = parser.field<Key>("key", Key(0)),

@@ -322,8 +322,8 @@ class Client:
         :param project: The project to create the channel at the top of. With neither a
             project nor a group, the channel is global. A channel in a group is in the
             project of the group.
-        :param unit: The unit of the samples, such as `"psi"`. It has no effect while the
-            channel holds no numbers.
+        :param unit: The unit of the samples, such as `"psi"`. It has no effect while
+            the channel holds no numbers.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
         channel with the same name at the same place, if one exists.
         :returns: The created channel.

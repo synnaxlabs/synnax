@@ -1473,6 +1473,20 @@ var _ = Describe("Task", func() {
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 				To(Succeed())
+			// The first writer in the process reserves its segments in the log and does
+			// not wait for it, so faults could fail that entry and the first write with
+			// it. The log keeps its order, so a later durable entry proves the reserve.
+			after := createStored(ctx, "after_open")
+			durable := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           []channel.Key{after.Key()},
+				ArrivalTimed:   new(true),
+			}))
+			Expect(durable.Write(frame.NewUnary(
+				after.Key(),
+				telem.NewSeriesV[uint8](1),
+			))).To(BeTrue())
+			Expect(durable.Close()).To(Succeed())
 			faultyFS.SetOptions(faults(out)...)
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -1524,18 +1538,29 @@ var _ = Describe("Task", func() {
 		)
 
 		// stopWithFaults starts a copy with faults, waits until the copy is stored, and
-		// stops the task, which syncs the writer. It returns the status of the stop and
-		// the channel that the task writes.
+		// stops the task, which syncs the writer. The writer streams the copy once it
+		// is stored. A read of storage can miss it, since a sync 1 s after the start
+		// also fails and takes it back. It returns the status of the stop and the
+		// channel that the task writes.
 		stopWithFaults := func(
 			ctx SpecContext,
 			faults func(out channel.Channel) []fstestutil.FaultyFSOption,
 		) (task.Status, channel.Channel) {
 			GinkgoHelper()
-			t, svcTask, out := startFailedWrite(ctx, copySrc, faults)
-			Eventually(func() []uint8 {
-				values, _ := readStored(ctx, out)
-				return values
-			}).Should(HaveLen(1))
+			var responses <-chan framer.StreamerResponse
+			t, svcTask, out := startFailedWrite(
+				ctx,
+				copySrc,
+				func(out channel.Channel) []fstestutil.FaultyFSOption {
+					var stop func()
+					responses, stop = openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+					DeferCleanup(stop)
+					return faults(out)
+				},
+			)
+			var res framer.StreamerResponse
+			Eventually(ctx, responses).Should(Receive(&res))
+			Expect(res.Frame.Get(out.Key()).Series).To(HaveLen(1))
 			Expect(t.Exec(ctx, task.Command{Type: "stop", Key: "cmd-stop"})).
 				To(Succeed())
 			stat := retrieve(ctx, svcTask)

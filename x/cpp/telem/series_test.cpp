@@ -2455,6 +2455,42 @@ TEST(SeriesWrite, StringVectorAfterClear) {
     ASSERT_EQ(s.strings(), strs);
 }
 
+/// @brief it should append samples of raw bytes, with an empty sample among them.
+TEST(SeriesWrite, BytesGrowSeries) {
+    Series s(BYTES_T, 0);
+    ASSERT_EQ(s.write_bytes(std::string_view("a\0b", 3)), 1);
+    ASSERT_EQ(s.write_bytes(""), 1);
+    ASSERT_EQ(s.write_bytes("cd"), 1);
+    ASSERT_EQ(s.size(), 3);
+    ASSERT_EQ(
+        s.strings(),
+        (std::vector<std::string>{std::string("a\0b", 3), "", "cd"})
+    );
+}
+
+/// @brief it should refuse raw bytes for a series of a fixed-length data type.
+TEST(SeriesWrite, BytesRefuseFixedLength) {
+    Series s(FLOAT32_T, 1);
+    ASSERT_THROW(s.write_bytes("a"), std::runtime_error);
+}
+
+/// @brief it should view each sample without a copy, and drop the earlier views.
+TEST(SeriesViewSamples, Variable) {
+    const Series s(std::vector<std::string>{"a", "", "bcd"}, STRING_T);
+    std::vector<std::string_view> views{"old"};
+    s.view_samples(views);
+    ASSERT_EQ(views, (std::vector<std::string_view>{"a", "", "bcd"}));
+    const auto *data = reinterpret_cast<const char *>(s.data());
+    ASSERT_EQ(views[0].data(), data + 4);
+}
+
+/// @brief it should refuse to view a series of a fixed-length data type.
+TEST(SeriesViewSamples, FixedLength) {
+    const Series s(1.0);
+    std::vector<std::string_view> views;
+    ASSERT_THROW(s.view_samples(views), std::runtime_error);
+}
+
 /// @brief it should not change the source of a shallow copy when writing a string.
 TEST(SeriesWrite, StringLeavesShallowCopyIntact) {
     auto s = Series(std::vector<std::string>{"a"}, STRING_T);

@@ -12,6 +12,7 @@ package channel_test
 import (
 	"context"
 	"math"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -110,6 +111,36 @@ var _ = Describe("Unit", func() {
 		)
 	})
 
+	DescribeTable(
+		"Should refuse text that is not one short line",
+		func(text, message string) {
+			ch := channel.Channel{Name: "pt_1", DataType: telem.Float32T}
+			refusal := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(message)),
+				WithTransform(func(err error) []string {
+					return MustBeOK(errors.AsType[validate.PathError](err)).Path
+				}, Equal([]string{"unit"})),
+			)
+			Expect(channel.SetUnitPayload{Unit: text}.Handle(ch)).Error().To(refusal)
+			Expect(channel.LabelUnit(ch, channel.UnlabeledUnit, text)).Error().
+				To(refusal)
+		},
+		Entry("with too many characters", strings.Repeat("Ω", 129), "128"),
+		Entry("with a line break", "psi\nbar", "must be one line of text"),
+		Entry("with bytes that are no text", "psi\xff", "must be valid UTF-8"),
+	)
+
+	It("Should take the longest text that a unit can have", func() {
+		text := strings.Repeat("Ω", 128)
+		ch := MustSucceed(channel.LabelUnit(
+			channel.Channel{Name: "pt_1", DataType: telem.Float32T},
+			channel.UnlabeledUnit,
+			text,
+		))
+		Expect(ch.UnitText()).To(Equal(text))
+	})
+
 	Describe("Actions", Ordered, func() {
 		var (
 			db     *gorp.DB
@@ -200,7 +231,7 @@ var _ = Describe("Unit", func() {
 						ControlSubject: control.Subject{Key: "read", Name: "PT Read"},
 						Keys:           channel.Keys{ch.Key()},
 						Start:          20 * telem.SecondTS,
-						ArrivalTimed:   new(true),
+						ArrivalTimed:   new(!ch.Virtual),
 					},
 				)))
 			}
@@ -222,6 +253,21 @@ var _ = Describe("Unit", func() {
 				stored := retrieveChannel(ctx, svc, db, ch.Key())
 				Expect(stored.UnitText()).To(BeEmpty())
 				Expect(stored.Units).To(BeEmpty())
+			})
+
+			It("Should set the unit of a virtual channel", func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				open(ctx, ch)
+				Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).
+					To(Equal("psi"))
 			})
 
 			It("Should label the samples that it writes", func(ctx SpecContext) {
@@ -330,6 +376,18 @@ var _ = Describe("Unit", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("has had too many units")),
 				))
+			})
+
+			It("Should refuse text that is not one short line, at the channel", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx)
+				Expect(add(ctx, map[channel.Key]string{
+					ch.Key(): strings.Repeat("x", 129),
+				})).To(MatchError(ContainSubstring(
+					ch.Key().String() + ".unit: must be at most 128 characters long",
+				)))
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).Units).To(BeEmpty())
 			})
 		})
 

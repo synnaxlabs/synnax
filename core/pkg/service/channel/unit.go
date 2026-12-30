@@ -13,6 +13,9 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/telem"
@@ -27,14 +30,20 @@ const (
 	// maxUnit is the highest key that Channel.Units can have. It never has
 	// telem.NamedUnit or telem.UnknownUnit: two repairs can lose two units.
 	maxUnit = UnitKey(telem.NamedUnit) - 1
+	// maxUnitLength is the most characters that the text of a unit has.
+	maxUnitLength = 128
 )
 
 // setUnit returns c with the unit that text names for its new samples. The samples that
 // c has keep theirs. It returns an error wrapping validate.ErrValidation when c has
-// another unit, because no automation can keep reading in the old one yet, and when c
-// has no entry left for the unit.
+// another unit, because no automation can keep reading in the old one yet, when c has
+// no entry left for the unit, and when text is not one short line.
 func setUnit(c Channel, text string) (Channel, error) {
-	has, text := c.UnitText(), unit.Normalize(text)
+	text, err := parseUnit(text)
+	if err != nil {
+		return Channel{}, err
+	}
+	has := c.UnitText()
 	if text == has {
 		return c, nil
 	}
@@ -47,7 +56,6 @@ func setUnit(c Channel, text string) (Channel, error) {
 	found, ok := c.Distribution().FindUnit(text)
 	key := UnitKey(found)
 	if !ok {
-		var err error
 		if c, key, err = addUnit(c, text); err != nil {
 			return Channel{}, err
 		}
@@ -73,8 +81,9 @@ func addUnit(c Channel, text string) (Channel, UnitKey, error) {
 // AddUnits gives each channel of units an entry of Channel.Units for the unit that its
 // text names, unless the channel has one or the text is empty. The new samples of the
 // channel keep their unit. It returns an error wrapping query.ErrNotFound when no
-// channel has a key, and one wrapping validate.ErrValidation when a channel has no
-// entry left.
+// channel has a key, and one wrapping validate.ErrValidation, at the key of the
+// channel,
+// when a channel has no entry left or when a text is not one short line.
 func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 	var channels []Channel
 	if err := gorp.BindValues(w.svc.table.NewRetrieve().
@@ -84,13 +93,16 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 		return err
 	}
 	for _, c := range channels {
-		text := unit.Normalize(units[c.Key()])
+		text, err := parseUnit(units[c.Key()])
+		if err != nil {
+			return validate.PathedError(err, c.Key().String())
+		}
 		if _, ok := c.Distribution().FindUnit(text); ok || text == "" {
 			continue
 		}
 		next, key, err := addUnit(c, text)
 		if err != nil {
-			return err
+			return validate.PathedError(err, c.Key().String())
 		}
 		if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 			return err
@@ -107,9 +119,13 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never
 // changes the entry that new samples take, so another label undoes it. A new channel
 // takes its unit as the label of UnlabeledUnit, since it has no older samples. It
-// returns an error wrapping validate.ErrValidation when c has no such entry.
+// returns an error wrapping validate.ErrValidation when c has no such entry, or when
+// text is not one short line.
 func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
-	text = unit.Normalize(text)
+	text, err := parseUnit(text)
+	if err != nil {
+		return Channel{}, err
+	}
 	if _, ok := c.Units[key]; !ok && key != UnlabeledUnit {
 		return Channel{}, validate.PathedError(
 			validate.Errorf("channel %q has no unit %d", c.Name, key),
@@ -121,6 +137,22 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	}
 	c.Units = withUnit(c.Units, key, text)
 	return c, nil
+}
+
+// parseUnit returns the form of text that the Core stores. It returns an error wrapping
+// validate.ErrValidation when text is not one line of valid UTF-8 with at most
+// maxUnitLength characters.
+func parseUnit(text string) (string, error) {
+	text = unit.Normalize(text)
+	v := validate.New()
+	v.Ternary("unit", !utf8.ValidString(text), "must be valid UTF-8")
+	v.Ternary(
+		"unit",
+		strings.ContainsFunc(text, unicode.IsControl),
+		"must be one line of text",
+	)
+	v.MaxLength("unit", text, maxUnitLength)
+	return text, v.Error()
 }
 
 // nextUnit returns the key of the next entry of units, which is above maxUnit when none

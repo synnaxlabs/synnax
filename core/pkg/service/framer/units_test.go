@@ -200,6 +200,21 @@ var _ = Describe("Units", func() {
 			))
 			Expect(retrieve(ctx).Units).To(Equal(units{0: "psi"}))
 		})
+
+		It("Should refuse a unit that is not one short line", func(ctx SpecContext) {
+			Expect(svc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{ch.Key()},
+				Units:          map[channel.Key]string{ch.Key(): "bar\npsi"},
+				Start:          telem.SecondTS,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"units."+ch.Key().String()+".unit: must be one line of text",
+				)),
+			))
+			Expect(retrieve(ctx).Units).To(Equal(units{0: "psi"}))
+		})
 	})
 
 	Describe("Iterator", func() {

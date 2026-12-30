@@ -44,14 +44,11 @@ place a new fact, or review such a design. The principles behind it are in
       stored type, every reader handles mixed types, and the Core never casts to the
       current type. A whole-array read of mixed types widens by NumPy's rule, text
       against numbers is an error, and a read per series keeps exact types.
-    - A channel holds the text of each unit that it has had, by key, and each stored
-      segment holds the key of the unit that it was recorded in. A change of the unit
-      changes no stored sample. A corrected label changes the text of a key.
   - Shared items:
-    - Scales, limits, single colors, enumerations, and ICDs are each their own data
-      structure, never fields on the channel. A named item binds to a channel or to a
-      symbol. Limits, and a link from a channel to an enumeration, wait for a design of
-      their own.
+    - Scales, limits, single colors, text styles, enumerations, and ICDs are each their
+      own data structure, never fields on the channel. A named item binds to a channel
+      or to a symbol. Units, limits, and a link from a channel to an enumeration wait
+      for a design of their own.
     - A scale turns one raw reading into one scaled value with a line, two points, a
       table, or a polynomial. Math that needs more than one input is a calculated
       channel. The scale is also the calibration sheet of its sensor: units, serial
@@ -66,6 +63,9 @@ place a new fact, or review such a design. The principles behind it are in
       value. A color field is optional, and no derived color is stored.
     - One `color.Ref` union, named or fixed, is used everywhere. The record is
       `color.Named`.
+    - A text style holds a size in pixels, a weight, and an optional color. It has no
+      group and no position: every list sorts by size. Fill, lines, and spacing stay on
+      the table that draws them, never in a text style.
     - Enumeration entry values are `float64` for now. An entry stays one exact value;
       ranges wait for the `limit` type.
     - Code, schemas, and tables say `enumeration`, never `enum`, a reserved word in

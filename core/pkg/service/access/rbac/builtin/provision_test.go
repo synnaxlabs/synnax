@@ -164,6 +164,25 @@ var _ = Describe("Provision", func() {
 			resource.TypeScale,
 			[]access.Action{access.ActionRetrieve},
 		),
+		Entry("Owner text styles", "Owner", resource.TypeTextStyle, access.AllActions),
+		Entry(
+			"Engineer text styles",
+			"Engineer Edit Access",
+			resource.TypeTextStyle,
+			access.AllActions,
+		),
+		Entry(
+			"Operator text styles",
+			"Operator View Access",
+			resource.TypeTextStyle,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer text styles",
+			"Viewer",
+			resource.TypeTextStyle,
+			[]access.Action{access.ActionRetrieve},
+		),
 		Entry("Owner commits", "Owner", resource.TypeCommit, access.AllActions),
 		Entry(
 			"Engineer commits",

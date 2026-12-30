@@ -120,8 +120,7 @@ class HardwareCase(TestCase):
         self._test_modbus_server_keys.extend(keys)
 
     def delete_test_servers(self) -> None:
-        """Delete the tracked OPC UA and Modbus servers. A server's bindings keep their
-        channels from deletion, so a teardown that deletes channels calls this first."""
+        """Delete the tracked OPC UA and Modbus servers."""
         self._delete_test_opcua_servers()
         self._delete_test_modbus_servers()
 

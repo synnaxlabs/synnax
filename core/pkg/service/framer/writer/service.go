@@ -218,7 +218,8 @@ func (s *Service) addUnits(
 		return nil
 	}
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.cfg.Channel.NewWriter(tx).AddUnits(ctx, added)
+		err := s.cfg.Channel.NewWriter(tx).AddUnits(ctx, added)
+		return validate.PathedError(err, "units")
 	})
 }
 
