@@ -186,7 +186,9 @@ synnax::task::Task new_task(const std::string &name) {
 /// @brief it should start the description with a capital.
 TEST(StatusCacheTest, StartsTheDescriptionWithACapital) {
     const auto task = new_task("refused");
-    const auto cache = cache_with(holding(task));
+    const auto transport = holding(task);
+    const auto cache = cache_with(transport);
+    x::defer::defer release([&] { transport->release(); });
     auto status = message_status(task, "Failed to start task");
     status.description = "failed to open serial port COM3";
     cache->set(status);
