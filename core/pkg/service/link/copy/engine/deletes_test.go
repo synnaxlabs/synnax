@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -96,6 +97,7 @@ var _ = Describe("EndAfter", func() {
 			keys := here.CreateChannels(ctx, 1)
 			w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Keys: keys, Mode: framer.WriterModePersistOnly,
+				ControlSubject: control.Subject{Name: "Recorder"},
 			}))
 			for _, second := range []int64{1, 2, 8} {
 				MustSucceed(w.Write(framer.Frame{}.

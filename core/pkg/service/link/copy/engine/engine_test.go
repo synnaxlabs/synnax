@@ -42,6 +42,8 @@ type remote struct {
 	delay time.Duration
 	// loseCommits is how many streams end in place of the answer to a commit.
 	loseCommits int
+	// loseLates is how many writers of late spans the line cuts before they open.
+	loseLates int
 	// lives counts the live writers that opened.
 	lives int
 	// onLate is called with the copies of each writer of late spans before it opens.
@@ -117,7 +119,14 @@ func (s *stream) Send(req writer.Request) error {
 		s.live = true
 		s.remote.lives++
 	}
+	cut := opens && !live && s.remote.loseLates > 0
+	if cut {
+		s.remote.loseLates--
+	}
 	s.remote.mu.Unlock()
+	if cut {
+		return errCut
+	}
 	if opens && !live && onLate != nil {
 		onLate(req.Config.Keys)
 	}
@@ -196,9 +205,7 @@ var _ = Describe("Engine", func() {
 					}
 					if ok {
 						held[key] = engine.Copy{
-							Copy: writer.Copy{
-								Key: copies[i], DataType: telem.Int64T, Every: every,
-							},
+							Key: copies[i], DataType: telem.Int64T, Every: every,
 							Aggregation: aggregation,
 						}
 					}
@@ -269,9 +276,12 @@ var _ = Describe("Engine", func() {
 	}
 	// at returns the time of tick n.
 	at := func(n int64) telem.TimeStamp { return telem.TimeStamp(n * int64(tick)) }
-	// writeTo writes the number of each tick as the value of keys, and stores it.
-	writeTo := func(w *svcframer.Writer, keys channel.Keys, ticks ...int64) {
-		GinkgoHelper()
+	// frameFor returns a frame for w with the ticks as the samples of each of keys.
+	frameFor := func(
+		w *svcframer.Writer,
+		keys channel.Keys,
+		ticks ...int64,
+	) svcframer.Frame {
 		values := telem.NewSeries(ticks)
 		fr := svcframer.Frame{}.Append(
 			w.Clocks()[keys[0]],
@@ -282,7 +292,12 @@ var _ = Describe("Engine", func() {
 		for _, key := range keys {
 			fr = fr.Append(key, values)
 		}
-		MustSucceed(w.Write(fr))
+		return fr
+	}
+	// writeTo writes the number of each tick as the value of keys, and stores it.
+	writeTo := func(w *svcframer.Writer, keys channel.Keys, ticks ...int64) {
+		GinkgoHelper()
+		MustSucceed(w.Write(frameFor(w, keys, ticks...)))
 		_, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 	}
@@ -1446,13 +1461,124 @@ var _ = Describe("Engine", func() {
 				write(w, ticks(next, next+4)...)
 				next += 4
 			}
-			more()
-			store(ctx, svcframer.WriterModePersistOnly, 10)
-			Eventually(func() []point {
+			crossed := func() []point {
 				more()
 				return stored(ctx, copies[0])
-			}).WithTimeout(10 * time.Second).Should(ContainElement(point{10, 10}))
+			}
+			Eventually(crossed).WithTimeout(10 * time.Second).ShouldNot(BeEmpty())
+			store(ctx, svcframer.WriterModePersistOnly, 10)
+			Eventually(crossed).WithTimeout(10 * time.Second).
+				Should(ContainElement(point{10, 10}))
 		})
+
+		It("Should make a group again that a cut left without its value", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 18)...)
+			start(ctx)
+			arrive(ctx, point{10, 11}, point{14, 15})
+			line.set(func() { line.loseLates = 1 })
+			remove(ctx, keys, 10, 11)
+			arrive(ctx, point{11, 12}, point{14, 15})
+			Expect(attempts.Load()).To(BeEquivalentTo(2))
+		})
+
+		It("Should make a group again that a delete cuts while it goes out", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 18)...)
+			start(ctx)
+			arrive(ctx, point{10, 11}, point{14, 15})
+			line.set(func() {
+				line.onLate = func(channel.Keys) {
+					defer GinkgoRecover()
+					line.set(func() { line.onLate = nil })
+					remove(ctx, keys, 11, 12)
+				}
+			})
+			remove(ctx, keys, 10, 11)
+			arrive(ctx, point{12, 12}, point{14, 15})
+			Expect(attempts.Load()).To(BeEquivalentTo(1))
+		})
+
+		It("Should send new values while a writer there holds the time of a late one",
+			func(ctx SpecContext) {
+				reduceTo(telem.AggregationAverage)
+				store(ctx, svcframer.WriterModePersistStream, ticks(10, 14)...)
+				store(ctx, svcframer.WriterModePersistStream, ticks(30, 34)...)
+				e, _ := start(ctx)
+				arrive(ctx, point{10, 11}, point{30, 31})
+				there := openOn(ctx, to, copies, svcframer.WriterModePersistOnly)
+				MustSucceed(there.Write(frameFor(there, copies, 20)))
+				store(ctx, svcframer.WriterModePersistOnly, 20, 22)
+				Eventually(e.State).WithTimeout(5 * time.Second).
+					Should(HaveField("Err", MatchError(control.ErrHeld)))
+				store(ctx, svcframer.WriterModePersistStream, ticks(40, 44)...)
+				Eventually(func() []point { return stored(ctx, copies[0]) }).
+					WithTimeout(10 * time.Second).
+					Should(ContainElement(point{40, 41}))
+				Expect(fills.All()).ToNot(BeEmpty())
+				Expect(there.Close()).To(Succeed())
+				arrive(ctx, point{10, 11}, point{20, 21}, point{30, 31}, point{40, 41})
+				Expect(attempts.Load()).To(BeEquivalentTo(1))
+			},
+		)
+
+		DescribeTable(
+			"Should keep the value of a quiet group that lost samples here",
+			func(ctx SpecContext, expires bool) {
+				reduceTo(telem.AggregationAverage)
+				w := open(ctx, svcframer.WriterModePersistStream)
+				write(w, ticks(10, 16)...)
+				start(ctx)
+				arrive(ctx, point{10, 11}, point{14, 14})
+				gone := at(14).Range(at(15))
+				// Storage keeps what is not durable yet, so one try can be too early.
+				Eventually(func(g Gomega) {
+					if expires {
+						g.Expect(from.Framer.ExpireTimeRange(ctx, keys, gone)).
+							To(Succeed())
+					} else {
+						deletes.Track(nil)
+						remove(ctx, keys, 14, 15)
+					}
+					for _, key := range keys {
+						g.Expect(from.Channel.TimesWithData(ctx, key, gone)).
+							To(BeEmpty())
+					}
+				}).WithTimeout(10 * time.Second).Should(Succeed())
+				write(w, 16, 17)
+				arrive(ctx, point{10, 11}, point{14, 14}, point{15, 16})
+			},
+			Entry("to cleanup rules", true),
+			Entry("to a delete, where the copy keeps deleted samples", false),
+		)
+
+		DescribeTable("Should go on inside a group with another setting",
+			func(
+				ctx SpecContext, size uint32, a telem.Aggregation, points ...point,
+			) {
+				reduceTo(telem.AggregationAverage)
+				w := open(ctx, svcframer.WriterModePersistStream)
+				write(w, ticks(10, 16)...)
+				e, stop := start(ctx)
+				arrive(ctx, point{10, 11}, point{14, 14})
+				stop()
+				cfg.Positions = e.State().Positions
+				every, aggregation = size, a
+				start(ctx)
+				write(w, 16, 17)
+				arrive(ctx, points...)
+			},
+			Entry("of smaller groups", uint32(2), telem.AggregationAverage,
+				point{10, 11}, point{14, 14}, point{16, 16}),
+			Entry("of larger groups", uint32(8), telem.AggregationAverage,
+				point{10, 13}),
+			Entry("of extremes", uint32(4), telem.AggregationMinMax,
+				point{10, 11}, point{14, 14}, point{17, 17}),
+		)
 
 		It("Should keep there what cleanup rules delete here", func(ctx SpecContext) {
 			reduceTo(telem.AggregationAverage)

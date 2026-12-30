@@ -48,9 +48,9 @@ func place(s telem.Series, domain, from uint32) telem.Series {
 	return s
 }
 
-// on gives s another clock.
-func on(clock channel.Key, s telem.Series) telem.Series {
-	s.Clock = uint32(clock)
+// onOther gives s the clock other.
+func onOther(s telem.Series) telem.Series {
+	s.Clock = uint32(other)
 	return s
 }
 
@@ -257,12 +257,12 @@ var _ = Describe("Reducer", func() {
 	It("Should give the times of a group whose channel moves to another clock", func() {
 		r := reduce.New(telem.AggregationAverage, 4)
 		ended := r.Add(frame.NewUnary(first,
-			on(other, place(telem.NewSeriesV[int32](1, 3), 1, 0))).
+			onOther(place(telem.NewSeriesV[int32](1, 3), 1, 0))).
 			Append(first, place(telem.NewSeriesV[int32](4, 6), 2, 0)).
-			Append(first, on(other, place(telem.NewSeriesV[int32](7, 9), 3, 0))).
-			Append(other, on(other, stamps(1, 0, 2))).
+			Append(first, onOther(place(telem.NewSeriesV[int32](7, 9), 3, 0))).
+			Append(other, onOther(stamps(1, 0, 2))).
 			Append(clock, stamps(2, 0, 2)).
-			Append(other, on(other, stamps(3, 0, 2))),
+			Append(other, onOther(stamps(3, 0, 2))),
 		)
 		expectTimed(ended)
 		got, _ := values[int32](ended, first)
@@ -278,10 +278,10 @@ var _ = Describe("Reducer", func() {
 	It("Should go on with a group that one of its channels left", func() {
 		fr := reduced(reduce.New(telem.AggregationAverage, 4),
 			frame.NewUnary(first, place(telem.NewSeriesV[int32](4, 6), 2, 0)).
-				Append(first, on(other, place(telem.NewSeriesV[int32](7), 3, 0))).
+				Append(first, onOther(place(telem.NewSeriesV[int32](7), 3, 0))).
 				Append(second, place(telem.NewSeriesV[int32](1, 2, 3), 2, 0)).
 				Append(clock, stamps(2, 0, 3)).
-				Append(other, on(other, stamps(3, 0, 1))),
+				Append(other, onOther(stamps(3, 0, 1))),
 			frame.NewUnary(second, place(telem.NewSeriesV[int32](6), 2, 3)).
 				Append(clock, stamps(2, 3, 4)),
 		)
@@ -300,8 +300,8 @@ var _ = Describe("Reducer", func() {
 		By("Giving the values and their times in one frame")
 		r := reduce.New(telem.AggregationAverage, 4)
 		ended := r.Add(frame.NewUnary(first,
-			on(other, place(telem.NewSeriesV[int32](1, 3), 1, 0))).
-			Append(other, on(other, stamps(1, 0, 2))).
+			onOther(place(telem.NewSeriesV[int32](1, 3), 1, 0))).
+			Append(other, onOther(stamps(1, 0, 2))).
 			Append(first, text(2, 0)).
 			Append(clock, stamps(2, 0, 2)))
 		expectTimed(ended)
@@ -317,6 +317,43 @@ var _ = Describe("Reducer", func() {
 			}),
 			timed(2, 4, map[channel.Key]telem.Series{first: text(1, 2)}),
 		).Get(first).Series).To(BeEmpty())
+	})
+
+	It("Should give each part of a group that late samples divide", func() {
+		r := reduce.New(telem.AggregationAverage, 4)
+		// The type of the second channel changes in the group, so it begins later.
+		fr := frame.NewUnary(clock, stamps(1, 0, 2)).
+			Append(clock, stamps(2, 0, 1)).
+			Append(clock, stamps(1, 3, 5)).
+			Append(clock, stamps(2, 1, 2)).
+			Append(clock, stamps(1, 5, 7)).
+			Append(first, place(telem.NewSeriesV[int32](1, 3), 1, 0)).
+			Append(first, place(telem.NewSeriesV[int32](10), 2, 0)).
+			Append(first, place(telem.NewSeriesV[int32](4, 6), 1, 3)).
+			Append(first, place(telem.NewSeriesV[int32](11), 2, 1)).
+			Append(first, place(telem.NewSeriesV[int32](7, 9), 1, 5)).
+			Append(second, place(telem.NewSeriesV("open", "closed"), 1, 0)).
+			Append(second, place(telem.NewSeriesV("open"), 2, 0)).
+			Append(second, place(telem.NewSeriesV("open"), 1, 3)).
+			Append(second, place(telem.NewSeriesV[int32](6), 1, 4)).
+			Append(second, place(telem.NewSeriesV[int32](11), 2, 1)).
+			Append(second, place(telem.NewSeriesV[int32](8, 10), 1, 5))
+		ended := r.Add(fr)
+		expectTimed(ended)
+		got, places := values[int32](ended, first)
+		Expect(got).To(Equal([]int32{2, 10, 4, 6, 11}))
+		Expect(lo.Uniq(places)).To(HaveLen(len(places)))
+		_, others := values[int32](ended, second)
+		Expect(others).To(Equal(places[3:]))
+		times, at2 := values[telem.TimeStamp](ended, clock)
+		Expect(at2).To(Equal(places))
+		Expect(times[2:4]).To(Equal([]telem.TimeStamp{at(3), at(4)}))
+		open := r.End()
+		expectTimed(open)
+		got, places = values[int32](open, first)
+		Expect(got).To(Equal([]int32{8}))
+		_, others = values[int32](open, second)
+		Expect(others).To(Equal(places))
 	})
 
 	It("Should forget the open groups once it ended them", func() {

@@ -1648,6 +1648,7 @@ var _ = Describe("Copy", func() {
 				}
 				w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Keys: keys, Mode: framer.WriterModePersistOnly,
+					ControlSubject: control.Subject{Name: "Recorder"},
 				}))
 				MustSucceed(w.Write(secondsFrame(w, keys, 3, 4)))
 				Expect(w.Close()).To(Succeed())

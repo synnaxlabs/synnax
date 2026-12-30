@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
-	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
@@ -379,9 +378,10 @@ func (t *copyTask) copiesOf(
 	copies := make(map[channel.Key]engine.Copy, len(to.here))
 	for _, c := range to.here {
 		if there, ok := held[c.Key()]; ok {
-			copies[c.Key()] = engine.Copy{Copy: writer.Copy{
+			copies[c.Key()] = engine.Copy{
 				Key: there.Key, DataType: c.DataType, Every: c.every,
-			}, Aggregation: c.aggregation}
+				Aggregation: c.aggregation,
+			}
 		}
 	}
 	return copies, nil
