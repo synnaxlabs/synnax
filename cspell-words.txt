@@ -293,6 +293,7 @@ headerless
 historizing
 historyless
 hitl
+hkcu
 hklm
 hookkv
 hostedtoolcache
@@ -320,6 +321,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+insertmacro
 interleavings
 interner
 ioav
@@ -379,6 +381,7 @@ localsubnet
 logix
 logtext
 lookback
+lproj
 lreal
 lsan
 luks
@@ -419,6 +422,7 @@ modicon
 monostate
 mosquitto
 mqtts
+msiexec
 mstcpip
 multiedit
 multiplexor
@@ -462,6 +466,7 @@ nolint
 nolintnextline
 nonroot
 norecursedirs
+norestart
 noservice
 nosniff
 nosystem
@@ -494,6 +499,7 @@ opfs
 opkg
 oracleparser
 orientable
+osascript
 ossl
 overlayable
 overrange

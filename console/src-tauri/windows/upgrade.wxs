@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- The Console was "Synnax" up to 0.62, and the template of Tauri finds the folder and
      the shortcuts of an old install by its name. -->
+<!-- cspell:words DESKTOPSHORTCUTEXISTS HKMU OLDDESKTOPSHORTCUT OLDINSTALLDIR -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
     <!-- The last match wins: the folder of an MSI, else the folder of a setup file. -->

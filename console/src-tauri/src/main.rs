@@ -118,6 +118,8 @@ fn main() {
             if let Ok((proxy, _)) = proxy {
                 tauri::async_runtime::spawn(proxy.serve());
             }
+            // tauri.conf.json holds the title of the Console. The Desktop config can
+            // only replace its whole list of windows, so the title changes here.
             #[cfg(feature = "desktop")]
             if let Some(win) = app.get_webview_window("main") {
                 win.set_title(&app.package_info().name)?;
