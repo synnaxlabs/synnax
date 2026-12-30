@@ -96,7 +96,10 @@ var _ = Describe("HeldTables", func() {
 			authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key, auth.Origin{}),
 		)
 		Expect(avatarSvc.NewWriter(tx).Remove(ctx, root.ResourceID())).To(Succeed())
-		Expect(changedTables(tx)).To(ConsistOf(apiauth.HeldTables()))
+		Expect(changedTables(tx)).To(ConsistOf(append(
+			apiauth.HeldTables(),
+			types.Name[auth.StoredOrigin](),
+		)))
 	})
 })
 
