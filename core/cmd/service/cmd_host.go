@@ -194,17 +194,21 @@ func newSetCmd() *cobra.Command {
 		Use:   "set <setting> <value> [<setting> <value>...]",
 		Short: "Change settings of the Core service",
 		Long: "Changes settings in " + ConfigPath() + ". The settings are:\n\n" +
-			"  port             The port of the Core.\n" +
-			"  encryption       on or off. With on, clients on other computers must " +
+			"  port                  The port of the Core.\n" +
+			"  encryption            on or off. With on, clients on other computers must " +
 			"use TLS.\n" +
-			"  networks         Which other computers can connect: none, all, or the " +
+			"  networks              Which other computers can connect: none, all, or the " +
 			"ones on one network, such as 192.168.1.0/24." + networksNote + "\n" +
-			"  disk-reserve     The free space in megabytes below which the Core " +
+			"  disk-reserve          The free space in megabytes below which the Core " +
 			"saves no data, or default.\n" +
-			"  driver           on or off. With off, the Core starts no built-in " +
+			"  compression           on or off. With off, new telemetry stays uncompressed " +
+			"on the disk.\n" +
+			"  background-disk-rate  The most megabytes a second that the background " +
+			"work on stored telemetry reads, or default.\n" +
+			"  driver                on or off. With off, the Core starts no built-in " +
 			"Driver.\n" +
-			"  verbose          on or off. With on, the log has more detail.\n" +
-			"  console-updates  on or off. With on, an administrator can update the " +
+			"  verbose               on or off. With on, the log has more detail.\n" +
+			"  console-updates       on or off. With on, an administrator can update the " +
 			"Core from the Console, over an encrypted connection.\n\n" +
 			"A change of console-updates applies at once. The other changes restart " +
 			"the Core, one time for all of them. The command changes nothing when the " +

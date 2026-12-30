@@ -13,7 +13,7 @@
             "value": "Pressure",
             "level": "h5",
             "weight": 400,
-            "align": "center",
+            "align": "end",
             "fill_color": "#011d1d"
           }
         },

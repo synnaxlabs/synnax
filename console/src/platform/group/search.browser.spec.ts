@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, group, resource } from "@synnaxlabs/client";
+import { type channel, DataType, group, resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Channel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -38,6 +38,29 @@ const useGroupSearch = Tree.createSearch({
   usePlacement: Group.usePlacement,
 });
 
+/** Matches the groups and the channels of a search. */
+const useChannelMatches: Tree.UseMatches = (query) => {
+  const channels = Channel.useResultList(
+    query == null ? null : { searchTerm: query.term, limit: query.limit },
+  );
+  return [
+    ...Group.useMatches(query),
+    Tree.toMatches(channels, (c) => Group.toHit("channel")(c.payload)),
+  ];
+};
+
+/** Creates a channel in the group that a search for the token matches. */
+const createMatchingChannel = async (
+  tok: string,
+  parent: group.Key,
+): Promise<channel.Channel> =>
+  await client.channels.create({
+    name: `${tok}_foxtrot`,
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    group: parent,
+  });
+
 describe("Group search", () => {
   it("should show each match with its group and hide the tree", async () => {
     const { root, tok, names } = await createSearchTree(client);
@@ -56,27 +79,13 @@ describe("Group search", () => {
 
   it("should find the matches of a custom source with the groups", async () => {
     const { root, bravo, tok, names } = await createSearchTree(client);
-    const ch = await client.channels.create({
-      name: `${tok}_foxtrot`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: bravo,
-    });
-    const useMatches: Tree.UseMatches = (query) => {
-      const channels = Channel.useResultList(
-        query == null ? null : { searchTerm: query.term, limit: query.limit },
-      );
-      return [
-        ...Group.useMatches(query),
-        Tree.toMatches(channels, (c) => Group.toHit("channel")(c.payload)),
-      ];
-    };
+    const ch = await createMatchingChannel(tok, bravo);
     await renderSearchableTree(
       client,
       root,
       Tree.createSearch({
         noun: "things",
-        useMatches,
+        useMatches: useChannelMatches,
         usePlacement: Group.usePlacement,
       }),
     );
@@ -88,28 +97,14 @@ describe("Group search", () => {
 
   it("should move items dropped on a match that takes no drops into its group", async () => {
     const { root, bravo, tok, names } = await createSearchTree(client);
-    const ch = await client.channels.create({
-      name: `${tok}_foxtrot`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: bravo,
-    });
-    const useMatches: Tree.UseMatches = (query) => {
-      const channels = Channel.useResultList(
-        query == null ? null : { searchTerm: query.term, limit: query.limit },
-      );
-      return [
-        ...Group.useMatches(query),
-        Tree.toMatches(channels, (c) => Group.toHit("channel")(c.payload)),
-      ];
-    };
+    const ch = await createMatchingChannel(tok, bravo);
     await renderLiveTree({
       client,
       root,
       items: { group: createGroupItem({ canDrop: () => true }) },
       search: Tree.createSearch({
         noun: "things",
-        useMatches,
+        useMatches: useChannelMatches,
         usePlacement: Group.usePlacement,
       }),
     });

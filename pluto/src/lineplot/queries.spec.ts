@@ -13,6 +13,7 @@ import {
   lineplot,
   NotFoundError,
   query,
+  type text,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { color, id, uuid } from "@synnaxlabs/x";
@@ -31,6 +32,8 @@ import {
 } from "@/testutil";
 
 const client = createTestClient();
+
+const TITLE_STYLE: text.Ref = { type: "fixed", size: 27, weight: 500 };
 
 /** Returns the series colors in palette order. */
 const retrieveSeries = async (): Promise<colorClient.Named[]> =>
@@ -57,7 +60,7 @@ const changeTitle = async (
       key,
       actions: [
         lineplot.setTitleVisible({ visible: true }),
-        lineplot.setTitleLevel({ level: "h2" }),
+        lineplot.setTitleStyle({ textStyle: TITLE_STYLE }),
       ],
     });
   });
@@ -529,7 +532,7 @@ describe("lineplot queries", () => {
           key: created.key,
           actions: [
             lineplot.setTitleVisible({ visible: true }),
-            lineplot.setTitleLevel({ level: "h4" }),
+            lineplot.setTitleStyle({ textStyle: TITLE_STYLE }),
           ],
         });
       });
@@ -600,6 +603,14 @@ describe("lineplot queries", () => {
       await waitFor(() => expect(result.current.name).toEqual("selector_renamed"));
     });
 
+    it("useProject returns the project of the plot", async () => {
+      const created = await createPlot();
+      const { result } = await loadAndUse(created.key, () =>
+        LinePlot.useProject({ key: created.key }),
+      );
+      expect(result.current).toBe(created.project);
+    });
+
     it("useTitle returns the title and updates after a setTitle dispatch", async () => {
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
@@ -612,13 +623,13 @@ describe("lineplot queries", () => {
           key: created.key,
           actions: [
             lineplot.setTitleVisible({ visible: true }),
-            lineplot.setTitleLevel({ level: "h3" }),
+            lineplot.setTitleStyle({ textStyle: TITLE_STYLE }),
           ],
         });
       });
       await waitFor(() => {
         expect(result.current.title.visible).toBe(true);
-        expect(result.current.title.level).toEqual("h3");
+        expect(result.current.title.textStyle).toEqual(TITLE_STYLE);
       });
     });
 

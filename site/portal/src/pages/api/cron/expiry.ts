@@ -9,6 +9,7 @@
 
 import type { APIRoute } from "astro";
 
+import { authorized } from "@/bearer";
 import { sweep } from "@/server/license/expiry";
 import { retrieve } from "@/server/organization";
 import { emails } from "@/server/session";
@@ -19,7 +20,7 @@ import { emails } from "@/server/session";
  */
 export const GET: APIRoute = async (context) => {
   const { portal } = context.locals;
-  if (context.request.headers.get("authorization") !== `Bearer ${portal.cronSecret}`)
+  if (!authorized(context.request, portal.cronSecret))
     return new Response("Unauthorized", { status: 401 });
   const sent = await sweep({
     store: portal.store,

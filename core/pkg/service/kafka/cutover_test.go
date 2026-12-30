@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -492,9 +493,7 @@ var _ = Describe("DeviceMigration", func() {
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &virt)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &virt)
 			m := reading()
 			storeRead(ctx, dev, oneTopic("plant", single(ctx, m, virt)))
 			run(ctx)

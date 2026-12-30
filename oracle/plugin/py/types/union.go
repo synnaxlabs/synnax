@@ -119,11 +119,11 @@ func processVariant(
 	if payload, ok := v.Type.Resolve(table); ok {
 		if v.Inline {
 			pform := resolution.MustForm[resolution.StructForm](payload)
-			parents := resolution.InheritedFields(
-				append(slices.Clone(form.Extends), pform.Extends...), table,
+			bases := resolution.InheritedFields(
+				slices.Concat(form.Extends, pform.Extends), table,
 			)
-			for _, f := range append(slices.Clone(declared), pform.Fields...) {
-				if pf, ok := parents[f.Name]; ok {
+			for _, f := range slices.Concat(declared, pform.Fields) {
+				if pf, ok := bases[f.Name]; ok {
 					f = resolution.MergeOverrideField(pf, f)
 				}
 				vd.Fields = append(vd.Fields,
