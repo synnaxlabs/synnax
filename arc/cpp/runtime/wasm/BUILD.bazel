@@ -28,6 +28,7 @@ cc_library(
         "//arc/cpp/stl/channels:state",
         "//vendor/wasmtime",
         "//x/cpp/errors",
+        "//x/cpp/mem",
         "//x/cpp/telem",
         "@abseil-cpp//absl/log",
     ],
