@@ -279,6 +279,29 @@ describe("Table watch", () => {
       await s.expectProblems({ "No data yet": ["a", "b"] });
     });
 
+    it("should count a cell the same when its text style changes", async () => {
+      const [fine, silent] = [await createChannel(), await createChannel()];
+      const { key } = await client.textStyles.create({
+        name: id.create(),
+        size: 23,
+        weight: 600,
+      });
+      const style = { textStyle: { type: "named" as const, key } };
+      const s = await setup(
+        place,
+        { fine: readout(fine, style), a: readout(silent, style), b: readout(silent) },
+        { values: { [fine]: 1 } },
+      );
+      await s.expectProblems({ "No data yet": ["a", "b"] });
+      s.seen.length = 0;
+      await client.tables.dispatch(s.tableKey, [
+        table.setCell({ cell: { key: "a", config: readout(silent) } }),
+        table.setCell({ cell: { key: "b", config: readout(silent, style) } }),
+      ]);
+      await settle();
+      expect(s.seen).toEqual([]);
+    });
+
     it("should blame a lost connection, and clear when it is back", async () => {
       const [a, b] = [await createChannel(), await createChannel()];
       const s = await setup(
