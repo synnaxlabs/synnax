@@ -205,10 +205,10 @@ class TestReadUnits:
     def test_learn(self) -> None:
         """Should look up a unit that a writer added after the open, once."""
         ch = _channel(0, {0: "psi"})
-        client = ChannelUnaryClient([_channel(0, {0: "bar", 1: "V"})])
-        adapter = _open([ch], client=ChannelUnaryClient([ch]))
-        adapter.retriever = Retriever(client=client)
-        adapter._units._retriever = adapter.retriever
+        client = ChannelUnaryClient([ch])
+        adapter = _open([ch], client=client)
+        client.replace([_channel(0, {0: "bar", 1: "V"})])
+        client.requests.clear()
         # A label that changed since does not change the unit of the reader.
         assert _units(adapter, ch, 0, 1) == [("psi", None), ("V", "psi")]
         assert _units(adapter, ch, 1, 1) == [("V", "psi")] * 2
@@ -217,9 +217,10 @@ class TestReadUnits:
     def test_learn_of_a_deleted_channel(self) -> None:
         """Should leave the unit empty when the Core does not know it, and ask once."""
         ch = _channel(0, {0: "psi"})
-        client = ChannelUnaryClient([])
-        adapter = _open([ch], client=ChannelUnaryClient([ch]))
-        adapter._units._retriever = Retriever(client=client)
+        client = ChannelUnaryClient([ch])
+        adapter = _open([ch], client=client)
+        client.replace([])
+        client.requests.clear()
         assert _units(adapter, ch, 3) == [("", None)]
         assert _units(adapter, ch, 3) == [("", None)]
         assert len(client.requests) == 1
