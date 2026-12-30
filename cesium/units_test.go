@@ -277,6 +277,93 @@ var _ = Describe("Units", func() {
 		)
 	})
 
+	It("Should keep the unit of each group over a rewrite and a reopen", func(
+		ctx SpecContext,
+	) {
+		const (
+			n   = 4 << 13
+			raw = n * 8
+			// far is past the span bound of a segment, so a stamp there seals it.
+			far = 1 << 22
+		)
+		var (
+			fs    = xfs.NewMem()
+			lease = &clockLease{}
+			a, b  = GenerateChannelKey(), GenerateChannelKey()
+			db    *cesium.DB
+			stop  func()
+		)
+		open := func() {
+			GinkgoHelper()
+			db = openDBOnFS(ctx, fs,
+				cesium.WithClockKeys(lease.take),
+				cesium.WithGCConfig(rewrite.GCConfig{Rate: 1 << 30}),
+				cesium.WithRewriteRoom(func() telem.Size { return math.MaxInt64 }),
+			)
+			db.SetRecordedClocks(nil)
+			stop = StartRun(db.Run)
+		}
+		closeDB := func() {
+			GinkgoHelper()
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+		}
+		open()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{
+				{Keys: []cesium.ChannelKey{a}},
+				{Keys: []cesium.ChannelKey{b}},
+			},
+			Types: map[cesium.ChannelKey]telem.DataType{
+				a: telem.Float64T,
+				b: telem.Float64T,
+			},
+			Units: map[cesium.ChannelKey]uint16{a: psi, b: bar},
+			Start: s,
+		}))
+		clocks := map[cesium.ChannelKey]cesium.ChannelKey{
+			a: w.Clocks()[0],
+			b: w.Clocks()[1],
+		}
+		write := func(start, count int, keys ...cesium.ChannelKey) {
+			GinkgoHelper()
+			var fr cesium.Frame
+			for _, key := range keys {
+				fr = fr.Append(
+					clocks[key],
+					packedSamples(count, func(i int) telem.TimeStamp {
+						return telem.TimeStamp(start+i) * s
+					}),
+				)
+				fr = fr.Append(key, packedSamples(count, func(i int) float64 {
+					return float64(i / 4096)
+				}))
+			}
+			mustWrite(ctx, w, fr)
+			mustCommit(ctx, w)
+		}
+		write(1, n, a, b)
+		write(1+n, n, b)
+		write(far, 1, a, b)
+		// Only a durable segment can be rewritten.
+		Expect(w.Sync(ctx)).To(Succeed())
+		for _, key := range []cesium.ChannelKey{a, b} {
+			Eventually(func() int64 { return slices.Max(segmentSizes(fs, key)) }).
+				Should(BeNumerically("<", raw/2))
+		}
+		Expect(w.Close(ctx)).To(Succeed())
+		for range 2 {
+			closeDB()
+			open()
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, a, b))
+			Expect(fr.Get(a).Series).To(HaveEach(HaveField("Unit", psi)))
+			Expect(fr.Get(a).Len()).To(Equal(int64(n + 1)))
+			Expect(fr.Get(b).Series).To(HaveEach(HaveField("Unit", bar)))
+			Expect(fr.Get(b).Len()).To(Equal(int64(2*n + 1)))
+		}
+		closeDB()
+	})
+
 	DescribeTable("Should keep the unit of a segment that a rewrite copies",
 		func(ctx SpecContext, values telem.Series, deleted int) {
 			var (

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -87,7 +88,9 @@ export const Provider = ({
                           <Code.Provider languages={ARC_LANGUAGES} {...code}>
                             <CanDisableTelem {...telem}>
                               <Staleness.Provider {...staleness}>
-                                <Control.Colors>{children}</Control.Colors>
+                                <Control.Colors>
+                                  <clipboard.Provider>{children}</clipboard.Provider>
+                                </Control.Colors>
                               </Staleness.Provider>
                             </CanDisableTelem>
                           </Code.Provider>

@@ -73,6 +73,9 @@ type groupWriter struct {
 	// frame.
 	stamps *placer
 	plan   stampPlan
+	// position is the position of w in the groups of a Writer that is not adaptive, and
+	// seen the count in Writer.writes of its last Write with a series of w.
+	position, seen int
 	// adapt is the state of an adaptive group, and nil for every other group.
 	adapt *adaptive
 	// wanted holds the keys of the running Write that w does not claim and that its

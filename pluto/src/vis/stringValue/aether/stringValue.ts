@@ -90,6 +90,11 @@ export class StringValue
     return this.state.box;
   }
 
+  /** The last value, or an empty string before one arrives. */
+  get text(): string {
+    return this.internal.live.source.value().data;
+  }
+
   private get textColor(): color.Color {
     return this.state.color ?? this.internal.live.theme.colors.text;
   }

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -38,9 +39,7 @@ var _ = Describe("Check: a delete plan over deployed Arc tasks", func() {
 	create := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, n.DB, l.Channel, &ch)
 		return ch
 	}
 	// deploy creates an automation with raw text, binds it to a rack, and records the

@@ -41,9 +41,13 @@ const cellChild = (at: string, children: Record<string, MountChild>): MountChild
 const size = { width: 60, height: 30 };
 
 // A value with no text draws nothing, so each cell shows one.
-const createNumber = (source = telemTest.source<number>(1)): MountChild => ({
+const createNumber = (
+  source = telemTest.source<number>(1),
+  state: Record<string, unknown> = {},
+): MountChild => ({
   type: value.Value.TYPE,
   state: {
+    ...state,
     box: box.construct(xy.ZERO, size),
     clip: true,
     telem: telemTest.numberSourceSpec(source),
@@ -490,6 +494,60 @@ describe("aether Table", () => {
       const { draw, drawn } = eraseFirst();
       draw();
       expect(drawn()).toEqual([{ x: 160, y: 50 }]);
+    });
+  });
+
+  describe("texts", () => {
+    /** Mounts a table with one part in each cell, and gives the texts of cells. */
+    const textsOf = (parts: Record<string, MountChild>, cells: string[]) => {
+      const { component } = renderAether(table.Table, {
+        state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS) },
+        render: canvasTest.record(),
+        registry: {
+          ...table.REGISTRY,
+          ...value.REGISTRY,
+          [stringValue.StringValue.TYPE]: stringValue.StringValue,
+        },
+        children: Object.fromEntries(
+          Object.entries(parts).map(([at, part]) => [
+            at,
+            cellChild(at, { [valueKey(at)]: part }),
+          ]),
+        ),
+      });
+      return () => component.texts(cells);
+    };
+
+    it("gives the text of a number and of a channel of text", () => {
+      const parts = {
+        A1: createNumber(telemTest.source(12.5)),
+        B1: createText(telemTest.source("Armed")),
+      };
+      expect(textsOf(parts, ["A1", "B1"])()).toEqual({ A1: "12.50", B1: "Armed" });
+    });
+
+    it("gives an exponent that another program reads as a number", () => {
+      const number = createNumber(telemTest.source(12345), { notation: "scientific" });
+      const { A1 } = textsOf({ A1: number }, ["A1"])();
+      expect(Number(A1)).toBeCloseTo(12345, -2);
+    });
+
+    it("follows the last value", () => {
+      const source = telemTest.source(1);
+      const texts = textsOf({ A1: createNumber(source) }, ["A1"]);
+      expect(texts()).toEqual({ A1: "1.00" });
+      source.setValue(2);
+      expect(texts()).toEqual({ A1: "2.00" });
+    });
+
+    it("gives only the cells that it is asked for, also one out of view", () => {
+      const parts = { A1: createNumber(), C3: createNumber() };
+      expect(textsOf(parts, ["C3"])()).toEqual({ C3: "1.00" });
+    });
+
+    it("leaves out a cell that has no value yet, and one that is gone", () => {
+      const parts = { A1: createNumber(telemTest.source(NaN)) };
+      expect(textsOf(parts, ["A1", "gone"])()).toEqual({});
     });
   });
 
