@@ -1,5 +1,5 @@
 ---
-section: patch
+section: minor
 ---
 
 - An Arc function does not run in a cycle where one of its arguments has a runtime
