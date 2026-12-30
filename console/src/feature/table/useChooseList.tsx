@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Table } from "@synnaxlabs/pluto";
+import type { Table } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -50,14 +50,15 @@ const usePrompt = Modals.createPrompt<Choice, ChooseParams>(Choose);
 export const useChooseList = (): Table.ChooseList => {
   const prompt = usePrompt();
   return async ({ count, read }) => {
-    let losses = read();
-    for (;;) {
-      const choice = await prompt({ count, losses });
-      if (choice !== "channels") return choice;
-      // Another person can edit the table while the question is open.
-      const now = read();
-      if (deep.equal(losses, now)) return choice;
+    let losses: Table.Loss[];
+    let now = read();
+    let choice: Awaited<ReturnType<typeof prompt>>;
+    // Another person can edit the table while the question is open.
+    do {
       losses = now;
-    }
+      choice = await prompt({ count, losses });
+      now = read();
+    } while (choice === "channels" && !deep.equal(losses, now));
+    return choice;
   };
 };
