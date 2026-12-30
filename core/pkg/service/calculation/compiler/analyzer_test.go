@@ -1013,7 +1013,10 @@ var _ = Describe("Projects", func() {
 	It("Should read the channel of the project of each output", func(ctx SpecContext) {
 		at3 := symbolOf("pt_01", 3, types.F32())
 		at4 := symbolOf("pt_01", 4, types.I64())
-		a := compiler.NewAnalyzer(func(reader *project.Key) arc.SymbolResolver {
+		a := compiler.NewAnalyzer(func(
+			reader *project.Key,
+			_ ...channel.UnitUse,
+		) arc.SymbolResolver {
 			switch lo.FromPtr(reader) {
 			case stand3:
 				return StaticResolver{at3}

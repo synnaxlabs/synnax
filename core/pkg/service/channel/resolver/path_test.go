@@ -49,7 +49,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 	}
 	analyze := func(
 		ctx SpecContext,
-		symbols func(reader *project.Key) arc.SymbolResolver,
+		symbols resolver.Source,
 		expression string,
 	) (compiler.AnalysisResult, error) {
 		return compiler.NewAnalyzer(symbols, db).AnalyzeExpression(
