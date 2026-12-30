@@ -10,7 +10,7 @@
 import { TimeStamp } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import type { Client } from "@/installation/client";
+import type { installation } from "@/installation";
 
 const updateStateZ = z.object({
   state: z.object({
@@ -58,7 +58,9 @@ export interface UpdateState extends z.infer<typeof updateStateZ> {}
  * @returns null when the Core does not run as a service.
  * @throws {AccessDeniedError} if the caller is no administrator of the Core.
  */
-export const retrieveUpdate = async (client: Client): Promise<UpdateState | null> => {
+export const retrieveUpdate = async (
+  client: installation.Client,
+): Promise<UpdateState | null> => {
   const { installation } = await client.unary.send(
     "/installation/retrieve",
     undefined,

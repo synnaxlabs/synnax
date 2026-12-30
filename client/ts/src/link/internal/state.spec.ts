@@ -13,7 +13,8 @@ import { binary } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
-import { installation } from "@/installation/internal";
+import { installation } from "@/installation";
+import { link } from "@/link/internal";
 import { createTestClient } from "@/testutil";
 
 const PATH = "/installation/retrieve";
@@ -37,8 +38,8 @@ const { calls } = z
 const ANSWERS = calls.find(({ path }) => path.endsWith(PATH))?.answers ?? [];
 
 /** Reads the state from a Core that answers with the JSON text. */
-const read = async (answer: string): Promise<installation.UpdateState | null> =>
-  await installation.retrieveUpdate(
+const read = async (answer: string): Promise<link.UpdateState | null> =>
+  await link.retrieveUpdate(
     new installation.Client({
       unary: {
         use: () => {},
@@ -102,6 +103,6 @@ describe("retrieveUpdate", () => {
 
   it("should return null for a real Core that does not run as a service", async () => {
     const client = createTestClient();
-    await expect(installation.retrieveUpdate(client.installation)).resolves.toBeNull();
+    await expect(link.retrieveUpdate(client.installation)).resolves.toBeNull();
   });
 });

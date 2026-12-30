@@ -10,13 +10,14 @@
 import { type CrudeTimeSpan, errors, semver, sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { AccessDeniedError, isRefusal, LinkError, LinkReleaseError } from "@/errors";
-import { installation } from "@/installation/internal";
+import type { installation } from "@/installation";
 import type { LinkedCaller, UpdateCaller } from "@/link/internal/caller";
 import {
   type PlannedCore,
   type PlannedDriver,
   sortUpdates,
 } from "@/link/internal/plan";
+import { retrieveUpdate, type UpdateState } from "@/link/internal/state";
 import type { Key } from "@/link/types.gen";
 import type { rack } from "@/rack";
 
@@ -163,12 +164,10 @@ const sendOnce = async (send: () => Promise<void>): Promise<string | undefined> 
 
 type Change = (change: Partial<Omit<CoreProgress, "core">>) => void;
 
-const readBefore = async (
-  client: installation.Client,
-): Promise<installation.UpdateState> => {
-  let info: installation.UpdateState | null;
+const readBefore = async (client: installation.Client): Promise<UpdateState> => {
+  let info: UpdateState | null;
   try {
-    info = await installation.retrieveUpdate(client);
+    info = await retrieveUpdate(client);
   } catch (error) {
     const reason = AccessDeniedError.matches(error) ? "blocked" : "unreachable";
     throw new Stop(reason, messageOf(error));
@@ -183,7 +182,7 @@ const readBefore = async (
  */
 const request = async (
   client: installation.Client,
-  { update, updateBlocks, refusedVersion }: installation.UpdateState,
+  { update, updateBlocks, refusedVersion }: UpdateState,
   version: string,
 ): Promise<string | undefined> => {
   if (updateBlocks.length > 0) throw new Stop("blocked", updateBlocks.join(", "));
@@ -224,9 +223,9 @@ const updateCore = async (
   let readError: string | undefined;
   watch.reset();
   do {
-    let info: installation.UpdateState | null;
+    let info: UpdateState | null;
     try {
-      info = await installation.retrieveUpdate(client);
+      info = await retrieveUpdate(client);
     } catch (error) {
       // A Core that restarts, or the link to it, fails in many ways.
       readError = messageOf(error);

@@ -10,8 +10,8 @@
 import { errors, semver } from "@synnaxlabs/x";
 
 import { AccessDeniedError, LinkReleaseError } from "@/errors";
-import { installation } from "@/installation/internal";
 import type { LinkedCaller, OwnCaller, UpdateCaller } from "@/link/internal/caller";
+import { retrieveUpdate, type UpdateState } from "@/link/internal/state";
 import type { Key } from "@/link/types.gen";
 import type { rack } from "@/rack";
 import type { task } from "@/task";
@@ -33,11 +33,7 @@ export interface PlannedDriver {
  *   until someone allows it on its computer.
  */
 export type UpdateObstacle =
-  | installation.UpdateState["updateBlocks"][number]
-  | "unreachable"
-  | "denied"
-  | "newer"
-  | "refused";
+  UpdateState["updateBlocks"][number] | "unreachable" | "denied" | "newer" | "refused";
 
 /** One Core of an update of linked Cores. */
 export interface PlannedCore {
@@ -49,7 +45,7 @@ export interface PlannedCore {
   /** The release of the Core at the last contact. */
   version?: string;
   /** What an update of the Core interrupts now. */
-  activities: installation.UpdateState["state"]["activities"];
+  activities: UpdateState["state"]["activities"];
   /**
    * The Drivers that are on now. Null when the client cannot read them, as over a link
    * between two minor releases, or when the Core does not run as a service.
@@ -114,7 +110,7 @@ const readCore = async (
 ): Promise<PlannedCore> => {
   const base = createPlanned(core);
   try {
-    const info = await installation.retrieveUpdate(client.installation);
+    const info = await retrieveUpdate(client.installation);
     if (info == null) return { ...base, obstacles: ["no_service"] };
     const { state, updateBlocks, refusedVersion } = info;
     const obstacles: UpdateObstacle[] = [...updateBlocks];

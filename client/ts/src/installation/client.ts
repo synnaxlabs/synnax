@@ -41,7 +41,7 @@ export interface ClientParams {
  */
 export class Client {
   /**
-   * Sends the reads of `@synnaxlabs/client/installation/internal`.
+   * Sends the reads of `@synnaxlabs/client/link/internal`.
    * @internal
    */
   readonly unary: UnaryClient;
