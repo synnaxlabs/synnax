@@ -280,9 +280,6 @@ func takeType[T antlr.ParserRuleContext](
 		return
 	}
 	node.Type.Outputs[0].Type = t
-	if node.Kind == symbol.KindConstant {
-		node.Type.Inputs[0].Type = t
-	}
 }
 
 // computedArgType returns the output type of the node registered for a computed

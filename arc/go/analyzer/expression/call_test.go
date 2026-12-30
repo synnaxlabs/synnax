@@ -201,6 +201,53 @@ var _ = Describe("AnalyzeCall", func() {
 			Entry("no input rejects a rate", "", false),
 			Entry("another input rejects a rate", "timeout", false),
 		)
+
+		It("Should give the node of a computed float rate the type of the input", func(
+			bCtx SpecContext,
+		) {
+			expr := MustSucceed(parser.ParseExpression("0.25hz + 0.25hz"))
+			ctx := context.NewRoot(bCtx, expr, NewRoot(nil))
+			rate := types.WithUnit(types.F64(), unitHz)
+			node := MustSucceed(ctx.Scope.Root().Add(ctx, symbol.Symbol{
+				Name: "rate",
+				Kind: symbol.KindFunction,
+				Type: types.Function(types.FunctionProperties{
+					Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: rate}},
+				}),
+				AST: expr,
+			}))
+			expression.AnalyzeCall(
+				ctx,
+				"func",
+				"f",
+				types.Function(types.FunctionProperties{
+					Inputs: types.Params{{Name: "period", Type: types.TimeSpan()}},
+				}),
+				[]symbol.Argument{{Name: "period", Expr: expr, AST: expr}},
+				nil,
+				expr,
+				"",
+				"period",
+			)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			Expect(node.Type.Outputs[0].Type).To(Equal(types.TimeSpan()))
+		})
+
+		DescribeTable("Should reject a cast of a rate to a time span",
+			func(ctx SpecContext, body, message string) {
+				expectFailure(ctx, "func main(r i64 hz) { "+body+" }", nil, message)
+			},
+			Entry(
+				"a literal",
+				"d := i64 ms(10hz)",
+				"incompatible dimensions: cannot cast a rate in hz to a time span in ms",
+			),
+			Entry(
+				"a variable",
+				"d := i64 ns(r)",
+				"incompatible dimensions: cannot cast a rate in hz to a time span in ns",
+			),
+		)
 	})
 
 	Describe("Channel arguments", func() {
