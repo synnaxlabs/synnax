@@ -81,10 +81,13 @@ func TaresFromPB(pbs []*Tare) ([]task.Tare, error) {
 // ChannelSlotToPB converts ChannelSlot to ChannelSlot.
 func ChannelSlotToPB(r task.ChannelSlot) (*ChannelSlot, error) {
 	pb := &ChannelSlot{
-		Path:     r.Path,
-		Name:     r.Name,
-		DataType: string(r.DataType),
-		Accepts:  lo.Map(r.Accepts, func(v telem.DataType, _ int) string { return string(v) }),
+		Path:    r.Path,
+		Name:    r.Name,
+		Accepts: lo.Map(r.Accepts, func(v telem.DataType, _ int) string { return string(v) }),
+	}
+	if r.DataType != nil {
+		v := string(*r.DataType)
+		pb.DataType = &v
 	}
 	return pb, nil
 }
@@ -101,8 +104,11 @@ func ChannelSlotFromPB(pb *ChannelSlot) (task.ChannelSlot, error) {
 	defaults.Prefill(&r)
 	r.Path = pb.Path
 	r.Name = pb.Name
-	r.DataType = telem.DataType(pb.DataType)
 	r.Accepts = lo.Map(pb.Accepts, func(v string, _ int) telem.DataType { return telem.DataType(v) })
+	if pb.DataType != nil {
+		v := telem.DataType(*pb.DataType)
+		r.DataType = &v
+	}
 	defaults.FillGroups(&r)
 	return r, nil
 }

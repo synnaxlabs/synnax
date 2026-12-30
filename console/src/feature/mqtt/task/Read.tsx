@@ -735,12 +735,14 @@ interface MessagePanelProps {
 }
 
 const MessageSections = ({ device, path, read, format }: MessagePanelProps) => {
-  return <ICD.MessageSections
+  return (
+    <ICD.MessageSections
       path={path}
       read={read}
       sourceLabel="Arrival time"
       format={format}
-    />;
+    />
+  );
 };
 
 interface MessageDetailsProps extends MessagePanelProps {

@@ -123,9 +123,7 @@ const Unresolved = ({ path, namePath, unnamed, ...rest }: UnresolvedProps) => {
   const planned = usePlannedChannelName(path);
   if (namePath != null)
     return <Typed {...rest} namePath={namePath} planned={planned} unnamed={unnamed} />;
-  return (
-    <Name {...rest} {...(planned == null && UNNAMED)} name={planned ?? unnamed} />
-  );
+  return <Name {...rest} {...(planned == null && UNNAMED)} name={planned ?? unnamed} />;
 };
 
 // A plain function, not a component, so a wrapping tooltip's handlers reach the DOM.

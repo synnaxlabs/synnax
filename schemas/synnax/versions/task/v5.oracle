@@ -87,9 +87,9 @@ ChannelSlot struct {
             slot holds a channel, or when the name is not known yet.
         """
     }
-    data_type  telem.DataType = "" {
+    data_type  telem.DataType?  {
         @doc value """
-            is the data type of the channel of the slot after the next deploy. Empty
+            is the data type of the channel of the slot after the next deploy. Absent
             when the slot then has no channel.
         """
     }

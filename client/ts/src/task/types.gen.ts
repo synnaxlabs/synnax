@@ -102,10 +102,10 @@ const channelSlotZSchema = z.object({
    */
   name: z.string().default(""),
   /**
-   * dataType is the data type of the channel of the slot after the next deploy. Empty
+   * dataType is the data type of the channel of the slot after the next deploy. Absent
    * when the slot then has no channel.
    */
-  dataType: telem.dataTypeZ.default(""),
+  dataType: telem.dataTypeZ.optional(),
   /** accepts holds the data types that a channel of the slot may have. */
   accepts: telem.dataTypeZ.array().default(() => []),
 });

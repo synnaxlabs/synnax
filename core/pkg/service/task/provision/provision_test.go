@@ -1371,7 +1371,7 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			return lo.Map(
 				MustSucceed(plan(ctx, t)),
-				func(s task.ChannelSlot, _ int) answer { return answer{s.Name, s.DataType} },
+				func(s task.ChannelSlot, _ int) answer { return answer{s.Name, lo.FromPtr(s.DataType)} },
 			)
 		}
 

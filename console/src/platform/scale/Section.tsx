@@ -109,9 +109,7 @@ export interface Paths {
 }
 
 /** Turns raw readings on, and names the channel that saves them. */
-const RawReadings = ({
-  rawPath,
-}: Required<Pick<Paths, "rawPath">>): ReactElement => {
+const RawReadings = ({ rawPath }: Required<Pick<Paths, "rawPath">>): ReactElement => {
   const { set, remove } = Form.useContext();
   const raw = Form.useFieldValue(rawPath, { optional: true }) ?? undefined;
   const isPreview = Task.useIsPreview();
@@ -310,9 +308,7 @@ export const Section = ({
       {tareable && main?.dataType.isFloat === true && (
         <Tare channel={main.key} tare={tare} unit={units.unit} skipped={skipped} />
       )}
-      {rawPath != null && (
-        <RawReadings key={channel} rawPath={rawPath} />
-      )}
+      {rawPath != null && <RawReadings key={channel} rawPath={rawPath} />}
       {discarded != null && (
         <Discard
           key={discarded.key}

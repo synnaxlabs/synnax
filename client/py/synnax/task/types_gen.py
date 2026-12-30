@@ -87,13 +87,13 @@ class ChannelSlot(BaseModel):
             the task skips has the name that it gets once it is enabled. Empty when the
             slot holds a channel, or when the name is not known yet.
         data_type: Is the data type of the channel of the slot after the next deploy.
-            Empty when the slot then has no channel.
+            Absent when the slot then has no channel.
         accepts: Holds the data types that a channel of the slot may have.
     """
 
     path: list[str] = Field(default_factory=list)
     name: str = ""
-    data_type: telem.DataType = telem.DataType("")
+    data_type: telem.DataType | None = None
     accepts: list[telem.DataType] = Field(default_factory=list)
 
 

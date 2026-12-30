@@ -43,11 +43,7 @@ import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { messageOf, type Messages, scalesOf } from "@/platform/icd/read";
 import { Requests } from "@/platform/icd/Requests";
-import {
-  addHomeMessages,
-  createNumbered,
-  numberedName,
-} from "@/platform/icd/sources";
+import { addHomeMessages, createNumbered, numberedName } from "@/platform/icd/sources";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
@@ -137,10 +133,7 @@ const EntryItem = (props: Tree.ItemRenderProps<string>) => {
 type MessageProps = Omit<MessageSectionsProps, "format">;
 
 /** @returns the props that the panels of a message of an entry share. */
-const messageProps = (
-  entry: bus.ReadEntry,
-  read: number,
-): MessageProps => ({
+const messageProps = (entry: bus.ReadEntry, read: number): MessageProps => ({
   path: entryPath(entry.key),
   read,
   sourceLabel: "Arrival time",
@@ -361,11 +354,7 @@ const Panes = ({ device }: EntriesProps): ReactElement => {
         entry={entry.key}
         made={made}
         format={format}
-        message={
-          entry.messages.length === 1
-            ? messageProps(entry, 0)
-            : undefined
-        }
+        message={entry.messages.length === 1 ? messageProps(entry, 0) : undefined}
         onAddField={() => addField(entry.key, 0)}
         onAddMessage={() => addMessage(entry.key)}
         onFormatChange={(icdKey, message) => setMessage(entry.key, icdKey, message)}

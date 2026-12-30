@@ -173,7 +173,7 @@ export const useNewChannelCount = (): number | undefined => {
     if (answer == null) return undefined;
     const read = createReader(answer.config);
     return slotsOf(answer)
-      .filter(({ name, dataType }) => name !== "" && dataType.toString() !== "")
+      .filter(({ name, dataType }) => name !== "" && dataType != null)
       .map(({ path }) => ({ path, channel: read(path) }));
   });
   return useConfig((config) => {

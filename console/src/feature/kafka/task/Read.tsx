@@ -195,12 +195,14 @@ interface MessagePanelProps {
 }
 
 const MessageSections = ({ device, topic, path, read, format }: MessagePanelProps) => {
-  return <ICD.MessageSections
+  return (
+    <ICD.MessageSections
       path={path}
       read={read}
       sourceLabel="Kafka timestamp"
       format={format}
-    />;
+    />
+  );
 };
 
 interface MessageDetailsProps extends MessagePanelProps {

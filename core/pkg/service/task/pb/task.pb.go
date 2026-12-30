@@ -206,9 +206,9 @@ type ChannelSlot struct {
 	// task skips has the name that it gets once it is enabled. Empty when the slot holds
 	// a channel, or when the name is not known yet.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// data_type is the data type of the channel of the slot after the next deploy. Empty
+	// data_type is the data type of the channel of the slot after the next deploy. Absent
 	// when the slot then has no channel.
-	DataType string `protobuf:"bytes,3,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
+	DataType *string `protobuf:"bytes,3,opt,name=data_type,json=dataType,proto3,oneof" json:"data_type,omitempty"`
 	// accepts holds the data types that a channel of the slot may have.
 	Accepts       []string `protobuf:"bytes,4,rep,name=accepts,proto3" json:"accepts,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -260,8 +260,8 @@ func (x *ChannelSlot) GetName() string {
 }
 
 func (x *ChannelSlot) GetDataType() string {
-	if x != nil {
-		return x.DataType
+	if x != nil && x.DataType != nil {
+		return *x.DataType
 	}
 	return ""
 }
@@ -945,12 +945,14 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x01R\x06offset\x12\x14\n" +
 	"\x05input\x18\x03 \x01(\tR\x05input\x12\x12\n" +
-	"\x04time\x18\x04 \x01(\x03R\x04time\"l\n" +
+	"\x04time\x18\x04 \x01(\x03R\x04time\"\x7f\n" +
 	"\vChannelSlot\x12\x12\n" +
 	"\x04path\x18\x01 \x03(\tR\x04path\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
-	"\tdata_type\x18\x03 \x01(\tR\bdataType\x12\x18\n" +
-	"\aaccepts\x18\x04 \x03(\tR\aaccepts\"\xd2\x02\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\tdata_type\x18\x03 \x01(\tH\x00R\bdataType\x88\x01\x01\x12\x18\n" +
+	"\aaccepts\x18\x04 \x03(\tR\aacceptsB\f\n" +
+	"\n" +
+	"_data_type\"\xd2\x02\n" +
 	"\x04Task\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
 	"\x04rack\x18\x02 \x01(\rH\x00R\x04rack\x88\x01\x01\x12\x12\n" +
@@ -1080,6 +1082,7 @@ func file_core_pkg_service_task_pb_task_proto_init() {
 		return
 	}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[0].OneofWrappers = []any{}
+	file_core_pkg_service_task_pb_task_proto_msgTypes[2].OneofWrappers = []any{}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[3].OneofWrappers = []any{}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[6].OneofWrappers = []any{}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[8].OneofWrappers = []any{}

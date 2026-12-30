@@ -40,11 +40,7 @@ import {
   FORMAT_KINDS,
 } from "@/platform/icd/payload";
 import type { Messages } from "@/platform/icd/read";
-import {
-  addHomeMessages,
-  createNumbered,
-  removeMade,
-} from "@/platform/icd/sources";
+import { addHomeMessages, createNumbered, removeMade } from "@/platform/icd/sources";
 import { SpanField } from "@/platform/icd/SpanField";
 import { Write } from "@/platform/icd/write";
 import { Task } from "@/platform/task";

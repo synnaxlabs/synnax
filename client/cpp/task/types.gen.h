@@ -131,8 +131,8 @@ struct ChannelSlot {
     /// when the slot holds a channel, or when the name is not known yet.
     std::string name = "";
     /// @brief data_type is the data type of the channel of the slot after the next
-    /// deploy. Empty when the slot then has no channel.
-    ::x::telem::DataType data_type = ::x::telem::DataType("");
+    /// deploy. Absent when the slot then has no channel.
+    std::optional<::x::telem::DataType> data_type;
     /// @brief accepts holds the data types that a channel of the slot may have.
     std::vector<::x::telem::DataType> accepts;
 

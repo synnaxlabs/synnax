@@ -249,9 +249,9 @@ describe("Read", () => {
       expect(config.channels[0].scale).toBe(s.key);
     });
     expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
-    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Scaling" })).toHaveLength(1);
     fireEvent.click(toggle);
-    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Scaling" })).toBeNull();
   });
 
   it("should save the raw readings of a node beside its values", async () => {
@@ -282,7 +282,7 @@ describe("Read", () => {
     const { width } = browser.getBoundingClientRect();
     expect(width).toBeGreaterThan(0);
     fireEvent.click(await screen.findByRole("button", { name: `Scaling: ${s.name}` }));
-    await screen.findByRole("region", { name: /^Scaling of/ });
+    await screen.findByRole("region", { name: "Scaling" });
     await screen.findByRole("button", { name: "Remove point 1" });
     expect(browser.getBoundingClientRect().width).toBe(width);
   });

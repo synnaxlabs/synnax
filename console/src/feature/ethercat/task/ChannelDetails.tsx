@@ -134,16 +134,10 @@ const OutputChannels = ({
   return (
     <>
       <Form.Section title="Command channel">
-        <Task.ChannelField
-          path={path.cmdChannel}
-          namePath={path.cmdChannelName}
-        />
+        <Task.ChannelField path={path.cmdChannel} namePath={path.cmdChannelName} />
       </Form.Section>
       <Form.Section title="State channel">
-        <Task.ChannelField
-          path={path.stateChannel}
-          namePath={path.stateChannelName}
-        />
+        <Task.ChannelField path={path.stateChannel} namePath={path.stateChannelName} />
       </Form.Section>
     </>
   );

@@ -68,7 +68,11 @@ describe("ChannelName", () => {
 
   it("should mark a channel that deploying will create as new", async () => {
     await renderInTaskForm(
-      <Task.ChannelName channel={0} path={path.config.channel} namePath={path.config.name} />,
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+      />,
       { values: { config: { name: "unbound_name" } } },
     );
     await waitFor(() => expect(screen.getByText("unbound_name")).toBeTruthy());
@@ -96,7 +100,12 @@ describe("ChannelName", () => {
   it("should write a committed rename to the form when no channel is bound", async () => {
     const editID = Task.getChannelNameID("unbound");
     const { form } = await renderInTaskForm(
-      <Task.ChannelName channel={0} path={path.config.channel} namePath={path.config.name} id={editID} />,
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+        id={editID}
+      />,
       { values: { config: { name: "name_before" } } },
     );
     act(() => Text.edit(editID));
@@ -110,7 +119,12 @@ describe("ChannelName", () => {
   it("should mark a refused name until the user types another", async () => {
     const editID = Task.getChannelNameID("refused");
     const { form } = await renderInTaskForm(
-      <Task.ChannelName channel={0} path={path.config.channel} namePath={path.config.name} id={editID} />,
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+        id={editID}
+      />,
       { values: { config: { name: "" } } },
     );
     act(() =>
@@ -154,7 +168,12 @@ describe("ChannelName", () => {
 
   it("should say that deploying skips a disabled channel with no name", async () => {
     await renderInTaskForm(
-      <Task.ChannelName channel={0} path={path.config.channel} namePath={path.config.name} skipped />,
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+        skipped
+      />,
       { values: { config: { name: "" } } },
     );
     expect(await hoverTip("New channel")).toBe(
@@ -222,7 +241,11 @@ describe("ChannelName", () => {
     // grace period, so the name has to hold through both the wait and the failure.
     it("should mark a channel that is not found as missing", async () => {
       await renderInTaskFormWithClient(
-        <Task.ChannelName channel={123456789} path={path.channel} namePath={path.name} />,
+        <Task.ChannelName
+          channel={123456789}
+          path={path.channel}
+          namePath={path.name}
+        />,
         { client, values: { name: "form_name" } },
       );
       expect(screen.getByText("form_name")).toBeTruthy();
@@ -238,7 +261,12 @@ describe("ChannelName", () => {
       const editID = Task.getChannelNameID("live_ch");
       await renderInTaskFormWithClient(
         <>
-          <Task.ChannelName channel={ch.key} path={path.channel} namePath={path.name} id={editID} />
+          <Task.ChannelName
+            channel={ch.key}
+            path={path.channel}
+            namePath={path.name}
+            id={editID}
+          />
           <Modals.Stack />
         </>,
         { client, values: { name: "" } },
@@ -260,7 +288,12 @@ describe("ChannelName", () => {
       const editID = Task.getChannelNameID("live_ch");
       await renderInTaskFormWithClient(
         <Tree.Provider items={{}}>
-          <Task.ChannelName channel={ch.key} path={path.channel} namePath={path.name} id={editID} />
+          <Task.ChannelName
+            channel={ch.key}
+            path={path.channel}
+            namePath={path.name}
+            id={editID}
+          />
           <Modals.Stack />
         </Tree.Provider>,
         { client, values: { name: "" } },
@@ -288,7 +321,12 @@ describe("ChannelName", () => {
       const deleted = await createDeleted();
       const editID = Task.getChannelNameID("missing");
       const { form } = await renderInTaskFormWithClient(
-        <Task.ChannelName channel={deleted.key} path={path.channel} namePath={path.name} id={editID} />,
+        <Task.ChannelName
+          channel={deleted.key}
+          path={path.channel}
+          namePath={path.name}
+          id={editID}
+        />,
         { client, values: { name: "name_before" } },
       );
       await waitFor(() => expect(isMissing()).toBe(true));
@@ -303,7 +341,12 @@ describe("ChannelName", () => {
     it("should say that deploying skips a missing skipped channel", async () => {
       const deleted = await createDeleted();
       await renderInTaskFormWithClient(
-        <Task.ChannelName channel={deleted.key} path={path.channel} namePath={path.name} skipped />,
+        <Task.ChannelName
+          channel={deleted.key}
+          path={path.channel}
+          namePath={path.name}
+          skipped
+        />,
         { client, values: { name: "form_name" } },
       );
       await waitFor(() => expect(isMissing()).toBe(true));
@@ -317,7 +360,13 @@ describe("ChannelName", () => {
       // Reads its key from the form so a spec can change it under a mounted name.
       const FormBound = () => {
         const channel = Form.useFieldValue(path.channel);
-        return <Task.ChannelName channel={channel} path={path.channel} namePath={path.name} />;
+        return (
+          <Task.ChannelName
+            channel={channel}
+            path={path.channel}
+            namePath={path.name}
+          />
+        );
       };
 
       it("should show the channel once the row's key changes to one that resolves", async () => {
@@ -342,7 +391,11 @@ describe("ChannelName", () => {
         });
         try {
           await renderInTaskFormWithClient(
-            <Task.ChannelName channel={ch.key} path={path.channel} namePath={path.name} />,
+            <Task.ChannelName
+              channel={ch.key}
+              path={path.channel}
+              namePath={path.name}
+            />,
             { client, values: { name: "" } },
           );
           await screen.findByText(ch.name);

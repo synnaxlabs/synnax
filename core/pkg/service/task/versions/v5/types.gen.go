@@ -91,9 +91,9 @@ type ChannelSlot struct {
 	// the task skips has the name that it gets once it is enabled. Empty when the slot
 	// holds a channel, or when the name is not known yet.
 	Name string `json:"name" msgpack:"name"`
-	// DataType is the data type of the channel of the slot after the next deploy. Empty
-	// when the slot then has no channel.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	// DataType is the data type of the channel of the slot after the next deploy.
+	// Absent when the slot then has no channel.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 	// Accepts holds the data types that a channel of the slot may have.
 	Accepts []telem.DataType `json:"accepts" msgpack:"accepts"`
 }

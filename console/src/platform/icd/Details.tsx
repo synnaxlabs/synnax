@@ -170,12 +170,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         </Input.Item>
       )}
       {timeBinding != null && time != null && (
-        <ReadChannel
-          path={path}
-          read={read}
-          field={time}
-          fields={fields}
-        />
+        <ReadChannel path={path} read={read} field={time} fields={fields} />
       )}
     </>
   );
@@ -270,12 +265,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               The task does not read this field. Click its dot to read it.
             </Text.Text>
           ) : (
-            <ReadChannel
-              path={path}
-              read={read}
-              field={formatted}
-              fields={fields}
-            />
+            <ReadChannel path={path} read={read} field={formatted} fields={fields} />
           )}
         </Form.Section>
         {takesScale(formatted) && binding != null && (

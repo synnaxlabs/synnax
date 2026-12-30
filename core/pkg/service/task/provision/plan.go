@@ -79,12 +79,12 @@ func (s *Service) Plan(
 			Channel: st.channel.Key(),
 		}
 		if out.Channel != 0 {
-			out.Slot.DataType = types[out.Channel]
+			out.Slot.DataType = new(types[out.Channel])
 			return out
 		}
 		out.Slot.Name = st.channel.Name
 		if st.change == changeCreate && st.err == nil {
-			out.Slot.DataType = st.channel.DataType
+			out.Slot.DataType = new(st.channel.DataType)
 		}
 		return out
 	}), nil
