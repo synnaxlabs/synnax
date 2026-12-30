@@ -53,8 +53,9 @@ var _ = Describe("Live", func() {
 
 	It("Should be false while the process ends", func(ctx SpecContext) {
 		state := own()
-		for range 50 {
-			cmd := exec.CommandContext(ctx, "true")
+		program := MustSucceed(os.Executable())
+		for range 20 {
+			cmd := exec.CommandContext(ctx, program, "-test.run=^$")
 			Expect(cmd.Start()).To(Succeed())
 			state.Process = uint32(cmd.Process.Pid)
 			ended := make(chan error, 1)
