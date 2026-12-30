@@ -28,11 +28,13 @@ import pytest
 
 import security_updates
 from security_updates import (
+    GROUP,
     INTERVAL,
     READY_AT,
     RETRY,
     STOP_AT,
     Updates,
+    available,
     due,
     identity,
     main,
@@ -57,6 +59,19 @@ echo configured >> "$CALLS"
 """
 DPKG = "dpkg --force-confdef --force-confold --configure -a"
 UPDATE = "apt-get update -qq"
+LIST = "apt-get upgrade -s -qq --with-new-pkgs"
+INSTALL = " ".join(security_updates.INSTALL)
+# An apt-get with a backlog. An install takes its packages off the list.
+BACKLOG = """case "$1 $*" in
+upgrade*) while read -r name; do
+  echo "Inst $name [1] (2 Ubuntu:24.04/noble-security [amd64])"
+done < "$LEFT" ;;
+*--download-only*) ;;
+install*) left=$(while read -r name; do
+  [[ " $* " == *" $name "* ]] || echo "$name"
+done < "$LEFT")
+echo "$left" > "$LEFT" ;;
+esac"""
 
 
 class Host:
@@ -72,6 +87,7 @@ class Host:
         self.log = path / "calls"
         self.runs = path / "runs"
         self.go = path / "go"
+        self.left = path / "left"
         os.mkfifo(self.runs)
         os.mkfifo(self.go)
         for name in ("dpkg", "apt-get", "unattended-upgrade"):
@@ -83,6 +99,20 @@ class Host:
         tool.chmod(0o755)
         return tool
 
+    def backlog(self, *names: str, body: str = "") -> None:
+        """Gives apt-get these security updates to install."""
+        self.left.write_text("".join(f"{name}\n" for name in names))
+        self.set("apt-get", f"{body}\n{BACKLOG}")
+
+    @property
+    def groups(self) -> list[list[str]]:
+        """The packages of each install."""
+        return [
+            call.removeprefix(INSTALL).split()
+            for call in self.calls
+            if call.startswith(INSTALL) and "--download-only" not in call
+        ]
+
     def wait_until_runs(self) -> None:
         self.runs.read_text()
 
@@ -91,6 +121,8 @@ class Host:
 
     @property
     def calls(self) -> list[str]:
+        if not self.log.exists():
+            return []
         return [c.strip() for c in self.log.read_text().splitlines()]
 
 
@@ -102,6 +134,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
     monkeypatch.setenv("CALLS", str(h.log))
     monkeypatch.setenv("RUNS", str(h.runs))
     monkeypatch.setenv("GO", str(h.go))
+    monkeypatch.setenv("LEFT", str(h.left))
     # A SIGTERM that main does not handle fails the spec, not the test process.
     before = signal.signal(signal.SIGTERM, lambda *_: pytest.fail("no handler"))
     yield h
@@ -153,7 +186,51 @@ class TestNotifyReady:
 class TestUpdates:
     def test_should_read_the_lists_before_the_upgrade(self, host: Host) -> None:
         assert Updates(lambda: 30).install()
-        assert host.calls == [UPDATE, "unattended-upgrade"]
+        assert host.calls == [UPDATE, LIST, "unattended-upgrade"]
+
+    def test_should_install_the_backlog_in_groups(self, host: Host) -> None:
+        names = [f"lib{i}" for i in range(GROUP + 5)]
+        host.backlog(*names)
+        assert Updates(lambda: 30).install()
+        assert host.groups == [names[:GROUP], names[GROUP:]]
+        assert host.calls[2] == f"{INSTALL} --download-only {' '.join(names)}"
+        assert host.calls[-1] == "unattended-upgrade"
+
+    def test_should_keep_the_groups_of_a_run_that_was_cut_short(
+        self, host: Host
+    ) -> None:
+        names = [f"lib{i}" for i in range(GROUP + 5)]
+        host.backlog(*names)
+        # The time is over once the first group is installed.
+        assert not Updates(lambda: 0 if host.groups else 30).install()
+        assert host.groups == [names[:GROUP]]
+        assert "unattended-upgrade" not in host.calls
+        assert Updates(lambda: 30).install()
+        assert host.groups[1:] == [names[GROUP:]]
+
+    def test_should_not_end_a_group_that_a_stop_meets(self, host: Host) -> None:
+        def machine() -> None:
+            host.wait_until_runs()
+            updates.stop()
+            host.let_go()
+
+        host.backlog(
+            "tar", body=f'[[ "$*" == "{INSTALL[8:]} tar" ]] && {{\n{CONFIGURE}}}'
+        )
+        updates = Updates(lambda: 30)
+        thread = threading.Thread(target=machine, daemon=True)
+        thread.start()
+        assert not updates.install()
+        thread.join(5)
+        assert host.calls[-1] == "configured"
+        assert host.left.read_text().strip() == ""
+
+    def test_should_go_on_after_a_group_that_fails(self, host: Host) -> None:
+        names = [f"lib{i}" for i in range(GROUP + 5)]
+        host.backlog(*names, body='[[ "$*" == *" lib0 "* ]] && exit 1')
+        assert not Updates(lambda: 30).install()
+        assert host.groups == [names[:GROUP], names[GROUP:]]
+        assert host.calls[-1] == "unattended-upgrade"
 
     def test_should_let_the_package_in_progress_finish_when_no_time_is_left(
         self, host: Host
@@ -195,6 +272,21 @@ class TestUpdates:
         assert host.calls[-1].startswith(tool)
 
 
+class TestAvailable:
+    def test_should_take_only_the_security_updates_of_ubuntu(self, host: Host) -> None:
+        lines = [
+            "Inst tar [1] (2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security "
+            "[amd64])",
+            "Inst libc6:i386 [1] (2 Ubuntu:24.04/noble-security [i386]) [libc6:amd64 ]",
+            "Inst linux-image-7 (7 Ubuntu:24.04/noble-security [amd64])",
+            "Inst byobu [1] (2 Ubuntu:24.04/noble-updates [all])",
+            "Inst docker-ce [1] (2 Docker CE:noble [amd64])",
+            "Conf tar (2 Ubuntu:24.04/noble-security [amd64])",
+        ]
+        host.set("apt-get", "\n".join(f"echo '{line}'" for line in lines))
+        assert available() == ["tar", "libc6:i386"]
+
+
 class TestPending:
     def test_should_count_only_the_security_updates(self, host: Host) -> None:
         tool = host.set("apt-check", "printf '12;5' >&2")
@@ -232,7 +324,7 @@ class TestReport:
         assert ssm.items[0]["ResourceId"] == "i-0f44"
         assert ssm.items[0]["ExecutionSummary"] == {"ExecutionTime": NOW}
         assert ssm.items[0]["Items"][0]["Status"] == status
-        assert ssm.items[0]["Items"][0]["Details"] == {"Count": str(count)}
+        assert ssm.items[0]["Items"][0]["Title"] == f"{count} security updates left"
 
     def test_should_match_the_aws_api(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """botocore checks the arguments against the API model before it sends them."""
@@ -293,12 +385,12 @@ class TestMain:
         assert boot.reports_at_ready == 0
         assert boot.ssm.region == "us-east-2"
         assert boot.ssm.items[0]["ResourceId"] == "i-0f44"
-        assert boot.ssm.items[0]["Items"][0]["Details"] == {"Count": "2"}
+        assert boot.ssm.items[0]["Items"][0]["Title"] == "2 security updates left"
 
     def test_should_run_once_in_the_interval(self, host: Host, boot: Boot) -> None:
         boot.run()
         assert INTERVAL - 60 < boot.next_run <= INTERVAL
-        assert host.calls == [DPKG, UPDATE, "unattended-upgrade"]
+        assert host.calls == [DPKG, UPDATE, LIST, "unattended-upgrade"]
         boot.ready.clear()
         assert boot.run() == 0
         assert boot.ready.is_set()

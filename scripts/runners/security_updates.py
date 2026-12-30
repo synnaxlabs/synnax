@@ -15,16 +15,20 @@ starts once this reports ready, so no job is on the machine during the updates. 
 timers of Ubuntu cannot do this: a runner is stopped between jobs, so a missed timer
 fires minutes after a boot, in the middle of a job.
 
-Whatever happens, this reports ready READY_AT seconds after the boot. A package still in
-progress then finishes beside the runner, because a dpkg that is killed breaks apt.
+Whatever happens, this reports ready READY_AT seconds after the boot. Packages still in
+progress then finish beside the runner, because a dpkg that is killed breaks apt.
 
-unattended-upgrade installs only from the origins that Ubuntu allows by default, so
-packages from other sources, such as Docker and LLVM, keep their versions. The packages
-that a run installed before it was cut short stay, so the next run has fewer left.
+apt-get installs the updates in small groups. The groups that a run installed before it
+was cut short stay, so the next run has fewer left. unattended-upgrade then does what
+apt-get leaves, such as the removal of old kernels. It cannot do a large backlog: it
+plans for minutes before it installs the first package. Both take only the security
+updates of Ubuntu, so packages from other sources, such as Docker and LLVM, keep their
+versions.
 """
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -48,6 +52,19 @@ READY_AT = 150
 # run that always fails then slows one boot an hour, not each one.
 INTERVAL = 24 * 60 * 60
 RETRY = 60 * 60
+# Packages in one apt-get install, which nothing stops. 20 took 11 s.
+GROUP = 20
+# Keeps the changed config files of the machine, with no question.
+KEEP_CONFIG = ("--force-confdef", "--force-confold")
+INSTALL = (
+    *("apt-get", "install", "-qq", "--yes", "--only-upgrade", "--no-remove"),
+    *(f"--option=Dpkg::Options::={option}" for option in KEEP_CONFIG),
+)
+# A line of apt-get -s for an update, not a new package:
+# Inst tar [1.35-3] (1.35-3ubuntu0.5 Ubuntu:24.04/noble-security [amd64])
+UPDATE = re.compile(
+    r"^Inst (\S+) \[[^]]*\] \([^)]*\bUbuntu:[^ /]+/\w+-security\b", re.MULTILINE
+)
 COMPLIANCE_TYPE = "Custom:SecurityUpdates"
 # Its change time is the time from which the next run is due.
 STAMP = Path(__file__).with_name("security_updates.next")
@@ -87,7 +104,7 @@ def notify_ready(name: str) -> None:
 
 
 class Updates:
-    """One run of the package tools. After stop(), dpkg and the package in progress
+    """One run of the package tools. After stop(), dpkg and the packages in progress
     finish, and no later step starts.
 
     :param left: The seconds left for the run. At 0 it stops by itself.
@@ -125,16 +142,51 @@ class Updates:
         """Finishes the work of a dpkg that was cut short, such as by a crash of the
         machine. Until then, each apt-get install fails, in every job. A kill would cut
         it short again, so nothing stops it."""
-        subprocess.run(
-            ["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"],
-            check=False,
-        )
+        subprocess.run(["dpkg", *KEEP_CONFIG, "--configure", "-a"], check=False)
+
+    def install_groups(self) -> bool:
+        """Installs the security updates, a group at a time. Tries each package once, so
+        one that fails does not hold back the others.
+
+        :returns: whether every group ended with no error, and none is left."""
+        if self.stopped or not (names := available()):
+            return not self.stopped
+        # A stop ends the download, and the next run goes on with it. If it fails, each
+        # group downloads its own packages.
+        self.step(*INSTALL, "--download-only", *names)
+        ok = True
+        tried: set[str] = set()
+        while not self.stopped and self.left() > 0:
+            # Read again for each group, as a group installs what its packages need. An
+            # install of a package that is up to date marks it as manually installed.
+            group = [name for name in available() if name not in tried][:GROUP]
+            if not group:
+                return ok
+            tried.update(group)
+            # A SIGTERM would end apt-get and leave its dpkg behind, so none is sent.
+            done = subprocess.run([*INSTALL, *group], check=False)
+            ok = ok and done.returncode == 0
+        return False
 
     def install(self) -> bool:
         """Installs the security updates.
 
         :returns: whether every step ended by itself, with no error."""
-        return self.step("apt-get", "update", "-qq") and self.step("unattended-upgrade")
+        if not self.step("apt-get", "update", "-qq"):
+            return False
+        ok = self.install_groups()
+        return self.step("unattended-upgrade") and ok
+
+
+def available() -> list[str]:
+    """The packages that have a security update, in the order apt-get installs them."""
+    result = subprocess.run(
+        ["apt-get", "upgrade", "-s", "-qq", "--with-new-pkgs"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return UPDATE.findall(result.stdout)
 
 
 def pending(apt_check: str = APT_CHECK) -> int:
@@ -169,10 +221,10 @@ def report(ssm: Compliance, *, instance: str, count: int, now: datetime) -> None
         Items=[
             {
                 "Id": "pending",
-                "Title": "Security updates that are not installed",
+                # SSM refuses a detail with a name of our own, so the count goes here.
+                "Title": f"{count} security updates left",
                 "Severity": "HIGH",
                 "Status": "NON_COMPLIANT" if count else "COMPLIANT",
-                "Details": {"Count": str(count)},
             }
         ],
     )
