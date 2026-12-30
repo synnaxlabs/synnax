@@ -294,7 +294,7 @@ TEST_F(IGHMasterTest, ScanFailsWhenTheMasterCannotBeOpened) {
     EXPECT_EQ(
         err.data(),
         "failed to open igh:0. Check that libethercat comes from the EtherLab version "
-        "of the ec_master kernel module"
+        "of the ec_master kernel module."
     );
 }
 
@@ -854,11 +854,11 @@ TEST_F(IGHMasterTest, ActivateFailsWhenTheMasterCannotBeReserved) {
     this->api->add_slave();
     ASSERT_NIL_P(this->master.scan());
     const std::vector<std::pair<int, std::string>> cases{
-        {-EBUSY, "another program uses igh:0. Stop it, then start the task again"},
+        {-EBUSY, "another program uses igh:0. Stop it, then start the task again."},
         {-ENODEV,
          "no network port is attached to igh:0. Set MASTER0_DEVICE in the IgH "
          "configuration to the MAC address of the port, then restart IgH with 'sudo "
-         "systemctl restart ethercat'"},
+         "systemctl restart ethercat'."},
         {-EINTR, "failed to reserve igh:0: Interrupted system call"},
     };
     for (const auto &[ret, msg]: cases) {
@@ -1739,7 +1739,7 @@ TEST_F(IGHMasterTest, WriteRefusesAValueThatIgHCannotKeep) {
     EXPECT_EQ(
         err.data(),
         "the IgH master cannot change 0x8000:15 (Filter) of module 1 (TestSlave) while "
-        "other tasks run the bus. Stop them, then start this task first"
+        "other tasks run the bus. Stop them, then start this task first."
     );
     const std::vector<MockAPI::SDO> expected{
         {0x8000, 0x15, {0x03, 0x00}},

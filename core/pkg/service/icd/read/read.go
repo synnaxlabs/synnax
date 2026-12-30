@@ -437,7 +437,7 @@ func (c Checker) claim(key channel.Key, writer string, path []string) error {
 		shared = "Two entries for " + writer + " use " + target
 	}
 	return validate.PathedError(
-		validate.Errorf("%s. Give each its own channel", shared), path...,
+		validate.Errorf("%s. Give each its own channel.", shared), path...,
 	)
 }
 

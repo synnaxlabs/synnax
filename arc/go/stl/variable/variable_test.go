@@ -284,6 +284,15 @@ var _ = Describe("Variable", func() {
 			},
 		)
 
+		It("Should drop the pending values that a newer one replaces", func() {
+			n := mk("stateful_variable")
+			emit(f, int64(7), 10)
+			n.Next(nodeCtx)
+			n.Next(nodeCtx)
+			Expect(marked).To(ConsistOf(0))
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
+		})
+
 		It("Should stamp each sample of a feeder's value", func() {
 			n := mk("variable")
 			emitAll(f, []int64{1, 2, 3}, []telem.TimeStamp{10, 11, 12})
