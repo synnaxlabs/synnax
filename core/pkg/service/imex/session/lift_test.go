@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	symbolv5 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
@@ -154,8 +155,8 @@ var _ = Describe("Files of an older version", func() {
 		}
 	}
 
-	// Each folder is a tree that an export wrote. A change of a format must leave it as
-	// it is, and a release with a new format adds a folder.
+	// Each folder is a tree that an export wrote. Once a stable release wrote a format,
+	// its folder must stay as it is, and a release with a new format adds a folder.
 	DescribeTable("Should apply a tree that a release wrote", func(
 		ctx SpecContext, dir string,
 	) {
@@ -239,6 +240,33 @@ var _ = Describe("Files of an older version", func() {
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
 		}
+	})
+
+	It("Should find the built-in text style of a default that a person renamed", func(
+		ctx SpecContext,
+	) {
+		builtin := MustBeOK(lo.Find(text.Builtins(), func(s text.Style) bool {
+			return s.Name == "Label"
+		}))
+		p := c.createProject(ctx, "Stand 3")
+		unit := unitOf(p, map[string]string{
+			"logs/events.json": `{"version":6,"type":"log","name":"Events"}`,
+		})
+		rename := func(name string) {
+			GinkgoHelper()
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Text.NewWriter(tx).Apply(ctx, builtin.Key, text.NewSetAction(
+					text.SetPayload{Path: []string{"name"}, Value: name},
+				))
+			})
+		}
+		rename("Body")
+		apply(ctx, unit)
+		var l log.Log
+		Expect(c.Log.NewRetrieve().Entry(&l).Exec(ctx, c.db)).To(Succeed())
+		Expect(l.TextStyle.Variant).To(Equal(text.NamedRef{Key: builtin.Key}))
+		rename("Small print")
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).To(BeEmpty())
 	})
 
 	It("Should keep a link that the file leaves out", func(ctx SpecContext) {

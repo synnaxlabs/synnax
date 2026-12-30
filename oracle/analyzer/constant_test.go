@@ -262,33 +262,29 @@ Values const unit.`+name+`[] = []
 		Entry("a named number", "Code"),
 	)
 
-	DescribeTable(
-		"Should reject an output in a language with no generator of constants",
-		func(lang string) {
-			source := "@" + lang + ` output "x/` + lang + `/names"
+	It("Should reject a Python output, which has no generator of constants", func() {
+		_, diag := Analyze(`
+@py output "x/py/names"
 
 Names const string[] = ["a"]
-`
-			_, diag := Analyze(source, "names", loader)
-			Expect(diag.Ok()).To(BeFalse())
-			Expect(diag.String()).To(ContainSubstring(
-				`constant "Names" has a @` + lang + ` output`,
-			))
+`, "names", loader)
+		Expect(diag.Ok()).To(BeFalse())
+		Expect(diag.String()).To(ContainSubstring(
+			`constant "Names" has a @py output, but Oracle generates constants only ` +
+				`for Go, TypeScript, and C++; add @py omit to it`,
+		))
 
-			_, diag = Analyze(`
-@`+lang+` output "x/`+lang+`/names"
+		_, diag = Analyze(`
+@py output "x/py/names"
 
 Kind enum {
 	mass = "mass"
 }
 
 Names const string[] = ["a"] {
-	@`+lang+` omit
+	@py omit
 }
 `, "names", loader)
-			Expect(diag).To(HaveNoDiagnostics())
-		},
-		Entry("Python", "py"),
-		Entry("C++", "cpp"),
-	)
+		Expect(diag).To(HaveNoDiagnostics())
+	})
 })

@@ -123,6 +123,13 @@ func (t frameWriterRequestTranslator) Backward(
 				r.Config.DataTypes[channel.Key(k)] = telem.DataType(dt)
 			}
 		}
+		if len(msg.Config.Units) > 0 {
+			r.Config.Units = make(map[channel.Key]string, len(msg.Config.Units))
+			for k, u := range msg.Config.Units {
+				r.Config.Units[channel.Key(k)] = u
+			}
+		}
+		r.Config.UnitKeys = unitKeysFromPB(msg.Config.UnitKeys)
 		// The keys of a set authority command name a subset of the writer's channels,
 		// and clients keep the codec state of the open command.
 		if r.Command == framer.WriterCommandOpen {
@@ -195,6 +202,7 @@ func (t frameIteratorRequestTranslator) Backward(
 		Keys:       keys,
 		ChunkSize:  msg.ChunkSize,
 		Contiguous: msg.Contiguous,
+		Units:      unitsFromPB(msg.Units),
 	}, nil
 }
 
@@ -206,6 +214,7 @@ func (t frameIteratorResponseTranslator) Forward(
 		Variant: int32(msg.Variant),
 		Command: int32(msg.Command),
 		Ack:     msg.Ack,
+		Units:   unitsToPB(msg.Units),
 	}
 	if msg.Error != nil {
 		res.Error = errors.TranslatePayloadForward(t.errs.Encode(msg.Error, false))
@@ -241,6 +250,7 @@ func (t frameStreamerRequestTranslator) Backward(
 		ExcludeGroups:    msg.ExcludeGroups,
 		AckRequested:     msg.AckRequested,
 		MissedRequested:  msg.MissedRequested,
+		Units:            unitsFromPB(msg.Units),
 	}
 	opened := *t.opened
 	*t.opened = true
@@ -269,7 +279,11 @@ func (t frameStreamerResponseTranslator) Forward(
 		return nil, err
 	}
 	if t.codec.Initialized() {
-		res := &StreamerResponse{Ack: msg.Ack, Missed: msg.Missed}
+		res := &StreamerResponse{
+			Ack:    msg.Ack,
+			Missed: msg.Missed,
+			Units:  unitsToPB(msg.Units),
+		}
 		if msg.Frame.Empty() {
 			return res, nil
 		}
@@ -284,7 +298,56 @@ func (t frameStreamerResponseTranslator) Forward(
 	if err != nil {
 		return nil, err
 	}
-	return &StreamerResponse{Frame: frm, Ack: msg.Ack, Missed: msg.Missed}, nil
+	return &StreamerResponse{
+		Frame:  frm,
+		Ack:    msg.Ack,
+		Missed: msg.Missed,
+		Units:  unitsToPB(msg.Units),
+	}, nil
+}
+
+func unitsFromPB(pb *UnitSelection) framer.UnitSelection {
+	s := framer.UnitSelection{Stored: pb.GetStored()}
+	if texts := pb.GetTexts(); len(texts) > 0 {
+		s.Texts = make(map[channel.Key]string, len(texts))
+		for k, text := range texts {
+			s.Texts[channel.Key(k)] = text
+		}
+	}
+	s.Keys = unitKeysFromPB(pb.GetKeys())
+	return s
+}
+
+// unitKeysFromPB returns nil when keys names no unit. A key that does not fit in 16
+// bits gives telem.UnknownUnit, which no channel has.
+func unitKeysFromPB(keys map[uint32]uint32) map[channel.Key]uint16 {
+	if len(keys) == 0 {
+		return nil
+	}
+	units := make(map[channel.Key]uint16, len(keys))
+	for k, key := range keys {
+		units[channel.Key(k)] = uint16(min(key, uint32(telem.UnknownUnit)))
+	}
+	return units
+}
+
+// unitsToPB returns nil for a selection that names no unit.
+func unitsToPB(s framer.UnitSelection) *UnitSelection {
+	if s.IsZero() {
+		return nil
+	}
+	pb := &UnitSelection{
+		Stored: s.Stored,
+		Texts:  make(map[uint32]string, len(s.Texts)),
+		Keys:   make(map[uint32]uint32, len(s.Keys)),
+	}
+	for k, text := range s.Texts {
+		pb.Texts[uint32(k)] = text
+	}
+	for k, key := range s.Keys {
+		pb.Keys[uint32(k)] = uint32(key)
+	}
+	return pb
 }
 
 type writerServer struct{ *framerWriterServerCore }

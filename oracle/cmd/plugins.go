@@ -12,6 +12,7 @@ package cmd
 import (
 	"github.com/synnaxlabs/oracle/plugin"
 	cppactions "github.com/synnaxlabs/oracle/plugin/cpp/actions"
+	cppconstants "github.com/synnaxlabs/oracle/plugin/cpp/constants"
 	cppjson "github.com/synnaxlabs/oracle/plugin/cpp/json"
 	cpppb "github.com/synnaxlabs/oracle/plugin/cpp/pb"
 	cpptypes "github.com/synnaxlabs/oracle/plugin/cpp/types"
@@ -56,6 +57,7 @@ func buildPluginRegistry() (*plugin.Registry, error) {
 		pbtypes.New(pbtypes.DefaultOptions()),
 		cpptypes.New(cpptypes.DefaultOptions()),
 		cppjson.New(cppjson.DefaultOptions()),
+		cppconstants.New(cppconstants.DefaultOptions()),
 		cpppb.New(cpppb.DefaultOptions()),
 		cppactions.New(cppactions.DefaultOptions()),
 		gopb.New(gopb.DefaultOptions()),
