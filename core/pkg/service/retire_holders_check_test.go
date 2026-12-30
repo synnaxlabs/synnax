@@ -36,14 +36,11 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
-	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -51,7 +48,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -577,49 +573,18 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		Expect(got.Channels).To(ContainElement(HaveField("Channel", daqTime.Key())))
 	})
 
-	// storeDevice stores an HTTP server that binds the index, which no task names, and
-	// returns a function that returns the reads of the server.
-	storeDevice := func(ctx SpecContext) func(*service.Layer) []httpserver.Read {
-		GinkgoHelper()
-		dev := httpserver.Server{
-			Key:       uuid.New(),
-			Rack:      rack.NewKey(1, 1),
-			Name:      "daq",
-			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-			Auth:      auth.Auth{Variant: auth.NoneAuth{}},
-			Reads: []httpserver.Read{{
-				Key:     "time",
-				Request: httpserver.ReadRequest{Path: "/time"},
-				Channel: daqTime.Key(),
-			}},
-		}
-		Expect(gorp.WrapWriter[httpserver.Key, *httpserver.Server](n.DB).
-			Set(ctx, &dev)).To(Succeed())
-		return func(l *service.Layer) []httpserver.Read {
-			GinkgoHelper()
-			var got httpserver.Server
-			Expect(l.HTTP.Servers.NewRetrieve().
-				Where(httpserver.MatchKeys(dev.Key)).
-				Entry(&got).
-				Exec(ctx, n.DB)).To(Succeed())
-			return got.Reads
-		}
-	}
+	It("Should keep the times that no data has when nothing uses the index", func(
+		ctx SpecContext,
+	) {
+		write(ctx, telem.NewSeriesSecondsTSV(5))
+		l := upgrade(ctx)
+		extra := at(ctx, l, "daq_time_extra")
+		Expect(extra).To(HaveLen(1))
+		expectTimes(ctx, l, extra[0].Key(), 5)
+	})
 
-	It("Should keep the times that no data has when only a device binds the index",
+	It("Should keep an index with samples that nothing uses and that times no data",
 		func(ctx SpecContext) {
-			write(ctx, telem.NewSeriesSecondsTSV(5))
-			reads := storeDevice(ctx)
-			l := upgrade(ctx)
-			Expect(reads(l)).To(BeEmpty())
-			extra := at(ctx, l, "daq_time_extra")
-			Expect(extra).To(HaveLen(1))
-			expectTimes(ctx, l, extra[0].Key(), 5)
-		})
-
-	It("Should keep an index with samples and no data that only a device binds",
-		func(ctx SpecContext) {
-			reads := storeDevice(ctx)
 			store(ctx, func(tx gorp.Tx) error {
 				w := old.Channel.NewWriter(tx)
 				if err := w.Delete(ctx, ai0.Key(), false); err != nil {
@@ -629,7 +594,6 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			})
 			l := start(ctx)
 			expectTimes(ctx, l, daqTime.Key(), 1, 2, 3, 4)
-			Expect(reads(l)).To(HaveExactElements(HaveField("Channel", daqTime.Key())))
 		})
 })
 

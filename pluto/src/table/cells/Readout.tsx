@@ -21,6 +21,7 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
+import { canvasLook, pageLook } from "@/table/cells/look";
 import { defaultPlace, FLEX, middleOf, SIDE } from "@/table/cells/place";
 import { Problems, type ProblemsProps } from "@/table/cells/Problems";
 import { useShownText } from "@/table/cells/shownText";
@@ -130,7 +131,7 @@ const Frame = ({
   const middle = middleOf(t, {
     place,
     height,
-    size: t.typography[level].size * t.sizes.base,
+    size: theme.fontSize(t, level),
     footer: bar == null ? 0 : footerOf(bottomInset),
   });
   const style = {
@@ -216,12 +217,11 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     groupWidth,
     width: unitsLeft,
   } = Value.use({
-    color: picked,
+    look: { ...canvasLook(t, level), color: picked },
     fill,
     aetherKey: cellKey,
     box: loading ? box.ZERO : b,
     telem: source,
-    level,
     stalenessTimeout,
     precision,
     notation,
@@ -297,10 +297,10 @@ const TextReadout = (props: KindProps): ReactElement => {
   const t = Theming.use();
   const { base } = t.sizes;
   const height = box.height(b);
-  const middle = middleOf(t, { place, height, size: t.typography[level].size * base });
+  const middle = middleOf(t, { place, height, size: theme.fontSize(t, level) });
   const half = Math.min(middle, height - middle);
   const { stale, received } = StringValue.use({
-    color,
+    look: { ...canvasLook(t, level), color },
     fill,
     aetherKey: cellKey,
     box: box.construct(
@@ -309,7 +309,6 @@ const TextReadout = (props: KindProps): ReactElement => {
     ),
     justify: place.x,
     telem: telem.streamChannelStringValue({ channel }),
-    level,
     stalenessTimeout,
     placeholder: placeholderOf(deleted),
     faded,
@@ -380,16 +379,15 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
         </Text.Text>
       )}
       {ready && entry == null && !unnamed && !deleted && (
-        <BaseReadout.Placeholder level={level} fill={fill} />
+        <BaseReadout.Placeholder look={pageLook(t, level)} fill={fill} />
       )}
       {unnamed && (
         <Unnamed
-          color={picked}
+          look={{ ...canvasLook(t, level), color: picked }}
           fill={fill}
           aetherKey={cellKey}
           box={b}
           telem={telem.streamChannelValue({ channel })}
-          level={level}
           location={place}
           side={sideOf(t, place)}
           stalenessTimeout={stalenessTimeout}
