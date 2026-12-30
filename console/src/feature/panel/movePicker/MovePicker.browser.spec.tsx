@@ -164,6 +164,21 @@ describe("MovePicker.use", () => {
     expect(item?.previousElementSibling?.previousElementSibling).toBe(list);
   });
 
+  it("should line New panel up with the panels above it", async () => {
+    const { destination } = await createHarness();
+    const boxOf = (text: string): DOMRect => {
+      const option = screen.getByText(text).closest('[role="option"]');
+      if (option == null) throw new Error(`no option ${text}`);
+      return option.getBoundingClientRect();
+    };
+    await screen.findByText(destination.name);
+    const above = boxOf(destination.name);
+    const pinned = boxOf("New panel");
+    expect(pinned.left).toBeCloseTo(above.left, 0);
+    expect(pinned.right).toBeCloseTo(above.right, 0);
+    expect(pinned.top - above.bottom).toBeLessThan(above.height);
+  });
+
   it("should draw each panel's icon in its color", async () => {
     const { destination } = await createHarness();
     const row = (await screen.findByText(destination.name)).closest(
