@@ -20,7 +20,8 @@ import (
 // FixLines returns source with each item on lines of its own, and with each line break
 // at a place where a line can end. The items of source stay as cfg reads them. A value
 // alone on a line of a function has no such form, so it stays. FixLines returns source
-// and false when source has a syntax error or it finds no form with the same items.
+// and false when source has a syntax error or it finds no form with the same items and
+// comments.
 func FixLines(source string, cfgs ...Config) (string, bool) {
 	return fixLines(source, ConfigOf(cfgs...), 0, (*ArcParser).Program)
 }
@@ -52,6 +53,7 @@ func fixLines[T antlr.Tree](
 	if diag != nil {
 		return source, false
 	}
+	kept := comments(stream.GetAllTokens())
 	runes := []rune(source)
 	var edits []edit
 	for _, v := range checkLayout(
@@ -65,7 +67,8 @@ func fixLines[T antlr.Tree](
 	fixed := applyEdits(runes, edits)
 	cfg.FreeLines = false
 	fixedTree, stream, diag := parseSource(fixed, cfg, nil, bodyStart, parseFn)
-	if diag != nil || shape(fixedTree) != shape(tree) {
+	if diag != nil || shape(fixedTree) != shape(tree) ||
+		!slices.Equal(comments(stream.GetAllTokens()), kept) {
 		return source, false
 	}
 	left := checkLayout(
@@ -78,6 +81,19 @@ func fixLines[T antlr.Tree](
 		return source, false
 	}
 	return fixed, true
+}
+
+// comments returns the text of each comment of tokens, sorted.
+func comments(tokens []antlr.Token) []string {
+	var texts []string
+	for _, t := range tokens {
+		switch t.GetTokenType() {
+		case ArcLexerSINGLE_LINE_COMMENT, ArcLexerMULTI_LINE_COMMENT:
+			texts = append(texts, t.GetText())
+		}
+	}
+	slices.Sort(texts)
+	return texts
 }
 
 // shape returns a text that is equal for two trees that differ only in parentheses

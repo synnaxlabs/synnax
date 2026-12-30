@@ -202,7 +202,8 @@ func (w Rewriter) programChannels(
 	src Source,
 	root *symbol.Symbol,
 ) ([]types.Channels, bool) {
-	t, diag := text.Parse(text.Text{Raw: src.Text}, w.Config)
+	cfg := w.stored()
+	t, diag := text.Parse(text.Text{Raw: src.Text}, cfg)
 	if diag != nil {
 		return nil, false
 	}
@@ -210,7 +211,7 @@ func (w Rewriter) programChannels(
 	if src.Form == FormModule {
 		analyze = text.AnalyzeModule
 	}
-	program, diag := analyze(ctx, t, root, w.Config)
+	program, diag := analyze(ctx, t, root, cfg)
 	if diag != nil && !diag.Ok() {
 		return nil, false
 	}
