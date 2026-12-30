@@ -33,7 +33,7 @@ func (w Writer) Move(
 	from, to folder.Key,
 	ids ...resource.ID,
 ) error {
-	var arcKeys, dirKeys []uuid.UUID
+	var arcKeys, folderKeys []uuid.UUID
 	for _, id := range ids {
 		switch {
 		case id == folder.ResourceID(w.root):
@@ -55,10 +55,10 @@ func (w Writer) Move(
 		if id.Type == resource.TypeArc {
 			arcKeys = append(arcKeys, key)
 		} else {
-			dirKeys = append(dirKeys, key)
+			folderKeys = append(folderKeys, key)
 		}
 	}
-	entries, err := w.retrieveEntries(ctx, arcKeys, dirKeys)
+	entries, err := w.retrieveEntries(ctx, arcKeys, folderKeys)
 	if err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func (w Writer) Move(
 			)
 		}
 	}
-	for _, key := range dirKeys {
+	for _, key := range folderKeys {
 		if err := w.ApplyFolder(ctx, key, folder.NewSetAction(
 			folder.SetPayload{Path: []string{"parent"}, Value: to},
 		)); err != nil {
@@ -99,7 +99,7 @@ type entry struct {
 
 func (w Writer) retrieveEntries(
 	ctx context.Context,
-	arcKeys, dirKeys []uuid.UUID,
+	arcKeys, folderKeys []uuid.UUID,
 ) ([]entry, error) {
 	var (
 		arcs    []Arc
@@ -112,9 +112,9 @@ func (w Writer) retrieveEntries(
 			return nil, err
 		}
 	}
-	if len(dirKeys) > 0 {
+	if len(folderKeys) > 0 {
 		if err := w.folders.NewRetrieve().
-			Where(folder.MatchKeys(dirKeys...)).
+			Where(folder.MatchKeys(folderKeys...)).
 			Entries(&folders).
 			Exec(ctx, w.tx); err != nil {
 			return nil, err
