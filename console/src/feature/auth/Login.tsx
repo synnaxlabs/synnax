@@ -153,6 +153,12 @@ export const useCompleteBrowserLogin = (): void => {
     // a session that opens or ends makes the notice of an earlier login stale
     setNotice(null);
   }, [connected]);
+  // Reports a refused login on the card. Returns false when no card shows the notice.
+  const showOnCard = (e: unknown): boolean => {
+    const notice = providerNotice(e);
+    setNotice(notice);
+    return notice != null && (servingCore != null || selected != null);
+  };
   // a link waits here until the client connects
   const pendingLink = useRef<Core.CompletedLogin>(undefined);
   const link = Credential.OIDC.useLink();
@@ -168,7 +174,7 @@ export const useCompleteBrowserLogin = (): void => {
         try {
           completed = Core.completeBrowserLogin();
         } catch (e) {
-          if (purpose !== "link") setNotice(providerNotice(e));
+          if (purpose !== "link" && showOnCard(e)) return;
           reportUnfinished(
             e,
             purpose === "link" ? "Link not finished" : "Login not finished",
@@ -205,7 +211,7 @@ export const useCompleteBrowserLogin = (): void => {
           try {
             token = await Core.redeemInvite(core, invite, credentials, cookie);
           } catch (e) {
-            setNotice(providerNotice(e));
+            if (showOnCard(e)) return;
             throw errors.fromUnknown(e);
           }
           const current = Session.Core.selectState(store.getState(), core.key);
@@ -365,6 +371,12 @@ export const Login = (): ReactElement => {
   const providersFailed = providersFailure != null;
   const message = providersFailed ? undefined : loginMessage;
   const providers = loadedProviders ?? [];
+  const formRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // the form scrolls in a short window, which would hide the end of the message
+    const form = formRef.current;
+    if (form != null && message != null) form.scrollTop = form.scrollHeight;
+  }, [message, passwordAccepted, providers.length]);
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
   const handleError = Status.useErrorHandler();
@@ -605,7 +617,7 @@ export const Login = (): ReactElement => {
           onChange={handleSelectedCoreChange}
         />
       ) : (
-        <Flex.Box y gap="huge" className={CSS.BE("login", "form")} grow>
+        <Flex.Box ref={formRef} y gap="huge" className={CSS.BE("login", "form")} grow>
           {/* a Core that serves the page has no Core list to go back to */}
           {(servingCore == null || inviteShown) && (
             <Button.Button

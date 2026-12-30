@@ -1335,21 +1335,21 @@ describe("Auth login", () => {
       return await renderLogin();
     };
 
-    it("should report the provider's reason as information", async () => {
+    it("should give the provider's reason on the card alone", async () => {
       returnWith("error=access_denied&error_description=Denied");
       const { statuses } = await renderServed();
-      await expectNotFinished(statuses, "Denied.");
       await expectNotice("Denied. Log in again.", "warning");
+      expect(statuses()).toEqual([]);
     });
 
-    it("should show another error of the provider on the card", async () => {
+    it("should show another error of the provider on the card alone", async () => {
       returnWith("error=server_error");
       const { statuses } = await renderServed();
       await expectNotice(
         "The provider refused the login: server_error. Log in again, or ask your " +
           "administrator for help.",
       );
-      expect(statuses().map((s) => s.message)).toContain("Failed to log in");
+      expect(statuses()).toEqual([]);
     });
 
     it("should clear the notice once the person logs in again", async () => {
@@ -1363,7 +1363,7 @@ describe("Auth login", () => {
       expect(screen.queryByText(UNFINISHED)).toBeNull();
     });
 
-    it("should name both reasons when the provider gives none", async () => {
+    it("should report an unfinished login when the Core list shows", async () => {
       returnWith("error=access_denied");
       const { statuses } = await renderLogin();
       await expectNotFinished(
