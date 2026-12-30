@@ -78,9 +78,18 @@ class TestClient:
         assert log.name == "Test Log"
         assert log.project == project.key
         assert log.channels == []
-        assert log.timestamp_precision == 0
+        assert log.timestamp_precision == 3
         assert not log.channel_names_hidden
         assert not log.timestamps_hidden
+
+    def test_create_zero_timestamp_precision(
+        self, client: sy.Synnax, project: sy.Project
+    ) -> None:
+        """Should keep an explicit timestamp precision of 0."""
+        log = client.logs.create(
+            sy.Log(name="Seconds", timestamp_precision=0, project=project.key)
+        )
+        assert client.logs.retrieve(key=log.key).timestamp_precision == 0
 
     def test_create_from_name(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should create an empty log from a name."""
@@ -279,7 +288,7 @@ class TestClient:
             lg.key,
             [
                 log.set_timestamp_precision(
-                    log.SetTimestampPrecisionPayload(timestamp_precision=3)
+                    log.SetTimestampPrecisionPayload(timestamp_precision=6)
                 ),
                 log.set_channel_names_hidden(
                     log.SetChannelNamesHiddenPayload(channel_names_hidden=True)
@@ -291,7 +300,7 @@ class TestClient:
             ],
         )
         res = client.logs.retrieve(key=lg.key)
-        assert res.timestamp_precision == 3
+        assert res.timestamp_precision == 6
         assert res.channel_names_hidden
         assert res.timestamps_hidden
         assert res.time_zone == "UTC"

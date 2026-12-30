@@ -17,6 +17,8 @@ import * as z from "zod";
 import type { Listing } from "@/platform/file-browser/list";
 import { answerCommand } from "@/platform/task/testutil";
 
+export type { Entry } from "@/platform/file-browser/list";
+
 /** A running rack and its file browser task. */
 export interface FileRack {
   rack: rack.Rack;

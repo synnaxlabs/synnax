@@ -89,7 +89,8 @@ class Interrupted(Error):
 
 
 class ReceiveOverflow(Error):
-    """Raised when a stream holds more bytes of unread messages than its limit."""
+    """Raised when a stream holds more bytes of unread messages than its limit, or when
+    a response is larger than the client reads into memory."""
 
     TYPE = _FREIGHTER_EXCEPTION_TYPE + "receive_overflow"
 

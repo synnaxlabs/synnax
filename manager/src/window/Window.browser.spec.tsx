@@ -264,6 +264,12 @@ describe("Window", () => {
       await expect.element(item).not.toBeInTheDocument();
     });
 
+    it("should name the menu", async () => {
+      const { getByRole } = await renderWindow(pretendSnapshot());
+      await getByRole("button", { name: "More" }).click();
+      await expect.element(getByRole("dialog", { name: "Core actions" })).toBeVisible();
+    });
+
     it("should not check for updates twice at the same time", async () => {
       const { getByRole } = await renderWindow(
         pretendSnapshot("running", { snapshot: { check: "checking" } }),
