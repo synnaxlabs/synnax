@@ -63,16 +63,12 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 		}
 		name := FreeName(base, taken.Contains)
 		taken.Add(name)
-		reason := renameReason(c.Name)
-		if reason == ReasonRepeat && hasOuterSpace(c.Name) {
-			reason = ReasonOuterSpace
-		}
 		if err := StageRename(
 			ctx,
 			tx,
 			c.ResourceID(),
 			c.Name,
-			reason,
+			channelRenameReason(c.Name),
 		); err != nil {
 			return err
 		}

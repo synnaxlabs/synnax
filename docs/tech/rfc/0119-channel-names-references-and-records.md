@@ -659,14 +659,14 @@ change:
   issued, as `core/v0.62.0` import kept raw keys and those fields had no reference.
 - **Phase 7: Names.** The pass writes every stored name in NFC, the stored form (§4.1),
   and renames a name only for what paths and uniqueness need: each `.` becomes `_`,
-  invalid bytes go, and an empty name becomes `channel_<key>`; a name of spaces only
-  stays as stored. Among holders of one name in one folder, the channel that
-  `core/v0.62.0` resolved, the last in Gorp's key order, keeps it, so stored text keeps
-  its channel, and each other takes the first free suffix (`_2`, `_3`). A renamed name
-  that is taken takes the first free suffix too; until Phase 31, "taken" means anywhere
-  in the Core. Every other stored name stays as stored, and the skip rule keeps it
-  writable (§4.1). A built-in is never renamed. The same pass runs on channel folders in
-  the channel chain, with a frozen copy of the rule, in key order, and other folders
+  invalid bytes go, a channel name loses the whitespace at its ends, and a blank channel
+  name becomes `channel_<key>`. Among holders of one name in one folder, the channel
+  that `core/v0.62.0` resolved, the last in Gorp's key order, keeps it, so stored text
+  keeps its channel, and each other takes the first free suffix (`_2`, `_3`). A renamed
+  name that is taken takes the first free suffix too; until Phase 31, "taken" means
+  anywhere in the Core. Every other stored name stays as stored, and the skip rule keeps
+  it writable (§4.1). A built-in is never renamed. The same pass runs on channel folders
+  in the channel chain, with a frozen copy of the rule, in key order, and other folders
   keep their names, as on `main`; after both tables open, in a clash of a folder and a
   sibling channel, the name that a pass rewrote takes a suffix, and the folder does when
   both or neither were rewritten. A folder that the Core makes by name (`Metrics`) never

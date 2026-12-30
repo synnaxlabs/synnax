@@ -474,15 +474,24 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			Expect(x.move(ctx, nil, b.Key())).To(taken(name))
 		})
 
-		It("Should keep a name that breaks the rule writable", func(ctx SpecContext) {
-			name := UniqueChannelName() + ".flag"
+		DescribeTable("Should keep a name that breaks the rule writable", func(
+			ctx SpecContext,
+			suffix string,
+		) {
+			name := UniqueChannelName() + suffix
 			ch := hold(ctx, name)
 			Expect(x.move(ctx, folder, ch.Key())).To(Succeed())
 			Expect(applyRename(ctx, ch.Key(), name)).To(Succeed())
 			Expect(x.rename(ctx, ch.Key(), name)).To(Succeed())
 			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(name))
+			again := virtualIn(name, folder)
+			Expect(x.create(ctx, &again, channel.RetrieveIfNameExists())).To(Succeed())
+			Expect(again.Key()).To(Equal(ch.Key()))
 			Expect(x.rename(ctx, ch.Key(), UniqueChannelName())).To(Succeed())
-		})
+		},
+			Entry("a dot", ".flag"),
+			Entry("a space at the end", " "),
+		)
 
 		DescribeTable("Should put a name in NFC on a rename to itself", func(
 			ctx SpecContext,

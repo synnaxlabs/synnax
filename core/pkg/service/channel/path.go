@@ -287,8 +287,7 @@ func (s *Service) VacantPlace(
 // the Core-wide part when project is nil: the name of p, or the name with _2, _3, and
 // so on when a channel, folder, or tombstone holds it. It removes the spaces at the
 // ends of the name, and steps over the names of promised, which are in the form that
-// FreeName
-// returns.
+// FreeName returns.
 func (s *Service) FreeName(
 	ctx context.Context,
 	snap gorp.Snapshot,

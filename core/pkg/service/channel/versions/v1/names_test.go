@@ -113,6 +113,8 @@ var _ = Describe("NameRuleMigration", func() {
 		func(ctx SpecContext, name string) {
 			ch := channel(1, name, nil)
 			Expect(migrate(ctx, ch)[1]).To(Equal("channel_" + ch.Key().String()))
+			Expect(MustSucceed(v1.StagedRenames(db))).
+				To(ConsistOf(HaveField("Reason", v1.ReasonEmpty)))
 		},
 		Entry("with no character", ""),
 		Entry("with only spaces", "   "),

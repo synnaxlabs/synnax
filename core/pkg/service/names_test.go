@@ -520,7 +520,7 @@ var _ = Describe("Name upgrade", func() {
 		Expect(statuses).To(HaveLen(2))
 		Expect(statuses["pressure"].Description).To(Equal(
 			`The upgrade renamed channel " pressure" to "pressure", because a name ` +
-				"cannot start or end with a space. Update each reference to the old " +
+				"cannot start or end with whitespace. Update each reference to the old " +
 				"name outside Synnax.",
 		))
 	})

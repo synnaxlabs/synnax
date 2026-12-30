@@ -286,6 +286,20 @@ var _ = Describe("Service", func() {
 			Expect(t.Rack).To(Equal(new(racks.EmbeddedKey)))
 		})
 
+		It(
+			"Should trim the name that an entry gives its channel",
+			func(ctx SpecContext) {
+				id := newIdentifier()
+				t := readTask(
+					createDevice(ctx, id),
+					analog("a", "AIN0", entry{"name": " " + id + "_level "}),
+				)
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(retrieveChannel(ctx, keyAt(t, "a", "channel")).Name).
+					To(Equal(id + "_level"))
+			},
+		)
+
 		It("Should make nothing when one name is not valid", func(ctx SpecContext) {
 			id := newIdentifier()
 			t := readTask(
