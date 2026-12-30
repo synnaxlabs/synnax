@@ -89,9 +89,9 @@ var _ = Describe("Refit", func() {
 			input("b", "AIN1", keys[1], fields{"range": 1}),
 		)
 		before := retrieve(ctx, key)
-		Expect(refit(ctx, move.Refit{})).To(Equal(move.Refitted{Result: move.Result{
+		Expect(refit(ctx, move.Refit{})).To(Equal(move.Refitted{
 			Adjusted: []move.Adjusted{{Channels: keys[:2], Note: bits12}},
-		}}))
+		}))
 		Expect(retrieve(ctx, key)).To(Equal(before))
 	})
 

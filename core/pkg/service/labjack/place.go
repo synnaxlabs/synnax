@@ -99,7 +99,18 @@ func setPort(held, port string) []patch.Set {
 	return []patch.Set{setField("port", port)}
 }
 
-// fitRange adds to fit what an analog input with the range rng needs and loses at s.
+// fitAnalog adds to fit what an analog input with the range rng needs and loses at s.
+func fitAnalog(fit *config.Fit, s spot, rng float64) {
+	fitRange(fit, s, rng)
+	if s.changes() && s.from == device.ModelT8 {
+		fit.Notes = append(fit.Notes, "not isolated from the other inputs")
+	}
+	if s.changes() && s.to == device.ModelT4 {
+		fit.Notes = append(fit.Notes, "coarser readings (12-bit)")
+	}
+}
+
+// fitRange adds to fit what the range rng of an analog input needs and loses at s.
 func fitRange(fit *config.Fit, s spot, rng float64) {
 	largest := t4HighVoltage
 	if s.to != device.ModelT4 {
@@ -160,13 +171,14 @@ func checkColdJunction(model device.Model, source string) error {
 		return nil
 	}
 	number, err := portKindAnalogInput.parse(source)
-	if err != nil || hasPort(model, portKindAnalogInput, number) {
-		// A source that is no port is the sensor of the device.
-		return nil
+	if err == nil && !hasPort(model, portKindAnalogInput, number) {
+		return config.NoAddress(
+			"its cold junction is %s, which a %s does not have",
+			source, modelName(model),
+		)
 	}
-	return config.NoAddress(
-		"its cold junction is %s, which a %s does not have", source, modelName(model),
-	)
+	// A source that is no port is the sensor of the device.
+	return nil
 }
 
 // read implements config.Placement for an input. A differential input takes the pair of
@@ -223,15 +235,8 @@ func (p placer) read(
 			return config.Fit{}, err
 		}
 	}
-	if kind == portKindDigital {
-		return fit, nil
-	}
-	fitRange(&fit, s, rng)
-	if s.changes() && s.from == device.ModelT8 {
-		fit.Notes = append(fit.Notes, "not isolated from the other inputs")
-	}
-	if s.changes() && s.to == device.ModelT4 {
-		fit.Notes = append(fit.Notes, "coarser readings (12-bit)")
+	if kind == portKindAnalogInput {
+		fitAnalog(&fit, s, rng)
 	}
 	return fit, nil
 }

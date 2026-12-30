@@ -905,7 +905,9 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			cfg := rangeConfig("T7", 10.5)
-			cfg["channels"].([]any)[0].(map[string]any)["disabled"] = true
+			cfg["channels"] = []any{map[string]any{
+				"type": "analog", "port": "AIN0", "range": 10.5, "disabled": true,
+			}}
 			MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg))
 		})
 

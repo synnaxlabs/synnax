@@ -254,11 +254,12 @@ var (
 // Named returns both devices, since a refusal gives their names, and the channels of
 // the request.
 func (r ReplaceRequest) Named() []resource.ID {
-	ids := []resource.ID{device.ResourceID(r.Key), device.ResourceID(r.Replacement)}
-	for _, c := range r.Changes {
-		ids = append(ids, channel.ResourceID(c.Channel))
-	}
-	return ids
+	return append(
+		lo.Map(r.Changes, func(c move.Change, _ int) resource.ID {
+			return channel.ResourceID(c.Channel)
+		}),
+		device.ResourceID(r.Key), device.ResourceID(r.Replacement),
+	)
 }
 
 // Rehearses implements bind.Rehearsal.

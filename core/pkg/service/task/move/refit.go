@@ -74,6 +74,9 @@ type judged struct {
 	confirm bool
 }
 
+// same returns whether e is the entry that j judges.
+func (j judged) same(e *entry) bool { return e.task == j.task && e.key == j.key }
+
 // Refit changes the enabled entries of the tasks that use r.Device to fit the ports of
 // r.Replacement. An entry that fits keeps its address. It writes no device, so call it
 // before r.Device gets the ports.
@@ -107,9 +110,7 @@ func (w Writer) Refit(ctx context.Context, r Refit) (Refitted, error) {
 		if j.unfit != nil {
 			res.Unfit = append(res.Unfit, *j.unfit)
 		}
-		if slices.ContainsFunc(changed, func(e *entry) bool {
-			return e.task == j.task && e.key == j.key
-		}) {
+		if slices.ContainsFunc(changed, j.same) {
 			continue
 		}
 		j.off = j.unfit != nil
