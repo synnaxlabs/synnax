@@ -39,9 +39,7 @@
 #include "driver/errors/errors.h"
 #include "driver/labjack/device/restart.h"
 #include "driver/labjack/labjack.h"
-#include "driver/labjack/ljm/LJM_Utilities.h"
 #include "driver/labjack/ljm/LabJackM.h"
-#include "driver/labjack/ljm/LabJackMModbusMap.h"
 
 namespace driver::labjack {
 const std::map<std::string, int> TC_TYPE_LUT = {

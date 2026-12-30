@@ -469,6 +469,8 @@ export interface Rendered {
   haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
   /** Drags the channels from outside the schematic and drops them at a point. */
   drop: (channels: number[], at: xy.XY) => Promise<void>;
+  /** Starts a drag of the items from outside the schematic, with no drop. */
+  lift: (items: Haul.Item[]) => Promise<void>;
   /** Starts a drag of the channels from outside the schematic, with no drop. */
   drag: (channels: number[]) => Promise<void>;
   onSelectionChange: ReturnType<
@@ -761,6 +763,15 @@ export const renderSchematic = async (
       await frame();
     });
   };
+  const lift = async (items: Haul.Item[]): Promise<void> => {
+    hauled = items;
+    await act(async () => {
+      fireEvent.dragStart(screen.getByLabelText("Channels"), {
+        dataTransfer: new DataTransfer(),
+      });
+      await frame();
+    });
+  };
   return {
     key,
     stored: async () => await client.schematics.retrieve({ key }),
@@ -777,15 +788,9 @@ export const renderSchematic = async (
         channels.map((key) => Channel.createHaulItem(key)),
         at,
       ),
-    drag: async (channels) => {
-      hauled = channels.map((key) => Channel.createHaulItem(key));
-      await act(async () => {
-        fireEvent.dragStart(screen.getByLabelText("Channels"), {
-          dataTransfer: new DataTransfer(),
-        });
-        await frame();
-      });
-    },
+    lift,
+    drag: async (channels) =>
+      await lift(channels.map((key) => Channel.createHaulItem(key))),
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
     toggleVisible: () => fireEvent.click(screen.getByText("Hide or show")),
