@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/stringer"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -161,7 +162,8 @@ func testCluster(ctx context.Context, conn probeConnection) error {
 // cannot open a client.
 func settingsFailure(err error) error {
 	// The text can start with a field path, which keeps its case.
-	reason := strings.TrimSuffix(err.Error(), ".")
+	reason := errors.MessageWithout(err, validate.ErrValidation)
+	reason = strings.TrimSuffix(reason, ".")
 	return driver.Failure{
 		Message:     "Invalid cluster settings",
 		Description: reason + ". Edit the cluster settings.",

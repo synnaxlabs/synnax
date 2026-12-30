@@ -2005,7 +2005,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(statuses).To(HaveLen(1))
 					g.Expect(statuses[0].Variant).To(Equal(status.VariantError))
 					g.Expect(statuses[0].Message).To(Equal("Failed to configure task"))
-					g.Expect(statuses[0].Description).To(Equal("bad config"))
+					g.Expect(statuses[0].Description).To(Equal("Bad config."))
 					g.Expect(statuses[0].Details.Cmd).To(Equal("cmd-ack"))
 					g.Expect(statuses[0].Details.Running).To(BeFalse())
 				}).Should(Succeed())
@@ -2397,7 +2397,7 @@ var _ = Describe("Driver", func() {
 				"The task still runs its last deployed config. Bad config.",
 				"good",
 			),
-			Entry("stopped", false, "Failed to configure task", "bad config", ""),
+			Entry("stopped", false, "Failed to configure task", "Bad config.", ""),
 		)
 
 		It("should configure existing tasks on startup", func(ctx SpecContext) {

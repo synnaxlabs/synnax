@@ -328,7 +328,7 @@ func (r ConfigReporter) Report(
 			Name:        t.Name,
 			Variant:     status.VariantError,
 			Message:     "Failed to configure task",
-			Description: describe(err),
+			Description: stringer.Sentence(describe(err)),
 			Details:     task.StatusDetails{Rack: t.Rack},
 		}
 		var prev task.Status
@@ -346,7 +346,7 @@ func (r ConfigReporter) Report(
 				stat.Details = prev.Details
 				stat.Message = "Failed to deploy changes"
 				stat.Description = "The task still runs its last deployed config. " +
-					stringer.Sentence(stat.Description)
+					stat.Description
 			}
 		}
 		stat.Details.Cmd = cmdKey

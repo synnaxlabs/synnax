@@ -690,8 +690,9 @@ var _ = Describe("Cluster scan", func() {
 				c.Auth = auth(password)
 				stat := testCluster(ctx, c, password)
 				expectFailure(stat, "Authentication failed")
-				Expect(stat.Description).To(HaveSuffix(
-					". Check the username, the password, and the SASL mechanism.",
+				Expect(stat.Description).To(MatchRegexp(
+					`^[A-Z].*[^.]\. Check the username, the password, and the SASL ` +
+						`mechanism\.$`,
 				))
 			},
 			Entry("PLAIN", func(p secret.Key) kcluster.Auth {
@@ -709,7 +710,12 @@ var _ = Describe("Cluster scan", func() {
 			func(ctx SpecContext) {
 				c, _ := saslCluster(ctx)
 				c.Auth = kcluster.Auth{Variant: kcluster.NoneAuth{}}
-				expectFailure(testCluster(ctx, c), "Failed to read cluster metadata")
+				stat := testCluster(ctx, c)
+				expectFailure(stat, "Failed to read cluster metadata")
+				Expect(stat.Description).To(MatchRegexp(
+					`^[A-Z].*[^.]\. Check that the TLS and SASL settings match the ` +
+						`listener of the broker\.$`,
+				))
 			},
 		)
 
@@ -753,7 +759,10 @@ var _ = Describe("Cluster scan", func() {
 		It("Should refuse to test a cluster with no brokers", func(ctx SpecContext) {
 			args := map[string]any{"cluster": newCluster(nil)}
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
-			expectSettingsFailure(stat, "brokers")
+			Expect(stat.Message).To(Equal("Invalid cluster settings"))
+			Expect(stat.Description).To(Equal(
+				"brokers: must be non-empty. Edit the cluster settings.",
+			))
 		})
 
 		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {
