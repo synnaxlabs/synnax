@@ -34,6 +34,7 @@ import { Tree } from "@/platform/tree";
 import {
   awaitTextEditingElement,
   MONACO_TIMEOUT,
+  pickOption,
   queryIcon,
   resolveFocusedTab,
   uniqueToken,
@@ -883,12 +884,7 @@ describe("Channel.Overview", () => {
       const ch = await createChannel();
       await renderOverview(ch.key);
       fireEvent.click(await screen.findByRole("button", { name: /^Folder/ }));
-      // The list draws only the folders in view, and the Core can hold many.
-      await userEvent.fill(
-        await screen.findByPlaceholderText("Search folders..."),
-        folder.name,
-      );
-      fireEvent.click(await screen.findByText(folder.name));
+      await pickOption(folder.name, "Search folders...");
       await waitFor(async () => expect((await read(ch.key)).group).toBe(folder.key));
       await waitFor(() =>
         expect(screen.getByRole("button", { name: /^Folder/ })).toHaveTextContent(

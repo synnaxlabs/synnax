@@ -36,6 +36,7 @@ import {
   createTestClientWithGrants,
   isPlutoDisabled,
   openSubmenu,
+  pickOption,
   resolveFocusedTab,
   resolvePendingOpen,
   selectTestProject,
@@ -137,8 +138,7 @@ describe("Channel.ContextMenu", () => {
         createVirtualChannel(client),
       ]);
       const folders = await openFolders(channels);
-      search(folders, folder.name);
-      fireEvent.click(await within(folders).findByText(folder.name));
+      await pickOption(folder.name, "Search folders...", folders);
       await expectGroups(channels, folder.key);
     });
 

@@ -57,6 +57,7 @@ import {
   commitTextEdit,
   createTestClientWithGrants,
   openSubmenu,
+  pickOption,
   renderLazy,
   resolveFocusedTab,
   type TestStore,
@@ -799,10 +800,7 @@ describe("channel explorer", () => {
       fireEvent.contextMenu(await findLine(first));
       await screen.findByText("Move to folder");
       const folders = await openSubmenu("Move to folder");
-      fireEvent.change(within(folders).getByPlaceholderText("Search folders..."), {
-        target: { value: folder.name },
-      });
-      fireEvent.click(await within(folders).findByText(folder.name));
+      await pickOption(folder.name, "Search folders...", folders);
       await waitFor(() => expect(screen.queryByText("Reload Console")).toBeNull());
       await waitFor(async () => {
         const moved = await client.channels.retrieve(channels.map(({ key }) => key));
@@ -1028,10 +1026,7 @@ describe("channel explorer", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Filter" }));
       fireEvent.click(await screen.findByRole("menuitem", { name: "Folder" }));
       const picker = await screen.findByRole("dialog", { name: "Folders" });
-      fireEvent.change(within(picker).getByPlaceholderText("Search folders..."), {
-        target: { value: outer.name },
-      });
-      fireEvent.click(await within(picker).findByText(outer.name));
+      await pickOption(outer.name, "Search folders...", picker);
       const list = await screen.findByRole("list", { name: "Channels" });
       await waitFor(() =>
         expect(

@@ -222,13 +222,8 @@ describe("MQTT Edge form", () => {
         command: { type: "create", name: "setpoint_cmd" },
       }),
     ]);
-    const pick = async (option: string): Promise<void> => {
-      fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
-      const search = await screen.findByPlaceholderText("Search channels...");
-      fireEvent.change(search, { target: { value: option } });
-      fireEvent.click(await screen.findByRole("option", { name: new RegExp(option) }));
-    };
-    await pick(cmd.name);
+    fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+    await pickOption(cmd.name, "Search channels...");
     await waitFor(async () =>
       expect(await retrieveTags(draft.key)).toMatchObject([
         { channel: ch.key, command: { type: "channel", channel: cmd.key } },
