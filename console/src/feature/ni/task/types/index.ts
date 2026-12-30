@@ -279,6 +279,12 @@ const deployReadRateShape = {
 
 const deployStateRateZ = z.number().positive().max(50000);
 
+const aiName = (c: ni.AIChannel): string =>
+  "port" in c ? `ai${c.port}` : "temperature sensor";
+
+const lineName = ({ port, line }: { port: number; line: number }): string =>
+  `port${port}/line${line}`;
+
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
 export const deployAnalogReadConfigZ = ni.analogReadConfigZ
@@ -286,7 +292,7 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.aiChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(aiName))
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
@@ -309,7 +315,7 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.ciChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(({ port }) => `ctr${port}`))
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
@@ -341,7 +347,7 @@ export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateWriteChannels(({ port }) => `ao${port}`))
     .check(Task.validateEnabledChannel)
     .check(Task.validateChannelDevices),
 });
@@ -363,7 +369,7 @@ export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.diChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(lineName))
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
@@ -385,7 +391,7 @@ export const deployDigitalWriteConfigZ = ni.digitalWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(ni.doChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateWriteChannels(lineName))
     .check(Task.validateEnabledChannel)
     .check(Task.validateChannelDevices),
 });

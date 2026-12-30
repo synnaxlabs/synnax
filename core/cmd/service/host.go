@@ -64,9 +64,8 @@ func answerData(c *cobra.Command, read func() ([]byte, error)) {
 		}
 		return answerRequest(c, *id, func(io.Reader) ([]byte, error) {
 			if len(args) > 0 {
-				return nil, errors.Mark(
-					errors.New("a command that answers the tool takes no path"),
-					validate.ErrValidation,
+				return nil, validate.Errorf(
+					"a command that answers the tool takes no path",
 				)
 			}
 			return read()
@@ -117,22 +116,26 @@ func restart(ctx context.Context, w io.Writer) error {
 	return launch.Restart(ctx, w, Stop, launchConfig())
 }
 
-// changeSetting changes the setting key to value in the config file, and restarts the
-// Core with it when the setting needs that. When the Core cannot start with the value,
-// changeSetting puts the old one back. While a hold is on, it changes only a setting
-// that needs no restart.
-func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
-	if err := requireAdministrator(); err != nil {
-		return err
-	}
-	change, err := setting.Parse(key, value)
-	if err != nil {
+// changeSettings makes the changes in the config file, and restarts the Core once when
+// one of them needs that. When the Core cannot start with them, changeSettings undoes
+// them all. While a hold is on, it takes only settings that need no restart.
+func changeSettings(
+	ctx context.Context,
+	w io.Writer,
+	changes setting.Changes,
+) (err error) {
+	if err = requireAdministrator(); err != nil {
 		return err
 	}
 	if err = requireInstalled(); err != nil {
 		return err
 	}
-	if change.Restarts() {
+	lock, err := installation.Lock(StateDir())
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, lock.Close()) }()
+	if changes.Restarts() {
 		if err = launch.CheckRestart(StateDir(), core()); err != nil {
 			return err
 		}
@@ -142,16 +145,17 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 	if err = prepareConfig(w, ConfigPath()); err != nil {
 		return err
 	}
-	return change.Apply(ctx, setting.Config{
+	return changes.Apply(ctx, setting.Config{
 		Path:         ConfigPath(),
 		OpenFirewall: firewallSetter(),
 		Save:         saveConfig,
 		Restart:      func() error { return restart(ctx, w) },
-		Follow: func() {
+		Follow: func() error {
 			on := installation.ConsoleUpdates(ConfigPath())
 			launch.Await(ctx, StateDir(), func(s installation.State) bool {
 				return s.ConsoleUpdates == on
 			})
+			return installation.WriteConsoleUpdates(StateDir(), on)
 		},
 	})
 }

@@ -102,7 +102,7 @@ const LOCAL: Core = {
   host: "localhost",
   port: 9090,
   username: "synnax",
-  password: "seldon",
+  password: "",
   insecure: true,
   cnsa2: false,
 };

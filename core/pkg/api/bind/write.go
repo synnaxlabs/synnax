@@ -49,23 +49,21 @@ type Returns interface {
 //   - for a changed record with no resource type, update on the record that it is
 //     placed in, its owner. A held record (ServiceConfig.Held) needs the action of the
 //     change on its owner instead, unless the subject is that owner. A new credential
-//
-// (ServiceConfig.Credentials) needs update on that owner too. A subject that a scope
-//
-//	  narrows cannot change a held record, but each session can end itself;
-//	- update on the target of each place link added or removed, except a link to the
-//	  owner or to an owned record that the subject owns. For an owned record, a target
-//	  in ServiceConfig.OwnedPlaces needs only retrieve. A target that the record
-//	  joins or leaves with its carrier (ServiceConfig.Carriers) needs update on the
-//	  carrier instead, and so does one that it leaves to follow a new carrier;
-//	- retrieve on the target of each use link added. A rack is denied a new use of a
-//	  record that ServiceConfig.Vouched reports, and a move onto a rack of a record
-//	  that uses one or holds a record that uses one;
-//	- retrieve on each record that a request implementing Named names, before apply
-//	  runs;
-//	- retrieve on each source of a request that implements Copy;
-//	- retrieve on each record that a response implementing Returns holds and the
-//	  transaction did not change.
+//     (ServiceConfig.Credentials) needs update on that owner too. A subject that a
+//     scope narrows cannot change a held record, but each session can end itself;
+//   - update on the target of each place link added or removed, except a link to the
+//     owner or to an owned record that the subject owns. For an owned record, a target
+//     in ServiceConfig.OwnedPlaces needs only retrieve. A target that the record
+//     joins or leaves with its carrier (ServiceConfig.Carriers) needs update on the
+//     carrier instead, and so does one that it leaves to follow a new carrier;
+//   - retrieve on the target of each use link added. A rack is denied a new use of a
+//     record that ServiceConfig.Vouched reports, and a move onto a rack of a record
+//     that uses one or holds a record that uses one;
+//   - retrieve on each record that a request implementing Named names, before apply
+//     runs;
+//   - retrieve on each source of a request that implements Copy;
+//   - retrieve on each record that a response implementing Returns holds and the
+//     transaction did not change.
 //
 // A link or an owner needs nothing when the write creates or deletes it. A record with
 // no resource type must be placed in exactly one record, unless it is a mirror

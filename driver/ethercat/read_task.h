@@ -14,7 +14,6 @@
 #include <bit>
 #include <cmath>
 #include <memory>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -23,6 +22,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -76,7 +76,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         }
 
         channel::Claims claims;
-        std::set<synnax::channel::Key> read_keys;
+        common::ChannelClaims channel_claims;
         cfg.iter("channels", [&](x::json::Parser &ch) {
             // The channels share one error list, so an earlier channel's error shows
             // in ch.error().
@@ -89,14 +89,22 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 ch.field_err("channel", "channel must be specified");
                 return;
             }
-            if (!read_keys.insert(base.channel).second) {
-                ch.field_err("channel", "another channel in the task reads into it");
-                return;
-            }
             const auto *slave = this->slaves.resolve(*client, base.device, ch);
             if (slave == nullptr) return;
             auto channel = channel::make_input(parsed, *slave, ch);
             if (channel == nullptr) return;
+            if (!channel_claims.claim(
+                    client->channels,
+                    ch,
+                    "channel",
+                    base.channel,
+                    telem::format_index_sub_index(
+                        channel->entry.index,
+                        channel->entry.sub_index
+                    ) + " on module " +
+                        slave->name
+                ))
+                return;
             claims.claim(channel->entry, *slave, ch);
             auto &reading = channel->input.settings;
             reading = common::reading_settings(ch.get_json());

@@ -1020,6 +1020,58 @@ describe("wrapForm", () => {
         streamer.close();
       }
     });
+
+    describe("while the Driver starts", () => {
+      const startWhileDriverStarts = async () => {
+        const client = createTestClient();
+        const { key: rackKey } = await client.racks.create({
+          name: uniqueName("starting"),
+        });
+        const setDriver = async (running: boolean) =>
+          await client.statuses.set({
+            owner: rack.resourceID(rackKey),
+            name: "Rack Status",
+            variant: running ? "success" : "loading",
+            message: running ? "Driver is running" : "Driver is starting",
+            time: TimeStamp.now(),
+            details: { running },
+          });
+        await setDriver(false);
+        const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+          renameIfTaken: true,
+        });
+        const Renderer = createRenderer({
+          onConfigure: async (_client, config) => [config, rackKey],
+        });
+        const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        const { container } = await renderTaskFormTab(Renderer, {
+          client,
+          taskKey: draft.key,
+        });
+        await clickDeploy(container);
+        await screen.findByText("Waiting for the Driver to start");
+        const nextCommand = async () => (await awaitCommand(streamer, draft.key)).type;
+        return { container, setDriver, nextCommand };
+      };
+
+      it("should show that a start waits, and send it once the Driver runs", async () => {
+        const { setDriver, nextCommand } = await startWhileDriverStarts();
+        await setDriver(true);
+        expect(await nextCommand()).toBe("start");
+      });
+
+      it("should drop the start on a stop and show no failure", async () => {
+        const { container, setDriver, nextCommand } = await startWhileDriverStarts();
+        fireEvent.click(await findIconButton(container, "stop"));
+        expect(await nextCommand()).toBe("stop");
+        await setDriver(true);
+        await waitFor(() =>
+          expect(screen.queryByText("Waiting for the Driver to start")).toBeNull(),
+        );
+        expect(screen.queryByText("Failed to start task")).toBeNull();
+      });
+    });
   });
 
   describe("deploy failure", () => {

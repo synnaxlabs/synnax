@@ -11,6 +11,7 @@ import { Video } from "@/components/media/Media";
 import { Edition } from "@/components/edition";
 import ControlIcon from "@/components/console/ControlIcon.astro";
 import { mdxOverrides } from "@/components/mdxOverrides";
+import { Note } from "@/components/note";
 export const components = mdxOverrides;
 
 An operator commands hardware by clicking symbols on a
@@ -95,8 +96,17 @@ While the schematic has control of any symbol, the tooltip of its control button
 
 ### Take absolute control
 
-Absolute control is authority 255, the highest. No other writer can take control from a
-writer that has absolute control, and neither can you.
+Absolute control is authority 255, the highest. An automation can also write at 255,
+such as in an abort stage. Then the writer that
+[opened first](/reference/control/authority#how-authority-works) controls a data
+channel. On a [virtual channel](/reference/channels#virtual-channels), both can write.
+
+<Note.Note variant="warning">
+  Do not take absolute control of a valve that an abort must move. If the schematic took
+  control before the automation started, and the command channel is a data channel, the
+  abort cannot move the valve. Click the icon to take control instead. That is at most
+  254.
+</Note.Note>
 
 - To take it, right-click the symbol and select **Take absolute control**. The icon
   turns solid.

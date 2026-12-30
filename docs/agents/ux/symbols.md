@@ -96,8 +96,8 @@
   fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
   on an empty line and on a line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
-  with no data. A missing reading or a deleted channel clears the tint and the marks. A
-  badge at the middle of the line says why: stale, unknown, or "Deleted channel".
+  with no data. A missing reading or a deleted channel clears the tint and the marks,
+  and the badge of its pipe says why ("Why data is lost").
 - The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
@@ -251,6 +251,37 @@
   the drawing, and under or to the right of the symbol, where it covers the names of the
   symbols nearby.
 
+## Why data is lost
+
+- A badge says that data is lost, and the reason says why and what to do. The hover
+  panel of a symbol starts with it: the task, calculation, or Driver that failed, its
+  message and description, and for a calculated channel, the channel that it is made
+  from.
+- A small warning button with the number of causes sits under the toolbar, in line with
+  its right edge. It stays when the toolbar fades out. It is gone when nothing is wrong
+  and while a person edits.
+- Its list is a popover. It opens while the pointer is on the button, and a click holds
+  it open until Escape or a click elsewhere.
+- A line of the list names one cause and the number of symbols it touches. One failed
+  task is one line, and so is one lost Driver. A click on a line opens what to fix.
+- Pointing at a line fades every symbol that its cause does not touch.
+- A channel that has sent nothing counts as lost one second after a symbol or a line
+  starts to read it, so a first sample on its way shows no badge.
+- A pipe that lost data shows one badge, however many lines and tees make it: stale,
+  unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
+  of the lines that lost data, on a solid ground, and its hover panel gives the reason.
+  Where no stretch is 60 px long, it shows none when a symbol at the end of a line has a
+  problem.
+- A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
+  regulator where two lines meet. It ends at every other symbol, because a wrong join
+  hides a loss, and a missed join only draws one more badge. A line that a person still
+  draws changes no pipe. The list of causes counts a pipe as one symbol.
+- Rejected for pipes: a badge on each line, which puts three around a tee, a see-through
+  badge, and no badge on a pipe with a lost symbol on it, which leaves most lost pipes
+  without one.
+- Rejected: a fixed box at the top of the schematic, which hides what is under it, the
+  count inside the toolbar, a list that is always open, and the icon with no count.
+
 ## Who has control
 
 - One icon next to each symbol that sends commands shows who has control, and it is the
@@ -286,6 +317,16 @@
 - A control cell of a table follows these rules. Its icon keeps its room beside the
   control, and the same room on the other side, so the control stays still in the middle
   of the cell. A cell has no **Control icon** switch, and a table has no legend.
+
+## Presses while a command is pending
+
+- A press on a valve, a switch, or a table's Switch sends the other command only when
+  the state agrees with the newest command. If they differ, it opens the menu of the two
+  commands and sends nothing.
+- The newest command is the value just sent from here, until its command channel reports
+  it, another takes control, or 5 seconds pass. After that, it is the value that the
+  command channel reports.
+- A sent value never shows as the state.
 
 ## Control cells of a table
 
@@ -419,7 +460,8 @@
 - Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
   over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
   part stays solid, so no line shows through it.
-- Stale, missing, and deleted data never fades.
+- Stale, missing, and deleted data never fades, except while a person points at a line
+  in the list of causes ("Why data is lost").
 - A part brightens at once, and fades only after one second at rest.
 - A part under the pointer shows at full strength.
 - A pointer on a button previews its lens after 120 ms, then at once on the next button.

@@ -37,6 +37,7 @@ export enum Kind {
   stage = 21,
   var_ref = 22,
   bool = 23,
+  struct = 24,
 }
 export const kindZ = z.enum(Kind);
 

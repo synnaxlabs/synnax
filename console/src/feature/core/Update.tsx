@@ -35,7 +35,7 @@ const BLOCKS: Record<installation.UpdateBlock, string> = {
   no_service:
     "The Console can update only a Core that runs as a service on Windows or macOS. Follow the update guide for this one.",
   setting_off:
-    "Updates from the Console are off. On the computer of the Core, open Synnax Core Manager. Update there, or turn on Allow updates from the Console.",
+    "Updates from the Console are off. On the computer of the Core, open Synnax Core Manager. Update there, or turn them on in its settings.",
   not_encrypted:
     "The connection of this Console is not encrypted. Connect with TLS, or update in Synnax Core Manager on the computer of the Core.",
 };

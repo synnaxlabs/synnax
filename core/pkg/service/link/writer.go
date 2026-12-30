@@ -129,7 +129,7 @@ func (w Writer) check(ctx context.Context, l Link) error {
 		v.Ternary(
 			"route.user",
 			d.User != nil && !*w.svc.cfg.PlaintextServed,
-			"must be absent over plain TCP, because this Core serves only TLS",
+			"must be absent over plain text, because this Core serves only TLS",
 		)
 		return v.Error()
 	}
