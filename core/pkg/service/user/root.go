@@ -43,7 +43,7 @@ func ProvisionRoot(
 	}
 	var hash password.Hash
 	if changed {
-		if hash, err = passwords.Hash(creds.Password); err != nil {
+		if hash, err = passwords.Hash(ctx, creds.Password); err != nil {
 			return User{}, false, errors.Wrap(err, "set the password of the root user")
 		}
 	}

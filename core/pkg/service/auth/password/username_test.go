@@ -41,7 +41,7 @@ var _ = Describe("Username", func() {
 	set := func(ctx SpecContext, subject resource.ID, username string) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).
-				Set(ctx, subject, username, hash(svc, "synnax-password"))
+				Set(ctx, subject, username, hash(ctx, svc, "synnax-password"))
 		})
 	}
 	rename := func(ctx SpecContext, subject resource.ID, username string) error {

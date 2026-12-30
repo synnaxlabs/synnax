@@ -14,10 +14,20 @@ import {
   type Slot,
   suggestIdentifiers,
 } from "@/feature/ethercat/device/location";
-import { MAKE } from "@/feature/ethercat/device/types";
-import { useSuspended as useMaster } from "@/feature/ethercat/master/queries";
+import {
+  isConfigured,
+  isConnected,
+  MAKE,
+  SLAVE_MODEL,
+} from "@/feature/ethercat/device/types";
+import {
+  useRetrieveMultiple as useMasters,
+  useSuspended as useMaster,
+} from "@/feature/ethercat/master/queries";
 import {
   useChangeIdentifier,
+  useReplace,
+  useRetrieveMultiple,
   useSave,
   useSuspended,
 } from "@/feature/ethercat/slave/queries";
@@ -48,6 +58,31 @@ const useConfigurable = (key: ethercat.slave.Key): Device.Configurable => {
   };
 };
 
+const ALL = {};
+
+const useFound = (): Device.Found[] | undefined => {
+  const slaves = useRetrieveMultiple(ALL).data;
+  const masters = useMasters(ALL).data;
+  if (slaves == null || masters == null) return undefined;
+  return slaves.map((s) => {
+    const master = masters.find(({ key }) => key === s.master);
+    const slot = master == null ? null : slotOf(master, s.key);
+    return {
+      key: s.key,
+      name: s.name,
+      model: SLAVE_MODEL,
+      rack: s.rack,
+      location: slot == null ? "" : formatLocation("", slot),
+      configured: isConfigured(s),
+      connected: isConnected(s),
+      disabled: s.disabled,
+      // The revision can differ, since a slave on its other bus port gives another one.
+      fit: `${s.master}/${s.vendorId}/${s.productCode}`,
+      status: s.status,
+    };
+  });
+};
+
 /** Binds the configure form and menu items to the typed EtherCAT slave table. */
 export const ADAPTER: Device.Adapter = {
   make: MAKE,
@@ -55,4 +90,7 @@ export const ADAPTER: Device.Adapter = {
   use: useConfigurable,
   useSave,
   useChangeIdentifier,
+  useFound,
+  useReplace,
+  replaceNote: "Synnax first stops the EtherCAT tasks on the bus.",
 };
