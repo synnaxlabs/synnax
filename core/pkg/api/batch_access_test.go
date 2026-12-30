@@ -12,6 +12,7 @@ package api_test
 import (
 	"fmt"
 	"math"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,6 +30,9 @@ import (
 )
 
 var _ = Describe("The access check of a dispatch in a batch", func() {
+	// timeout makes a spec fail when a check waits for the lock that its own batch
+	// holds.
+	const timeout = SpecTimeout(30 * time.Second)
 	// newUser creates a user that can do actions to every group.
 	newUser := func(ctx SpecContext, actions ...access.Action) user.User {
 		GinkgoHelper()
@@ -95,28 +99,28 @@ var _ = Describe("The access check of a dispatch in a batch", func() {
 					)),
 				))
 		},
-		Entry("a channel that does not exist", target(func(SpecContext) (
+		Entry("a channel that does not exist", timeout, target(func(SpecContext) (
 			string, string, resource.ID, string,
 		) {
 			key := channel.Key(math.MaxUint32)
 			return "/channel/dispatch", key.String(), channel.ResourceID(key),
 				UniqueChannelName()
 		})),
-		Entry("a channel, with the name of another one", target(func(
+		Entry("a channel, with the name of another one", timeout, target(func(
 			ctx SpecContext,
 		) (string, string, resource.ID, string) {
 			key, other := createChannel(ctx).Key(), createChannel(ctx)
 			return "/channel/dispatch", key.String(), channel.ResourceID(key),
 				other.Name
 		})),
-		Entry("a group that does not exist", target(func(SpecContext) (
+		Entry("a group that does not exist", timeout, target(func(SpecContext) (
 			string, string, resource.ID, string,
 		) {
 			key := uuid.New()
 			return "/group/dispatch", fmt.Sprintf("%q", key), group.ResourceID(key),
 				UniqueChannelName()
 		})),
-		Entry("a group, with the name of another one", target(func(
+		Entry("a group, with the name of another one", timeout, target(func(
 			ctx SpecContext,
 		) (string, string, resource.ID, string) {
 			key, other := createFolder(ctx).Key, createFolder(ctx)
@@ -126,7 +130,7 @@ var _ = Describe("The access check of a dispatch in a batch", func() {
 	)
 
 	It("Should let a subject that can only create groups rename a group that the "+
-		"batch creates", func(ctx SpecContext) {
+		"batch creates", timeout, func(ctx SpecContext) {
 		u := newUser(ctx, access.ActionCreate)
 		key, name := uuid.New(), "renamed-"+uuid.New().String()
 		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
@@ -145,4 +149,43 @@ var _ = Describe("The access check of a dispatch in a batch", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(g.Name).To(Equal(name))
 	})
+
+	It(
+		"Should rename a channel and a group in one batch",
+		timeout,
+		func(ctx SpecContext) {
+			u := newUser(ctx, access.ActionUpdate)
+			MustSucceed(rbactestutil.Grant(
+				ctx,
+				db,
+				svc.RBAC,
+				svc.User,
+				u.Key,
+				[]access.Action{access.ActionUpdate},
+				resource.ID{Type: resource.TypeChannel},
+			))
+			ch, g := createChannel(ctx), createFolder(ctx)
+			chName, gName := UniqueChannelName(), UniqueChannelName()
+			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/channel/dispatch", "payload": {
+				"key": %s,
+				"actions": [{"type": "set", "set": {"path": ["name"], "value": %q}}]
+			}},
+			{"endpoint": "/group/dispatch", "payload": {
+				"key": %q,
+				"actions": [{"type": "set", "set": {"path": ["name"], "value": %q}}]
+			}}
+		]}`, ch.Key(), chName, g.Key, gName)))
+			Expect(svc.Channel.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&ch).
+				Exec(ctx, db)).To(Succeed())
+			Expect(ch.Name).To(Equal(chName))
+			Expect(svc.Group.NewRetrieve().
+				Where(group.MatchKeys(g.Key)).
+				Entry(&g).
+				Exec(ctx, db)).To(Succeed())
+			Expect(g.Name).To(Equal(gName))
+		},
+	)
 })

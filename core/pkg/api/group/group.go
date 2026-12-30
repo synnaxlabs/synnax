@@ -172,21 +172,25 @@ func (s *Service) PrepareDispatch(
 	ctx context.Context,
 	req DispatchRequest,
 ) (*tree.TextPass, error) {
-	if err := s.enforceUpdate(ctx, req.Key); err != nil {
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.enforceUpdate(ctx, snap, req.Key)
+	}); err != nil {
 		return nil, err
 	}
 	return s.tree.PrepareDispatchGroup(ctx, req.Key, req.Actions...)
 }
 
-// enforceUpdate returns an error that wraps access.ErrDenied when the committed
-// policies do not let the subject update the group with key.
-func (s *Service) enforceUpdate(ctx context.Context, key group.Key) error {
-	return s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
-			Subject: auth.GetSubject(ctx),
-			Action:  access.ActionUpdate,
-			Objects: []resource.ID{group.ResourceID(key)},
-		})
+// enforceUpdate returns an error that wraps access.ErrDenied when the policies in snap
+// do not let the subject update the group with key.
+func (s *Service) enforceUpdate(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key group.Key,
+) error {
+	return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+		Subject: auth.GetSubject(ctx),
+		Action:  access.ActionUpdate,
+		Objects: []resource.ID{group.ResourceID(key)},
 	})
 }
 
@@ -207,7 +211,7 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	if err := s.enforceUpdate(ctx, req.Key); err != nil &&
+	if err := s.enforceUpdate(ctx, tx, req.Key); err != nil &&
 		(!errors.Is(err, access.ErrDenied) || !createdIn(tx, req.Key)) {
 		return DispatchResponse{}, err
 	}
