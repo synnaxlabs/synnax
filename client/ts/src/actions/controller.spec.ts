@@ -4727,7 +4727,7 @@ describe("actions.Controller", () => {
       const fetch = createFetch();
       const { docs, controller } = setupStore({ fetch });
       prime(docs, "k", { a: 0 });
-      controller.listener("docs_dispatch", frameZ).onChange([
+      await controller.listener("docs_dispatch", frameZ).onChange([
         { key: "k", dispatchKey: "f-1", seq: 1, actions: [{ type: "invalid" }] },
         { key: "k", dispatchKey: "f-2", seq: 2, actions: [set("b", 2)] },
       ]);

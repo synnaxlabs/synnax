@@ -574,6 +574,17 @@ interface Prepared<Action> {
   tooLarge?: (refusal: Error) => Error;
 }
 
+/** The channel listener of a controller. */
+export interface Listener<Key extends record.Key, Action> extends query.Listener<
+  z.ZodType<Frame<Key, Action>>
+> {
+  /**
+   * Applies frames. A caller must await the promise that a large frame gives before it
+   * passes the next frames.
+   */
+  onChange: (this: void, frames: Frame<Key, Action>[]) => void | Promise<void>;
+}
+
 /**
  * Owns the action-dispatch loop for one document table: local apply, per-doc undo/redo
  * stacks, echo recognition, and remote-frame application. The cached doc of a key with
@@ -2183,7 +2194,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   listener(
     channel: string,
     schema: z.ZodType<Frame<Key, Action>>,
-  ): query.Listener<z.ZodType<Frame<Key, Action>>> {
+  ): Listener<Key, Action> {
     const parse = (sample: unknown): Frame<Key, Action> =>
       zod.parse(schema, caseconv.snakeToCamel(sample, { schema }));
     const parseSliced = async (
