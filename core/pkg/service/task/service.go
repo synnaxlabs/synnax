@@ -203,6 +203,11 @@ func OpenService(
 				return s.NewWriter(tx).syncConfig(ctx, key)
 			},
 			OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+				// SyncConfigs does this for every task after the migrations, and says
+				// on a status what it removed.
+				if gorp.IsMigrating(tx) {
+					return nil
+				}
 				_, err := s.NewWriter(tx).targetSet(ctx, key)
 				return err
 			},

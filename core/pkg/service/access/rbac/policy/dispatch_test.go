@@ -30,8 +30,8 @@ func notWhole(path string) OmegaMatcher {
 	return SatisfyAll(
 		MatchError(validate.ErrValidation),
 		MatchError(ContainSubstring(
-			path+": a policy takes only a set of its whole name, objects, actions, "+
-				"or role",
+			path+": a policy takes only a set of its whole handle, name, "+
+				"objects, actions, or role",
 		)),
 	)
 }

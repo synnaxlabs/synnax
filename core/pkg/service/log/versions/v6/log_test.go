@@ -183,8 +183,8 @@ var _ = Describe("Log", func() {
 			return w.Bytes()
 		}
 
-		It("Should encode the truncation fixture in 92 bytes", func() {
-			Expect(encode()).To(HaveLen(92))
+		It("Should encode the truncation fixture in 96 bytes", func() {
+			Expect(encode()).To(HaveLen(96))
 		})
 
 		DescribeTable("Should reject a log truncated inside a field",
@@ -198,24 +198,25 @@ var _ = Describe("Log", func() {
 				))
 			},
 			Entry("key", 8),
-			Entry("name", 16),
-			Entry("channels presence", 23),
-			Entry("channel count", 24),
-			Entry("channel key", 28),
-			Entry("channel color presence", 32),
-			Entry("channel color variant", 33),
-			Entry("channel color", 42),
-			Entry("channel notation", 46),
-			Entry("channel precision presence", 58),
-			Entry("channel precision", 59),
-			Entry("channel alias", 60),
-			Entry("channel timestamp", 69),
-			Entry("timestamp precision", 83),
-			Entry("channel names hidden", 84),
-			Entry("timestamps hidden", 85),
-			Entry("time zone", 88),
-			Entry("group presence", 90),
-			Entry("project presence", 91),
+			Entry("handle", 16),
+			Entry("name", 20),
+			Entry("channels presence", 27),
+			Entry("channel count", 28),
+			Entry("channel key", 32),
+			Entry("channel color presence", 36),
+			Entry("channel color variant", 37),
+			Entry("channel color", 46),
+			Entry("channel notation", 50),
+			Entry("channel precision presence", 62),
+			Entry("channel precision", 63),
+			Entry("channel alias", 64),
+			Entry("channel timestamp", 73),
+			Entry("timestamp precision", 87),
+			Entry("channel names hidden", 88),
+			Entry("timestamps hidden", 89),
+			Entry("time zone", 92),
+			Entry("group presence", 94),
+			Entry("project presence", 95),
 		)
 	})
 })

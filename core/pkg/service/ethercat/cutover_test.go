@@ -681,9 +681,10 @@ var _ = Describe("Cutover", func() {
 				found := stored(ctx)
 				Expect(found).To(HaveLen(1))
 				Expect(found[0]).To(Equal(scale.Scale{
-					Key:   found[0].Key,
-					Name:  named.Name,
-					Curve: curve.Curve{Variant: expected},
+					Key:    found[0].Key,
+					Handle: found[0].Handle,
+					Name:   named.Name,
+					Curve:  curve.Curve{Variant: expected},
 				}))
 				Expect(got["a"].Scale).To(HaveValue(Equal(found[0].Key)))
 				Expect(got["a"].Disabled).To(BeFalse())

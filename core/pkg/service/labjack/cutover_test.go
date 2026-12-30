@@ -934,6 +934,7 @@ var _ = Describe("Cutover", func() {
 				Expect(found).To(HaveLen(1))
 				Expect(found[0]).To(Equal(scale.Scale{
 					Key:     found[0].Key,
+					Handle:  found[0].Handle,
 					Name:    named.Name,
 					RawUnit: "V",
 					Curve:   curve.Curve{Variant: expected},

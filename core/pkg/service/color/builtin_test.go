@@ -81,7 +81,12 @@ var _ = Describe("Built-in named colors", func() {
 	}
 
 	It("Should list the values that a new Core stores", func(ctx SpecContext) {
-		Expect(color.Builtins()).To(ConsistOf(series(ctx, open(ctx))))
+		stored := series(ctx, open(ctx))
+		for i := range stored {
+			Expect(stored[i].Handle).ToNot(BeEmpty())
+			stored[i].Handle = ""
+		}
+		Expect(color.Builtins()).To(ConsistOf(stored))
 	})
 
 	It("Should not let a change to one list reach the next", func() {

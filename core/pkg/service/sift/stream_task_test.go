@@ -1045,6 +1045,7 @@ var _ = Describe("Stream task", func() {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)
 		})).To(Succeed())
 		dev.Key = uuid.New()
+		dev.Handle = ""
 		dev.Name = "other-" + uuid.New().String()[:8]
 		dev.Rack = other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
