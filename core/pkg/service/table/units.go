@@ -16,18 +16,21 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/patch"
 )
 
 // AdoptUnits gives each cell that shows a channel of first the unit of that channel in
 // place of a typed unit that would change its number, as vis.AdoptUnits says. first
-// maps each channel that has its first unit now to the text of the unit. It checks
-// nothing else in a table, so one that an older rule allowed still changes.
+// maps each channel that has its first unit now to the text of the unit. A table that
+// keep accepts does not change, and nil keep accepts none. AdoptUnits checks nothing
+// else in a table, so one that an older rule allowed still changes.
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
 	first map[channel.Key]string,
+	keep func(holder gorp.Target) bool,
 ) error {
 	keys := slices.Collect(maps.Keys(first))
 	var using []Table
@@ -41,6 +44,9 @@ func (s *Service) AdoptUnits(
 		return err
 	}
 	for _, t := range using {
+		if keep != nil && keep(gorp.NewTarget(string(resource.TypeTable), t.Key)) {
+			continue
+		}
 		sets, err := vis.AdoptUnits(ctx, tx, unitTexts(t), first, s.cfg.Units)
 		if err != nil {
 			return err

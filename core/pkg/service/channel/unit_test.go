@@ -478,7 +478,9 @@ var _ = Describe("Unit", func() {
 					ctx context.Context,
 					tx gorp.Tx,
 					first map[channel.Key]string,
+					keep func(holder gorp.Target) bool,
 				) error {
+					Expect(keep).To(BeNil())
 					keys := slices.Collect(maps.Keys(first))
 					stored, err := svc.UnitTexts(ctx, tx, keys...)
 					if err != nil {

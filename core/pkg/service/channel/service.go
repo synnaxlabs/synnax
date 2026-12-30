@@ -102,12 +102,19 @@ type ServiceConfig struct {
 	// [OPTIONAL] - Defaults to doing nothing.
 	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
 	// FirstUnits runs in tx after channels that never had a unit get one, through Apply
-	// or AddUnits. units maps each of them to the text of its unit. Until then, a unit
-	// that a record shows beside a number of the channel is only text, so the records
-	// that show another one change with the channel to keep the number.
+	// or AddUnits, and before a heal moves the links of deleted channels that never had
+	// one to channels that do. units maps each of them to the text of its first unit.
+	// Until then, a unit that a record shows beside a number of the channel is only
+	// text, so the records that show another one change with the channel to keep the
+	// number. A holder that keep accepts does not change. Nil keep accepts none.
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
-	FirstUnits func(ctx context.Context, tx gorp.Tx, units map[Key]string) error
+	FirstUnits func(
+		ctx context.Context,
+		tx gorp.Tx,
+		units map[Key]string,
+		keep func(holder gorp.Target) bool,
+	) error
 	// Outputs returns the keys of the channels that calculations write, as snap holds
 	// them, whether or not a subject can retrieve the calculations. MatchCalculated
 	// matches these channels.

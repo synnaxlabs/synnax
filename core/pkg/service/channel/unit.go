@@ -116,14 +116,19 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 			first[c.Key()] = text
 		}
 	}
-	return w.firstUnits(ctx, first)
+	return w.firstUnits(ctx, first, nil)
 }
 
 // firstUnits runs the FirstUnits hook of the Service for the channels of units, which
-// maps each channel that never had a unit to the text of its first one.
-func (w Writer) firstUnits(ctx context.Context, units map[Key]string) error {
+// maps each channel that never had a unit to the text of its first one, except for the
+// holders that keep accepts.
+func (w Writer) firstUnits(
+	ctx context.Context,
+	units map[Key]string,
+	keep func(holder gorp.Target) bool,
+) error {
 	if f := w.svc.cfg.FirstUnits; f != nil && len(units) > 0 {
-		return f(ctx, w.tx, units)
+		return f(ctx, w.tx, units, keep)
 	}
 	return nil
 }

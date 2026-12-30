@@ -829,9 +829,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			ctx context.Context,
 			tx gorp.Tx,
 			units map[channel.Key]string,
+			keep func(holder gorp.Target) bool,
 		) error {
 			return gorp.Derive(tx, func() error {
-				return adoptUnits(ctx, tx, units, l.Schematic, l.Table)
+				return adoptUnits(ctx, tx, units, keep, l.Schematic, l.Table)
 			})
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {

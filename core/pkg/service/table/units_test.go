@@ -88,7 +88,7 @@ var _ = Describe("Units", func() {
 	}
 	adopt := func(ctx context.Context, units first) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, units)
+			return svc.AdoptUnits(ctx, tx, units, nil)
 		})
 	}
 
@@ -146,13 +146,26 @@ var _ = Describe("Units", func() {
 		Expect(cells[2]).To(Equal(t.Rows[0].Cells[2]))
 	})
 
+	It("Should leave a table that the caller keeps", func(ctx SpecContext) {
+		key := createChannel(ctx, "")
+		kept := create(ctx, showing(key, 0, "bar"))
+		other := create(ctx, showing(key, 0, "bar"))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.AdoptUnits(ctx, tx, first{key: "psi"}, func(h gorp.Target) bool {
+				return h == gorp.NewTarget("table", kept.Key)
+			})
+		})).To(Succeed())
+		Expect(stored(ctx, kept.Key)).To(Equal(kept))
+		Expect(stored(ctx, other.Key).Rows).To(Equal(showing(key, 0, "psi").Rows))
+	})
+
 	It("Should change nothing when its transaction fails", func(ctx SpecContext) {
 		key := createChannel(ctx, "")
 		t := create(ctx, showing(key, 0, "bar"))
 		rec := &Recorder[table.Key, table.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.AdoptUnits(ctx, tx, first{key: "psi"}); err != nil {
+			if err := svc.AdoptUnits(ctx, tx, first{key: "psi"}, nil); err != nil {
 				return err
 			}
 			return errors.New("the label failed")

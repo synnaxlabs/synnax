@@ -36,6 +36,7 @@ var _ = Describe("Units on screens", func() {
 		node testutil.Node
 		l    *service.Layer
 		key  channel.Key
+		name string
 		sch  schematic.Schematic
 		tbl  table.Table
 	)
@@ -65,7 +66,7 @@ var _ = Describe("Units on screens", func() {
 		DeferCleanup(func(ctx SpecContext) { Expect(l.Close(ctx)).To(Succeed()) })
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
 		Create(ctx, node.DB, l.Channel, &ch)
-		key = ch.Key()
+		key, name = ch.Key(), ch.Name
 		proj := project.Project{Name: "Stand"}
 		readout := fmt.Sprintf(`{"variant":"readout","channel":%d,"units":"bar"}`, key)
 		sch, tbl = schematic.Schematic{}, table.Table{}
@@ -196,6 +197,29 @@ var _ = Describe("Units on screens", func() {
 		Expect(units(ctx)).To(Equal(map[channel.Key]string{key: "kPa"}))
 		Expect(shown(ctx)).To(HaveExactElements("psi", "psi"))
 	})
+
+	DescribeTable("Should keep each number when a channel with a unit takes the path "+
+		"of a deleted one",
+		func(ctx SpecContext, before, expected string) {
+			if before != "" {
+				Expect(apply(ctx, label(before))).To(Succeed())
+				setUnits(ctx, "bar")
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).Delete(ctx, key, false)
+			})).To(Succeed())
+			Expect(l.Channel.TombstonesOf(ctx, node.DB, key)).To(HaveLen(1))
+			ch := channel.Channel{
+				Name:     name,
+				DataType: telem.Float64T,
+				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "psi"},
+			}
+			Create(ctx, node.DB, l.Channel, &ch)
+			Expect(shown(ctx)).To(HaveExactElements(expected, expected))
+		},
+		Entry("that never had a unit", "", "psi"),
+		Entry("whose number a typed unit converted", "kPa", "bar"),
+	)
 
 	It("Should keep each number once at the first start with units on screens", func(
 		ctx SpecContext,

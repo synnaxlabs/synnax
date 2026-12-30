@@ -22,8 +22,14 @@ import (
 // channels.
 type unitAdopter interface {
 	// AdoptUnits gives each record that shows a channel of first the unit of that
-	// channel in place of a typed unit that would change its number.
-	AdoptUnits(ctx context.Context, tx gorp.Tx, first map[channel.Key]string) error
+	// channel in place of a typed unit that would change its number. It leaves the
+	// holders that keep accepts, and nil keep accepts none.
+	AdoptUnits(
+		ctx context.Context,
+		tx gorp.Tx,
+		first map[channel.Key]string,
+		keep func(holder gorp.Target) bool,
+	) error
 }
 
 // adoptUnits runs AdoptUnits of each of adopters for the channels of first, which maps
@@ -32,13 +38,14 @@ func adoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
 	first map[channel.Key]string,
+	keep func(holder gorp.Target) bool,
 	adopters ...unitAdopter,
 ) error {
 	if len(first) == 0 {
 		return nil
 	}
 	for _, a := range adopters {
-		if err := a.AdoptUnits(ctx, tx, first); err != nil {
+		if err := a.AdoptUnits(ctx, tx, first, keep); err != nil {
 			return err
 		}
 	}
@@ -58,7 +65,7 @@ func newUnitMigration(
 			if err != nil {
 				return err
 			}
-			return adoptUnits(ctx, tx, units, adopters...)
+			return adoptUnits(ctx, tx, units, nil, adopters...)
 		},
 	)
 }

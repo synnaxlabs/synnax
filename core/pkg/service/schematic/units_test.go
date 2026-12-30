@@ -106,7 +106,7 @@ var _ = Describe("Units", func() {
 	}
 	adopt := func(ctx context.Context, units first) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, units)
+			return svc.AdoptUnits(ctx, tx, units, nil)
 		})
 	}
 
@@ -177,6 +177,19 @@ var _ = Describe("Units", func() {
 		))
 	})
 
+	It("Should leave a schematic that the caller keeps", func(ctx SpecContext) {
+		key := createChannel(ctx, "")
+		kept := create(ctx, showing(key, "bar"))
+		other := create(ctx, showing(key, "bar"))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.AdoptUnits(ctx, tx, first{key: "psi"}, func(h gorp.Target) bool {
+				return h == gorp.NewTarget("schematic", kept.Key)
+			})
+		})).To(Succeed())
+		Expect(stored(ctx, kept.Key)).To(Equal(kept))
+		Expect(stored(ctx, other.Key).Nodes).To(Equal(showing(key, "psi").Nodes))
+	})
+
 	Describe("Setpoint", func() {
 		setpoint := func(command, state channel.Key, unit string) schematic.Schematic {
 			GinkgoHelper()
@@ -222,7 +235,7 @@ var _ = Describe("Units", func() {
 		rec := &Recorder[schematic.Key, schematic.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.AdoptUnits(ctx, tx, first{key: "psi"}); err != nil {
+			if err := svc.AdoptUnits(ctx, tx, first{key: "psi"}, nil); err != nil {
 				return err
 			}
 			return errors.New("the label failed")
