@@ -132,8 +132,10 @@ type Reader struct {
 	// channels holds each channel of the reader that had a unit, and each other one
 	// that brought a series in a unit.
 	channels map[channel.Key]*source
-	// unitless holds the channels of the reader that had no unit, sorted.
+	// unitless holds the channels of the reader that had no unit. An open must stay
+	// cheap, so the first lookup sorts them.
 	unitless channel.Keys
+	sorted   bool
 	// keys holds the unit of each channel in a unit other than key 0.
 	keys   map[channel.Key]uint16
 	stored bool
@@ -168,7 +170,7 @@ func (r *Reader) Set(s Selection, channels map[channel.Key]channel.Channel) erro
 		return ok
 	})
 	r.unitless = slices.Grow(r.unitless, len(channels))
-	defer func() { slices.Sort(r.unitless) }()
+	r.sorted = false
 	for key, ch := range channels {
 		if err := r.set(s, key, ch); err != nil {
 			return err
@@ -366,6 +368,10 @@ func (r *Reader) differsFrom(key channel.Key, unit uint16) bool {
 func (r *Reader) has(key channel.Key) bool {
 	if _, ok := r.channels[key]; ok {
 		return true
+	}
+	if !r.sorted {
+		slices.Sort(r.unitless)
+		r.sorted = true
 	}
 	_, ok := slices.BinarySearch(r.unitless, key)
 	return ok
