@@ -26,7 +26,7 @@ Style struct {
         @doc value "is the key of the text style."
         @key
     }
-    name    string         {
+    name    resource.Name  {
         @doc value     "is the name of the text style."
         @index sibling project
         @index sorted

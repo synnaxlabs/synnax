@@ -14,6 +14,7 @@ package v0
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"uuid"
 
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
@@ -23,6 +24,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
 // Key is the key of a text style.
 type Key = uuid.UUID
 
@@ -31,7 +34,7 @@ type Style struct {
 	// Key is the key of the text style.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is the name of the text style.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Size is the font size in pixels.
 	Size uint8 `json:"size" msgpack:"size"`
 	// Weight is the font weight, as in CSS.
@@ -51,6 +54,9 @@ type Style struct {
 func (s Style) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", s.Name)
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.GreaterThanEq("size", s.Size, 8)
 	v.LessThanEq("size", s.Size, 120)
 	v.GreaterThanEq("weight", s.Weight, 1)

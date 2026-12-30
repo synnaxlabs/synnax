@@ -28,9 +28,8 @@ var _ = svctestutil.DescribeNames(func(
 	StartRun(db.Run)
 	svc := MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	return svctestutil.Names[text.Key, *text.Style]{
-		DB:      db,
-		Kind:    "a text style",
-		AnyName: true,
+		DB:   db,
+		Kind: "a text style",
 		New: func(name string) *text.Style {
 			return &text.Style{Key: uuid.New(), Name: name, Size: 16, Weight: 600}
 		},
