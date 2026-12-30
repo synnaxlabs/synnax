@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
 import { after } from "@/table/after";
+import { Borders } from "@/table/borders";
 import { formatOf } from "@/table/format";
 import { Frozen } from "@/table/frozen";
 import { insert } from "@/table/insert";
@@ -631,6 +632,84 @@ describe("merged cells", () => {
         ["Fuel 1x2", "a"],
         ["<", "b"],
       ]);
+    });
+  });
+
+  describe("the lines round it", () => {
+    const LINE: table.Line = { style: "solid", width: 3, color: RED };
+    const PLAIN = tableOf([
+      ["f:Fuel", "f:", "f:", "", ""],
+      ["a", "b", "c", "d", "e"],
+    ]);
+    const TITLE = ["A1", "B1", "C1"];
+    const { next: BOXED } = table.reduceAll(
+      PLAIN,
+      Borders.set(PLAIN.rows, Merge.mergesOf(PLAIN), TITLE, "outside", LINE),
+    );
+
+    // Which groups of lines the merged cell of the first row draws.
+    const drawnBy = (t: table.Table): Record<string, boolean | undefined> => {
+      const merges = Merge.mergesOf(t);
+      const [merged] = merges.values();
+      const { has, lines } = Borders.summarize(t.rows, merges, merged.cells);
+      return { box: has("outside"), any: lines.length > 0 };
+    };
+
+    const move = (from: number, to: number): table.Action[] =>
+      Move.actionsOf(PLAIN, "x", { indices: [from], to });
+
+    it.each<[string, table.Action[], string[]]>([
+      ["its first column moves in it", move(0, 1), ["Fuel 3x1", "<", "<", "", ""]],
+      ["its first column moves to its end", move(0, 2), ["Fuel 3x1", "<", "<", "", ""]],
+      ["its last column moves out", move(2, 4), ["Fuel 2x1", "<", "", "", ""]],
+      ["another column moves in", move(4, 1), ["Fuel 4x1", "<", "<", "<", ""]],
+      [
+        "its first column goes",
+        [table.removeCol({ key: "A" })],
+        ["Fuel 2x1", "<", "", ""],
+      ],
+      [
+        "its last column goes",
+        [table.removeCol({ key: "C" })],
+        ["Fuel 2x1", "<", "", ""],
+      ],
+      [
+        "a new column comes in",
+        insert(BOXED, "x", { index: 1, like: 0 }),
+        ["Fuel 4x1", "<", "<", "<", "", ""],
+      ],
+    ])("should stay round it when %s", (_, actions, expected) => {
+      const { next } = table.reduceAll(BOXED, Merge.settle(BOXED, actions));
+      expect(draw(next)[0]).toEqual(expected);
+      expect(drawnBy(next)).toEqual({ box: true, any: true });
+    });
+
+    it("should stay round the one cell that is left", () => {
+      const next = table.reduceAll(
+        BOXED,
+        Merge.settle(BOXED, [
+          table.removeCol({ key: "A" }),
+          table.removeCol({ key: "B" }),
+        ]),
+      ).next;
+      const { has } = Borders.summarize(next.rows, Merge.mergesOf(next), ["C1"]);
+      expect(has("outside")).toBe(true);
+    });
+
+    it("should not show a line from inside it", () => {
+      const t = structuredClone(PLAIN);
+      t.rows[0].cells[1].borders = { left: LINE };
+      const { next } = table.reduceAll(t, Merge.settle(t, move(0, 1)));
+      expect(drawnBy(next)).toEqual({ box: false, any: false });
+    });
+
+    it("should keep its own line on each cell of a side that has two", () => {
+      const t = structuredClone(BOXED);
+      const thin: table.Line = { ...LINE, width: 1 };
+      t.rows[0].cells[1].borders.top = thin;
+      const { next } = table.reduceAll(t, Merge.settle(t, move(1, 2)));
+      expect(cellOf(next, "B1")?.borders.top).toEqual(thin);
+      expect(cellOf(next, "C1")?.borders.top).toEqual(LINE);
     });
   });
 

@@ -236,7 +236,7 @@ describe("Borders", () => {
       t: table.Table,
       borders: Record<string, table.Borders>,
     ): table.Table =>
-      apply(t, Borders.replace(t.rows, new Map(Object.entries(borders))));
+      apply(t, Borders.replace(t.rows, Merge.NONE, new Map(Object.entries(borders))));
 
     it("should put the lines on the cells and take them from the ones beside", () => {
       const t = createTable({ b1: { bottom: THICK }, b2: { left: DASHED } });

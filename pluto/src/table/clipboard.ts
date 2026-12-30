@@ -216,20 +216,37 @@ const useClipboardBase = ({
       at.map(({ cell: { merge: mark }, copy }) => ({ mark, copy })),
       (mark) => payload.cells.filter(({ merge }) => merge === mark).length,
     );
-    const copies = at.map(({ x, y, cell }, i): Copy => {
+    const merges = Merge.mergesOf(grown);
+    const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {
       const { config, fillColor, align, borders } = cell;
       const { minWidth = 0 } = Cell.REGISTRY[config.variant];
-      return {
+      const linesAt = (place: xy.XY): table.Borders => ({
+        ...outerLinesOf(grown, place),
+        ...borders,
+      });
+      const copy: Copy = {
         x,
         y,
         config,
         fillColor,
         align,
-        borders: { ...outerLinesOf(grown, { x, y }), ...borders },
-        // One cell fills a merged cell, and any other block brings its own.
-        merge: payload.cells.length === 1 ? targets[i].merge : marks[i],
+        borders: linesAt({ x, y }),
+        merge: marks[i],
         width: config.variant === targets[i].config.variant ? 0 : minWidth,
       };
+      const merged = merges.get(targets[i].key);
+      if (payload.cells.length > 1 || merged == null) return [copy];
+      // One cell fills a merged cell, and its lines go round all of it.
+      const [, ...covered] = Merge.placesIn(grown, merged);
+      return [
+        { ...copy, merge: merged.mark },
+        ...covered.map(({ cell, ...place }) => ({
+          ...cell,
+          ...place,
+          borders: linesAt(place),
+          width: 0,
+        })),
+      ];
     });
     dispatch([...added, ...place(grown, copies)]);
     onPaste?.(targets.map(({ key }) => key));

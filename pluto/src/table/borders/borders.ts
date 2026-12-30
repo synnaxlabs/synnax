@@ -224,9 +224,11 @@ export const shown = (rows: RowFormat[]): Map<string, table.Borders> => {
  */
 export const replace = (
   rows: RowFormat[],
+  merges: Merge.Merges,
   borders: ReadonlyMap<string, table.Borders>,
 ): table.Action[] =>
   edges(rows).flatMap((edge) => {
+    if (isInside(merges, edge)) return [];
     const sides = SIDES[edge.direction];
     const before = borders.get(edge.before?.cell.key ?? "");
     const after = borders.get(edge.after?.cell.key ?? "");
