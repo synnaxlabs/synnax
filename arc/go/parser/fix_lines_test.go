@@ -44,6 +44,19 @@ var _ = Describe("FixLines", func() {
 			"stage s { /* one */ a -> b, c -> d /* two */ }",
 			"stage s {\n    /* one */ a -> b\n    c -> d /* two */\n}"),
 		Entry("a value on several lines", "x := a\n    + b", "x := (a +\n    b)"),
+		Entry("a value after a line that ends with an operator",
+			"x := a +\n    b", "x := (a +\n    b)"),
+		Entry("a value under its ':='", "x :=\n    a", "x := (\n    a)"),
+		Entry("a '.' at the start of a line", "x := a\n    .b", "x := (a.b)"),
+		Entry("an operator at the start of a line in parentheses",
+			"x := (a\n    - b)", "x := (a -\n    b)"),
+		Entry("a brace on its own line",
+			"stage s\n{\n    a -> b\n}", "stage s {\n    a -> b\n}"),
+		Entry("an else on its own line",
+			"func f() {\n    if x {\n    }\n    else {\n    }\n}",
+			"func f() {\n    if x {\n    } else {\n    }\n}"),
+		Entry("the entries of an import",
+			"import (\n    math\n    time\n)", "import (\n    math\n    time\n)"),
 	)
 
 	It("Should keep a lone value of a function", func() {
