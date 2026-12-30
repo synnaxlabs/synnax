@@ -52,7 +52,7 @@ const { useResult: useProjectsThere, useRefresh: useRefreshProjectsThere } =
   Flux.createRetrieve<OpeningQuery, project.Project[]>({
     name: "projects",
     retrieve: async ({ client, query }) => {
-      const there = await client.links.open(query.link);
+      const there = client.links.open(query.link);
       try {
         return await there.projects.retrieve({});
       } finally {

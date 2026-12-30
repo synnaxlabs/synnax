@@ -32,9 +32,7 @@ export class Pool {
   acquire(key: link.Key): Synnax {
     let entry = this.entries.get(key);
     if (entry == null) {
-      // links.open is async only because it checks that the link exists. The worker
-      // takes its client in a synchronous update, so the prototype skips that check.
-      entry = { client: this.parent.links["connect"](key), holders: 0 };
+      entry = { client: this.parent.links.open(key), holders: 0 };
       this.entries.set(key, entry);
     }
     clearTimeout(entry.timer);
