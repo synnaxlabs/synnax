@@ -16,6 +16,7 @@ import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
 import { Scope } from "@/table/scope";
+import { isWhole } from "@/table/window";
 
 const RESOURCE_NAME = "table";
 const PLURAL_RESOURCE_NAME = "tables";
@@ -71,25 +72,34 @@ export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns
 // or a size, so they redraw no line.
 export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
-export interface SelectedParams extends KeyParams {
+// How many readouts a copy can add to the page. A readout has to be on it before the
+// copy: a clipboard write after the event loses the cells for a table.
+const MAX_ADDED = 500;
+
+export interface ReadParams extends KeyParams {
+  editable: boolean;
   selected: string[];
 }
 
-const valuesIn = (
+const readIn = (
   { rows }: table.Table,
-  { selected }: Pick<SelectedParams, "selected">,
+  { editable, selected }: Omit<ReadParams, "key">,
 ): string[] => {
   const keys = new Set(selected);
-  return rows.flatMap(({ cells }) =>
-    cells.flatMap(({ key, config }) =>
-      keys.has(key) && Cell.textOf(config) == null ? [key] : [],
-    ),
+  const values = rows.flatMap(({ cells }) =>
+    cells.filter(({ key, config }) => keys.has(key) && Cell.textOf(config) == null),
   );
+  const staying = values.filter(({ config }) => Cell.staysMounted(config, !editable));
+  const isOver = !isWhole(rows) && values.length - staying.length > MAX_ADDED;
+  return (isOver ? staying : values).map(({ key }) => key);
 };
 
-/** @returns the selected cells that show a value, which their configs do not hold. */
-export const useValues = Scope.bindHook(
-  createSelector<string[], SelectedParams>(valuesIn, deep.equal),
+/**
+ * @returns the selected cells whose values a copy reads, because their configs hold no
+ * text. Over the limit, these are only the cells that stay on the page anyway.
+ */
+export const useCopyReads = Scope.bindHook(
+  createSelector<string[], ReadParams>(readIn, deep.equal),
 );
 
 export interface KeptParams extends KeyParams {

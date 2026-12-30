@@ -18,7 +18,7 @@ import type { Sizes } from "@/table/sizing";
 const WHOLE = 2500;
 
 /** @returns whether a table is small enough to have all of its cells on the page. */
-export const isWhole = (rows: RowLayout[]): boolean =>
+export const isWhole = (rows: { cells: unknown[] }[]): boolean =>
   rows.length * (rows[0]?.cells.length ?? 0) <= WHOLE;
 
 /**

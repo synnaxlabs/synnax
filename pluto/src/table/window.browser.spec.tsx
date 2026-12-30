@@ -519,27 +519,44 @@ describe("Table window", () => {
       expect(view.scrollTop).toBe(0);
     });
 
-    it("should keep the page small and warn when it copies too many live values", async () => {
-      const channel = await createChannel();
-      const readout = table.cellConfigZ.parse({ variant: "readout", channel });
-      const configs = Object.fromEntries(
-        Array.from({ length: 600 }, (_, i) => [
-          cellKey(i % 60, 20 + Math.floor(i / 60)),
-          readout,
-        ]),
-      );
-      await setup({ configs, values: { [channel]: 12.5 } });
-      const before = cells().length;
-      await selectAll();
-      expect(cells()).toHaveLength(before);
-      const data = take("copy");
-      expect(cells()).toHaveLength(before);
-      expect(payloadOf(data)).toHaveLength(3600);
-      expect(gridOf(data)[45][45]).toBe("45 45");
-      expect(gridOf(data)[25][5]).toBe("");
-      await expect
-        .poll(() => document.querySelector("#messages")!.textContent)
-        .toBe("Some values were not copied");
+    describe("with 600 live values out of view", () => {
+      const setupValues = async (props: Partial<SetupOptions> = {}): Promise<void> => {
+        const channel = await createChannel();
+        const readout = table.cellConfigZ.parse({ variant: "readout", channel });
+        const average = { ...readout, rollingAverage: 2 };
+        const places = Array.from({ length: 600 }, (_, i) => i);
+        const configs = Object.fromEntries(
+          places.map((i) => [cellKey(i % 60, 45 + Math.floor(i / 60)), readout]),
+        );
+        configs[cellKey(50, 58)] = average;
+        await setup({ configs, values: { [channel]: 12.5 }, ...props });
+      };
+      const messages = (): string => document.querySelector("#messages")!.textContent;
+
+      it("should keep the page small and warn in a copy", async () => {
+        await setupValues();
+        const before = cells().length;
+        await selectAll();
+        expect(cells()).toHaveLength(before);
+        // The average is on the page without the selection, so the copy reads it.
+        await expect.poll(() => gridOf(take("copy"))[58][50]).toBe("12.50");
+        const data = take("copy");
+        expect(cells()).toHaveLength(before);
+        expect(payloadOf(data)).toHaveLength(3600);
+        expect(gridOf(data)[40][45]).toBe("45 40");
+        expect(gridOf(data)[50][5]).toBe("");
+        await expect.poll(messages).toContain("Some values were not copied");
+      });
+
+      it("should copy every value of a selection that outlives the edit", async () => {
+        const all = Array.from({ length: 3600 }, (_, i) =>
+          cellKey(i % 60, Math.floor(i / 60)),
+        );
+        await setupValues({ editable: false, selected: all });
+        await expect.poll(() => gridOf(take("copy"))[50][5]).toBe("12.50");
+        const grid = gridOf(take("copy"));
+        expect(grid.slice(45, 55).flat()).toEqual(new Array(600).fill("12.50"));
+      });
     });
 
     it("should paste a block that ends out of view", async () => {

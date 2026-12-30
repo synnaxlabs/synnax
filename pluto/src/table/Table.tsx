@@ -52,13 +52,13 @@ import { Menu } from "@/table/menu";
 import { Move } from "@/table/move";
 import {
   useColumns,
+  useCopyReads,
   useFormats,
   useGridlines,
   useKept,
   useRedo,
   useRows,
   useUndo,
-  useValues,
 } from "@/table/queries";
 import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
@@ -99,11 +99,6 @@ const usePinned = (
     const cell = findCellPosition(rows, id);
     return cell == null ? [] : [cell];
   });
-
-// How many values a copy can read in a windowed table. Each one has to be on the page
-// before the copy: a clipboard write after the event loses the cells for a table.
-const MAX_READ = 500;
-const NO_CELLS: string[] = [];
 
 interface KeptRow {
   y: number;
@@ -294,8 +289,7 @@ export const Table = ({
     confirmLosses,
   });
   const isWindowed = !isWhole(rows);
-  const values = useValues({ selected });
-  const read = isWindowed && values.length > MAX_READ ? NO_CELLS : values;
+  const read = useCopyReads({ editable, selected });
   const { publish, textOf } = useTexts({
     cells: read,
     visible,
