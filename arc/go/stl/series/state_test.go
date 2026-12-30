@@ -11,6 +11,7 @@ package series_test
 
 import (
 	"math"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -162,6 +163,44 @@ var _ = Describe("ProgramState", func() {
 				telem.MakeSeries(telem.Uint8T, series.MaxBytes/2-series.HandleBytes*2),
 			)
 			Expect(func() { s.Mutable(h) }).To(PanicWith(series.ErrLimit))
+		})
+	})
+
+	Describe("SetString", func() {
+		It("Should set a sample of the series of a handle", func() {
+			h := s.Store(telem.NewSeriesV("a", "b"))
+			s.SetString(h, 1, "long")
+			Expect(MustBeOK(s.Get(h)).Unmarshal[string]()).
+				To(Equal([]string{"a", "long"}))
+		})
+
+		It("Should do nothing for an unknown handle", func() {
+			s.SetString(999, 0, "a")
+			Expect(s.Get(999)).Error().To(BeFalse())
+		})
+
+		It("Should not write to the memory that a view shares", func() {
+			held := telem.NewSeriesV("a", "b")
+			h := s.StoreView(held)
+			s.SetString(h, 0, "c")
+			Expect(held.Unmarshal[string]()).To(Equal([]string{"a", "b"}))
+			Expect(MustBeOK(s.Get(h)).Unmarshal[string]()).
+				To(Equal([]string{"c", "b"}))
+		})
+
+		It("Should count the growth of a series toward MaxBytes", func() {
+			h := s.Store(telem.NewSeriesV(""))
+			half := strings.Repeat("a", series.MaxBytes/2)
+			s.SetString(h, 0, half)
+			s.SetString(h, 0, half)
+			Expect(func() { s.SetString(h, 0, half+half) }).
+				To(PanicWith(series.ErrLimit))
+		})
+
+		It("Should count the whole copy of a view toward MaxBytes", func() {
+			held := telem.NewSeriesV("", strings.Repeat("a", series.MaxBytes))
+			h := s.StoreView(held)
+			Expect(func() { s.SetString(h, 0, "b") }).To(PanicWith(series.ErrLimit))
 		})
 	})
 

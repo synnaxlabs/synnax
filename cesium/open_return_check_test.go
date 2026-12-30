@@ -37,7 +37,7 @@ var _ = Describe("Open after a crash", func() {
 				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				cesium.WithLogFileSize(8 * log.MinDeleteReserve),
 			}
-			db := openDBOnFS(ctx, stepFS{FS: disk, m: m}, small...)
+			db := openDBOnFS(ctx, afterSteps(disk, m.take), small...)
 			stop := GoRun(ctx, db.Run)
 			// Fixed keys keep each image the same from run to run.
 			keys := []cesium.ChannelKey{1, 2}

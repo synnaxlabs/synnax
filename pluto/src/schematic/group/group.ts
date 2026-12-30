@@ -522,8 +522,7 @@ export const retargetMoves = ({
       )
     )
       chain.push(assembly);
-    const junction =
-      member != null && Node.isConfig(member.config) && Node.isJunction(member.config);
+    const junction = Node.isJunction(member?.config);
     const picked = chain.filter(
       (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junction),
     );
@@ -734,12 +733,12 @@ export const settleActions = ({
   centerOf,
 }: SettleParams): schematic.Action[] => {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
-  const travelled = new Set(moved);
+  const traveled = new Set(moved);
   return unique.unique(moved).flatMap((key) => {
     const node = byKey.get(key);
     if (node == null) return [];
     const parent = node.parent ?? null;
-    if (parent != null && travelled.has(parent)) return [];
+    if (parent != null && traveled.has(parent)) return [];
     if (parent != null && !isContainer(byKey.get(parent)?.config)) return [];
     const center = centerOf(key);
     if (center == null) return [];

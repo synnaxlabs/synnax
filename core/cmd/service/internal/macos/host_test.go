@@ -450,6 +450,10 @@ var _ = Describe("Host", func() {
 						Step:  installation.UpdateStepDownload,
 					},
 				)).To(Succeed())
+				Expect(installation.WriteMove(
+					host.StateDir(),
+					installation.Move{Phase: installation.MovePhaseDone},
+				)).To(Succeed())
 				inst := installation.Installation{Binary: host.Binary()}
 				binaries := [...]string{inst.Old(), inst.New(), inst.Waiting()}
 				for _, binary := range binaries {
@@ -497,6 +501,7 @@ var _ = Describe("Host", func() {
 				Expect(os.Lstat(link)).Error().To(MatchError(os.ErrNotExist))
 				Expect(installation.ReadHold(host.StateDir())).To(BeNil())
 				Expect(installation.ReadUpdate(host.StateDir())).To(BeNil())
+				Expect(installation.ReadMove(host.StateDir())).To(BeNil())
 				Expect(host.Uninstall(ctx, GinkgoWriter, tool)).
 					To(MatchError(ContainSubstring("is not installed")))
 			},
@@ -522,6 +527,9 @@ var _ = Describe("Host", func() {
 			),
 			Entry("to remove the last update", true, "update.json", held(
 				func() string { return filepath.Join(host.StateDir(), "update.json") },
+			)),
+			Entry("to remove the last move", true, "move.json", held(
+				func() string { return filepath.Join(host.StateDir(), "move.json") },
 			)),
 			Entry("to remove the replaced binary", true, "synnax.old", held(
 				func() string { return host.Binary() + ".old" },

@@ -30,7 +30,7 @@ TEST(Client, CreatesSocket) {
     ASSERT_NIL(client.racks.create(r));
     auto s = Socket{
         .rack = r.key,
-        .name = "Telemetry",
+        .name = make_unique_name("Telemetry"),
         .local = x::net::BindAddress{.host = "127.0.0.1", .port = 5020},
         .remote = x::net::Endpoint{.host = "10.0.0.5", .port = 6000},
     };
@@ -41,7 +41,7 @@ TEST(Client, CreatesSocket) {
     );
     ASSERT_EQ(sockets.size(), 1);
     ASSERT_EQ(sockets[0].key, s.key);
-    ASSERT_EQ(sockets[0].name, "Telemetry");
+    ASSERT_EQ(sockets[0].name, s.name);
     ASSERT_EQ(sockets[0].local.host, "127.0.0.1");
     ASSERT_EQ(sockets[0].local.port, 5020);
     ASSERT_TRUE(sockets[0].remote.has_value());
@@ -56,7 +56,7 @@ TEST(Client, CreatesSocketThatBindsEveryInterface) {
     ASSERT_NIL(client.racks.create(r));
     auto s = Socket{
         .rack = r.key,
-        .name = "Downlink",
+        .name = make_unique_name("Downlink"),
         .remote = x::net::Endpoint{.host = "10.0.0.5", .port = 6000},
     };
     ASSERT_NIL(client.udp.sockets.create(s));

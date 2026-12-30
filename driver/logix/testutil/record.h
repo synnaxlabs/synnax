@@ -15,6 +15,7 @@
 #include "client/cpp/logix/controller/types.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/synnax.h"
+#include "client/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/logix/testutil/controller.h"
@@ -40,7 +41,7 @@ inline std::pair<synnax::logix::controller::Controller, x::errors::Error> create
 ) {
     synnax::logix::controller::Controller record;
     record.rack = rack;
-    record.name = "simulated";
+    record.name = make_unique_name("simulated");
     record.address = {.host = "127.0.0.1", .port = controller.port()};
     record.path = path;
     const auto err = client.logix.controllers.create(record);

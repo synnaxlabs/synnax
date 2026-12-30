@@ -17,6 +17,7 @@ export const CLOSE_COMMAND = "modal_close";
 const CloseCommand = Command.create({
   key: CLOSE_COMMAND,
   name: "Close dialog",
+  aliases: ["cancel", "dismiss", "exit"],
   icon: <Icon.Close />,
   keys: ["Mod+W"],
 });

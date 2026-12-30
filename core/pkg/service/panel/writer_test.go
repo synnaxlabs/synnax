@@ -67,44 +67,21 @@ var _ = Describe("Writer", func() {
 			Expect(leaf.Tabs[0].Key()).To(Equal(key))
 		})
 
-		It("Should accept a tab that displays an ICD", func(ctx SpecContext) {
-			tx := DeferClose(db.OpenTx())
-			root := leafNode(panel.Tab{Variant: panel.ResourceTab{
-				Key: uuid.New(),
-				Resource: resource.ID{
-					Type: resource.TypeICD,
-					Key:  uuid.New().String(),
-				},
-			}})
-			p := panel.Panel{Name: "icd", Root: root, Project: &proj.Key}
-			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
-		})
-
-		It("Should accept a tab that displays a view", func(ctx SpecContext) {
-			tx := DeferClose(db.OpenTx())
-			root := leafNode(panel.Tab{Variant: panel.ResourceTab{
-				Key: uuid.New(),
-				Resource: resource.ID{
-					Type: resource.TypeView,
-					Key:  uuid.New().String(),
-				},
-			}})
-			p := panel.Panel{Name: "view", Root: root, Project: &proj.Key}
-			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
-		})
-
-		It("Should accept a tab that displays a video view", func(ctx SpecContext) {
-			tx := DeferClose(db.OpenTx())
-			root := leafNode(panel.Tab{Variant: panel.ResourceTab{
-				Key: uuid.New(),
-				Resource: resource.ID{
-					Type: resource.TypeVideo,
-					Key:  uuid.New().String(),
-				},
-			}})
-			p := panel.Panel{Name: "video", Root: root, Project: &proj.Key}
-			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
-		})
+		DescribeTable("Should accept a tab that displays a resource",
+			func(ctx SpecContext, t resource.Type) {
+				tx := DeferClose(db.OpenTx())
+				root := leafNode(panel.Tab{Variant: panel.ResourceTab{
+					Key:      uuid.New(),
+					Resource: resource.ID{Type: t, Key: uuid.New().String()},
+				}})
+				p := panel.Panel{Name: "test", Root: root, Project: &proj.Key}
+				Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			},
+			Entry("ICD", resource.TypeICD),
+			Entry("view", resource.TypeView),
+			Entry("video", resource.TypeVideo),
+			Entry("channel", resource.TypeChannel),
+		)
 
 		DescribeTable("Should reject a caller-provided tree that violates invariants",
 			func(ctx SpecContext, root func() panel.Node, expected string) {

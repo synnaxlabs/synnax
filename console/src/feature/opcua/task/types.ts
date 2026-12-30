@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, opcua, rack, type task } from "@synnaxlabs/client";
-import { map } from "@synnaxlabs/x";
+import { opcua, rack, type task } from "@synnaxlabs/client";
+import { map, primitive } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Device } from "@/feature/opcua/device";
@@ -61,6 +61,10 @@ const deploySamplingZ = z.discriminatedUnion("type", [
   }),
 ]);
 
+/** @returns the name of a channel's node with its ID, or its ID when it has no name. */
+const nodeLabel = ({ nodeName, nodeId }: opcua.BaseChannel): string =>
+  primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
+
 export const deployReadConfigZ = opcua.readConfigZ
   .safeExtend({
     device: Task.deviceKeyZ,
@@ -68,7 +72,7 @@ export const deployReadConfigZ = opcua.readConfigZ
     sampling: deploySamplingZ,
     channels: opcua.readChannelZ
       .array()
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(nodeLabel))
       .check(Task.validateEnabledChannel)
       .check(validateNodeIDs),
   })
@@ -131,35 +135,8 @@ export const deployWriteConfigZ = opcua.writeConfigZ.extend({
   device: Task.deviceKeyZ,
   channels: opcua.writeChannelZ
     .array()
-    .check(Task.validateChannels)
+    .check(Task.validateWriteChannels(nodeLabel))
     .check(Task.validateEnabledChannel)
-    .check(({ value: channels, issues }) => {
-      const channelsToIndexMap = new Map<channel.Key, number>();
-      channels.forEach(({ cmdChannel }, i) => {
-        if (cmdChannel === 0) return;
-        if (!channelsToIndexMap.has(cmdChannel)) {
-          channelsToIndexMap.set(cmdChannel, i);
-          return;
-        }
-        const index = channelsToIndexMap.get(cmdChannel) as number;
-        const code = "custom";
-        const message = `Synnax channel with key ${cmdChannel} is used for multiple channels`;
-        issues.push({
-          continue: true,
-          code,
-          message,
-          path: [index, "cmdChannel"],
-          input: channels,
-        });
-        issues.push({
-          continue: true,
-          code,
-          message,
-          path: [i, "cmdChannel"],
-          input: channels,
-        });
-      });
-    })
     .check(validateNodeIDs),
 });
 

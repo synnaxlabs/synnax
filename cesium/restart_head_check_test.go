@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -104,10 +103,9 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 		// passes its check.
 		shorten := func(fs xfs.FS) {
 			GinkgoHelper()
-			dir := MustSucceed(fs.Sub(strconv.Itoa(int(clock))))
-			names := segFiles(fs, clock)
+			names := segments(fs, clock)
 			Expect(names).To(HaveLen(1))
-			f := MustSucceed(dir.Open(names[0], os.O_RDWR))
+			f := MustSucceed(fs.Open(names[0], os.O_RDWR))
 			Expect(f.Truncate(MustSucceed(f.Stat()).Size() / 2)).To(Succeed())
 			Expect(f.Sync()).To(Succeed())
 			Expect(f.Close()).To(Succeed())
@@ -140,8 +138,10 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 			"Should open twice from each crash image, and read the same samples",
 			func(ctx SpecContext, short, full bool) {
 				disk := MustSucceed(fault.New(fault.Config{}))
-				end := &atomic.Int64{}
-				db := MustSucceed(open(ctx, noNextLogFS{FS: disk, end: end}))
+				noRoom := Intercept(disk)
+				failEach(noRoom, createsLog2, errNoLog2)
+				end := syncedEnd(noRoom)
+				db := MustSucceed(open(ctx, noRoom))
 				// The open fills log 1 with zeros.
 				end.Store(0)
 				stop := GoRun(ctx, db.Run)
@@ -182,13 +182,7 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 					},
 				}
 				m.armed.Store(true)
-				followed := Intercept(image)
-				followed.Add(Changes, func(c *Call, next func() error) error {
-					err := next()
-					m.take(string(c.Op) + " of " + c.Path)
-					return err
-				})
-				db = MustSucceed(open(ctx, followed))
+				db = MustSucceed(open(ctx, afterSteps(image, m.take)))
 				stop = GoRun(ctx, db.Run)
 				// Each crash image is checked inline, so the wait takes the spec's
 				// time.

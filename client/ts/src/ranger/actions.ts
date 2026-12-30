@@ -75,23 +75,27 @@ const applyPath = (state: Draft<Payload>, action: patch.Action): HandlerResult =
 const handlers: Handlers = {
   // A fetch can cache a label write that commits after the create, before the create
   // echo arrives. The echo keeps the cached labels so it does not undo that write. It
-  // keeps hasChildren too, which a create always carries as false.
+  // keeps hasChildren and configuration too, which a create never carries.
   create: (state, { range }) => {
+    const { configuration } = state;
     for (const key of record.keys(state)) if (!(key in range)) delete state[key];
     Object.assign(state, {
       ...range,
       labels: state.labels,
       hasChildren: state.hasChildren,
+      ...(configuration != null && { configuration }),
     });
     return { inverse: [], targets: [range.key] };
   },
+  // The action carries no configuration, so the client reads the range again.
+  configurationAttached: () => actions.NO_OP_RESULT,
   ...actions.createPathHandlers(applyPath),
 };
 
 /**
  * Applies actions to a range in order. Path actions edit only the range's name, time
- * range, color, labels, and parent. A create keeps the labels and hasChildren of the
- * range.
+ * range, color, labels, and parent. A create keeps the labels, hasChildren, and
+ * configuration of the range.
  * @throws {Error} if the range cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);
@@ -118,7 +122,7 @@ const exactTimes = (action: patch.Action): patch.Action => {
  * form that the Core stores, with exact timestamps.
  */
 export const encode = (state: Payload, action: Action): Action =>
-  action.type === "create"
+  action.type === "create" || action.type === "configuration_attached"
     ? action
     : exactTimes(patch.camelToSnake(action, { schema: documentZ, data: state }));
 

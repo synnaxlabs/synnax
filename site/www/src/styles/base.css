@@ -275,10 +275,34 @@ body {
 }
 
 .viz-diagram {
+    container-type: inline-size;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 0;
+}
+
+/* A flow diagram draws a second, narrow layout that replaces the wide one in a narrow
+ * column, so its text keeps a readable size. */
+.flow-diagram__svg--wide {
+    width: 100%;
+    height: 100%;
+}
+
+.flow-diagram__svg--narrow {
+    display: none;
+    max-width: 100%;
+    height: auto;
+}
+
+@container (width <= 560px) {
+    .flow-diagram__svg--wide {
+        display: none;
+    }
+
+    .flow-diagram__svg--narrow {
+        display: block;
+    }
 }
 
 .viz-progress {

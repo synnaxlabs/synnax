@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -32,19 +33,29 @@ import (
 	xtime "github.com/synnaxlabs/x/time"
 )
 
+// countStacks returns the number of goroutines whose stack matches.
+func countStacks(matches func(stack string) bool) int {
+	stacks := make([]byte, 1<<20)
+	stacks = stacks[:runtime.Stack(stacks, true)]
+	return lo.CountBy(strings.Split(string(stacks), "\n\n"), matches)
+}
+
 // waitsToLock reports whether a call of fn waits for the write lock of a group.
 func waitsToLock(fn string) func() bool {
 	return func() bool {
-		stacks := make([]byte, 1<<20)
-		stacks = stacks[:runtime.Stack(stacks, true)]
-		for g := range strings.SplitSeq(string(stacks), "\n\n") {
-			if strings.Contains(g, "sync.(*RWMutex).Lock(") &&
-				strings.Contains(g, fn) {
-				return true
-			}
-		}
-		return false
+		return countStacks(func(stack string) bool {
+			return strings.Contains(stack, "sync.(*RWMutex).Lock(") &&
+				strings.Contains(stack, fn)
+		}) > 0
 	}
+}
+
+// waitingWrites returns the number of writes that wait for the relay of an older one.
+func waitingWrites() int {
+	return countStacks(func(stack string) bool {
+		return strings.Contains(stack, ".(*gates).drain(") ||
+			strings.Contains(stack, ".(*gates).wait(")
+	})
 }
 
 // commander is an open stream writer of commands.
@@ -69,7 +80,7 @@ var _ = Describe("Old commands", func() {
 		script       = control.Subject{Key: "script", Name: "script"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		valve = channel.Key(db.createStored(ctx, telem.Uint8T))
 		other = channel.Key(db.createStored(ctx, telem.Uint8T))
 	})
@@ -287,7 +298,7 @@ var _ = Describe("Old commands", func() {
 			v, o := GenerateChannelKey(), GenerateChannelKey()
 			fsys := newWriteHoldFS(strconv.Itoa(int(o)))
 			DeferCleanup(fsys.free)
-			db = mustOpenLogDBOnFS(ctx, fsys)
+			db = mustOpenDBOnFS(ctx, fsys)
 			Expect(db.CreateChannel(
 				ctx,
 				cesiumtestutil.Channel{Key: v, DataType: telem.Uint8T},

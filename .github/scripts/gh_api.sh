@@ -12,10 +12,13 @@
 # Runs `gh api` with the given arguments. It retries a transient failure: an empty, cut,
 # or plain text body, an HTTP 5xx, a GraphQL timeout or internal error, or a network
 # error, such as a reset HTTP/2 stream.
-# Every other failure, such as a 404 or 422, exits at once with gh's output and exit
+# Every other failure, such as a 404, exits at once with gh's output and exit
 # code. A transient failure that outlasts the retries exits with 75 (EX_TEMPFAIL), so a
 # caller can tell it from a real error. A failed write can still land, so only send
 # requests that are safe to repeat.
+# For a few seconds, GitHub can reject a dispatch with a 422 that says the workflow has
+# no workflow_dispatch trigger, though it has one. This retries that error too. When it
+# outlasts the retries, the exit code stays gh's, since the trigger can be missing.
 # gh gives no HTTP status for an error with an empty body. In GitHub Actions, this reads
 # the status from the response headers, so an empty 4xx is not transient, and adds it to
 # stderr, such as "gh: (HTTP 404)". A call with --paginate or graphql has no headers.
@@ -36,6 +39,8 @@ TRANSIENT+='|dial tcp|connection reset|i/o timeout|TLS handshake timeout|unexpec
 TRANSIENT+='|stream error: stream ID|error connecting to'
 TRANSIENT+='|Something went wrong while executing your query'
 TRANSIENT+="|couldn't respond to your request in time"
+
+NO_TRIGGER="Workflow does not have 'workflow_dispatch' trigger"
 
 delay=${GH_API_RETRY_DELAY:-2}
 out=$(mktemp)
@@ -105,7 +110,7 @@ for ((attempt = 1; ; attempt++)); do
         fi
     fi
     if ((code == 0 || attempt == ATTEMPTS)) \
-        || ! is_transient; then
+        || ! { is_transient || grep -qF "$NO_TRIGGER" "$err"; }; then
         break
     fi
     echo "gh api: transient failure, retry $attempt in ${delay}s" >&2

@@ -19,7 +19,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/rtsp/camera/actions.gen";
-import { authZ, type Camera, readZ } from "@/rtsp/camera/types.gen";
+import { authZ, type Camera } from "@/rtsp/camera/types.gen";
 import { tls } from "@/tls";
 
 const documentZ = z.object({
@@ -28,7 +28,6 @@ const documentZ = z.object({
   address: z.object({ host: z.string(), port: zod.nullToUndefined(zod.uint16.min(1)) }),
   transport: tls.transportZ,
   auth: authZ,
-  reads: readZ.array(),
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });

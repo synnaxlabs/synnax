@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log as clientLog, type log, type Synnax as Client } from "@synnaxlabs/client";
+import { log as clientLog, type log, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Log, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Log, Panel } from "@synnaxlabs/pluto";
 import type { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -33,7 +33,7 @@ export interface RenderLogOptions {
   log?: Partial<log.New>;
   preloadedState?: (key: string) => ConsolePreloadedState;
   /** The client the component renders against; defaults to the root client. */
-  as?: Client;
+  as?: Synnax;
   /** Extra Aether components, for a component that needs the worker. */
   additionalRegistry?: aether.ComponentRegistry;
 }
@@ -63,6 +63,7 @@ export const renderLog = async (
   const { panelKey, tabKey } = await createResourceTab(
     client,
     clientLog.resourceID(created.key),
+    created.project,
   );
   await primePanel(Wrapper, panelKey);
   // The toolbar suspends on channel fetches; a tree that suspends inside a sync
@@ -70,13 +71,13 @@ export const renderLog = async (
   let result!: ReturnType<typeof render>;
   await act(async () => {
     result = render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <Log.Scope.Provider value={created.key}>
             <Component />
           </Log.Scope.Provider>
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper: Wrapper },
     );
   });

@@ -511,11 +511,7 @@ var _ = Describe("Recovery", func() {
 		func(ctx SpecContext) {
 			// The full disk keeps log 2 from being made, so writes pass three quarters
 			// of log 1.
-			fs = fullDiskFS{
-				FS:       xfs.NewMem(),
-				live:     log.Name(1),
-				segments: &atomic.Bool{},
-			}
+			fs = noNextLog(xfs.NewMem())
 			db := MustSucceed(open(ctx))
 			stop := StartRun(db.Run)
 			keys := make([]cesium.ChannelKey, 64)

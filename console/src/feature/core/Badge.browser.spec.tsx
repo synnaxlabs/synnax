@@ -273,7 +273,7 @@ describe("Core.Badge", () => {
         details: {
           ...UNREACHABLE.details,
           error: new Error(
-            "Cannot reach Local at localhost:9090. The server may be down, or it may use TLS",
+            "Cannot reach Local at localhost:9090. The server may be down, or it may use TLS.",
           ),
           nodeVersion: "0.62.0",
         },

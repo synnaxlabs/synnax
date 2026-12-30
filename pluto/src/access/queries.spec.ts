@@ -24,6 +24,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   createTestUser,
+  TEST_USER_PASSWORD,
 } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -122,7 +123,7 @@ describe("Access Queries", () => {
         username,
         name: "test test",
       });
-      const userClient = createTestClient({ username, password: "test" });
+      const userClient = createTestClient({ username, password: TEST_USER_PASSWORD });
       const { result } = await renderRangeGranted(userClient);
       await waitForValue(result, true);
       await client.access.policies.delete(p.key);
@@ -166,7 +167,7 @@ describe("Access Queries", () => {
         );
 
       it("should re-evaluate the grant when mounted before the first login", async () => {
-        const userClient = createTestClient({ username, password: "test" });
+        const userClient = createTestClient({ username, password: TEST_USER_PASSWORD });
         expect(userClient.users.current.watch().getCached()).toBeUndefined();
         const { result } = renderGranted(userClient);
         await waitForValue(result, true);
@@ -175,9 +176,9 @@ describe("Access Queries", () => {
       });
 
       it("should re-evaluate the grant when mounted during a login with new credentials", async () => {
-        const userClient = createTestClient({ username, password: "test" });
+        const userClient = createTestClient({ username, password: TEST_USER_PASSWORD });
         await userClient.connect();
-        userClient.reauthenticate({ username, password: "test" });
+        userClient.reauthenticate({ username, password: TEST_USER_PASSWORD });
         expect(userClient.users.current.watch().getCached()).toBeUndefined();
         const { result } = renderGranted(userClient);
         await waitForValue(result, true);
@@ -190,7 +191,7 @@ describe("Access Queries", () => {
         const userClient = createTestClient({ username, password: "wrong" });
         const { result } = renderGranted(userClient);
         await expect(userClient.connect()).rejects.toThrow(InvalidCredentialsError);
-        userClient.reauthenticate({ username, password: "test" });
+        userClient.reauthenticate({ username, password: TEST_USER_PASSWORD });
         await userClient.connect();
         await client.access.policies.create({
           role: role.key,
@@ -384,7 +385,7 @@ describe("Access Queries", () => {
         username,
         name: "test test",
       });
-      const userClient = createTestClient({ username, password: "test" });
+      const userClient = createTestClient({ username, password: TEST_USER_PASSWORD });
       const ids = [
         ranger.TYPE_RESOURCE_ID,
         label.TYPE_RESOURCE_ID,
@@ -400,6 +401,22 @@ describe("Access Queries", () => {
         ]);
       });
       await client.access.policies.delete(labels.key);
+      await waitFor(() => {
+        expect(result.current).toEqual([ranger.TYPE_RESOURCE_ID]);
+      });
+    });
+  });
+
+  describe("useRetrievable", () => {
+    it("should keep only the resources the user can retrieve", async () => {
+      const userClient = await createUserClient(
+        [ranger.TYPE_RESOURCE_ID],
+        ["retrieve"],
+      );
+      const ids = [ranger.TYPE_RESOURCE_ID, label.TYPE_RESOURCE_ID];
+      const { result } = renderHook(() => Access.useRetrievable(ids), {
+        wrapper: await createAsyncSynnaxWrapper({ client: userClient }),
+      });
       await waitFor(() => {
         expect(result.current).toEqual([ranger.TYPE_RESOURCE_ID]);
       });

@@ -10,19 +10,14 @@
 import { log, NotFoundError, query } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, uuid } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
-import {
-  createElement,
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { FC, PropsWithChildren } from "react";
 import { assert, beforeEach, describe, expect, it } from "vitest";
 
 import { Log } from "@/log";
 import {
   createAsyncSynnaxWrapper,
+  expectCachedRender,
   expectMultiple,
   expectMultipleRename,
   renderHookSuspended,
@@ -279,32 +274,7 @@ describe("log queries", () => {
 
     it("resolves synchronously without suspending when already in the store", async () => {
       const created = await createLog({ name: "fastpath_log" });
-      // Warm the Flux store through the production retrieve path.
-      const warm = await renderHookSuspended(() => Log.use({ key: created.key }), {
-        wrapper,
-      });
-      await waitFor(() => expect(warm.result.current).toBeDefined());
-
-      const Display = (): ReactElement => {
-        const log = Log.use({ key: created.key });
-        return createElement("span", { "data-testid": "name" }, log.name);
-      };
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          createElement(
-            wrapper,
-            null,
-            createElement(
-              Suspense,
-              { fallback: createElement("span", { "data-testid": "fallback" }) },
-              createElement(Display),
-            ),
-          ),
-        );
-      });
-      expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("name")?.textContent).toBe("fastpath_log");
+      await expectCachedRender(Log.use, wrapper, created.key, "fastpath_log");
     });
   });
 

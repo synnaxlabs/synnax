@@ -292,7 +292,7 @@ func (g *Graph) Update(
 	if err != nil {
 		return errors.Wrapf(err, "failed to compile calculated channel %s", ch)
 	}
-	dependents := g.dependents(ch.Key())
+	dependents := g.Dependents(ch.Key())
 	if old := n.module; old.Channel.DataType != mod.Channel.DataType ||
 		!sameClock(old, mod) {
 		if err = g.recompile(ctx, dependents); err != nil {
@@ -350,9 +350,10 @@ func (g *Graph) recompile(ctx context.Context, keys channel.Keys) error {
 	return nil
 }
 
-// dependents returns the channels that read root, directly or through other calculated
-// channels, dependencies first.
-func (g *Graph) dependents(root channel.Key) channel.Keys {
+// Dependents returns the calculated channels that read root, a calculated channel,
+// directly or through others, dependencies first. It returns none for a channel that
+// the graph does not hold.
+func (g *Graph) Dependents(root channel.Key) channel.Keys {
 	found := make(set.Set[channel.Key])
 	for queue := (channel.Keys{root}); len(queue) > 0; queue = queue[1:] {
 		for key, n := range g.nodes {
@@ -642,7 +643,7 @@ func (g *Graph) compile(
 	// An expression that analyzes can still fail to compile, and a change to a channel
 	// it reads can repair it.
 	if result, analyzeErr := compiler.NewAnalyzer(
-		resolver.New(g.cfg.Channel, g.cfg.DB),
+		resolver.ByReader(g.cfg.Channel, g.cfg.DB),
 		g.cfg.DB,
 	).WithChannels(g.cfg.Channel, nil).AnalyzeExpression(
 		ctx,

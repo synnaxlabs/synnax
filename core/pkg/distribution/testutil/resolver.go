@@ -51,7 +51,7 @@ func (r *records) Resolve(
 	return found, nil
 }
 
-// Unheld implements deleter.Clocks.
+// Unheld implements framer.Clocks.
 func (r *records) Unheld(
 	_ context.Context,
 	clocks []cesium.ChannelKey,

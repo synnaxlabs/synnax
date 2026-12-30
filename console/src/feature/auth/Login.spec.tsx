@@ -731,13 +731,13 @@ describe("Auth login", () => {
   });
 
   describe("an invite redeemed with a password", () => {
-    const redeemWithPassword = async (): Promise<void> => {
+    const redeemWithPassword = async (password = "invited-password"): Promise<void> => {
       expect(await screen.findByText("Choose a username and password")).toBeTruthy();
       fireEvent.change(screen.getByLabelText(USERNAME_LABEL), {
         target: { value: "ada" },
       });
       fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
+        target: { value: password },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
     };
@@ -785,7 +785,7 @@ describe("Auth login", () => {
       expect(server.redeemed).toEqual([
         {
           token: INVITE_CODE,
-          credentials: { username: "ada", password: "secret" },
+          credentials: { username: "ada", password: "invited-password" },
           cookie: false,
         },
       ]);
@@ -934,6 +934,28 @@ describe("Auth login", () => {
       await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
       expect(server.redeemed[0].cookie).toBe(true);
       expect(store.getState().core.cores[core.key].token).toBeUndefined();
+    });
+
+    it("should refuse a short password, but let a login use it", async () => {
+      const { server, core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+      });
+      const { container, store } = await renderLogin(core);
+      fireEvent.click(await screen.findByText(ALPHA.name));
+      expect(await screen.findByText("Log in")).toBeTruthy();
+      expect(screen.queryByText("Use 15 to 256 characters")).toBeNull();
+      fireEvent.click(getBySelector(container, BACK));
+      await typeInviteCode();
+      expect(await screen.findByText("Use 15 to 256 characters")).toBeTruthy();
+      await redeemWithPassword("short");
+      const refusal = "Password must be at least 15 characters long";
+      expect(await screen.findByText(refusal)).toBeTruthy();
+      expect(server.redeemed).toHaveLength(0);
+      fireEvent.click(getBySelector(container, BACK));
+      await vi.waitFor(() => expect(screen.queryByText(refusal)).toBeNull());
+      fireEvent.click(await screen.findByText("Log in"));
+      await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
     });
 
     it("should not redeem without an invite code", async () => {
@@ -1452,7 +1474,7 @@ describe("Auth login", () => {
         target: { value: "ada" },
       });
       fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
+        target: { value: "invited-password" },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
       await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
@@ -1471,7 +1493,7 @@ describe("Auth login", () => {
         target: { value: "ada" },
       });
       fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
+        target: { value: "invited-password" },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
       await vi.waitFor(() =>

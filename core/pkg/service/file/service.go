@@ -31,6 +31,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -72,7 +75,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[BrowserConfig, *BrowserConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            browserTaskType,
+			Type:            BrowserTaskType,
 			Ladder:          versions.BrowserConfigLadder,
 			SetEntryKey:     (*BrowserConfig).SetKey,
 			PatchEntry:      (*BrowserConfig).Patch,

@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"encoding/json/v2"
 	"slices"
 	"strings"
 	"uuid"
@@ -23,12 +24,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Channels in projects", func() {
 	var (
+		x                    fixture
 		stand3, stand4       project.Project
 		pressure, facility   string
 		pt                   string
@@ -41,24 +43,30 @@ var _ = Describe("Channels in projects", func() {
 			To(Succeed())
 		return p
 	}
-	// folder stores a channel folder with no check, since the Writer takes none at the
-	// top of a project.
-	folder := func(ctx SpecContext, name string, parent *resource.ID) group.Group {
+	// folder stores a channel folder with no check, since the suite holds no group
+	// service.
+	folder := func(ctx SpecContext, name string, parent *resource.ID) *group.Key {
 		GinkgoHelper()
 		g := group.Group{
 			Key: uuid.New(), Name: name, Scope: resource.TypeChannel, Parent: parent,
 		}
 		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).To(Succeed())
-		return g
+		return &g.Key
 	}
-	create := func(ctx SpecContext, name string, g group.Group) channel.Channel {
+	// inProject returns a virtual channel at the top of p, or in Global when p is nil.
+	inProject := func(name string, p *project.Key) channel.Channel {
+		ch := virtualIn(name, nil)
+		ch.Project = p
+		return ch
+	}
+	createTop := func(
+		ctx SpecContext,
+		name string,
+		p project.Project,
+	) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name: name, DataType: telem.Float32T, Virtual: true, Group: &g.Key,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		ch := inProject(name, &p.Key)
+		Expect(x.create(ctx, &ch)).To(Succeed())
 		return ch
 	}
 	path := func(names ...string) string { return strings.Join(names, ".") }
@@ -66,12 +74,13 @@ var _ = Describe("Channels in projects", func() {
 		return func(id resource.ID) bool { return !slices.Contains(ids, id) }
 	}
 	BeforeEach(func(ctx SpecContext) {
+		x = fixture{db: db, svc: svc}
 		stand3, stand4 = createProject(ctx), createProject(ctx)
 		pressure, facility = UniqueChannelName(), UniqueChannelName()
 		pt = UniqueChannelName()
-		in3 = create(ctx, pt, folder(ctx, pressure, new(stand3.ResourceID())))
-		in4 = create(ctx, pt, folder(ctx, pressure, new(stand4.ResourceID())))
-		atFacility = create(ctx, pt, folder(ctx, facility, nil))
+		in3 = x.createIn(ctx, pt, folder(ctx, pressure, new(stand3.ResourceID())))
+		in4 = x.createIn(ctx, pt, folder(ctx, pressure, new(stand4.ResourceID())))
+		atFacility = x.createIn(ctx, pt, folder(ctx, facility, nil))
 	})
 
 	Describe("KeysByPaths", func() {
@@ -96,11 +105,15 @@ var _ = Describe("Channels in projects", func() {
 		It("Should find a path that one project holds with no project", func(
 			ctx SpecContext,
 		) {
-			sensors := folder(ctx, UniqueChannelName(), new(stand4.ResourceID()))
-			inner := folder(ctx, "inner", new(sensors.ResourceID()))
-			ch := create(ctx, pt, inner)
+			outer := UniqueChannelName()
+			sensors := folder(ctx, outer, new(stand4.ResourceID()))
+			ch := x.createIn(
+				ctx,
+				pt,
+				folder(ctx, "inner", new(group.ResourceID(*sensors))),
+			)
 			Expect(svc.KeysByPaths(ctx, db, nil, nil, []string{
-				path(sensors.Name, inner.Name, pt),
+				path(outer, "inner", pt),
 			})).To(Equal(channel.Keys{ch.Key()}))
 		})
 
@@ -196,10 +209,12 @@ var _ = Describe("Channels in projects", func() {
 		}
 
 		It("Should match a path in every unit without it", func(ctx SpecContext) {
-			Expect(
-				find(ctx, svc.NewRetrieve(), path(pressure, pt), path(facility, pt)),
-			).
-				To(ConsistOf(in3.Key(), in4.Key(), atFacility.Key()))
+			Expect(find(
+				ctx,
+				svc.NewRetrieve(),
+				path(pressure, pt),
+				path(facility, pt),
+			)).To(ConsistOf(in3.Key(), in4.Key(), atFacility.Key()))
 		})
 
 		It("Should match a path in the project and in the Core-wide part", func(
@@ -227,11 +242,12 @@ var _ = Describe("Channels in projects", func() {
 		It("Should apply after Where", func(ctx SpecContext) {
 			var chs []channel.Channel
 			Expect(svc.NewRetrieve().
-				Where(channel.MatchPaths(path(pressure, pt))).
+				Where(channel.MatchPaths(path(pressure, pt), path(facility, pt))).
 				InUnit(stand4.Key).
 				Entries(&chs).
 				Exec(ctx, db)).To(Succeed())
-			Expect(channel.KeysFromChannels(chs)).To(ConsistOf(in4.Key()))
+			Expect(channel.KeysFromChannels(chs)).
+				To(ConsistOf(in4.Key(), atFacility.Key()))
 		})
 	})
 
@@ -264,10 +280,171 @@ var _ = Describe("Channels in projects", func() {
 		)
 	})
 
+	Describe("LinkReader", func() {
+		read := func(r *channel.LinkReader, path string) channel.Key {
+			GinkgoHelper()
+			var v linkHolder
+			Expect(json.Unmarshal([]byte(`{"channel": "`+path+`"}`), &v, r.Options())).
+				To(Succeed())
+			return v.Channel
+		}
+
+		It("Should read a path as a record of the project does", func(ctx SpecContext) {
+			for p, in := range map[project.Key]channel.Channel{
+				stand3.Key: in3, stand4.Key: in4,
+			} {
+				r := svc.NewLinkReader(ctx, db, p, nil)
+				Expect(read(r, path(pressure, pt))).To(Equal(in.Key()))
+				Expect(read(r, path(facility, pt))).To(Equal(atFacility.Key()))
+				Expect(r.Err()).To(Succeed())
+			}
+		})
+
+		It("Should miss a path in a project for a global record", func(
+			ctx SpecContext,
+		) {
+			r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
+			Expect(read(r, path(facility, pt))).To(Equal(atFacility.Key()))
+			Expect(read(r, path(pressure, pt))).To(BeZero())
+			Expect(r.Err()).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("no channel is at %q", path(pressure, pt))),
+			))
+		})
+	})
+
+	Describe("PlaceTexts", func() {
+		placeTexts := func(
+			ctx SpecContext,
+			allowed func(resource.ID) bool,
+			channels ...channel.Channel,
+		) []string {
+			GinkgoHelper()
+			paths := MustSucceed(channel.Paths(ctx, db, channels))
+			return MustSucceed(channel.PlaceTexts(ctx, db, allowed, paths))
+		}
+
+		It("Should name the project after a path in one", func(ctx SpecContext) {
+			Expect(placeTexts(ctx, nil, in3, atFacility, in4)).To(Equal([]string{
+				path(pressure, pt) + " in project " + stand3.Name,
+				path(facility, pt),
+				path(pressure, pt) + " in project " + stand4.Name,
+			}))
+		})
+
+		It("Should not name a project that the subject cannot see", func(
+			ctx SpecContext,
+		) {
+			Expect(placeTexts(ctx, refuse(stand4.ResourceID()), in4)).
+				To(Equal([]string{path(pressure, pt) + " in another project"}))
+		})
+	})
+
 	It("Should return the project of each path", func(ctx SpecContext) {
-		paths := MustSucceed(channel.Paths(ctx, db, []channel.Channel{in3, atFacility}))
+		top := createTop(ctx, UniqueChannelName(), stand4)
+		paths := MustSucceed(
+			channel.Paths(ctx, db, []channel.Channel{in3, atFacility, top}),
+		)
 		Expect(paths[0].Project).To(Equal(stand3.Key))
 		Expect(paths[1].Project).To(Equal(uuid.Nil()))
+		Expect(paths[2]).To(Equal(channel.Path{Project: stand4.Key, Name: top.Name}))
+	})
+
+	Describe("Writes at the top of a project", func() {
+		var name string
+		BeforeEach(func() { name = UniqueChannelName() })
+
+		It("Should keep one channel of a name in each project", func(ctx SpecContext) {
+			ch3, ch4 := createTop(ctx, name, stand3), createTop(ctx, name, stand4)
+			Expect(svc.KeysByPaths(ctx, db, nil, &stand3.Key, []string{name})).
+				To(Equal(channel.Keys{ch3.Key()}))
+			Expect(svc.KeysByPaths(ctx, db, nil, &stand4.Key, []string{name})).
+				To(Equal(channel.Keys{ch4.Key()}))
+		})
+
+		DescribeTable(
+			"Should refuse a second channel of a name that the place cannot hold",
+			func(ctx SpecContext, first, second func() *project.Key) {
+				Expect(x.createMany(ctx, inProject(name, first()))).To(Succeed())
+				Expect(x.createMany(ctx, inProject(name, second()))).
+					To(MatchError(validate.ErrValidation))
+			},
+			Entry(
+				"in one project",
+				func() *project.Key { return &stand3.Key },
+				func() *project.Key { return &stand3.Key },
+			),
+			Entry(
+				"in Global after a project",
+				func() *project.Key { return &stand3.Key },
+				func() *project.Key { return nil },
+			),
+			Entry(
+				"in a project after Global",
+				func() *project.Key { return nil },
+				func() *project.Key { return &stand3.Key },
+			),
+		)
+
+		It("Should take two channels of a name for two projects in one create", func(
+			ctx SpecContext,
+		) {
+			channels := []channel.Channel{
+				inProject(name, &stand3.Key), inProject(name, &stand4.Key),
+			}
+			Expect(x.write(ctx, func(w channel.Writer) error {
+				return w.CreateMany(ctx, &channels)
+			})).To(Succeed())
+			Expect(channels[0].Key()).ToNot(Equal(channels[1].Key()))
+		})
+
+		It("Should find the channel of the project by name", func(ctx SpecContext) {
+			ch3 := createTop(ctx, name, stand3)
+			found := inProject(name, &stand3.Key)
+			Expect(x.create(ctx, &found, channel.RetrieveIfNameExists())).To(Succeed())
+			Expect(found.Key()).To(Equal(ch3.Key()))
+			made := inProject(name, &stand4.Key)
+			Expect(x.create(ctx, &made, channel.RetrieveIfNameExists())).To(Succeed())
+			Expect(made.Key()).ToNot(Equal(ch3.Key()))
+			Expect(made.Project).To(HaveValue(Equal(stand4.Key)))
+		})
+
+		It("Should refuse a rename onto a name of the same project only", func(
+			ctx SpecContext,
+		) {
+			createTop(ctx, name, stand3)
+			other3 := createTop(ctx, UniqueChannelName(), stand3)
+			other4 := createTop(ctx, UniqueChannelName(), stand4)
+			Expect(x.rename(ctx, other3.Key(), name)).
+				To(MatchError(validate.ErrValidation))
+			Expect(x.rename(ctx, other4.Key(), name)).To(Succeed())
+		})
+	})
+
+	It("Should refuse a create that names another project than its group", func(
+		ctx SpecContext,
+	) {
+		name := UniqueChannelName()
+		ch := inProject(name, &stand4.Key)
+		ch.Group = in3.Group
+		Expect(x.create(ctx, &ch)).To(MatchError(SatisfyAll(
+			ContainSubstring("0.group"),
+			ContainSubstring(
+				"group %s is not in project %s", *in3.Group, stand4.Key,
+			),
+		)))
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchNames(name)).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
+	It("Should take a create that names the project of its group", func(
+		ctx SpecContext,
+	) {
+		ch := inProject(UniqueChannelName(), &stand3.Key)
+		ch.Group = in3.Group
+		Expect(x.create(ctx, &ch)).To(Succeed())
+		Expect(ch.Project).To(HaveValue(Equal(stand3.Key)))
 	})
 
 	It("Should give no vacant place in a folder that only a project holds", func(

@@ -36,9 +36,9 @@ func autoMigrateView(_ context.Context, old v3.View) (View, error) {
 		}}, nil
 	case v3.ChannelView:
 		return View{Variant: ChannelView{
-			Base:   variant.Base,
-			Where:  variant.Where,
-			Layout: variant.Layout,
+			Base:     variant.Base,
+			Where:    variant.Where,
+			Grouping: variant.Grouping,
 		}}, nil
 	default:
 		return View{}, errors.Newf("unknown View variant %T", variant)

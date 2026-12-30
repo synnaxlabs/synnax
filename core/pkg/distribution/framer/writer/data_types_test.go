@@ -39,7 +39,7 @@ var _ = Describe("Data types", func() {
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		other = channel.Key(db.createStored(ctx, telem.Int64T))
 		ch = channel.Key(db.createStored(ctx, telem.Float64T))
 	})

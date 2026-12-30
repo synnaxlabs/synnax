@@ -104,7 +104,7 @@
     font-family: var(--pluto-code-font-family);
     font-size: 11px;
     line-height: 1.2;
-    color: var(--pluto-gray-l7);
+    color: var(--site-muted-color);
     white-space: pre;
 }
 

@@ -243,12 +243,34 @@
                 border-radius: 50%;
             }
 
-            /* The hit target. The dot inside it stays small. */
+            /* The hit target. The dot inside it stays small. The target keeps its size on
+               screen, so it would cover a small symbol when zoomed out. It reaches 3 px
+               of the drawing into the symbol. */
             &::before {
+                --pluto-handle-inset: calc(
+                    50% - 3px / var(--pluto-diagram-handle-scale, 1)
+                );
+
                 width: 1.5rem;
                 height: 1.5rem;
                 border: 2px solid transparent;
                 pointer-events: all;
+            }
+
+            &.react-flow__handle-left::before {
+                clip-path: inset(0 var(--pluto-handle-inset) 0 0);
+            }
+
+            &.react-flow__handle-right::before {
+                clip-path: inset(0 0 0 var(--pluto-handle-inset));
+            }
+
+            &.react-flow__handle-top::before {
+                clip-path: inset(0 0 var(--pluto-handle-inset) 0);
+            }
+
+            &.react-flow__handle-bottom::before {
+                clip-path: inset(var(--pluto-handle-inset) 0 0 0);
             }
 
             &::after {
@@ -364,6 +386,16 @@
                 background: var(--pluto-primary-z);
             }
         }
+    }
+}
+
+/* WebKit paints the area around everything that moved in a drawing layer, so the lines
+   and each drawing that moves get their own. It paints every layer again at each step of
+   opening, so the layers wait until the schematic has opened. Chromium gains nothing
+   from them and draws softer walls. */
+@supports (font: -apple-system-body) {
+    .pluto-diagram--opened :is(.pluto-lines, .pluto-symbol__drawing--moving) {
+        will-change: transform;
     }
 }
 

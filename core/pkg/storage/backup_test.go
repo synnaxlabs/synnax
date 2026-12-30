@@ -14,14 +14,17 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
@@ -90,19 +93,39 @@ func write(
 	keys ...cesium.ChannelKey,
 ) {
 	GinkgoHelper()
-	series := make([]telem.Series, len(keys))
-	types := make(map[cesium.ChannelKey]telem.DataType, len(keys))
-	for i, key := range keys {
-		series[i] = samples(start, key)
-		types[key] = series[i].DataType
+	series := make(map[cesium.ChannelKey]telem.Series, len(keys))
+	for _, key := range keys {
+		series[key] = samples(start, key)
 	}
+	writeSeries(ctx, l, start, series)
+}
+
+// writeSeries writes the samples of each channel in series in one commit, starting at
+// start seconds.
+func writeSeries(
+	ctx context.Context,
+	l *storage.Layer,
+	start int,
+	series map[cesium.ChannelKey]telem.Series,
+) {
+	GinkgoHelper()
+	types := make(map[cesium.ChannelKey]telem.DataType, len(series))
+	for key, s := range series {
+		types[key] = s.DataType
+	}
+	keys := slices.Sorted(maps.Keys(series))
 	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
 		Types:    types,
 		Clock:    indexCh.Key,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
 	}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(
+		keys,
+		lo.Map(keys, func(key cesium.ChannelKey, _ int) telem.Series {
+			return series[key]
+		}),
+	), nil))
 	MustSucceed2(w.Commit(ctx, nil))
 	Expect(w.Close(ctx)).To(Succeed())
 }

@@ -7,45 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat, NotFoundError } from "@synnaxlabs/client";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax } from "@synnaxlabs/pluto";
+import { NotFoundError } from "@synnaxlabs/client";
 import { errors } from "@synnaxlabs/x";
-import { useEffect, useRef } from "react";
-import * as z from "zod";
 
 import { HARDWARE } from "@/feature/ethercat/device/hardware";
+import { isConfigured, SLAVE_MODEL } from "@/feature/ethercat/device/types";
+import { ADAPTER } from "@/feature/ethercat/slave/hardware";
 import { Device } from "@/platform/device";
 import type { Notifications } from "@/platform/notifications";
 
-const detailsZ = z.object({ unconfiguredEtherCATSlave: ethercat.slave.keyZ });
+const { useListenForChanges, Notification } = Device.createFoundNotifications({
+  hardware: HARDWARE,
+  adapter: ADAPTER,
+  detailsKey: "unconfiguredEtherCATSlave",
+  message: () => "EtherCAT slave connected",
+  onAdded: (client, handler) =>
+    client.ethercat.slaves.onSet((s, origin, added) => {
+      if (origin !== "stream" || !added) return;
+      const { key, name } = s;
+      handler({ key, name, model: SLAVE_MODEL, configured: isConfigured(s) });
+    }),
+});
 
-/** Notifies once for each typed EtherCAT slave that the Driver finds unconfigured. */
-export const useListenForChanges = (): void => {
-  const client = Synnax.use();
-  const addStatus = Status.useAdder();
-  const notified = useRef(new Set<ethercat.slave.Key>());
-  useEffect(
-    () =>
-      client?.ethercat.slaves.onSet((slave) => {
-        if (slave.identifier !== "" || notified.current.has(slave.key)) return;
-        notified.current.add(slave.key);
-        addStatus<typeof detailsZ>({
-          variant: "info",
-          name: slave.name,
-          message: "EtherCAT slave connected",
-          details: { unconfiguredEtherCATSlave: slave.key },
-        });
-      }),
-    [client, addStatus],
-  );
-};
-
-const Notification = Device.createConfigureNotification(
-  detailsZ,
-  (details) => details.unconfiguredEtherCATSlave,
-  HARDWARE,
-);
+export { useListenForChanges };
 
 export const NOTIFICATIONS: Notifications.Notification[] = [Notification];
 

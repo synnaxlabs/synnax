@@ -49,7 +49,7 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		// A channel delete rewrites the device outside any device write, so the service
+		// A group delete rewrites the device outside any device write, so the service
 		// sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, d *Device) error {
 			s.state.Dispatcher().
@@ -76,17 +76,6 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// DropDangling removes from d each input channel and output state channel that does not
-// exist in tx. It leaves the output commands in place. It reports whether it removed
-// one.
-func (s *Service) DropDangling(
-	ctx context.Context,
-	tx gorp.Tx,
-	d *Device,
-) (bool, error) {
-	return s.table.DropDangling(ctx, tx, d)
-}
-
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
@@ -94,6 +83,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }

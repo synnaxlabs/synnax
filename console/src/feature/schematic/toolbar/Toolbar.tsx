@@ -14,7 +14,7 @@ import { Breadcrumb } from "@synnaxlabs/lyra/breadcrumb";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Panel as PlutoPanel, Schematic } from "@synnaxlabs/pluto";
+import { Panel, Schematic } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { Control } from "@/feature/schematic/toolbar/Control";
@@ -50,10 +50,10 @@ const Internal = (): ReactElement => {
   const dispatch = Session.useDispatch();
   const activeTab = Session.Schematic.useSelectActiveToolbarTab();
   const name = Schematic.useName();
-  const { isCurrentlyEditable, canEdit } = Session.Schematic.useSelectEditable();
+  const { editing, canEdit } = Session.Schematic.useSelectEditable();
   const selected = useSelected();
   const [symbolSearch, setSymbolSearch] = useState("");
-  const searchShown = isCurrentlyEditable && activeTab === "symbols";
+  const searchShown = editing && activeTab === "symbols";
   // The search starts empty each time the Symbols tab shows.
   if (!searchShown && symbolSearch !== "") setSymbolSearch("");
   const selectedName = Schematic.useElementName({
@@ -90,7 +90,7 @@ const Internal = (): ReactElement => {
             {searchShown && (
               <SymbolSearch value={symbolSearch} onChange={setSymbolSearch} />
             )}
-            {isCurrentlyEditable && <SymbolSummary />}
+            {editing && <SymbolSummary />}
           </Flex.Box>
           <Flex.Box x align="center" empty>
             <Flex.Box
@@ -105,7 +105,10 @@ const Internal = (): ReactElement => {
               />
             </Flex.Box>
             {canEdit && (
-              <Tabs.Selector className={CSS.BE("schematic", "toolbar", "tab-selector")}>
+              <Tabs.Selector
+                sizing="content"
+                className={CSS.BE("schematic", "toolbar", "tab-selector")}
+              >
                 <Tabs.Tab itemKey="symbols">Symbols</Tabs.Tab>
                 <Tabs.Tab itemKey="properties">Properties</Tabs.Tab>
                 <Tabs.Tab itemKey="control">Control</Tabs.Tab>
@@ -113,7 +116,7 @@ const Internal = (): ReactElement => {
             )}
           </Flex.Box>
         </Base.Header>
-        {isCurrentlyEditable ? (
+        {editing ? (
           <>
             <Tabs.Content itemKey="symbols">
               <Errors.SuspenseBoundary>
@@ -145,7 +148,7 @@ const Internal = (): ReactElement => {
 };
 
 export const Toolbar = (): ReactElement => {
-  const { key } = PlutoPanel.useTabResource();
+  const { key } = Panel.useTabResource();
   return (
     <Schematic.Suspended schematicKey={key}>
       <Schematic.DragScope>

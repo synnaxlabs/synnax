@@ -123,7 +123,7 @@ var _ = Describe("Service", func() {
 	)
 
 	// createBus creates b on the embedded rack under the name name, and returns its
-	// key.
+	// key. The bus gives the name up after the spec, so each spec can use it.
 	createBus := func(ctx context.Context, name string, b canbus.Bus) canbus.Key {
 		GinkgoHelper()
 		b.Name = name
@@ -133,6 +133,11 @@ var _ = Describe("Service", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Buses.NewWriter(tx).Create(ctx, &b)
 		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			b.Name = uuid.New().String()
+			Expect(gorp.WrapWriter[canbus.Key, *canbus.Bus](db).Set(ctx, &b)).
+				To(Succeed())
+		})
 		return b.Key
 	}
 
@@ -327,8 +332,16 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should save J1939 messages and fast packets", func(ctx SpecContext) {
-			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
 				classic, entry(vessel, faults, position),
+			)))
+			entries, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
+			Expect(MustBeOK(entries, ok)).To(HaveExactElements(And(
+				HaveKeyWithValue("icd", vessel.Key.String()),
+				HaveKeyWithValue("messages", HaveExactElements(
+					HaveKeyWithValue("message", faults.Key.String()),
+					HaveKeyWithValue("message", position.Key.String()),
+				)),
 			)))
 		})
 
@@ -340,7 +353,9 @@ var _ = Describe("Service", func() {
 			entries, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
 			saved, ok := MustBeOK(entries, ok)[0].(map[string]any)
 			Expect(MustBeOK(saved, ok)["requests"]).To(HaveLen(1))
-			Expect(saved["start_request"]).ToNot(BeNil())
+			Expect(
+				saved["start_request"],
+			).To(HaveKeyWithValue("message", query.Key.String()))
 		})
 
 		It("Should skip a disabled entry", func(ctx SpecContext) {
@@ -789,44 +804,51 @@ var _ = Describe("Service", func() {
 	})
 })
 
+// openDevices opens a service on the services of the suite. Its read store comes first,
+// then its write store.
+func openDevices(ctx context.Context) bustestutil.Devices {
+	GinkgoHelper()
+	svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
+		DB:      services.DB,
+		Channel: services.Channel,
+		ICD:     services.ICD,
+		Status:  services.Status,
+	}))
+	return bustestutil.Devices{
+		Services: services,
+		Stores:   []config.Store{svc.Read, svc.Write},
+		Create: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			rack rack.Key,
+		) error {
+			d := canbus.Bus{
+				Key:  key,
+				Rack: rack,
+				Name: "Bus " + key.String(),
+				Adapter: canbus.Adapter{
+					Variant: canbus.SocketcanAdapter{Interface: "can0"},
+				},
+				Bitrate: 500000,
+			}
+			return svc.Buses.NewWriter(tx).Create(ctx, &d)
+		},
+		Set: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			set patch.Set,
+		) error {
+			act := canbus.NewSetAction(canbus.SetPayload(set))
+			return svc.Buses.NewWriter(tx).Apply(ctx, key, act)
+		},
+	}
+}
+
 var _ = bustestutil.DescribeDeviceEdits(
-	func(ctx context.Context) bustestutil.Devices {
-		svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
-			DB:      services.DB,
-			Channel: services.Channel,
-			ICD:     services.ICD,
-			Status:  services.Status,
-		}))
-		return bustestutil.Devices{
-			Services: services,
-			Stores:   []config.Store{svc.Read, svc.Write},
-			Create: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				rack rack.Key,
-			) error {
-				d := canbus.Bus{
-					Key:  key,
-					Rack: rack,
-					Name: "Bus",
-					Adapter: canbus.Adapter{
-						Variant: canbus.SocketcanAdapter{Interface: "can0"},
-					},
-					Bitrate: 500000,
-				}
-				return svc.Buses.NewWriter(tx).Create(ctx, &d)
-			},
-			Set: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				set patch.Set,
-			) error {
-				act := canbus.NewSetAction(canbus.SetPayload(set))
-				return svc.Buses.NewWriter(tx).Apply(ctx, key, act)
-			},
-		}
-	},
+	openDevices,
 	patch.Set{Path: []string{"bitrate"}, Value: 1000000},
 )
+
+var _ = bustestutil.DescribePoints(openDevices, canbus.ResourceID)

@@ -24,11 +24,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
-	text "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -49,47 +49,52 @@ var _ = Describe("Codec", func() {
 					Key:            v11.XAxisKey("x1"),
 					Label:          "test_3",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 7.5, Upper: 8.5}),
-					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    12.5,
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 10.5, Upper: 11.5}),
+					ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+					TickSpacing:    15.5,
 					Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 				},
 				Y1: v11.YAxis{
 					Key:            v11.YAxisKey("y1"),
-					Label:          "test_17",
+					Label:          "test_20",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 21.5, Upper: 22.5}),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 27.5, Upper: 28.5}),
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    26.5,
+					TickSpacing:    32.5,
 				},
 				Y2: v11.YAxis{
 					Key:            v11.YAxisKey("y1"),
-					Label:          "test_29",
+					Label:          "test_35",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 33.5, Upper: 34.5}),
-					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    38.5,
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567826")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567828")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 42.5, Upper: 43.5}),
+					ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+					TickSpacing:    47.5,
 				},
 				Y3: v11.YAxis{
 					Key:            v11.YAxisKey("y1"),
-					Label:          "test_41",
+					Label:          "test_50",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 45.5, Upper: 46.5}),
-					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    50.5,
-				},
-				Y4: v11.YAxis{
-					Key:            v11.YAxisKey("y1"),
-					Label:          "test_53",
-					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567835")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837")}}),
 					Bounds:         new(spatial.ClosedBounds{Lower: 57.5, Upper: 58.5}),
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
 					TickSpacing:    62.5,
+				},
+				Y4: v11.YAxis{
+					Key:            v11.YAxisKey("y1"),
+					Label:          "test_65",
+					LabelDirection: spatial.Direction("x"),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567844")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567846")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 72.5, Upper: 73.5}),
+					ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+					TickSpacing:    77.5,
 				},
 			}),
 			Entry("zero values", v11.Axes{
@@ -97,7 +102,8 @@ var _ = Describe("Codec", func() {
 					Key:            v11.XAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -107,7 +113,8 @@ var _ = Describe("Codec", func() {
 					Key:            v11.YAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -116,7 +123,8 @@ var _ = Describe("Codec", func() {
 					Key:            v11.YAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -125,7 +133,8 @@ var _ = Describe("Codec", func() {
 					Key:            v11.YAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -134,7 +143,8 @@ var _ = Describe("Codec", func() {
 					Key:            v11.YAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -221,14 +231,18 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v11.LinePlot{
-				Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:  "test_2",
-				Title: v11.Title{Level: text.Level("h1"), Visible: true},
+				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name: "test_2",
+				Title: v11.Title{
+					TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+					TextColor: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+					Visible:   false,
+				},
 				Legend: v11.Legend{
-					Hidden: true,
+					Hidden: false,
 					Position: spatial.StickyXY{
-						X: 9.5,
-						Y: 10.5,
+						X: 12.5,
+						Y: 13.5,
 						Root: spatial.CornerLocation{
 							X: spatial.XLocation("left"),
 							Y: spatial.YLocation("top"),
@@ -237,98 +251,107 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Channels: v11.Channels{
-					X1: new(channel.Key(19)),
-					Y1: []channel.Key{channel.Key(20)},
-					Y2: []channel.Key{channel.Key(21)},
-					Y3: []channel.Key{channel.Key(22)},
-					Y4: []channel.Key{channel.Key(23)},
+					X1: new(channel.Key(22)),
+					Y1: []channel.Key{channel.Key(23)},
+					Y2: []channel.Key{channel.Key(24)},
+					Y3: []channel.Key{channel.Key(25)},
+					Y4: []channel.Key{channel.Key(26)},
 				},
 				Ranges: []ranger.Ref{
 					{Variant: ranger.KeyRef{
-						Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
-						T0:    new(telem.TimeStamp(26)),
-						Color: new(colorv0.Ref{Variant: colorv0.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b")}}),
+						Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
+						T0:    new(telem.TimeStamp(29)),
+						Color: new(colorv0.Ref{Variant: colorv0.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781e")}}),
 					}},
 				},
 				Axes: v11.Axes{
 					X1: v11.XAxis{
 						Key:            v11.XAxisKey("x1"),
-						Label:          "test_31",
+						Label:          "test_34",
 						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
-						Bounds:         new(spatial.ClosedBounds{Lower: 35.5, Upper: 36.5}),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567825")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567827")}}),
+						Bounds:         new(spatial.ClosedBounds{Lower: 41.5, Upper: 42.5}),
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-						TickSpacing:    40.5,
+						TickSpacing:    46.5,
 						Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 					},
 					Y1: v11.YAxis{
 						Key:            v11.YAxisKey("y1"),
-						Label:          "test_45",
+						Label:          "test_51",
 						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
-						Bounds:         new(spatial.ClosedBounds{Lower: 49.5, Upper: 50.5}),
-						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-						TickSpacing:    54.5,
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567836")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567838")}}),
+						Bounds:         new(spatial.ClosedBounds{Lower: 58.5, Upper: 59.5}),
+						ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+						TickSpacing:    63.5,
 					},
 					Y2: v11.YAxis{
 						Key:            v11.YAxisKey("y1"),
-						Label:          "test_57",
+						Label:          "test_66",
 						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
-						Bounds:         new(spatial.ClosedBounds{Lower: 61.5, Upper: 62.5}),
-						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-						TickSpacing:    66.5,
-					},
-					Y3: v11.YAxis{
-						Key:            v11.YAxisKey("y1"),
-						Label:          "test_69",
-						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567845")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567847")}}),
 						Bounds:         new(spatial.ClosedBounds{Lower: 73.5, Upper: 74.5}),
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
 						TickSpacing:    78.5,
 					},
-					Y4: v11.YAxis{
+					Y3: v11.YAxis{
 						Key:            v11.YAxisKey("y1"),
 						Label:          "test_81",
 						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
-						Bounds:         new(spatial.ClosedBounds{Lower: 85.5, Upper: 86.5}),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567854")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567856")}}),
+						Bounds:         new(spatial.ClosedBounds{Lower: 88.5, Upper: 89.5}),
+						ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+						TickSpacing:    93.5,
+					},
+					Y4: v11.YAxis{
+						Key:            v11.YAxisKey("y1"),
+						Label:          "test_96",
+						LabelDirection: spatial.Direction("x"),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567863")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567865")}}),
+						Bounds:         new(spatial.ClosedBounds{Lower: 103.5, Upper: 104.5}),
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-						TickSpacing:    90.5,
+						TickSpacing:    108.5,
 					},
 				},
 				Lines: []v11.Line{
 					{
-						Key:         "test_92",
+						Key:         "test_110",
 						YAxis:       v11.YAxisKey("y1"),
-						YChannel:    channel.Key(95),
-						Label:       new(string("test_95")),
-						Color:       new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567861")}}),
-						StrokeWidth: 98.5,
+						YChannel:    channel.Key(113),
+						Label:       new(string("test_113")),
+						Color:       new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567873")}}),
+						StrokeWidth: 116.5,
 						Aggregation: v11.Aggregation("min_max"),
 						Detail:      v11.Detail("low"),
 					},
 				},
 				Rules: []v11.Rule{
 					{
-						Key:       "test_102",
-						Label:     "test_103",
-						Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567869")}}),
+						Key:       "test_120",
+						Label:     "test_121",
+						Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456787b")}}),
 						Axis:      v11.AxisKey("x1"),
-						LineWidth: 107.5,
-						LineDash:  108.5,
-						Units:     "test_109",
-						Position:  110.5,
+						LineWidth: 125.5,
+						LineDash:  126.5,
+						Units:     "test_127",
+						Position:  128.5,
 					},
 				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456786f"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567881"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567882"))),
 			}),
 			Entry("zero values", v11.LinePlot{
-				Key:   uuid.Nil(),
-				Name:  "",
-				Title: v11.Title{Level: text.Level(""), Visible: false},
+				Key:  uuid.Nil(),
+				Name: "",
+				Title: v11.Title{
+					TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					TextColor: nil,
+					Visible:   false,
+				},
 				Legend: v11.Legend{
 					Hidden: false,
 					Position: spatial.StickyXY{
@@ -351,7 +374,8 @@ var _ = Describe("Codec", func() {
 						Key:            v11.XAxisKey(""),
 						Label:          "",
 						LabelDirection: spatial.Direction(""),
-						LabelLevel:     text.Level(""),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+						LabelColor:     nil,
 						Bounds:         nil,
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 						TickSpacing:    0,
@@ -361,7 +385,8 @@ var _ = Describe("Codec", func() {
 						Key:            v11.YAxisKey(""),
 						Label:          "",
 						LabelDirection: spatial.Direction(""),
-						LabelLevel:     text.Level(""),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+						LabelColor:     nil,
 						Bounds:         nil,
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 						TickSpacing:    0,
@@ -370,7 +395,8 @@ var _ = Describe("Codec", func() {
 						Key:            v11.YAxisKey(""),
 						Label:          "",
 						LabelDirection: spatial.Direction(""),
-						LabelLevel:     text.Level(""),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+						LabelColor:     nil,
 						Bounds:         nil,
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 						TickSpacing:    0,
@@ -379,7 +405,8 @@ var _ = Describe("Codec", func() {
 						Key:            v11.YAxisKey(""),
 						Label:          "",
 						LabelDirection: spatial.Direction(""),
-						LabelLevel:     text.Level(""),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+						LabelColor:     nil,
 						Bounds:         nil,
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 						TickSpacing:    0,
@@ -388,7 +415,8 @@ var _ = Describe("Codec", func() {
 						Key:            v11.YAxisKey(""),
 						Label:          "",
 						LabelDirection: spatial.Direction(""),
-						LabelLevel:     text.Level(""),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+						LabelColor:     nil,
 						Bounds:         nil,
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 						TickSpacing:    0,
@@ -400,14 +428,18 @@ var _ = Describe("Codec", func() {
 				Project: nil,
 			}),
 			Entry("empty collections", v11.LinePlot{
-				Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:  "test_2",
-				Title: v11.Title{Level: text.Level("h1"), Visible: true},
+				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name: "test_2",
+				Title: v11.Title{
+					TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+					TextColor: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+					Visible:   false,
+				},
 				Legend: v11.Legend{
-					Hidden: true,
+					Hidden: false,
 					Position: spatial.StickyXY{
-						X: 9.5,
-						Y: 10.5,
+						X: 12.5,
+						Y: 13.5,
 						Root: spatial.CornerLocation{
 							X: spatial.XLocation("left"),
 							Y: spatial.YLocation("top"),
@@ -416,7 +448,7 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Channels: v11.Channels{
-					X1: new(channel.Key(19)),
+					X1: new(channel.Key(22)),
 					Y1: []channel.Key{},
 					Y2: []channel.Key{},
 					Y3: []channel.Key{},
@@ -426,55 +458,60 @@ var _ = Describe("Codec", func() {
 				Axes: v11.Axes{
 					X1: v11.XAxis{
 						Key:            v11.XAxisKey("x1"),
-						Label:          "test_27",
+						Label:          "test_30",
 						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
-						Bounds:         new(spatial.ClosedBounds{Lower: 31.5, Upper: 32.5}),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567823")}}),
+						Bounds:         new(spatial.ClosedBounds{Lower: 37.5, Upper: 38.5}),
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-						TickSpacing:    36.5,
+						TickSpacing:    42.5,
 						Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 					},
 					Y1: v11.YAxis{
 						Key:            v11.YAxisKey("y1"),
-						Label:          "test_41",
+						Label:          "test_47",
 						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
-						Bounds:         new(spatial.ClosedBounds{Lower: 45.5, Upper: 46.5}),
-						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-						TickSpacing:    50.5,
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567834")}}),
+						Bounds:         new(spatial.ClosedBounds{Lower: 54.5, Upper: 55.5}),
+						ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+						TickSpacing:    59.5,
 					},
 					Y2: v11.YAxis{
 						Key:            v11.YAxisKey("y1"),
-						Label:          "test_53",
+						Label:          "test_62",
 						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
-						Bounds:         new(spatial.ClosedBounds{Lower: 57.5, Upper: 58.5}),
-						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-						TickSpacing:    62.5,
-					},
-					Y3: v11.YAxis{
-						Key:            v11.YAxisKey("y1"),
-						Label:          "test_65",
-						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567841")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567843")}}),
 						Bounds:         new(spatial.ClosedBounds{Lower: 69.5, Upper: 70.5}),
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
 						TickSpacing:    74.5,
 					},
-					Y4: v11.YAxis{
+					Y3: v11.YAxis{
 						Key:            v11.YAxisKey("y1"),
 						Label:          "test_77",
 						LabelDirection: spatial.Direction("x"),
-						LabelLevel:     text.Level("h1"),
-						Bounds:         new(spatial.ClosedBounds{Lower: 81.5, Upper: 82.5}),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567850")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567852")}}),
+						Bounds:         new(spatial.ClosedBounds{Lower: 84.5, Upper: 85.5}),
+						ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+						TickSpacing:    89.5,
+					},
+					Y4: v11.YAxis{
+						Key:            v11.YAxisKey("y1"),
+						Label:          "test_92",
+						LabelDirection: spatial.Direction("x"),
+						LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456785f")}},
+						LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567861")}}),
+						Bounds:         new(spatial.ClosedBounds{Lower: 99.5, Upper: 100.5}),
 						ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-						TickSpacing:    86.5,
+						TickSpacing:    104.5,
 					},
 				},
 				Lines:   []v11.Line{},
 				Rules:   []v11.Rule{},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567859"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456785a"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456786b"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456786c"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -515,6 +552,29 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
+	Describe("Title", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v11.Title) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v11.Title
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v11.Title{
+				TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}},
+				TextColor: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804")}}),
+				Visible:   true,
+			}),
+			Entry("zero values", v11.Title{
+				TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				TextColor: nil,
+				Visible:   false,
+			}),
+		)
+	})
 	Describe("XAxis", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v11.XAxis) {
@@ -530,17 +590,19 @@ var _ = Describe("Codec", func() {
 				Key:            v11.XAxisKey("x1"),
 				Label:          "test_2",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 6.5, Upper: 7.5}),
-				ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
-				TickSpacing:    11.5,
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 9.5, Upper: 10.5}),
+				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
+				TickSpacing:    14.5,
 				Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 			}),
 			Entry("zero values", v11.XAxis{
 				Key:            v11.XAxisKey(""),
 				Label:          "",
 				LabelDirection: spatial.Direction(""),
-				LabelLevel:     text.Level(""),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				LabelColor:     nil,
 				Bounds:         nil,
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 				TickSpacing:    0,
@@ -578,16 +640,18 @@ var _ = Describe("Codec", func() {
 				Key:            v11.YAxisKey("y1"),
 				Label:          "test_2",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 6.5, Upper: 7.5}),
-				ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
-				TickSpacing:    11.5,
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 9.5, Upper: 10.5}),
+				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
+				TickSpacing:    14.5,
 			}),
 			Entry("zero values", v11.YAxis{
 				Key:            v11.YAxisKey(""),
 				Label:          "",
 				LabelDirection: spatial.Direction(""),
-				LabelLevel:     text.Level(""),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				LabelColor:     nil,
 				Bounds:         nil,
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 				TickSpacing:    0,
@@ -602,47 +666,52 @@ func BenchmarkEncodeDecodeAxes(b *testing.B) {
 			Key:            v11.XAxisKey("x1"),
 			Label:          "test_3",
 			LabelDirection: spatial.Direction("x"),
-			LabelLevel:     text.Level("h1"),
-			Bounds:         new(spatial.ClosedBounds{Lower: 7.5, Upper: 8.5}),
-			ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-			TickSpacing:    12.5,
+			LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}},
+			LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")}}),
+			Bounds:         new(spatial.ClosedBounds{Lower: 10.5, Upper: 11.5}),
+			ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+			TickSpacing:    15.5,
 			Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 		},
 		Y1: v11.YAxis{
 			Key:            v11.YAxisKey("y1"),
-			Label:          "test_17",
+			Label:          "test_20",
 			LabelDirection: spatial.Direction("x"),
-			LabelLevel:     text.Level("h1"),
-			Bounds:         new(spatial.ClosedBounds{Lower: 21.5, Upper: 22.5}),
+			LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817")}},
+			LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819")}}),
+			Bounds:         new(spatial.ClosedBounds{Lower: 27.5, Upper: 28.5}),
 			ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-			TickSpacing:    26.5,
+			TickSpacing:    32.5,
 		},
 		Y2: v11.YAxis{
 			Key:            v11.YAxisKey("y1"),
-			Label:          "test_29",
+			Label:          "test_35",
 			LabelDirection: spatial.Direction("x"),
-			LabelLevel:     text.Level("h1"),
-			Bounds:         new(spatial.ClosedBounds{Lower: 33.5, Upper: 34.5}),
-			ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-			TickSpacing:    38.5,
+			LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567826")}},
+			LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567828")}}),
+			Bounds:         new(spatial.ClosedBounds{Lower: 42.5, Upper: 43.5}),
+			ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+			TickSpacing:    47.5,
 		},
 		Y3: v11.YAxis{
 			Key:            v11.YAxisKey("y1"),
-			Label:          "test_41",
+			Label:          "test_50",
 			LabelDirection: spatial.Direction("x"),
-			LabelLevel:     text.Level("h1"),
-			Bounds:         new(spatial.ClosedBounds{Lower: 45.5, Upper: 46.5}),
-			ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-			TickSpacing:    50.5,
-		},
-		Y4: v11.YAxis{
-			Key:            v11.YAxisKey("y1"),
-			Label:          "test_53",
-			LabelDirection: spatial.Direction("x"),
-			LabelLevel:     text.Level("h1"),
+			LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567835")}},
+			LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837")}}),
 			Bounds:         new(spatial.ClosedBounds{Lower: 57.5, Upper: 58.5}),
 			ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
 			TickSpacing:    62.5,
+		},
+		Y4: v11.YAxis{
+			Key:            v11.YAxisKey("y1"),
+			Label:          "test_65",
+			LabelDirection: spatial.Direction("x"),
+			LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567844")}},
+			LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567846")}}),
+			Bounds:         new(spatial.ClosedBounds{Lower: 72.5, Upper: 73.5}),
+			ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+			TickSpacing:    77.5,
 		},
 	}
 	w := orc.NewWriter(0)
@@ -711,14 +780,18 @@ func BenchmarkEncodeDecodeLine(b *testing.B) {
 
 func BenchmarkEncodeDecodeLinePlot(b *testing.B) {
 	seed := v11.LinePlot{
-		Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name:  "test_2",
-		Title: v11.Title{Level: text.Level("h1"), Visible: true},
+		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Name: "test_2",
+		Title: v11.Title{
+			TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+			TextColor: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+			Visible:   false,
+		},
 		Legend: v11.Legend{
-			Hidden: true,
+			Hidden: false,
 			Position: spatial.StickyXY{
-				X: 9.5,
-				Y: 10.5,
+				X: 12.5,
+				Y: 13.5,
 				Root: spatial.CornerLocation{
 					X: spatial.XLocation("left"),
 					Y: spatial.YLocation("top"),
@@ -727,93 +800,98 @@ func BenchmarkEncodeDecodeLinePlot(b *testing.B) {
 			},
 		},
 		Channels: v11.Channels{
-			X1: new(channel.Key(19)),
-			Y1: []channel.Key{channel.Key(20)},
-			Y2: []channel.Key{channel.Key(21)},
-			Y3: []channel.Key{channel.Key(22)},
-			Y4: []channel.Key{channel.Key(23)},
+			X1: new(channel.Key(22)),
+			Y1: []channel.Key{channel.Key(23)},
+			Y2: []channel.Key{channel.Key(24)},
+			Y3: []channel.Key{channel.Key(25)},
+			Y4: []channel.Key{channel.Key(26)},
 		},
 		Ranges: []ranger.Ref{
 			{Variant: ranger.KeyRef{
-				Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
-				T0:    new(telem.TimeStamp(26)),
-				Color: new(colorv0.Ref{Variant: colorv0.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b")}}),
+				Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
+				T0:    new(telem.TimeStamp(29)),
+				Color: new(colorv0.Ref{Variant: colorv0.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781e")}}),
 			}},
 		},
 		Axes: v11.Axes{
 			X1: v11.XAxis{
 				Key:            v11.XAxisKey("x1"),
-				Label:          "test_31",
+				Label:          "test_34",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 35.5, Upper: 36.5}),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567825")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567827")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 41.5, Upper: 42.5}),
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-				TickSpacing:    40.5,
+				TickSpacing:    46.5,
 				Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 			},
 			Y1: v11.YAxis{
 				Key:            v11.YAxisKey("y1"),
-				Label:          "test_45",
+				Label:          "test_51",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 49.5, Upper: 50.5}),
-				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-				TickSpacing:    54.5,
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567836")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567838")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 58.5, Upper: 59.5}),
+				ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+				TickSpacing:    63.5,
 			},
 			Y2: v11.YAxis{
 				Key:            v11.YAxisKey("y1"),
-				Label:          "test_57",
+				Label:          "test_66",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 61.5, Upper: 62.5}),
-				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-				TickSpacing:    66.5,
-			},
-			Y3: v11.YAxis{
-				Key:            v11.YAxisKey("y1"),
-				Label:          "test_69",
-				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567845")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567847")}}),
 				Bounds:         new(spatial.ClosedBounds{Lower: 73.5, Upper: 74.5}),
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
 				TickSpacing:    78.5,
 			},
-			Y4: v11.YAxis{
+			Y3: v11.YAxis{
 				Key:            v11.YAxisKey("y1"),
 				Label:          "test_81",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 85.5, Upper: 86.5}),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567854")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567856")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 88.5, Upper: 89.5}),
+				ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+				TickSpacing:    93.5,
+			},
+			Y4: v11.YAxis{
+				Key:            v11.YAxisKey("y1"),
+				Label:          "test_96",
+				LabelDirection: spatial.Direction("x"),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567863")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567865")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 103.5, Upper: 104.5}),
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-				TickSpacing:    90.5,
+				TickSpacing:    108.5,
 			},
 		},
 		Lines: []v11.Line{
 			{
-				Key:         "test_92",
+				Key:         "test_110",
 				YAxis:       v11.YAxisKey("y1"),
-				YChannel:    channel.Key(95),
-				Label:       new(string("test_95")),
-				Color:       new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567861")}}),
-				StrokeWidth: 98.5,
+				YChannel:    channel.Key(113),
+				Label:       new(string("test_113")),
+				Color:       new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567873")}}),
+				StrokeWidth: 116.5,
 				Aggregation: v11.Aggregation("min_max"),
 				Detail:      v11.Detail("low"),
 			},
 		},
 		Rules: []v11.Rule{
 			{
-				Key:       "test_102",
-				Label:     "test_103",
-				Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567869")}}),
+				Key:       "test_120",
+				Label:     "test_121",
+				Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456787b")}}),
 				Axis:      v11.AxisKey("x1"),
-				LineWidth: 107.5,
-				LineDash:  108.5,
-				Units:     "test_109",
-				Position:  110.5,
+				LineWidth: 125.5,
+				LineDash:  126.5,
+				Units:     "test_127",
+				Position:  128.5,
 			},
 		},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456786f"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567881"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567882"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -856,15 +934,37 @@ func BenchmarkEncodeDecodeRule(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeTitle(b *testing.B) {
+	seed := v11.Title{
+		TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}},
+		TextColor: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804")}}),
+		Visible:   true,
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v11.Title
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeXAxis(b *testing.B) {
 	seed := v11.XAxis{
 		Key:            v11.XAxisKey("x1"),
 		Label:          "test_2",
 		LabelDirection: spatial.Direction("x"),
-		LabelLevel:     text.Level("h1"),
-		Bounds:         new(spatial.ClosedBounds{Lower: 6.5, Upper: 7.5}),
-		ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
-		TickSpacing:    11.5,
+		LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+		LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+		Bounds:         new(spatial.ClosedBounds{Lower: 9.5, Upper: 10.5}),
+		ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
+		TickSpacing:    14.5,
 		Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 	}
 	w := orc.NewWriter(0)
@@ -904,10 +1004,11 @@ func BenchmarkEncodeDecodeYAxis(b *testing.B) {
 		Key:            v11.YAxisKey("y1"),
 		Label:          "test_2",
 		LabelDirection: spatial.Direction("x"),
-		LabelLevel:     text.Level("h1"),
-		Bounds:         new(spatial.ClosedBounds{Lower: 6.5, Upper: 7.5}),
-		ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
-		TickSpacing:    11.5,
+		LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+		LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+		Bounds:         new(spatial.ClosedBounds{Lower: 9.5, Upper: 10.5}),
+		ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
+		TickSpacing:    14.5,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -931,47 +1032,52 @@ func FuzzDecodeAxes(f *testing.F) {
 				Key:            v11.XAxisKey("x1"),
 				Label:          "test_3",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 7.5, Upper: 8.5}),
-				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-				TickSpacing:    12.5,
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 10.5, Upper: 11.5}),
+				ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+				TickSpacing:    15.5,
 				Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 			},
 			Y1: v11.YAxis{
 				Key:            v11.YAxisKey("y1"),
-				Label:          "test_17",
+				Label:          "test_20",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 21.5, Upper: 22.5}),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 27.5, Upper: 28.5}),
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-				TickSpacing:    26.5,
+				TickSpacing:    32.5,
 			},
 			Y2: v11.YAxis{
 				Key:            v11.YAxisKey("y1"),
-				Label:          "test_29",
+				Label:          "test_35",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 33.5, Upper: 34.5}),
-				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-				TickSpacing:    38.5,
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567826")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567828")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 42.5, Upper: 43.5}),
+				ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+				TickSpacing:    47.5,
 			},
 			Y3: v11.YAxis{
 				Key:            v11.YAxisKey("y1"),
-				Label:          "test_41",
+				Label:          "test_50",
 				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
-				Bounds:         new(spatial.ClosedBounds{Lower: 45.5, Upper: 46.5}),
-				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-				TickSpacing:    50.5,
-			},
-			Y4: v11.YAxis{
-				Key:            v11.YAxisKey("y1"),
-				Label:          "test_53",
-				LabelDirection: spatial.Direction("x"),
-				LabelLevel:     text.Level("h1"),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567835")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837")}}),
 				Bounds:         new(spatial.ClosedBounds{Lower: 57.5, Upper: 58.5}),
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
 				TickSpacing:    62.5,
+			},
+			Y4: v11.YAxis{
+				Key:            v11.YAxisKey("y1"),
+				Label:          "test_65",
+				LabelDirection: spatial.Direction("x"),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567844")}},
+				LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567846")}}),
+				Bounds:         new(spatial.ClosedBounds{Lower: 72.5, Upper: 73.5}),
+				ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+				TickSpacing:    77.5,
 			},
 		}
 		w := orc.NewWriter(0)
@@ -986,7 +1092,8 @@ func FuzzDecodeAxes(f *testing.F) {
 				Key:            v11.XAxisKey(""),
 				Label:          "",
 				LabelDirection: spatial.Direction(""),
-				LabelLevel:     text.Level(""),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				LabelColor:     nil,
 				Bounds:         nil,
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 				TickSpacing:    0,
@@ -996,7 +1103,8 @@ func FuzzDecodeAxes(f *testing.F) {
 				Key:            v11.YAxisKey(""),
 				Label:          "",
 				LabelDirection: spatial.Direction(""),
-				LabelLevel:     text.Level(""),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				LabelColor:     nil,
 				Bounds:         nil,
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 				TickSpacing:    0,
@@ -1005,7 +1113,8 @@ func FuzzDecodeAxes(f *testing.F) {
 				Key:            v11.YAxisKey(""),
 				Label:          "",
 				LabelDirection: spatial.Direction(""),
-				LabelLevel:     text.Level(""),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				LabelColor:     nil,
 				Bounds:         nil,
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 				TickSpacing:    0,
@@ -1014,7 +1123,8 @@ func FuzzDecodeAxes(f *testing.F) {
 				Key:            v11.YAxisKey(""),
 				Label:          "",
 				LabelDirection: spatial.Direction(""),
-				LabelLevel:     text.Level(""),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				LabelColor:     nil,
 				Bounds:         nil,
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 				TickSpacing:    0,
@@ -1023,7 +1133,8 @@ func FuzzDecodeAxes(f *testing.F) {
 				Key:            v11.YAxisKey(""),
 				Label:          "",
 				LabelDirection: spatial.Direction(""),
-				LabelLevel:     text.Level(""),
+				LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				LabelColor:     nil,
 				Bounds:         nil,
 				ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 				TickSpacing:    0,
@@ -1182,14 +1293,18 @@ func FuzzDecodeLine(f *testing.F) {
 func FuzzDecodeLinePlot(f *testing.F) {
 	{
 		seed := v11.LinePlot{
-			Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:  "test_2",
-			Title: v11.Title{Level: text.Level("h1"), Visible: true},
+			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name: "test_2",
+			Title: v11.Title{
+				TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+				TextColor: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+				Visible:   false,
+			},
 			Legend: v11.Legend{
-				Hidden: true,
+				Hidden: false,
 				Position: spatial.StickyXY{
-					X: 9.5,
-					Y: 10.5,
+					X: 12.5,
+					Y: 13.5,
 					Root: spatial.CornerLocation{
 						X: spatial.XLocation("left"),
 						Y: spatial.YLocation("top"),
@@ -1198,93 +1313,98 @@ func FuzzDecodeLinePlot(f *testing.F) {
 				},
 			},
 			Channels: v11.Channels{
-				X1: new(channel.Key(19)),
-				Y1: []channel.Key{channel.Key(20)},
-				Y2: []channel.Key{channel.Key(21)},
-				Y3: []channel.Key{channel.Key(22)},
-				Y4: []channel.Key{channel.Key(23)},
+				X1: new(channel.Key(22)),
+				Y1: []channel.Key{channel.Key(23)},
+				Y2: []channel.Key{channel.Key(24)},
+				Y3: []channel.Key{channel.Key(25)},
+				Y4: []channel.Key{channel.Key(26)},
 			},
 			Ranges: []ranger.Ref{
 				{Variant: ranger.KeyRef{
-					Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
-					T0:    new(telem.TimeStamp(26)),
-					Color: new(colorv0.Ref{Variant: colorv0.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b")}}),
+					Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
+					T0:    new(telem.TimeStamp(29)),
+					Color: new(colorv0.Ref{Variant: colorv0.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781e")}}),
 				}},
 			},
 			Axes: v11.Axes{
 				X1: v11.XAxis{
 					Key:            v11.XAxisKey("x1"),
-					Label:          "test_31",
+					Label:          "test_34",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 35.5, Upper: 36.5}),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567825")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567827")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 41.5, Upper: 42.5}),
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    40.5,
+					TickSpacing:    46.5,
 					Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 				},
 				Y1: v11.YAxis{
 					Key:            v11.YAxisKey("y1"),
-					Label:          "test_45",
+					Label:          "test_51",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 49.5, Upper: 50.5}),
-					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    54.5,
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567836")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567838")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 58.5, Upper: 59.5}),
+					ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+					TickSpacing:    63.5,
 				},
 				Y2: v11.YAxis{
 					Key:            v11.YAxisKey("y1"),
-					Label:          "test_57",
+					Label:          "test_66",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 61.5, Upper: 62.5}),
-					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    66.5,
-				},
-				Y3: v11.YAxis{
-					Key:            v11.YAxisKey("y1"),
-					Label:          "test_69",
-					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567845")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567847")}}),
 					Bounds:         new(spatial.ClosedBounds{Lower: 73.5, Upper: 74.5}),
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
 					TickSpacing:    78.5,
 				},
-				Y4: v11.YAxis{
+				Y3: v11.YAxis{
 					Key:            v11.YAxisKey("y1"),
 					Label:          "test_81",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 85.5, Upper: 86.5}),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567854")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567856")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 88.5, Upper: 89.5}),
+					ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+					TickSpacing:    93.5,
+				},
+				Y4: v11.YAxis{
+					Key:            v11.YAxisKey("y1"),
+					Label:          "test_96",
+					LabelDirection: spatial.Direction("x"),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567863")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567865")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 103.5, Upper: 104.5}),
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    90.5,
+					TickSpacing:    108.5,
 				},
 			},
 			Lines: []v11.Line{
 				{
-					Key:         "test_92",
+					Key:         "test_110",
 					YAxis:       v11.YAxisKey("y1"),
-					YChannel:    channel.Key(95),
-					Label:       new(string("test_95")),
-					Color:       new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567861")}}),
-					StrokeWidth: 98.5,
+					YChannel:    channel.Key(113),
+					Label:       new(string("test_113")),
+					Color:       new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567873")}}),
+					StrokeWidth: 116.5,
 					Aggregation: v11.Aggregation("min_max"),
 					Detail:      v11.Detail("low"),
 				},
 			},
 			Rules: []v11.Rule{
 				{
-					Key:       "test_102",
-					Label:     "test_103",
-					Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567869")}}),
+					Key:       "test_120",
+					Label:     "test_121",
+					Color:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456787b")}}),
 					Axis:      v11.AxisKey("x1"),
-					LineWidth: 107.5,
-					LineDash:  108.5,
-					Units:     "test_109",
-					Position:  110.5,
+					LineWidth: 125.5,
+					LineDash:  126.5,
+					Units:     "test_127",
+					Position:  128.5,
 				},
 			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456786f"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567881"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567882"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1294,9 +1414,13 @@ func FuzzDecodeLinePlot(f *testing.F) {
 	}
 	{
 		seed := v11.LinePlot{
-			Key:   uuid.Nil(),
-			Name:  "",
-			Title: v11.Title{Level: text.Level(""), Visible: false},
+			Key:  uuid.Nil(),
+			Name: "",
+			Title: v11.Title{
+				TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				TextColor: nil,
+				Visible:   false,
+			},
 			Legend: v11.Legend{
 				Hidden: false,
 				Position: spatial.StickyXY{
@@ -1319,7 +1443,8 @@ func FuzzDecodeLinePlot(f *testing.F) {
 					Key:            v11.XAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -1329,7 +1454,8 @@ func FuzzDecodeLinePlot(f *testing.F) {
 					Key:            v11.YAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -1338,7 +1464,8 @@ func FuzzDecodeLinePlot(f *testing.F) {
 					Key:            v11.YAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -1347,7 +1474,8 @@ func FuzzDecodeLinePlot(f *testing.F) {
 					Key:            v11.YAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -1356,7 +1484,8 @@ func FuzzDecodeLinePlot(f *testing.F) {
 					Key:            v11.YAxisKey(""),
 					Label:          "",
 					LabelDirection: spatial.Direction(""),
-					LabelLevel:     text.Level(""),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					LabelColor:     nil,
 					Bounds:         nil,
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 					TickSpacing:    0,
@@ -1375,14 +1504,18 @@ func FuzzDecodeLinePlot(f *testing.F) {
 	}
 	{
 		seed := v11.LinePlot{
-			Key:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:  "test_2",
-			Title: v11.Title{Level: text.Level("h1"), Visible: true},
+			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name: "test_2",
+			Title: v11.Title{
+				TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+				TextColor: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+				Visible:   false,
+			},
 			Legend: v11.Legend{
-				Hidden: true,
+				Hidden: false,
 				Position: spatial.StickyXY{
-					X: 9.5,
-					Y: 10.5,
+					X: 12.5,
+					Y: 13.5,
 					Root: spatial.CornerLocation{
 						X: spatial.XLocation("left"),
 						Y: spatial.YLocation("top"),
@@ -1391,7 +1524,7 @@ func FuzzDecodeLinePlot(f *testing.F) {
 				},
 			},
 			Channels: v11.Channels{
-				X1: new(channel.Key(19)),
+				X1: new(channel.Key(22)),
 				Y1: []channel.Key{},
 				Y2: []channel.Key{},
 				Y3: []channel.Key{},
@@ -1401,55 +1534,60 @@ func FuzzDecodeLinePlot(f *testing.F) {
 			Axes: v11.Axes{
 				X1: v11.XAxis{
 					Key:            v11.XAxisKey("x1"),
-					Label:          "test_27",
+					Label:          "test_30",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 31.5, Upper: 32.5}),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567823")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 37.5, Upper: 38.5}),
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    36.5,
+					TickSpacing:    42.5,
 					Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 				},
 				Y1: v11.YAxis{
 					Key:            v11.YAxisKey("y1"),
-					Label:          "test_41",
+					Label:          "test_47",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 45.5, Upper: 46.5}),
-					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    50.5,
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567834")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 54.5, Upper: 55.5}),
+					ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+					TickSpacing:    59.5,
 				},
 				Y2: v11.YAxis{
 					Key:            v11.YAxisKey("y1"),
-					Label:          "test_53",
+					Label:          "test_62",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 57.5, Upper: 58.5}),
-					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    62.5,
-				},
-				Y3: v11.YAxis{
-					Key:            v11.YAxisKey("y1"),
-					Label:          "test_65",
-					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567841")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567843")}}),
 					Bounds:         new(spatial.ClosedBounds{Lower: 69.5, Upper: 70.5}),
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
 					TickSpacing:    74.5,
 				},
-				Y4: v11.YAxis{
+				Y3: v11.YAxis{
 					Key:            v11.YAxisKey("y1"),
 					Label:          "test_77",
 					LabelDirection: spatial.Direction("x"),
-					LabelLevel:     text.Level("h1"),
-					Bounds:         new(spatial.ClosedBounds{Lower: 81.5, Upper: 82.5}),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567850")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567852")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 84.5, Upper: 85.5}),
+					ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
+					TickSpacing:    89.5,
+				},
+				Y4: v11.YAxis{
+					Key:            v11.YAxisKey("y1"),
+					Label:          "test_92",
+					LabelDirection: spatial.Direction("x"),
+					LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456785f")}},
+					LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567861")}}),
+					Bounds:         new(spatial.ClosedBounds{Lower: 99.5, Upper: 100.5}),
 					ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
-					TickSpacing:    86.5,
+					TickSpacing:    104.5,
 				},
 			},
 			Lines:   []v11.Line{},
 			Rules:   []v11.Rule{},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567859"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456785a"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456786b"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456786c"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1536,16 +1674,64 @@ func FuzzDecodeRule(f *testing.F) {
 	})
 }
 
+func FuzzDecodeTitle(f *testing.F) {
+	{
+		seed := v11.Title{
+			TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802")}},
+			TextColor: new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804")}}),
+			Visible:   true,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v11.Title{
+			TextStyle: text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+			TextColor: nil,
+			Visible:   false,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v11.Title
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v11.Title
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeXAxis(f *testing.F) {
 	{
 		seed := v11.XAxis{
 			Key:            v11.XAxisKey("x1"),
 			Label:          "test_2",
 			LabelDirection: spatial.Direction("x"),
-			LabelLevel:     text.Level("h1"),
-			Bounds:         new(spatial.ClosedBounds{Lower: 6.5, Upper: 7.5}),
-			ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
-			TickSpacing:    11.5,
+			LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+			LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+			Bounds:         new(spatial.ClosedBounds{Lower: 9.5, Upper: 10.5}),
+			ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
+			TickSpacing:    14.5,
 			Kind:           v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeMode("absolute")}},
 		}
 		w := orc.NewWriter(0)
@@ -1559,7 +1745,8 @@ func FuzzDecodeXAxis(f *testing.F) {
 			Key:            v11.XAxisKey(""),
 			Label:          "",
 			LabelDirection: spatial.Direction(""),
-			LabelLevel:     text.Level(""),
+			LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+			LabelColor:     nil,
 			Bounds:         nil,
 			ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 			TickSpacing:    0,
@@ -1638,10 +1825,11 @@ func FuzzDecodeYAxis(f *testing.F) {
 			Key:            v11.YAxisKey("y1"),
 			Label:          "test_2",
 			LabelDirection: spatial.Direction("x"),
-			LabelLevel:     text.Level("h1"),
-			Bounds:         new(spatial.ClosedBounds{Lower: 6.5, Upper: 7.5}),
-			ManualBounds:   v11.ManualBounds{Lower: true, Upper: false},
-			TickSpacing:    11.5,
+			LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")}},
+			LabelColor:     new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}}),
+			Bounds:         new(spatial.ClosedBounds{Lower: 9.5, Upper: 10.5}),
+			ManualBounds:   v11.ManualBounds{Lower: false, Upper: true},
+			TickSpacing:    14.5,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1654,7 +1842,8 @@ func FuzzDecodeYAxis(f *testing.F) {
 			Key:            v11.YAxisKey(""),
 			Label:          "",
 			LabelDirection: spatial.Direction(""),
-			LabelLevel:     text.Level(""),
+			LabelStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+			LabelColor:     nil,
 			Bounds:         nil,
 			ManualBounds:   v11.ManualBounds{Lower: false, Upper: false},
 			TickSpacing:    0,

@@ -43,11 +43,8 @@ const { round: n, FILLET } = Sketch;
 const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 const dist = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-const sweep = (c: Point, r: number, a0: number, a1: number, count = 24): Point[] =>
-  Array.from({ length: count }, (_, i) => {
-    const a = a0 + ((a1 - a0) * i) / (count - 1);
-    return [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
-  });
+const sweep = (c: Point, r: number, a0: number, a1: number, count?: number): Point[] =>
+  Sketch.arcPoints(c, r, r, a0, a1, count);
 
 // offLine is how far p lies from the line through a and b.
 const offLine = (p: Point, a: Point, b: Point): number => {

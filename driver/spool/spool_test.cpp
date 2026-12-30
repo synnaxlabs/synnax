@@ -1281,6 +1281,30 @@ TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
 #endif
 
 #ifndef _WIN32
+/// @brief it should refuse the frame whose write of the buffer fails, also when the
+/// record of the frame is as long as the file start that the failed write leaves.
+TEST_F(SpoolTest, RefusesTheFrameOfAFailedWriteOfTheFileStartSize) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
+    const x::telem::Frame frame{1, x::telem::Series(std::vector<float>(4, 1.5f))};
+    int written = 0;
+    x::errors::Error err;
+    {
+        x::fs::FileSizeLimit limit(journal::HEADER_SIZE);
+        for (; written < 100000 && !err; written++)
+            err = writer->write(frame);
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_FALSE(writer->kept_last());
+    EXPECT_EQ(spool->refused(), written);
+    EXPECT_EQ(writer->lost(), written - 1);
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_NIL(writer->close());
+    EXPECT_TRUE(spool->segments().empty());
+}
+#endif
+
+#ifndef _WIN32
 /// @brief it should commit from an open reader after a remove of its segment fails.
 /// Windows cannot put a directory at the name of a removed file that a reader holds.
 TEST_F(SpoolTest, CommitsAfterFailedRemove) {
@@ -2529,19 +2553,12 @@ protected:
         all.reserve(this->frames.size());
         for (std::size_t i = 0; i < this->frames.size(); i++)
             all.push_back(this->times(i));
-        return ASSERT_NIL_P(
-            HeldTimes::read(
-                all,
-                [this](const std::uint32_t channel, const x::telem::TimeRange) {
-                    const auto it = this->stored.find(channel);
-                    return std::pair{
-                        it == this->stored.end() ? std::vector<x::telem::Timestamp>{}
-                                                 : it->second,
-                        x::errors::NIL,
-                    };
-                }
-            )
-        );
+        return ASSERT_NIL_P(HeldTimes::read(all, [this](const ChannelBounds &) {
+            return std::pair{
+                StoredTimes(this->stored.begin(), this->stored.end()),
+                x::errors::NIL,
+            };
+        }));
     }
 
     [[nodiscard]] std::vector<MissingRun> missing() const {
@@ -2639,32 +2656,30 @@ TEST_F(HeldTimesTest, SplitsTheSamplesOfAStringChannel) {
 }
 
 /// @brief it should hold only a frame with each of its times on its channel, hold no
-/// frame without a time, and read each channel once over the times of all frames.
+/// frame without a time, and read every channel in one call over the times of all
+/// frames, as each call costs round trips.
 TEST_F(HeldTimesTest, HoldsAFrameWithEachOfItsTimesStored) {
     const auto at = [](const std::int64_t t) { return x::telem::Timestamp(t); };
-    std::map<std::uint32_t, x::telem::TimeRange> reads;
+    std::vector<ChannelBounds> reads;
     const std::vector<std::vector<ChannelTime>> times{
         {{1, at(10), at(10)}, {2, at(10), at(10)}},
         {{1, at(20), at(20)}, {2, at(20), at(20)}},
         {},
     };
     const auto held = ASSERT_NIL_P(
-        HeldTimes::read(
-            times,
-            [&](const std::uint32_t channel, const x::telem::TimeRange bounds) {
-                EXPECT_TRUE(reads.emplace(channel, bounds).second);
-                std::vector<x::telem::Timestamp> stored{at(10)};
-                if (channel == 1) stored.push_back(at(20));
-                return std::pair{stored, x::errors::NIL};
-            }
-        )
+        HeldTimes::read(times, [&](const ChannelBounds &bounds) {
+            reads.push_back(bounds);
+            return std::pair{
+                StoredTimes{{1, {at(10), at(20)}}, {2, {at(10)}}},
+                x::errors::NIL
+            };
+        })
     );
     EXPECT_EQ(held.part(times[0]), HeldPart::ALL);
     EXPECT_EQ(held.part(times[1]), HeldPart::SOME);
     EXPECT_EQ(held.part(times[2]), HeldPart::NONE);
-    ASSERT_EQ(reads.size(), 2);
-    for (const auto &[channel, bounds]: reads)
-        EXPECT_EQ(bounds, (x::telem::TimeRange{at(10), at(21)})) << channel;
+    const x::telem::TimeRange span{at(10), at(21)};
+    ASSERT_EQ(reads, (std::vector<ChannelBounds>{{{1, span}, {2, span}}}));
 }
 
 /// @brief it should return the error of a read.
@@ -2672,11 +2687,8 @@ TEST_F(HeldTimesTest, ReturnsTheErrorOfARead) {
     ASSERT_OCCURRED_AS_P(
         HeldTimes::read(
             {{{1, x::telem::Timestamp(10), x::telem::Timestamp(10)}}},
-            [](const std::uint32_t, const x::telem::TimeRange) {
-                return std::pair{
-                    std::vector<x::telem::Timestamp>{},
-                    x::errors::NOT_FOUND
-                };
+            [](const ChannelBounds &) {
+                return std::pair{StoredTimes{}, x::errors::NOT_FOUND};
             }
         ),
         x::errors::NOT_FOUND

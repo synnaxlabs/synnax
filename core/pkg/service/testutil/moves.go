@@ -173,7 +173,7 @@ func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 	groups := make([]group.Group, len(projects))
 	for i, p := range projects {
 		groups[i] = group.Group{
-			Name:   "moving",
+			Name:   "destination",
 			Parent: new(project.ResourceID(p)),
 			Scope:  m.groupScope(),
 		}

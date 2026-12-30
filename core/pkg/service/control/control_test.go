@@ -99,6 +99,16 @@ func receiveUpdates(
 }
 
 var _ = Describe("Control", func() {
+	Describe("ServiceConfig", func() {
+		It("Should fail to open without a framer and signals", func(ctx SpecContext) {
+			Expect(control.OpenService(ctx, control.ServiceConfig{})).Error().
+				To(MatchError(SatisfyAll(
+					ContainSubstring("framer: must be non-nil"),
+					ContainSubstring("signals: must be non-nil"),
+				)))
+		})
+	})
+
 	Describe("Control channel", func() {
 		It("Should be created as a free, internal, virtual JSON channel", func(
 			ctx SpecContext,
@@ -120,7 +130,7 @@ var _ = Describe("Control", func() {
 		It("Should return the state of a controlled channel", func(ctx SpecContext) {
 			ch := createChannel(ctx, "retrieve_held")
 			w := openWriter(ctx, "philadelphia", ch.Key())
-			Expect(MustSucceed(controlSvc.Retrieve(ctx, ch.Key()))).To(ConsistOf(
+			Expect(controlSvc.Retrieve(ch.Key())).To(ConsistOf(
 				SatisfyAll(
 					HaveField("Subject.Key", Not(BeEmpty())),
 					HaveField("Subject.Name", "philadelphia"),
@@ -129,12 +139,44 @@ var _ = Describe("Control", func() {
 				),
 			))
 			Expect(w.Close()).To(Succeed())
-			Expect(controlSvc.Retrieve(ctx, ch.Key())).To(BeEmpty())
+			Expect(controlSvc.Retrieve(ch.Key())).To(BeEmpty())
 		})
 
 		It("Should omit channels that no subject controls", func(ctx SpecContext) {
 			ch := createChannel(ctx, "retrieve_unheld")
-			Expect(controlSvc.Retrieve(ctx, ch.Key())).To(BeEmpty())
+			Expect(controlSvc.Retrieve(ch.Key())).To(BeEmpty())
+		})
+
+		It("Should return the states of the given channels, and all with none", func(
+			ctx SpecContext,
+		) {
+			var (
+				first  = createChannel(ctx, "retrieve_first").Key()
+				second = createChannel(ctx, "retrieve_second").Key()
+				free   = createChannel(ctx, "retrieve_free").Key()
+				names  = func(keys ...channel.Key) map[channel.Key]string {
+					states := controlSvc.Retrieve(keys...)
+					out := make(map[channel.Key]string, len(states))
+					for _, s := range states {
+						out[s.Resource] = s.Subject.Name
+					}
+					return out
+				}
+			)
+			DeferClose(openWriter(ctx, "boulder", first))
+			DeferClose(openWriter(ctx, "seattle", second))
+			Expect(names(second, free)).To(Equal(map[channel.Key]string{
+				second: "seattle",
+			}))
+			Expect(names(first, second, free)).To(Equal(map[channel.Key]string{
+				first:  "boulder",
+				second: "seattle",
+			}))
+			Expect(names()).To(SatisfyAll(
+				HaveKeyWithValue(first, "boulder"),
+				HaveKeyWithValue(second, "seattle"),
+				Not(HaveKey(free)),
+			))
 		})
 	})
 
@@ -157,6 +199,33 @@ var _ = Describe("Control", func() {
 			Expect(release[0].Transfers).To(HaveLen(1))
 			Expect(release[0].Transfers[0].To).To(BeNil())
 			Expect(release[0].Transfers[0].From.Resource).To(Equal(ch.Key()))
+		})
+
+		It("Should publish a takeover with the subjects on both sides", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, "publish_takeover")
+			responses := openControlStreamer(ctx)
+			open := func(name string, authority xcontrol.Authority) {
+				GinkgoHelper()
+				DeferClose(MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          telem.SecondTS,
+					Authorities:    []xcontrol.Authority{authority},
+					ControlSubject: xcontrol.Subject{Name: name},
+				})))
+			}
+			open("boulder", 10)
+			receiveUpdates(responses)
+			open("seattle", 20)
+			Expect(receiveUpdates(responses)).To(HaveExactElements(
+				HaveField("Transfers", HaveExactElements(SatisfyAll(
+					HaveField("From.Subject.Name", "boulder"),
+					HaveField("To.Subject.Name", "seattle"),
+					HaveField("To.Resource", ch.Key()),
+					HaveField("To.Authority", xcontrol.Authority(20)),
+				))),
+			))
 		})
 	})
 })

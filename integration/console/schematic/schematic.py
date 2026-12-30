@@ -29,6 +29,7 @@ from console.schematic.symbol import (
     disable_editing,
     edit_toggle,
     enable_editing,
+    open_properties_form_tab,
 )
 from x.control import Authority
 from x.spatial import OuterLocation
@@ -122,16 +123,6 @@ class Schematic(ConsolePage):
             symbol.shift_click()
         self.layout.show_visualization_toolbar()
         self.page.get_by_role("tab", name="Properties", exact=True).click()
-
-    def open_selection_tab(self, tab: str) -> None:
-        """Open a tab of the properties of the selection.
-
-        :param tab: The key of the tab, such as "arrange", "style", or "label".
-        """
-        # The toolbar has its own Control tab, which renders before the form's.
-        locator = self.page.locator(f"[data-tab-key='{tab}']").last
-        locator.wait_for(state="visible", timeout=5000)
-        click_past(locator)
 
     def _open_toolbar_tab(self, name: str) -> None:
         """Open a tab of the toolbar from the toolbar's own tab bar, because the symbols
@@ -408,7 +399,7 @@ class Schematic(ConsolePage):
         :param button: The name of the button, such as "Align symbols left".
         """
         self.select(symbols)
-        self.open_selection_tab("arrange")
+        open_properties_form_tab(self.page, "arrange")
         click_past(self.page.get_by_role("button", name=button, exact=True))
 
     def connect_symbols(
@@ -509,7 +500,7 @@ class Schematic(ConsolePage):
     def _open_edge_style(self) -> None:
         self.layout.show_visualization_toolbar()
         self._open_toolbar_tab("Properties")
-        self.open_selection_tab("style")
+        open_properties_form_tab(self.page, "style")
 
     def get_edge_variant(self) -> str:
         """Get the variant of the currently selected edge from the properties panel.

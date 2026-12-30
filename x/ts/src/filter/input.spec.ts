@@ -34,7 +34,7 @@ describe("filter input", () => {
     });
 
     it("should reject an unknown operator", () => {
-      expect(() => keyZ.parse({ gt: 1 })).toThrow();
+      expect(() => keyZ.parse({ gt: 1 })).toThrow(z.ZodError);
     });
   });
 
@@ -80,7 +80,7 @@ describe("filter input", () => {
     });
 
     it("should reject a list", () => {
-      expect(() => filter.boolInputZ.parse([true])).toThrow();
+      expect(() => filter.boolInputZ.parse([true])).toThrow(z.ZodError);
     });
 
     it("should report a value that is not a boolean", () => {
@@ -175,6 +175,26 @@ describe("filter input", () => {
 
     it("should report a value that is not an object", () => {
       expect(() => zod.parse(inputZ, "x")).toThrow('× expected object, received "x"');
+    });
+  });
+
+  describe("fieldsInputZ", () => {
+    const inputZ = filter.fieldsInputZ(
+      { name: filter.stringInputZ.exactOptional(), limit: z.number().optional() },
+      ["name"],
+    );
+
+    it("should move the named fields into where", () => {
+      expect(inputZ.parse({ name: "a", limit: 2 })).toEqual({
+        where: { name: { eq: "a" } },
+        limit: 2,
+      });
+    });
+
+    it("should reject an unknown key", () => {
+      expect(() => zod.parse(inputZ, { nam: "a" })).toThrow(
+        '✗ "nam": "a"  × unexpected key',
+      );
     });
   });
 

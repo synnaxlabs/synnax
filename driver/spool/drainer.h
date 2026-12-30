@@ -19,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "client/cpp/framer/framer.h"
@@ -87,19 +88,17 @@ struct DrainerConfig {
         [](const Losses &, const std::vector<BadSegment> &) {};
 };
 
-/// @brief reads the times of the samples that the Core stores on a channel within
-/// bounds.
+/// @brief reads the times of the samples that the Core stores on each channel of
+/// bounds, within its range.
 /// @param client the client that reads the samples.
-/// @param channel the key of the channel.
-/// @param type the data type of the channel.
-/// @param bounds the time range to read.
+/// @param bounds the time range to read of each channel.
+/// @param types the data type of each channel of bounds.
 /// @param canceler ends the read from another thread with x::errors::CANCELLED.
-/// @returns the times in order, and the error of the read.
-std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_times(
+/// @returns the times of each channel in order, and the error of the read.
+std::pair<StoredTimes, x::errors::Error> read_times(
     const synnax::framer::Client &client,
-    std::uint32_t channel,
-    const x::telem::DataType &type,
-    x::telem::TimeRange bounds,
+    const ChannelBounds &bounds,
+    const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
     const std::shared_ptr<freighter::Canceler> &canceler = nullptr
 );
 

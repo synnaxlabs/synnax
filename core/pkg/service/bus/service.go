@@ -21,6 +21,7 @@ import (
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/content"
@@ -95,6 +96,19 @@ type ServiceConfig[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	//
 	// [REQUIRED]
 	WriteDevice func(cfg PW) *uuid.UUID
+	// DeviceID returns the resource ID of the device with key.
+	//
+	// [REQUIRED]
+	DeviceID func(key uuid.UUID) resource.ID
+	// DeviceName returns the name of the device with key, read through snap, which
+	// starts the names of the channels that a deploy makes.
+	//
+	// [REQUIRED]
+	DeviceName func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+	) (string, error)
 	// HashDevice writes to h how the Driver connects to the device with key, read
 	// through snap, so an edit to the connection changes the config hash of each task
 	// on the device. The Driver reads the device only when it configures the task. key
@@ -149,6 +163,9 @@ type ServiceConfig[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	//
 	// [OPTIONAL]
 	Unframed bool
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -176,6 +193,8 @@ func (c ServiceConfig[R, W, PR, PW]) Override(
 	c.Targets = override.Nil(c.Targets, other.Targets)
 	c.ReadDevice = override.Nil(c.ReadDevice, other.ReadDevice)
 	c.WriteDevice = override.Nil(c.WriteDevice, other.WriteDevice)
+	c.DeviceID = override.Nil(c.DeviceID, other.DeviceID)
+	c.DeviceName = override.Nil(c.DeviceName, other.DeviceName)
 	c.HashDevice = override.Nil(c.HashDevice, other.HashDevice)
 	c.DeviceTables = override.Slice(c.DeviceTables, other.DeviceTables)
 	c.CheckRead = override.Nil(c.CheckRead, other.CheckRead)
@@ -202,6 +221,8 @@ func (c ServiceConfig[R, W, PR, PW]) Validate() error {
 	v.NotNil("targets", c.Targets)
 	v.NotNil("read_device", c.ReadDevice)
 	v.NotNil("write_device", c.WriteDevice)
+	v.NotNil("device_id", c.DeviceID)
+	v.NotNil("device_name", c.DeviceName)
 	v.NotNil("hash_device", c.HashDevice)
 	v.NotEmptySlice("device_tables", c.DeviceTables)
 	return v.Error()
@@ -221,6 +242,7 @@ type Service[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	targets     func(cfg PW) []WriteTarget
 	readDevice  func(cfg PR) *uuid.UUID
 	writeDevice func(cfg PW) *uuid.UUID
+	deviceName  func(context.Context, gorp.Snapshot, uuid.UUID) (string, error)
 	hashDevice  func(context.Context, gorp.Snapshot, *content.Hash, *uuid.UUID) error
 	readCheck   func(context.Context, gorp.Snapshot, PR, config.Keep) error
 	writeCheck  func(context.Context, gorp.Snapshot, PW, config.Keep) error
@@ -253,6 +275,7 @@ func OpenService[
 		targets:     cfg.Targets,
 		readDevice:  cfg.ReadDevice,
 		writeDevice: cfg.WriteDevice,
+		deviceName:  cfg.DeviceName,
 		hashDevice:  cfg.HashDevice,
 		readCheck:   cfg.CheckRead,
 		writeCheck:  cfg.CheckWrite,
@@ -286,10 +309,18 @@ func (s *Service[R, W, PR, PW]) readConfig(
 		HashEntry:        func(c PR, h *content.Hash) { c.HashContent(h) },
 		HashReferences:   s.hashRead,
 		CheckReferences:  s.checkReadStart,
+		CheckUnits:       s.checkReadUnits,
 		DetachReferences: s.detachRead,
 		HashedTables:     slices.Concat(icd.HashedTables(), cfg.DeviceTables),
 		ResolveEntry:     s.resolveRead,
+		Slots:            s.readSlots,
 		ValidateEntry:    func(c PR) error { return c.Validate() },
+		Points: func(c PR) []config.Point {
+			return readPoints(
+				config.DeviceID(cfg.ReadDevice(c), cfg.DeviceID),
+				cfg.Entries(c),
+			)
+		},
 	}
 }
 
@@ -311,7 +342,14 @@ func (s *Service[R, W, PR, PW]) writeConfig(
 		DetachReferences: s.detachWrite,
 		HashedTables:     slices.Concat(icd.HashedTables(), cfg.DeviceTables),
 		ResolveEntry:     s.resolveWrite,
+		Slots:            s.writeSlots,
 		ValidateEntry:    func(c PW) error { return c.Validate() },
+		Points: func(c PW) []config.Point {
+			return writePoints(
+				config.DeviceID(cfg.WriteDevice(c), cfg.DeviceID),
+				cfg.Targets(c),
+			)
+		},
 	}
 }
 
@@ -387,7 +425,7 @@ func (s *Service[R, W, PR, PW]) checkReadStart(
 	if err := s.checkRead(ctx, snap, cfg, nil); err != nil {
 		return err
 	}
-	if err := s.reads.CheckBound(ctx, snap, s.readsOf(cfg)); err != nil {
+	if err := s.reads.CheckStart(ctx, snap, s.readsOf(cfg)); err != nil {
 		return err
 	}
 	if s.readStart != nil {
@@ -396,6 +434,16 @@ func (s *Service[R, W, PR, PW]) checkReadStart(
 		}
 	}
 	return s.checkRoutes(ctx, snap, cfg)
+}
+
+// checkReadUnits checks that each scale of cfg, read through snap, takes the unit of
+// its field.
+func (s *Service[R, W, PR, PW]) checkReadUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg PR,
+) error {
+	return s.reads.CheckUnits(ctx, snap, s.readsOf(cfg))
 }
 
 // hashRead writes to h the connection of the device of cfg, the payload of each ICD
