@@ -10,7 +10,6 @@
 
 import pytest
 
-import aws
 from aws import AWS
 
 OLD = "ubuntu-build-bot-i-0f44"
@@ -33,16 +32,11 @@ class Fleet(AWS):
 class TestInstance:
     """Tests for finding the instance that a command goes to."""
 
-    def test_should_pass_over_an_instance_that_a_known_runner_claims(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(aws, "known_runners", lambda: {OLD, f"{OLD}bb"})
-        assert Fleet().instance(OLD)[0] == "i-0f44aa"
-        assert Fleet().instance(f"{OLD}bb")[0] == "i-0f44bb"
+    def test_should_pass_over_an_instance_that_a_known_runner_claims(self) -> None:
+        known = {OLD, f"{OLD}bb"}
+        assert Fleet().instance(OLD, known=known)[0] == "i-0f44aa"
+        assert Fleet().instance(f"{OLD}bb", known=known)[0] == "i-0f44bb"
 
-    def test_should_raise_when_two_instances_match(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(aws, "known_runners", lambda: {OLD})
+    def test_should_raise_when_two_instances_match(self) -> None:
         with pytest.raises(LookupError, match="2 EC2 instances match"):
-            Fleet().instance(OLD)
+            Fleet().instance(OLD, known={OLD})

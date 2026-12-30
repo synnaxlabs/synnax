@@ -10,6 +10,7 @@
 """The EC2 instances behind the runners, SSM to run commands on them, the billing APIs
 cost.py reads, and the Secrets Manager and IAM APIs logins.py needs."""
 
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -18,7 +19,6 @@ import synnax as sy
 from botocore.config import Config
 
 from common import claim, matching_instances
-from registry import known_runners
 
 # Region to the abbreviation used in channel names.
 REGIONS = {"us-east-1": "use1", "us-east-2": "use2"}
@@ -93,13 +93,14 @@ class AWS:
                             sizes[iid] = sizes.get(iid, 0) + v["Size"]
         return sizes
 
-    def instance(self, runner: str) -> tuple[str, dict]:
+    def instance(self, runner: str, *, known: Collection[str]) -> tuple[str, dict]:
         """The instance behind a runner: its id and its instances() entry.
 
+        :param known: The names of all runners, of which a full one claims its instance.
         :raises LookupError: when no instance or more than one matches the runner.
         """
         found = self.instances()
-        claim(known_runners(), found=found)
+        claim(known, found=found)
         matches = matching_instances(runner, found=found)
         if len(matches) != 1:
             raise LookupError(f"{len(matches)} EC2 instances match {runner}")

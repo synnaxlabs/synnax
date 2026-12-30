@@ -125,7 +125,6 @@ from common import (
     Writes,
     add_connection_args,
     channel_name,
-    claim,
     command_channels,
     connect,
     ec2_channels,
@@ -311,9 +310,8 @@ class Controller:
         # An instance the read finds running still ran at the start of the read.
         found_at = sy.TimeStamp.now()
         (listed, labels), found = self.fetch()
-        self.runners.add(labels)
+        self.runners.add(labels, found=found)
         labels = self.runners.labels()
-        claim(labels, found=found)
         self.report_clashes(found)
         status = fleet_status(listed, labels=labels, found=found)
         cost = self.cost.step(
@@ -592,7 +590,7 @@ def main() -> None:
     )
     aws = AWS()
     runners = RunnerRegistry()
-    runners.add(github.runner_status()[1])
+    runners.add(github.runner_status()[1], found=aws.instances())
     cost = Cost(log=log, aws=aws)
     cost.create_state(client, known=runners.snapshot())
     resync_pool = ThreadPoolExecutor(1)

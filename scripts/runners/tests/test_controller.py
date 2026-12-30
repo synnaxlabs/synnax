@@ -198,6 +198,16 @@ class Fleet(AWS):
         }
 
 
+def bot(state: str) -> dict:
+    return {
+        "region": "us-east-2",
+        "state": state,
+        "running": state == "running",
+        "launched": sy.TimeStamp.now() - sy.TimeSpan.HOUR,
+        "tags": {"RunnerOS": "ubuntu"},
+    }
+
+
 class TestCycle:
     """Tests for what one poll writes to the Core."""
 
@@ -317,15 +327,6 @@ class TestCycle:
         gh: Responses,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        def bot(state: str) -> dict:
-            return {
-                "region": "us-east-2",
-                "state": state,
-                "running": state == "running",
-                "launched": sy.TimeStamp.now() - sy.TimeSpan.HOUR,
-                "tags": {"RunnerOS": "ubuntu"},
-            }
-
         found = {
             "i-0aaa1": bot("running"),
             "i-0aaa2": bot("stopped"),
@@ -333,7 +334,7 @@ class TestCycle:
         }
         monkeypatch.setattr(controller.aws, "instances", lambda: found)
         other = "ubuntu-build-bot-i-0bbb"
-        controller.runners.add({other: {"ubuntu-build-bot"}})
+        controller.runners.add({other: {"ubuntu-build-bot"}}, found=found)
         waiting = [job(i, status="queued") for i in (1, 2)]
         for j in waiting:
             j["labels"] = ["ubuntu-build-bot"]
@@ -343,6 +344,27 @@ class TestCycle:
         assert client.written(channel_name("ec2_cmd", runner=other)) == [True]
         assert client.written(channel_name("ec2_cmd", runner=RUNNER)) == []
         assert client.written(channel_name("gh", runner=RUNNER)) == [IDLE]
+
+    def test_should_log_a_clash_once_each_time_it_starts(
+        self,
+        client: Client,
+        controller: Controller,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        found: dict[str, dict] = {}
+        monkeypatch.setattr(controller.aws, "instances", lambda: found)
+
+        def clashes_after_poll(*running: str) -> int:
+            found.clear()
+            found.update({iid: bot("running") for iid in running})
+            controller.cycle(sy.Timer())
+            lines = [str(line) for line in client.written("log")]
+            return sum(f"{RUNNER} matches more than one" in line for line in lines)
+
+        assert clashes_after_poll("i-0aaa1", "i-0aaa2") == 1
+        assert clashes_after_poll("i-0aaa1", "i-0aaa2") == 1
+        assert clashes_after_poll("i-0aaa1") == 1
+        assert clashes_after_poll("i-0aaa1", "i-0aaa2") == 2
 
 
 class TestScaledStates:
