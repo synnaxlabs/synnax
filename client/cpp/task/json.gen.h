@@ -22,6 +22,7 @@
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/rate.h"
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
@@ -69,6 +70,28 @@ inline x::json::json Tare::to_json() const {
     j["offset"] = this->offset;
     j["input"] = this->input;
     j["time"] = this->time.nanoseconds();
+    return j;
+}
+
+inline ChannelSlot ChannelSlot::parse(x::json::Parser parser) {
+    return ChannelSlot{
+        .path = parser.field<std::vector<std::string>>(
+            "path",
+            std::vector<std::string>{}
+        ),
+        .name = parser.field<std::string>("name", ""),
+        .data_types = parser.field<std::vector<::x::telem::DataType>>(
+            "data_types",
+            std::vector<::x::telem::DataType>{}
+        ),
+    };
+}
+
+inline x::json::json ChannelSlot::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["path"] = this->path;
+    j["name"] = this->name;
+    j["data_types"] = this->data_types;
     return j;
 }
 

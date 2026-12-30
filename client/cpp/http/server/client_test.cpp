@@ -41,29 +41,6 @@ TEST(Client, CreatesServer) {
     ASSERT_EQ(servers[0].address.host, "api.local");
 }
 
-/// @brief it should set the server to the normalized one that the Core stores.
-TEST(Client, CreateSetsStoredServer) {
-    const auto client = new_test_client();
-    auto r = rack::Rack{.name = "http_server_rack"};
-    ASSERT_NIL(client.racks.create(r));
-    const auto ch = create_virtual_channel(
-        client,
-        x::telem::FLOAT64_T,
-        "http_server_valve"
-    );
-    Server srv{.rack = r.key, .name = make_unique_name("API")};
-    srv.address.host = "api.local";
-    srv.writes.push_back(
-        Write{
-            .key = "valve",
-            .request = Request{.method = ::x::http::METHOD_PUT, .path = "valve"},
-            .channel = ch.key,
-        }
-    );
-    ASSERT_NIL(client.http.servers.create(srv));
-    ASSERT_EQ(srv.writes.at(0).request.path, "/valve");
-}
-
 /// @brief it should refuse a server whose base path does not start with a slash.
 TEST(Client, RejectsInvalidServer) {
     const auto client = new_test_client();

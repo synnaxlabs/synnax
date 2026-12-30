@@ -188,6 +188,13 @@ func newTestConfig(chs channels) testConfig {
 		ReadDevice:  func(c *tcp.ReadConfig) *uuid.UUID { return c.Device },
 		WriteDevice: func(c *tcp.WriteConfig) *uuid.UUID { return c.Device },
 		DeviceID:    server.ResourceID,
+		DeviceName: func(
+			context.Context,
+			gorp.Snapshot,
+			uuid.UUID,
+		) (string, error) {
+			return "Main PLC", nil
+		},
 		HashDevice: func(
 			context.Context,
 			gorp.Snapshot,
@@ -256,6 +263,9 @@ var _ = Describe("ServiceConfig", func() {
 		Entry("hash device", func(c *testConfig) {
 			c.HashDevice = nil
 		}, "hash_device: must be non-nil"),
+		Entry("device name", func(c *testConfig) {
+			c.DeviceName = nil
+		}, "device_name: must be non-nil"),
 		Entry("device tables", func(c *testConfig) {
 			c.DeviceTables = nil
 		}, "device_tables: must be non-empty"),

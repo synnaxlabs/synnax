@@ -276,7 +276,7 @@ var _ = Describe("Check: a crash at each disk call of a delete beside a live wri
 			func(ctx SpecContext) {
 				disk := MustSucceed(fault.New(fault.Config{}))
 				im := &partDelImages{disk: disk}
-				r := newLiveRecording(mustOpenDBOnFS(ctx, &partDelFS{FS: disk, im: im}))
+				r := newLiveRecording(mustOpenDBOnFS(ctx, im.over(disk)))
 				r.open(ctx, 0)
 				r.write(ctx, 11)
 				Expect(r.w.Sync(ctx)).To(Succeed())

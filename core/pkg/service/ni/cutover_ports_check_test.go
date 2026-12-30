@@ -10,6 +10,8 @@
 package ni_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -19,6 +21,7 @@ import (
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/telem"
@@ -74,6 +77,16 @@ var _ = DescribeTable("Check: the move keeps an NI device with one port out of r
 				Properties: props,
 			})
 		})).To(Succeed())
+		cfg := v3.AnalogReadConfig{Key: uuid.New(), Channels: []v3.AIChannel{{
+			Variant: v3.AIVoltageChannel{
+				BaseAIChannel: v3.BaseAIChannel{Key: "a", Device: "01BB4F2A"},
+				MinMaxVal:     v3.MinMaxVal{MaxVal: 5},
+				CustomScale: v3.CustomScale{
+					CustomScale: v3.Scale{Variant: v3.NoneScale{}},
+				},
+			},
+		}}}
+		putConfig(ctx, node.DB, &cfg, v3.AnalogReadMigration)
 		svc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:      node.DB,
 			Status:  env.Status,
@@ -88,8 +101,9 @@ var _ = DescribeTable("Check: the move keeps an NI device with one port out of r
 			svc.Devices.NewRetrieve().Entries(&moved).Exec(ctx, node.DB),
 		).To(Succeed())
 		Expect(moved).To(HaveLen(1))
-		Expect(moved[0].AnalogInput.Channels).To(Equal(
-			map[uint16]channel.Key{0: chs[0].Key()},
+		got := getConfig[ni.AnalogReadConfig](ctx, node.DB, cfg.Key)
+		Expect(got.Channels).To(HaveExactElements(
+			HaveField("Variant.Channel", chs[0].Key()),
 		))
 	},
 	Entry("an analog input", "analog_input", "70000", false),

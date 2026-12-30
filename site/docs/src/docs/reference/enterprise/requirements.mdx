@@ -26,15 +26,15 @@ load across more than one Core. Size the computer of the Core for the full workl
 
 ## Operating systems
 
-|                    | Linux                                 | Windows                           | macOS                             |
-| ------------------ | ------------------------------------- | --------------------------------- | --------------------------------- |
-| Core               | x86-64                                | x86-64                            | Apple silicon                     |
-| Core in Docker     | `linux/amd64` image                   | Docker                            | Docker                            |
-| Console app        | No                                    | Windows 11, x86-64                | macOS Sequoia, Apple silicon      |
-| Console in browser | Yes                                   | Yes                               | Yes                               |
-| Standalone Driver  | x86-64, and NI Linux Real-Time x86-64 | x86-64                            | Apple silicon                     |
-| Python client      | Python 3.13 or later                  | Python 3.13 or later              | Python 3.13 or later              |
-| TypeScript client  | Node.js 22.20, 24.5, 26, or later     | Node.js 22.20, 24.5, 26, or later | Node.js 22.20, 24.5, 26, or later |
+|                    | Linux                                 | Windows                           | macOS                              |
+| ------------------ | ------------------------------------- | --------------------------------- | ---------------------------------- |
+| Core               | x86-64                                | x86-64                            | macOS 13.3 or later, Apple silicon |
+| Core in Docker     | `linux/amd64` image                   | Docker                            | Docker                             |
+| Console app        | No                                    | Windows 11, x86-64                | macOS Sequoia, Apple silicon       |
+| Console in browser | Yes                                   | Yes                               | Yes                                |
+| Standalone Driver  | x86-64, and NI Linux Real-Time x86-64 | x86-64                            | macOS 13.3 or later, Apple silicon |
+| Python client      | Python 3.13 or later                  | Python 3.13 or later              | Python 3.13 or later               |
+| TypeScript client  | Node.js 22.20, 24.5, 26, or later     | Node.js 22.20, 24.5, 26, or later | Node.js 22.20, 24.5, 26, or later  |
 
 There are no builds of the Core, the Driver, or the Console app for ARM Linux, Windows
 on ARM, or Intel Macs. On NI Linux Real-Time, the Driver runs only on x86-64 cRIOs. We
@@ -141,7 +141,9 @@ Each sample still reads back exactly as you wrote it:
 
 The Core compresses the samples of a channel after about a week, or as soon as they fill
 a file of 1 GB. So plan the disk for one week at the full size. With less than about 3
-GB free, compression can wait until there is more space.
+GB free, compression can wait until there is more space. On a hard disk that spins, you
+can slow this work with
+[`--background-disk-rate`](/reference/enterprise/cli-reference#start).
 
 To measure instead, record for a day, then
 [find what uses the disk](/reference/client/delete-data#find-what-uses-the-disk). To

@@ -14,49 +14,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::ni::device {
-/// @brief it should round trip a port map keyed by port and line number through JSON.
-TEST(DigitalOutputChannels, RoundTripsLines) {
-    Configuration config{.name = "Module"};
-    config.digital_output[2] = DigitalOutputChannels{
-        .lines = {{7, channel::CommandStatePair{.command = 2, .state = 3}}},
-    };
-    const auto j = config.to_json();
-    ASSERT_EQ(j["digital_output"]["2"]["lines"]["7"]["command"], 2);
-    x::json::Parser parser(j);
-    const auto parsed = Configuration::parse(parser);
-    ASSERT_NIL(parser.error());
-    const auto &port = parsed.digital_output.at(2);
-    ASSERT_EQ(port.lines.at(7).command, 2U);
-    ASSERT_EQ(port.lines.at(7).state, 3U);
-}
-
-/// @brief it should round trip the analog input channels keyed by port number.
-TEST(AnalogInputPorts, RoundTripsChannels) {
-    const AnalogInputPorts ports{.temperature = 2, .channels = {{3, 4}}};
-    const auto parsed = x::testutil::expect_json_round_trip(ports);
-    ASSERT_EQ(parsed.temperature, 2U);
-    ASSERT_EQ(parsed.channels.at(3), 4);
-}
-
-/// @brief it should default the port groups of a configuration that omits them.
-TEST(Configuration, ParsesMissingPortGroups) {
-    x::json::Parser parser(x::json::json{{"name", "Module"}});
-    const auto parsed = Configuration::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.name, "Module");
-    ASSERT_TRUE(parsed.analog_input.channels.empty());
-    ASSERT_FALSE(parsed.analog_input.temperature.has_value());
-    ASSERT_TRUE(parsed.digital_output.empty());
-}
-
-/// @brief it should write an empty object for a port map with no ports.
-TEST(Configuration, SerializesEmptyPortMapsAsObjects) {
-    const auto j = Configuration{}.to_json();
-    ASSERT_TRUE(j["analog_input"]["channels"].is_object());
-    ASSERT_TRUE(j["digital_output"].is_object());
-}
-
-/// @brief it should round trip a device with its port maps through protobuf.
+/// @brief it should round trip a device through protobuf.
 TEST(Device, RoundTripsProto) {
     Device dev{
         .key = x::uuid::create(),
@@ -67,12 +25,6 @@ TEST(Device, RoundTripsProto) {
         .model = "NI 9205",
         .chassis = x::uuid::create(),
         .identifier = "mod1",
-    };
-    dev.analog_input.channels[3] = 4;
-    dev.counter_input[2] = CounterInputChannels{.channel = 9};
-    dev.digital_output[1].lines[255] = channel::CommandStatePair{
-        .command = 13,
-        .state = 14
     };
     dev.hardware = Hardware{
         .analog_inputs = {AnalogInputPort{
@@ -109,12 +61,5 @@ TEST(AnalogInputPort, RejectsUnknownTerminalConfigToProto) {
         port.to_proto(),
         x::errors::Error("unrecognized TerminalConfig value: Bogus")
     );
-}
-
-/// @brief it should reject a line number that does not fit in a byte.
-TEST(DigitalInputChannels, RejectsOutOfRangeLineFromProto) {
-    ::service::ni_device::pb::DigitalInputChannels pb;
-    (*pb.mutable_lines())[256] = 1;
-    ASSERT_OCCURRED_AS_P(DigitalInputChannels::from_proto(pb), x::errors::DECODE);
 }
 }
