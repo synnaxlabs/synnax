@@ -14,6 +14,7 @@ import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { table } from "@/table";
 import { createTestClient, expectDeleted, waitForStreamLive } from "@/testutil";
+import { type text } from "@/text";
 
 const client = createTestClient();
 
@@ -201,6 +202,37 @@ describe("Table", () => {
       });
       expect(cfg.units).toEqual("psi");
       expect(cfg.stalenessTimeout).toEqual(TimeSpan.seconds(7).nanoseconds);
+    });
+
+    test("keeps the look of a cell when its text style is deleted", async () => {
+      const proj = await client.projects.create({ name: `Styles ${id.create()}` });
+      const style = await client.textStyles.create({
+        name: `Style ${id.create()}`,
+        size: 24,
+        weight: 600,
+      });
+      const named: text.Ref = { type: "named", key: style.key };
+      const fixed: text.Ref = { type: "fixed", size: 31, weight: 650 };
+      const t = await client.tables.create({
+        project: proj.key,
+        name: "Styles",
+        rows: [
+          {
+            cells: [
+              { key: "a", config: { variant: "text", textStyle: named } },
+              { key: "b", config: { variant: "readout", textStyle: fixed } },
+            ],
+          },
+        ],
+        columns: [{}, {}],
+      });
+      const retrieved = await client.tables.retrieve(t.key);
+      expect(configOf(retrieved, "a")).toMatchObject({ textStyle: named });
+      expect(configOf(retrieved, "b")).toMatchObject({ textStyle: fixed });
+      await client.textStyles.delete(style.key);
+      await expect
+        .poll(async () => configOf(await client.tables.retrieve(t.key), "a"))
+        .toMatchObject({ textStyle: { type: "fixed", size: 24, weight: 600 } });
     });
 
     test("rejects a cell config that matches no variant", async () => {

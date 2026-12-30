@@ -12,7 +12,7 @@ import {
   type enumeration,
   type Synnax as Client,
   table,
-  type text as ctext,
+  type text as clientText,
 } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { theme } from "@synnaxlabs/lyra/theme";
@@ -50,7 +50,7 @@ interface FontOptions
 type Measure = (value: string, options: FontOptions) => number;
 
 /** Reads the size and the weight that a text draws. */
-type ReadText = (ref: ctext.Ref) => Pick<text.Look, "size" | "weight">;
+type ReadText = (ref: clientText.Ref) => Pick<text.Look, "size" | "weight">;
 
 const useReadText = (): ReadText => {
   const read = Text.useRead();
