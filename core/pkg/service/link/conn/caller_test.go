@@ -42,8 +42,8 @@ type core struct {
 	used, served chan error
 }
 
-// accept is a check that passes.
-func accept(conn.Calls) error { return nil }
+// passes is a check that finds no fault.
+func passes(conn.Calls) error { return nil }
 
 func unchanged(ctx context.Context) context.Context { return ctx }
 
@@ -92,7 +92,7 @@ func (handedListener) Addr() net.Addr { return &net.TCPAddr{} }
 // connect carries requests from calling to serving, and waits until they pass.
 func (c *core) connect(calling, serving *conn.Conn) {
 	GinkgoHelper()
-	go func() { c.used <- c.caller.Use(calling, accept, func() {}) }()
+	go func() { c.used <- c.caller.Use(calling, passes, func() {}) }()
 	go func() { c.served <- c.lis.Serve(serving, unchanged) }()
 	Eventually(func() error {
 		_, err := c.post(context.Background(), "/ping")
@@ -300,7 +300,7 @@ var _ = Describe("Caller and Listener", func() {
 		})
 		Expect(srv.Serve(l)).To(MatchError(net.ErrClosed))
 		c := startCore(http.NotFoundHandler())
-		go func() { c.used <- c.caller.Use(dialed, accept, func() {}) }()
+		go func() { c.used <- c.caller.Use(dialed, passes, func() {}) }()
 		Eventually(func() (string, error) { return c.post(ctx, "/ping") }).
 			Should(Equal("OPEN"))
 	})
@@ -344,7 +344,7 @@ var _ = Describe("Caller and Listener", func() {
 			}
 		}))
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
-		go func() { c.used <- c.caller.Use(dialed, accept, func() {}) }()
+		go func() { c.used <- c.caller.Use(dialed, passes, func() {}) }()
 		go func() {
 			c.served <- c.lis.Serve(accepted,
 				func(ctx context.Context) context.Context {
