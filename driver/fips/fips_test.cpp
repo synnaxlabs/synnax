@@ -20,14 +20,14 @@
 #endif
 
 #include "gtest/gtest.h"
+#include "openssl/evp.h"
+#include "openssl/provider.h"
 
 #include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/fips/fips.h"
-#include "openssl/evp.h"
-#include "openssl/provider.h"
 
 namespace driver::fips {
 namespace {

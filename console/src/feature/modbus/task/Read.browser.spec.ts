@@ -31,6 +31,7 @@ import {
   createWithHook,
   deployAndAwaitTask,
   expectRedeployTooltip,
+  getAddChannelButton,
   pickChannel,
   preloadForms,
   renderTaskFormTab,
@@ -40,7 +41,7 @@ import {
   selectFromDropdown,
   START_FAILURE,
 } from "@/platform/task/testutil";
-import { findIconButton, getBySelector, getIconButton } from "@/testutil";
+import { findIconButton, getBySelector, getIconButton, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -79,6 +80,22 @@ const createDraft = async (
   });
 
 describe("Read", () => {
+  it("should scroll to the channels in a short pane", async () => {
+    const draft = await createDraft(client, Modbus.Task.READ_SCHEMAS.config.parse({}));
+    await resizePage(1000, 800);
+    await renderRead({ client, taskKey: draft.key });
+    const form = getBySelector<HTMLElement>(document.body, ".console-task-configure");
+    // As the pane of a split does.
+    Object.assign(form.style, { flex: "none", height: "300px" });
+    // Only the form scrolls for a user. The section around the channels clips.
+    getBySelector(form, ":scope > div").scrollTo({ top: 9999, behavior: "instant" });
+    const add = getAddChannelButton();
+    const { x, y, width, height } = add.getBoundingClientRect();
+    // The browser hits the button only where no part of the form clips or covers it.
+    const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+    expect(add.contains(hit)).toBe(true);
+  });
+
   it("should name the device in the redeploy tooltip", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {

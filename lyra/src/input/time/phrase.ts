@@ -20,6 +20,7 @@ import {
 import {
   DAY_MS,
   instantOf,
+  type Span,
   spanAt,
   startOf,
   startOfClockUnit,
@@ -53,8 +54,12 @@ export interface Phrase {
 }
 
 export interface PhraseOptions {
-  /** Reads a time of day with no day as the last one before now, not as today's. */
-  pastTimes?: boolean;
+  /**
+   * Reads a time with no day, a day of the week, and a date with no year as the last
+   * one that started before now. Without it, a time is today's and the others are to
+   * come.
+   */
+  past?: boolean;
 }
 
 /** A time of day with no day. */
@@ -124,7 +129,7 @@ const fixed = (start: TimeStamp, end: TimeStamp = start): FixedSide => ({
 const readDateTime: Reader<Side> = (cursor, ctx) => {
   let time = cursor.attempt(readTime);
   let zone = time == null ? null : readZone(cursor, ctx, true);
-  const date = cursor.attempt((c) => readDate(c, ctx.today));
+  const date = cursor.attempt((c) => readDate(c, ctx.today, ctx.past));
   if (date == null)
     return time == null ? null : { kind: "time", time, zone: zone ?? undefined };
   time ??= cursor.attempt(readTime);
@@ -134,7 +139,7 @@ const readDateTime: Reader<Side> = (cursor, ctx) => {
 };
 
 /** Reads `this time yesterday` or `the same time last week`. */
-const readSameTime: Reader<Side> = (cursor, { nowWall, today }) => {
+const readSameTime: Reader<Side> = (cursor, { nowWall, today, past }) => {
   cursor.word("the");
   if (!cursor.words("this time") && !cursor.words("same time")) return null;
   const time = nowWall - today;
@@ -144,7 +149,7 @@ const readSameTime: Reader<Side> = (cursor, { nowWall, today }) => {
   });
   if (week != null) return { kind: "date", span: spanAt(today, "day", week * 7), time };
   cursor.word("on");
-  const date = readDate(cursor, today);
+  const date = readDate(cursor, today, past);
   return date == null || !isDay(date.span) ? null : { ...date, time };
 };
 
@@ -200,9 +205,19 @@ const readEdge: Reader<Side> = (cursor, ctx) => {
     return { ...fixed(closing ? side.end : side.start), closing };
   }
   if (side.time != null) return null;
-  const at = closing ? side.span.end : side.span.start;
-  const span = { start: at, end: at };
-  return { kind: "date", span, time: 0, closing, zone: side.zone };
+  const { span, repeat, zone } = side;
+  const edgeOf = ({ start, end }: Span): Span => {
+    const at = closing ? end : start;
+    return { start: at, end: at };
+  };
+  return {
+    kind: "date",
+    span: edgeOf(span),
+    repeat: repeat?.moved(edgeOf),
+    time: 0,
+    closing,
+    zone,
+  };
 };
 
 /** Reads `2 hours before noon` or `3 days after monday`. */
@@ -211,9 +226,12 @@ const readShifted: Reader<Side> = (cursor, ctx) => {
   const word = cursor.word("before", "after");
   if (amount == null || word == null) return null;
   const sign = word === "after" ? 1 : -1;
-  const base = readSide(cursor.take(), ctx);
+  let base = readSide(cursor.take(), ctx);
   if (base == null) return null;
   const { elapsed } = amount;
+  // The amount can end after now, so `2 hours after monday 1pm` starts before now.
+  if (base.kind === "date" && !elapsed.isZero)
+    base = settle(base, ctx, ctx.now.sub(signed(elapsed, sign)));
   if (base.kind === "fixed") {
     if (!isElapsed(amount) || !base.start.equals(base.end)) return null;
     return fixed(base.start.add(signed(elapsed, sign)));
@@ -221,9 +239,19 @@ const readShifted: Reader<Side> = (cursor, ctx) => {
   const { time, zone } = base;
   const span = base.kind === "date" ? base.span : spanAt(ctx.today, "day");
   if (time == null && (!elapsed.isZero || !isDay(span))) return null;
-  const start = shift(span.start, amount, sign);
-  if (elapsed.isZero) return { kind: "date", span: spanAt(start, "day"), time, zone };
-  return fixed(instantOf(start + (time ?? 0), zone).add(signed(elapsed, sign)));
+  const shifted = ({ start }: Span): Span => spanAt(shift(start, amount, sign), "day");
+  if (elapsed.isZero) {
+    const repeat = base.kind === "date" ? base.repeat : undefined;
+    return {
+      kind: "date",
+      span: shifted(span),
+      repeat: repeat?.moved(shifted),
+      time,
+      zone,
+    };
+  }
+  const start = instantOf(shifted(span).start + (time ?? 0), zone);
+  return fixed(start.add(signed(elapsed, sign)));
 };
 
 /** Reads the exact forms of the grammar: `now - 1h`, an epoch, an ISO string. */
@@ -262,7 +290,19 @@ const placeTime = ({ time, zone }: TimeSide, ctx: Context): DateSide => {
     zone,
   });
   const today = place(0);
-  return ctx.pastTimes && startOfSide(today).after(ctx.now) ? place(-1) : today;
+  return ctx.past && startOfSide(today).after(ctx.now) ? place(-1) : today;
+};
+
+/** Places a date that comes again on the last one that started at `limit` or before. */
+const settle = (side: DateSide, { past, now }: Context, limit = now): DateSide => {
+  const { repeat, time = 0, zone } = side;
+  const span = past ? repeat?.last(wallOf(limit, zone) - time) : null;
+  return span == null ? side : { ...side, span };
+};
+
+const place = (side: Side, ctx: Context): DateSide | FixedSide => {
+  if (side.kind === "fixed") return side;
+  return side.kind === "time" ? placeTime(side, ctx) : settle(side, ctx);
 };
 
 const startOfSide = (side: DateSide | FixedSide): TimeStamp =>
@@ -279,7 +319,7 @@ const isCalendar = (side: DateSide | FixedSide): boolean =>
   side.kind === "fixed" ? side.calendar === true : side.time == null;
 
 const single = (side: Side, ctx: Context): Phrase => {
-  const placed = side.kind === "time" ? placeTime(side, ctx) : side;
+  const placed = place(side, ctx);
   const start = startOfSide(placed);
   const end = endOfSide(placed);
   return {
@@ -308,6 +348,18 @@ const onDay = (
   return range(instantOf(start, zone), instantOf(end, zone), false);
 };
 
+const onDate = (
+  date: DateSide,
+  times: [number, number],
+  zone: Zone | undefined,
+  isEnd: boolean,
+  ctx: Context,
+): Phrase | null => {
+  const [from, to] = times;
+  const time = isEnd && to <= from ? from - DAY_MS : from;
+  return onDay(settle({ ...date, time, zone }, ctx).span.start, times, zone, isEnd);
+};
+
 const joinTimes = (
   times: [number, number],
   zone: Zone | undefined,
@@ -315,7 +367,7 @@ const joinTimes = (
 ): Phrase | null => {
   const today = todayIn(zone, ctx);
   const phrase = onDay(today, times, zone, false);
-  if (!ctx.pastTimes || phrase == null || phrase.start.beforeEq(ctx.now)) return phrase;
+  if (!ctx.past || phrase == null || phrase.start.beforeEq(ctx.now)) return phrase;
   return onDay(today - DAY_MS, times, zone, false);
 };
 
@@ -331,21 +383,23 @@ const join = (from: Side, to: Side, ctx: Context): Phrase | null => {
   if (from.kind === "time") {
     if (to.kind === "date") {
       if (to.time == null) return null;
-      return onDay(to.span.start, [from.time, to.time], from.zone, true);
+      return onDate(to, [from.time, to.time], from.zone, true, ctx);
     }
-    from = placeTime(from, { ...ctx, pastTimes: true });
+    from = placeTime(from, { ...ctx, past: true });
   }
   if (to.kind === "time") {
     if (from.kind === "date") {
       if (from.time == null) return null;
-      return onDay(from.span.start, [from.time, to.time], from.zone, false);
+      return onDate(from, [from.time, to.time], from.zone, false, ctx);
     }
-    to = placeTime(to, { ...ctx, pastTimes: false });
+    to = placeTime(to, { ...ctx, past: false });
   }
   if (from.kind === "date" && from.repeat != null)
-    if (to.kind === "fixed" || to.repeat == null) {
-      const end = to.kind === "fixed" ? wallOf(to.start) : to.span.start;
-      const span = from.repeat.last(end - (from.time ?? 0));
+    if (to.kind === "date" && to.repeat != null) from = settle(from, ctx);
+    else {
+      const end = startOfSide(to);
+      const limit = ctx.past && end.after(ctx.now) ? ctx.now : end;
+      const span = from.repeat.last(wallOf(limit, from.zone) - (from.time ?? 0));
       if (span == null) return null;
       from = { ...from, span };
     }
@@ -378,7 +432,7 @@ const readFor: PhraseReader = (tokens, ctx) => {
   const length = tokens.slice(at + 1);
   const amount = readAll(length, [readAmount]) ?? clockAmount(textOf(ctx.text, length));
   if (amount == null) return null;
-  const placed = side.kind === "time" ? placeTime(side, ctx) : side;
+  const placed = place(side, ctx);
   const start = startOfSide(placed);
   let end = start;
   if (!isElapsed(amount)) {
@@ -401,15 +455,15 @@ const clockAmount = (text: string): Amount | null => {
 const readDayTimes: PhraseReader = (tokens, ctx) =>
   readAll(tokens, [
     (cursor) => {
-      let day = cursor.attempt((c) => readDate(c, ctx.today));
+      let day = cursor.attempt((c) => readDate(c, ctx.today, ctx.past));
       const isEnd = day == null;
       const times = readTimes(cursor);
       if (times == null) return null;
       let zone = readZone(cursor, ctx, true) ?? undefined;
-      day ??= cursor.attempt((c) => readDate(c, ctx.today));
+      day ??= cursor.attempt((c) => readDate(c, ctx.today, ctx.past));
       zone ??= readZone(cursor, ctx, true) ?? undefined;
       if (day == null) return joinTimes(times, zone, ctx);
-      return isDay(day.span) ? onDay(day.span.start, times, zone, isEnd) : null;
+      return isDay(day.span) ? onDate(day, times, zone, isEnd, ctx) : null;
     },
   ]);
 

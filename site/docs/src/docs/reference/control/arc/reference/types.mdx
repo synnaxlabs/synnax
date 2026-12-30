@@ -201,6 +201,8 @@ func peak() f64 {
 - An operation on two series needs series of the same length. When literals set both
   lengths, as in `[1, 2] + [1]`, different lengths fail to compile with error E2012.
   Other different lengths cause a runtime error.
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side:
+  `"PT-" + ["1", "2"]` gives `["PT-1", "PT-2"]`. Other operators fail.
 - An untyped `[]` takes its element type from its first typed write or use. `e[0] = n`
   with `n i32` gives `series i32`, and `e = [true]` or `not e` gives `series bool`.
   Number literals and arithmetic keep it numeric: `e += 1` then `e += 1.5` is valid. If
