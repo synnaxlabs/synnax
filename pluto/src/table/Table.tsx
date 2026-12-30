@@ -21,7 +21,7 @@ import { CSS } from "@/css";
 import { AddCountControl } from "@/table/AddCountControl";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
-import type { ConfirmLosses } from "@/table/change";
+import type { ChooseList, ConfirmLosses } from "@/table/change";
 import { useClipboard } from "@/table/clipboard";
 import {
   BOLD_COMMAND,
@@ -44,7 +44,6 @@ import { coverageOf, findCellPosition } from "@/table/layout";
 import { Menu } from "@/table/menu";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
-import type { Paste } from "@/table/paste";
 import {
   useColumns,
   useFormats,
@@ -130,7 +129,7 @@ export interface TableProps
    * Asks whether a pasted list of channel names goes in as channels or as text. Without
    * it, the names go in as text.
    */
-  chooseList?: Paste.ChooseList;
+  chooseList?: ChooseList;
 }
 
 export const Table = ({

@@ -245,7 +245,7 @@ const shifts = (items: Array<{ size: number }>, move: Plan): number[] => {
  * one block at their landing. Forward moves go last to first and backward moves first
  * to last, so no step shifts an index that a later step names.
  */
-export const steps = ({ indices, to }: Plan): Array<{ from: number; to: number }> => {
+const steps = ({ indices, to }: Plan): Array<{ from: number; to: number }> => {
   const all = indices.map((from, k) => ({ from, to: to + k }));
   return [
     ...all.filter((s) => s.from < s.to).reverse(),

@@ -1004,12 +1004,14 @@ describe("Table", () => {
       await loadTable(Wrapper, tableKey);
       const content = vi.spyOn(Cell.REGISTRY.readout, "Content");
       const texts = vi.spyOn(aetherTable.Table.prototype, "texts");
-      const { container } = render(
+      const createElement = (selected: string[]) => (
         <Table.Suspended tableKey={tableKey}>
-          <Table.Table editable visible selected={["a"]} {...props} />
-        </Table.Suspended>,
-        { wrapper: Wrapper },
+          <Table.Table editable visible selected={selected} {...props} />
+        </Table.Suspended>
       );
+      const { container, rerender } = render(createElement(["a"]), {
+        wrapper: Wrapper,
+      });
       const copy = (): string | undefined => {
         const data: Record<string, string> = {};
         const el = container.querySelector(".pluto-table");
@@ -1022,6 +1024,7 @@ describe("Table", () => {
         content,
         texts,
         copy,
+        select: (selected: string[]) => rerender(createElement(selected)),
         copyLater: (): string | undefined => {
           vi.advanceTimersByTime(PERIOD);
           return copy();
@@ -1043,6 +1046,16 @@ describe("Table", () => {
         expect(content).not.toHaveBeenCalled();
       },
     );
+
+    it("should give no old number for a cell that comes back in the selection", async () => {
+      const { copy, copyLater, select, send } = await renderNumber();
+      await expect.poll(copyLater).toBe("12.50");
+      select([]);
+      await send(13);
+      select(["a"]);
+      expect(copy()).toBe("");
+      await expect.poll(copyLater).toBe("13.00");
+    });
 
     it("should read no value while the page or the table is hidden", async () => {
       const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);

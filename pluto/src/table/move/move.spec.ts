@@ -43,27 +43,17 @@ const orderOf = ({ indices, to }: Move.Plan): number[] => {
   return [...rest.slice(0, to), ...indices, ...rest.slice(to)];
 };
 
-describe("Move.steps", () => {
+describe("Move.actionsOf", () => {
   it.for(MOVES)("should land rows $indices at $to, and undo", (move) => {
     const state = createTable();
-    const { next, inverse } = table.reduceAll(
-      state,
-      Move.steps(move).map(({ from, to }) =>
-        table.moveRow({ key: state.rows[from].key, to }),
-      ),
-    );
+    const { next, inverse } = table.reduceAll(state, Move.actionsOf(state, "y", move));
     expect(next.rows).toEqual(orderOf(move).map((y) => state.rows[y]));
     expect(table.reduceAll(next, inverse).next).toEqual(state);
   });
 
   it.for(MOVES)("should land columns $indices at $to, and undo", (move) => {
     const state = createTable();
-    const { next, inverse } = table.reduceAll(
-      state,
-      Move.steps(move).map(({ from, to }) =>
-        table.moveCol({ key: state.columns[from].key, to }),
-      ),
-    );
+    const { next, inverse } = table.reduceAll(state, Move.actionsOf(state, "x", move));
     const order = orderOf(move);
     expect(next.columns).toEqual(order.map((x) => state.columns[x]));
     expect(next.rows.map((r) => r.cells)).toEqual(
@@ -72,7 +62,8 @@ describe("Move.steps", () => {
     expect(table.reduceAll(next, inverse).next).toEqual(state);
   });
 
-  it("should return no Move.steps for a block already in place", () => {
-    expect(Move.steps({ indices: [1, 2], to: 1 })).toEqual([]);
+  it("should return no actions for a block already in place", () => {
+    const move = { indices: [1, 2], to: 1 };
+    expect(Move.actionsOf(createTable(), "y", move)).toEqual([]);
   });
 });

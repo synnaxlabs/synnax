@@ -27,6 +27,20 @@ export interface Loss extends xy.XY {
  */
 export type ConfirmLosses = (read: () => Loss[]) => Promise<boolean>;
 
+/** A pasted list in which each line names one channel. */
+export interface NameList {
+  /** How many channels it names. */
+  count: number;
+  /** @returns the content that cells lose when the list goes in as channels. */
+  read: () => Loss[];
+}
+
+/**
+ * Asks whether a pasted list of names goes in as channels or as text.
+ * @returns the answer, or null when the person cancels the paste.
+ */
+export type ChooseList = (list: NameList) => Promise<"channels" | "text" | null>;
+
 interface Placed extends xy.XY, Pick<table.Cell, "key" | "config"> {}
 
 // find returns the cells that show.

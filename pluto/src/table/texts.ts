@@ -18,23 +18,31 @@ const PERIOD = TimeSpan.milliseconds(500);
 
 interface Texts {
   publish: Cell.PublishText;
-  /** Takes the texts that the worker sent. */
-  receive: (drawn: Record<string, string>) => void;
-  textOf: (cellKey: string) => string;
+  /** Takes the texts that the worker sent for the cells. */
+  receive: (cells: string[], texts: Record<string, string>) => void;
+  /** Drops the texts of all but the cells, because no one keeps them up to date. */
+  keep: (cells: string[]) => void;
+  /** @returns the text that a cell shows, or null while it is not known. */
+  textOf: (cellKey: string) => string | null;
 }
 
 const createTexts = (): Texts => {
   const shown = new Map<string, string>();
-  let drawn: Record<string, string> = {};
+  let drawn = new Map<string, string>();
   return {
     publish: (cellKey, text): destructor.Destructor => {
       shown.set(cellKey, text);
       return () => shown.delete(cellKey);
     },
-    receive: (next) => {
-      drawn = next;
+    receive: (cells, texts) => {
+      // The worker leaves out a cell with no value.
+      drawn = new Map(cells.map((key) => [key, texts[key] ?? ""]));
     },
-    textOf: (cellKey) => shown.get(cellKey) ?? drawn[cellKey] ?? "",
+    keep: (cells) => {
+      const kept = new Set(cells);
+      drawn = new Map([...drawn].filter(([key]) => kept.has(key)));
+    },
+    textOf: (cellKey) => shown.get(cellKey) ?? drawn.get(cellKey) ?? null,
   };
 };
 
@@ -57,8 +65,9 @@ export const useTexts = ({
   visible,
   request,
 }: UseTextsProps): UseTextsReturn => {
-  const [{ publish, receive, textOf }] = useState(createTexts);
+  const [{ publish, receive, keep, textOf }] = useState(createTexts);
   useEffect(() => {
+    keep(visible ? cells : []);
     if (!visible || cells.length === 0) return;
     let isPending = false;
     let isOver = false;
@@ -67,7 +76,7 @@ export const useTexts = ({
       isPending = true;
       try {
         const texts = await request(cells);
-        if (!isOver) receive(texts);
+        if (!isOver) receive(cells, texts);
       } catch (err) {
         console.error("failed to read the values of the selected cells", err);
       }
@@ -79,6 +88,6 @@ export const useTexts = ({
       isOver = true;
       clearInterval(timer);
     };
-  }, [cells, visible, request, receive]);
+  }, [cells, visible, request, receive, keep]);
   return { publish, textOf };
 };

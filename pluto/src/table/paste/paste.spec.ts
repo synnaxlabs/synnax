@@ -169,7 +169,7 @@ describe("a paste of text on a table", () => {
       ["two names", "pressure\nflow", ["pressure", "flow"]],
       ["names with an empty line between", "pressure\n\nflow", ["pressure", "flow"]],
       ["one name", "pressure", []],
-      ["a block of two columns", "pressure\tpsi\nflow\tgpm", []],
+      ["a block of two columns", "pressure\tpsi\nlevel\tmm", []],
       ["a list that holds a number", "pressure\n12.5", []],
     ])("should read %s", (_, clipboard, expected) => {
       expect(Paste.namesInList(Paste.parse(clipboard))).toEqual(expected);
@@ -178,11 +178,11 @@ describe("a paste of text on a table", () => {
 
   describe("planOf", () => {
     it("should put each text in its text cell, and add the rows and columns", () => {
-      const plan = paste(EMPTY, "Tank\tpsi\nLine\tgpm", ["b2"]);
+      const plan = paste(EMPTY, "Tank\tpsi\nLine\tmm", ["b2"]);
       expect(shown(EMPTY, plan)).toEqual([
         ["", "", ""],
         ["", "Tank", "psi"],
-        ["", "Line", "gpm"],
+        ["", "Line", "mm"],
       ]);
       expect(plan.cells).toHaveLength(4);
       expect(plan.cells[0]).toBe("b2");
