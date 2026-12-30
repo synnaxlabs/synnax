@@ -106,15 +106,9 @@ func chanArguments(
 		if !ok || decl.Block() == nil {
 			return
 		}
-		positional := fn.Type.Inputs.Positional(fn.Trigger.Target)
 		for _, arg := range given {
-			param, ok := fn.Type.Inputs.Get(arg.Name)
-			if arg.Name == "" {
-				if ok = arg.Index < len(positional); ok {
-					param = positional[arg.Index]
-				}
-			}
-			if !ok || param.Type.Kind != types.KindChan {
+			param, ok := chanParam(fn, arg)
+			if !ok {
 				continue
 			}
 			_, isKey := channelKeyOf(arg.Expr)
@@ -152,6 +146,19 @@ func chanArguments(
 	}
 	walk(a.AST)
 	return args, started
+}
+
+// chanParam returns the chan parameter of fn that takes arg.
+func chanParam(fn *symbol.Symbol, arg symbol.Argument) (types.Param, bool) {
+	param, ok := fn.Type.Inputs.Get(arg.Name)
+	if arg.Name == "" {
+		positional := fn.Type.Inputs.Positional(fn.Trigger.Target)
+		if arg.Index >= len(positional) {
+			return types.Param{}, false
+		}
+		param, ok = positional[arg.Index], true
+	}
+	return param, ok && param.Type.Kind == types.KindChan
 }
 
 // channelKeyOf returns the channel key that expr writes as a whole number.
