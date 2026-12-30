@@ -24,7 +24,7 @@ import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Notifications } from "@/app/notifications";
 import { createCalculation } from "@/feature/channel/testutil";
@@ -92,6 +92,11 @@ const createScanner = async (serverConnected: boolean): Promise<task.Task> => {
 };
 
 describe("Notifications.useForward", () => {
+  beforeAll(async () => {
+    // A Core with no name holds no link.
+    await client.core.rename("Core B");
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
