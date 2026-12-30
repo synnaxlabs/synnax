@@ -103,7 +103,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.zoom(WORK, 1.6);
   await capture.clickToolbarCreate(session);
   const modal = page.locator(capture.MODAL).first();
-  const name = modal.getByPlaceholder("Arc name");
+  const name = modal.getByLabel("Arc name");
   await session.waitFor(name);
   await session.zoom(modal, 1.6);
   await session.hold(400);

@@ -63,7 +63,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
                 autoFocus
                 level="h2"
                 variant="text"
-                placeholder="Channel name"
+                placeholder="Name"
                 aria-label="Channel name"
                 {...p}
               />

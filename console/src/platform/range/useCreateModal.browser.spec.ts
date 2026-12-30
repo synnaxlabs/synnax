@@ -82,7 +82,7 @@ describe("Range.useCreateModal", () => {
     await clickWhenEnabled("Create");
     expect(await screen.findByText("Name is required")).toBeTruthy();
     const name = createTestRangeName(client, "named");
-    fireEvent.change(screen.getByPlaceholderText("Range name"), {
+    fireEvent.change(screen.getByLabelText("Range name"), {
       target: { value: name },
     });
     await clickWhenEnabled("Create");

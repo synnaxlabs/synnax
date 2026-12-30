@@ -117,7 +117,7 @@ const Create = ({
                   autoFocus
                   level="h2"
                   variant="text"
-                  placeholder="Range name"
+                  placeholder="Name"
                   aria-label="Range name"
                   {...p}
                 />

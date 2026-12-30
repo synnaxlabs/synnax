@@ -73,7 +73,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
       <Input.Text
         variant="text"
         level="h1"
-        placeholder="Channel name"
+        placeholder="Name"
         aria-label="Name"
         value={refused?.name ?? ch.name}
         onChange={handleChange}

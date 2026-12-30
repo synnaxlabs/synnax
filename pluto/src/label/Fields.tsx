@@ -32,7 +32,7 @@ export const Fields = (props: FieldsProps): ReactElement => (
     <Form.Field path={createFormPath.name} showLabel={false} padHelpText={false} grow>
       {(p) => (
         <Input.Text
-          placeholder="Label name"
+          placeholder="Name"
           aria-label="Label name"
           full="x"
           {...props}

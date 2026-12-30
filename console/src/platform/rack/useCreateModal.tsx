@@ -54,7 +54,7 @@ const Name = ({ onCreated }: NameProps): ReactElement => {
           variant="text"
           value={name}
           onChange={setName}
-          placeholder="Driver name"
+          placeholder="Name"
           aria-label="Driver name"
           autoFocus
           full="x"

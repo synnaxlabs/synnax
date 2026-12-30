@@ -57,7 +57,7 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   autoFocus: true,
   level: "h2",
   variant: "text",
-  placeholder: "Channel name",
+  placeholder: "Name",
   "aria-label": "Channel name",
 };
 

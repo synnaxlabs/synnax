@@ -293,7 +293,7 @@ describe("project/Splash", () => {
       fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
 
       fireEvent.click(screen.getByText("Create project"));
-      await screen.findByPlaceholderText("Project name");
+      await screen.findByLabelText("Project name");
       fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
       await act(async () => {});
       expect(Session.Project.selectOptionalSelected(store.getState())).toBeUndefined();
@@ -312,7 +312,7 @@ describe("project/Splash", () => {
       const name = `proj-${id.create()}`;
 
       fireEvent.click(await screen.findByText("Create project"));
-      fireEvent.change(await screen.findByPlaceholderText("Project name"), {
+      fireEvent.change(await screen.findByLabelText("Project name"), {
         target: { value: name },
       });
       fireEvent.click(screen.getByRole("button", { name: "Create" }));

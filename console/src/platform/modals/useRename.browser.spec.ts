@@ -106,7 +106,7 @@ describe("Rename", () => {
     await openRename({ title: "Rename Range", label: "Range name" });
     await screen.findByText("Rename Range");
     const input = screen.getByRole("textbox", { name: "Range name" });
-    expect(input).toHaveAttribute("placeholder", "Range name");
+    expect(input).toHaveAttribute("placeholder", "Name");
     expect(input).toBeRequired();
     expect(screen.queryByText("Range name")).toBeNull();
   });

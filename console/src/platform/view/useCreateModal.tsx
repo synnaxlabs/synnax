@@ -94,7 +94,7 @@ const Create = ({
             <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text
-                  placeholder="View name"
+                  placeholder="Name"
                   aria-label="View name"
                   variant="text"
                   autoFocus

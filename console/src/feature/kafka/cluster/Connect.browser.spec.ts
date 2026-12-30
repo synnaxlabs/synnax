@@ -58,7 +58,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
       client,
       analytics,
     });
-    fireEvent.change(await screen.findByPlaceholderText("Cluster name"), {
+    fireEvent.change(await screen.findByPlaceholderText("Name"), {
       target: { value: name },
     });
     fireEvent.click(screen.getByText("Add broker"));

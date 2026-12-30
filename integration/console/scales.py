@@ -36,7 +36,7 @@ class ScaleClient(ResourceClient):
         """
         self._show_page()
         item = self.layout.open_settings_create("Create scale")
-        item.get_by_placeholder("Scale name", exact=True).fill(name)
+        item.get_by_label("Scale name", exact=True).fill(name)
         item.get_by_role("button", name="Create", exact=True).click()
         item.wait_for(state="hidden", timeout=5000)
         return self.wait_for(name, lambda _: True, f"The Core did not create {name}")

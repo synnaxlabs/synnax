@@ -29,7 +29,6 @@ export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
     PropsWithChildren {
   icon: Icon.ReactElement;
   header: string[];
-  namePlaceholder: string;
 }
 
 /**
@@ -44,7 +43,6 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   variant,
   icon,
   header,
-  namePlaceholder,
   reason,
   onCancel,
   onBack,
@@ -57,7 +55,7 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
         <Form.TextField
           path={NAME_PATH}
           showLabel={false}
-          inputProps={{ ...NAME_INPUT_PROPS, placeholder: namePlaceholder }}
+          inputProps={NAME_INPUT_PROPS}
         />
         <Form.Sections>{children}</Form.Sections>
       </Form.Form>
@@ -78,6 +76,7 @@ const NAME_PATH = deep.path<{ name: string }>().name;
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  placeholder: "Name",
   "aria-label": "Name",
   autoFocus: true,
 } as const;

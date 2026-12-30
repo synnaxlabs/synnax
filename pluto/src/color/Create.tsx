@@ -82,7 +82,7 @@ const PaletteEntry = ({ onCreated, onCancel }: PaletteEntryProps): ReactElement 
         >
           {(p) => (
             <Input.Text
-              placeholder="Palette name"
+              placeholder="Name"
               aria-label="Palette name"
               autoFocus
               full="x"

@@ -31,7 +31,7 @@ const path = Secret.createFormPath;
 const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   level: "h2",
   variant: "text",
-  placeholder: "Secret name",
+  placeholder: "Name",
   "aria-label": "Secret name",
 };
 

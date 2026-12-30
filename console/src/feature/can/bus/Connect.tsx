@@ -97,7 +97,6 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
       {...result}
       icon={<Icon.CAN />}
       header={HEADER}
-      namePlaceholder="Bus name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >

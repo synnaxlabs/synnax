@@ -355,7 +355,7 @@ class ProjectClient(ResourceClient):
         """Enter name in the open create project modal, submit it, and wait for the
         modal to close and select the new project."""
         name_input = self.layout.page.locator(
-            ".lyra-modal input[placeholder='Project name']"
+            ".lyra-modal input[aria-label='Project name']"
         )
         name_input.wait_for(state="visible", timeout=5000)
         name_input.fill(name)

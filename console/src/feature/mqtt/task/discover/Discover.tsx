@@ -269,6 +269,7 @@ export const Discover = <E,>({
               await promptTopic({
                 title: "Add topic",
                 label: "Topic",
+                placeholder: "Topic",
                 action: "Add",
                 icon: <Icon.Logo.MQTT />,
               })

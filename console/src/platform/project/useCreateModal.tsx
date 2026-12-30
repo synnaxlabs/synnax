@@ -58,7 +58,7 @@ const Create = ({ close }: Modals.ContentProps<Record<never, never>, void>) => {
           <Form.Field path={path.name} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
-                placeholder="Project name"
+                placeholder="Name"
                 aria-label="Project name"
                 variant="text"
                 autoFocus

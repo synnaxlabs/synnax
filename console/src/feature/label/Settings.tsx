@@ -109,7 +109,7 @@ const CreateLabel = (): ReactElement => {
             <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text
-                  placeholder="Label name"
+                  placeholder="Name"
                   aria-label="Label name"
                   autoFocus
                   full="x"

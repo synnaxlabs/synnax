@@ -31,7 +31,7 @@ class Overview(Surface):
     SECTION_SELECTOR = ".console-section"
     FIELD_SELECTOR = ".console-record-page__field"
     ADD_LINE_SELECTOR = ".console-record-page__add"
-    NAME_SELECTOR = ".console-record-page__name input[placeholder='Range name']"
+    NAME_SELECTOR = ".console-record-page__name input[placeholder='Name']"
 
     def __init__(self, *, layout: LayoutClient, toolbar: Toolbar, explorer: Explorer):
         super().__init__(layout)

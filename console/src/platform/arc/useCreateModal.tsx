@@ -39,7 +39,7 @@ export interface CreateModalParams {
 
 const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   autoFocus: true,
-  placeholder: "Arc name",
+  placeholder: "Name",
   "aria-label": "Arc name",
   level: "h2",
   variant: "text",

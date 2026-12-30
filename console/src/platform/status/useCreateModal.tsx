@@ -59,7 +59,7 @@ const Create = ({ close, statusKey }: Modals.ContentProps<CreateModalParams, voi
               autoFocus: true,
               level: "h2",
               variant: "text",
-              placeholder: "Status name",
+              placeholder: "Name",
               "aria-label": "Status name",
             }}
           />

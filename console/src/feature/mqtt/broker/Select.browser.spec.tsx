@@ -74,6 +74,6 @@ describe("MQTT.Broker.Select", async () => {
     );
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect MQTT broker"));
-    expect(await screen.findByPlaceholderText("Broker name")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Name")).toBeTruthy();
   });
 });

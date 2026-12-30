@@ -71,7 +71,7 @@ const KEY_EXTENSIONS = ["pem", "key"];
 const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   level: "h2",
   variant: "text",
-  placeholder: "Certificate name",
+  placeholder: "Name",
   "aria-label": "Certificate name",
 };
 

@@ -58,7 +58,7 @@ class ArcClient(ResourceClient):
         )
         add_btn.click()
 
-        name_input = self.layout.page.locator("input[placeholder='Arc name']")
+        name_input = self.layout.page.locator("input[aria-label='Arc name']")
         name_input.wait_for(state="visible", timeout=5000)
         name_input.fill(name)
 

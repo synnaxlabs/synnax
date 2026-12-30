@@ -112,7 +112,7 @@ const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
   autoFocus: true,
-  placeholder: "Controller name",
+  placeholder: "Name",
   "aria-label": "Name",
 } as const;
 

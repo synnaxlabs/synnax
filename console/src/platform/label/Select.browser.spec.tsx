@@ -129,7 +129,7 @@ describe("Label.Select", () => {
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
     fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: name },
     });
     rerender(renderField([createdBefore.key, addedMeanwhile.key]));
@@ -158,7 +158,7 @@ describe("Label.Select", () => {
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
     fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: name },
     });
     await act(async () => {
@@ -184,7 +184,7 @@ describe("Label.Select", () => {
       target: { value: name },
     });
     fireEvent.click(await screen.findByText(`Create label "${name}"`));
-    const input = await screen.findByPlaceholderText("Label name");
+    const input = await screen.findByLabelText("Label name");
     expect(input).toHaveProperty("value", name);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -201,7 +201,7 @@ describe("Label.Select", () => {
     const name = createTestLabelName(client);
     await openAndSearch(name);
     fireEvent.click(await screen.findByText(`Create label "${name}"`));
-    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+    fireEvent.change(await screen.findByLabelText("Label name"), {
       target: { value: existing.name },
     });
     await act(async () => {

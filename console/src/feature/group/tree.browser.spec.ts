@@ -131,7 +131,7 @@ describe("group tree item", () => {
       resources: [groupResource(g)],
     });
     fireEvent.click(await screen.findByText("Create channel"));
-    await screen.findByPlaceholderText("Channel name");
+    await screen.findByLabelText("Channel name");
     expect(await screen.findByText(g.name)).toBeTruthy();
   });
 

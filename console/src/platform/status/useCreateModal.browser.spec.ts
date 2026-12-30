@@ -30,7 +30,7 @@ describe("Status.useCreateModal", () => {
   it("should create a status with the entered name, message, and variant, then close", async () => {
     await openModal();
     const name = uniqueName("status");
-    fireEvent.change(screen.getByPlaceholderText("Status name"), {
+    fireEvent.change(screen.getByLabelText("Status name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByPlaceholderText("Message"), {
@@ -52,7 +52,7 @@ describe("Status.useCreateModal", () => {
   it("should show an error at the name field on a Create with no name", async () => {
     await openModal();
     const message = uniqueName("message");
-    const field = screen.getByPlaceholderText("Status name");
+    const field = screen.getByLabelText("Status name");
     fireEvent.change(field, { target: { value: "  " } });
     fireEvent.change(screen.getByPlaceholderText("Message"), {
       target: { value: message },
@@ -78,9 +78,7 @@ describe("Status.useCreateModal", () => {
     });
     await openModal({ statusKey: existing.key });
     await waitFor(() => {
-      expect(screen.getByPlaceholderText<HTMLInputElement>("Status name").value).toBe(
-        name,
-      );
+      expect(screen.getByLabelText<HTMLInputElement>("Status name").value).toBe(name);
       expect(screen.getByPlaceholderText<HTMLInputElement>("Message").value).toBe(
         "original message",
       );

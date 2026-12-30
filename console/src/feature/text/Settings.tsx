@@ -169,7 +169,7 @@ const CreateStyle = (): ReactElement => {
           <Form.Field path={path.name} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
-                placeholder="Text style name"
+                placeholder="Name"
                 aria-label="Text style name"
                 autoFocus
                 full="x"

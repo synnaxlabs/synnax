@@ -31,9 +31,10 @@ export interface RenameParams {
   action?: string;
   allowEmpty?: boolean;
   initialValue?: string;
-  /** Names the field: its placeholder, and its name for a screen reader. Defaults to
-   * "Name". */
+  /** Names the field for a screen reader and in its error. Defaults to "Name". */
   label?: string;
+  /** Shows while the field is empty. Defaults to "Name". */
+  placeholder?: string;
   title?: string;
   icon?: Icon.ReactElement;
   alternative?: RenameAlternative;
@@ -46,6 +47,7 @@ const Rename = ({
   action = "Save",
   allowEmpty = false,
   label = "Name",
+  placeholder = "Name",
   title = "Name",
   initialValue = "",
   icon,
@@ -72,7 +74,7 @@ const Rename = ({
         <Input.Item helpText={error} status={error != null ? "error" : "success"}>
           <Input.Text
             autoFocus
-            placeholder={label}
+            placeholder={placeholder}
             aria-label={label}
             aria-required={!allowEmpty}
             level="h2"

@@ -36,10 +36,6 @@ class ChannelClient(ResourceClient):
     ITEM_PREFIX = "channel:"
     _HEADER = ".console-toolbar__header"
     _SEARCH_FIELD = "input[placeholder='Search channels']"
-    # A channel page has a name input with the same placeholder.
-    _MODAL_NAME_FIELD = (
-        f"{LayoutClient.MODAL_SELECTOR} input[placeholder='Channel name']"
-    )
 
     def __init__(
         self,
@@ -97,7 +93,7 @@ class ChannelClient(ResourceClient):
         virtual: bool,
     ) -> None:
         """Fills the fields of the open create modal for one channel."""
-        self.layout.locator(self._MODAL_NAME_FIELD).fill(name)
+        self.layout.locator("input[aria-label='Channel name']").fill(name)
         if virtual:
             self._select_kind("Virtual")
         self.layout.click_btn("Data type")
@@ -194,7 +190,7 @@ class ChannelClient(ResourceClient):
         """
         self.open_create_calculated_modal()
 
-        name_input = self.layout.locator(self._MODAL_NAME_FIELD)
+        name_input = self.layout.locator("input[aria-label='Channel name']")
         name_input.fill(name)
 
         editor = self.layout.locator(".monaco-editor")
@@ -557,12 +553,12 @@ class ChannelClient(ResourceClient):
     def open_create_modal(self) -> None:
         """Open the Create Channel modal via command palette."""
         self.layout.open_modal("Create channel", selector=self.layout.MODAL_SELECTOR)
-        self.layout.wait_for_selector_visible(self._MODAL_NAME_FIELD)
+        self.layout.wait_for_selector_visible("input[aria-label='Channel name']")
 
     def open_create_calculated_modal(self) -> None:
         """Open the Create Calculated Channel modal via command palette."""
         self.layout.open_modal(
             "Create calculated channel", selector=self.layout.MODAL_SELECTOR
         )
-        self.layout.wait_for_selector_visible(self._MODAL_NAME_FIELD)
+        self.layout.wait_for_selector_visible("input[aria-label='Channel name']")
         self.layout.wait_for_selector_visible(".monaco-editor")

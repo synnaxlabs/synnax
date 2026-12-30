@@ -37,7 +37,7 @@ class TextStyleClient(ResourceClient):
         """
         self._show_page()
         item = self.layout.open_settings_create("Create text style")
-        name_field = item.get_by_placeholder("Text style name", exact=True)
+        name_field = item.get_by_label("Text style name", exact=True)
         name_field.fill(name)
         self._type_size(item, size)
         self.layout.submit_settings_create(item, name_field)

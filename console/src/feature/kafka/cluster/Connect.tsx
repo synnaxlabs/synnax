@@ -180,7 +180,6 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
       {...result}
       icon={<Icon.Logo.Kafka />}
       header={HEADER}
-      namePlaceholder="Cluster name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >

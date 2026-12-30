@@ -129,7 +129,7 @@ const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
   autoFocus: true,
-  placeholder: "Server name",
+  placeholder: "Name",
   "aria-label": "Name",
 } as const;
 

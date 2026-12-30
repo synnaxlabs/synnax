@@ -227,7 +227,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
               autoFocus: true,
               variant: "text",
               level: "h2",
-              placeholder: "Core name",
+              placeholder: "Name",
               grow: true,
             }}
           />

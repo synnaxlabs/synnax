@@ -224,9 +224,9 @@ describe("CAN.Bus.useConnectModal interface list", () => {
     await findOptions();
     await pressEscape();
     expect(screen.queryByRole("listbox")).toBeNull();
-    expect(screen.queryByPlaceholderText("Bus name")).not.toBeNull();
+    expect(screen.queryByPlaceholderText("Name")).not.toBeNull();
     await pressEscape();
-    await waitFor(() => expect(screen.queryByPlaceholderText("Bus name")).toBeNull());
+    await waitFor(() => expect(screen.queryByPlaceholderText("Name")).toBeNull());
     await driver.answered;
   });
 

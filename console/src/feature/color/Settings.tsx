@@ -324,7 +324,7 @@ const NewColorName = ({ onSave, ...rest }: NewColorNameProps): ReactElement => {
   const onKeyDown = Collection.useCreateKeyDown(onSave);
   return (
     <Input.Text
-      placeholder="Color name"
+      placeholder="Name"
       aria-label="Color name"
       autoFocus
       full="x"
@@ -432,7 +432,7 @@ const NewPalette = ({ onCreated }: NewPaletteProps): ReactElement => {
           <Form.Field path={palettePath.name} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
-                placeholder="Palette name"
+                placeholder="Name"
                 aria-label="Palette name"
                 autoFocus
                 full="x"

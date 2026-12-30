@@ -133,8 +133,8 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
           onKeyDown={(e) => {
             if (e.key === "Enter") handleCreate();
           }}
-          placeholder="API key name"
-          aria-label="API key name"
+          placeholder="Name"
+          aria-label="Key name"
           autoFocus
         />
         <Text.Text level="small" color={9}>

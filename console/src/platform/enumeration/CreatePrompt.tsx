@@ -79,7 +79,7 @@ const Create = ({
           >
             {(p) => (
               <Input.Text
-                placeholder="Enumeration name"
+                placeholder="Name"
                 aria-label="Enumeration name"
                 variant="text"
                 autoFocus

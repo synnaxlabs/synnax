@@ -56,15 +56,14 @@ export const NameForm = ({
     }, `Failed to create ${kind}`);
   };
   const onKeyDown = useCreateKeyDown(handleSave);
-  const label = `${strings.capitalize(kind)} name`;
   return (
     <CreateFrame>
       <Flex.Box x align="center" gap="medium">
         <Input.Text
           value={name}
           onChange={setName}
-          placeholder={label}
-          aria-label={label}
+          placeholder="Name"
+          aria-label={`${strings.capitalize(kind)} name`}
           autoFocus
           grow
           onKeyDown={onKeyDown}

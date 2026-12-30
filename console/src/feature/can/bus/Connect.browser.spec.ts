@@ -63,7 +63,7 @@ describe("CAN.Bus.useConnectModal", () => {
 
   it("should start with an empty, focused name", async () => {
     await renderModalOpener(CAN.Bus.useConnectModal, [{}], { client });
-    const name = await screen.findByPlaceholderText("Bus name");
+    const name = await screen.findByPlaceholderText("Name");
     expect(name).toHaveProperty("value", "");
     expect(document.activeElement).toBe(name);
   });
@@ -77,7 +77,7 @@ describe("CAN.Bus.useConnectModal", () => {
       { client, analytics },
     );
     const name = uniqueName("can_bus");
-    fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
+    fireEvent.change(await screen.findByPlaceholderText("Name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByPlaceholderText("can0"), {
@@ -167,7 +167,7 @@ describe("CAN.Bus.useConnectModal", () => {
     await renderModalOpener(CAN.Bus.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
+    fireEvent.change(await screen.findByPlaceholderText("Name"), {
       target: { value: uniqueName("can_bus") },
     });
     fireEvent.change(screen.getByPlaceholderText("can0"), {
@@ -215,7 +215,7 @@ describe("CAN.Bus.useConnectModal", () => {
         [{ rack: rack.key }],
         { client },
       );
-      fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
+      fireEvent.change(await screen.findByPlaceholderText("Name"), {
         target: { value: uniqueName("can_bus") },
       });
       await pickBackend("SocketCAN", name);
@@ -237,7 +237,7 @@ describe("CAN.Bus.useConnectModal", () => {
       await renderModalOpener(CAN.Bus.useConnectModal, [{ rack: rack.key }], {
         client,
       });
-      fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
+      fireEvent.change(await screen.findByPlaceholderText("Name"), {
         target: { value: uniqueName("can_bus") },
       });
       await pickBackend("SocketCAN", name);

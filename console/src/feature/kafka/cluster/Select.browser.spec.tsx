@@ -60,6 +60,6 @@ describe("Kafka.Cluster.Select", async () => {
     );
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect Kafka cluster"));
-    expect(await screen.findByPlaceholderText("Cluster name")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Name")).toBeTruthy();
   });
 });

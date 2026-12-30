@@ -71,7 +71,7 @@ describe("channel/Toolbar", () => {
     await renderChannelToolbar();
     const create = await waitFor(() => getIconButton(document.body, "add"));
     fireEvent.click(create);
-    expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
+    expect(await screen.findByLabelText("Channel name")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Virtual" })).toBeTruthy();
   });
 
@@ -91,7 +91,7 @@ describe("channel/Toolbar", () => {
       getIconButton(document.body, "calculated-channel-create"),
     );
     await act(async () => fireEvent.click(button));
-    expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
+    expect(await screen.findByLabelText("Channel name")).toBeTruthy();
     expect(await screen.findByText("Derivative")).toBeTruthy();
   });
 });

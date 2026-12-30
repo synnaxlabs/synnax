@@ -45,7 +45,7 @@ class SymbolEditor:
 
     def wait_for_form_visible(self) -> None:
         """Wait for the form fields to appear (after SVG upload)."""
-        self.page.locator("input[placeholder='Symbol name']").wait_for(
+        self.page.locator("input[aria-label='Symbol name']").wait_for(
             state="visible", timeout=5000
         )
 
@@ -54,7 +54,7 @@ class SymbolEditor:
         self.modal.wait_for(state="hidden", timeout=5000)
 
     def set_name(self, name: str) -> None:
-        name_input = self.page.locator("input[placeholder='Symbol name']")
+        name_input = self.page.locator("input[aria-label='Symbol name']")
         name_input.fill(name)
 
     def upload_svg(self, svg_path: str) -> None:
@@ -136,7 +136,7 @@ class SymbolEditor:
         "Stroke".
         """
         self._part_rows().nth(part_index).click()
-        self._inspector.get_by_placeholder("Part name").wait_for(
+        self._inspector.get_by_label("Part name", exact=True).wait_for(
             state="visible", timeout=5000
         )
         return self._inspector.get_by_role("button", name=label, exact=True)
@@ -269,7 +269,7 @@ class SymbolEditor:
         """Select the whole drawing in the part tree, so the inspector edits it."""
         self._show_tab("Drawing")
         self.modal.get_by_role("treeitem", name="Whole drawing", exact=True).click()
-        self._inspector.get_by_placeholder("Symbol name").wait_for(
+        self._inspector.get_by_label("Symbol name", exact=True).wait_for(
             state="visible", timeout=5000
         )
 

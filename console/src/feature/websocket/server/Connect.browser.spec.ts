@@ -78,7 +78,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       { client, analytics },
     );
     const name = uniqueName("websocket");
-    fireEvent.change(await screen.findByPlaceholderText("Server name"), {
+    fireEvent.change(await screen.findByPlaceholderText("Name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), {
@@ -152,7 +152,7 @@ describe("WebSocket.Server.useConnectModal", () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(await screen.findByPlaceholderText("Server name"), {
+    fireEvent.change(await screen.findByPlaceholderText("Name"), {
       target: { value: uniqueName("websocket") },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), { target: { value: "   " } });

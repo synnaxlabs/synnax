@@ -43,6 +43,7 @@ const Internal = ({
         initialValue: identifier,
         allowEmpty: false,
         label: "Identifier",
+        placeholder: "Identifier",
         title: "Device.Identifier",
         icon: Icon.resolve(icon),
         validate: (name) => identifierZ.safeParse(name).error?.issues[0].message,
