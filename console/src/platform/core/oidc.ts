@@ -94,7 +94,7 @@ export class UnfinishedLoginError extends errors.createTyped(
 ) {}
 
 /** Raised when the provider returns an error instead of a code. */
-export class RefusedLoginError extends errors.createTyped("console.oidc.refused") {}
+class RefusedLoginError extends errors.createTyped("console.oidc.refused") {}
 
 /**
  * @returns why the provider or the Core refused a provider login, and what to do now.
