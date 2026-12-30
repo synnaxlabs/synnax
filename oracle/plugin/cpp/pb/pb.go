@@ -1732,7 +1732,7 @@ func (p *Plugin) elementConversion(
 			return add + "(item.to_proto());"
 		}
 		fromPB = func(dst string) string {
-			return fmt.Sprintf("%spush_back(%s::from_proto(item));", dst, cppName)
+			return dst + fmt.Sprintf("push_back(%s::from_proto(item));", cppName)
 		}
 		return toPB, fromPB, true
 	}
@@ -1759,9 +1759,9 @@ func primitiveElementConversion(
 			return add + "(item.to_string());"
 		}
 		fromPB = func(dst string) string {
-			return fmt.Sprintf(`auto [v, err] = x::uuid::UUID::parse(item);
+			return `auto [v, err] = x::uuid::UUID::parse(item);
             if (err) return {{}, err};
-            %spush_back(v);`, dst)
+            ` + dst + "push_back(v);"
 		}
 		return toPB, fromPB, true
 	case "bytes":
