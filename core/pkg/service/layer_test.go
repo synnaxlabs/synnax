@@ -1578,7 +1578,7 @@ var _ = Describe("Layer", func() {
 			Expect(l.Setup.Watch(watched, func(s *installation.Setup) {
 				left = s
 				stop()
-			})).To(Succeed())
+			}, func() {})).To(Succeed())
 			return left
 		}
 		It("Should be left while the generated password logs in", func(
