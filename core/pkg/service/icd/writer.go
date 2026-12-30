@@ -57,7 +57,7 @@ func (w Writer) Create(ctx context.Context, ic *ICD) error {
 	if err := ic.Validate(); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, ic); err != nil {
+	if err := w.handled.Take(ctx, w.tx, ic, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, ic); err != nil {

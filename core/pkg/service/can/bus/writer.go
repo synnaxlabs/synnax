@@ -87,7 +87,7 @@ func (w Writer) Create(ctx context.Context, s *Bus) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	if err := w.handled.Take(ctx, w.tx, s); err != nil {
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {

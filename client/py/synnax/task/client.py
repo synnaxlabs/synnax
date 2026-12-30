@@ -126,6 +126,7 @@ class Task:
     tares: Sequence[Tare]
     status: Status | None
     _stored_channel_group: group.Key | None
+    _stored_handle: str
     _cached_frame_client: framer.Client | None
     _status_client: status_.Client | None
 
@@ -145,6 +146,7 @@ class Task:
         status: Status | None = None,
         internal: bool = False,
         _stored_channel_group: group.Key | None = None,
+        _stored_handle: str = "",
         _frame_client: framer.Client | None = None,
         _status_client: status_.Client | None = None,
     ):
@@ -161,6 +163,7 @@ class Task:
         self.internal = internal
         self.status = status
         self._stored_channel_group = _stored_channel_group
+        self._stored_handle = _stored_handle
         self._cached_frame_client = _frame_client
         self._status_client = _status_client
 
@@ -198,6 +201,7 @@ class Task:
         self.config_hash = task.config_hash
         self.tares = task.tares
         self._stored_channel_group = task._stored_channel_group
+        self._stored_handle = task._stored_handle
         self._cached_frame_client = task._cached_frame_client
         self._status_client = task._status_client
 
@@ -393,8 +397,11 @@ def _edits(task: Protocol, pld: Payload) -> list[actions_gen.Action]:
         return actions_gen.set(actions_gen.SetPayload(path=[field], value=value))
 
     actions = [put("name", pld.name), put("rack", pld.rack)]
-    # Another user can move or delete the folder, so only a change by the script goes.
+    # Another user can move or delete the folder or change the handle, so only a change
+    # by the script goes.
     held = task._internal if isinstance(task, JSONConfigMixin) else task
+    if isinstance(held, Task) and held.handle != held._stored_handle:
+        actions.append(put("handle", held.handle))
     if isinstance(held, Task) and held.channel_group != held._stored_channel_group:
         folder = held.channel_group
         actions.append(put("channel_group", None if folder is None else str(folder)))
@@ -736,9 +743,10 @@ class Client:
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the
         first underscore. Configure creates a task that does not exist yet, and sets
-        the name, rack, and config of a task that does, and its channel folder when the
-        script changed it. The Core makes a channel for each enabled entry of the config
-        that has none, in the same step: when one part fails, the Core keeps none of it.
+        the name, rack, and config of a task that does, and its handle and channel
+        folder when the script changed them. The Core makes a channel for each enabled
+        entry of the config that has none, in the same step: when one part fails, the
+        Core keeps none of it.
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
@@ -1090,6 +1098,7 @@ class Client:
                 internal=t.internal,
                 status=t.status,
                 _stored_channel_group=t.channel_group,
+                _stored_handle=t.handle,
                 _frame_client=self._frame_client,
                 _status_client=self._statuses,
             )

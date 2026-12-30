@@ -68,7 +68,7 @@ func (w Writer) Create(ctx context.Context, n *Named) error {
 		}
 		n.Project = proj
 	}
-	if err := w.handled.Take(ctx, w.tx, n); err != nil {
+	if err := w.handled.Take(ctx, w.tx, n, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, n); err != nil {

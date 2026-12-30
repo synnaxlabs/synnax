@@ -48,7 +48,7 @@ func (w Writer) Create(ctx context.Context, l *Label) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
 	}
-	if err := w.handled.Take(ctx, w.tx, l); err != nil {
+	if err := w.handled.Take(ctx, w.tx, l, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := l.Validate(); err != nil {

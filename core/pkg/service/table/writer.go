@@ -76,7 +76,7 @@ func (w Writer) Create(ctx context.Context, t *Table) error {
 	if err := validateRowLengths(*t); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, t); err != nil {
+	if err := w.handled.Take(ctx, w.tx, t, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, t); err != nil {

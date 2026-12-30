@@ -119,7 +119,7 @@ func (w Writer) Create(ctx context.Context, b *Broker) error {
 	if err := w.checkGroup(ctx, *b); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, b); err != nil {
+	if err := w.handled.Take(ctx, w.tx, b, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, b); err != nil {

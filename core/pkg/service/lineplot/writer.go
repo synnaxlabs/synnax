@@ -89,7 +89,7 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if err := project.CheckMember(lp.Project); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, lp); err != nil {
+	if err := w.handled.Take(ctx, w.tx, lp, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, lp); err != nil {

@@ -53,7 +53,7 @@ func (w Writer) create(ctx context.Context, e *Enumeration) error {
 	if err := check(*e); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, e); err != nil {
+	if err := w.handled.Take(ctx, w.tx, e, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, e); err != nil {

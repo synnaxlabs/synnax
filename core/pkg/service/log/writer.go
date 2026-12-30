@@ -90,7 +90,7 @@ func (w Writer) Create(ctx context.Context, l *Log) error {
 	if err := project.CheckMember(l.Project); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, l); err != nil {
+	if err := w.handled.Take(ctx, w.tx, l, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, l); err != nil {

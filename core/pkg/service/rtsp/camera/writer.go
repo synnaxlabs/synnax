@@ -108,7 +108,7 @@ func (w Writer) Create(ctx context.Context, c *Camera) error {
 	if err := w.checkGroup(ctx, *c); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, c); err != nil {
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {

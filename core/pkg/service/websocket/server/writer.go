@@ -80,7 +80,7 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 	if err := w.checkGroup(ctx, *s); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, s); err != nil {
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {

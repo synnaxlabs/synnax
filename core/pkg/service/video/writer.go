@@ -67,7 +67,7 @@ func (w Writer) Create(ctx context.Context, v *Video) error {
 	if err := project.CheckMember(v.Project); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, v); err != nil {
+	if err := w.handled.Take(ctx, w.tx, v, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, v); err != nil {

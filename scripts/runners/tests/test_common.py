@@ -146,6 +146,9 @@ class TestInstanceFor:
         assert instance_for(old, found=found) == "i-0f44aa"
         assert instance_for(new, found=found) == "i-0f44bb"
 
+    def test_should_return_none_for_a_runner_without_an_instance(self) -> None:
+        assert instance_for("macos-build-bot-1", found={"i-0f44aa": bot()}) is None
+
     def test_should_ignore_runners_without_an_instance(self) -> None:
         assert instance_prefix("github-hosted") is None
 
