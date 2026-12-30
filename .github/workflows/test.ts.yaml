@@ -281,9 +281,10 @@ jobs:
     # lost runner ends only at the job bound and holds the merge queue until then. The
     # client takes up to 21 minutes around its WebKit and Firefox step.
     timeout-minutes:
-      ${{ inputs.test_timeout > 30 && 120 || matrix.os == 'windows-11-arm' &&
-      ((inputs.webkit || inputs.test_timeout > 20) && 85 || 75) || inputs.webkit && 60
-      || inputs.test_timeout > 20 && 55 || 45 }}
+      ${{ inputs.test_timeout > 30 && 120 || inputs.webkit && inputs.test_timeout > 20
+      && (matrix.os == 'windows-11-arm' && 110 || 85) || matrix.os == 'windows-11-arm'
+      && ((inputs.webkit || inputs.test_timeout > 20) && 85 || 75) || inputs.webkit &&
+      60 || inputs.test_timeout > 20 && 55 || 45 }}
     steps:
       # The matrix holds five shards, so a larger count would skip test files.
       - name: Check the shard count
