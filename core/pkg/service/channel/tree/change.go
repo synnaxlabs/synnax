@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
-	"golang.org/x/text/unicode/norm"
 )
 
 // place is where a channel or a folder sits: the project whose top its path starts at,
@@ -305,33 +304,13 @@ func (s *Service) channelPaths(
 	return c, nil
 }
 
-// renamePaths returns the change of the rename of the channel key to name, as snap sees
-// it.
-func (s *Service) renamePaths(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key channel.Key,
-	name string,
-) (*changes, error) {
-	var ch channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(key)).
-		Entry(&ch).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	next := ch
-	next.Name = norm.NFC.String(name)
-	return s.channelPaths(ctx, snap, channelEdit{prev: ch, next: next})
-}
-
-// movePaths returns the change of the move of the channels keys to the folder to, or
-// for nil out of any folder to the top of the tree of each, as snap sees it.
-func (s *Service) movePaths(
+// nextPaths returns the change that gives each channel of keys the place that next
+// returns for it, as snap sees it.
+func (s *Service) nextPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []channel.Key,
-	to *group.Key,
+	next func(channel.Channel) channel.Channel,
 ) (*changes, error) {
 	var channels []channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
@@ -342,8 +321,7 @@ func (s *Service) movePaths(
 	}
 	edits := make([]channelEdit, len(channels))
 	for i, ch := range channels {
-		edits[i] = channelEdit{prev: ch, next: ch}
-		edits[i].next.Group = to
+		edits[i] = channelEdit{prev: ch, next: next(ch)}
 	}
 	return s.channelPaths(ctx, snap, edits...)
 }

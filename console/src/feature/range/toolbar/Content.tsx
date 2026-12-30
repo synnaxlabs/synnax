@@ -139,7 +139,11 @@ const Line = ({
             event,
             items: [Ranger.createHaulItem(range.payload)],
             preview: (
-              <Ranger.HaulPreview range={range.payload} color={resolve(range.color)} />
+              <Ranger.HaulPreview
+                range={range.payload}
+                now={TimeStamp.now()}
+                color={resolve(range.color)}
+              />
             ),
           });
         }}
