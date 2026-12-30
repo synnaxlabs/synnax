@@ -1932,6 +1932,46 @@ var _ = Describe("Framer", func() {
 			})).To(BeEmpty())
 		})
 
+		It("Should give the samples in the unit that the request names", func(
+			ctx SpecContext,
+		) {
+			pressure := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
+				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "MPa"},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &pressure)
+			})).To(Succeed())
+			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+				Start:          telem.SecondTS,
+				Keys:           channel.Keys{pressure.Key()},
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[pressure.Key()], pressure.Key()},
+				[]telem.Series{telem.NewSeriesSecondsTSV(1), telem.NewSeriesV(2.5)},
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			in := func(text string) apiframer.ReadRequest {
+				return apiframer.ReadRequest{
+					Keys:       channel.Keys{pressure.Key()},
+					TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+					Units: svcframer.UnitSelection{
+						Texts: map[channel.Key]string{pressure.Key(): text},
+					},
+				}
+			}
+			fr := read(rootCtx(ctx), in("kPa"))
+			Expect(fr.Get(pressure.Key()).Series[0].Unmarshal[float64]()).
+				To(Equal([]float64{2500}))
+			res := MustSucceed(apiSvc.Read(rootCtx(ctx), in("V")))
+			Expect(res.MixedUnits(ctx, pressure, res.TimeRanges)).
+				To(HaveExactElements("V", "MPa"))
+			Expect(apiSvc.Read(rootCtx(ctx), in(" "))).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+
 		It("Should iterate the time of a channel for a subject that may read only the "+
 			"channel", func(ctx SpecContext) {
 			clock := write(ctx, telem.SecondTS)

@@ -307,11 +307,16 @@ func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 }
 
 // openColumns opens an iterator for every column over the rows of its channel. A column
-// whose channel has no sample in the rows gets no iterator and is done at once. On
-// failure, it closes the iterators it opened.
+// whose channel has no sample in the rows gets no iterator and is done at once. It
+// returns a validation error when the samples of a channel are in two units. On
+// failure,
+// it closes the iterators it opened.
 func openColumns(ctx context.Context, res ReadResponse, columns []*column) error {
 	ranges, err := rowRanges(ctx, res, columns)
 	if err != nil {
+		return err
+	}
+	if err = checkUnits(ctx, res, ranges); err != nil {
 		return err
 	}
 	for _, c := range columns {
@@ -325,6 +330,32 @@ func openColumns(ctx context.Context, res ReadResponse, columns []*column) error
 			return errors.Combine(err, closeColumns(columns))
 		}
 		c.iter, c.done = iter, !iter.SeekFirst()
+	}
+	return nil
+}
+
+// checkUnits returns a validation error when the samples of a channel of res in its
+// ranges are in two units, which one column of numbers cannot tell apart.
+func checkUnits(
+	ctx context.Context,
+	res ReadResponse,
+	ranges map[channel.Key][]telem.TimeRange,
+) error {
+	for _, ch := range res.Channels {
+		units, err := res.MixedUnits(ctx, ch, ranges[ch.Key()])
+		if err != nil {
+			return res.Name(ctx, err)
+		}
+		if len(units) > 0 {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"a CSV or TDMS read cannot hold samples of channel %s in %s and in %s: "+
+					"shorten the time range or remove the channel",
+				ch.Name,
+				units[0],
+				units[1],
+			)
+		}
 	}
 	return nil
 }

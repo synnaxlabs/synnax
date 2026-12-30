@@ -347,6 +347,45 @@ var _ = Describe("Units", func() {
 		})
 	})
 
+	Describe("MixedUnits", func() {
+		all := []telem.TimeRange{telem.TimeRangeMax}
+
+		It("Should return the units of stored samples that do not convert", func(
+			ctx SpecContext,
+		) {
+			write(ctx, 1, 1, "psi")
+			write(ctx, 5, 2, "V")
+			stored := retrieve(ctx)
+			mixed := func(ranges ...telem.TimeRange) []string {
+				GinkgoHelper()
+				return MustSucceed(
+					svc.MixedUnits(ctx, framer.UnitSelection{}, stored, ranges),
+				)
+			}
+			Expect(mixed(all...)).To(HaveExactElements("psi", "V"))
+			Expect(mixed(telem.NewRangeSeconds(0, 3))).To(BeEmpty())
+		})
+
+		It("Should check a virtual channel in the unit that it has", func(
+			ctx SpecContext,
+		) {
+			ch.Virtual = true
+			Expect(svc.MixedUnits(ctx, in("V"), ch, all)).
+				To(HaveExactElements("V", "psi"))
+			Expect(svc.MixedUnits(ctx, in("bar"), ch, all)).To(BeEmpty())
+		})
+
+		It("Should return none for a channel with no units", func(ctx SpecContext) {
+			ch.Units = nil
+			Expect(svc.MixedUnits(ctx, in("V"), ch, all)).To(BeEmpty())
+		})
+
+		It("Should refuse a unit with no text", func(ctx SpecContext) {
+			Expect(svc.MixedUnits(ctx, in(" "), ch, all)).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+	})
+
 	Describe("NewUnitReader", func() {
 		It(
 			"Should convert a frame into the unit of its channel",

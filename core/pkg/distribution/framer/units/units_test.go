@@ -135,6 +135,90 @@ var _ = Describe("Units", func() {
 		})
 	})
 
+	Describe("Mixed", func() {
+		pressure := func(unit uint16) channel.Channel {
+			ch := channelWith(unit, map[uint16]string{1: "psi", 2: "bar", 3: "V"})
+			ch.DataType = telem.Float32T
+			return ch
+		}
+		text := func(s string) units.Selection {
+			return units.Selection{Texts: map[channel.Key]string{pt1: s}}
+		}
+
+		DescribeTable("Should return the two units of samples that do not mix",
+			func(
+				ch channel.Channel,
+				s units.Selection,
+				keys []uint16,
+				mixed ...string,
+			) {
+				Expect(MustSucceed(s.Mixed(ch, keys))).To(HaveExactElements(mixed))
+			},
+			Entry("in a unit that does not convert",
+				pressure(1), units.Selection{}, []uint16{1, 2, 3}, "psi", "V",
+			),
+			Entry("in one unit, for a reader in another kind",
+				pressure(1), text("degC"), []uint16{1}, "°C", "psi",
+			),
+			Entry(
+				"as they were recorded",
+				pressure(
+					1,
+				),
+				units.Selection{Stored: true},
+				[]uint16{2, 1},
+				"bar",
+				"psi",
+			),
+			Entry("for a channel that no longer has a unit",
+				pressure(0), units.Selection{}, []uint16{0, 1, 2}, "psi", "bar",
+			),
+		)
+
+		DescribeTable(
+			"Should return none for samples that do",
+			func(ch channel.Channel, s units.Selection, keys ...uint16) {
+				Expect(MustSucceed(s.Mixed(ch, keys))).To(BeEmpty())
+			},
+			Entry(
+				"which convert",
+				pressure(1),
+				units.Selection{},
+				uint16(1),
+				uint16(2),
+			),
+			Entry("which have no unit",
+				pressure(1), units.Selection{}, uint16(0), uint16(1), telem.UnknownUnit,
+			),
+			Entry("as they were recorded in one unit",
+				pressure(1), units.Selection{Stored: true}, uint16(0), uint16(2),
+			),
+			Entry("of a channel with no samples", pressure(1), text("V")),
+			Entry("of a channel with no numbers",
+				channel.Channel{
+					RawKey:   pt1,
+					DataType: telem.StringT,
+					Unit:     1,
+					Units:    map[uint16]string{1: "psi", 3: "V"},
+				},
+				units.Selection{}, uint16(1), uint16(3),
+			),
+		)
+
+		DescribeTable("Should refuse",
+			func(s units.Selection, path string) {
+				Expect(s.Mixed(pressure(1), []uint16{1})).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(path)),
+				))
+			},
+			Entry("a unit with no text", text(" "), "units.texts.1"),
+			Entry("a unit that the channel never had",
+				units.Selection{Keys: map[channel.Key]uint16{pt1: 9}}, "units.keys.1",
+			),
+		)
+	})
+
 	Describe("Reader", func() {
 		DescribeTable("Should give a series in the unit of the reader",
 			func(

@@ -312,6 +312,35 @@ func (s *Service) FixUnits(
 	return r.Selection(), nil
 }
 
+// MixedUnits returns two units, as text, when the samples of ch in ranges do not come
+// as
+// numbers in one unit under selection, and none otherwise. It returns the errors of
+// FixUnits.
+func (s *Service) MixedUnits(
+	ctx context.Context,
+	selection UnitSelection,
+	ch channel.Channel,
+	ranges []telem.TimeRange,
+) ([]string, error) {
+	if len(ch.Units) == 0 {
+		return nil, nil
+	}
+	var keys []uint16
+	if ch.Virtual {
+		keys = append(keys, uint16(ch.Unit))
+	}
+	for _, tr := range ranges {
+		stored, err := s.cfg.Channel.StoredUnits(ctx, ch.Key(), tr)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range stored {
+			keys = append(keys, uint16(key))
+		}
+	}
+	return selection.Mixed(ch.Distribution(), keys)
+}
+
 // NewStreamer opens a Streamer that delivers live writes to the channels in cfg as they
 // occur, driven through confluence inlet requests and outlet responses. It returns an
 // error if cfg is invalid or any channel in cfg.Keys cannot be resolved.

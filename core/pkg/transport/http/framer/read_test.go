@@ -138,6 +138,13 @@ func response(
 		) ([]telem.DataType, error) {
 			return channelSvc.DataTypes(ctx, key, readBounds)
 		},
+		MixedUnits: func(
+			ctx context.Context,
+			ch svcchannel.Channel,
+			ranges []telem.TimeRange,
+		) ([]string, error) {
+			return framerSvc.MixedUnits(ctx, cfg.Units, ch, ranges)
+		},
 		Name: func(_ context.Context, err error) error { return err },
 	}
 }

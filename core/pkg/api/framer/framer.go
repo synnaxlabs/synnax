@@ -283,6 +283,13 @@ type ReadResponse struct {
 	// StoredTypes returns the data types of the stored samples of a channel in
 	// TimeRanges, maybe with repeats. They can differ from the type of its record.
 	StoredTypes func(ctx context.Context, key channel.Key) ([]telem.DataType, error)
+	// MixedUnits returns two units, as text, when the samples of a channel in ranges do
+	// not come as numbers in one unit, and none otherwise.
+	MixedUnits func(
+		ctx context.Context,
+		ch channel.Channel,
+		ranges []telem.TimeRange,
+	) ([]string, error)
 	// Name returns err with each channel error in it naming its channel for the
 	// caller of the read. An encoder runs after the middleware that names errors
 	// returns, so it passes each error of its iterators through Name.
@@ -343,6 +350,13 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			key channel.Key,
 		) ([]telem.DataType, error) {
 			return s.storedTypes(ctx, key, ranges)
+		},
+		MixedUnits: func(
+			ctx context.Context,
+			ch channel.Channel,
+			ranges []telem.TimeRange,
+		) ([]string, error) {
+			return s.cfg.Framer.MixedUnits(ctx, units, ch, ranges)
 		},
 		Name: func(ctx context.Context, err error) error {
 			return s.cfg.Namer.Name(ctx, subject, err)

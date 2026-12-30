@@ -67,6 +67,62 @@ func (s Selection) names(key channel.Key) bool {
 	return ok
 }
 
+// Mixed returns two units, as text, when samples of ch in the units with keys do not
+// come as numbers in one unit under s, and none otherwise. Samples with no known unit
+// count as in the unit of the others. Its errors are those of Reader.Set.
+func (s Selection) Mixed(ch channel.Channel, keys []uint16) ([]string, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+	src, err := s.source(ch)
+	if err != nil || !unit.Measures(ch.DataType) {
+		return nil, err
+	}
+	if s.Stored {
+		src.text = ""
+	}
+	asStored := src.text == ""
+	for _, key := range keys {
+		text := src.textOf(key)
+		if text == "" {
+			continue
+		}
+		if src.text == "" {
+			src.text = text
+			continue
+		}
+		if st := src.newStep(key); !st.same || (asStored && st.converts) {
+			return []string{src.text, text}, nil
+		}
+	}
+	return nil, nil
+}
+
+// source returns ch in the unit that s names, or in the one that it has now.
+func (s Selection) source(ch channel.Channel) (*source, error) {
+	src := &source{
+		name:  ch.Name,
+		units: ch.Units,
+		text:  ch.Units[ch.Unit],
+		key:   ch.Unit,
+	}
+	if text, ok := s.Texts[ch.Key()]; ok {
+		src.text = unit.Normalize(text)
+		if src.key, ok = ch.FindUnit(text); !ok {
+			src.key = telem.NamedUnit
+		}
+	} else if named, ok := s.Keys[ch.Key()]; ok {
+		if _, has := ch.Units[named]; !has && named != 0 {
+			return nil, validate.PathedError(
+				validate.Errorf("channel %q has no unit %d", ch.Name, named),
+				"units.keys."+strconv.FormatUint(uint64(ch.Key()), 10),
+			)
+		}
+		src.key, src.text = named, ch.Units[named]
+	}
+	return src, nil
+}
+
 // Reader converts the samples of each channel into one unit. The unit of a channel is
 // fixed when the reader gets the channel, until a Selection names another one. It is
 // not safe for concurrent use.
@@ -111,25 +167,9 @@ func (r *Reader) Set(s Selection, channels map[channel.Key]channel.Channel) erro
 }
 
 func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
-	src := &source{
-		name:  ch.Name,
-		units: ch.Units,
-		text:  ch.Units[ch.Unit],
-		key:   ch.Unit,
-	}
-	if text, ok := s.Texts[key]; ok {
-		src.text = unit.Normalize(text)
-		if src.key, ok = ch.FindUnit(text); !ok {
-			src.key = telem.NamedUnit
-		}
-	} else if named, ok := s.Keys[key]; ok {
-		if _, has := ch.Units[named]; !has && named != 0 {
-			return validate.PathedError(
-				validate.Errorf("channel %q has no unit %d", ch.Name, named),
-				"units.keys."+strconv.FormatUint(uint64(key), 10),
-			)
-		}
-		src.key, src.text = named, ch.Units[named]
+	src, err := s.source(ch)
+	if err != nil {
+		return err
 	}
 	delete(r.keys, key)
 	if src.key != 0 {

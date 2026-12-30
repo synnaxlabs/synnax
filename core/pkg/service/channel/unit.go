@@ -82,8 +82,7 @@ func addUnit(c Channel, text string) (Channel, UnitKey, error) {
 // text names, unless the channel has one or the text is empty. The new samples of the
 // channel keep their unit. It returns an error wrapping query.ErrNotFound when no
 // channel has a key, and one wrapping validate.ErrValidation, at the key of the
-// channel,
-// when a channel has no entry left or when a text is not one short line.
+// channel, when a channel has no entry left or when a text is not one short line.
 func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 	var channels []Channel
 	if err := gorp.BindValues(w.svc.table.NewRetrieve().

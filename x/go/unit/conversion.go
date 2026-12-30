@@ -51,8 +51,7 @@ func (c Conversion) Value(v float64) float64 {
 }
 
 // Measures reports whether samples of dt can have a unit. Every number type can. Text,
-// a
-// boolean, and a timestamp measure nothing.
+// a boolean, and a timestamp measure nothing.
 func Measures(dt telem.DataType) bool {
 	switch dt {
 	case telem.Float32T, telem.Float64T, telem.Int8T, telem.Int16T, telem.Int32T,
