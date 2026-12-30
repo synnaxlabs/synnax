@@ -14,6 +14,8 @@
 package transport
 
 import (
+	nethttp "net/http"
+
 	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	fhttp "github.com/synnaxlabs/freighter/http"
@@ -71,15 +73,24 @@ type Layer struct {
 	// GRPC holds the bindable gRPC transports that must be registered with the server's
 	// gRPC branch.
 	GRPC []fgrpc.BindableTransport
+	// HTTP holds the handlers that the server's HTTP branch must serve beside the
+	// router, by path.
+	HTTP map[string]nethttp.Handler
 }
 
 // NewLayer binds the configured API layer to the HTTP router and gRPC transports,
-// returning a Layer that exposes the gRPC transports for server registration.
+// returning a Layer that exposes the gRPC transports and the HTTP handlers for server
+// registration.
 func NewLayer(cfgs ...LayerConfig) (Layer, error) {
 	cfg, err := config.New(LayerConfig{}, cfgs...)
 	if err != nil {
 		return Layer{}, err
 	}
 	http.Bind(cfg.API, cfg.Router)
-	return Layer{GRPC: grpc.Bind(cfg.API)}, nil
+	return Layer{
+		GRPC: grpc.Bind(cfg.API),
+		HTTP: map[string]nethttp.Handler{
+			http.BackchannelLogoutPath: http.BackchannelLogout(cfg.API.OIDC.LogOut),
+		},
+	}, nil
 }

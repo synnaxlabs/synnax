@@ -204,6 +204,15 @@ copy, and stores no provider token.
 3. A logged-in user links their own provider account. With rule 1 off, this is the only
    way in.
 
+A provider can end the sessions of an account through
+[back-channel logout](https://openid.net/specs/openid-connect-backchannel-1_0.html). It
+sends a signed logout token to `/api/v1/auth/oidc/backchannel-logout`, which needs no
+session. The Core makes each token check of the standard and deletes the sessions of the
+link that `sub` names. It remembers the ID of each token it used until the age of the
+token refuses it, at most 10 minutes from its issue time. Each Core node keeps this in
+memory. The Core stores no provider session ID, so it refuses a token with only `sid`.
+Keycloak supports this, and Entra does not.
+
 ### 4.3 The interface
 
 ```go
@@ -480,10 +489,6 @@ The config file the Core writes for the embedded Driver changes the same way.
 - **A certificate**: A smart card without a provider, or a Core node calling a peer,
   adds one package with a table and an authenticator, and one `Proof` variant. It also
   needs the Core to request client certificates, which RFC 0045 §4.6 deferred.
-- **Back-channel logout**: Keycloak can
-  [call an endpoint](https://www.keycloak.org/docs/latest/server_admin/index.html) when
-  a user is logged out or disabled. One endpoint validates the signed logout token and
-  deletes the sessions of the matching link. Entra does not support this.
 
 ## 5 What this RFC does not cover
 

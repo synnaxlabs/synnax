@@ -226,6 +226,20 @@ func (s *Service) Unlink(
 	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(ctx, stored...)
 }
 
+// LogOut ends every session that logins through the account of a provider's logout
+// token
+// opened. The request needs no session, since the provider signed the token. It returns
+// a validation error when the Core does not accept OpenID Connect logins or a check of
+// the token fails, and it ends nothing for a token that was used before.
+func (s *Service) LogOut(ctx context.Context, token string) error {
+	if err := s.auth.Accepts(auth.MethodOIDC); err != nil {
+		return err
+	}
+	return s.oidc.LogOut(ctx, token, func(tx gorp.Tx, link oidc.LinkKey) error {
+		return s.auth.NewWriter(tx).RevokeCredential(ctx, link)
+	})
+}
+
 // userKeys returns the keys of the users in subjects, or the caller's key when subjects
 // is empty.
 func userKeys(ctx context.Context, subjects []resource.ID) ([]user.Key, error) {

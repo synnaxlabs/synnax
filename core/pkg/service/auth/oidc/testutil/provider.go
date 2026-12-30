@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/samber/lo"
@@ -167,10 +168,6 @@ func (p *Provider) sign(g Grant) string {
 	if audience == "" {
 		audience = ClientID
 	}
-	signer := lo.Must(jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.RS256, Key: p.key},
-		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "key"),
-	))
 	now := time.Now()
 	claims := map[string]any{
 		"iss": p.Issuer(),
@@ -189,6 +186,41 @@ func (p *Provider) sign(g Grant) string {
 			claims[k] = v
 		}
 	}
+	return p.Sign(claims)
+}
+
+// LogoutEvent is the event that each logout token names.
+const LogoutEvent = "http://schemas.openid.net/event/backchannel-logout"
+
+// LogoutToken returns a logout token for the account subject that a Core accepts once.
+// Each entry of changes replaces a claim, or leaves it out when nil.
+func (p *Provider) LogoutToken(subject string, changes map[string]any) string {
+	now := time.Now()
+	claims := map[string]any{
+		"iss":    p.Issuer(),
+		"sub":    subject,
+		"aud":    ClientID,
+		"iat":    now.Unix(),
+		"exp":    now.Add(2 * time.Minute).Unix(),
+		"jti":    uuid.New().String(),
+		"events": map[string]any{LogoutEvent: map[string]any{}},
+	}
+	for k, v := range changes {
+		if v == nil {
+			delete(claims, k)
+		} else {
+			claims[k] = v
+		}
+	}
+	return p.Sign(claims)
+}
+
+// Sign returns a JWT with the claims, signed with the key of the provider.
+func (p *Provider) Sign(claims map[string]any) string {
+	signer := lo.Must(jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.RS256, Key: p.key},
+		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "key"),
+	))
 	payload := lo.Must(json.Marshal(claims))
 	return lo.Must(lo.Must(signer.Sign(payload)).CompactSerialize())
 }

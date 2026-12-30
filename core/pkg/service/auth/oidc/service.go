@@ -134,6 +134,7 @@ type Service struct {
 	indexes   indexes
 	providers map[string]*provider
 	issuers   set.Set[string]
+	logouts   *logouts
 	// reads holds the providers whose discovery documents Run reads next.
 	reads chan *provider
 	mu    struct {
@@ -291,6 +292,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		providers: make(map[string]*provider, len(cfg.Providers)),
 		issuers:   make(set.Set[string], len(cfg.Providers)),
 		transport: &http.Transport{Proxy: http.ProxyFromEnvironment},
+		logouts:   newLogouts(),
 	}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[LinkKey, *Link]{
 		DB:              cfg.DB,

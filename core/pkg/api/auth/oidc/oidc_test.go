@@ -294,4 +294,48 @@ var _ = Describe("OIDC links", func() {
 			)).Error().ToNot(HaveOccurred())
 		})
 	})
+
+	Describe("LogOut", func() {
+		It("Should end only the sessions of the account", func(ctx SpecContext) {
+			sub := uuid.New().String()
+			linkAccount(ctx, bobToken, sub)
+			linkedToken := logIn(ctx, auth.Proof{
+				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
+			})
+			Expect(apiSvc.LogOut(ctx, provider.LogoutToken(sub, nil))).To(Succeed())
+			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
+				To(MatchError(auth.ErrInvalidToken))
+			Expect(authSvc.Authenticate(ctx, bobToken)).Error().
+				ToNot(HaveOccurred())
+			logIn(ctx, auth.Proof{
+				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
+			})
+		})
+		It("Should keep the sessions when a token is used again", func(
+			ctx SpecContext,
+		) {
+			sub := uuid.New().String()
+			linkAccount(ctx, bobToken, sub)
+			token := provider.LogoutToken(sub, nil)
+			Expect(apiSvc.LogOut(ctx, token)).To(Succeed())
+			linkedToken := logIn(ctx, auth.Proof{
+				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
+			})
+			Expect(apiSvc.LogOut(ctx, token)).To(MatchError(validate.ErrValidation))
+			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
+				ToNot(HaveOccurred())
+		})
+		It("Should refuse a token when the Core accepts no OIDC logins", func(
+			ctx SpecContext,
+		) {
+			other := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(other.Run)
+			disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+				DB:             other,
+				Authenticators: auth.Authenticators{Password: passwordSvc},
+			})))
+			Expect(disabled.LogOut(ctx, provider.LogoutToken("ada", nil))).
+				To(MatchError(ContainSubstring("not accepted")))
+		})
+	})
 })

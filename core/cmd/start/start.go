@@ -951,7 +951,11 @@ func (b *boot) openAPI() (*http.Router, error) {
 	}
 	b.branches = []server.Branch{
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
-		&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
+		&server.SecureHTTPBranch{
+			Router:   r,
+			Handlers: transportLayer.HTTP,
+			Fallback: embeddedConsole,
+		},
 		server.NewHTTPRedirectBranch(),
 	}
 	return r, nil
