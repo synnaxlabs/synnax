@@ -17,58 +17,83 @@ import type { Persist } from "@/session/persist";
 const secretsZ = sliceStateZ.pick({ link: true, received: true });
 type Secrets = z.infer<typeof secretsZ>;
 
-const ENTRY = "desktop-account";
+// This entry holds "<side>:<count>:" and the first part. The other parts are on one of
+// two sides, and a write uses the side that the stored value does not. So a write that
+// stops early leaves the stored value whole.
+const HEAD = "desktop-account";
 
 // Windows holds at most 2560 bytes of UTF-16 in one entry, and a license key is longer.
 const PART_LENGTH = 1200;
 
-const entryOf = (part: number): string => `${ENTRY}.${part}`;
+const SIDES = ["a", "b"] as const;
+type Side = (typeof SIDES)[number];
 
-const get = async (part: number): Promise<string | null> =>
-  await invoke("keychain_get", { account: entryOf(part) });
+const partEntry = (side: Side, part: number): string => `${HEAD}.${side}.${part}`;
 
-const set = async (part: number, secret: string): Promise<void> =>
-  await invoke("keychain_set", { account: entryOf(part), secret });
+const get = async (account: string): Promise<string | null> =>
+  await invoke("keychain_get", { account });
 
-const deleteFrom = async (first: number): Promise<void> => {
-  for (let part = first; (await get(part)) != null; part++)
-    await invoke("keychain_delete", { account: entryOf(part) });
+const set = async (account: string, secret: string): Promise<void> =>
+  await invoke("keychain_set", { account, secret });
+
+const remove = async (account: string): Promise<void> =>
+  await invoke("keychain_delete", { account });
+
+// Deletes the last part first, so a delete that stops early leaves no gap that hides a
+// part from the next one.
+const removeParts = async (side: Side, first: number): Promise<void> => {
+  let end = first;
+  while ((await get(partEntry(side, end))) != null) end++;
+  for (let part = end - 1; part >= first; part--) await remove(partEntry(side, part));
 };
 
-// The first entry starts with the number of entries and a colon.
+const readHead = async (): Promise<{
+  side: Side;
+  count: number;
+  text: string;
+} | null> => {
+  const head = await get(HEAD);
+  if (head == null) return null;
+  const [side, count] = head.split(":", 2);
+  return {
+    side: side as Side,
+    count: Number(count),
+    text: head.slice(side.length + count.length + 2),
+  };
+};
+
 const readSecrets = async (): Promise<Secrets> => {
-  const first = await get(0);
-  if (first == null) return {};
-  const split = first.indexOf(":");
-  const count = Number(first.slice(0, split));
-  const parts = [first.slice(split + 1)];
-  for (let part = 1; part < count; part++) parts.push((await get(part)) ?? "");
-  return secretsZ.parse(JSON.parse(parts.join("")));
+  const head = await readHead();
+  if (head == null) return {};
+  let { text } = head;
+  for (let part = 1; part < head.count; part++)
+    text += (await get(partEntry(head.side, part))) ?? "";
+  return secretsZ.parse(JSON.parse(text));
 };
 
 const writeSecrets = async (secrets: Secrets): Promise<void> => {
-  if (secrets.link == null && secrets.received == null) return await deleteFrom(0);
+  if (deep.equal(secrets, {})) {
+    await remove(HEAD);
+    for (const side of SIDES) await removeParts(side, 1);
+    return;
+  }
+  const old: Side = (await readHead())?.side ?? "b";
+  const side: Side = old === "a" ? "b" : "a";
   const text = JSON.stringify(secrets);
   const count = Math.ceil(text.length / PART_LENGTH);
   const partOf = (part: number): string =>
     text.slice(part * PART_LENGTH, (part + 1) * PART_LENGTH);
-  for (let part = 1; part < count; part++) await set(part, partOf(part));
-  // Last, so a write that stops early leaves the shorter value before it readable.
-  await set(0, `${count}:${partOf(0)}`);
-  await deleteFrom(count);
+  for (let part = 1; part < count; part++)
+    await set(partEntry(side, part), partOf(part));
+  await set(HEAD, `${side}:${count}:${partOf(0)}`);
+  await removeParts(old, 1);
+  await removeParts(side, count);
 };
 
 const secretsOf = ({ [SLICE_NAME]: { link, received } }: StoreState): Secrets => ({
   ...(link != null && { link }),
   ...(received != null && { received }),
 });
-
-const strip = <S extends Partial<StoreState>>(state: S): S => {
-  const slice = state[SLICE_NAME];
-  if (slice?.link == null && slice?.received == null) return state;
-  const { link: _, received: __, ...rest } = slice;
-  return { ...state, [SLICE_NAME]: rest };
-};
 
 /**
  * Keeps the login link, with its secret and its license key, in the operating system's
@@ -77,12 +102,29 @@ const strip = <S extends Partial<StoreState>>(state: S): S => {
 export const createVault = <S extends StoreState>(): Persist.Vault<S> => {
   // What the keychain holds, or undefined after a write that may have failed midway.
   let held: Secrets | undefined;
+  // Secrets from the session file that the keychain does not hold yet. The file keeps
+  // them until it does, or a login would be lost.
+  let unmoved: Secrets = {};
   const write = async (state: StoreState): Promise<void> => {
     const secrets = secretsOf(state);
     if (held != null && deep.equal(held, secrets)) return;
     held = undefined;
     await writeSecrets(secrets);
     held = secrets;
+    unmoved = {};
+  };
+  const strip = <P extends Partial<S>>(state: P): P => {
+    const slice = state[SLICE_NAME];
+    if (slice == null) return state;
+    const { link, received, ...rest } = slice;
+    const isUnmoved = (key: keyof Secrets): boolean =>
+      slice[key] != null && deep.equal(slice[key], unmoved[key]);
+    const kept = {
+      ...(isUnmoved("link") && { link }),
+      ...(isUnmoved("received") && { received }),
+    };
+    if (deep.equal(kept, secretsOf({ [SLICE_NAME]: slice }))) return state;
+    return { ...state, [SLICE_NAME]: { ...rest, ...kept } };
   };
   return {
     strip,
@@ -91,6 +133,7 @@ export const createVault = <S extends StoreState>(): Persist.Vault<S> => {
       // Only a release that kept the link in the file leaves one there.
       const stored = secretsOf(state);
       if (!deep.equal(stored, {})) {
+        unmoved = stored;
         await write(state);
         return state;
       }
@@ -103,6 +146,7 @@ export const createVault = <S extends StoreState>(): Persist.Vault<S> => {
       held = undefined;
       await writeSecrets({});
       held = {};
+      unmoved = {};
     },
   };
 };

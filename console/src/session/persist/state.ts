@@ -47,7 +47,10 @@ export type ExcludeFn<S extends object> = (state: S) => S;
 
 /** Keeps secrets of the global slices in a secret store, not in the session file. */
 export interface Vault<S extends object> {
-  /** Removes the secrets from the state, or from some of its slices. */
+  /**
+   * Removes the secrets from the state, or from some of its slices. A secret that came
+   * from the session file stays until the secret store holds it.
+   */
   strip: <P extends Partial<S>>(state: P) => P;
   /**
    * Resolves the state with its secrets. Secrets that an earlier release left in the
@@ -462,6 +465,8 @@ class Engine<S extends object> {
   private readonly lens: Lens | null;
   private readonly exclude: Array<ExcludeFn<S>>;
   private readonly vault?: Vault<S>;
+  // Whether the file can still hold a secret that the vault now has.
+  private scrubbed = false;
   private readonly migrate?: () => Promise<Partial<S>>;
 
   /**
@@ -517,12 +522,15 @@ class Engine<S extends object> {
    * Persist the state's partitions under the given context's keys, as one write. Every
    * partition the context reaches commits together, so a reader never sees one scope
    * of a session without the others.
+   * @returns the error of a vault that refused the secrets, or null. The rest of the
+   * state is saved, and the next save tries the vault again.
    * @throws {Error} if the store rejects the write.
    */
-  async persist(rawState: S, context: Context): Promise<void> {
+  async persist(rawState: S, context: Context): Promise<Error | null> {
     let state = deep.copy(rawState);
     this.exclude.forEach((exclude) => (state = exclude(state)));
-    state = await this.lock(state);
+    const refused = await this.lock(state);
+    if (this.vault != null) state = this.vault.strip(state);
     const partitions = [
       ...this.activePartitions(context),
       ...this.windowPartitions(context, state),
@@ -532,7 +540,7 @@ class Engine<S extends object> {
       entries.push(...((await partition.stage(state)) ?? []));
     const closed = this.closedWindows(context, state);
     const stale = closed.flatMap((base) => this.partitions.get(base)?.occupied() ?? []);
-    if (entries.length === 0 && stale.length === 0) return;
+    if (entries.length === 0 && stale.length === 0) return refused;
     try {
       if (entries.length > 0) await this.db.setMany(entries);
       if (stale.length > 0) await this.db.deleteMany(stale);
@@ -541,6 +549,7 @@ class Engine<S extends object> {
     }
     partitions.forEach((partition) => partition.commit());
     closed.forEach((base) => this.partitions.delete(base));
+    return refused;
   }
 
   /**
@@ -657,7 +666,7 @@ class Engine<S extends object> {
     if (this.vault == null) return state;
     try {
       const unlocked = await this.vault.open(state);
-      await this.global().scrub(this.vault.strip);
+      await this.scrub(this.vault);
       return unlocked;
     } catch (err) {
       this.onError(new Error("failed to open the secret store", { cause: err }));
@@ -665,16 +674,23 @@ class Engine<S extends object> {
     }
   }
 
-  // The state is saved without a secret the vault refused, and the next save tries the
-  // vault again.
-  private async lock(state: S): Promise<S> {
-    if (this.vault == null) return state;
+  private async lock(state: S): Promise<Error | null> {
+    if (this.vault == null) return null;
     try {
       await this.vault.write(state);
+      await this.scrub(this.vault);
+      return null;
     } catch (err) {
-      this.onError(new Error("failed to write the secret store", { cause: err }));
+      const refused = new Error("failed to write the secret store", { cause: err });
+      this.onError(refused);
+      return refused;
     }
-    return this.vault.strip(state);
+  }
+
+  private async scrub(vault: Vault<S>): Promise<void> {
+    if (this.scrubbed) return;
+    await this.global().scrub(vault.strip);
+    this.scrubbed = true;
   }
 
   /**
@@ -802,7 +818,7 @@ const PERSIST_DEBOUNCE = TimeSpan.milliseconds(250);
  * clear to the reload it saves nothing, and resolves once the revert or clear is done.
  * Only the main window persists: elsewhere, and in a store without persistence, it
  * resolves at once.
- * @throws {Error} if the write fails.
+ * @throws {Error} if the write fails, or if the secret store refuses the secrets.
  */
 export const flush = async (dispatch: (action: Action) => unknown): Promise<void> => {
   // The persisting middleware answers this action with its write.
@@ -852,7 +868,7 @@ const createMiddleware = <S extends object>(
     // before the queue reaches this write, and it must land under the session it
     // belongs to. The queue reports a failed write and goes on. The returned write
     // still rejects, for a caller that waits on it.
-    const persist = (state: S, context: Context): Promise<void> => {
+    const persist = (state: S, context: Context): Promise<Error | null> => {
       const write = queue.then(async () => await engine.persist(state, context));
       queue = write.catch((e: unknown) => {
         engine.onError(new Error("failed to persist state", { cause: e }));
@@ -903,7 +919,9 @@ const createMiddleware = <S extends object>(
         // Mid-swap, the swap's own flush is the last save before the hydrate.
         if (context == null || ending) return queue;
         debouncedPersist.cancel();
-        return persist(state, context);
+        return persist(state, context).then((refused) => {
+          if (refused != null) throw refused;
+        });
       } else if (type === purge.type) {
         const { payload } = action as PayloadAction<string>;
         queue = queue

@@ -50,12 +50,15 @@ describe("createStore in Synnax Desktop", () => {
   let db: MemoryKV;
   let keychain: Map<string, string>;
   let locked: boolean;
+  /** The number of keychain writes that succeed before the keychain locks. */
+  let writesLeft: number;
   let onPersistError: ReturnType<typeof vi.fn<(error: Error) => void>>;
 
   beforeEach(() => {
     db = new MemoryKV();
     keychain = new Map();
     locked = false;
+    writesLeft = Infinity;
     onPersistError = vi.fn<(error: Error) => void>();
     mockIPC((cmd, args) => {
       if (!cmd.startsWith("keychain_")) return undefined;
@@ -63,6 +66,7 @@ describe("createStore in Synnax Desktop", () => {
       const { account, secret } = args as unknown as KeychainArgs;
       if (cmd === "keychain_get") return keychain.get(account) ?? null;
       if (cmd === "keychain_delete") return void keychain.delete(account);
+      if (writesLeft-- <= 0) throw new Error("the keychain is locked");
       if (secret.length > MAX_ENTRY_LENGTH) throw new Error("the entry is too long");
       return void keychain.set(account, secret);
     });
@@ -176,6 +180,65 @@ describe("createStore in Synnax Desktop", () => {
     expect(readFile()).not.toContain(LINK.secret);
   });
 
+  it("should keep the secrets of an earlier release through a save while the keychain is locked", async () => {
+    writeShippedFile({ link: LINK });
+    locked = true;
+    const store = await createStore();
+    store.dispatch(Session.Account.setAnalyticsAllowed(false));
+    await expect(flush(store)).rejects.toThrow("failed to write the secret store");
+    const reopened = await createStore();
+    expect(readAccount(reopened)).toEqual({
+      version: 0,
+      link: LINK,
+      analyticsAllowed: false,
+    });
+    locked = false;
+    await flush(reopened);
+    expect(readFile()).not.toContain(LINK.secret);
+    expect(readAccount(await createStore()).link).toEqual(LINK);
+  });
+
+  it("should keep a new login out of the file that holds the login of an earlier release", async () => {
+    writeShippedFile({ link: LINK });
+    locked = true;
+    const store = await createStore();
+    const link = { ...LINK, secret: "new-secret" };
+    store.dispatch(Session.Account.link({ ...link, analyticsAllowed: true }));
+    await expect(flush(store)).rejects.toThrow("failed to write the secret store");
+    expect(readFile()).not.toContain("new-secret");
+    locked = false;
+    await flush(store);
+    expect(readFile()).not.toContain(LINK.secret);
+    expect(readAccount(await createStore()).link).toEqual(link);
+  });
+
+  it("should keep the stored license key whole when the write of a new one stops early", async () => {
+    const store = await createStore();
+    store.dispatch(Session.Account.receive(RECEIVED));
+    await flush(store);
+    const next = { ...RECEIVED, key: `license-key-${"n".repeat(4000)}` };
+    store.dispatch(Session.Account.receive(next));
+    writesLeft = 2;
+    await expect(flush(store)).rejects.toThrow("failed to write the secret store");
+    expect(readAccount(await createStore()).received).toEqual(RECEIVED);
+    writesLeft = Infinity;
+    await flush(store);
+    expect(readAccount(await createStore()).received).toEqual(next);
+    expect(readKeychain()).not.toContain("kkkk");
+  });
+
+  it("should reject the flush of a logout that the keychain refuses", async () => {
+    const store = await createStore();
+    store.dispatch(Session.Account.link({ ...LINK, analyticsAllowed: true }));
+    await flush(store);
+    locked = true;
+    store.dispatch(Session.Account.clear());
+    await expect(flush(store)).rejects.toThrow("failed to write the secret store");
+    locked = false;
+    await flush(store);
+    expect(keychain.size).toBe(0);
+  });
+
   it("should not log the machine out when a launch cannot read the keychain", async () => {
     const store = await createStore();
     store.dispatch(Session.Account.link({ ...LINK, analyticsAllowed: true }));
@@ -193,7 +256,7 @@ describe("createStore in Synnax Desktop", () => {
     const store = await createStore();
     locked = true;
     store.dispatch(Session.Account.link({ ...LINK, analyticsAllowed: true }));
-    await flush(store);
+    await expect(flush(store)).rejects.toThrow("failed to write the secret store");
     expect(readFile()).toContain('"analyticsAllowed":true');
     expect(readFile()).not.toContain(LINK.secret);
     expect(onPersistError).toHaveBeenCalledWith(
