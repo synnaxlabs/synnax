@@ -40,8 +40,15 @@ interface MethodsProps {
 const Methods = ({ login: { methods, invited } }: MethodsProps): ReactElement => {
   if (methods.length > 0)
     return <Text.Text overflow="fade">{methods.join(", ")}</Text.Text>;
-  if (invited) return <Badge.Badge>Invited</Badge.Badge>;
-  return <Badge.Badge status="warning">Cannot log in</Badge.Badge>;
+  return (
+    <Flex.Box x>
+      {invited ? (
+        <Badge.Badge>Invited</Badge.Badge>
+      ) : (
+        <Badge.Badge status="warning">Cannot log in</Badge.Badge>
+      )}
+    </Flex.Box>
+  );
 };
 
 interface MemberProps extends List.ItemProps<user.Key> {
