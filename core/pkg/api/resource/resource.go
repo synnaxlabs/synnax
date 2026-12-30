@@ -76,6 +76,12 @@ type (
 	// first.
 	SearchResponse struct {
 		Resources []resource.Resource `json:"resources"`
+		// Ranks holds the rank of each of Resources, for a merge with the answer of
+		// another Core. A lower rank is a closer match. It is empty for an empty term.
+		Ranks []uint32 `json:"ranks"`
+		// Complete is true when some name matches every word of the term. Every one of
+		// Resources then matches every word.
+		Complete bool `json:"complete"`
 	}
 )
 
@@ -86,7 +92,7 @@ func (s *Service) Search(
 	snap bind.Snapshot,
 	req SearchRequest,
 ) (SearchResponse, error) {
-	resources, err := s.internal.Search(ctx, snap, resource.SearchQuery{
+	ranked, err := s.internal.SearchRanked(ctx, snap, resource.SearchQuery{
 		Term:   req.SearchTerm,
 		Types:  req.Types,
 		Limit:  req.Limit,
@@ -95,7 +101,11 @@ func (s *Service) Search(
 	if err != nil {
 		return SearchResponse{}, err
 	}
-	return SearchResponse{Resources: resources}, nil
+	return SearchResponse{
+		Resources: ranked.Resources,
+		Ranks:     ranked.Ranks,
+		Complete:  ranked.Complete,
+	}, nil
 }
 
 type (

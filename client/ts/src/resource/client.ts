@@ -60,6 +60,17 @@ const normalize = ({ searchTerm, types, limit }: SearchParams): Search => ({
 const retrieveReqZ = z.object({ ids: idZ.array() });
 const resZ = z.object({ resources: resourceZ.array().default(() => []) });
 
+const rankedZ = resZ.extend({
+  ranks: z
+    .number()
+    .array()
+    .default(() => []),
+  complete: z.boolean().default(false),
+});
+
+/** The answer to a search, with what a merge with the answer of another Core needs. */
+export interface Ranked extends z.infer<typeof rankedZ> {}
+
 const keyZ = z.union([z.string(), z.number()]);
 const keyedZ = z.object({ key: keyZ });
 
@@ -248,6 +259,19 @@ export class Client {
       }),
     };
     return [onSet, onDelete];
+  }
+
+  /**
+   * @returns the answer to a search, with the rank of each match. A lower rank is a
+   * closer match. The answer is not cached.
+   */
+  async searchRanked(params: SearchParams): Promise<Ranked> {
+    return await this.client.send(
+      "/resource/search",
+      normalize(params),
+      searchReqZ,
+      rankedZ,
+    );
   }
 
   private async execSearch(q: Search): Promise<Resource[]> {

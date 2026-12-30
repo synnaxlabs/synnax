@@ -134,6 +134,30 @@ func (s *Service) Search(
 	snap gorp.Snapshot,
 	q SearchQuery,
 ) ([]Resource, error) {
+	res, err := s.SearchRanked(ctx, snap, q)
+	return res.Resources, err
+}
+
+// Ranked is the answer to a search, with what a caller needs to merge it with the
+// answer
+// of another Core to the same query.
+type Ranked struct {
+	// Resources holds the matches, closest match first.
+	Resources []Resource
+	// Ranks holds the rank of each of Resources. A lower rank is a closer match. It is
+	// empty for an empty term, which has no ranks.
+	Ranks []uint32
+	// Complete is true when some name matches every word of the term. Every one of
+	// Resources then matches every word.
+	Complete bool
+}
+
+// SearchRanked returns what Search returns, with the rank of each match.
+func (s *Service) SearchRanked(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	q SearchQuery,
+) (Ranked, error) {
 	v := validate.New()
 	v.GreaterThanEq("limit", q.Limit, 0)
 	v.LessThanEq("limit", q.Limit, maxSearchLimit)
@@ -141,14 +165,15 @@ func (s *Service) Search(
 		s.validateType(v, "types", t)
 	}
 	if err := v.Error(); err != nil {
-		return nil, err
+		return Ranked{}, err
 	}
 	limit := q.Limit
 	if limit == 0 {
 		limit = defaultSearchLimit
 	}
 	if q.Term == "" {
-		return s.list(ctx, snap, q, limit)
+		resources, err := s.list(ctx, snap, q, limit)
+		return Ranked{Resources: resources}, err
 	}
 	results := make([]search.Result[ID], 0, len(s.types))
 	for _, t := range s.types {
@@ -161,11 +186,24 @@ func (s *Service) Search(
 			Limit:  limit,
 		})
 		if err != nil {
-			return nil, err
+			return Ranked{}, err
 		}
 		results = append(results, res)
 	}
-	return s.retrieve(ctx, snap, search.Merge(limit, results...).Keys)
+	merged := search.Merge(limit, results...)
+	resources, err := s.retrieve(ctx, snap, merged.Keys)
+	if err != nil {
+		return Ranked{}, err
+	}
+	rankOf := make(map[ID]uint32, len(merged.Keys))
+	for i, rank := range merged.Ranks() {
+		rankOf[merged.Keys[i]] = rank
+	}
+	ranks := make([]uint32, len(resources))
+	for i, r := range resources {
+		ranks[i] = rankOf[r.ID]
+	}
+	return Ranked{Resources: resources, Ranks: ranks, Complete: merged.Complete()}, nil
 }
 
 func (s *Service) list(

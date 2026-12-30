@@ -56,13 +56,17 @@ var _ = Describe("Resource", func() {
 			func(ctx SpecContext) {
 				u := createUser(ctx)
 				grant(ctx, u.ResourceID(), lbl.ResourceID(), rck.ResourceID())
-				Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
+				res := MustSucceed(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 					SearchTerm: term,
 					Types:      []resource.Type{resource.TypeLabel, resource.TypeRack},
-				})).To(Equal(apiresource.SearchResponse{Resources: []resource.Resource{
+				}))
+				Expect(res.Resources).To(Equal([]resource.Resource{
 					{ID: lbl.ResourceID(), Name: lbl.Name},
 					{ID: rck.ResourceID(), Name: rck.Name},
-				}}))
+				}))
+				Expect(res.Ranks).To(HaveLen(2))
+				Expect(res.Ranks[0]).To(BeNumerically("<=", res.Ranks[1]))
+				Expect(res.Complete).To(BeTrue())
 			},
 		)
 
@@ -70,12 +74,14 @@ var _ = Describe("Resource", func() {
 			func(ctx SpecContext) {
 				u := createUser(ctx)
 				grant(ctx, u.ResourceID(), lbl.ResourceID())
-				Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
+				res := MustSucceed(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 					SearchTerm: term,
 					Types:      []resource.Type{resource.TypeLabel, resource.TypeRack},
-				})).To(Equal(apiresource.SearchResponse{Resources: []resource.Resource{
+				}))
+				Expect(res.Resources).To(Equal([]resource.Resource{
 					{ID: lbl.ResourceID(), Name: lbl.Name},
-				}}))
+				}))
+				Expect(res.Ranks).To(HaveLen(1))
 			},
 		)
 
@@ -318,10 +324,12 @@ var _ = Describe("Calculation", func() {
 			if withTerm {
 				term = output.Name
 			}
-			Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
+			res := MustSucceed(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 				SearchTerm: term,
 				Types:      []resource.Type{resource.TypeCalculation},
-			})).To(Equal(apiresource.SearchResponse{Resources: []resource.Resource{}}))
+			}))
+			Expect(res.Resources).To(BeEmpty())
+			Expect(res.Ranks).To(BeEmpty())
 		},
 		Entry("with the name of its output as the term", true),
 		Entry("with no term", false),
