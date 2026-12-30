@@ -8,16 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import { tls } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { deep } from "@synnaxlabs/x";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { deep, uuid } from "@synnaxlabs/x";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import * as z from "zod";
 
 import { selectFromDropdown } from "@/platform/task/testutil";
 import { TLS } from "@/platform/tls";
-import { findDialogTriggerByText, renderWithConsole } from "@/testutil";
+import {
+  createConsoleWrapper,
+  findDialogTriggerByText,
+  renderWithConsole,
+} from "@/testutil";
 
 const schema = z.object({ transport: tls.transportZ });
 
@@ -105,8 +110,11 @@ describe("TLS.EncryptionField", () => {
   });
 
   it("should leave a cleared client certificate out of the values", async () => {
-    const onChange = await renderField({ ...SYSTEM_ROOTS, clientCertificate: "key" });
-    fireEvent.keyDown(await findDialogTriggerByText("Unavailable certificate"), {
+    const onChange = vi.fn<(v: Values) => void>();
+    const { wrapper } = await createConsoleWrapper({ client: createTestClient() });
+    const value = { ...SYSTEM_ROOTS, clientCertificate: uuid.create() };
+    render(<Fixture value={value} onChange={onChange} />, { wrapper });
+    fireEvent.keyDown(await findDialogTriggerByText("Certificate not found"), {
       key: "Delete",
     });
     await waitFor(() => expect(lastValues(onChange).transport).toEqual(SYSTEM_ROOTS));

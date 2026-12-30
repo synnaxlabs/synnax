@@ -38,11 +38,11 @@ Synnax, an OPC UA server is one endpoint with its login and security settings. T
    <Icon.Add /> (**Connect device**), then select **OPC UA server**. You can also run
    the "Connect OPC UA server" command.
 2. Enter a name for the server.
-3. In **Endpoint**, enter the address of the server, for example
-   `opc.tcp://192.168.1.50:4840`.
-4. In **Connect from**, select the Driver that connects to the server. If only one
+3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has OPC UA enabled, the Console selects it for you.
-5. In **Login**, select **Anonymous**, **Username**, or **Certificate**. For
+4. In **Endpoint**, enter the address of the server, for example
+   `opc.tcp://192.168.1.50:4840`.
+5. In **Authentication**, select **None**, **Username**, or **Certificate**. For
    **Username**, enter the username. Under **Password**, select the secret that holds
    the password. To add one, select **Create secret** and paste it. For **Certificate**,
    select a **User certificate** that has a private key.
@@ -274,7 +274,7 @@ troubleshoot a connection. The Driver then accepts any server certificate, and t
 device shows the warning "Connected without certificate validation". Set it back to
 **First certificate** or **Pinned certificate** when you finish.
 
-### Login
+### Authentication
 
 The Driver logs in to the server as an anonymous user, with a **Username** and
 **Password**, or with a user certificate that has a private key. Synnax keeps the
@@ -302,7 +302,7 @@ password as a secret, never in plain text.
 | `connection.secure_channel_lifetime`           | 10 minutes              | How long the keys of the connection last before the Driver renews them.       |
 | `connection.read_node_timeout`                 | 20 s                    | The longest time to read the details of one node. Code only.                  |
 
-The other timeouts are in the **Advanced** section of the dialog. In code, they are
+The first three timeouts are in the **Timing** section of the dialog. In code, they are
 `TimeSpan` values, such as `5 * sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(5)`
 in TypeScript.
 

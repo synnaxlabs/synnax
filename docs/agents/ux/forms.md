@@ -108,6 +108,20 @@ keeps the select.
   timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
   `Form.Sections`. Its first label stays in the label column, and its later fields line
   up with the later fields of every other row.
+- In a connect form, two fields share a line only when both are short and are parts of
+  one answer: timeout and retries, or parity and stop bits. Space alone is no reason.
+  The second starts right after the first, at the same place in every pair
+  (`Form.Pair`). A checkbox shares its line with the one field it reveals. A field that
+  a choice reveals beside it, such as the trust of an encryption, takes the second half
+  of the line (`Form.Halves`), so the choice moves nothing.
+- One kind of field has one name, one section, and one place in every connect form. The
+  sections are Connection, Security, and one for each other topic, named after what is
+  in it (Timing, Requests), never Advanced. "Connect from" comes first in Connection. In
+  Security, Authentication comes before Encryption, and both start at None. A timeout is
+  always under Timing. Use the shared fields: `TLS.EncryptionField`,
+  `HTTP.AuthenticationField`, `Secret.LoginField`, and `Address.Field`.
+- In a window too narrow for its lines, a connect form puts each field on its own line
+  and wraps its button groups. It never scrolls sideways.
 - A row never starts with a checkbox, except a checkbox that reveals the field beside
   it, such as Optional with Fill value. In a row of three, the later two fields are
   short: a number or a duration. Wide later fields squeeze the first control.
@@ -120,8 +134,8 @@ keeps the select.
 - A row of three fits the dialog with no overflow into its padding, so its labels are
   short ("Channel lifetime", not "Secure channel lifetime").
 - Two text fields on one line, such as a username and a password, are equally wide. The
-  second sits in the control of the first, not in the later field columns. An empty
-  field shows what empty means: "Anonymous" for the username, "None" for the password.
+  second sits in the control of the first, not in the later field columns
+  (`Form.Halves`).
 - Two number fields on one line, such as Scale and Offset, sit together at the start of
   the control of the first, each 144 px wide, with the form's gap between them. They
   never spread to the ends of the line.
@@ -130,8 +144,8 @@ keeps the select.
 - A dialog shows its settings in sections, not tabs, while they fit with no scroll. The
   Modbus connect dialog has no tabs.
 - A section holds a whole topic, so a short topic joins its neighbor: the OPC UA login
-  sits in Connection, and its certificates sit in Security. An action that fills a field
-  sits beside that field ("Find endpoints" beside Mode), not on a line of its own.
+  and its certificates sit in Security. An action that fills a field sits beside that
+  field ("Find endpoints" beside Mode), not on a line of its own.
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field in a row, or beside another field, has no help text. Its control shows the

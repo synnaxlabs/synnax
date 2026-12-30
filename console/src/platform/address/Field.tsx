@@ -14,7 +14,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 
 import { PortInput } from "@/platform/address/Port";
 
-export interface PortFieldProps {
+interface PortFieldProps {
   /** The path to the port in the form values. */
   path: deep.Target<number | undefined>;
   /** The port that an empty field takes. */
@@ -22,7 +22,7 @@ export interface PortFieldProps {
 }
 
 /** A port field. An empty field removes the port, so its owner takes the default. */
-export const PortField = ({ path, defaultPort }: PortFieldProps): ReactElement => {
+const PortField = ({ path, defaultPort }: PortFieldProps): ReactElement => {
   const { remove } = Form.useContext();
   return (
     <Form.Field<number | undefined> path={path} label="Port" padHelpText={false}>
