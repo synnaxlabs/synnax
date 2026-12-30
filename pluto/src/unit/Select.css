@@ -14,11 +14,6 @@
     min-width: min(54rem, var(--pluto-dialog-available-width, 100vw));
 }
 
-.pluto-unit-select__name {
-    margin-left: auto;
-    padding-left: 3rem;
-}
-
 .pluto-unit-select--inline {
     min-width: 0;
 }

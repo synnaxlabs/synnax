@@ -42,6 +42,7 @@ export const CellMenu = (): ReactElement => {
       <ArrangeItems />
       <Table.Menu.EditTextItem />
       <ChangeVariantItem />
+      <Table.Menu.UnitsItem />
       <Table.Menu.SelectSameTypeItem />
       <Menu.Divider />
       <Table.Menu.HistoryItems />

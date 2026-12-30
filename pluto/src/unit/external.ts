@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/unit/Field";
+export * from "@/unit/MenuItem";
 export * from "@/unit/options";
 export * from "@/unit/Select";
 export * from "@/unit/settings";

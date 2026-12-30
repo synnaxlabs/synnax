@@ -17,6 +17,7 @@ import { unit } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Items } from "@/unit/Items";
 import { options } from "@/unit/options";
 
 /** Props for {@link Select}. */
@@ -60,10 +61,10 @@ export const Select = ({
   triggerProps,
   ...rest
 }: SelectProps): ReactElement => {
-  const units = options(sources);
   const selected = unit.normalize(value);
   // Text that Synnax does not know stays in the field until a person picks a unit.
-  const unlisted = selected !== "" && !units.some((u) => u.symbol === selected);
+  const unlisted =
+    selected !== "" && !options(sources).some((u) => u.symbol === selected);
   const badge = <Input.AutoBadge />;
   return (
     <BaseSelect.Simple<string>
@@ -108,19 +109,7 @@ export const Select = ({
       }
     >
       {unlisted && <BaseSelect.Item itemKey={selected}>{selected}</BaseSelect.Item>}
-      {units.map(({ symbol, name, aliases }) => (
-        <BaseSelect.Item
-          key={symbol}
-          itemKey={symbol}
-          textValue={[symbol, name, ...aliases].join(" ")}
-          label={symbol}
-        >
-          {symbol}
-          <Text.Text color={9} className={CSS.BE("unit-select", "name")}>
-            {name}
-          </Text.Text>
-        </BaseSelect.Item>
-      ))}
+      <Items sources={sources} />
     </BaseSelect.Simple>
   );
 };
