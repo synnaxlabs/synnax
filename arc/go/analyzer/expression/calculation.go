@@ -103,8 +103,10 @@ func CheckUnits[T antlr.ParserRuleContext](
 		return false, false
 	}
 	if w.Expr != nil {
+		warnConvertedTwice(ctx, w.Expr, from, to)
 		TakeUnit(ctx, w.Expr, to)
 	}
+	reportWrite(ctx, w)
 	if !w.Lowered && truncates(ctx, w, isLiteral) {
 		ctx.Diagnostics.Add(truncationOf(ctx, w, from, to, isLiteral))
 	}

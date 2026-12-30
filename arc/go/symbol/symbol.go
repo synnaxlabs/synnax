@@ -385,6 +385,10 @@ type Symbol struct {
 	// channelNamesHidden makes the diagnostics of the root omit each channel, path, and
 	// folder that its programs do not write. Set on the root only.
 	channelNamesHidden bool
+	// conversionsReported makes the analysis of the root report each unit conversion.
+	// Set
+	// on the root only.
+	conversionsReported bool
 }
 
 // RootOption configures a root built by NewRoot.
@@ -405,6 +409,16 @@ func WithChannelNamesHidden(hidden bool) RootOption {
 // ChannelNamesHidden reports whether the diagnostics of the root of s omit each
 // channel, path, and folder that its programs do not write (WithChannelNamesHidden).
 func (s *Symbol) ChannelNamesHidden() bool { return s.Root().channelNamesHidden }
+
+// WithConversionsReported makes the analysis of the root add a warning for each value
+// that converts between units.
+func WithConversionsReported() RootOption {
+	return func(root *Symbol) { root.conversionsReported = true }
+}
+
+// ConversionsReported reports whether the analysis of the root of s adds a warning for
+// each value that converts between units (WithConversionsReported).
+func (s *Symbol) ConversionsReported() bool { return s.Root().conversionsReported }
 
 // DefaultLocalChannelLimit is the default and the largest limit on the program-local
 // channels of a program. Local channel keys stay below it, so they never match the key

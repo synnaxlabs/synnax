@@ -93,6 +93,18 @@ var _ = Describe("Scope", func() {
 			))
 		})
 
+		It("Should report conversions in each scope of a root that reports them", func(
+			bCtx SpecContext,
+		) {
+			root := symbol.NewRoot(nil, nil, symbol.WithConversionsReported())
+			child := MustSucceed(root.Add(bCtx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+			}))
+			Expect(child.ConversionsReported()).To(BeTrue())
+			Expect(symbol.NewRoot(nil, nil).ConversionsReported()).To(BeFalse())
+		})
+
 		It("Should report channel names hidden from each scope of a root that hides "+
 			"them", func(bCtx SpecContext) {
 			root := symbol.NewRoot(nil, nil, symbol.WithChannelNamesHidden(true))
