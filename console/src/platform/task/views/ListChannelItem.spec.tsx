@@ -19,6 +19,14 @@ import { getIconButton } from "@/testutil";
 
 const path = deep.path<{ config: { channels: Task.Channel[] } }>();
 
+const CHANNEL = {
+  key: "a",
+  disabled: false,
+  name: "dev_a",
+  cmdChannelName: "dev_a",
+  stateChannelName: "state_a",
+};
+
 const COLUMNS: List.Column[] = [{ name: "Port", width: "10rem" }];
 
 type ItemOverrides = Partial<Omit<Task.Views.ListChannelItemProps, "children">>;
@@ -30,7 +38,6 @@ const createListItem = (overrides: ItemOverrides = {}) => {
       itemKey={itemKey}
       path={path.config.channels[itemKey]}
       channel={0}
-      defaultName={`dev_${itemKey}`}
       {...overrides}
     >
       <List.Cell>
@@ -51,7 +58,7 @@ const renderList = (listItem = createListItem(), channelColumns?: List.Column[])
       channelColumns={channelColumns}
       checkable
     />,
-    { values: { config: { channels: [{ key: "a", disabled: false }] } } },
+    { values: { config: { channels: [CHANNEL] } } },
   );
 
 const getItems = () => screen.getAllByRole("option");
@@ -81,7 +88,7 @@ describe("layouts.ListChannelItem", () => {
 
   it("should show a write channel's command and state under their headings", async () => {
     await renderList(
-      createListItem({ stateChannel: 0, stateDefaultName: "state_a" }),
+      createListItem({ stateChannel: 0 }),
       Task.Views.LIST_WRITE_CHANNEL_COLUMNS,
     );
     expect(await screen.findByText("dev_a")).toBeTruthy();
@@ -94,7 +101,7 @@ describe("layouts.ListChannelItem", () => {
 
   it("should not mark a channel that deploying skips as new", async () => {
     await renderList(
-      createListItem({ stateChannel: 0, stateDefaultName: "state_a", skipped: true }),
+      createListItem({ stateChannel: 0, skipped: true }),
       Task.Views.LIST_WRITE_CHANNEL_COLUMNS,
     );
     expect(await screen.findByText("state_a")).toBeTruthy();

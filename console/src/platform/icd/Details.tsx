@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type icd, type scale } from "@synnaxlabs/client";
+import type { icd, scale } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -75,8 +75,6 @@ interface TimestampFieldsProps {
   encoding?: payload.Format;
   /** The fields of the message format. */
   fields: icd.JSONField[];
-  /** The prefix of the names of the channels that deploying creates. */
-  prefix: string;
   /** Names the time that the source stamps each sample with, such as "Arrival time". */
   sourceLabel: string;
 }
@@ -89,7 +87,6 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   read,
   encoding = "json",
   fields,
-  prefix,
   sourceLabel,
 }) => {
   const { get, set } = Form.useContext();
@@ -173,13 +170,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         </Input.Item>
       )}
       {timeBinding != null && time != null && (
-        <ReadChannel
-          path={path}
-          read={read}
-          field={time}
-          fields={fields}
-          defaultName={`${prefix}_${channel.escapeInvalidName(time.name)}`}
-        />
+        <ReadChannel path={path} read={read} field={time} fields={fields} />
       )}
     </>
   );
@@ -193,8 +184,6 @@ export interface FieldDetailsProps {
   read: number;
   field: TreeField;
   format: FormatForm;
-  /** The prefix of the names of the channels that deploying creates. */
-  prefix: string;
   /** The scale of each input of the task that has one. */
   scales: scale.Key[];
   /** The task can tare its float channels. */
@@ -240,7 +229,6 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   read,
   field,
   format,
-  prefix,
   scales,
   tareable,
   children,
@@ -258,7 +246,6 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   });
   const i = bindings.findIndex(({ field: key }) => key === field.key);
   const binding = i < 0 ? undefined : bindings[i];
-  const defaultName = `${prefix}_${channel.escapeInvalidName(field.name)}`;
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <Form.Sections>
@@ -278,21 +265,14 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               The task does not read this field. Click its dot to read it.
             </Text.Text>
           ) : (
-            <ReadChannel
-              path={path}
-              read={read}
-              field={formatted}
-              fields={fields}
-              defaultName={defaultName}
-            />
+            <ReadChannel path={path} read={read} field={formatted} fields={fields} />
           )}
         </Form.Section>
         {takesScale(formatted) && binding != null && (
           <Scale.Section
             path={readPath.bindings[i].scale}
             rawPath={readPath.bindings[i].raw}
-            channel={binding.channel}
-            defaultName={defaultName}
+            channelPath={readPath.bindings[i].channel}
             unit={formatted.units}
             scales={scales}
             tareable={tareable}

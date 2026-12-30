@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -142,7 +143,8 @@ var _ = Describe("Tree files", func() {
 	}
 
 	// treeText returns the file of the record id as a tree holds it. It holds no key of
-	// the record, and the path of trip in place of its key. change edits the body.
+	// the record, and the path of trip and of each built-in text style in place of its
+	// key. change edits the body.
 	treeText := func(
 		ctx SpecContext,
 		id resource.ID,
@@ -158,7 +160,11 @@ var _ = Describe("Tree files", func() {
 			change(body)
 		}
 		b = MustSucceed(json.Marshal(body, json.Deterministic(true)))
-		return strings.ReplaceAll(string(b), trip.Key.String(), "Alarms.Trip")
+		paths := []string{trip.Key.String(), "Alarms.Trip"}
+		for _, s := range text.Builtins() {
+			paths = append(paths, s.Key.String(), s.Name)
+		}
+		return strings.NewReplacer(paths...).Replace(string(b))
 	}
 	fileIn := func(in *group.Key, text string) session.File {
 		return session.File{

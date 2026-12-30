@@ -48,8 +48,6 @@ export interface TargetMessage {
   message: icd.MessageKey;
   /** The path of the target's message in the task's form. */
   path: deep.Path<icd.WriteMessage>;
-  /** @returns the name of a new command channel for the field. */
-  channelName: (field: Pick<Field, "name">) => string;
 }
 
 /** The details of the selected item, as Task.Views.Panes shows them. */
@@ -544,7 +542,6 @@ export const useTree = <T extends Target>({
           icdKey={sent.icd}
           message={sent.message}
           field={node.field.key}
-          channelName={sent.channelName(node.field)}
           skipped={target.disabled}
           autoFocus={node.field.key === added}
           created={created.includes(node.field.key)}
