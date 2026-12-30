@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
-	v5 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/defaults"
 )
@@ -53,7 +52,5 @@ var _ = svctestutil.DescribeNames(func(
 			return err
 		},
 		NumberDuplicateNames: svc.NumberDuplicateNames,
-		NameMigration:        v5.NameMigration,
-		EmptyName:            "Symbol",
 	}
 })
