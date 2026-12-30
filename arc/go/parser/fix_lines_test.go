@@ -35,6 +35,15 @@ var _ = Describe("FixLines", func() {
 			"sequence s {\n    1 -> a\n    wait(2s)\n    0 -> a\n}"),
 		Entry("a flow on several lines", "a\n    -> f()\n    -> b", "a -> f() -> b"),
 		Entry("a comment in a flow", "a // first\n    -> b", "// first\na -> b"),
+		Entry("a comment between two steps on one line",
+			"stage s { a -> b /* one */ c -> d }",
+			"stage s {\n    a -> b /* one */\n    c -> d\n}"),
+		Entry("a comment on each side of a comma",
+			"stage s { a -> b /* one */, /* two */ c -> d }",
+			"stage s {\n    a -> b /* one */ /* two */\n    c -> d\n}"),
+		Entry("a comment next to each brace",
+			"stage s { /* one */ a -> b, c -> d /* two */ }",
+			"stage s {\n    /* one */ a -> b\n    c -> d /* two */\n}"),
 		Entry("a value on several lines", "x := a\n    + b", "x := (a +\n    b)"),
 	)
 
@@ -74,6 +83,8 @@ var _ = Describe("FixLines", func() {
 		Entry("on several lines",
 			"{\n    return a\n        + b\n}", "{\n    return (a +\n        b)\n}"),
 		Entry("with one statement", "{ return x }", "{ return x }"),
+		Entry("on one line with a value on several lines",
+			"{ x := 1 y := a\n    + b }", "{\n    x := 1\n    y := (a +\n    b)\n}"),
 	)
 
 	It("Should leave a body that does not parse", func() {

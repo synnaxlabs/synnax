@@ -93,8 +93,8 @@ func (l *layout) add(rule layoutRule, at antlr.Token, edits ...edit) {
 // container checks the items of node, a program, a body, or a block.
 func (l *layout) container(node antlr.Tree) {
 	var (
-		items             []antlr.ParserRuleContext
-		open, comma, last antlr.Token
+		items      []antlr.ParserRuleContext
+		open, last antlr.Token
 	)
 	_, block := node.(IBlockContext)
 	for _, child := range node.GetChildren() {
@@ -105,7 +105,6 @@ func (l *layout) container(node antlr.Tree) {
 					open = t
 				}
 			case ArcLexerCOMMA:
-				comma = t
 				l.add(ruleComma, t, edit{t.GetStart(), t.GetStop() + 1, ""})
 			}
 			continue
@@ -115,16 +114,11 @@ func (l *layout) container(node antlr.Tree) {
 			continue
 		}
 		if last != nil && item.GetStart().GetLine() == endLine(last) {
-			from := last
-			if comma != nil {
-				from = comma
-			}
-			l.add(ruleItems, item.GetStart(), edit{
-				from.GetStop() + 1, item.GetStart().GetStart(),
-				"\n" + l.indent(items[0].GetStart(), open),
-			})
+			l.add(ruleItems, item.GetStart(), l.breakAt(
+				item.GetStart().GetStart(), l.indent(items[0].GetStart(), open),
+			))
 		}
-		items, last, comma = append(items, item), item.GetStop(), nil
+		items, last = append(items, item), item.GetStop()
 		w := walker{layout: l, item: item}
 		w.walk(item)
 		if stmt, ok := item.(IStatementContext); ok && block {
@@ -145,19 +139,29 @@ func (l *layout) container(node antlr.Tree) {
 		return v.rule == ruleItems && v.at == items[1].GetStart()
 	})
 	v := &l.found[i]
-	v.edits = append(v.edits, edit{
-		open.GetStop() + 1, items[0].GetStart().GetStart(),
-		"\n" + l.indent(items[0].GetStart(), open),
-	})
-	if end := node.(antlr.ParserRuleContext).GetStop(); end.GetLine() == endLine(last) {
-		from := last.GetStop() + 1
-		if comma != nil {
-			from = comma.GetStop() + 1
-		}
-		v.edits = append(v.edits, edit{
-			from, end.GetStart(), "\n" + l.lineIndent(open),
-		})
+	first := open.GetStop() + 1
+	for l.isSpace(first) {
+		first++
 	}
+	v.edits = append(v.edits, l.breakAt(first, l.indent(items[0].GetStart(), open)))
+	if end := node.(antlr.ParserRuleContext).GetStop(); end.GetLine() == endLine(last) {
+		v.edits = append(v.edits, l.breakAt(end.GetStart(), l.lineIndent(open)))
+	}
+}
+
+// breakAt starts a line with indent at the offset at, in place of the spaces before it.
+// A comment before at stays on the line above.
+func (l *layout) breakAt(at int, indent string) edit {
+	start := at
+	for start > 0 && l.isSpace(start-1) {
+		start--
+	}
+	return edit{start, at, "\n" + indent}
+}
+
+// isSpace reports whether a space or a tab is at the offset at.
+func (l *layout) isSpace(at int) bool {
+	return l.source[at] == ' ' || l.source[at] == '\t'
 }
 
 // indent returns the indent of an item beside first in the braces that open.
@@ -175,7 +179,7 @@ func (l *layout) lineIndent(t antlr.Token) string {
 		start--
 	}
 	end := start
-	for l.source[end] == ' ' || l.source[end] == '\t' {
+	for l.isSpace(end) {
 		end++
 	}
 	return string(l.source[start:end])
@@ -376,11 +380,19 @@ func isOperator(kind int) bool {
 	return false
 }
 
-// applyEdits returns source with edits made. Of two edits at one place, the first in
-// edits comes first.
+// applyEdits returns source with edits made. Of two edits at one place, a ")" comes
+// first, since it ends the value above, and then the first in edits.
 func applyEdits(source []rune, edits []edit) string {
 	edits = slices.Clone(edits)
-	slices.SortStableFunc(edits, func(a, b edit) int { return a.start - b.start })
+	slices.SortStableFunc(edits, func(a, b edit) int {
+		if a.start == b.start && (a.text == ")") != (b.text == ")") {
+			if a.text == ")" {
+				return -1
+			}
+			return 1
+		}
+		return a.start - b.start
+	})
 	var (
 		b    strings.Builder
 		last int
