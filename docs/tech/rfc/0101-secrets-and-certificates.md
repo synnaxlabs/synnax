@@ -169,7 +169,7 @@ a new secrets key must encrypt both data keys again.
   the new key starts the Core then.
 - **Rotated or lost**: Before the transaction, the command adds a line to
   `<data>/secrets-key-rotations` and syncs it. The line holds the time, a fingerprint of
-  the old key, and the path of the file with the new key. The file keeps a line for each
+  the old key, and the final path of the new key. The file keeps a line for each
   rotation, and no restore of a backup changes it. A start reads it only when its key
   does not open the data. When the key has one of these fingerprints, the error says
   that the key was rotated, and names the file with the newest key. It does not suggest
@@ -185,12 +185,12 @@ a new secrets key must encrypt both data keys again.
   whole data folder holds that key by default. When the key is in another place, the
   operator keeps the old key with the backup.
 - **Undo of an update from before the rotation**: The backups that updates make in
-  `backups/` hold metadata without the key. An undo of such a backup compares its time
-  with the last rotation. When the backup is older, the undo refuses before it changes
-  anything, and says that it needs the old key. The operator can name a file with that
-  key. The undo checks that the key opens the backup, then puts back the key with the
-  data. When a setting gives the key, the operator changes the setting back. The rotate
-  command names the backups that need the old key before it starts.
+  `backups/` hold metadata without the key. An undo first checks that the current key
+  opens the data keys in the backup. When it does not, the undo refuses before it
+  changes anything, and says that it needs the old key. The operator can name a file
+  with that key. The undo then puts back the key with the data. When a setting gives the
+  key, the operator changes the setting back. The rotate command names the backups that
+  need the old key before it starts.
 - **Create requests**: The Core hashes each keyed create, and seals the token of a new
   API key for a replay, under keys that it derives from the secrets key. It keeps these
   records for 14 days by default (RFC 0122). The new key cannot open or compare them, so
