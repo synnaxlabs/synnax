@@ -311,6 +311,8 @@ httpapi
 httprequest
 icds
 icdv
+iconset
+iconutil
 idents
 iepe
 imagebuilder
@@ -848,6 +850,7 @@ webglcontextlost
 webglcontextrestored
 wght
 windir
+winres
 wita
 withcount
 withresolvers
