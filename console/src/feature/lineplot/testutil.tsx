@@ -61,7 +61,9 @@ export interface WorkerAnswers {
   /** The values of x1 that the plot reads for each span of the home view. */
   x1Bounds?: bounds.Bounds;
   /** Gives the view to store for a viewport. Defaults to its positions. */
-  getPersistedView?: (viewport: box.Box) => pLineplot.PersistedView;
+  getPersistedView?: (
+    viewport: box.Box,
+  ) => pLineplot.PersistedView | Promise<pLineplot.PersistedView>;
   /** What the plot gives for a break action. With it, the plot has a closed break. */
   breakChange?: pLineplot.BreaksChange;
   /** The range that the strip of x1 reads as under the pointer. */
@@ -106,8 +108,8 @@ const linePlotStub = ({
     getXBounds(): Record<string, bounds.Bounds> {
       return x1Bounds == null ? {} : { x1: x1Bounds };
     }
-    getPersistedView(viewport: box.Box): pLineplot.PersistedView {
-      return getPersistedView(viewport);
+    async getPersistedView(viewport: box.Box): Promise<pLineplot.PersistedView> {
+      return await getPersistedView(viewport);
     }
     getBreakChange(): pLineplot.BreaksChange | null {
       return breakChange ?? null;

@@ -21,6 +21,7 @@ import {
   client,
   ContentInPointer,
   createPreloadedState,
+  createStubRegistry,
   renderLinePlot,
   STUB_REGISTRY,
 } from "@/feature/lineplot/testutil";
@@ -168,9 +169,9 @@ describe("LinePlot tab content", () => {
     });
 
     // select renders a plot and drags a selection from 20 to 80 on a 100 pixel canvas.
-    const select = async () => {
+    const select = async (additionalRegistry = STUB_REGISTRY) => {
       const { key, store } = await renderLinePlot(ContentInPointer, {
-        additionalRegistry: STUB_REGISTRY,
+        additionalRegistry,
       });
       const viewport = document.querySelector<HTMLElement>(
         ".pluto-line-plot__viewport",
@@ -190,8 +191,15 @@ describe("LinePlot tab content", () => {
       await waitFor(() => expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(false));
       const openMenu = (at: xy.XY, target: Element = viewport) =>
         fireEvent.contextMenu(target, { button: 2, clientX: at.x, clientY: at.y });
-      return { openMenu, selection };
+      const click = () => {
+        fireEvent.pointerDown(viewport, pointer(OUTSIDE, 0));
+        fireEvent.pointerUp(viewport, pointer(OUTSIDE, 0));
+      };
+      return { openMenu, selection, click };
     };
+    // A worker that is busy with a heavy plot answers long after the menu opens.
+    const lateWorker = () =>
+      createStubRegistry({ getPersistedView: async () => await new Promise(() => {}) });
 
     it("should offer the selection on a right click inside it", async () => {
       const { openMenu } = await select();
@@ -205,6 +213,23 @@ describe("LinePlot tab content", () => {
       expect(screen.getByText("Reload Console")).toBeDefined();
       expect(screen.queryByText(CREATE_RANGE)).toBeNull();
       expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);
+    });
+
+    it("should clear the selection before a late worker answers a right click", async () => {
+      const { openMenu, selection } = await select(lateWorker());
+      openMenu(OUTSIDE);
+      expect(screen.getByText("Reload Console")).toBeDefined();
+      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
+      expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);
+    });
+
+    it("should clear the selection before a late worker answers a click", async () => {
+      const { openMenu, selection, click } = await select(lateWorker());
+      click();
+      expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);
+      openMenu(OUTSIDE);
+      expect(screen.getByText("Reload Console")).toBeDefined();
+      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
     });
 
     it("should clear the selection on a right click outside the plot area", async () => {

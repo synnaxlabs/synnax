@@ -473,7 +473,7 @@ const Internal = (): ReactElement => {
 
   const handleError = Status.useErrorHandler();
 
-  const handleViewportChange = useDebouncedCallback(
+  const storeViewportChange = useDebouncedCallback(
     ({ box: b, stage, mode }: Viewport.UseEvent) => {
       // A reset that the plot makes, such as at the end of a pause, only starts.
       if (stage !== "end" && mode !== "zoomReset") return;
@@ -488,13 +488,27 @@ const Internal = (): ReactElement => {
     [dispatch, key, handleError],
   );
 
+  // A click and a cancel drop the selection at once, as the menu that opens next must
+  // not offer it.
+  const handleViewportChange = (e: Viewport.UseEvent) => {
+    if (e.mode === "cancel") {
+      // A cancel leaves the view as it is, so it stores only what still waits.
+      storeViewportChange.flush();
+      dispatch(Session.LinePlot.setSelection({ key, box: box.ZERO }));
+      return;
+    }
+    if (e.mode === "click")
+      dispatch(Session.LinePlot.setSelection({ key, box: box.ZERO }));
+    storeViewportChange(e);
+  };
+
   const handleOpenBreaksChange = ({
     openBreaks: open,
     viewport,
     selection,
   }: Base.OpenBreaksChange) => {
     // A view stored after the change would hold the times of the layout before it.
-    handleViewportChange.flush();
+    storeViewportChange.flush();
     handleError(async () => {
       const view = await linePlotRef.current?.getPersistedView(viewport);
       if (view != null)
@@ -518,8 +532,6 @@ const Internal = (): ReactElement => {
   const [menuHovered, setMenuHovered] = useState<Base.Hovered | null>(null);
   const handleContextMenu: Menu.ContextMenuOpen = (e) => {
     setMenuHovered(hoveredRef.current);
-    // A right click outside the selection cancels it, and the menu must not offer it.
-    handleViewportChange.flush();
     menuProps.open(e);
   };
   const [hasAnnotations, setHasAnnotations] = useState(false);
