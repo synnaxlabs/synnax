@@ -105,6 +105,9 @@ export const differ = (a: string, b: string): boolean => {
   );
 };
 
+// The digits that a converted setting keeps.
+const SETTING_DIGITS = 12;
+
 /** Turns a number in one unit into the same quantity in another. */
 export class Conversion {
   // up and down are the ratio of the two sizes. One number for both would add stray
@@ -143,6 +146,19 @@ export class Conversion {
   /** @returns value in the new unit. */
   value(value: number): number {
     return ((value - this.fromZero) * this.up) / this.down + this.toZero;
+  }
+
+  /**
+   * @returns a number that a person set, such as a limit, in the new unit. It leaves out
+   * the digits that a conversion adds, so 800 psi in bar and back is 800 psi again.
+   */
+  setting(value: number): number {
+    const next = this.value(value);
+    const size = Math.max(Math.abs(next), Math.abs(this.offset));
+    if (size === 0 || !Number.isFinite(size)) return next;
+    const decimals = SETTING_DIGITS - 1 - Math.floor(Math.log10(size));
+    // Adding zero turns -0 into 0.
+    return Number(next.toFixed(Math.min(Math.max(decimals, 0), 100))) + 0;
   }
 
   /** What a step of one in the old unit is in the new unit. */

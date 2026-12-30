@@ -119,6 +119,18 @@ describe("unit", () => {
       expect(unit.Conversion.between(b, a)).toBeUndefined();
     });
 
+    it.each([
+      ["bar", 50, "psi", 725.188688651],
+      ["psi", 725.188688651, "bar", 50],
+      ["psi", 800, "bar", 55.1580583453],
+      ["bar", 55.1580583453, "psi", 800],
+      ["°F", 32, "°C", 0],
+      ["°F", 212, "°C", 100],
+      ["bar", 0, "psi", 0],
+      ["bar", Infinity, "psi", Infinity],
+    ])("should give %s %d in %s with no stray digits", (from, value, to, want) => {
+      expect(unit.Conversion.between(from, to)?.setting(value)).toBe(want);
+    });
     it("should give a line with its slope and its offset", () => {
       const conversion = unit.Conversion.between("°C", "°F");
       expect(conversion?.slope).toBeCloseTo(1.8, 12);

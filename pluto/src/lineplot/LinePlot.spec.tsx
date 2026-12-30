@@ -2048,7 +2048,7 @@ describe("LinePlot", () => {
       const held: lineplot.HeldView = {
         variant: "time",
         timeRange: { start: 100, end: 200 },
-        y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
+        y: { y1: { lower: -5, upper: 5, lines: ["l1"], units: "psi" } },
       };
       const { result, plot } = await renderFrame({
         extra: () => <LinePlot.Viewport initial={held} />,

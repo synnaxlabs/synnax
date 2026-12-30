@@ -78,7 +78,7 @@ export const stateZ = z.object({
     .default({}),
   /**
    * The unit that each axis draws in. Samples in another unit convert to it, and the
-   * line breaks where they cannot. Empty draws the samples as the channel recorded them.
+   * line breaks where they cannot. Empty draws the samples as they were recorded.
    */
   units: z
     .object({ x: z.string().default(""), y: z.string().default("") })
@@ -583,8 +583,8 @@ export class Line
     };
   }
 
-  // drawsX and drawsY return true when the samples of a series can show on the axis. All
-  // x samples of a frame convert alike, because one scale reads and draws them.
+  // drawsX and drawsY return true when the samples of a series can show on the axis.
+  // All x samples of a frame convert alike, because one scale reads and draws them.
   private drawsX(s: Series): boolean {
     const { xConverter, xConversion } = this.internal;
     const { mismatched, conversion } = xConverter.of(s);

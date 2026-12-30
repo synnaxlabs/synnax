@@ -46,7 +46,7 @@ describe("convert", () => {
 
   describe("scale", () => {
     it("should place a recorded value where the scale puts its converted value", () => {
-      const s = scale.Transform.magnify(0.01).translate(0.25);
+      const s = scale.Transform.magnify<number>(0.01).translate(0.25);
       const converted = convert.scale(s, C_TO_F);
       for (const v of [-40, 0, 37.5, 100])
         expect(converted.pos(v)).toBeCloseTo(s.pos(C_TO_F.value(v)), 9);
