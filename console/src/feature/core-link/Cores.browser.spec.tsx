@@ -25,7 +25,7 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Size, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   cleanup,
@@ -327,8 +327,12 @@ describe("CoreLink.Cores", () => {
 
   describe("state", () => {
     const problems: status.Key[] = [];
+    const tasks: task.Key[] = [];
 
     afterEach(async () => {
+      // A link that a task uses cannot go.
+      cleanup();
+      await client.tasks.delete(tasks.splice(0));
       await client.statuses.delete(problems.splice(0));
     });
 
@@ -339,13 +343,12 @@ describe("CoreLink.Cores", () => {
       return await createLinkToItself(client, name, role);
     };
 
-    /** Lets no read of the statuses of a linked Core come back. */
-    const holdLinkedStatuses = (): void => {
+    /** Delays each read of the statuses of linked Cores. */
+    const delayLinkedStatuses = (delay: TimeSpan): void => {
       const real = globalThis.fetch;
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const url = input instanceof Request ? input.url : input.toString();
-        if (/\/link\/.*\/status\/retrieve/.test(url))
-          return await new Promise(() => {});
+        if (/\/link\/.*\/status\/retrieve/.test(url)) await sleep.sleep(delay);
         return await real(input, init);
       });
     };
@@ -399,12 +402,59 @@ describe("CoreLink.Cores", () => {
     it("should not wait for a Core that does not answer", async () => {
       const { name } = await createLive();
       await setProblem("full", "Data is not being saved");
-      holdLinkedStatuses();
+      delayLinkedStatuses(TimeSpan.minutes(1));
       await renderCores();
       const here = within(await findLine("Engine"));
       await here.findByText("Data is not being saved");
       const line = within(await findLine(name));
-      await line.findByText("No answer", {}, { timeout: 5_000 });
+      line.getByText("Reading");
+      expect(line.queryByText("Connected")).toBeNull();
+      await line.findByText("No answer", {}, { timeout: 8_000 });
+      fireEvent.click(await findLine(name));
+      const details = within(await screen.findByLabelText(`${name} details`));
+      details.getByText("The Core did not answer within 4s.");
+    });
+
+    it("should not call a slow answer a problem", async () => {
+      const { name } = await createLive();
+      delayLinkedStatuses(TimeSpan.seconds(3));
+      await renderCores();
+      const line = within(await findLine(name));
+      const seen: string[] = [];
+      const observer = new MutationObserver(() => {
+        if (line.queryByText("No answer") != null) seen.push("No answer");
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      await line.findByText("Connected", {}, { timeout: 8_000 });
+      observer.disconnect();
+      expect(seen).toEqual([]);
+    });
+
+    it("should not show the task that copies data to another Core", async () => {
+      const { key, name } = await createLive();
+      const made = await client.tasks.create({
+        name: uniqueName("Copy data"),
+        type: link.copy.TASK_TYPE,
+        config: { link: key },
+      });
+      tasks.push(made.key);
+      await client.statuses.set({
+        key: `task:${made.key}`,
+        owner: task.resourceID(made.key),
+        name: made.name,
+        variant: "error",
+        message: "Cannot copy",
+        details: { running: false },
+      });
+      await setProblem("low", "Disk nearly full", "warning");
+      await renderCores();
+      const line = await findLine(name);
+      await within(line).findByText("Disk nearly full");
+      fireEvent.click(line);
+      const details = within(await screen.findByLabelText(`${name} details`));
+      await details.findByText("Storage");
+      expect(screen.queryByText(new RegExp(made.name))).toBeNull();
+      expect(screen.queryByText(/Cannot copy/)).toBeNull();
     });
 
     it("should count a stopped Driver and its tasks as one problem", async () => {
@@ -447,14 +497,6 @@ describe("CoreLink.Cores", () => {
     });
 
     describe("last backup", () => {
-      const tasks: task.Key[] = [];
-
-      afterEach(async () => {
-        // A link that a task uses cannot go.
-        cleanup();
-        await client.tasks.delete(tasks.splice(0));
-      });
-
       const createBackupTask = async (key: link.Key): Promise<task.Key> => {
         const made = await client.tasks.create({
           name: uniqueName("Back up"),

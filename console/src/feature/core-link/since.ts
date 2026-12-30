@@ -18,9 +18,14 @@ export const formatSince = (since: TimeStamp, now: TimeStamp): string => {
   return `${day === "Yesterday" ? "yesterday" : day} ${time}`;
 };
 
+const UNITS = [TimeSpan.DAY, TimeSpan.HOUR, TimeSpan.MINUTE];
+
 /** Names how long ago a time was, in its largest unit: "5m ago". */
-export const formatAgo = (time: TimeStamp, now: TimeStamp): string =>
-  `${now.span(time).toString("semantic")} ago`;
+export const formatAgo = (time: TimeStamp, now: TimeStamp): string => {
+  const span = now.span(time);
+  const unit = UNITS.find((unit) => span.valueOf() >= unit.valueOf());
+  return unit == null ? "Just now" : `${span.truncate(unit).toString("semantic")} ago`;
+};
 
 /** How often a time in the past needs its name again. */
 export const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);

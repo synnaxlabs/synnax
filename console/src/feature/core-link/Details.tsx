@@ -13,7 +13,7 @@ import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Rack } from "@synnaxlabs/pluto";
-import { TimeStamp } from "@synnaxlabs/x";
+import type { TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
 import type { Problem } from "@/feature/core-link/problems";
@@ -24,8 +24,10 @@ import { Settings } from "@/platform/settings";
 
 interface StateEntryProps extends Pick<
   status.Status,
-  "name" | "variant" | "message" | "description" | "time"
-> {}
+  "name" | "variant" | "message" | "description"
+> {
+  time?: TimeStamp;
+}
 
 /** One Driver or task. It says why and since when only while something is wrong. */
 const StateEntry = ({
@@ -50,11 +52,20 @@ const StateEntry = ({
     >
       <Flex.Box x align="center" gap="small">
         <Text.Text status={variant}>{message}</Text.Text>
-        {wrong && <Text.Text color={9}>since {formatSince(time, now)}</Text.Text>}
+        {wrong && time != null && (
+          <Text.Text color={9}>since {formatSince(time, now)}</Text.Text>
+        )}
       </Flex.Box>
     </Settings.Entry>
   );
 };
+
+/** Says why the page cannot read a linked Core. */
+export const LinkProblem = (props: Omit<StateEntryProps, "name">): ReactElement => (
+  <Page.Card>
+    <StateEntry {...props} name="Link" />
+  </Page.Card>
+);
 
 const Drivers = (): ReactElement | null => {
   const { data, status, variant } = Rack.useResultMultiple({ includeStatus: true });
@@ -69,7 +80,7 @@ const Drivers = (): ReactElement | null => {
           variant={status?.variant ?? "disabled"}
           message={status?.message ?? "Unknown"}
           description={status?.description ?? ""}
-          time={status?.time ?? TimeStamp.ZERO}
+          time={status?.time}
         />
       ))}
     </Page.Card>

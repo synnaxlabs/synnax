@@ -15,14 +15,13 @@ import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Link, Synnax } from "@synnaxlabs/pluto";
 import { primitive, type record, verbs } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
 import { useDeleteModal } from "@/feature/core-link/Delete";
-import { Backups, Details } from "@/feature/core-link/Details";
+import { Backups, Details, LinkProblem } from "@/feature/core-link/Details";
 import type { Problem } from "@/feature/core-link/problems";
 import { HereReader, LinkReader, type Reading } from "@/feature/core-link/Reader";
 import { formatSince, nextMinute } from "@/feature/core-link/since";
@@ -138,7 +137,11 @@ const HereItem = ({ reading, service, ...props }: ItemProps): ReactElement | nul
       <Cells
         problems={problems}
         status={
-          <Badge.Badge status={status.variant}>{Connection.label(status)}</Badge.Badge>
+          <Flex.Box x>
+            <Badge.Badge status={status.variant}>
+              {Connection.label(status)}
+            </Badge.Badge>
+          </Flex.Box>
         }
         version={status.details.nodeVersion}
       />
@@ -165,6 +168,9 @@ const LinkItem = ({ reading, service, ...props }: ItemProps): ReactElement | nul
   let badge = <CoreLink.StatusBadge status={status} />;
   if (silent && unknown == null)
     badge = <Badge.Badge status="warning">No answer</Badge.Badge>;
+  // Until the Core answers, "Connected" would look like good news.
+  else if (unknown == null && problems == null && status?.details.state === "connected")
+    badge = <Badge.Badge>Reading</Badge.Badge>;
   let details: ReactElement;
   if (client != null && problems != null)
     details = (
@@ -174,20 +180,17 @@ const LinkItem = ({ reading, service, ...props }: ItemProps): ReactElement | nul
     );
   else if (silent)
     details = (
-      <Status.Summary
-        level="small"
-        status={Status.fromException(error, `${name} does not answer`)}
-      />
+      <LinkProblem variant="warning" message="No answer" description={error.message} />
     );
   else if (status == null || status.details.state === "connected")
     details = <Text.Text color={9}>Reading {name}</Text.Text>;
   else
     details = (
-      <Status.Summary
-        level="small"
+      <LinkProblem
         variant={status.variant}
         message={status.message}
         description={status.description}
+        time={status.time}
       />
     );
   return (
