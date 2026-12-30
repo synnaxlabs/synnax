@@ -102,7 +102,14 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // changes. It returns when nothing is left, or when ctx ends. Watch tries the password
 // in the file only at the start and after a change of a password, because each try
 // costs a hash. It deletes a file with a SharedPassword that does not log in.
-func (s *Service) Watch(ctx context.Context, report func(*installation.Setup)) error {
+//
+// Watch calls looked after each try, also after one that fails. The last report then
+// still holds.
+func (s *Service) Watch(
+	ctx context.Context,
+	report func(*installation.Setup),
+	looked func(),
+) error {
 	if s.cfg.Username == "" {
 		report(nil)
 		return nil
@@ -145,9 +152,12 @@ func (s *Service) Watch(ctx context.Context, report func(*installation.Setup)) e
 		}
 		if err != nil {
 			s.cfg.L.Warn("failed to find if the first setup is left", zap.Error(err))
+			looked()
+			continue
 		}
 		report(left)
-		if left == nil && err == nil {
+		looked()
+		if left == nil {
 			return nil
 		}
 	}

@@ -851,10 +851,7 @@ func (b *boot) startReporters(ctx context.Context) {
 	looked, look := context.WithCancel(ctx)
 	b.lifetimes.Go(ctx, "setup", func(ctx context.Context) error {
 		defer look()
-		return b.service.Setup.Watch(ctx, func(left *installation.Setup) {
-			b.cfg.Reporter.Setup(left)
-			look()
-		})
+		return b.service.Setup.Watch(ctx, b.cfg.Reporter.Setup, look)
 	}, nil)
 	<-looked.Done()
 }
