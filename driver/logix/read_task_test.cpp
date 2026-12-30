@@ -30,6 +30,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
 #include "driver/logix/connection/connection.h"
 #include "driver/logix/errors/errors.h"
@@ -314,6 +315,28 @@ TEST_F(LogixReadTest, ReadsScaledTags) {
     EXPECT_FALSE(fr.contains(whole.key));
 }
 
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST_F(LogixReadTest, TareEndsWithTheSettings) {
+    this->bind("Rate", create_virtual_channel(*this->client));
+    const auto other = ASSERT_NIL_P(
+        testutil::create_record(*this->client, this->rack.key, this->controller)
+    );
+    common::expect_tare_ends(
+        this->config,
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ReadTaskConfig cfg(this->client, parser);
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {{"/channels/0/tag", "Speed"}, {"/device", other.key.to_string()}},
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 100}}
+    );
+}
+
 /// @brief it should refuse a channel whose scale the Core does not hold.
 TEST_F(LogixReadTest, RefusesMissingScale) {
     this->client->scales = synnax::scale::testutil::client({});
@@ -446,6 +469,17 @@ TEST_F(LogixReadTest, Interrupts) {
     other.join();
 }
 
+/// @brief it should accept the channel of another tag that is disabled.
+TEST_F(LogixReadTest, AcceptsADisabledEntryOnASharedChannel) {
+    const auto rate = create_stored_channel(*this->client);
+    this->bind("Rate", rate);
+    this->bind("Rate", rate);
+    this->config["channels"][1]["disabled"] = true;
+    x::json::Parser parser(this->config);
+    const ReadTaskConfig cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+}
+
 /// @brief it should name the field of each mistake in a config.
 TEST_F(LogixReadTest, ConfigErrors) {
     EXPECT_EQ(
@@ -464,7 +498,8 @@ TEST_F(LogixReadTest, ConfigErrors) {
     this->config["channels"][1]["channel"] = rate.key;
     EXPECT_EQ(
         this->config_error("channels.1.channel"),
-        "another channel in the task reads into it"
+        "Two entries for Rate use channel " + rate.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
     this->config["channels"][1]["channel"] = 0;
     EXPECT_EQ(this->config_error("channels.1.channel"), "channel must be specified");

@@ -18,19 +18,24 @@ import { renderHookWithConsole } from "@/testutil";
 const client = createTestClient();
 
 describe("useRedeployTooltip", () => {
-  it("should name only the device for a task with no scale", async () => {
-    const { result } = await renderHookWithConsole(() => Scale.useRedeployTooltip([]), {
-      client: null,
-    });
-    expect(result.current).toBe(
-      "This task or its device changed since deploy. Redeploy to apply.",
-    );
-  });
+  it.each([
+    [true, "This task or its device changed since deploy. Redeploy to apply."],
+    [false, "This task changed since deploy. Redeploy to apply."],
+  ])(
+    "should name no scale for a task with none when deploysDevice is %s",
+    async (deploysDevice, want) => {
+      const { result } = await renderHookWithConsole(
+        () => Scale.useRedeployTooltip([], { deploysDevice }),
+        { client: null },
+      );
+      expect(result.current).toBe(want);
+    },
+  );
 
   it("should name the scale of a task whose inputs share one", async () => {
     const s = await createScale(client);
     const { result } = await renderHookWithConsole(
-      () => Scale.useRedeployTooltip([s.key, s.key]),
+      () => Scale.useRedeployTooltip([s.key, s.key], { deploysDevice: true }),
       { client },
     );
     await waitFor(() =>
@@ -44,7 +49,7 @@ describe("useRedeployTooltip", () => {
     const a = await createScale(client);
     const b = await createScale(client);
     const { result } = await renderHookWithConsole(
-      () => Scale.useRedeployTooltip([a.key, b.key]),
+      () => Scale.useRedeployTooltip([a.key, b.key], { deploysDevice: true }),
       { client },
     );
     expect(result.current).toBe(

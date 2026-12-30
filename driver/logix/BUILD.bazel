@@ -80,6 +80,7 @@ cc_test(
         "//client/cpp/logix/controller",
         "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
+        "//driver/common:testutil",
         "//driver/logix/testutil",
         "//driver/logix/testutil:record",
         "//driver/outbox/testutil",

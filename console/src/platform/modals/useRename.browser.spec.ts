@@ -39,8 +39,11 @@ describe("Rename", () => {
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });
 
-  it("should refuse to save an empty name until one is entered", async () => {
-    const handle = await openRename({ allowEmpty: false });
+  it.each([
+    ["an empty name", ""],
+    ["a name of only spaces", "   "],
+  ])("should refuse to save %s until a name is entered", async (_, initialValue) => {
+    const handle = await openRename({ allowEmpty: false, initialValue });
     const save = await screen.findByRole("button", { name: "Save" });
     expect(save.className).toContain("lyra--disabled");
     const settled = vi.fn();

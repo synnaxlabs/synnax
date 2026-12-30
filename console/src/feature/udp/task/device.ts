@@ -24,7 +24,6 @@ const useView = (query: { key: udp.socket.Key }): View => ({
 
 /** What the bus task forms need from the UDP socket module. */
 export const DEVICE: Bus.DeviceModule<View> = {
-  channels: Socket.CHANNELS,
   use: useView,
   resourceID: udp.socket.resourceID,
   useConnectModal: Socket.useConnectModal,

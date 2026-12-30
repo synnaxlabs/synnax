@@ -16,6 +16,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { createConsoleWrapper } from "@/testutil";
 
@@ -42,14 +43,14 @@ const renderItems = async (ui: ReactElement) => {
 // Renders an item that shows the group item next to one with the props, and expects
 // only the first to show it.
 const expectHidden = async (props: Partial<Group.ContextMenuItemProps>) => {
-  const base = { ids: [childID], rootID, parentID, shape };
+  const base = { ids: [childID], rootID, shape };
   await renderItems(
     <>
       <Group.ContextMenuItem {...base} />
       <Group.ContextMenuItem {...base} {...props} />
     </>,
   );
-  await waitFor(() => expect(screen.getAllByText("Group selection").length).toBe(1));
+  await waitFor(() => expect(screen.getAllByText("Move to new folder").length).toBe(1));
 };
 
 describe("Group.ContextMenuItem", () => {
@@ -57,42 +58,32 @@ describe("Group.ContextMenuItem", () => {
     const onChange = vi.fn();
     await renderItems(
       <Menu.Menu onChange={onChange}>
-        <Group.ContextMenuItem
-          ids={[childID]}
-          rootID={rootID}
-          parentID={parentID}
-          shape={shape}
-        />
+        <Group.ContextMenuItem ids={[childID]} rootID={rootID} shape={shape} />
       </Menu.Menu>,
     );
-    const item = await waitFor(() => screen.getByText("Group selection"));
+    const item = await waitFor(() => screen.getByText("Move to new folder"));
     fireEvent.click(item);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("group"));
   });
 
   it("should show the group item for a top-level selection", async () => {
     await renderItems(
-      <Group.ContextMenuItem
-        ids={[parentID]}
-        rootID={rootID}
-        parentID={rootID}
-        shape={shape}
-      />,
+      <Group.ContextMenuItem ids={[parentID]} rootID={rootID} shape={shape} />,
     );
-    await waitFor(() => expect(screen.getByText("Group selection")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Move to new folder")).toBeTruthy());
   });
 
   it("should hide the group item in a tree that holds no groups", async () => {
     await expectHidden({ rootID: access.role.TYPE_RESOURCE_ID });
   });
 
-  it("should hide the group item when the selection is absent from the tree", async () => {
-    const absentID = channel.resourceID(3);
-    await expectHidden({ ids: [absentID], parentID: rootID });
+  it("should hide the group item for a type that the groups of the tree cannot hold", async () => {
+    await expectHidden({ rootID: Device.SCOPE_RESOURCE_ID });
   });
 
-  it("should hide the group item when the selection has more than one parent", async () => {
-    await expectHidden({ parentID: null });
+  it("should hide the group item when the selection is absent from the tree", async () => {
+    const absentID = channel.resourceID(3);
+    await expectHidden({ ids: [absentID] });
   });
 
   it("should show the group item for a multi-item selection sharing the same minimum depth", async () => {
@@ -106,11 +97,10 @@ describe("Group.ContextMenuItem", () => {
       <Group.ContextMenuItem
         ids={[childID, siblingID]}
         rootID={rootID}
-        parentID={parentID}
         shape={multiShape}
       />,
     );
-    await waitFor(() => expect(screen.getByText("Group selection")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Move to new folder")).toBeTruthy());
   });
 });
 
@@ -118,12 +108,7 @@ describe("Group.ContextMenuItem permissions", () => {
   const renderAs = async (as: Synnax) => {
     const { wrapper } = await createConsoleWrapper({ client: as });
     return render(
-      <Group.ContextMenuItem
-        ids={[childID]}
-        rootID={rootID}
-        parentID={parentID}
-        shape={shape}
-      />,
+      <Group.ContextMenuItem ids={[childID]} rootID={rootID} shape={shape} />,
       { wrapper },
     );
   };
@@ -135,6 +120,6 @@ describe("Group.ContextMenuItem permissions", () => {
 
   it("should offer the group item to an engineer", async () => {
     const { container } = await renderAs(await roles.get("Engineer"));
-    await waitFor(() => expect(container.textContent).toContain("Group selection"));
+    await waitFor(() => expect(container.textContent).toContain("Move to new folder"));
   });
 });

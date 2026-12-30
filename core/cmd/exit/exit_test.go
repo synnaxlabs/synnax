@@ -37,6 +37,11 @@ var _ = Describe("Code", func() {
 			exit.DataRefused,
 		),
 		Entry(
+			"a data folder on a disk that is not connected",
+			errors.Mark(errors.New("not there"), installation.ErrDataMissing),
+			exit.Failure,
+		),
+		Entry(
 			"a Driver that cannot load",
 			errors.Mark(errors.New("GLIBC_2.39 not found"), driver.ErrNotLoaded),
 			exit.Unavailable,
@@ -95,6 +100,11 @@ var _ = Describe("Cause", func() {
 			"refused data",
 			errors.Mark(errors.New("newer data"), storage.ErrRefused),
 			installation.DataRefusedCause{BaseCause: base("newer data")},
+		),
+		Entry(
+			"a data folder on a disk that is not connected",
+			errors.Mark(errors.New("not there"), installation.ErrDataMissing),
+			installation.DataMissingCause{BaseCause: base("not there")},
 		),
 		Entry(
 			"a Driver that cannot load",

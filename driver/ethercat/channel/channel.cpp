@@ -251,8 +251,7 @@ std::unique_ptr<Input> make_input(
     auto input = std::make_unique<Input>(Input{
         .entry = *entry,
         .synnax_key = c.channel,
-        .scale = c.scale,
-        .raw = c.raw,
+        .input = {.scale = c.scale, .raw = c.raw},
     });
     // Newer firmware sends floats, which are physical values already.
     if (!c.calibrated || !sends_integers(slave, *entry)) return input;
@@ -304,6 +303,8 @@ std::unique_ptr<Output> make_output(
     if (!entry) return nullptr;
     auto out = std::make_unique<Output>(Output{
         .entry = *entry,
+        .slave = c.device,
+        .slave_name = slave.name,
         .command_key = c.cmd_channel,
         .state_key = c.state_channel,
         .stop_value = c.stop_value,

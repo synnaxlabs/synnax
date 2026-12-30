@@ -32,13 +32,12 @@ import {
   type PDOType,
   READ_CHANNEL_SCHEMAS,
   type ReadChannel,
-  readChannelName,
   type ReadSchemas,
   WRITE_CHANNEL_SCHEMAS,
   type WriteChannel,
 } from "@/feature/ethercat/task/types";
 import { Scale } from "@/platform/scale";
-import type { Task } from "@/platform/task";
+import { Task } from "@/platform/task";
 
 const readPath = deep.path<Task.Values<ReadSchemas>>();
 
@@ -111,25 +110,51 @@ const useRecalibrate = (
   };
 };
 
+/** The channel of the entry that the read channel at path has picked. */
+const InputChannel = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) => {
+  if (!hasEntry(Form.useFieldValue(path))) return null;
+  return (
+    <Form.Section title="Channel">
+      <Task.ChannelField
+        path={path.channel}
+        namePath={path.name}
+        rawPath={deep.variant(path, "type", "entry").raw}
+      />
+    </Form.Section>
+  );
+};
+
+/** The channels of the entry that the write channel at path has picked. */
+const OutputChannels = ({
+  path,
+}: Pick<Task.Views.DetailsProps<WriteChannel>, "path">) => {
+  if (!hasEntry(Form.useFieldValue(path))) return null;
+  return (
+    <>
+      <Form.Section title="Command channel">
+        <Task.ChannelField path={path.cmdChannel} namePath={path.cmdChannelName} />
+      </Form.Section>
+      <Form.Section title="State channel">
+        <Task.ChannelField path={path.stateChannel} namePath={path.stateChannelName} />
+      </Form.Section>
+    </>
+  );
+};
+
 /** The scale of the entry that the read channel at path has picked. */
 const Scaling = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) => {
   const ch = Form.useFieldValue(path);
   const channels = Form.useFieldValue(readPath.config.channels);
-  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   if (!hasEntry(ch)) return null;
-  const named = slave != null && entryAt(slave.pdos.inputs, ch) != null;
   const entry = deep.variant(path, "type", "entry");
   return (
     <Scale.Section
       path={entry.scale}
       rawPath={entry.raw}
-      channel={ch.channel}
-      defaultName={
-        named
-          ? readChannelName(slave, { ...ch, scale: undefined }, new Map())
-          : getPortLabel(ch)
-      }
+      channelPath={path.channel}
       scales={Scale.keysOf(channels)}
+      tareable
+      skipped={ch.disabled}
     />
   );
 };
@@ -146,6 +171,7 @@ export const ReadChannelDetails: FC<Task.Views.DetailsProps<ReadChannel>> = ({
       onDeviceChange={recalibrate}
     >
       <ChannelSettings path={deep.variant(path, "type", "entry")} />
+      <InputChannel path={path} />
       <Scaling path={path} />
     </ChannelDetails>
   );
@@ -164,7 +190,9 @@ export const WriteChannelDetails: FC<Task.Views.DetailsProps<WriteChannel>> = ({
         label="Stop value"
       />
     }
-  />
+  >
+    <OutputChannels path={path} />
+  </ChannelDetails>
 );
 
 interface DetailsTitleProps {

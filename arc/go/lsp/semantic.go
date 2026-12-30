@@ -112,6 +112,7 @@ func extractSemanticTokens(
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
 	parameterMembers := parameterMemberIdents(allTokens, importIdents, docIR)
+	structFields := structIdents(allTokens)
 	var tokens []lsp.Token
 	for i, t := range allTokens {
 		if t.GetTokenType() == antlr.TokenEOF {
@@ -123,6 +124,10 @@ func extractSemanticTokens(
 			continue
 		}
 		if isRoutingKey(allTokens, i) {
+			continue
+		}
+		if _, isField := structFields[i]; isField {
+			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeParameter)
 			continue
 		}
 		if _, argument := text.ArgumentCallee(allTokens, i); argument {
@@ -392,6 +397,17 @@ func classifyTokenAt(
 			return nil
 		}
 		scope := symbol.ScopeAt(docIR.Symbols, line1, col0)
+		field := structMember(
+			ctx,
+			scope,
+			parser.Name{Head: qualifier, Tail: t.GetText()},
+		)
+		if field != nil {
+			if tokenType := classifyVarKind(field); tokenType != nil {
+				return tokenType
+			}
+			return mapSymbolKind(field.Kind)
+		}
 		mod, err := scope.Resolve(ctx, qualifier, symbol.WithoutUsageTracking)
 		if err != nil {
 			return nil
@@ -474,6 +490,8 @@ func mapSymbolKind(kind symbol.Kind) *uint32 {
 		tokenType = semanticTokenTypeStage
 	case symbol.KindBlock, symbol.KindLoop:
 		tokenType = semanticTokenTypeBlock
+	case symbol.KindStruct:
+		tokenType = SemanticTokenTypeType
 	case symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
 		symbol.KindAmbient:
 		tokenType = SemanticTokenTypeVariable
@@ -489,7 +507,7 @@ func mapLexerTokenType(antlrType int) *uint32 {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF,
 		parser.ArcLexerELSE, parser.ArcLexerRETURN,
 		parser.ArcLexerFOR, parser.ArcLexerBREAK, parser.ArcLexerCONTINUE,
-		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
+		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE, parser.ArcLexerSTRUCT,
 		parser.ArcLexerNEXT, parser.ArcLexerAND, parser.ArcLexerOR,
 		parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
 		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:
@@ -547,7 +565,7 @@ func expandStringToken(
 		cfg:     cfg,
 		text:    lit,
 		bodyOff: prefixLen + fmtStrDelimLen,
-		at:      tokenPositions(t),
+		at:      textPositions(diagnostics.TokenStart(t), lit),
 	}
 	e.emit(0, prefixLen, SemanticTokenTypeFunction)
 	e.emit(prefixLen, e.bodyOff, SemanticTokenTypeString)
@@ -593,11 +611,6 @@ func fmtStrSegments(text string) (int, []literal.FmtStrSegment, bool) {
 		return prefixLen, nil, false
 	}
 	return prefixLen, segs, true
-}
-
-// tokenPositions returns the position of each byte of the text of t, and of its end.
-func tokenPositions(t antlr.Token) []protocol.Position {
-	return textPositions(diagnostics.TokenStart(t), t.GetText())
 }
 
 // plainStringTokens colors the prefix of t as a function and the rest as a string.

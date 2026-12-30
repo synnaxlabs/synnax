@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -41,14 +42,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
@@ -292,7 +296,8 @@ func createTask(ctx context.Context) task.Task {
 }
 
 func createPair(ctx context.Context, tx gorp.Tx, rng ranger.Key, value string) error {
-	return svc.KV.NewWriter(tx).Create(ctx, kv.Pair{Range: rng, Key: "k", Value: value})
+	return svc.RangeMetadata.NewWriter(tx).
+		Create(ctx, metadata.Pair{Range: rng, Key: "k", Value: value})
 }
 
 func labelExists(ctx context.Context, key label.Key) bool {
@@ -519,11 +524,11 @@ var _ = Describe("Write", func() {
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).Apply(
+						return svc.RangeMetadata.NewWriter(tx).Apply(
 							ctx,
-							kv.Pair{Range: r.Key, Key: "k"}.GorpKey(),
-							kv.NewSetAction(
-								kv.SetPayload{
+							metadata.Pair{Range: r.Key, Key: "k"}.GorpKey(),
+							metadata.NewSetAction(
+								metadata.SetPayload{
 									Path:  []string{"value"},
 									Value: "changed",
 								},
@@ -543,7 +548,7 @@ var _ = Describe("Write", func() {
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).Delete(ctx, r.Key, "k")
+						return svc.RangeMetadata.NewWriter(tx).Delete(ctx, r.Key, "k")
 					},
 					needed: need{access.ActionUpdate, r.ResourceID()},
 				}
@@ -557,9 +562,34 @@ var _ = Describe("Write", func() {
 						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
+		Entry("update on the user of a new API key", func(ctx context.Context) rule {
+			other := newUser(ctx)
+			return rule{
+				write: func(ctx context.Context, tx gorp.Tx) error {
+					_, _, err := svc.APIKey.NewWriter(tx).
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
+					return err
+				},
+				granted: []need{{access.ActionCreate, other.ResourceID()}},
+				needed:  need{access.ActionUpdate, other.ResourceID()},
+			}
+		}),
+		Entry(
+			"only create on the user of a new avatar",
+			func(ctx context.Context) rule {
+				other := newUser(ctx)
+				return rule{
+					write: func(ctx context.Context, tx gorp.Tx) error {
+						return svc.Avatar.NewWriter(tx).Remove(ctx, other.ResourceID())
+					},
+					needed: need{access.ActionCreate, other.ResourceID()},
+				}
+			},
+		),
 		Entry(
 			"delete on the user of a deleted API key",
 			func(ctx context.Context) rule {
@@ -580,25 +610,26 @@ var _ = Describe("Write", func() {
 		),
 		Entry("create on the user of a new password", func(ctx context.Context) rule {
 			other := newUser(ctx)
-			h := MustSucceed(svc.Password.Hash("secret"))
+			h := MustSucceed(svc.Password.Hash(ctx, "synnax-password"))
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, h)
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
 		Entry(
 			"update on the user of a changed password",
 			func(ctx context.Context) rule {
 				other := newUser(ctx)
-				stored := MustSucceed(svc.Password.Hash("stored"))
+				stored := MustSucceed(svc.Password.Hash(ctx, "stored-password-1"))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, stored)
 				})).To(Succeed())
-				changed := MustSucceed(svc.Password.Hash("changed"))
+				changed := MustSucceed(svc.Password.Hash(ctx, "changed-password"))
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						return svc.Password.NewWriter(tx).SetHash(
@@ -1834,7 +1865,7 @@ var _ = Describe("Vouched records", func() {
 		}
 		moveServer := func(key opcua.Key) apply {
 			return func(ctx context.Context, tx gorp.Tx) error {
-				_, err := svc.OPCUA.Servers.NewWriter(tx).Apply(
+				return svc.OPCUA.Servers.NewWriter(tx).Apply(
 					ctx,
 					key,
 					opcua.NewSetAction(opcua.SetPayload{
@@ -1842,7 +1873,6 @@ var _ = Describe("Vouched records", func() {
 						Value: other.Key,
 					}),
 				)
-				return err
 			}
 		}
 		deniedMove := func() OmegaMatcher {
@@ -1970,6 +2000,75 @@ var _ = Describe("Vouched records", func() {
 					writeAs(ctx, other.ResourceID(), moveServer(s.Key)),
 				).To(Succeed())
 			},
+		)
+	})
+})
+
+var _ = Describe("Shipped records", func() {
+	var (
+		u    user.User
+		proj project.Project
+	)
+	BeforeEach(func(ctx SpecContext) {
+		u = newUser(ctx)
+		proj = project.Project{Name: uuid.New().String()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Project.NewWriter(tx).Create(ctx, &proj)
+		})).To(Succeed())
+		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeLog})
+		grant(ctx, u, access.ActionUpdate, proj.ResourceID())
+	})
+	createLog := func(style text.Ref) apply {
+		return func(ctx context.Context, tx gorp.Tx) error {
+			l := defaults.Fill(log.Log{
+				Project:   &proj.Key,
+				Name:      "log",
+				TextStyle: style,
+			})
+			return svc.Log.NewWriter(tx).Create(ctx, &l)
+		}
+	}
+
+	It("Should let a user with no policy on one use it", func(ctx SpecContext) {
+		Expect(write(ctx, u, createLog(texttestutil.Builtin("Heading")))).To(Succeed())
+	})
+
+	It("Should let a user with no policy on one retrieve it", func(ctx SpecContext) {
+		heading := text.Builtins()[1].ResourceID()
+		other := text.ResourceID(uuid.New())
+		var allowed []bool
+		MustSucceed(bind.Read(binder, func(
+			_ context.Context,
+			snap bind.Snapshot,
+			_ struct{},
+		) (struct{}, error) {
+			allowed = []bool{snap.Allowed(heading), snap.Allowed(other)}
+			return struct{}{}, snap.Enforce(heading)
+		})(AuthedCtx(ctx, u), struct{}{}))
+		Expect(allowed).To(Equal([]bool{true, false}))
+	})
+
+	It("Should require update to change one", func(ctx SpecContext) {
+		heading := text.Builtins()[1]
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).Apply(
+				ctx,
+				heading.Key,
+				text.NewSetAction(text.SetPayload{Path: []string{"size"}, Value: 20}),
+			)
+		})).To(denied(u, access.ActionUpdate, heading.ResourceID()))
+	})
+
+	It("Should require retrieve to use another record of the same type", func(
+		ctx SpecContext,
+	) {
+		style := texttestutil.Create(ctx, db, svc.Text, text.Style{
+			Name:   uuid.New().String(),
+			Size:   20,
+			Weight: 700,
+		})
+		Expect(write(ctx, u, createLog(texttestutil.Ref(style)))).To(
+			denied(u, access.ActionRetrieve, text.ResourceID(style.Key)),
 		)
 	})
 })

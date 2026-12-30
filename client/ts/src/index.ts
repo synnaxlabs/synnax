@@ -22,7 +22,6 @@ export { calculation } from "@/calculation";
 export { can } from "@/can";
 export { certificate } from "@/certificate";
 export { channel } from "@/channel";
-export { cleanup } from "@/cleanup";
 export {
   type ConnectOptions,
   type ConstructorParams,
@@ -104,6 +103,7 @@ export { query } from "@/query";
 export { rack } from "@/rack";
 export { ranger } from "@/ranger";
 export { resource } from "@/resource";
+export { retention } from "@/retention";
 export { rtsp } from "@/rtsp";
 export { scale } from "@/scale";
 export { schematic } from "@/schematic";
@@ -114,6 +114,7 @@ export { status, type StatusZodObject } from "@/status";
 export { table } from "@/table";
 export { task } from "@/task";
 export { tcp } from "@/tcp";
+export { text } from "@/text";
 export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";

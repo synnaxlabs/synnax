@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -25,6 +26,7 @@ import { Status } from "@/status";
 import { Synnax } from "@/synnax";
 import { Telem } from "@/telem";
 import { Control } from "@/telem/control";
+import { Text } from "@/text";
 import { Theming } from "@/theming";
 import { Staleness } from "@/vis/staleness";
 
@@ -82,13 +84,17 @@ export const Provider = ({
                   <Synnax.Provider connParams={connParams}>
                     <Theming.Provider {...theming}>
                       <Color.Provider {...color}>
-                        <Code.Provider languages={ARC_LANGUAGES} {...code}>
-                          <CanDisableTelem {...telem}>
-                            <Staleness.Provider {...staleness}>
-                              <Control.Colors>{children}</Control.Colors>
-                            </Staleness.Provider>
-                          </CanDisableTelem>
-                        </Code.Provider>
+                        <Text.Provider>
+                          <Code.Provider languages={ARC_LANGUAGES} {...code}>
+                            <CanDisableTelem {...telem}>
+                              <Staleness.Provider {...staleness}>
+                                <Control.Colors>
+                                  <clipboard.Provider>{children}</clipboard.Provider>
+                                </Control.Colors>
+                              </Staleness.Provider>
+                            </CanDisableTelem>
+                          </Code.Provider>
+                        </Text.Provider>
                       </Color.Provider>
                     </Theming.Provider>
                   </Synnax.Provider>

@@ -145,6 +145,7 @@ first_request(const std::string &name, testutil::Route route) {
     x::json::Parser parser(doc.at("config"));
     ReadTaskConfig cfg{::synnax::http::ReadConfig::parse(parser)};
     EXPECT_TRUE(parser.ok()) << parser.error_json().dump();
+    cfg.device = x::uuid::create();
     cfg.rate = x::telem::Rate(1000);
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
     for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))

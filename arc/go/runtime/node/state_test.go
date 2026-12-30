@@ -2202,7 +2202,7 @@ var _ = Describe("ProgramState", func() {
 		)
 
 		It(
-			"Should report an unedged reference input as unsourced",
+			"Should report a reference input with no edge as having no source",
 			func() {
 				inter := ir.IR{Nodes: ir.Nodes{{
 					Key:  "reader",
@@ -2233,7 +2233,7 @@ var _ = Describe("ProgramState", func() {
 
 	Describe("AbsorbInputs", func() {
 		It(
-			"Should mark inputs consumed at the current source timestamp",
+			"Should mark inputs consumed at the current source revision",
 			func(ctx SpecContext) {
 				s := newLinkedState(ctx)
 				src, dst := s.Node("src"), s.Node("dst")

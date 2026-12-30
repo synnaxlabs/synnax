@@ -38,15 +38,6 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	retrieveArc := func(ctx context.Context, key arc.Key) arc.Arc {
-		GinkgoHelper()
-		var a arc.Arc
-		Expect(svc.NewRetrieve().
-			Where(arc.MatchKeys(key)).
-			Entry(&a).
-			Exec(ctx, db)).To(Succeed())
-		return a
-	}
 	lists := func(ctx context.Context, key arc.Key) func() [2][]channel.Key {
 		return func() [2][]channel.Key {
 			b := retrieveArc(ctx, key).Base()

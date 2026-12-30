@@ -14,7 +14,7 @@ import { expect } from "vitest";
 import * as z from "zod";
 
 import { findOption } from "@/platform/picker/testutil";
-import { Task } from "@/platform/task";
+import type { Task } from "@/platform/task";
 
 /** Creates a scale with a unique name that turns 0 to 10 V into 0 to 500 psi. */
 export const createScale = async (
@@ -23,11 +23,11 @@ export const createScale = async (
 ): Promise<scale.Scale> =>
   await client.scales.create({
     name: uniqueName("scale"),
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: {
       type: "map",
-      preScaled: { lower: 0, upper: 10 },
+      raw: { lower: 0, upper: 10 },
       scaled: { lower: 0, upper: 500 },
     },
     ...overrides,
@@ -53,8 +53,8 @@ export const pickNoScale = async (): Promise<void> => {
 /** Creates a scale from the picker of a scaling section, and waits for its fields. */
 export const clickNewScale = async (): Promise<void> => {
   await openScalePicker();
-  fireEvent.click(await screen.findByRole("option", { name: "New scale" }));
-  await screen.findByLabelText("Unit of the value");
+  fireEvent.click(await screen.findByRole("option", { name: "Create scale" }));
+  await screen.findByLabelText("Scaled unit");
 };
 
 /** Turns on the raw readings of the input whose scaling section is open. */
@@ -72,7 +72,7 @@ export const expectRawChannel = async (
   if (raw == null) throw new Error("the input saves no raw readings");
   const main = await client.channels.retrieve(channel);
   const saved = await client.channels.retrieve(raw.channel);
-  expect(saved.name).toBe(Task.rawChannelName(main.name));
+  expect(saved.name).toBe(`${main.name.replace(/_scaled$/, "")}_raw`);
   expect(saved.group).toBe(main.group);
 };
 

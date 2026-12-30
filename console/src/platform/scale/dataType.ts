@@ -8,28 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import type { scale } from "@synnaxlabs/client";
-import { DataType, payload } from "@synnaxlabs/x";
-
-const NUMBERS: ReadonlySet<payload.Kind> = new Set(["float", "integer", "unsigned"]);
+import { payload } from "@synnaxlabs/x";
 
 /** @returns whether a channel of the data type can hold scaled values. */
-export const holdsScaled = (dataType: string): boolean => {
-  const kind = payload.kindOf(dataType);
-  return kind != null && NUMBERS.has(kind);
-};
+const holdsScaled = (dataType: string): boolean =>
+  payload.isNumber(payload.kindOf(dataType));
 
-interface TypedInput {
-  dataType: string;
+/** The fields of a task input that decide its scaling. */
+export interface TypedInput {
+  /** Absent takes the type of the channel, or a float for a new one. */
+  dataType?: string;
   scale?: scale.Key;
   raw?: scale.RawReadings;
 }
-
-/**
- * @returns the data type of the channel that deploying creates for an input. A scaled
- * number gets float64, so the channel keeps its fraction.
- */
-export const newChannelDataType = ({ dataType, scale }: TypedInput): string =>
-  scale != null && holdsScaled(dataType) ? DataType.FLOAT64.toString() : dataType;
 
 /**
  * @returns whether the form of an input shows its scaling. A deploy refuses a scale and
@@ -37,4 +28,4 @@ export const newChannelDataType = ({ dataType, scale }: TypedInput): string =>
  * them.
  */
 export const shows = ({ dataType, scale, raw }: TypedInput): boolean =>
-  scale != null || raw != null || holdsScaled(dataType);
+  scale != null || raw != null || dataType == null || holdsScaled(dataType);

@@ -13,40 +13,37 @@ import { type channel, TimeSpan } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { LatestSample } from "@synnaxlabs/pluto";
-import { curve, notation } from "@synnaxlabs/x";
+import { curve } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
+import { digitsOf, format } from "@/platform/scale/format";
 
 const CLASS = "live-value";
 
 const INTERVAL = TimeSpan.milliseconds(200);
 
-/** @returns the fraction digits that show a number with about four digits. */
-const digitsOf = (value: number): number =>
-  Math.min(4, Math.max(0, 3 - Math.floor(Math.log10(Math.abs(value)))));
-
-const format = (value: number, unit: string): string => {
-  const text = notation.stringifyNumber(value, digitsOf(value), "standard");
-  return unit === "" ? text : `${text} ${unit}`;
-};
-
-/** How the next deploy scales the readings. */
+/** How the next deploy scales the raw readings. */
 export interface NextScale {
-  /** Absent when the value is the reading. */
+  /** Absent when the value is the raw reading. */
   curve?: curve.Curve;
   unit: string;
 }
 
-/** @returns the value after the next deploy, if it shows as another number. */
+/**
+ * @returns the value after the next deploy, if it shows as another number. A deploy
+ * keeps the tare of an input that it scales as before, and clears it for a new scale.
+ */
 const nextValue = (
   { curve: c, unit }: NextScale,
   reading: number,
   value: number,
+  tare: number,
 ): string | undefined => {
   const next = c == null ? reading : curve.evaluate(c, reading);
+  const scaled = value + tare;
   // The difference of two equal values that are not finite is NaN.
-  if (Object.is(next, value) || Math.abs(next - value) <= 10 ** -digitsOf(next))
+  if (Object.is(next, scaled) || Math.abs(next - scaled) <= 10 ** -digitsOf(next))
     return undefined;
   return format(next, unit);
 };
@@ -65,12 +62,14 @@ export interface LiveValueProps {
   rawUnit?: string;
   /** Set while a deploy can change the value. */
   next?: NextScale;
+  /** The offset that the task subtracts from the value. */
+  tare?: number;
 }
 
 /**
  * The newest value of a channel, with its unit. Nothing until the channel has one. With
- * raw readings, it starts at the reading, as "0.5509 V → 6.2 psi", and says what a
- * deploy makes of the same reading.
+ * raw readings, it starts at the newest one, as "0.5509 V → 6.2 psi", and says what a
+ * deploy makes of it.
  */
 export const LiveValue = ({
   channel,
@@ -78,6 +77,7 @@ export const LiveValue = ({
   unit,
   rawUnit = "",
   next,
+  tare = 0,
 }: LiveValueProps): ReactElement | null => {
   const sample = LatestSample.use({ channel, paired: raw, interval: INTERVAL });
   if (sample == null) return null;
@@ -85,12 +85,19 @@ export const LiveValue = ({
   const value = format(sample.value, unit);
   const reading = paired == null ? undefined : format(paired, rawUnit);
   const pending =
-    paired == null || next == null ? undefined : nextValue(next, paired, sample.value);
+    paired == null || next == null
+      ? undefined
+      : nextValue(next, paired, sample.value, tare);
   return (
     <Flex.Box x align="center" gap="small" className={CSS.B(CLASS)}>
       {reading != null && reading !== value && (
         <>
-          <Text.Text el="output" aria-label="Reading now" variant="numeric" color={9}>
+          <Text.Text
+            el="output"
+            aria-label="Raw reading now"
+            variant="numeric"
+            color={9}
+          >
             {reading}
           </Text.Text>
           <Text.Text color={8} aria-hidden>

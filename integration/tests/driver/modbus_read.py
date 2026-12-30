@@ -14,6 +14,7 @@ from examples.modbus.server import STRING_START
 
 import synnax as sy
 from framework.utils import create_channel
+from synnax import scale
 from tests.driver.modbus_task import ModbusReadTaskCase
 from tests.driver.task import (
     ConnectionEditCase,
@@ -176,23 +177,21 @@ SCALED_VALUES: list[
     ("scaled_map", 299, UINT16, FLOAT64, sy.curve.map((0, 200), (0, 100)), 149.5),
     ("scaled_table", 299, UINT16, FLOAT64, sy.curve.table([(0, 0), (200, 50)]), 50),
     ("scaled_polynomial", 100, UINT16, FLOAT64, sy.curve.polynomial([1, 0, 0.5]), 5001),
-    # 1.5 on the curve is 7.5, and an integer channel drops the fraction.
+    # The deploy makes the channel of a scaled input a float, so an integer channel
+    # keeps the fraction of 7.5 and holds 70000.
     (
         "scaled_integer",
         300,
         sy.DataType.FLOAT32,
         sy.DataType.INT16,
         sy.curve.linear(5),
-        7,
+        7.5,
     ),
-    # 70000 does not fit, so the channel takes the closest value that does.
-    ("scaled_misfit", 303, sy.DataType.UINT32, UINT8, sy.curve.linear(1), 255),
+    ("scaled_misfit", 303, sy.DataType.UINT32, UINT8, sy.curve.linear(1), 70000),
 ]
 # The readings of scaled inputs that also save them: (name of the input, reading).
 RAW_VALUES: dict[str, float] = {
     "scaled_linear": -2,
-    # The channel of the value drops the fraction, and the channel of the reading does
-    # not.
     "scaled_integer": 1.5,
 }
 
@@ -200,7 +199,8 @@ RAW_VALUES: dict[str, float] = {
 class ModbusReadValues(ModbusReadTaskCase):
     """Reads the simulator's fixed values: a map wider than one request, each register
     data type, overlapping registers, a register cast into a narrower channel, register
-    bits, registers read through each kind of scale, and the readings of two of them."""
+    bits, registers read through each kind of scale, integer channels that the deploy
+    makes floats, and the readings of two scaled registers."""
 
     task_name = "Modbus Read Values"
 
@@ -263,10 +263,93 @@ class ModbusReadValues(ModbusReadTaskCase):
         by_name.update({f"modbus_value_{k}_raw": v for k, v in RAW_VALUES.items()})
         channels = self.client.channels.retrieve(self._channel_keys(self.tsk))
         expected = {ch.key: by_name[ch.name] for ch in channels}
+        # A replacement could not take the name of a channel that still exists.
+        scaled = {f"modbus_value_{v[0]}" for v in SCALED_VALUES}
+        types = {ch.name: ch.data_type for ch in channels if ch.name in scaled}
+        assert types == dict.fromkeys(scaled, FLOAT64), (
+            f"The deploy should make each scaled channel a float64, got {types}"
+        )
         with self.client.open_streamer(list(expected)) as streamer, self.tsk.run():
             assert_streamed_values(
                 self.client, streamer, expected=expected, task_name=self.task_name
             )
+
+
+class ModbusReadTare(ModbusReadTaskCase):
+    """Tares a scaled register: the tare spares the raw reading, outlives a stop, and
+    ends with a clear or a new scale."""
+
+    task_name = "Modbus Read Tare"
+
+    @staticmethod
+    def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
+        def create(name: str) -> int:
+            return create_channel(client, name=name, data_type=FLOAT64).key
+
+        # The register holds 100.
+        return [
+            HR(
+                channel=create("modbus_tare"),
+                address=100,
+                data_type=UINT16,
+                scale=client.scales.create(
+                    name="modbus_tare", curve=sy.curve.linear(0.5), rename_if_taken=True
+                ).key,
+                raw=sy.scale.RawReadings(channel=create("modbus_tare_raw")),
+            )
+        ]
+
+    @override
+    def release_channels(self) -> None:
+        super().release_channels()
+        assert self.tsk is not None
+        delete_scales(self.client, self.tsk.config.channels)
+
+    def _assert_values(self, expected: dict[int, float]) -> None:
+        """Checks the first samples that arrive from now on."""
+        with self.client.open_streamer(list(expected)) as streamer:
+            assert_streamed_values(
+                self.client, streamer, expected=expected, task_name=self.task_name
+            )
+
+    def run(self) -> None:
+        assert self.tsk is not None
+        [channel] = self.tsk.config.channels
+        assert isinstance(channel, HR)
+        assert channel.raw is not None and channel.scale is not None
+        value, raw = channel.channel, channel.raw.channel
+
+        def stored() -> list[float]:
+            assert self.tsk is not None
+            task = self.client.tasks.retrieve(key=self.tsk.key)
+            return [tare.offset for tare in task.tares]
+
+        with self.tsk.run():
+            self._assert_values({value: 50, raw: 100})
+            self.tsk.tare([value])
+            assert stored() == [50], f"The Core should store the tare, got {stored()}"
+            self._assert_values({value: 0, raw: 100})
+
+        # The streamer opens before the start, so it gets the first sample.
+        with (
+            self.client.open_streamer([value]) as streamer,
+            self.tsk.run(),
+        ):
+            assert_streamed_values(
+                self.client, streamer, expected={value: 0}, task_name=self.task_name
+            )
+            self.tsk.clear_tare([value])
+            assert stored() == [], f"A clear should remove the tare, got {stored()}"
+            self._assert_values({value: 50})
+            self.tsk.tare([value])
+
+        curve = sy.curve.linear(2).model_dump()
+        self.client.scales.dispatch(
+            channel.scale, scale.set(scale.SetPayload(path=["curve"], value=curve))
+        )
+        with self.tsk.run():
+            self._assert_values({value: 200})
+            assert stored() == [], f"A new curve should end the tare, got {stored()}"
 
 
 # (name, string length, bytes swapped, value), all from STRING_START.

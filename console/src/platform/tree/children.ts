@@ -10,7 +10,8 @@
 import { type query, resource, type Synnax } from "@synnaxlabs/client";
 import type { destructor, record } from "@synnaxlabs/x";
 
-import type { Resource } from "@/platform/tree/types";
+import { Store } from "@/platform/tree/store";
+import type { Place, Resource } from "@/platform/tree/types";
 
 /** What a child list of a tree node holds now. */
 export interface Window {
@@ -62,7 +63,17 @@ const PAGE_SIZE = 1000;
 /** A typed client that retrieves the records that queries match and lists them live. */
 export interface Retriever<Q, D extends record.Keyed<record.Key>> {
   retrieve: (query: Q) => Promise<D[]>;
-  watch: (query: Q & NameOrder & { limit: number }) => query.list.List<D, unknown>;
+  watch: (query: Q & NameOrder & { limit?: number }) => query.list.List<D, unknown>;
+}
+
+export interface CreateSourceOptions {
+  /**
+   * Whether the list fetches one page at a time. Off for children that show by place,
+   * since pages come in name order. Defaults to true.
+   */
+  paged?: boolean;
+  /** Changes the listed resources together, such as to line up their places. */
+  arrange?: (resources: Resource[]) => Resource[];
 }
 
 /** Builds a source that lists the records a typed client matches for the query. */
@@ -70,8 +81,13 @@ export const createSource = <Q, D extends record.Keyed<record.Key>>(
   retriever: Retriever<Q, D>,
   q: Q,
   toResource: (record: D) => Resource,
+  { paged = true, arrange = (resources) => resources }: CreateSourceOptions = {},
 ): Source => {
-  const list = retriever.watch({ ...q, order: NAME_ORDER, limit: PAGE_SIZE });
+  const list = retriever.watch({
+    ...q,
+    order: NAME_ORDER,
+    ...(paged && { limit: PAGE_SIZE }),
+  });
   // A record keeps its identity until it changes, so a row reads the same resource
   // until then.
   const resources = new WeakMap<D, Resource>();
@@ -88,7 +104,10 @@ export const createSource = <Q, D extends record.Keyed<record.Key>>(
     if (held?.from !== from)
       held = {
         from,
-        window: { resources: from.records.map(convert), more: from.end != null },
+        window: {
+          resources: arrange(from.records.map(convert)),
+          more: from.end != null,
+        },
       };
     return held.window;
   };
@@ -114,3 +133,14 @@ export const toResource =
     const id: resource.ID = { type, key: String(record.key) };
     return { key: resource.idToString(id), id, name: record.name };
   };
+
+/** Returns the resource as it shows under one of its parents, at its place there. */
+export const placeIn = (
+  parent: resource.ID,
+  res: Resource,
+  place: Place,
+): Resource => ({
+  ...res,
+  key: Store.createPlacedKey(parent, res.id),
+  place,
+});

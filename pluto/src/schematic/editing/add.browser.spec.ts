@@ -718,6 +718,19 @@ describe("Schematic editing", () => {
         expect(canvas()).toHaveAttribute("data-drag-over");
       });
 
+      it("should not mark the canvas while a symbol drags over it", async () => {
+        const s = await renderSchematic(FAR);
+        await s.lift([
+          Schematic.createHaulItem({
+            key: uuid.create(),
+            config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+          }),
+        ]);
+        fireEvent.dragEnter(canvas());
+        expect(canvas()).not.toHaveAttribute("data-droppable");
+        expect(canvas()).not.toHaveAttribute("data-drag-over");
+      });
+
       it("should not mark the canvas while channels drag in view mode", async () => {
         const [ch] = await createChannels(["", DataType.FLOAT32]);
         const s = await renderSchematic(FAR, [], [], { editable: false });

@@ -693,8 +693,8 @@ class HTTPRequest(BaseModel):
         parameters: Are the headers, query parameters, and path parameters of the
             request.
         idempotent: Is true when the server takes a request sent twice as one, so a task
-            may send it again after the server may have acted on it. A GET, HEAD, PUT,
-            or DELETE request is idempotent whatever this value is.
+            may send it again after the server may have acted on it. A request of any
+            method but POST and PATCH is idempotent whatever this value is.
     """
 
     method: http_.Method = "GET"
@@ -712,11 +712,15 @@ class ReadMessage(BaseModel):
             the task stamps samples on arrival, or with the timestamp of the Kafka
             record.
         bindings: Are the fields the task reads. A field with no binding is not read.
+        disabled_bindings: Are the fields that a person switched off. The task does not
+            read them. Each keeps its channel and its other settings for when it is
+            switched on.
     """
 
     message: MessageKey
     time: FieldKey | None = None
     bindings: list[ReadBinding] = Field(default_factory=list)
+    disabled_bindings: list[ReadBinding] = Field(default_factory=list)
 
 
 class ChannelWriteBinding(WriteBaseBinding):
@@ -891,10 +895,13 @@ class WriteMessage(BaseModel):
         message: Is the key of the ICD message to send.
         bindings: Are the fields that command channels or fixed values fill. Each other
             field sends its default.
+        disabled_bindings: Are the fields that a person switched off. Each sends its
+            default, and keeps its channel or fixed value for when it is switched on.
     """
 
     message: MessageKey
     bindings: list[WriteBinding] = Field(default_factory=list)
+    disabled_bindings: list[WriteBinding] = Field(default_factory=list)
 
 
 class BinaryPayload(BaseModel):

@@ -25,7 +25,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -180,12 +180,11 @@ var _ = Describe("Read task", func() {
 			Topics: oneTopic(newTopic(), stampedRecords(ctx, data)),
 		})
 		start(ctx, dt, t)
-		Eventually(func() ([]distcontrol.State, error) {
-			return controlSvc.Retrieve(ctx, data.Key())
-		}).Should(ConsistOf(HaveField("Subject", And(
-			HaveField("Name", t.Name),
-			HaveField("Source", framer.SubjectReference(t.ResourceID())),
-		))))
+		Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+			HaveField("Resource", data.Key()),
+			HaveField("Subject.Name", t.Name),
+			HaveField("Subject.Source", framer.SubjectReference(t.ResourceID())),
+		)))
 	})
 
 	It("Should write the fields of a text record", func(ctx SpecContext) {
@@ -2839,6 +2838,64 @@ var _ = Describe("Read task", func() {
 			),
 		)
 
+		DescribeTable("Should stream the values of all that write one virtual channel",
+			func(ctx SpecContext, records func(
+				ic icd.ICD, m icd.Message, ch channel.Channel,
+			) []kafka.ReadRecord,
+			) {
+				live := channel.Channel{
+					Name:     "live_" + uuid.New().String()[:8],
+					DataType: telem.Float64T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &live)
+				})).To(Succeed())
+				m := jsonMessage("Reading", nil,
+					jsonField("v", "/v", icd.FloatJSONField{}),
+					jsonField("w", "/w", icd.FloatJSONField{}),
+				)
+				ic := createICD(ctx, m)
+				dev := createCluster(ctx, clusterProperties())
+				topic := newTopic()
+				dt, t := configure(ctx, kafka.ReadConfig{
+					Device: new(dev.Key),
+					Topics: oneTopic(topic, records(ic, m, live)),
+				})
+				streamed := openStreamer(ctx, live.Key())
+				start(ctx, dt, t)
+				Expect(producer.ProduceSync(ctx,
+					&kgo.Record{
+						Topic: topic, Key: []byte("a"), Value: []byte(`{"v":1,"w":2}`),
+					},
+					&kgo.Record{
+						Topic: topic, Key: []byte("b"), Value: []byte(`{"v":3,"w":4}`),
+					},
+				).FirstErr()).To(Succeed())
+				var values []float64
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Expect(streamed).To(Receive(&res))
+					for _, s := range res.Frame.Get(live.Key()).Series {
+						values = append(values, floats(s)...)
+					}
+					g.Expect(values).To(ConsistOf(1.0, 2.0, 3.0, 4.0))
+				}).WithTimeout(15 * time.Second).Should(Succeed())
+			},
+			Entry("two record keys", func(
+				ic icd.ICD, m icd.Message, ch channel.Channel,
+			) []kafka.ReadRecord {
+				return []kafka.ReadRecord{
+					record("a", ic, read(m, ch, ch)), record("b", ic, read(m, ch, ch)),
+				}
+			}),
+			Entry("two fields of one record", func(
+				ic icd.ICD, m icd.Message, ch channel.Channel,
+			) []kafka.ReadRecord {
+				return []kafka.ReadRecord{record("", ic, read(m, ch, ch))}
+			}),
+		)
+
 		It("Should reject two records that write one channel", func(ctx SpecContext) {
 			data := createChannel(ctx, telem.Float64T)
 			m := stampedMessage("Reading", nil)
@@ -2859,9 +2916,10 @@ var _ = Describe("Read task", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"topics.0.records.1.messages.0.bindings.0.channel: "+
-							"channel %d is also written by "+
-							"topics.0.records.0.messages.0.bindings.0.channel",
-						data.Key(),
+							`field v of message Reading (topic "t": record key "a") `+
+							`and field v of message Reading (topic "t": record key `+
+							`"b") both use channel %s. Give each its own channel`,
+						data.Name,
 					))),
 				))
 		})
