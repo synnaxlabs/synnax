@@ -502,14 +502,14 @@ var _ = Describe("Stream", Ordered, func() {
 			},
 		)
 
-		It("Should keep the query token when the subprotocol holds no token",
+		It("Should ignore a token in the query",
 			func(ctx SpecContext) {
 				query := "?freighterctxAuthorization=Bearer%20sys_q"
 				res := dial(ctx, query, "synnax.v1")
 				Expect(res.Header.Get("Sec-WebSocket-Protocol")).
 					To(Equal("synnax.v1"))
 				Eventually(params).Should(Receive(
-					HaveKeyWithValue("Authorization", "Bearer sys_q"),
+					Not(HaveKey("Authorization")),
 				))
 			},
 		)
