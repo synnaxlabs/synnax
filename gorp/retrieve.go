@@ -146,6 +146,15 @@ func (r Retrieve[K, E]) After(key K) Retrieve[K, E] {
 	return r
 }
 
+// CompareKeys compares a and b in keyspace order, the order in which a query with no
+// OrderBy returns entries and in which After resumes. The order of a multi-byte array
+// key, such as a UUID, starts at its last byte.
+func CompareKeys[K Key](a, b K) int {
+	codec := key.NewCodec[K](nil)
+	encodedA := bytes.Clone(codec.Encode(a))
+	return bytes.Compare(encodedA, codec.Encode(b))
+}
+
 const errCursorWithOrder = "gorp: After cannot combine with OrderBy"
 
 // OrderBy walks the results in the order defined by the given OrderQuery,

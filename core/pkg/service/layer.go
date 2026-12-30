@@ -2300,6 +2300,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Group:           l.Group,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
+		Range:           l.Ranger,
+		Pair:            l.RangeMetadata,
+		Label:           l.Label,
+		Color:           l.Color,
 		Task:            l.Task,
 		// Metrics opens later, and before the first task starts.
 		MetricsFolder: func() group.Key { return l.Metrics.Folder() },

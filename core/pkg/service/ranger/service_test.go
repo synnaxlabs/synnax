@@ -10,14 +10,37 @@
 package ranger_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+var _ = Describe("Changes", func() {
+	It("Should return the range that a commit deletes", func(ctx SpecContext) {
+		r := ranger.Range{Name: "Hot fire", TimeRange: telem.NewRangeSeconds(1, 9)}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &r)
+		})).To(Succeed())
+		var deleted []ranger.Key
+		DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			for ch := range svc.Changes(c) {
+				if ch.Kind == gorp.ChangeDelete {
+					deleted = append(deleted, ch.Key)
+				}
+			}
+		}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, r.Key)
+		})).To(Succeed())
+		Expect(deleted).To(Equal([]ranger.Key{r.Key}))
+	})
+})
 
 var _ = Describe("Idempotency", func() {
 	It("Should record the keys of a create in the index", func(ctx SpecContext) {

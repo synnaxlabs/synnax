@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -83,6 +84,7 @@ type copyTask struct {
 	task       task.Task
 	cfg        Config
 	progress   *registry
+	ranges     *ranges.Registry
 	// changed is set while the task has not looked at the last change of a channel, a
 	// folder, or a project.
 	changed atomic.Bool
@@ -93,8 +95,15 @@ func newCopyTask(
 	t task.Task,
 	cfg Config,
 	progress *registry,
+	ranges *ranges.Registry,
 ) (ct *copyTask, err error) {
-	ct = &copyTask{factoryCfg: factoryCfg, task: t, cfg: cfg, progress: progress}
+	ct = &copyTask{
+		factoryCfg: factoryCfg,
+		task:       t,
+		cfg:        cfg,
+		progress:   progress,
+		ranges:     ranges,
+	}
 	ct.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              factoryCfg.DB,
 		Status:          factoryCfg.Status,
@@ -174,6 +183,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	defer t.copyRanges(ctx, there, to)()
 	e, err := engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,
@@ -225,6 +235,18 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		return errChanged
 	}
 	return err
+}
+
+// copyRanges copies the ranges of this Core until the caller calls stop.
+func (t *copyTask) copyRanges(
+	ctx context.Context,
+	there *there,
+	to target,
+) (stop func()) {
+	return t.ranges.Start(ctx, ranges.Target{
+		Core: there.Core, ClusterKey: to.cluster, Name: to.name, Task: t.task,
+		Link: t.cfg.Link, From: t.cfg.From,
+	})
 }
 
 // reach makes the copies on the other Core, and tries again until ctx ends or the other
@@ -433,6 +455,7 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 			Message: message, Description: description,
 		}.Degraded())
 	}
+	refused := t.ranges.Refused(to.cluster)
 	switch deleted := to.progress.deletedThere(); {
 	case s.Err != nil:
 		t.reportFailure(ctx, to.name, s.Err)
@@ -473,6 +496,9 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 		warn(countWere(deleted, "channel")+" deleted on "+to.name,
 			"The task does not copy them. To copy them again, stop the task, delete "+
 				"its status \""+progressMessage(to.name)+"\", and start the task.")
+	case refused > 0:
+		warn(count(refused, "range")+" left out",
+			"See the status \""+ranges.Message(to.name)+"\".")
 	default:
 		t.Report(ctx, "", nil)
 	}

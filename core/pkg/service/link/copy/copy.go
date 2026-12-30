@@ -19,13 +19,18 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -76,6 +81,22 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
+	// Range holds the ranges to copy.
+	//
+	// [REQUIRED]
+	Range *ranger.Service
+	// Pair holds the metadata of the ranges.
+	//
+	// [REQUIRED]
+	Pair *metadata.Service
+	// Label holds the labels of the ranges.
+	//
+	// [REQUIRED]
+	Label *label.Service
+	// Color holds the named colors of the ranges and the labels.
+	//
+	// [REQUIRED]
+	Color *color.Service
 	// Task tells which task copies to a Core.
 	//
 	// [REQUIRED]
@@ -125,6 +146,10 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
+	c.Range = override.Nil(c.Range, other.Range)
+	c.Pair = override.Nil(c.Pair, other.Pair)
+	c.Label = override.Nil(c.Label, other.Label)
+	c.Color = override.Nil(c.Color, other.Color)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.MetricsFolder = override.Nil(c.MetricsFolder, other.MetricsFolder)
 	c.IsMetric = override.Nil(c.IsMetric, other.IsMetric)
@@ -145,6 +170,10 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("group", c.Group)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
+	v.NotNil("range", c.Range)
+	v.NotNil("pair", c.Pair)
+	v.NotNil("label", c.Label)
+	v.NotNil("color", c.Color)
 	v.NotNil("task", c.Task)
 	v.NotNil("metrics_folder", c.MetricsFolder)
 	v.NotNil("is_metric", c.IsMetric)
@@ -159,6 +188,7 @@ func (c FactoryConfig) Validate() error {
 type Factory struct {
 	cfg      FactoryConfig
 	progress *registry
+	ranges   *ranges.Registry
 	// disconnects end the calls of the progress for changes of samples and of tasks.
 	disconnects []observe.Disconnect
 	guard       lifetime.Guard
@@ -181,6 +211,20 @@ func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 	}
 	f := &Factory{cfg: cfg}
 	if f.progress, err = openRegistry(ctx, cfg); err != nil {
+		return nil, err
+	}
+	if f.ranges, err = ranges.Open(ctx, ranges.Config{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Status:          cfg.Status,
+		Task:            cfg.Task,
+		Range:           cfg.Range,
+		Pair:            cfg.Pair,
+		Label:           cfg.Label,
+		Color:           cfg.Color,
+		ClusterKey:      cfg.ClusterKey,
+		Retry:           cfg.Retry,
+	}); err != nil {
 		return nil, err
 	}
 	f.disconnects = []observe.Disconnect{
@@ -230,6 +274,7 @@ func (f *Factory) Close() error {
 		}
 		// The ctx of Run has ended, and the changes must still be saved.
 		f.progress.save(context.Background())
+		err = errors.Combine(err, f.ranges.Close())
 	}
 	return err
 }
@@ -258,7 +303,7 @@ func (f *Factory) ConfigureTask(
 		}.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
-	ct, err := newCopyTask(f.cfg, t, cfg, f.progress)
+	ct, err := newCopyTask(f.cfg, t, cfg, f.progress, f.ranges)
 	if err != nil {
 		return nil, err
 	}

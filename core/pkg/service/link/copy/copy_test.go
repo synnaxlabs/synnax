@@ -107,6 +107,10 @@ func (s *sender) reopen(ctx context.Context) {
 		Group:      s.Group,
 		Channel:    s.Channel,
 		Framer:     s.Framer,
+		Range:      s.Ranger,
+		Pair:       s.RangeMetadata,
+		Label:      s.Label,
+		Color:      s.Color,
 		Task:       s.Task,
 		// The folder is that of the running Core.
 		MetricsFolder:  s.Metrics.Folder,
