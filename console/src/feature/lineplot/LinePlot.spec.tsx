@@ -52,7 +52,7 @@ describe("LinePlot tab content", () => {
     });
   });
 
-  it("should keep both views of a plot drawn when a second one opens", async () => {
+  it("should keep both views of a plot open when a line changes", async () => {
     const TwoViews = () => {
       const [open, setOpen] = useState(false);
       return (
