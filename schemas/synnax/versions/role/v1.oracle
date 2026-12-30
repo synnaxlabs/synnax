@@ -18,4 +18,6 @@ Role struct extends v0.Role {
             names the role in files, links, and scripts. It is unique in the Core.
         """
     }
+
+    @go imex
 }
