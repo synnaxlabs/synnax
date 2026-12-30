@@ -125,7 +125,10 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+          <Base.ChangeHandleItem id={arc.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={arcs.map(toResource)} />

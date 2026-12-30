@@ -181,10 +181,13 @@ export const createTreeItems = (
     return (
       <ContextMenu.Menu>
         {isSingle && hasUpdatePermission && (
-          <ContextMenu.RenameItem
-            onClick={() => rename(first, rootID)}
-            shortcut={ContextMenu.RENAME_COMMAND}
-          />
+          <>
+            <ContextMenu.RenameItem
+              onClick={() => rename(first, rootID)}
+              shortcut={ContextMenu.RENAME_COMMAND}
+            />
+            <ContextMenu.ChangeHandleItem id={firstID} />
+          </>
         )}
         <Menu.Divider />
         {isSingle && hasUpdatePermission && (

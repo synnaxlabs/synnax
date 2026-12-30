@@ -111,7 +111,10 @@ export const createContextMenu = <K extends string, R extends Visualization<K>>(
         {canUpdate && (
           <>
             {single != null && onRename != null && (
-              <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+              <>
+                <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+                <Base.ChangeHandleItem id={resourceID(single.key)} />
+              </>
             )}
             {editMenuItems}
             <MoveToProject current={current} onMove={handleMove} />

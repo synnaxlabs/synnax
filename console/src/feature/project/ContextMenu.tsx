@@ -112,7 +112,10 @@ export const ContextMenu = ({
       {primaryMenuItems}
       <Menu.Divider />
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+          <Base.ChangeHandleItem id={project.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {single != null && (

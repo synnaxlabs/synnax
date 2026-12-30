@@ -110,10 +110,13 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     return (
       <ContextMenu.Menu>
         {rename != null && ids.length === 1 && hasUpdatePermission && (
-          <ContextMenu.RenameItem
-            onClick={() => rename(resources[0])}
-            shortcut={ContextMenu.RENAME_COMMAND}
-          />
+          <>
+            <ContextMenu.RenameItem
+              onClick={() => rename(resources[0])}
+              shortcut={ContextMenu.RENAME_COMMAND}
+            />
+            <ContextMenu.ChangeHandleItem id={ids[0]} />
+          </>
         )}
         {connect != null && ids.length === 1 && hasUpdatePermission && (
           <Menu.Item

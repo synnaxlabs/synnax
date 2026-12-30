@@ -135,10 +135,13 @@ const DirectoryContextMenu: Tree.ContextMenu = (props) => {
       )}
       <Menu.Divider />
       {isSingle && hasUpdatePermission && (
-        <ContextMenu.RenameItem
-          onClick={() => rename(resources[0])}
-          shortcut={ContextMenu.RENAME_COMMAND}
-        />
+        <>
+          <ContextMenu.RenameItem
+            onClick={() => rename(resources[0])}
+            shortcut={ContextMenu.RENAME_COMMAND}
+          />
+          <ContextMenu.ChangeHandleItem id={firstID} />
+        </>
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />

@@ -63,16 +63,19 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       />
       {ids.length === 1 && (
         <>
-          <ChangeIdentifierMenuItem {...props} />
           <ReplaceMenuItem {...props} />
           <Menu.Divider />
         </>
       )}
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem
-          onClick={() => rename(resources[0])}
-          shortcut={ContextMenu.RENAME_COMMAND}
-        />
+        <>
+          <ContextMenu.RenameItem
+            onClick={() => rename(resources[0])}
+            shortcut={ContextMenu.RENAME_COMMAND}
+          />
+          <ContextMenu.ChangeHandleItem id={ids[0]} />
+          <ChangeIdentifierMenuItem {...props} />
+        </>
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />

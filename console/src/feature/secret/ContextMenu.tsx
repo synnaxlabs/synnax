@@ -49,7 +49,10 @@ export const SecretsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement =
       )}
       <Menu.Divider />
       {single != null && canUpdate && (
-        <ContextMenu.RenameItem onClick={() => rename(single.key)} />
+        <>
+          <ContextMenu.RenameItem onClick={() => rename(single.key)} />
+          <ContextMenu.ChangeHandleItem id={secret.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {single != null && canUpdate && single.source === "stored" && (
@@ -89,7 +92,10 @@ export const CertificatesMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElem
   return (
     <ContextMenu.Menu>
       {single != null && canUpdate && (
-        <ContextMenu.RenameItem onClick={() => rename(single.key)} />
+        <>
+          <ContextMenu.RenameItem onClick={() => rename(single.key)} />
+          <ContextMenu.ChangeHandleItem id={certificate.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {certificates.length > 0 && canDelete && (

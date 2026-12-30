@@ -170,7 +170,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
               configure({ deviceKey, hardware: Device.HARDWARE })
             }
           />
-          <ChangeIdentifierMenuItem {...props} />
           <ReplaceMenuItem {...props} />
           <Menu.Divider />
         </>
@@ -188,10 +187,14 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         </>
       )}
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem
-          onClick={() => rename(resources[0])}
-          shortcut={ContextMenu.RENAME_COMMAND}
-        />
+        <>
+          <ContextMenu.RenameItem
+            onClick={() => rename(resources[0])}
+            shortcut={ContextMenu.RENAME_COMMAND}
+          />
+          <ContextMenu.ChangeHandleItem id={ids[0]} />
+          <ChangeIdentifierMenuItem {...props} />
+        </>
       )}
       {hasUpdatePermission && groupable && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />

@@ -75,7 +75,10 @@ export const ContextMenu = ({
       {canUpdate && (
         <>
           {single != null && onRename != null && (
-            <Base.RenameItem onClick={() => onRename(single)} />
+            <>
+              <Base.RenameItem onClick={() => onRename(single)} />
+              <Base.ChangeHandleItem id={icd.resourceID(single.key)} />
+            </>
           )}
           {single != null && (
             <Menu.Item itemKey="import" onClick={() => handleImport(single.key)}>

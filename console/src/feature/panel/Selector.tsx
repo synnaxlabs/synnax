@@ -112,7 +112,10 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
   return (
     <CMenu.Menu>
       {canUpdate && keys.length === 1 && (
-        <CMenu.RenameItem onClick={() => Text.edit(PCSS.B(`tab-${key}`))} />
+        <>
+          <CMenu.RenameItem onClick={() => Text.edit(PCSS.B(`tab-${key}`))} />
+          <CMenu.ChangeHandleItem id={panel.resourceID(key)} />
+        </>
       )}
       {canUpdate && keys.length === 1 && (
         <Menu.Item itemKey="change-icon" onClick={() => openIconPicker(key)}>

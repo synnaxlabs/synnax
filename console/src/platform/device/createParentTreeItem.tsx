@@ -77,10 +77,13 @@ export const createParentTreeItem = <R extends StatusRecord>({
     return (
       <ContextMenu.Menu>
         {hasUpdatePermission && ids.length === 1 && (
-          <ContextMenu.RenameItem
-            onClick={() => rename(resources[0])}
-            shortcut={ContextMenu.RENAME_COMMAND}
-          />
+          <>
+            <ContextMenu.RenameItem
+              onClick={() => rename(resources[0])}
+              shortcut={ContextMenu.RENAME_COMMAND}
+            />
+            <ContextMenu.ChangeHandleItem id={ids[0]} />
+          </>
         )}
         {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
         <Menu.Divider />

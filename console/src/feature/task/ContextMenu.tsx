@@ -181,7 +181,10 @@ const TaskMenu = ({
         </Menu.Item>
       )}
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} />
+          <Base.ChangeHandleItem id={task.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {canUpdate && (
