@@ -116,6 +116,12 @@ func points(from, n uint32) []telem.Alignment {
 	})
 }
 
+// apart returns the alignment of the first point of a part that begins with sample
+// first of domain and not with its group. No other point follows on to it.
+func apart(domain, first uint32) telem.Alignment {
+	return telem.NewAlignment(domain, 1<<31|first)
+}
+
 var _ = DescribeTable("Supports",
 	func(aggregation telem.Aggregation, dataType telem.DataType, expected bool) {
 		Expect(reduce.Supports(aggregation, dataType)).To(Equal(expected))
@@ -231,7 +237,9 @@ var _ = Describe("Reducer", func() {
 		Expect(times).To(Equal([]telem.TimeStamp{at(3), at(4), at(7), at(8)}))
 		got, places := values[int32](fr, first)
 		Expect(got).To(Equal([]int32{7, 1, 5, 9}))
-		Expect(places).To(Equal(points(1, 4)))
+		Expect(
+			places,
+		).To(Equal(append([]telem.Alignment{apart(1, 3)}, points(2, 3)...)))
 	})
 
 	It("Should end a group where its stretch of the clock ends", func() {
@@ -249,7 +257,7 @@ var _ = Describe("Reducer", func() {
 		got, places = values[int32](ended, first)
 		Expect(got).To(Equal([]int32{15, 150}))
 		Expect(places).To(Equal([]telem.Alignment{
-			telem.NewAlignment(1, 1), telem.NewAlignment(2, 1),
+			telem.NewAlignment(1, 1), apart(2, 6),
 		}))
 		Expect(r.End().Empty()).To(BeTrue())
 	})
@@ -355,6 +363,37 @@ var _ = Describe("Reducer", func() {
 		_, others = values[int32](open, second)
 		Expect(others).To(Equal(places))
 	})
+
+	DescribeTable("Should leave room around a group without its first samples",
+		func(a telem.Aggregation, expected ...telem.Alignment) {
+			// Sample 4 begins the second group, and sample 5 is the first one left.
+			fr := frame.NewUnary(clock, stamps(1, 0, 4)).
+				Append(clock, stamps(1, 5, 12)).
+				Append(first, place(telem.NewSeriesV[int32](0, 1, 2, 3), 1, 0)).
+				Append(first, place(telem.NewSeriesV[int32](5, 6, 7, 8, 9, 10, 11), 1, 5))
+			out := reduced(reduce.New(a, 4), fr)
+			_, places := values[int32](out, first)
+			Expect(places).To(Equal(expected))
+			times, places := values[telem.TimeStamp](out, clock)
+			Expect(places).To(Equal(expected))
+			Expect(times).To(ContainElement(at(5)))
+		},
+		Entry("with averages", telem.AggregationAverage,
+			telem.NewAlignment(1, 0), apart(1, 5), telem.NewAlignment(1, 2)),
+		Entry(
+			"with extremes",
+			telem.AggregationMinMax,
+			telem.NewAlignment(
+				1,
+				0,
+			),
+			telem.NewAlignment(1, 1),
+			apart(1, 5),
+			apart(1, 6),
+			telem.NewAlignment(1, 4),
+			telem.NewAlignment(1, 5),
+		),
+	)
 
 	It("Should forget the open groups once it ended them", func() {
 		r := reduce.New(telem.AggregationAverage, 4)

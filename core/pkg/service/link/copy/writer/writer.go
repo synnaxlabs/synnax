@@ -358,6 +358,10 @@ func (w *Writer) Write(ctx context.Context, fr framer.Frame) error {
 	return nil
 }
 
+// Break makes the next samples of each clock begin a domain there, also when they go on
+// with the last ones. The copies can then hold samples between the two.
+func (w *Writer) Break() { clear(w.next) }
+
 // writePiece writes p, which fits. When breaks is true, it ends the domains of the
 // copies first.
 func (w *Writer) writePiece(p *piece, breaks bool) error {

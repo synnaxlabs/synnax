@@ -173,7 +173,7 @@ func (r *registry) all() []*progress {
 // onHistoryChange adds a change of stored data to the progress of each other Core. A
 // writer waits for it, so it does no I/O. A loss of samples stays here: the other Core
 // then has the only good ones.
-func (r *registry) onHistoryChange(ctx context.Context, c framer.HistoryChange) {
+func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 	switch c.Kind {
 	case framer.HistoryAdded:
 		for _, p := range r.all() {
@@ -182,34 +182,15 @@ func (r *registry) onHistoryChange(ctx context.Context, c framer.HistoryChange) 
 			}
 		}
 	case framer.HistoryDeleted:
-		r.onDelete(ctx, c.Key, c.TimeRange)
+		end := r.cfg.Channel.End(c.Key)
+		for _, p := range r.all() {
+			if p.deletes.Add(c.Key, c.TimeRange, end) {
+				p.unsaved.Store(true)
+			}
+			p.kept.Add(c.Key, c.TimeRange, end)
+		}
 	case framer.HistoryLost, framer.HistoryExpired:
 	default:
-	}
-}
-
-// onDelete adds a delete here to the progress of each other Core. Only the call that
-// deletes waits for it, so it may read what is left.
-func (r *registry) onDelete(ctx context.Context, key channel.Key, tr telem.TimeRange) {
-	all := r.all()
-	if len(all) == 0 {
-		return
-	}
-	end, err := engine.EndAfter(ctx, r.cfg.Channel, key, tr)
-	if err != nil {
-		// The copy then looks for new samples from the start of the delete on.
-		end = tr.Start
-		r.cfg.L.Error(
-			"failed to read what a delete left of a channel",
-			zap.Stringer("channel", key),
-			zap.Error(err),
-		)
-	}
-	for _, p := range all {
-		if p.deletes.Add(key, tr, end) {
-			p.unsaved.Store(true)
-		}
-		p.kept.Add(key, tr, end)
 	}
 }
 
@@ -281,7 +262,8 @@ type progress struct {
 	lost set.Set[channel.Key]
 	// left holds the channels of positions that the last start did not copy.
 	left set.Set[channel.Key]
-	// keepsDeleted is true when the other Core makes no deletes.
+	// keepsDeleted is true when the other Core makes no deletes. The deletes then only
+	// move the positions back.
 	keepsDeleted bool
 	// engine is the engine that copies, and nil while the task does not work.
 	engine *engine.Engine
@@ -339,13 +321,8 @@ func (p *progress) load(s status.Status[Details]) {
 func (p *progress) trackLocked() {
 	keys := channel.Keys(slices.Collect(maps.Keys(p.positions)))
 	p.fills.Track(keys)
-	if !p.keepsDeleted {
-		p.deletes.Track(keys)
-		p.kept.Track(nil)
-		return
-	}
-	p.deletes.Track(nil)
-	if p.status.Details.ReadBack == nil {
+	p.deletes.Track(keys)
+	if !p.keepsDeleted || p.status.Details.ReadBack == nil {
 		keys = nil
 	}
 	p.kept.Track(keys)
@@ -380,6 +357,11 @@ func (p *progress) claim(
 	p.status.Name, p.status.Message = t.Name, progressMessage(name)
 	p.status.Details.Task, p.status.Details.Link = t.Key, cfg.Link
 	p.status.Details.Start = cfg.From
+	if p.keepsDeleted && !cfg.KeepsDeleted {
+		// The copies also keep what this Core deleted until now.
+		p.goBackLocked(p.deletes.Ends())
+		p.deletes.Track(nil)
+	}
 	p.keepsDeleted = cfg.KeepsDeleted
 	p.trackLocked()
 	p.fills.SetStart(cfg.From)
@@ -389,6 +371,15 @@ func (p *progress) claim(
 		p.fills.Add(late.Fill{Channel: key, TimeRange: cfg.From.Range(start)})
 	}
 	return nil
+}
+
+// goBackLocked moves the positions back to ends, those of deletes. p.mu must be held.
+func (p *progress) goBackLocked(ends map[channel.Key]telem.TimeStamp) {
+	for key, end := range ends {
+		if sent, ok := p.positions[key]; ok {
+			p.positions[key] = max(min(sent, end), p.status.Details.Start)
+		}
+	}
 }
 
 // checkStoredLocked forgets the progress when a person deleted its status. p.mu must be
@@ -709,6 +700,10 @@ func (p *progress) save(ctx context.Context) {
 	// A change during the save sets unsaved again.
 	p.unsaved.Store(false)
 	deletes, ends := p.deletes.All(), p.deletes.Ends()
+	if p.keepsDeleted {
+		// The positions hold all that these deletes change.
+		deletes = nil
+	}
 	if p.engine != nil {
 		// The state comes before the late data, which then holds what the state left
 		// out.
@@ -716,11 +711,7 @@ func (p *progress) save(ctx context.Context) {
 		p.counted = state.Counted
 		maps.Copy(p.positions, state.Positions)
 	}
-	for key, end := range ends {
-		if sent, ok := p.positions[key]; ok {
-			p.positions[key] = max(min(sent, end), p.status.Details.Start)
-		}
-	}
+	p.goBackLocked(ends)
 	p.status.Details.Positions = toPositions(p.positions)
 	p.status.Details.Fills = toSpans(p.fills.All())
 	p.status.Details.Deletes = lo.Map(

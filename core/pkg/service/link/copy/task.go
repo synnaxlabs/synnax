@@ -196,6 +196,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		Channel:         t.factoryCfg.Channel,
 		Fills:           to.progress.fills,
 		Deletes:         to.progress.deletes,
+		KeepsDeleted:    t.cfg.KeepsDeleted,
 		Positions:       to.progress.start(),
 		Start:           t.cfg.From,
 		Name:            t.task.Name,

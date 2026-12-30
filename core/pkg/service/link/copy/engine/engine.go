@@ -94,6 +94,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Deletes *Deletes
+	// KeepsDeleted is true when the copies keep the samples of the deletes here. The
+	// Engine then only looks again for what this Core stores after a delete.
+	//
+	// [OPTIONAL]
+	KeepsDeleted bool
 	// Copies returns the copy of each channel here that the other Core holds now. The
 	// Engine calls it for each attempt, and copies nothing while it returns none.
 	//
@@ -165,6 +170,7 @@ func (c Config) Override(other Config) Config {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
+	c.KeepsDeleted = c.KeepsDeleted || other.KeepsDeleted
 	c.Copies = override.Nil(c.Copies, other.Copies)
 	c.Positions = override.Nil(c.Positions, other.Positions)
 	c.Start = override.Numeric(c.Start, other.Start)

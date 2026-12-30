@@ -223,6 +223,9 @@ func (s *liveSender) makeDeletes(
 		)
 		for _, key := range d.Channels {
 			positions[key] = s.back(key, positions[key])
+			if s.cfg.KeepsDeleted {
+				continue
+			}
 			there = append(there, s.copies[key].Key)
 			tr := d.TimeRange
 			tr.End = min(tr.End, positions[key])

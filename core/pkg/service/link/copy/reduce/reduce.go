@@ -14,7 +14,6 @@ package reduce
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -32,17 +31,9 @@ type Reducer struct {
 	size        uint32
 	// open holds the last group of each channel while more of its samples can come.
 	open map[channel.Key]part
-	// ended holds the groups that a part of ended in the last frame.
-	ended set.Set[place]
-	// cuts holds, for each clock, the first samples of the later parts of its groups in
-	// the last frame, and that of the part still open.
+	// cuts holds, for each clock, the first samples of the parts in the last frame that
+	// do not begin their group, and that of such a part still open.
 	cuts map[uint32][]telem.Alignment
-}
-
-// place is a group of a clock, by the alignment that its first sample has.
-type place struct {
-	clock uint32
-	group telem.Alignment
 }
 
 // part is a group, or what one stretch of a clock holds of it after samples of another
@@ -54,7 +45,7 @@ type part struct {
 	first telem.Alignment
 }
 
-// cutPlaces is above the place of every point that is not of a later part of a group.
+// cutPlaces is above the place of every point of a part that begins its group.
 const cutPlaces = 1 << 31
 
 // New returns a Reducer for groups of size samples. The size must be at least 2, and
@@ -64,7 +55,6 @@ func New(aggregation telem.Aggregation, size uint32) *Reducer {
 		aggregation: aggregation,
 		size:        size,
 		open:        make(map[channel.Key]part),
-		ended:       make(set.Set[place]),
 		cuts:        make(map[uint32][]telem.Alignment),
 	}
 }
@@ -79,11 +69,11 @@ func New(aggregation telem.Aggregation, size uint32) *Reducer {
 // group divide it, and each part gives points of its own.
 //
 // The points of a clock are aligned one after another, with a gap where a group is
-// missing, and no two parts of a group have the same place in a frame. A point of a
+// missing, and around one without its first samples: a point can come between it and
+// the group before it later. No two parts of a group have the same place. A point of a
 // clock can come twice. Add leaves out samples of a type that has no such values, and
 // when the type changes inside a group, those of the old type.
 func (r *Reducer) Add(fr framer.Frame) (points framer.Frame) {
-	clear(r.ended)
 	for clock, cuts := range r.cuts {
 		p, isOpen := r.open[channel.Key(clock)]
 		if !isOpen || p.first != cuts[len(cuts)-1] {
@@ -158,8 +148,7 @@ func (r *Reducer) add(key channel.Key, s telem.Series) (ended []telem.Series) {
 		points, _, whole = points.AbsorbPrev(p.points, p.group, *head)
 		head, first = &whole, p.first
 	}
-	if !goesOn && head != nil && key == channel.Key(s.Clock) &&
-		r.ended.Contains(place{clock: s.Clock, group: head.Start()}) {
+	if !goesOn && head != nil && key == channel.Key(s.Clock) && first != head.Start() {
 		r.cuts[s.Clock] = append(r.cuts[s.Clock], first)
 	}
 	if tail != nil {
@@ -193,7 +182,6 @@ func (r *Reducer) end(p part) telem.Series {
 	if p.group.Len() == 1 {
 		points, _ = points.SplitAt(1)
 	}
-	r.ended.Add(place{clock: points.Clock, group: start})
 	at := points.Alignment.SampleIndex() / points.Multiple()
 	for _, first := range r.cuts[points.Clock] {
 		if start <= first && first <= p.first {

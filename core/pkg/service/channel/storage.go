@@ -95,6 +95,14 @@ func (s *Service) TimesWithData(
 	return s.cfg.TS.TimesWithData(ctx, cesium.ChannelKey(key), tr)
 }
 
+// End returns a time that no stored sample of the channel key comes at or after, or
+// zero
+// for a channel with none. Storage reports samples from before it that it gets later as
+// a change of the history of the channel, and others not.
+func (s *Service) End(key Key) telem.TimeStamp {
+	return s.cfg.TS.End(cesium.ChannelKey(key))
+}
+
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no
 // user and that nothing else holds. It deletes nothing when the lookup of the clocks or
 // of what holds them fails.

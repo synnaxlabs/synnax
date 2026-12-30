@@ -190,6 +190,18 @@ func (db *DB) LatestClockGroups(
 	return read.LatestClockGroups(ctx, db.engine, keys)
 }
 
+// End returns a time that no sample of key comes at or after, or zero for a key with no
+// samples. The DB reports a write of samples from before it as HistoryAdded, and one of
+// samples from it on as no change. It reads no file.
+func (db *DB) End(key ChannelKey) telem.TimeStamp {
+	db.guard.Check()
+	ch := db.engine.LoadChannel(key)
+	if ch == nil || ch.Last() == telem.TimeStampMin {
+		return 0
+	}
+	return ch.Last() + 1
+}
+
 // TimesWithData returns the parts of tr that key holds samples for, in time order, with
 // none that overlap or touch. A new domain, a delete, or a commit that skipped key
 // starts a new time range. Time that passes inside a domain does not. It reads the

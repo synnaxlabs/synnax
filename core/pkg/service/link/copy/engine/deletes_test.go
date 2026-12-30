@@ -13,9 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -89,31 +87,4 @@ var _ = Describe("Deletes", func() {
 			{Channels: channel.Keys{2}, TimeRange: later},
 		}))
 	})
-})
-
-var _ = Describe("EndAfter", func() {
-	DescribeTable("Should return the end of what a delete left",
-		func(ctx SpecContext, begin, end int64, expected telem.TimeStamp) {
-			keys := here.CreateChannels(ctx, 1)
-			w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Keys: keys, Mode: framer.WriterModePersistOnly,
-				ControlSubject: control.Subject{Name: "Recorder"},
-			}))
-			for _, second := range []int64{1, 2, 8} {
-				MustSucceed(w.Write(framer.Frame{}.
-					Append(w.Clocks()[keys[0]], telem.NewSeriesSecondsTSV(
-						telem.TimeStamp(second),
-					)).
-					Append(keys[0], telem.NewSeriesV(second))))
-			}
-			MustSucceed2(w.Commit())
-			Expect(w.Close()).To(Succeed())
-			tr := telem.NewRangeSeconds(int(begin), int(end))
-			Expect(here.Framer.DeleteTimeRange(ctx, keys, tr)).To(Succeed())
-			Expect(engine.EndAfter(ctx, here.Channel, keys[0], tr)).To(Equal(expected))
-		},
-		Entry("of older samples", int64(0), int64(2), 8*telem.SecondTS+1),
-		Entry("of the newest samples", int64(3), int64(9), 2*telem.SecondTS+1),
-		Entry("of all samples", int64(0), int64(9), telem.TimeStamp(0)),
-	)
 })
