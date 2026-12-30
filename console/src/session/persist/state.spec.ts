@@ -328,10 +328,6 @@ const commit = async (driver: Driver, value: string) => {
 const P2_STATE = /^project\.c1\.p2\.\d+$/;
 
 /**
- * Leaves p2 holding p2-work for p1 holding p1-work, then starts a swap back to p2 that
- * stays in flight until p2 is released.
- */
-/**
  * Leaves c2 holding c2-work for c1 holding c1-work, with the work in the Core scope,
  * then starts a swap back to c2 that stays in flight until c2 is released.
  */
@@ -352,6 +348,10 @@ const swapToHeldC2 = async () => {
   return { store, c2, driver };
 };
 
+/**
+ * Leaves p2 holding p2-work for p1 holding p1-work, then starts a swap back to p2 that
+ * stays in flight until p2 is released.
+ */
 const swapToHeldP2 = async (driver: Driver, p2: GatedKV) => {
   await enter(driver, { core: "c1", project: "p2" });
   await commit(driver, "p2-work");

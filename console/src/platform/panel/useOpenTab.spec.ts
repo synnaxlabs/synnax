@@ -84,7 +84,6 @@ const leafTabs = (root: panel.Node): panel.Tab[] => {
   return root.tabs;
 };
 
-// Renders useOpenTab in the wrapper and opens a tab with the args.
 /** Waits until the Core's copy of the panel holds the tab. */
 const waitForTab = async (panelKey: panel.Key, tabKey: string) =>
   await waitFor(async () => {
@@ -102,6 +101,7 @@ const waitForSelected = async (store: Store, panelKey: panel.Key, tabKey: string
     ),
   );
 
+// Renders useOpenTab in the wrapper and opens a tab with the args.
 const openTab = async (
   wrapper: FC<PropsWithChildren>,
   ...args: Parameters<Panel.OpenTab>
