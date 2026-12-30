@@ -710,6 +710,7 @@ opcuatls
 opcuav
 operationlimits
 opfs
+opkg
 oracleparser
 orientable
 ossl
