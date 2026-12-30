@@ -32,6 +32,9 @@ var hoverDocs = map[string]string{
 		"never persisted.",
 	"filter": "**filter**\n\nDeclares the filter tree of a struct or union.\n\n" +
 		"```oracle\nWhere filter Range {\n    name\n    labels uuid[]\n}\n```",
+	"const": "**const**\n\nDeclares a list of values that every language shares." +
+		"\n\n```oracle\nUnits const Unit[] = [\n    { symbol = \"psi\", " +
+		"factor = 6894.757293168362 }\n]\n```",
 
 	"uuid":    "**uuid**\n\nUniversally unique identifier (128-bit).",
 	"string":  "**string**\n\nUTF-8 encoded text.",

@@ -232,6 +232,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
         y,
         config,
         fillColor: source.fillColor,
+        align: source.align,
         borders: linesOf(
           { cell: source, index: start[dir] + from, count: size },
           { cell: target, index: start[dir] + to, count: sizeOf(grown) },

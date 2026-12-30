@@ -15,8 +15,8 @@ import { Status } from "@synnaxlabs/pluto";
 import { Size } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { type Disk, OTHER_COLOR } from "@/feature/disk/data";
-import { colored, type LightProps, OTHER } from "@/feature/disk/marks";
+import { DELETED, type Disk } from "@/feature/disk/data";
+import { colored, type LightProps } from "@/feature/disk/marks";
 import { Stack } from "@/feature/disk/Stack";
 import { CSS } from "@/platform/css";
 import { Retention } from "@/platform/retention";
@@ -32,7 +32,7 @@ export interface OverviewProps extends LightProps {
   forecast: Retention.TrendResult;
 }
 
-/** Shows how full the disk is, when it fills, and what fills it over time. */
+/** Shows what Synnax uses, how much is free, and what fills the disk over time. */
 export const Overview = ({
   disk: { tops, total, deleted, stored, space },
   error,
@@ -41,48 +41,43 @@ export const Overview = ({
   lit,
   onLight,
 }: OverviewProps): ReactElement => {
-  const segments =
-    space == null
-      ? tops
-      : [
-          ...tops,
-          {
-            key: OTHER,
-            name: "Other files",
-            size: space.other + deleted,
-            color: OTHER_COLOR,
-          },
-        ];
+  const used = total + deleted;
+  const segments = deleted > 0 ? [...tops, { ...DELETED, size: deleted }] : tops;
   return (
     <Flex.Box y gap="large" className={CSS.B(B)}>
       <Flex.Box x align="end" justify="between" wrap>
         <Text.Text level="h3" weight={500}>
-          {space == null
-            ? `${SavedData.nameSize(total)} of saved data`
-            : `${SavedData.nameSize(space.size - space.free)} of ${SavedData.nameSize(space.size)} used`}
+          Synnax uses {SavedData.nameSize(used)}
         </Text.Text>
         <Forecast {...forecast} room={space?.room} />
       </Flex.Box>
-      <div className={CSS.BE(B, "bar")}>
-        {segments.map(({ key, name, size, color }) => (
-          <div
-            key={key}
-            title={`${name}: ${SavedData.nameSize(size)}`}
-            className={CSS.cls(
-              CSS.BE(B, "segment"),
-              lit != null && lit !== key && CSS.BEM(B, "segment", "dimmed"),
-            )}
-            style={colored(color, size / (space?.size ?? total))}
-            onPointerEnter={() => onLight(key)}
-            onPointerLeave={() => onLight(undefined)}
-          />
-        ))}
+      <Flex.Box y gap={2.5}>
+        <div className={CSS.BE(B, "bar")}>
+          {segments.map(({ key, name, size, color }) => (
+            <div
+              key={key}
+              title={`${name}: ${SavedData.nameSize(size)}`}
+              className={CSS.cls(
+                CSS.BE(B, "segment"),
+                lit != null && lit !== key && CSS.BEM(B, "segment", "dimmed"),
+              )}
+              style={colored(color, size / (used + (space?.free ?? 0)))}
+              onPointerEnter={() => onLight(key)}
+              onPointerLeave={() => onLight(undefined)}
+            />
+          ))}
+          {space != null && (
+            <Text.Text level="small" color={9} className={CSS.BE(B, "free")}>
+              {SavedData.nameSize(space.free)} free
+            </Text.Text>
+          )}
+        </div>
         {space != null && (
-          <Text.Text level="small" color={9} className={CSS.BE(B, "free")}>
-            {SavedData.nameSize(space.free)} free
+          <Text.Text level="small" color={9}>
+            {`Other files use ${SavedData.nameSize(space.other)} of this ${SavedData.nameSize(space.size)} disk.`}
           </Text.Text>
         )}
-      </div>
+      </Flex.Box>
       {stored != null && tops.length > 0 ? (
         <Stack
           tops={tops}

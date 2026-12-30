@@ -471,7 +471,7 @@ var _ = Describe("Replay", func() {
 		Expect(s.OpenWriter(context.Background(), clockWriter(65, true, 5))).Error().
 			To(SatisfyAll(
 				conflict(),
-				MatchError(ContainSubstring("inside its stored data from 60 to 70")),
+				MatchError(ContainSubstring("inside its stored data "+between(60, 70))),
 			))
 	})
 

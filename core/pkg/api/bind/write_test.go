@@ -606,7 +606,7 @@ var _ = Describe("Write", func() {
 		),
 		Entry("create on the user of a new password", func(ctx context.Context) rule {
 			other := newUser(ctx)
-			h := MustSucceed(svc.Password.Hash("synnax-password"))
+			h := MustSucceed(svc.Password.Hash(ctx, "synnax-password"))
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
@@ -620,12 +620,12 @@ var _ = Describe("Write", func() {
 			"update on the user of a changed password",
 			func(ctx context.Context) rule {
 				other := newUser(ctx)
-				stored := MustSucceed(svc.Password.Hash("stored-password-1"))
+				stored := MustSucceed(svc.Password.Hash(ctx, "stored-password-1"))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, stored)
 				})).To(Succeed())
-				changed := MustSucceed(svc.Password.Hash("changed-password"))
+				changed := MustSucceed(svc.Password.Hash(ctx, "changed-password"))
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						return svc.Password.NewWriter(tx).SetHash(
@@ -1861,7 +1861,7 @@ var _ = Describe("Vouched records", func() {
 		}
 		moveServer := func(key opcua.Key) apply {
 			return func(ctx context.Context, tx gorp.Tx) error {
-				_, err := svc.OPCUA.Servers.NewWriter(tx).Apply(
+				return svc.OPCUA.Servers.NewWriter(tx).Apply(
 					ctx,
 					key,
 					opcua.NewSetAction(opcua.SetPayload{
@@ -1869,7 +1869,6 @@ var _ = Describe("Vouched records", func() {
 						Value: other.Key,
 					}),
 				)
-				return err
 			}
 		}
 		deniedMove := func() OmegaMatcher {

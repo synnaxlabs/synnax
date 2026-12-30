@@ -134,7 +134,7 @@ export const Selector = (): ReactElement | null => {
               footer={
                 hasCreatePermission && (
                   <Button.CreateListItem size="small" onClick={handleCreate}>
-                    New project
+                    Create project
                   </Button.CreateListItem>
                 )
               }

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
@@ -80,30 +81,33 @@ var _ = Describe("Codec", func() {
 						Time:    telem.TimeStamp(12),
 					},
 				},
-				Internal: false,
-				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Internal:     false,
+				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				ChannelGroup: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 			}),
 			Entry("zero values", v5.Task{
-				Key:        uuid.Nil(),
-				Rack:       nil,
-				Name:       "",
-				Type:       "",
-				Config:     msgpack.EncodedJSON{},
-				ConfigHash: "",
-				Tares:      []v5.Tare{},
-				Internal:   false,
-				Project:    nil,
+				Key:          uuid.Nil(),
+				Rack:         nil,
+				Name:         "",
+				Type:         "",
+				Config:       msgpack.EncodedJSON{},
+				ConfigHash:   "",
+				Tares:        []v5.Tare{},
+				Internal:     false,
+				Project:      nil,
+				ChannelGroup: nil,
 			}),
 			Entry("empty collections", v5.Task{
-				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:       new(rack.Key(3)),
-				Name:       "test_3",
-				Type:       "test_4",
-				Config:     msgpack.EncodedJSON{"key_5": "value_5"},
-				ConfigHash: "test_6",
-				Tares:      []v5.Tare{},
-				Internal:   false,
-				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Rack:         new(rack.Key(3)),
+				Name:         "test_3",
+				Type:         "test_4",
+				Config:       msgpack.EncodedJSON{"key_5": "value_5"},
+				ConfigHash:   "test_6",
+				Tares:        []v5.Tare{},
+				Internal:     false,
+				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				ChannelGroup: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -151,8 +155,9 @@ func BenchmarkEncodeDecodeTask(b *testing.B) {
 				Time:    telem.TimeStamp(12),
 			},
 		},
-		Internal: false,
-		Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+		Internal:     false,
+		Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+		ChannelGroup: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -235,8 +240,9 @@ func FuzzDecodeTask(f *testing.F) {
 					Time:    telem.TimeStamp(12),
 				},
 			},
-			Internal: false,
-			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Internal:     false,
+			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			ChannelGroup: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -246,15 +252,16 @@ func FuzzDecodeTask(f *testing.F) {
 	}
 	{
 		seed := v5.Task{
-			Key:        uuid.Nil(),
-			Rack:       nil,
-			Name:       "",
-			Type:       "",
-			Config:     msgpack.EncodedJSON{},
-			ConfigHash: "",
-			Tares:      []v5.Tare{},
-			Internal:   false,
-			Project:    nil,
+			Key:          uuid.Nil(),
+			Rack:         nil,
+			Name:         "",
+			Type:         "",
+			Config:       msgpack.EncodedJSON{},
+			ConfigHash:   "",
+			Tares:        []v5.Tare{},
+			Internal:     false,
+			Project:      nil,
+			ChannelGroup: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -264,15 +271,16 @@ func FuzzDecodeTask(f *testing.F) {
 	}
 	{
 		seed := v5.Task{
-			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:       new(rack.Key(3)),
-			Name:       "test_3",
-			Type:       "test_4",
-			Config:     msgpack.EncodedJSON{"key_5": "value_5"},
-			ConfigHash: "test_6",
-			Tares:      []v5.Tare{},
-			Internal:   false,
-			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Rack:         new(rack.Key(3)),
+			Name:         "test_3",
+			Type:         "test_4",
+			Config:       msgpack.EncodedJSON{"key_5": "value_5"},
+			ConfigHash:   "test_6",
+			Tares:        []v5.Tare{},
+			Internal:     false,
+			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			ChannelGroup: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

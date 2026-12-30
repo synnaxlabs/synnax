@@ -62,7 +62,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
+	apitask "github.com/synnaxlabs/synnax/pkg/api/task"
 	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	"github.com/synnaxlabs/synnax/pkg/api/text"
 	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/video"
@@ -143,6 +145,12 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		grpcenumeration.New(&t, errs),
 		grpcscale.New(&t, errs),
 	}
+
+	// TASK
+	t.TaskProvision = noop.UnaryServer[
+		apitask.ProvisionRequest,
+		apitask.ProvisionResponse,
+	]{}
 
 	// AUTH
 	t.AuthSessionRenew = noop.UnaryServer[struct{}, apisession.RenewResponse]{}
@@ -528,6 +536,16 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ScaleCreate = noop.UnaryServer[scale.CreateRequest, scale.CreateResponse]{}
 	t.ScaleDelete = noop.UnaryServer[scale.DeleteRequest, struct{}]{}
 	t.ScaleDispatch = noop.UnaryServer[scale.DispatchRequest, scale.DispatchResponse]{}
+
+	// TEXT STYLE
+	t.TextStyleCreate = noop.UnaryServer[text.CreateRequest, text.CreateResponse]{}
+	t.TextStyleRetrieve = noop.UnaryServer[text.RetrieveRequest, text.RetrieveResponse]{}
+	t.TextStyleDelete = noop.UnaryServer[text.DeleteRequest, struct{}]{}
+	t.TextStyleDispatch = noop.UnaryServer[text.DispatchRequest, text.DispatchResponse]{}
+	t.TextStyleRetrieveBuiltins = noop.UnaryServer[
+		struct{},
+		text.RetrieveBuiltinsResponse,
+	]{}
 
 	// ACCESS
 	t.AccessCreatePolicy = noop.UnaryServer[policy.CreateRequest, policy.CreateResponse]{}

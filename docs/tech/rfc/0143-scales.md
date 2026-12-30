@@ -237,12 +237,14 @@ raw channel. The recorded value stays as it was.
 
 `raw` is a struct and not a bare key, because a link of zero cannot say "on, with no
 channel yet". An absent `raw` is off, and a zero in it is a channel that the next deploy
-from the Console makes. A start with a zero fails.
+makes. A start with a zero fails.
 
-Open: SY-8070 decides the name and the folder of the channels that a deploy creates. The
-default is the name of the input's channel with `_raw`, in the same folder. `_raw`
-replaces a `_scaled` at the end of the name. A deploy never takes over an existing
-channel by its name: a taken name gets a number, such as `_raw_2`.
+The Core makes the raw channel in the same transaction as the other channels of the
+deploy, so a deploy that fails leaves none. The name is that of the input's channel with
+`_raw`, which replaces a `_scaled` at the end. The channel takes the folder of the
+input's channel, and is virtual when that channel is. A deploy never takes over an
+existing channel by its name: a taken name gets a number, such as `_raw_2`. An input
+whose channel holds no numbers gets no raw channel.
 
 ### 3.6 Tare
 

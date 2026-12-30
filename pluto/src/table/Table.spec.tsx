@@ -8,7 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { color as clientColor, DataType, table } from "@synnaxlabs/client";
-import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  dispatchesTo,
+  holdChanges,
+  spyOnSend,
+  trackRequests,
+  waitForCacheCurrent,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
@@ -27,6 +34,7 @@ import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { Color } from "@/color";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Borders } from "@/table/borders";
@@ -35,8 +43,10 @@ import { Indicator } from "@/table/indicator";
 import { ValueFactory } from "@/table/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -68,6 +78,12 @@ const offsetOf = (transform: string | undefined): xy.XY => {
   return m == null ? xy.ZERO : { x: Number(m[1]), y: Number(m[2] ?? 0) };
 };
 
+/** Where a table starts in its container. */
+const startOf = ({ style }: HTMLElement): xy.XY => ({
+  x: parseFloat(style.marginLeft) || 0,
+  y: parseFloat(style.marginTop) || 0,
+});
+
 const THEME = Theming.themeZ.parse(Theming.SYNNAX_THEMES.synnaxLight);
 const RADIUS = THEME.sizes.border.radius.small * THEME.sizes.base;
 
@@ -95,26 +111,31 @@ describe("Table", () => {
   let key: table.Key;
   let recorder: canvasTest.Recorder;
 
-  beforeEach(async () => {
-    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
-    recorder = canvasTest.record();
-    wrapper = await createAsyncSynnaxWrapper({
-      client,
+  const createWrapper = async (viewer = client) =>
+    await createAsyncSynnaxWrapper({
+      client: viewer,
       additionalRegistry: {
         ...aetherTable.REGISTRY,
         ...value.REGISTRY,
         ...bandStrip.REGISTRY,
         ...setpoint.REGISTRY,
+        ...button.REGISTRY,
+        ...stateIndicator.REGISTRY,
       },
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
       controlled: true,
     });
+
+  beforeEach(async () => {
+    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
+    recorder = canvasTest.record();
+    wrapper = await createWrapper();
     const project = await client.projects.create({ name: `center ${id.create()}` });
     // A value cell, not a text cell: value is the variant that draws on the
     // canvas, so its recorded draw calls pin the centering offset into the
-    // canvas path alongside the DOM transform.
+    // canvas path alongside the DOM margin.
     const created = await client.tables.create({
       project: project.key,
       name: "center_table",
@@ -195,7 +216,7 @@ describe("Table", () => {
     rowSize: number = ROW_SIZE,
   ) =>
     await waitFor(() => {
-      expect(offsetOf(frame().style.transform)).toEqual(offset);
+      expect(startOf(frame())).toEqual(offset);
       pumpRender();
       const b = lastCellBox();
       const origin = { x: Indicator.SIZE, y: Indicator.SIZE };
@@ -241,7 +262,7 @@ describe("Table", () => {
       await expectPlacement(frame, settled);
       fireEvent.pointerDown(frame());
       await resizeRow(200);
-      expect(offsetOf(frame().style.transform)).toEqual(settled);
+      expect(startOf(frame())).toEqual(settled);
       // The cell grew but its origin must stay held with the frame.
       await expectPlacement(frame, settled, 200);
       fireEvent.pointerUp(window);
@@ -769,7 +790,8 @@ describe("Table", () => {
     // keys of the cells whose content renders for each new set of props.
     const renderCounted = async (
       props: Partial<Table.TableProps>,
-      variant: "text" | "readout" = "text",
+      variant: Cell.Variant = "text",
+      fillColor?: clientColor.Ref,
     ) => {
       const project = await client.projects.create({ name: `renders ${id.create()}` });
       const { key: tableKey } = await client.tables.create({
@@ -777,10 +799,20 @@ describe("Table", () => {
         name: "renders_table",
         rows: INDICES.map((y) => ({
           size: ROW_SIZE,
-          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant } })),
+          cells: INDICES.map((x) => ({
+            key: `${y}${x}`,
+            config: { variant },
+            fillColor,
+          })),
         })),
         columns: INDICES.map(() => ({ size: COL_SIZE })),
       });
+      // A color that another spec file saves in the Core renders every text cell. The
+      // table hears of no change once it is loaded, so no such render counts.
+      const viewer = createTestClient();
+      const changes = holdChanges(viewer);
+      const requests = trackRequests(viewer);
+      const wrapper = await createWrapper(viewer);
       await loadTable(wrapper, tableKey);
       const cell = vi.spyOn(Cell.REGISTRY[variant], "Content");
       const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
@@ -794,6 +826,14 @@ describe("Table", () => {
       );
       const { rerender } = render(element(props), { wrapper });
       await waitFor(() => expect(new Set(rendered()).size).toBe(9));
+      await waitForCacheCurrent(viewer);
+      changes.engage();
+      // The last change can still start a request, so one idle look is not enough.
+      let idle = 0;
+      await waitFor(() => {
+        idle = requests.idle() ? idle + 1 : 0;
+        expect(idle).toBeGreaterThan(1);
+      });
       const rerenderWith = (next: Partial<Table.TableProps>): string[] => {
         cell.mockClear();
         rerender(element(next));
@@ -804,7 +844,7 @@ describe("Table", () => {
         const config = { ...Cell.defaultConfig("text"), value: "edited" };
         await act(
           async () =>
-            await client.tables.dispatch(
+            await viewer.tables.dispatch(
               tableKey,
               table.setCell({ cell: { key, config } }),
             ),
@@ -812,7 +852,12 @@ describe("Table", () => {
         expect(await screen.findByText("edited")).toBeTruthy();
         return [...new Set(rendered())];
       };
-      return { rerender: rerenderWith, edit };
+      const renderedFor = (change: () => void): string[] => {
+        cell.mockClear();
+        act(change);
+        return [...new Set(rendered())];
+      };
+      return { rerender: rerenderWith, edit, renderedFor };
     };
 
     it.each([false, true])(
@@ -846,6 +891,35 @@ describe("Table", () => {
       async (key) => {
         const { edit } = await renderCounted({});
         expect(await edit(key)).toEqual([key]);
+      },
+    );
+
+    it.each(Cell.variantZ.options)(
+      "should render no %s cell when a color that no cell uses changes",
+      async (variant) => {
+        const { key } = await client.colors.create({
+          name: id.create(),
+          light: "#123456",
+        });
+        const fill = { type: "fixed", value: color.construct("#ff0000") } as const;
+        const { rerender, renderedFor } = await renderCounted({}, variant, fill);
+        const { result } = renderHook(() => Color.useResultList({}), { wrapper });
+        const light = () => result.current.data?.find((c) => c.key === key)?.light;
+        await waitFor(() => expect(light()).toBeDefined());
+        const next = color.construct("#654321");
+        let sent: Promise<boolean> | undefined;
+        // A control renders again when its state arrives. This flushes such a render,
+        // so the next one comes from the color alone.
+        rerender({});
+        const rendered = renderedFor(() => {
+          sent = client.colors.dispatch(
+            key,
+            clientColor.set({ path: ["light"], value: next }),
+          );
+        });
+        expect(light()).toEqual(next);
+        expect(rendered).toEqual([]);
+        await sent;
       },
     );
 
@@ -918,10 +992,14 @@ describe("Table", () => {
     const translation = (el: HTMLElement | null): xy.XY =>
       el == null
         ? xy.ZERO
-        : xy.translate(offsetOf(el.style.transform), translation(el.parentElement));
+        : xy.translate(
+            offsetOf(el.style.transform),
+            startOf(el),
+            translation(el.parentElement),
+          );
 
-    // Every element measures at the surface's top left, moved by the translate
-    // transforms on it and its ancestors, as a browser measures it.
+    // Every element measures at the surface's top left, moved by the margins and the
+    // translate transforms on it and its ancestors, as a browser measures it.
     beforeEach(() => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
         function (this: HTMLElement) {
@@ -1723,16 +1801,11 @@ describe("Table", () => {
         const c = await renderSizes([]);
         const handle = c.getByLabelText(`Resize ${name}`);
         await press(handle, 20);
-        // Spec files share one Core, so a named color from another file can render all
-        // cells once. A later move shows what the drag alone renders.
-        let position = 320;
-        await waitFor(async () => {
-          content.mockClear();
-          fireEvent.pointerMove(window, at(++position));
-          await act(scheduler.nextFrame);
-          const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
-          expect(new Set(rendered)).toEqual(new Set(of));
-        });
+        content.mockClear();
+        fireEvent.pointerMove(window, at(321));
+        await act(scheduler.nextFrame);
+        const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
+        expect(new Set(rendered)).toEqual(new Set(of));
       },
     );
 
