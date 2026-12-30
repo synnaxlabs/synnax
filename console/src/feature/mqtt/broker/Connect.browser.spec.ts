@@ -43,6 +43,20 @@ describe("MQTT.Broker.useConnectModal", () => {
     expect(screen.getByDisplayValue(broker.address.host)).toBeTruthy();
   });
 
+  it("should say what the closed sections of a broker hold", async () => {
+    const rack = await createRack();
+    const broker = await client.mqtt.brokers.create({
+      rack: rack.key,
+      name: uniqueName("mqtt_broker"),
+      address: { host: "localhost" },
+      clientId: "press-1",
+      keepAlive: TimeSpan.seconds(45),
+    });
+    await openEdit(broker.key);
+    await screen.findByRole("button", { name: "Client ID press-1 1 changed" });
+    screen.getByRole("button", { name: "Timing 45s keep alive 1 changed" });
+  });
+
   it("should require a host", async () => {
     const rack = await createRack();
     await renderModalOpener(MQTT.Broker.useConnectModal, [{ rack: rack.key }], {
@@ -181,8 +195,24 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Sparkplug B/ }));
     expect(screen.queryByLabelText(/^Host ID/)).toBeNull();
     pressSubmit();
-    expect(await screen.findByLabelText(/^Host ID/)).toBeTruthy();
+    await screen.findByLabelText(/^Host ID/);
     expect(screen.getByText("Host ID is required")).toBeTruthy();
+  });
+
+  it("should open the Sparkplug section on a host ID that the Core refuses", async () => {
+    const broker = await createTypedBroker(client, (await createRack()).key);
+    await openEdit(broker.key);
+    await screen.findByDisplayValue(broker.name);
+    await openSection("Sparkplug B");
+    clickButton("Primary host");
+    fireEvent.change(await screen.findByLabelText(/^Host ID/), {
+      target: { value: "plant/1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Sparkplug B/ }));
+    expect(screen.queryByLabelText(/^Host ID/)).toBeNull();
+    pressSubmit();
+    await screen.findByLabelText(/^Host ID/);
+    expect(screen.getByText(/Host ID must not be empty or hold/)).toBeTruthy();
   });
 
   it("should show the default port of the transport", async () => {
