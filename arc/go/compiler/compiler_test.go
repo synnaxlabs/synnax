@@ -2499,6 +2499,10 @@ var _ = Describe("Compiler", func() {
 				n u8 := 16
 				return i64(n * n)
 			}`, float64(0)),
+			Entry("u8 subtract from 0", `{
+				n u8 := 5
+				return i64((0 - n))
+			}`, float64(251)),
 			Entry("u8 compound add", `{
 				n u8 := 255
 				n += 1
