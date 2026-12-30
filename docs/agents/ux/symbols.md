@@ -102,8 +102,8 @@
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
   higher rate. Packets already in flight finish their trip.
-- A stale reading freezes the marks at 40% opacity after 5 seconds by default. Reduce
-  motion holds the marks still. A line has no glow.
+- A stale reading freezes the marks at 40% opacity. Reduce motion holds the marks still.
+  A line has no glow.
 
 ## Line parts
 
@@ -275,6 +275,10 @@
 - A line of the list names one cause and the number of symbols it touches. One failed
   task is one line, and so is one lost Driver. A click on a line opens what to fix.
 - Pointing at a line fades every symbol that its cause does not touch.
+- Data is stale after 30 s with no sample. A symbol and a table cell can set their own
+  timeout. A line of a plot waits longer when its channel sends rarely (`plots.md`).
+  Rejected: 5 s, which showed the clock on a healthy channel between two samples, and a
+  timeout from the usual gap of the channel.
 - A channel that has sent nothing counts as lost one second after a symbol or a line
   starts to read it, so a first sample on its way shows no badge.
 - A pipe that lost data shows one badge, however many lines and tees make it: stale,
@@ -928,8 +932,8 @@
 
 - The full set has 15 groups, in this order: General, Vessels, Valves, Pumps and
   compressors, Fittings, Flowmeters, Sensors, Safety, Heat exchangers, Mixers and
-  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. Custom
-  groups come after them.
+  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. The
+  folders that a user adds come after them.
 - A part goes in the group of what it is, whatever field uses it. A vacuum gauge is a
   sensor, a vacuum chamber and a gas bottle are vessels, a cryopump and a fan are pumps,
   and a vent stack is a safety part. A heater goes with the heat exchangers.
@@ -946,9 +950,10 @@
   The symbols of the picked group fill the rest. Rejected: a vertical toolbar of groups.
 - The symbol search and the Full and ISO switch sit in the toolbar header, after the
   schematic's name.
-- New group is pinned at the end of the group list. Its dialog also offers Import group.
-- A custom group ends in a New symbol cell. The editor of a new symbol has Import symbol
-  in its footer.
+- A set of symbols that a user makes is a folder, and it follows the built-in groups.
+  Create folder is pinned at the end of the list. Its dialog also offers Import folder.
+- A folder ends in a Create symbol cell. The editor of a new symbol has Import symbol in
+  its footer.
 
 ## ISO set
 
@@ -981,9 +986,9 @@
 - An ISO name is `iso_` and the name of the drawing it comes from, such as
   `iso_ball_valve`. The check valve, cap, filter, and burst disc keep the names a
   release shipped, such as `iso_check_valve`. No name in the set says ISO.
-- A pick of a set keeps the selected group when the set holds it, or a group of custom
-  symbols, else selects its twin, such as Valves for ISO Valves, else General. A search
-  looks through the picked set.
+- A pick of a set keeps the selected group when the set holds it, or a folder of the
+  user's symbols, else selects its twin, such as Valves for ISO Valves, else General. A
+  search looks through the picked set.
 
 ## Names and labels
 
@@ -1045,8 +1050,9 @@
   Select same kind adds each symbol that draws the same symbol and each pipe of the same
   variant. Neither adds a group box.
 - The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌘D, ⌥⌘A, ⌥⌘C, ⌥⌘V, and the
-  menu keys act only while the canvas has the focus, so R opens the Ranges toolbar
-  everywhere else. ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
+  menu keys act only while the canvas has the focus, so ⌥A, ⌥D, ⌥S, and ⌥W open the
+  Arcs, devices, statuses, and visualizations toolbars everywhere else. ⌘A, Esc, ⌘G,
+  ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing

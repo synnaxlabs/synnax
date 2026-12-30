@@ -50,11 +50,11 @@ export const MessageSelect = ({
       footer={
         <Select.Item<string>
           itemKey={NEW_MESSAGE}
-          textValue="New message"
+          textValue="Create message"
           label="New message"
         >
           <Icon.Add />
-          New message
+          Create message
         </Select.Item>
       }
     >

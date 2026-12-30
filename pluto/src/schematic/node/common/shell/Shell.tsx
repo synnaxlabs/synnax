@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, schematic } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import type { location } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
@@ -69,9 +68,7 @@ export const Shell = ({
   leading,
   children,
 }: ShellProps): ReactElement => {
-  // A symbol draws again on each live value, so its report stays the same until a
-  // problem changes.
-  const report = useMemoDeepEqual<Problem.Report>({
+  const report = Problem.useReport(nodeKey, {
     name: Label.drawnText(label, name),
     stale,
     missing: Problem.useMissing(missing),
@@ -81,7 +78,6 @@ export const Shell = ({
     unset,
   });
   const indicated = unset || Problem.isShown(report);
-  Problem.useReport(nodeKey, indicated || deleted ? report : null);
   const named = report.name !== "";
   const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
   return (

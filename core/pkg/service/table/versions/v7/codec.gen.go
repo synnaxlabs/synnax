@@ -524,6 +524,18 @@ func (t Table) EncodeOrc(w *orc.Writer) error {
 		w.Bool(false)
 	}
 	w.String(string(t.Gridlines))
+	if t.FrozenRow != nil {
+		w.Bool(true)
+		w.String(*t.FrozenRow)
+	} else {
+		w.Bool(false)
+	}
+	if t.FrozenColumn != nil {
+		w.Bool(true)
+		w.String(*t.FrozenColumn)
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -604,6 +616,32 @@ func (t *Table) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		t.Gridlines = Gridlines(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			t.FrozenRow = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			t.FrozenColumn = &hv
+		}
 	}
 	return nil
 }

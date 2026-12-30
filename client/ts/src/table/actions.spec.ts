@@ -563,6 +563,37 @@ describe("table setChanged", () => {
   });
 });
 
+describe("the undo of a move in a table with frozen rows and columns", () => {
+  const KEYS = ["a", "b", "c", "d"];
+  const doc = table.tableZ.parse({
+    name: "Readings",
+    rows: KEYS.map((key) => ({
+      key,
+      size: 36,
+      cells: KEYS.map((col) => ({ key: `${key}-${col}`, config: { variant: "text" } })),
+    })),
+    columns: KEYS.map((key) => ({ key, size: 72 })),
+    frozenRow: "b",
+    frozenColumn: "b",
+  });
+  const MOVES = [
+    ["frozenRow", "frozen_row", table.moveRow],
+    ["frozenColumn", "frozen_column", table.moveCol],
+  ] as const;
+
+  it.each(MOVES)("should keep a %s that someone set after it", (field, path, move) => {
+    const { next, inverse } = table.reduceAll(doc, [move({ key: "d", to: 2 })]);
+    const frozen = table.reduceAll(next, [table.set({ path: [path], value: "a" })]);
+    expect(table.reduceAll(frozen.next, inverse).next[field]).toEqual("a");
+  });
+
+  it.each(MOVES)("should bring back the %s that the move changed", (field, _, move) => {
+    const { next, inverse } = table.reduceAll(doc, [move({ key: "b", to: 3 })]);
+    expect(next[field]).toEqual("a");
+    expect(table.reduceAll(next, inverse).next[field]).toEqual("b");
+  });
+});
+
 describe("group and project patches", () => {
   const G1 = "11111111-1111-4111-8111-111111111111";
   const G2 = "22222222-2222-4222-8222-222222222222";

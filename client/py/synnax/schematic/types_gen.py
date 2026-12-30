@@ -915,7 +915,7 @@ class TankNodeConfig(LabeledConfig):
     precision: int | None = Field(default=None, ge=0, le=17)
     notation: notation_.Notation = "standard"
     staleness_timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
+        default=telem.TimeSpan(30000000000), ge=1000000000, le=9007199254740991
     )
     bounds: spatial.Endpoints = Field(
         default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
