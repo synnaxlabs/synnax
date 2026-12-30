@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -124,9 +125,11 @@ func (d deletion) describe() (message, description string) {
 	return "Nothing to delete", "No stored data is older than this rule keeps."
 }
 
-// describe returns the message of err with the names of its channels.
+// describe returns the message of err as a sentence with the names of its channels.
 func (s *Service) describe(ctx context.Context, err error) string {
-	return errors.MessageWithout(s.cfg.Channel.NameErrors(ctx, err, nil), nil)
+	return stringer.Sentence(
+		errors.MessageWithout(s.cfg.Channel.NameErrors(ctx, err, nil), nil),
+	)
 }
 
 func date(ts telem.TimeStamp) string {

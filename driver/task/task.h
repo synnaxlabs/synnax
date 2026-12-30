@@ -600,6 +600,12 @@ public:
     }
 };
 
+/// @brief returns true when series, which came from a stream of the built-in channel
+/// ch, has the data type of ch, and logs a warning when it has not. The data type of a
+/// built-in channel never changes, so the caller skips such a series.
+[[nodiscard]] bool
+holds_type_of(const synnax::channel::Channel &ch, const x::telem::Series &series);
+
 /// @brief configuration for the task manager.
 struct ManagerConfig {
     /// @brief how long a step of a command may run before the task manager warns, for
@@ -843,6 +849,8 @@ private:
         synnax::channel::Channel control_state;
         synnax::channel::Channel rack_set;
     } channels;
+    /// @brief applies a series that the streamer read from one of channels.
+    void process_series(synnax::channel::Key key, const x::telem::Series &series);
 
     /// @brief configures the tasks and applies the events of the Core until the
     /// streamer stops.

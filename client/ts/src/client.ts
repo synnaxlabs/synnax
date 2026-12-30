@@ -599,11 +599,11 @@ export default class Synnax extends framer.Client {
     const tokenless = new Transport({ url: address, insecure, connector });
     tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
-    const retrieveChannels: framer.ChannelRetriever = async (lookups, project) =>
+    const retrieveChannels: framer.ChannelRetriever = async (lookups, options) =>
       (
         await this.channels.lookUp(lookups, {
+          ...options,
           includePath: lookups.some((l) => typeof l === "string"),
-          project,
         })
       ).map((ch) => ({
         ...ch.payload,
