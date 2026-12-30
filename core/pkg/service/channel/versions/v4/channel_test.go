@@ -60,7 +60,7 @@ var _ = Describe("Channel", func() {
 		"Should give the distribution layer its key, name, type, storage, and unit",
 		func() {
 			ch := virtual
-			ch.Unit, ch.Units = 2, map[v3.UnitKey]string{0: "psi", 2: "bar"}
+			ch.Unit, ch.Units = 2, map[v4.UnitKey]string{0: "psi", 2: "bar"}
 			Expect(ch.Distribution()).To(Equal(channel.Channel{
 				RawKey:   virtual.RawKey,
 				Name:     "doubled",
@@ -113,7 +113,7 @@ var _ = Describe("Channel", func() {
 		g := uuid.New()
 		ch := stored
 		ch.Group, ch.Description = &g, "of the tank"
-		ch.Unit, ch.Units = 1, map[v3.UnitKey]string{0: "V", 1: "psi"}
+		ch.Unit, ch.Units = 1, map[v4.UnitKey]string{0: "V", 1: "psi"}
 		Expect(ch.ToPayload()).To(Equal(map[string]any{
 			"key":         ch.RawKey,
 			"name":        ch.Name,
