@@ -399,6 +399,19 @@ var _ = Describe("ImEx", func() {
 			Expect(count(ctx)).To(Equal(before + 1))
 		})
 
+		DescribeTable("Should clean the name of a carried enumeration",
+			func(ctx SpecContext, name, expected string) {
+				env := rewrite(export(ctx, plant), func(c *carried) {
+					c.Enumerations[0].Name = name
+				})
+				made := statesOf(importFile(ctx, env, imex.ImportOptions{}), 0)
+				Expect(retrieveEnumeration(ctx, made.Enumeration).Name).
+					To(Equal(expected))
+			},
+			Entry("whitespace at the ends", " Vent mode\t", "Vent mode"),
+			Entry("only whitespace", "  ", "Enumeration"),
+		)
+
 		It("Should import the ICD and enumeration of a project as Core-wide", func(
 			ctx SpecContext,
 		) {
