@@ -2498,6 +2498,48 @@ x -> add(a=[1.0, 2.0] * 2.0) -> total()
 		})
 	})
 
+	It("Should give a function the value of a computed str argument", func(
+		ctx SpecContext,
+	) {
+		chans := []symbol.Symbol{{
+			Name: "x",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   100,
+		}}
+		h := newTextHarness(ctx, `
+func tag(v f64) str { return "tag" }
+func join(s str) {v f64} str { return s + f"{v}" }
+x -> join(s=tag(x))
+`, chans, channels.Digest{Key: 100, DataType: telem.Float64T})
+		DeferCleanup(h.Close)
+		// The type of the argument names the node that computes it.
+		argument := MustBeOK(h.analyzed.Nodes.Get("join_0").Inputs.Get("s"))
+		h.SetInput(argument.Type.Name, 0, telem.NewSeriesV("n"), stamps(1))
+		h.SetInput("on_x_0", 0, telem.NewSeriesV(1.0, 2.0), stamps(2))
+		h.Execute(ctx, "join_0")
+		Expect(h.Errors()).To(BeEmpty())
+		Expect(h.Output("join_0", 0)).To(MatchSeriesDataV("n1", "n2"))
+	})
+
+	DescribeTable("Should write nothing for a result handle that has no value",
+		func(ctx SpecContext, out types.Type, body string) {
+			h := newHarness(
+				ctx, binaryOpGraph("f", "a", "b", types.F64(), out, body), nil,
+			)
+			DeferCleanup(h.Close)
+			// The host keeps its own state, so the node does not know its handles.
+			h.module.Strings = stlstrings.NewProgramState()
+			h.module.Series = series.NewProgramState()
+			h.SetInput("a", 0, telem.NewSeriesV(1.0), stamps(1))
+			h.SetInput("b", 0, telem.NewSeriesV(2.0), stamps(1))
+			Expect(h.Execute(ctx, "f")).To(BeEmpty())
+			Expect(h.Output("f", 0).Len()).To(BeZero())
+		},
+		Entry("a str", types.String(), `{ return f"{a}" }`),
+		Entry("a series", types.Series(types.F64()), `{ return [a, b] }`),
+	)
+
 	Describe("Series outputs", func() {
 		// stateful returns the graph of a function that gives the same series of 1 MiB
 		// for each sample. The series stays in a stateful variable, so only the output
