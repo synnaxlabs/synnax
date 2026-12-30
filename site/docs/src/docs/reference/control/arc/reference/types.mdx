@@ -265,12 +265,12 @@ written to. With `x := 400.0`, `x > 300psi` compares `400.0` with `300.0`.
 
 `mhz` is megahertz. `KB` is 1,024 bytes, the same as `KiB`. Temperature is Kelvin only.
 
-| Operation | Rule | Error |
-| --- | --- | --- |
-| `+`, `-`, `%`, compare | Units must have the same dimension, or one has no unit | `incompatible dimensions: length^1 vs time^1` |
-| `+`, `-`, `%`, compare | Arc converts no unit to °C, °F, or a gauge or absolute pressure, or back | `incompatible units: °C vs K` |
-| `*`, `/` | Always allowed | |
-| `^` | The exponent has no unit, and the result has none | `incompatible dimensions: exponent in power operation must be dimensionless, got s: dimensions` |
+| Operation              | Rule                                                                     | Error                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `+`, `-`, `%`, compare | Units must have the same dimension, or one has no unit                   | `incompatible dimensions: length^1 vs time^1`                                                   |
+| `+`, `-`, `%`, compare | Arc converts no unit to °C, °F, or a gauge or absolute pressure, or back | `incompatible units: °C vs K`                                                                   |
+| `*`, `/`               | Always allowed                                                           |                                                                                                 |
+| `^`                    | The exponent has no unit, and the result has none                        | `incompatible dimensions: exponent in power operation must be dimensionless, got s: dimensions` |
 
 Arc has no compound units such as `m/s`. A product or a quotient of two values with a
 unit is a number with no unit: `2s / 500ms` is `4`.

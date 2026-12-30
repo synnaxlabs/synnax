@@ -120,6 +120,10 @@ inline ::arc::stl::channels::Digest digest_of(const synnax::channel::Channel &ch
         .data_type = ch.data_type,
         .is_virtual = ch.is_virtual,
         .name = ch.name,
+        .unit = ch.unit_key,
+        .units = ch.units.value_or(
+            std::unordered_map<synnax::channel::UnitKey, std::string>{}
+        ),
     };
 }
 

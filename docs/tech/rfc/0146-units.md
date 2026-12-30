@@ -347,9 +347,11 @@ error in it, which the links of its last good compile can miss.
   is on the Arc, not in its task config, because the numbers are in the Arc: a copy, a
   file, and an Arc with no task need it too. The hash of a program holds the text of
   each of them, so a change that keeps psi does not mark an automation as out of date,
-  and a label fix does. An automation from before its channel had a unit names none, so
-  it shows as out of date once, when the change writes psi into it. An Arc and a module
-  that name two units for one channel do not compile together.
+  and a label fix does. An automation from before its channel had a unit holds key 65535
+  for it (§3.8). The change replaces that key with the one of psi, and lists the
+  comparisons that change. An Arc and a module that name two units for one channel do
+  not compile together. The Driver opens its stream in the unit that the program was
+  compiled in, which the Core sends beside the program.
 - **Outputs**: An output task reads its command channel, so bar in place of psi moves
   hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
   change while the config of an output task names the channel and states no unit,
@@ -447,24 +449,38 @@ there: a plot shows the unit of the axis in place of that text while the axis ha
 ### 3.8 Arc
 
 The compiler gets the unit of each channel in `resolver.toSymbol`.
-`ox_tank_pressure > 50psi` then converts, and a unit of another kind is an error. Today
-a channel has no unit, so that 50 is a bare 50. A bare 50 means the unit that the
-automation reads in.
+`ox_tank_pressure > 50psi` then converts, and a unit of another kind is an error. Before
+phase 6 a channel has no unit, so that 50 is a bare 50. A bare 50 means the unit that
+the automation reads in.
 
-Only a unit that both the list and Arc have reaches the compiler, by its name in Arc. A
-channel in `ton` has none there, since its ton can be 2,000 lb and Arc's is 1,000 kg.
-The unit of Arc (`schemas/arc/types.oracle`) is dimensions and one factor. It cannot
-hold the offset of °C, or tell psig from psi, and Arc multiplies and divides units,
-which has no meaning for an offset. So a channel in such a unit stays without one in the
-compiler, as today. A comparison of it with a number that has a unit, such as `300K`, is
-an error that names both. The shape of Arc's unit does not change here (§4).
+Every unit of the list reaches the compiler. The unit of Arc
+(`schemas/arc/types.oracle`) is dimensions and one factor, so it holds each unit of a
+kind that Arc has. inHg converts, though Arc text has no name for it. That shape cannot
+hold the offset of °C, or tell psig from psi, and it does not change here (§4). Such a
+unit, and one of a kind that Arc does not have, such as kg/s, is a name with no factor.
+It equals only itself. A comparison of a channel in °C with `300K` is an error that
+names both. An exponent can be any number with no unit, since `dp ^ 0.5` must still
+compile when `dp` gets psi.
 
 An automation that compiled before must not change its meaning. The Core compiles it
-again when its Driver restarts, so a rule that waits for a deploy is not enough. The
-compiler uses the unit of a channel only when `units` of the Arc names one. A deploy and
-a change of unit write it, and first list each comparison that changes, as a label fix
-does. Phase 6 compiles each Arc in the docs, specs, and examples both ways, and lists
-each difference.
+again when its Driver restarts, so a rule that waits for a deploy is not enough. So the
+entry for a channel in `units` of the Arc or calculation sets what the compiler sees:
+
+| Entry | The compiler sees                                                 |
+| ----- | ----------------------------------------------------------------- |
+| None  | The unit that the channel has now                                 |
+| A key | The unit with that key                                            |
+| 65535 | No unit: the numbers in the program are from before the first one |
+
+- A save or a deploy writes no entry. The Core writes them in the transaction of the
+  change: the first unit of a channel writes 65535 into each program that uses the
+  channel and names no unit for it, and a later change writes the old key (§3.5).
+- An entry stays when its channel is deleted, so a channel that takes the path does not
+  change the program. It goes when the program no longer uses the channel.
+- A redeploy drops an entry of 65535, and first lists each comparison that changes, as a
+  label fix does. A deploy by a script keeps it.
+- Phase 6 compiles each Arc in the docs, specs, and examples both ways, and lists each
+  difference.
 
 ## 4 Not in this design
 
@@ -483,10 +499,11 @@ Each phase lands alone, and `main` works after each one. Until phase 7, the Core
 to move a channel that has a unit to another one or to none, so no reader sees a change
 that nothing guards. A first unit and a label fix work from phase 2, and a person who
 clears the unit on the channel page then empties the label of each entry with that text.
-No automation reads a unit before phase 6, which adds the list that a label fix shows.
-Until phase 5, the Console draws a sample that does not convert as if it did, so phases
-3 and 5 ship in one release. An automation on a Driver still reads such a sample until
-phase 6, which gives it the warning of §3.3.
+No automation reads a unit before phase 6. It lands in two PRs, for one release: the
+second one adds the list that a redeploy and a label fix show. Until phase 5, the
+Console draws a sample that does not convert as if it did, so phases 3 and 5 ship in one
+release. An automation on a Driver still reads such a sample until phase 6, which gives
+it the warning of §3.3.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
   Migration specs start from v0.62.2 data. A v0.62 client cannot decode a frame of this

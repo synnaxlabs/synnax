@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -171,6 +172,10 @@ struct Channel {
     /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
     /// unit.
     std::string unit = "";
+    /// @brief units is the text of each unit that the channel has had. Key 0 is for the
+    /// samples from before the channel had a unit. Samples whose unit a repair lost
+    /// have key 65535, which never has an entry.
+    std::optional<std::unordered_map<UnitKey, std::string>> units;
     /// @brief unit_key is the entry of units that new samples are in. Its text is unit.
     /// Two entries can have one text, so the text alone does not name the entry.
     UnitKey unit_key = UnitKey(0);

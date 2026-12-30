@@ -145,6 +145,22 @@ clock_time(const x::telem::Frame &frame, const size_t i) {
     return time;
 }
 
+/// @brief the unit of samples whose unit a repair of the store lost.
+constexpr std::uint16_t LOST_UNIT = 65535;
+
+std::string Digest::unit_text(const std::uint16_t key) const {
+    const auto it = this->units.find(key);
+    return it == this->units.end() ? "" : it->second;
+}
+
+bool Digest::mixes(const std::uint16_t from) const {
+    if (from == this->unit || from == LOST_UNIT || this->unit_text(this->unit).empty())
+        return false;
+    // A key that units does not have is a unit that the channel got later. Only key 0
+    // can have no text.
+    return from != 0 || !this->unit_text(from).empty();
+}
+
 void State::ingest(const x::telem::Frame &frame) {
     if (frame.has_times())
         for (const auto &t: *frame.times)
@@ -158,6 +174,16 @@ void State::ingest(const x::telem::Frame &frame) {
         auto &buffer = this->reads[key];
         const auto digest = this->digests.find(key);
         const auto digested = digest != this->digests.end();
+        if (digested && digest->second.mixes(frame.series->at(i).unit_key)) {
+            const auto from = frame.series->at(i).unit_key;
+            if (buffer.mixed.insert(from).second)
+                this->mixes.push_back({
+                    .channel = this->channel_text(key),
+                    .from = digest->second.unit_text(from),
+                    .to = digest->second.unit_text(digest->second.unit),
+                });
+            continue;
+        }
         if (!buffer.truncated && digested) {
             const auto &from = frame.series->at(i).data_type();
             if (x::telem::truncates(from, digest->second.data_type)) {
@@ -220,6 +246,10 @@ std::vector<Skip> State::take_skips() {
 
 std::vector<Truncation> State::take_truncations() {
     return std::exchange(this->truncations, {});
+}
+
+std::vector<Mix> State::take_mixes() {
+    return std::exchange(this->mixes, {});
 }
 
 std::pair<x::telem::MultiSeries, bool> State::read_value(const types::ChannelKey key) {
@@ -910,6 +940,7 @@ void State::reset() {
         buffer.wait_bytes = 0;
         buffer.truncated = false;
         buffer.skipped = false;
+        buffer.mixed.clear();
     }
     this->clocks.clear();
     this->waiting.clear();
@@ -919,6 +950,7 @@ void State::reset() {
     this->skips.clear();
     this->most = 0;
     this->truncations.clear();
+    this->mixes.clear();
     for (auto &out: this->outputs | std::views::values)
         out = Output{.key = out.key, .group = out.group};
     this->written.clear();

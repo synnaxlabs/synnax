@@ -12,6 +12,7 @@
 #pragma once
 
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -220,6 +221,10 @@ Channel::to_proto() const {
     if (this->path.has_value()) pb.set_path(*this->path);
     pb.set_description(this->description);
     pb.set_unit(this->unit);
+    if (this->units.has_value()) {
+        for (const auto &[k, v]: *this->units)
+            (*pb.mutable_units())[k] = v;
+    }
     pb.set_unit_key(this->unit_key);
     return {pb, x::errors::NIL};
 }
@@ -245,6 +250,14 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     if (pb.has_path()) cpp.path = pb.path();
     cpp.description = pb.description();
     cpp.unit = pb.unit();
+    if (!pb.units().empty()) {
+        cpp.units = std::decay_t<decltype(*cpp.units)>{};
+        for (const auto &[k, v]: pb.units()) {
+            auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
+            if (key_err) return {{}, key_err};
+            (*cpp.units)[key] = v;
+        }
+    }
     {
         auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());
         if (err) return {{}, err};
