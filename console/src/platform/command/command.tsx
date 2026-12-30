@@ -12,7 +12,6 @@ import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { List } from "@synnaxlabs/lyra/list";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { search } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -74,65 +73,32 @@ export interface ListItemProps extends Omit<Palette.ListItemProps, "children"> {
   name: string;
   onSelect: () => void;
   icon: Icon.ReactElement;
-  aliases: string[];
   endContent?: ReactElement;
 }
-
-// The alias that explains a match the name alone does not: the one with the most of the
-// words that the name lacks.
-const matchAlias = (
-  name: string,
-  aliases: string[],
-  term: string,
-): string | undefined => {
-  const missing = search
-    .words(term, "")
-    .map(({ index, length }) => term.slice(index, index + length))
-    .filter((word) => !search.matches(name, word, { typos: false }));
-  let best: string | undefined;
-  let most = 0;
-  for (const alias of aliases) {
-    const count = missing.filter((word) => search.matches(alias, word)).length;
-    if (count <= most) continue;
-    best = alias;
-    most = count;
-  }
-  return best;
-};
 
 const ListItem = ({
   name,
   icon,
-  aliases,
   onSelect,
   endContent,
   itemKey,
   ...props
-}: ListItemProps): ReactElement => {
-  const term = Palette.useTerm();
-  const alias = term == null ? undefined : matchAlias(name, aliases, term);
-  return (
-    <Palette.ListItem
-      justify="between"
-      align="center"
-      onSelect={onSelect}
-      itemKey={itemKey}
-      data-command-key={itemKey}
-      {...props}
-    >
-      <Text.Text gap="medium">
-        <span className={CSS.BE("palette", "icon")}>{icon}</span>
-        {name}
-        {alias != null && (
-          <Text.Text el="span" level="small" color={9}>
-            {alias}
-          </Text.Text>
-        )}
-      </Text.Text>
-      {endContent != null && <Flex.Box x>{endContent}</Flex.Box>}
-    </Palette.ListItem>
-  );
-};
+}: ListItemProps): ReactElement => (
+  <Palette.ListItem
+    justify="between"
+    align="center"
+    onSelect={onSelect}
+    itemKey={itemKey}
+    data-command-key={itemKey}
+    {...props}
+  >
+    <Text.Text gap="medium">
+      <span className={CSS.BE("palette", "icon")}>{icon}</span>
+      {name}
+    </Text.Text>
+    {endContent != null && <Flex.Box x>{endContent}</Flex.Box>}
+  </Palette.ListItem>
+);
 
 /**
  * @returns the texts that a search for the command reads: its name, then its aliases.
@@ -282,7 +248,6 @@ export const create = ({
         {...listProps}
         name={name}
         icon={icon}
-        aliases={aliases}
         onSelect={onSelect}
         endContent={
           binding != null && (runs == null || runs === key) ? (
