@@ -27,7 +27,8 @@ export const describeFailure = async <T>(request: () => Promise<T>): Promise<T> 
       cause = e.error;
     }
     const failure = status.fromException(cause, "");
-    const description = strings.startSentence(failure.description);
-    throw status.toError({ ...failure, description });
+    const message = strings.startSentence(failure.description);
+    // The error handler of Lyra shows only the message of an error.
+    throw status.toError({ ...failure, message, description: "" });
   }
 };
