@@ -74,6 +74,7 @@ protected:
     /// @brief creates the TCP server again with the address of acceptor.
     void serve(const asio::ip::tcp::acceptor &acceptor) {
         this->server.key = x::uuid::UUID{};
+        this->server.handle.clear();
         this->server.name = make_unique_name("tcp server");
         this->server.address.port = acceptor.local_endpoint().port();
         ASSERT_NIL(this->client->tcp.servers.create(this->server));
