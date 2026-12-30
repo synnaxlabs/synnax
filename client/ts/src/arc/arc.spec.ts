@@ -585,7 +585,7 @@ describe("arc", () => {
       const suffix = id.create();
       const created = await client.arcs.create(newModule(`Pump Start ${suffix}`));
       expect(created.handle).toEqual(`Pump_Start_${suffix}`);
-      expect(await client.arcs.retrieve({ handle: created.handle })).toEqual(created);
+      expect(await client.arcs.retrieve({ handle: created.handle })).toEqual([created]);
     });
 
     it("should refuse a handle that another module has in other letters", async () => {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uuid } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
@@ -79,7 +79,7 @@ describe("arc.directory", () => {
 
   it("should make the handle of a directory from its name", async () => {
     const root = await client.arcs.directories.retrieveRoot();
-    const name = uniqueName("My dir ");
+    const name = `My dir ${id.create()}`;
     const d = await client.arcs.directories.create({ parent: root.key, name });
     expect(d.name).toBe(name);
     expect(d.handle).toBe(name.replaceAll(" ", "_"));
