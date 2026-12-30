@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { computed, resolve, withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
@@ -1013,6 +1014,109 @@ describe("Panel.Mosaic", () => {
       }, ROUND_TRIP);
     });
 
+    const Messages = (): ReactElement => (
+      <>
+        {Status.useNotifications().statuses.map(({ key, message, description }) => (
+          <span key={key}>{`${message}: ${description}`}</span>
+        ))}
+      </>
+    );
+
+    /** Renders the panel, and drops a tab-create item with the key on its one leaf. */
+    const dropOnLeaf = async (
+      panelKey: panel.Key,
+      key: string,
+      props: Omit<Panel.MosaicProps, "children">,
+    ): Promise<RenderResult> => {
+      const DragSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+        const items = [Mosaic.createTabCreateHaulItem(key)];
+        return (
+          <div
+            draggable
+            onDragStart={(event) => startDrag({ event, items, preview: null })}
+          >
+            source
+          </div>
+        );
+      };
+      const utils = await renderHauled(
+        <Panel.Suspended panelKey={panelKey}>
+          <Panel.Mosaic {...props}>{children}</Panel.Mosaic>
+        </Panel.Suspended>,
+        <>
+          <DragSource />
+          <Messages />
+        </>,
+      );
+      // The add button shows once edit access resolves, which the drop needs.
+      await waitFor(() =>
+        expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
+      );
+      const leaf = utils.container.querySelector(".pluto-mosaic__leaf")!;
+      const b = leaf.getBoundingClientRect();
+      await act(async () => {
+        fireEvent.dragStart(utils.getByText("source"), {
+          dataTransfer: new DataTransfer(),
+        });
+        fireEvent.drop(leaf, {
+          clientX: b.left + b.width / 2,
+          clientY: b.top + b.height / 2,
+          dataTransfer: new DataTransfer(),
+        });
+      });
+      return utils;
+    };
+
+    const tabsOf = async (key: panel.Key): Promise<panel.Tab[]> =>
+      panel.tabs((await client.panels.retrieve(key)).root);
+
+    it("should open a dropped tab only once its promise resolves", async () => {
+      const shown = resourceTab();
+      const p = await createPanel(shown);
+      const added = resourceTab();
+      await createPlots([added]);
+      const resolved = Promise.withResolvers<panel.NewTab>();
+      const onSelect = vi.fn();
+      await dropOnLeaf(p.key, "dropped", {
+        onSelect,
+        resolveDroppedTab: () => resolved.promise,
+      });
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(await tabsOf(p.key)).toHaveLength(1);
+      await act(async () => resolved.resolve(added));
+      await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(added.key));
+      await waitFor(
+        async () => expect(await tabsOf(p.key)).toContainEqual(added),
+        ROUND_TRIP,
+      );
+    });
+
+    it.each([
+      [
+        "throws",
+        () => {
+          throw new Error("no room for it");
+        },
+      ],
+      ["rejects", async () => await Promise.reject(new Error("no room for it"))],
+    ])(
+      "should open no tab and show why when resolveDroppedTab %s",
+      async (_, resolveDroppedTab) => {
+        const p = await createPanel(resourceTab());
+        const onSelect = vi.fn();
+        const utils = await dropOnLeaf(p.key, "dropped", {
+          onSelect,
+          resolveDroppedTab,
+        });
+        expect(
+          await utils.findByText("Failed to open tab: no room for it"),
+        ).toBeTruthy();
+        expect(onSelect).not.toHaveBeenCalled();
+        expect(await tabsOf(p.key)).toHaveLength(1);
+      },
+    );
+
     // The document keeps one tab per resource, so a dropped resource that is already
     // open lands as the existing tab, and that tab is the one to select. With the tab
     // already in focus, the drop is reported as a reopen.
@@ -1028,47 +1132,11 @@ describe("Panel.Mosaic", () => {
       const raw = JSON.stringify(id);
       const resolveDroppedTab = (key: string): panel.NewTab | undefined =>
         key === raw ? { variant: "resource", resource: id } : undefined;
-      const DragSource = (): ReactElement => {
-        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
-        const items = [Mosaic.createTabCreateHaulItem(raw)];
-        return (
-          <div
-            draggable
-            onDragStart={(event) => startDrag({ event, items, preview: null })}
-          >
-            source
-          </div>
-        );
-      };
-      const utils = await renderHauled(
-        <Panel.Suspended panelKey={p.key}>
-          <Panel.Mosaic
-            selected={inFocus ? [open.key] : undefined}
-            onSelect={onSelect}
-            onReopen={onReopen}
-            resolveDroppedTab={resolveDroppedTab}
-          >
-            {children}
-          </Panel.Mosaic>
-        </Panel.Suspended>,
-        <DragSource />,
-      );
-      // The add button shows once edit access resolves, which the drop needs.
-      await waitFor(() =>
-        expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
-      );
-
-      const leaf = utils.container.querySelector(".pluto-mosaic__leaf")!;
-      const b = leaf.getBoundingClientRect();
-      await act(async () => {
-        fireEvent.dragStart(utils.getByText("source"), {
-          dataTransfer: new DataTransfer(),
-        });
-        fireEvent.drop(leaf, {
-          clientX: b.left + b.width / 2,
-          clientY: b.top + b.height / 2,
-          dataTransfer: new DataTransfer(),
-        });
+      await dropOnLeaf(p.key, raw, {
+        selected: inFocus ? [open.key] : undefined,
+        onSelect,
+        onReopen,
+        resolveDroppedTab,
       });
 
       const [called, other] = inFocus ? [onReopen, onSelect] : [onSelect, onReopen];
