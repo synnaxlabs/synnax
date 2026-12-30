@@ -348,13 +348,16 @@ error in it, which the links of its last good compile can miss.
 - **`units` of an Arc and a calculation** is a list of a channel and a `UnitKey`. It is
   not a map, because a map key cannot carry the link to its channel (RFC 0143 §3.6). It
   is on the Arc, not in its task config, because the numbers are in the Arc: a copy, a
-  file, and an Arc with no task need it too. The hash of a program holds the text of
-  each of them, so a change that keeps psi does not mark an automation as out of date,
-  and a label fix does. An automation from before its channel had a unit holds key 65535
-  for it (§3.8). The change replaces that key with the one of psi, and lists the
-  comparisons that change. An Arc and a module that name two units for one channel do
-  not compile together. The Driver opens its stream in the unit that the program was
-  compiled in, which the Core sends beside the program.
+  file, and an Arc with no task need it too. The hash of a program holds what the
+  program does, and not the units that only guide the compiler. So a label fix marks an
+  automation as out of date only when a number in its program changes. From phase 7 the
+  hash also holds the key of the unit that the program reads each channel in, so a
+  change that keeps psi does not mark it. An automation from before its channel had a
+  unit holds key 65535 for it (§3.8). The change replaces that key with the one of psi,
+  and lists the comparisons that change. An Arc that imports a name for a channel from a
+  module reads the channel in its own unit, not in the one of the module. The Driver
+  opens its stream in the unit that the program was compiled in, which the Core sends
+  beside the program.
 - **Outputs**: An output task reads its command channel, so bar in place of psi moves
   hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
   change while the config of an output task names the channel and states no unit,
@@ -483,8 +486,15 @@ entry for a channel in `units` of the Arc or calculation sets what the compiler 
   channel and names no unit for it, and a later change writes the old key (§3.5).
 - An entry stays when its channel is deleted, so a channel that takes the path does not
   change the program. It goes when the program no longer uses the channel.
-- A redeploy drops an entry of 65535, and first lists each comparison that changes, as a
-  label fix does. A deploy by a script keeps it.
+- The Core drops the entries of 65535 of a program on its own when the program does the
+  same without them. It checks that after a save and after a label.
+- Otherwise **Redeploy** asks. It lists each number that changes, with its line, and the
+  person uses the units or keeps the numbers. The entries of a program go together or
+  not at all. A program that does not compile with the units keeps them, and the
+  question names each error. A deploy by a script keeps them unless it asks for the
+  units (`use_units`), and so does a person who may not edit the automation.
+- The editor warns at each line that would change, with a fix that keeps the number and
+  one that keeps the limit.
 - Phase 6 compiles each Arc in the docs, specs, and examples both ways, and lists each
   difference.
 
@@ -506,10 +516,11 @@ to move a channel that has a unit to another one or to none, so no reader sees a
 that nothing guards. A first unit and a label fix work from phase 2, and a person who
 clears the unit on the channel page then empties the label of each entry with that text.
 No automation reads a unit before phase 6. It lands in two PRs, for one release: the
-second one adds the list that a redeploy and a label fix show. Until phase 5, the
-Console draws a sample that does not convert as if it did, so phases 3 and 5 ship in one
-release. An automation on a Driver still reads such a sample until phase 6, which gives
-it the warning of §3.3.
+second one adds the list that a redeploy and a label fix show. Phase 6 lists the
+automations and calculations, and phase 7 the rest. Until phase 5, the Console draws a
+sample that does not convert as if it did, so phases 3 and 5 ship in one release. An
+automation on a Driver still reads such a sample until phase 6, which gives it the
+warning of §3.3.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
   Migration specs start from v0.62.2 data. A v0.62 client cannot decode a frame of this

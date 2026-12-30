@@ -337,8 +337,12 @@ unit of the channel.
 | `f(p_psi)` for `func f(v f64)`         | Error, `missing unit`: write `v f64 psi`                |
 
 An automation from before a channel got its first unit ignores that unit: its numbers
-mean what they meant before. An automation skips a sample that was recorded in a unit
-that does not convert to the unit of the channel, and shows a warning.
+mean what they meant before. The editor marks each number that the unit would change,
+such as `50psi is 3.44738 bar`. Click **Redeploy** to use the units or to keep the
+numbers. When the unit changes no number, the automation uses it on its own.
+
+An automation skips a sample that was recorded in a unit that does not convert to the
+unit of the channel, and shows a warning.
 
 <Divider.Divider x />
 
