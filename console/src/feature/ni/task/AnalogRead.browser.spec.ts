@@ -29,6 +29,7 @@ import {
   saveRawReading,
 } from "@/platform/scale/testutil";
 import {
+  awaitChannelSlots,
   awaitTare,
   clickDeploy,
   commitFieldInput,
@@ -224,6 +225,7 @@ describe("AnalogRead", () => {
       channels: [channel],
     });
     fireEvent.click(await findChannelListItem("chan"));
+    await awaitChannelSlots(client, draft.key);
     await clickNewScale();
     const s = await awaitScaleOf(client, draft.key);
     expect(s.name).toMatch(/^chan/);

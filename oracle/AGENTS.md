@@ -552,6 +552,12 @@ method that returns a `group.NamedTable`: the writer of the service creates reco
 through it, and its service adds `NumberDuplicateNames` to the list in
 `core/pkg/service/layer.go`.
 
+The same marks on a record's required `handle` keep its handle unique, apart from its
+name: each field has its own place, exemptions, and space. Go gets a second index and a
+`handled` method that returns a `group.HandledTable`. The writer calls its `Take` before
+`Validate`, which makes a handle from the name when a create has none, and the service
+adds `FillHandles` to the handle migration in `core/pkg/service/layer.go`.
+
 ## Owners of records
 
 `@ref owner` on a record's `project` field, or on the field that names the record it

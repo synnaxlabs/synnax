@@ -52,12 +52,7 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const entry = root.config.channels[itemKey];
   const value = PForm.useFieldValue(entry);
-  const device = useChannelDevice(entry);
   const { port, type, channel } = value;
-  const defaultName = Task.usePlannedChannelName(
-    entry.channel,
-    device == null ? undefined : COUNTER_INPUT.name(value, device),
-  );
   const Icon = CI_CHANNEL_TYPE_ICONS[type];
   return (
     <Task.Views.ListAndDetailsChannelItem
@@ -65,7 +60,6 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       port={port}
       path={entry}
       channel={channel}
-      defaultName={defaultName}
       skipped={value.disabled}
       icon={{ icon: <Icon />, name: CI_CHANNEL_TYPE_NAMES[type] }}
       portMaxChars={2}
@@ -86,10 +80,6 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<CIChannel>) => {
   const device = useChannelDevice(path);
   const Icon = CI_CHANNEL_TYPE_ICONS[value.type];
   const own = channels.filter((c) => c.device === value.device);
-  const defaultName = Task.usePlannedChannelName(
-    path.channel,
-    device == null ? undefined : COUNTER_INPUT.name(value, device),
-  );
   return (
     <Title
       port={{
@@ -100,8 +90,8 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<CIChannel>) => {
       type={{ icon: <Icon />, name: CI_CHANNEL_TYPE_NAMES[value.type] }}
       name={{
         channel: value.channel,
-        path: path.name,
-        defaultName,
+        path: path.channel,
+        namePath: path.name,
       }}
       skipped={value.disabled}
       model={device?.model}

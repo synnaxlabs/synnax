@@ -1697,9 +1697,9 @@ TEST(TestCommonReadTask, testTransferBufIntegerType) {
 /// clear it once the writer has stayed open for the warning delay.
 TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
     x::breaker::Breaker cancel;
-    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    // Enough failed opens that the wait outlasts the status flusher.
-    factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->refusal = synnax::errors::LICENSE_MISSING;
+    factory->refusing = true;
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
@@ -1732,6 +1732,7 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
+    factory->refusing = false;
     // A status that answers no command goes out at most once per second.
     ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
         shows("Waiting for a license"),
@@ -1744,8 +1745,9 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
 /// open for the warning delay.
 TEST(TestCommonReadTask, WarnsAfterTheDelayWhileTheCoreFails) {
     x::breaker::Breaker cancel;
-    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    factory->open_errors = std::vector(400, freighter::TRANSPORT);
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->refusal = freighter::TRANSPORT;
+    factory->refusing = true;
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
