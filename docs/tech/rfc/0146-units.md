@@ -420,8 +420,10 @@ can edit it can change it. A pick changes only that readout, cell, or axis.
   of its first channel. A line of another kind or with no unit draws its own number, and
   the axis says so.
 - **What a screen converts from**: The unit that its stream or read opened in, never the
-  one on the channel record. The record can change first, and 50 psi would show as 50
-  bar until the new stream answers.
+  current one of the channel. The record can change first, and 50 psi would show as 50
+  bar until the new stream answers. The key of that unit comes with the samples, and its
+  text comes from the record. So a corrected label (§3.4) converts nothing, also on a
+  virtual channel, whose samples no read brings again.
 
 A symbol can say bar today on a channel that a person then labels psi. Its typed unit is
 only a suffix, so its number, its redline, and the command of a setpoint are all in psi.
