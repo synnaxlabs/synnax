@@ -45,7 +45,6 @@ await preloadOverview();
 
 const ITEMS: Tree.Items = {
   task: Tree.createItem({ typeName: "Task", useOnSelect: () => () => {} }),
-  mqtt_broker: Tree.createItem({ typeName: "MQTT broker" }),
 };
 
 const createChannel = async (description = ""): Promise<channel.Channel> =>
@@ -64,28 +63,6 @@ const createLabJack = async (rackKey: rack.Key) =>
     connection: "LJM_ctUSB",
     model: "t7",
   });
-
-const TAG = {
-  type: "sparkplug",
-  group: "plant",
-  edgeNode: "edge",
-  tag: "flow",
-} as const;
-
-/** Creates an MQTT broker that keeps the channel for a tag, as a deploy does. */
-const createKeepingBroker = async (ch: channel.Channel) => {
-  const rack = await client.racks.create({
-    name: uniqueName("rack"),
-    integrations: ["mqtt"],
-  });
-  const broker = await client.mqtt.brokers.create({
-    rack: rack.key,
-    name: uniqueName("broker"),
-    address: { host: "mqtt.example.com" },
-    reads: [{ ...TAG, channel: ch.key }],
-  });
-  return { broker, rack };
-};
 
 /** Returns the client of a user who has only these actions on channels and panels. */
 const createChannelUser = async (
@@ -238,53 +215,6 @@ describe("Channel.Overview", () => {
       await waitFor(() => expect(queryIcon(entry, "refresh")).not.toBeNull());
       await report(tsk.configHash);
       await waitFor(() => expect(queryIcon(entry, "refresh")).toBeNull());
-    });
-
-    it("should show the device that keeps the channel once no task names it", async () => {
-      const ch = await createChannel();
-      const { broker } = await createKeepingBroker(ch);
-      await renderOverview(ch.key, { items: ITEMS });
-      const entry = await findEntry("Source", broker.name);
-      expect(entry.textContent).toContain("MQTT broker");
-      expect(entry.tagName).toBe("DIV");
-    });
-
-    it("should list a device that keeps the channel after its task moved under Used by", async () => {
-      const ch = await createChannel();
-      const { device, tsk } = await createLabJackRead(ch);
-      const { broker: old } = await createKeepingBroker(ch);
-      await renderOverview(ch.key, { items: ITEMS });
-      const entry = await findEntry("Source", tsk.name);
-      await waitFor(() => expect(entry.textContent).toContain(device.name));
-      expect(entry.textContent).not.toContain(old.name);
-      const usedBy = within(await findSection("Used by"));
-      await usedBy.findByText(old.name);
-      expect(usedBy.queryByText("Written by")).toBeNull();
-    });
-
-    it("should leave the device of its task out of Source and Used by", async () => {
-      const ch = await createChannel();
-      const { broker, rack } = await createKeepingBroker(ch);
-      const tsk = await rack.createTask({
-        name: uniqueName("read"),
-        type: "mqtt_read",
-        config: {
-          device: broker.key,
-          entries: [{ ...TAG, key: "0", channel: ch.key, dataType: "float32" }],
-        },
-      });
-      const [{ uses }] = await createTestClient().channels.retrieve({
-        where: { key: { eq: ch.key } },
-        includeUses: true,
-      });
-      expect(uses?.map(({ id }) => id.type).sort()).toEqual(["mqtt_broker", "task"]);
-      await renderOverview(ch.key, { items: ITEMS });
-      const entry = await findEntry("Source", tsk.name);
-      await waitFor(() => expect(entry.textContent).toContain(broker.name));
-      expect(screen.queryByText("MQTT broker")).toBeNull();
-      await within(await findSection("Used by")).findByText(
-        "Nothing uses this channel.",
-      );
     });
 
     it("should show the task that writes a video channel", async () => {

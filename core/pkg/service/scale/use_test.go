@@ -105,7 +105,7 @@ var _ = Describe("Use", func() {
 		It("Should refuse a config that uses a scale on a port in another unit", func(
 			ctx SpecContext,
 		) {
-			check := svc.CheckReferences(usesOf)
+			check := svc.CheckUnitsOf(usesOf)
 			use := scale.Use{Name: "port AIN0", Unit: "V", Scale: pt104.Key}
 			Expect(check(ctx, tx, &config{uses: []scale.Use{use}})).To(Succeed())
 			use.Unit = "K"
