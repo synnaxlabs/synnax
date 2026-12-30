@@ -39,10 +39,11 @@ func observeHistory(db *cesium.DB) <-chan cesium.HistoryChange {
 }
 
 func historyChange(
+	kind cesium.HistoryKind,
 	key cesium.ChannelKey,
 	start, end telem.TimeStamp,
 ) cesium.HistoryChange {
-	return cesium.HistoryChange{Key: key, TimeRange: start.Range(end)}
+	return cesium.HistoryChange{Key: key, TimeRange: start.Range(end), Kind: kind}
 }
 
 // historyTag is the key of a context value that a spec reads back in a history
@@ -150,7 +151,12 @@ var _ = Describe("History", func() {
 						index(key),
 					)).To(Succeed())
 					Expect(changes).To(Receive(Equal(
-						historyChange(key, 10*telem.SecondTS, 11*telem.SecondTS+1),
+						historyChange(
+							cesium.HistoryAdded,
+							key,
+							10*telem.SecondTS,
+							11*telem.SecondTS+1,
+						),
 					)))
 					Expect(changes).ToNot(Receive())
 				},
@@ -188,8 +194,18 @@ var _ = Describe("History", func() {
 					Expect(changes).To(Receive(&first))
 					Expect(changes).To(Receive(&second))
 					Expect([]cesium.HistoryChange{first, second}).To(ConsistOf(
-						historyChange(idxKey, 10*telem.SecondTS, 11*telem.SecondTS+1),
-						historyChange(dataKey, 10*telem.SecondTS, 11*telem.SecondTS+1),
+						historyChange(
+							cesium.HistoryAdded,
+							idxKey,
+							10*telem.SecondTS,
+							11*telem.SecondTS+1,
+						),
+						historyChange(
+							cesium.HistoryAdded,
+							dataKey,
+							10*telem.SecondTS,
+							11*telem.SecondTS+1,
+						),
 					))
 					Expect(changes).ToNot(Receive())
 				},
@@ -245,11 +261,21 @@ var _ = Describe("History", func() {
 					w := openWriter(ctx, key)
 					writeAndCommit(ctx, w, key, 10, 11)
 					Expect(changes).To(Receive(Equal(
-						historyChange(key, 10*telem.SecondTS, 11*telem.SecondTS+1),
+						historyChange(
+							cesium.HistoryAdded,
+							key,
+							10*telem.SecondTS,
+							11*telem.SecondTS+1,
+						),
 					)))
 					writeAndCommit(ctx, w, key, 12, 13)
 					Expect(changes).To(Receive(Equal(
-						historyChange(key, 11*telem.SecondTS+1, 13*telem.SecondTS+1),
+						historyChange(
+							cesium.HistoryAdded,
+							key,
+							11*telem.SecondTS+1,
+							13*telem.SecondTS+1,
+						),
 					)))
 				},
 			)
@@ -291,8 +317,16 @@ var _ = Describe("History", func() {
 					Expect(changes).To(Receive(&first))
 					Expect(changes).To(Receive(&second))
 					Expect([]cesium.HistoryChange{first, second}).To(ConsistOf(
-						cesium.HistoryChange{Key: idxKey, TimeRange: tr},
-						cesium.HistoryChange{Key: dataKey, TimeRange: tr},
+						cesium.HistoryChange{
+							Key:       idxKey,
+							TimeRange: tr,
+							Kind:      cesium.HistoryDeleted,
+						},
+						cesium.HistoryChange{
+							Key:       dataKey,
+							TimeRange: tr,
+							Kind:      cesium.HistoryDeleted,
+						},
 					))
 				},
 			)

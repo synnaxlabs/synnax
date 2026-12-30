@@ -55,11 +55,18 @@ var _ = Describe("OnHistoryChange", func() {
 		)
 		write(20, 21)
 		write(10, 11)
+		deleted := (20 * telem.SecondTS).Range(21 * telem.SecondTS)
+		Expect(dist.Framer.DeleteTimeRange(ctx, channel.Keys{key}, deleted)).
+			To(Succeed())
 		disconnect()
 		write(5, 6)
-		Expect(changes).To(Equal([]framer.HistoryChange{{
-			Key:       key,
-			TimeRange: (10 * telem.SecondTS).Range(11*telem.SecondTS + 1),
-		}}))
+		Expect(changes).To(Equal([]framer.HistoryChange{
+			{
+				Key:       key,
+				TimeRange: (10 * telem.SecondTS).Range(11*telem.SecondTS + 1),
+				Kind:      framer.HistoryAdded,
+			},
+			{Key: key, TimeRange: deleted, Kind: framer.HistoryDeleted},
+		}))
 	})
 })

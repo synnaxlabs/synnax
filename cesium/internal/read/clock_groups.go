@@ -82,24 +82,11 @@ func latestClock(e *store.Engine, key channel.Key) (channel.Key, bool) {
 	if ch == nil {
 		return 0, false
 	}
-	newest, ok := ch.At(ch.After(telem.TimeStampMax) - 1)
-	if ch.Oldest != 0 && (!ok || newest.Pointer.Last < ch.PartedLast) {
-		// PartedLast can be past each sample, so the newest one can still be in memory.
-		r, found, err := e.Ckpt.Cache().Newest(ch)
-		if err != nil {
-			e.ErrorHandler(errors.Wrapf(
-				err, "failed to read the newest sample of channel %d in parts", key,
-			))
-			return 0, false
-		}
-		if found && (!ok || newest.Pointer.Last < r.Pointer.Last) {
-			return r.Segment.Clock, true
-		}
+	r, ok, err := newest(e, ch)
+	if err != nil {
+		e.ErrorHandler(err)
 	}
-	if !ok {
-		return 0, false
-	}
-	return newest.Segment.Clock, true
+	return r.Segment.Clock, ok
 }
 
 // groupKeys returns the distinct keys in groups of one id each, in the order of their

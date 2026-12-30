@@ -459,7 +459,11 @@ func (c *Checker) cut(ctx context.Context, clock channel.Key, spans []badSpan) e
 			tr = tr.Union(b.timeRange())
 		}
 		for _, key := range keys {
-			c.history(ctx, store.HistoryChange{Key: key, TimeRange: tr})
+			c.history(ctx, store.HistoryChange{
+				Key:       key,
+				TimeRange: tr,
+				Kind:      store.HistoryLost,
+			})
 		}
 		done, ok := c.cuts[clock]
 		if !ok {

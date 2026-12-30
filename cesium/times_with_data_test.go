@@ -139,7 +139,7 @@ var _ = Describe("TimesWithData", func() {
 				DeferCleanup(db.OnHistoryChange(func(
 					_ context.Context, c cesium.HistoryChange,
 				) {
-					if c.Key == data {
+					if c.Key == data && c.Kind == cesium.HistoryAdded {
 						late = append(late, c.TimeRange)
 					}
 				}))

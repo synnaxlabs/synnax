@@ -113,9 +113,9 @@ func (r *progressRegistry) drop(key task.Key) {
 }
 
 // onHistoryChange adds a change of stored data to the progress of each task that sends
-// the channel. A writer waits for it, so it does no I/O. It does not compare the change
-// with the position of a task, which can move past the change at any time: the reader
-// of the task leaves out what its position still covers.
+// the channel. It does no I/O for a write, whose writer waits for it. It does not
+// compare the change with the position of a task, which can move past the change at any
+// time: the reader of the task leaves out what its position still covers.
 //
 // A delete of the newest samples also moves positions back, to the end of what storage
 // still holds, since storage reports no write after that end. The end is read here, as
@@ -124,14 +124,16 @@ func (r *progressRegistry) onHistoryChange(
 	_ context.Context,
 	c framer.HistoryChange,
 ) {
-	end := r.cfg.Channel.End(c.Key)
+	end := telem.TimeStampMax
+	if c.Kind == framer.HistoryDeleted {
+		end = r.cfg.Channel.End(c.Key)
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, p := range r.tasks {
 		if p.fills.Add(ingest.Fill{Channel: c.Key, TimeRange: c.TimeRange}) {
 			p.unsaved.Store(true)
 		}
-		// A write that storage reports always has a newer sample after it.
 		if end < c.TimeRange.End && p.fills.MoveBack(c.Key, end) {
 			p.unsaved.Store(true)
 		}
