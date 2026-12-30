@@ -61,7 +61,7 @@ describe("Sift stream form", () => {
     expect(await screen.findByRole("button", { name: /Create asset/ })).toBeTruthy();
     expect(await screen.findByPlaceholderText("Search channels...")).toBeTruthy();
     expect(
-      screen.getByText("A range with one of these labels becomes a Sift run."),
+      screen.getByText("A range with one of these labels becomes a Sift run"),
     ).toBeTruthy();
   });
 

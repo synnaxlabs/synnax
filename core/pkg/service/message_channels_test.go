@@ -596,7 +596,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			return err
 		})).To(MatchError("config.entries.0.channel: channel " + held.Name +
 			" holds boolean, but tag flow needs float64. Pick another channel or Create " +
-			"channel, then deploy the task: validation error"))
+			"channel, then deploy the task."))
 		held.DataType = telem.BooleanT
 		Expect(retrieve(ctx, held.Key())).To(Equal(held))
 	})

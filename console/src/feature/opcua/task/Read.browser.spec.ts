@@ -1000,7 +1000,7 @@ describe("Read", () => {
       data: {
         channels: [{ ...createVariableNode("float64"), path: ["Pressure"] }],
         truncated: false,
-        skipped: ["ns=1;s=A: Access denied.", "ns=1;s=B: Access denied."],
+        skipped: ["ns=1;s=A: Access denied", "ns=1;s=B: Access denied"],
       },
     });
     await dragNode(folder.name, held);
