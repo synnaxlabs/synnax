@@ -11,7 +11,7 @@ import { runtime } from "@synnaxlabs/x";
 
 import { Session } from "@/session";
 
-/** The name of this Console in a user's list of sessions, such as "Console on macOS". */
+/** The name of this Console in a list of sessions, such as "Console on macOS". */
 export const clientName = (): string => {
   const app = Session.Runtime.ENGINE === "tauri" ? "Console" : "Console in a browser";
   const os = runtime.getOS();
