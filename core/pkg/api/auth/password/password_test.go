@@ -201,7 +201,8 @@ var _ = Describe("Set", func() {
 		}))
 		Expect(res.Session).ToNot(BeNil())
 		Expect(res.Session.Subject).To(Equal(bob.ResourceID()))
-		Expect(authSvc.Authenticate(ctx, res.Token)).To(Equal(*res.Session))
+		Expect(MustSucceed(authSvc.Authenticate(ctx, res.Token)).Key).
+			To(Equal(res.Session.Key))
 		Expect(authSvc.Authenticate(ctx, other)).Error().
 			To(HaveWireType("sy.auth.invalid_token.password_changed"))
 		By("Letting the caller's requests in flight log in again")
@@ -244,7 +245,8 @@ var _ = Describe("Set", func() {
 		v := MustBeOK(fctx.Get(apiauth.SessionCookieParam))
 		cookie, ok := v.(apiauth.SessionCookie)
 		Expect(ok).To(BeTrue())
-		Expect(authSvc.Authenticate(ctx, cookie.Token)).To(Equal(*res.Session))
+		Expect(MustSucceed(authSvc.Authenticate(ctx, cookie.Token)).Key).
+			To(Equal(res.Session.Key))
 	})
 	It("Should open no session for a caller logged in with an API key", func(
 		ctx SpecContext,

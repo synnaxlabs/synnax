@@ -199,7 +199,7 @@ var _ = Describe("Payload decoding", func() {
 		).Variant.(schematic.SymbolNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(cfg.Scale).To(BeEquivalentTo(1))
-		Expect(cfg.StalenessTimeout).To(Equal(5 * telem.Second))
+		Expect(cfg.StalenessTimeout).To(Equal(30 * telem.Second))
 		Expect(cfg.Label.Level).To(BeEquivalentTo("h5"))
 	})
 

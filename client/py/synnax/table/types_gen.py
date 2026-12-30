@@ -327,6 +327,12 @@ class Table(BaseModel):
         group: Is the group the table sits in, if any.
         project: Is the project that holds the table.
         gridlines: Is when the table shows the thin lines between its cells.
+        frozen_row: Is the key of the last row that stays in view while the other rows
+            scroll. The rows above it stay too. Absent, or the key of no row, keeps
+            none.
+        frozen_column: Is the key of the last column that stays in view while the other
+            columns scroll. The columns to the left of it stay too. Absent, or the key
+            of no column, keeps none.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -336,6 +342,8 @@ class Table(BaseModel):
     group: group_.Key | None = None
     project: project_.Key | None = None
     gridlines: Gridlines = "always"
+    frozen_row: str | None = Field(default=None, min_length=1)
+    frozen_column: str | None = Field(default=None, min_length=1)
 
     @_override
     def __hash__(self) -> int:

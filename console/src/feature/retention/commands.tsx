@@ -22,6 +22,7 @@ const useCanSetRule = () => Retention.useRights(Retention.ALL_CHANNELS).canSet;
 const SetRuleCommand = Command.create({
   key: "retention_rule_set_all",
   name: "Set retention rule for all channels",
+  aliases: ["expire", "clean up"],
   icon: <Icon.Time />,
   useOnSelect: useSetRule,
   useVisible: useCanSetRule,

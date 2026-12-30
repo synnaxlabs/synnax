@@ -150,6 +150,67 @@ describe("aether Table", () => {
     });
   });
 
+  describe("frozen cells", () => {
+    // Column A and row 1 stay in view, after strips of 20 px.
+    const FROZEN = {
+      inset: 20,
+      offset: { x: 20, y: 20 },
+      frozen: { x: COLUMNS.A, y: ROWS["1"] },
+    };
+
+    it("draws each cell in its place before the table scrolls", () => {
+      const { draw, drawn } = mount(["A1", "B1", "A2", "B2"], FROZEN);
+      draw();
+      expect(drawn()).toEqual([
+        { x: 120, y: 70 },
+        { x: 180, y: 70 },
+        { x: 120, y: 100 },
+        { x: 180, y: 100 },
+      ]);
+    });
+
+    it("scrolls each cell only along the axis where it does not stay", () => {
+      const scroll = { x: 40, y: 10 };
+      const { draw, drawn } = mount(["A1", "B1", "A2", "B2"], { ...FROZEN, scroll });
+      draw();
+      expect(drawn()).toEqual([
+        { x: 120, y: 70 },
+        { x: 140, y: 70 },
+        { x: 120, y: 90 },
+        { x: 140, y: 90 },
+      ]);
+    });
+
+    it("cuts a cell where it scrolls under the ones that stay", () => {
+      const { recorder, draw } = mount(["B2"], {
+        ...FROZEN,
+        scroll: { x: 40, y: 10 },
+      });
+      draw();
+      const [cut] = recorder.upper2d.calls.filter(({ op }) => op === "scissor");
+      expect(box.topLeft(cut.args[0] as box.Box)).toEqual({ x: 180, y: 100 });
+    });
+
+    it("skips a cell that is under the ones that stay", () => {
+      const { draw, drawn } = mount(["A1", "A2"], {
+        ...FROZEN,
+        scroll: { x: 0, y: 270 },
+      });
+      draw();
+      expect(drawn()).toEqual([{ x: 120, y: 70 }]);
+    });
+
+    it("keeps them with the table until the table meets the strips", () => {
+      const { h, draw, drawn } = mount(["A1"], { ...FROZEN, offset: { x: 80, y: 50 } });
+      h.setState((p) => ({ ...p, scroll: { x: 25, y: 10 } }));
+      draw();
+      expect(drawn()).toEqual([{ x: 155, y: 90 }]);
+      h.setState((p) => ({ ...p, scroll: { x: 90, y: 90 } }));
+      draw();
+      expect(drawn()).toEqual([{ x: 120, y: 70 }]);
+    });
+  });
+
   describe("clipping", () => {
     it("leaves the clip to the loop", () => {
       const { recorder, draw } = mount(["A1"]);
