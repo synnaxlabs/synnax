@@ -39,8 +39,7 @@ type column struct {
 
 // errConversion marks the error of a sample that does not convert exactly to the data
 // type of its Sift channel, or to the unit of its channel. Each attempt fails on it
-// again, so it ends Upload or
-// Stream.
+// again, so it ends Upload or Stream.
 var errConversion = errors.New("failed to convert a sample for Sift")
 
 // keyed holds the series of a frame by channel key.
