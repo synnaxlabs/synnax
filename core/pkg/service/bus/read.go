@@ -28,14 +28,19 @@ func (s *Service[R, W, PR, PW]) readsOf(cfg PR) []read.Read {
 		if e.Disabled {
 			continue
 		}
-		reads = append(reads, read.Read{
-			Path:     []string{"entries", strconv.Itoa(i)},
-			ICD:      e.ICD,
-			Messages: e.Messages,
-			Framed:   s.framed,
-		})
+		reads = append(reads, s.readOf(i, e))
 	}
 	return reads
+}
+
+// readOf returns the read of e, the entry at i of a config.
+func (s *Service[R, W, PR, PW]) readOf(i int, e ReadEntry) read.Read {
+	return read.Read{
+		Path:     []string{"entries", strconv.Itoa(i)},
+		ICD:      e.ICD,
+		Messages: e.Messages,
+		Framed:   s.framed,
+	}
 }
 
 func detachEntries(

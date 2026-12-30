@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Status", func() {
@@ -28,7 +29,7 @@ var _ = Describe("Status", func() {
 			st := calculation.StatusFromError(
 				key,
 				"my_channel",
-				errors.New("unexpected token"),
+				errors.Wrap(validate.ErrValidation, "unexpected token"),
 			)
 			Expect(st.Key).To(BeEmpty())
 			Expect(st.Owner).To(HaveValue(Equal(calculation.ResourceID(key))))

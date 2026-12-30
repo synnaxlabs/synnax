@@ -310,24 +310,21 @@ class Project(ConsoleCase):
                 collect_references(_NODE.validate_python(envelope["root"]), referenced)
 
         expected = {
-            "Metrics Plot": "lineplot",
-            "Metrics Schematic": "schematic",
-            "Metrics Log": "log",
-            "Metrics Table": "table",
+            "metrics plot.json": "lineplot",
+            "metrics schematic.json": "schematic",
+            "metrics log.json": "log",
+            "metrics table.json": "table",
         }
-        for page_name, page_type in expected.items():
-            member_path = os.path.join(self._export_dir, f"{page_name}.json")
-            assert os.path.exists(member_path), (
-                f"Export should contain {page_name}.json"
-            )
+        for filename, page_type in expected.items():
+            member_path = os.path.join(self._export_dir, filename)
+            assert os.path.exists(member_path), f"Export should contain {filename}"
             with open(member_path, encoding="utf-8") as f:
                 member = json.load(f)
             assert member["type"] == page_type, (
-                f"{page_name}.json should have type {page_type}, "
-                f"got {member.get('type')}"
+                f"{filename} should have type {page_type}, got {member.get('type')}"
             )
-            assert f"{page_name}.json" in referenced, (
-                f"A panel should reference {page_name}.json, got {referenced}"
+            assert filename in referenced, (
+                f"A panel should reference {filename}, got {referenced}"
             )
 
     def test_import_project(self) -> None:

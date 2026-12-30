@@ -11,20 +11,19 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
     project as project_,
     rack as rack_,
     status as status_,
 )
 from synnax.resource import ID
-from x import filter, net, validate
+from x import filter, net
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -33,36 +32,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
-
-
-class Read(BaseModel):
-    """Binds a tag to the channel that holds its samples.
-
-    Attributes:
-        key: Is the channel key as a string, which keys the binding in the list.
-        tag: Is the name of the tag as Studio 5000 shows it, such as
-            Program:Main.Pump.Speed or Temps[3].
-        channel: Is the channel that holds the samples of the tag.
-    """
-
-    key: str
-    tag: str = Field(min_length=1)
-    channel: channel_.Key = Field(gt=0, le=4294967295)
-
-
-class Write(BaseModel):
-    """Binds a tag to the channel that commands it.
-
-    Attributes:
-        key: Is the channel key as a string, which keys the binding in the list.
-        tag: Is the name of the tag as Studio 5000 shows it, such as
-            Program:Main.Pump.Speed or Temps[3].
-        channel: Is the channel that commands the tag.
-    """
-
-    key: str
-    tag: str = Field(min_length=1)
-    channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -193,8 +162,6 @@ class Controller(BaseModel):
             chassis. An absent port takes 44818.
         path: Is the CIP path from the address to the controller, as pairs of a port and
             an address. 1,0 is the backplane and slot 0.
-        reads: Bind the tags that read tasks sample to channels.
-        writes: Bind the tags that write tasks command to channels.
         status: Is the current connection status of the controller.
         group: Is the group the controller sits in, if any.
         project: Is the project that holds the controller. Absent when the controller is
@@ -208,12 +175,6 @@ class Controller(BaseModel):
     path: str = Field(
         pattern="^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$",
         default="1,0",
-    )
-    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
     )
     status: Status | None = None
     group: group_.Key | None = None

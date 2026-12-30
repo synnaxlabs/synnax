@@ -451,7 +451,7 @@ describe("Symbol Client", () => {
       const archive = await download(exported.key);
       expect(archive.startsWith("PK")).toBe(true);
       expect(archive).toContain("manifest.json");
-      expect(archive).toContain(`${name}.json`);
+      expect(archive).toContain(`${name.toLowerCase()}.json`);
     });
 
     it("should skip a nested group", async () => {
@@ -468,7 +468,7 @@ describe("Symbol Client", () => {
       });
       const archive = await download(exported.key);
       expect(archive).toContain("manifest.json");
-      expect(archive).toContain(`${name}.json`);
+      expect(archive).toContain(`${name.toLowerCase()}.json`);
       expect(archive).not.toContain("Nested");
     });
   });

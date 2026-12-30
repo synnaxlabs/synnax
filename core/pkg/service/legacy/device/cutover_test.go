@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -104,7 +105,10 @@ var _ = Describe("Cutover", func() {
 				alamos.New("drop", alamos.WithLogger(logger)),
 				stat,
 				dev,
-				"bad host\nbad port",
+				errors.Join(
+					errors.Wrap(validate.ErrValidation, "bad host"),
+					errors.Wrap(validate.ErrValidation, "bad port"),
+				),
 			)).To(Succeed())
 			entries := logs.FilterMessage(
 				"dropped a legacy device that cannot move to its typed table",
@@ -156,28 +160,6 @@ var _ = Describe("Cutover", func() {
 				HaveField("Name", "a\uFFFD"),
 				HaveField("Description", "b\uFFFD"),
 			)))
-		})
-	})
-
-	Describe("ReportPorts", func() {
-		It("Should name each port once, in order", func(ctx SpecContext) {
-			Expect(device.ReportPorts(
-				ctx, tx, stat, dev, []string{"DIO1", "AIN9", "DIO1"},
-			)).To(Succeed())
-			Expect(reports(ctx)).To(HaveExactElements(And(
-				HaveField("Name", dev.Name),
-				HaveField("Message", "Removed ports in the update"),
-				HaveField(
-					"Description",
-					"This device does not have these ports, so the "+
-						"update left them out: `AIN9`, `DIO1`.",
-				),
-			)))
-		})
-
-		It("Should do nothing with no ports", func(ctx SpecContext) {
-			Expect(device.ReportPorts(ctx, tx, stat, dev, nil)).To(Succeed())
-			Expect(reports(ctx)).To(BeEmpty())
 		})
 	})
 
