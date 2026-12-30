@@ -67,7 +67,8 @@ func (c ReceiveConfig) validate() error {
 //
 // When Receive fails, also because the stream ends too soon, it removes what it made.
 // The Core then uses its own folder and settings again, and runs unless its start is
-// off. The same holds for a Cancel before the Core stops, which is an error too.
+// off. The same holds for a Cancel before the Core stops, which is an error too. A
+// stream that ends before its first byte leaves no record.
 func Receive(ctx context.Context, cfg ReceiveConfig) (err error) {
 	if err = cfg.validate(); err != nil {
 		return err
@@ -115,6 +116,23 @@ func (r *receiver) receive(ctx context.Context) error {
 	return r.change(context.WithoutCancel(ctx), nothingLeft)
 }
 
+// errNothingSent marks the error of a stream that ends before its first byte, as it
+// does
+// when the sender cannot send the data.
+var errNothingSent = errors.New("the sender sent nothing")
+
+// sentReader knows whether any byte came.
+type sentReader struct {
+	io.Reader
+	any bool
+}
+
+func (s *sentReader) Read(p []byte) (int, error) {
+	n, err := s.Reader.Read(p)
+	s.any = s.any || n > 0
+	return n, err
+}
+
 // nothingLeft holds no other start of the Core back, because the new folder has no data
 // of the old one.
 func nothingLeft(context.Context) (io.Closer, error) { return io.NopCloser(nil), nil }
@@ -124,8 +142,12 @@ func (r *receiver) extract(ctx context.Context) error {
 	ctx, stop := r.untilCanceled(ctx)
 	defer stop()
 	// The first byte can come only after the older Core stopped.
-	stream, err := storage.OpenStream(r.cfg.Open(ctx))
+	sent := &sentReader{Reader: r.cfg.Open(ctx)}
+	stream, err := storage.OpenStream(sent)
 	if err != nil {
+		if !sent.any && errors.Is(err, io.ErrUnexpectedEOF) {
+			err = errors.Mark(err, errNothingSent)
+		}
 		return cancelOr(ctx, err)
 	}
 	if note := stream.Note(); note != nil {

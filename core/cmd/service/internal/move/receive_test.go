@@ -269,7 +269,6 @@ var _ = Describe("Receive", func() {
 			expectUnchanged(before)
 			Expect(c.last()).To(haveFailed(text))
 		},
-		Entry("no stream", func([]byte) []byte { return nil }, "EOF"),
 		Entry("a stream that ends too soon", func(stream []byte) []byte {
 			return stream[:len(stream)-1024]
 		}, "EOF"),
@@ -285,6 +284,23 @@ var _ = Describe("Receive", func() {
 			return bytes.Replace(stream, []byte(`"admin"`), []byte(`1234567`), 1)
 		}, "failed to read the settings of the older Core"),
 	)
+
+	It("Should leave no record of a sender that sent nothing", func(ctx SpecContext) {
+		before := c.config()
+		cfg.Open = func(context.Context) io.Reader { return bytes.NewReader(nil) }
+		Expect(move.Receive(ctx, cfg)).To(MatchError(io.ErrUnexpectedEOF))
+		Expect(c.calls).To(BeEmpty())
+		expectUnchanged(before)
+		Expect(installation.ReadMove(c.StateDir)).To(BeNil())
+	})
+
+	It("Should record why the sender failed", func(ctx SpecContext) {
+		reader, writer := io.Pipe()
+		Expect(writer.CloseWithError(errTest)).To(Succeed())
+		cfg.Open = func(context.Context) io.Reader { return reader }
+		Expect(move.Receive(ctx, cfg)).To(MatchError(errTest))
+		Expect(c.last()).To(haveFailed(errTest.Error()))
+	})
 
 	Describe("Cancel", func() {
 		// receiveSlowly starts Receive with a stream that ends after some bytes and

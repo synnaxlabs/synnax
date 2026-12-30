@@ -105,6 +105,12 @@ func (m *mover) finish(err error) error {
 			break
 		}
 		err = m.fail(err)
+	case errors.Is(err, errNothingSent):
+		// The sender tells the person why, and a record would hide that.
+		left := errors.Join(m.remove(), installation.RemoveMove(m.StateDir))
+		if left != nil {
+			err = m.fail(errors.Combine(err, left))
+		}
 	case m.moved:
 		err = m.fail(err)
 	default:
