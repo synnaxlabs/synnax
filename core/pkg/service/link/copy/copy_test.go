@@ -150,11 +150,26 @@ func (s *sender) channels(
 // store writes the number of each second as the sample of each of keys, on one clock.
 func (s *sender) store(ctx context.Context, keys channel.Keys, seconds ...int64) {
 	GinkgoHelper()
-	w := MustSucceed(s.Framer.OpenWriter(ctx, framer.WriterConfig{
+	w := MustSucceed(s.openWriter(ctx, keys))
+	MustSucceed(w.Write(secondsFrame(w, keys, seconds...)))
+	Expect(w.Close()).To(Succeed())
+}
+
+// openWriter opens a writer of keys on one clock.
+func (s *sender) openWriter(
+	ctx context.Context,
+	keys channel.Keys,
+) (*framer.Writer, error) {
+	return s.Framer.OpenWriter(ctx, framer.WriterConfig{
 		Keys:           keys,
 		TimeGroups:     []channel.Keys{keys},
 		ControlSubject: control.Subject{Name: "Recorder"},
-	}))
+	})
+}
+
+// secondsFrame returns a frame for w with the number of each second as the sample of
+// each of keys.
+func secondsFrame(w *framer.Writer, keys channel.Keys, seconds ...int64) framer.Frame {
 	fr := framer.Frame{}.Append(
 		w.Clocks()[keys[0]],
 		telem.NewSeriesSecondsTSV(lo.Map(
@@ -165,15 +180,14 @@ func (s *sender) store(ctx context.Context, keys channel.Keys, seconds ...int64)
 	for _, key := range keys {
 		fr = fr.Append(key, telem.NewSeries(seconds))
 	}
-	MustSucceed(w.Write(fr))
-	Expect(w.Close()).To(Succeed())
+	return fr
 }
 
-// encode returns cfg as a task stores it.
-func encode(cfg linkcopy.Config) msgpack.EncodedJSON {
+// encode returns v as a task stores it.
+func encode(v any) msgpack.EncodedJSON {
 	GinkgoHelper()
 	var encoded msgpack.EncodedJSON
-	Expect(json.Codec.Decode(MustSucceed(json.Codec.Encode(cfg)), &encoded)).
+	Expect(json.Codec.Decode(MustSucceed(json.Codec.Encode(v)), &encoded)).
 		To(Succeed())
 	return encoded
 }
@@ -230,12 +244,22 @@ func (s *sender) progressTo(
 // start starts t and returns the function that stops it.
 func (s *sender) start(ctx context.Context, t task.Task) (stop func()) {
 	GinkgoHelper()
-	started := MustSucceed(s.factory.ConfigureTask(ctx, t, driver.NoCommand))
+	_, stop = s.open(ctx, t)
+	return stop
+}
+
+// open starts t as start does, and also returns what runs it.
+func (s *sender) open(
+	ctx context.Context,
+	t task.Task,
+) (started driver.Task, stop func()) {
+	GinkgoHelper()
+	started = MustSucceed(s.factory.ConfigureTask(ctx, t, driver.NoCommand))
 	stopRun := StartRun(started.Run)
 	Expect(started.Exec(ctx, task.Command{
 		Task: t.Key, Type: "start", Key: uuid.New().String(),
 	})).To(Succeed())
-	return func() {
+	return started, func() {
 		GinkgoHelper()
 		Expect(started.Stop(context.WithoutCancel(ctx))).To(Succeed())
 		stopRun()
@@ -270,6 +294,20 @@ func (s *sender) copyOf(
 		}
 	}
 	return channel.Channel{}, query.ErrNotFound
+}
+
+// settle waits until this Core knows that the copies of keys hold every sample up to
+// second last. A sample shows on the other Core before the answer to its commit is
+// back.
+func (s *sender) settle(ctx context.Context, keys channel.Keys, last telem.TimeStamp) {
+	GinkgoHelper()
+	Eventually(s.factory.Unsent).WithArguments(ctx).WithTimeout(20 * time.Second).
+		Should(SatisfyAll(
+			HaveLen(len(keys)),
+			HaveEach(HaveField(
+				"TimeRange.Start", BeNumerically(">", last*telem.SecondTS),
+			)),
+		))
 }
 
 // arrive waits until the copy on to of each of keys holds exactly values.
@@ -393,10 +431,8 @@ var _ = Describe("Copy", func() {
 		t := here.newTask(ctx, "Copy", wholeCore(through))
 		stop := here.start(ctx, t)
 		here.arrive(ctx, other, keys, 1, 2)
+		here.settle(ctx, keys, 2)
 		stop()
-		Expect(here.factory.Unsent(ctx)).To(ConsistOf(
-			HaveField("TimeRange.Start", BeNumerically(">", 2*telem.SecondTS)),
-		))
 		proxy.Cut()
 		other = testutil.ServeRebuilt(ctx, "Lab", backup)
 		proxy.LeadTo(other)
@@ -918,8 +954,8 @@ var _ = Describe("Copy", func() {
 		It("Should give no length for samples from before every copy", func(
 			ctx SpecContext,
 		) {
-			target, setFull := testutil.ServeOnDisk(ctx, "Core C")
-			setFull(true)
+			target, setFree := testutil.ServeOnDisk(ctx, "Core C")
+			setFree(0)
 			keys = here.channels(ctx, nil, "p_01")
 			here.store(ctx, keys, 1)
 			toC := here.LinkTo(ctx, target, "Core C")
@@ -932,9 +968,9 @@ var _ = Describe("Copy", func() {
 		})
 
 		It("Should say while the disk there is full", func(ctx SpecContext) {
-			target, setFull := testutil.ServeOnDisk(ctx, "Core C")
+			target, setFree := testutil.ServeOnDisk(ctx, "Core C")
 			copyFirst(ctx, target)
-			setFull(true)
+			setFree(0)
 			here.store(ctx, keys, 2)
 			Eventually(here.statusOf).WithArguments(ctx, t).
 				WithTimeout(20 * time.Second).
@@ -942,7 +978,7 @@ var _ = Describe("Copy", func() {
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", "The disk of Core C is full"),
 				))
-			setFull(false)
+			setFree(testutil.DiskSize)
 			cleared(ctx, target, 1, 2)
 		})
 
@@ -1530,6 +1566,7 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys, 1)
 			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
 			here.arrive(ctx, other, keys, 1)
+			here.settle(ctx, keys, 1)
 			for range 2000 {
 				Expect(here.factory.Unsent(ctx)).To(HaveLen(1))
 			}
@@ -1544,6 +1581,7 @@ var _ = Describe("Copy", func() {
 			t := here.newTask(ctx, "Copy", everything())
 			stop := here.start(ctx, t)
 			here.arrive(ctx, other, keys, 1, 2)
+			here.settle(ctx, keys, 2)
 			stop()
 			here.store(ctx, keys, 8)
 			Expect(here.factory.Unsent(ctx)).To(ConsistOf(SatisfyAll(

@@ -35,6 +35,18 @@ var _ = Describe("Deletes", func() {
 		}))
 	})
 
+	It("Should count each delete that it took", func() {
+		d := engine.NewDeletes()
+		d.Track(channel.Keys{1, 2})
+		Expect(d.Count()).To(BeZero())
+		Expect(d.Add(1, early)).To(BeTrue())
+		Expect(d.Add(2, early)).To(BeTrue())
+		Expect(d.Add(3, early)).To(BeFalse())
+		Expect(d.Count()).To(Equal(uint64(2)))
+		d.Track(nil)
+		Expect(d.Count()).To(Equal(uint64(2)))
+	})
+
 	It("Should leave out a channel that it does not track", func() {
 		d := engine.NewDeletes()
 		Expect(d.Add(1, early)).To(BeFalse())

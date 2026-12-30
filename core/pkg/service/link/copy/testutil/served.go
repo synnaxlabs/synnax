@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -44,11 +45,14 @@ func Serve(ctx context.Context, name string) Core {
 	return serve(ctx, testutil.NewNode(ctx), name, &line{})
 }
 
-// ServeOnDisk opens a Core as Serve does, on a disk that setFull fills and empties.
-func ServeOnDisk(ctx context.Context, name string) (c Core, setFull func(full bool)) {
+// ServeOnDisk opens a Core as Serve does, on a disk as that of OpenOnDisk.
+func ServeOnDisk(
+	ctx context.Context,
+	name string,
+) (c Core, setFree func(telem.Size)) {
 	GinkgoHelper()
-	node, setFull := nodeOnDisk(ctx)
-	return serve(ctx, node, name, &line{}), setFull
+	node, setFree := nodeOnDisk(ctx)
+	return serve(ctx, node, name, &line{}), setFree
 }
 
 // ServeLimited opens a Core as Serve does, whose license allows the number of channels.

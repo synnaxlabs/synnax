@@ -357,6 +357,126 @@ var _ = Describe("Runner", func() {
 		})
 	})
 
+	Describe("Exec", func() {
+		var configured driver.RunnerConfig
+		BeforeEach(func() {
+			configured = driver.RunnerConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
+				Open: func(context.Context) (func(context.Context) error, error) {
+					return waitRun, nil
+				},
+				Exec: func(
+					_ context.Context, cmd task.Command,
+				) (msgpack.EncodedJSON, error) {
+					if cmd.Type != "count" {
+						return nil, driver.ErrUnsupportedCommand
+					}
+					return msgpack.EncodedJSON{"count": 2}, nil
+				},
+			}
+		})
+		start := func() *driver.Runner {
+			GinkgoHelper()
+			r := MustSucceed(driver.NewRunner(configured))
+			StartRun(r.Run)
+			DeferCleanup(func(ctx SpecContext) { Expect(r.Stop(ctx)).To(Succeed()) })
+			return r
+		}
+		answer := func(ctx context.Context) status.Status[task.StatusDetails] {
+			GinkgoHelper()
+			return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
+		}
+		exec := func(ctx context.Context, r *driver.Runner, cmdType string) string {
+			GinkgoHelper()
+			key := uuid.New().String()
+			Expect(r.Exec(ctx, task.Command{Task: t.Key, Key: key, Type: cmdType})).
+				To(Succeed())
+			return key
+		}
+
+		DescribeTable("Should answer a command of the task",
+			func(ctx SpecContext, running bool) {
+				r := start()
+				if running {
+					Expect(r.Start(ctx, driver.NoCommand)).To(Succeed())
+				}
+				key := exec(ctx, r, "count")
+				Eventually(answer).WithArguments(ctx).Should(SatisfyAll(
+					HaveField("Details.Cmd", key),
+					HaveField("Details.Running", running),
+					HaveField("Details.Data", HaveKeyWithValue(
+						"count", BeNumerically("==", 2),
+					)),
+				))
+			},
+			Entry("while it is stopped", false),
+			Entry("while it runs", true),
+		)
+
+		It("Should show a warning again after an answer", func(ctx SpecContext) {
+			r := start()
+			Expect(r.Start(ctx, driver.NoCommand)).To(Succeed())
+			warn := errors.New("the disk is full")
+			r.Report(ctx, "Cannot store", warn)
+			key := exec(ctx, r, "count")
+			Eventually(answer).WithArguments(ctx).
+				Should(HaveField("Details.Cmd", key))
+			r.Report(ctx, "Cannot store", warn)
+			Expect(answer(ctx)).To(HaveField("Message", "Cannot store"))
+		})
+
+		It("Should show that it works again after a command that failed", func(
+			ctx SpecContext,
+		) {
+			r := start()
+			Expect(r.Start(ctx, driver.NoCommand)).To(Succeed())
+			key := exec(ctx, r, "nope")
+			Eventually(answer).WithArguments(ctx).Should(SatisfyAll(
+				HaveField("Details.Cmd", key),
+				HaveField("Variant", status.VariantError),
+			))
+			r.Report(ctx, "", nil)
+			Expect(answer(ctx)).To(SatisfyAll(
+				HaveField("Details.Cmd", driver.NoCommand),
+				HaveField("Details.Running", BeTrue()),
+				HaveField("Variant", status.VariantSuccess),
+			))
+		})
+
+		It("Should keep the answer of a command while the task works", func(
+			ctx SpecContext,
+		) {
+			r := start()
+			Expect(r.Start(ctx, driver.NoCommand)).To(Succeed())
+			key := exec(ctx, r, "count")
+			Eventually(answer).WithArguments(ctx).
+				Should(HaveField("Details.Cmd", key))
+			r.Report(ctx, "", nil)
+			Expect(answer(ctx)).To(HaveField("Details.Cmd", key))
+		})
+
+		It("Should answer a command that the task does not know with an error", func(
+			ctx SpecContext,
+		) {
+			key := exec(ctx, start(), "nope")
+			Eventually(answer).WithArguments(ctx).Should(SatisfyAll(
+				HaveField("Details.Cmd", key),
+				HaveField("Variant", status.VariantError),
+			))
+		})
+
+		It("Should support no command but start and stop by default", func(
+			ctx SpecContext,
+		) {
+			configured.Exec = nil
+			Expect(start().Exec(ctx, task.Command{Type: "count"})).
+				To(MatchError(driver.ErrUnsupportedCommand))
+		})
+	})
+
 	Describe("Start and Stop", func() {
 		It("Should open once and answer both commands", func(ctx SpecContext) {
 			r := open(waitRun)

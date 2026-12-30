@@ -24,13 +24,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
-	"golang.org/x/sync/errgroup"
 )
 
 // Scanner is the integration half of a ScanTask, which checks resources of type R.
@@ -231,10 +229,7 @@ func (c ScanTaskConfig[K, R, P, D]) Validate() error {
 // runs, it checks every resource it owns at a fixed interval and when such a resource
 // changes. It also answers the commands of its Scanner, whether or not it runs. Safe
 // for concurrent use.
-type ScanTask struct {
-	*Runner
-	commands *Commander
-}
+type ScanTask struct{ *Runner }
 
 var _ Task = (*ScanTask)(nil)
 
@@ -262,46 +257,13 @@ func NewScanTask[K gorp.Key, R Resource[K], P Pointer[K, R], D any](
 		Open: func(context.Context) (func(context.Context) error, error) {
 			return s.open(), nil
 		},
+		Exec: cfg.Scanner.Exec,
 	})
 	if err != nil {
 		return nil, err
 	}
 	s.report = t.Report
-	if t.commands, err = NewCommander(CommanderConfig{
-		Instrumentation: cfg.Instrumentation,
-		Status:          t.status,
-		Exec:            cfg.Scanner.Exec,
-		Message:         "Command executed successfully",
-	}); err != nil {
-		return nil, err
-	}
 	return t, nil
-}
-
-// Exec implements Task. A command other than start and stop goes to the Scanner in the
-// background, and Exec returns at once. The commands run in the order that Exec gets
-// them. The result of the Scanner answers the command, within the time limit of ctx,
-// which starts when the command gets its turn. A command that the Scanner does not
-// support gets an error.
-func (t *ScanTask) Exec(ctx context.Context, cmd task.Command) error {
-	if cmd.Type == startCommandType || cmd.Type == stopCommandType {
-		return t.Runner.Exec(ctx, cmd)
-	}
-	return t.commands.Exec(ctx, cmd)
-}
-
-// Run implements Task. It also runs the commands of the Scanner until ctx ends.
-func (t *ScanTask) Run(ctx context.Context) error {
-	var g errgroup.Group
-	g.Go(func() error { return t.Runner.Run(ctx) })
-	g.Go(func() error { return t.commands.Run(ctx) })
-	return g.Wait()
-}
-
-// Stop implements Task. It also cancels the commands of the Scanner and waits for them
-// to return.
-func (t *ScanTask) Stop(ctx context.Context) error {
-	return errors.Combine(t.Runner.Stop(ctx), t.commands.Stop(ctx))
 }
 
 // health is the part of a resource status that a check decides.

@@ -314,7 +314,10 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 		return (&liveSender{Engine: e, frames: frames}).run(ctx)
 	}, signal.CancelOnFail(), signal.RecoverWithErrOnPanic(), signal.WithKey("live"))
 	sCtx.Go(func(ctx context.Context) error {
-		s := &lateSender{Engine: e, frames: frames, window: telem.Second}
+		s := &lateSender{
+			Engine: e, frames: frames,
+			window: Window{Span: telem.Second, Min: telem.Millisecond},
+		}
 		return s.run(ctx)
 	}, signal.CancelOnFail(), signal.RecoverWithErrOnPanic(), signal.WithKey("late"))
 	return sCtx.Wait()

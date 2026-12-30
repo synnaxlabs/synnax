@@ -45,9 +45,8 @@ const (
 type StatusHandler struct {
 	db  *gorp.DB
 	svc *status.Service
-	// mu guards stat, prior, and background. Every write holds it, so writes land in
-	// the order of the transitions they carry. A write must not call back into the
-	// handler.
+	// mu guards the fields below. Every write holds it, so writes land in the order of
+	// the transitions they carry. A write must not call back into the handler.
 	mu sync.Mutex
 	// stat is the last status sent, seeded at construction before any send.
 	stat task.Status
@@ -60,6 +59,8 @@ type StatusHandler struct {
 	}
 	// background holds the warning of each source, indexed by Background.
 	background [backgroundSources]Warning
+	// reply is the variant of the stored status while that is a Reply, or empty.
+	reply status.Variant
 }
 
 // NewStatusHandler seeds a handler for a fresh instance of t: success variant, not
@@ -143,14 +144,15 @@ func (h *StatusHandler) shownBackground() Warning {
 }
 
 // Warn records an unsolicited warning, leaving the running state as it was. A warning
-// with the message and description of the active one writes nothing, so a retry loop
-// can call Warn on every attempt. A failed write leaves the active status as it was, so
-// the next call writes the warning again.
+// with the message and description of the active one writes nothing, unless a Reply
+// hides that one, so a retry loop can call Warn on every attempt. A failed write leaves
+// the active status as it was, so the next call writes the warning again.
 func (h *StatusHandler) Warn(ctx context.Context, w Warning) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	active := h.stat.Variant == status.VariantWarning
-	if active && h.stat.Message == w.Message && h.stat.Description == w.Description {
+	if active && h.reply == "" &&
+		h.stat.Message == w.Message && h.stat.Description == w.Description {
 		return nil
 	}
 	next := h.stat
@@ -178,14 +180,20 @@ func (h *StatusHandler) keepPrior() {
 	h.prior.data = h.stat.Details.Data
 }
 
-// clearWarning restores the status that the active warning replaced. It writes
-// nothing when no warning is active. A failed write leaves the warning active, so the
-// next call clears it again.
+// clearWarning restores the status that the active warning replaced. With no active
+// warning, it writes the active status over the Reply of a command that failed, and
+// nothing over any other status. A failed write leaves the warning active, so the next
+// call clears it again.
 func (h *StatusHandler) clearWarning(ctx context.Context) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.stat.Variant != status.VariantWarning {
-		return nil
+		if h.reply != status.VariantError {
+			return nil
+		}
+		stat := h.stamp()
+		stat.Details.Cmd = NoCommand
+		return h.write(ctx, stat)
 	}
 	next := h.stat
 	next.Variant = h.prior.variant
@@ -303,7 +311,11 @@ func (h *StatusHandler) Reply(
 	stat.Description = description
 	stat.Details.Cmd = cmdKey
 	stat.Details.Data = data
-	return h.store(ctx, stat)
+	if err := h.store(ctx, stat); err != nil {
+		return err
+	}
+	h.reply = variant
+	return nil
 }
 
 // stamp refreshes the status time and returns a copy.
@@ -322,7 +334,11 @@ func (h *StatusHandler) write(ctx context.Context, stat task.Status) error {
 		stat.Message = w.Message
 		stat.Description = w.Description
 	}
-	return h.store(ctx, stat)
+	if err := h.store(ctx, stat); err != nil {
+		return err
+	}
+	h.reply = ""
+	return nil
 }
 
 // store keeps the stored status name, since a rename updates it while the instance

@@ -84,6 +84,9 @@ type copyTask struct {
 	cfg        Config
 	progress   *registry
 	ranges     *ranges.Registry
+	// copying is the progress of the copy while the task reaches the other Core, and
+	// nil while it does not.
+	copying atomic.Pointer[progress]
 	// changed is set while the task has not looked at the last change of a channel, a
 	// folder, or a project.
 	changed atomic.Bool
@@ -110,6 +113,7 @@ func newCopyTask(
 		Instrumentation: factoryCfg.Instrumentation,
 		Task:            t,
 		Open:            ct.open,
+		Exec:            ct.exec,
 	})
 	if err != nil {
 		return nil, err
@@ -183,6 +187,9 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer t.copyRanges(ctx, there, to, func() { cancel(errChanged) })()
+	defer t.bringBack(ctx, there, to)()
+	t.copying.Store(to.progress)
+	defer t.copying.Store(nil)
 	e, err := engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,
@@ -326,6 +333,36 @@ func (t *copyTask) prepare(
 	return to, nil
 }
 
+// check returns errChanged when there leads to another Core than the target, or when
+// that Core was rebuilt.
+func (t target) check(ctx context.Context, there *there) error {
+	id, err := there.Identity(ctx)
+	if err != nil {
+		return err
+	}
+	if id != t.id {
+		return errChanged
+	}
+	return nil
+}
+
+// held returns the copies that the target holds now, by the channel here. It fails as
+// check does.
+func (t target) held(
+	ctx context.Context,
+	there *there,
+) (map[channel.Key]thereChannel, error) {
+	copies, err := there.copies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The check comes after the copies, so they are the ones of the target.
+	if err = t.check(ctx, there); err != nil {
+		return nil, err
+	}
+	return copies, nil
+}
+
 // copiesOf returns the copies that the Core of to holds now. It returns errChanged when
 // the link leads to another Core, or that Core was rebuilt.
 func (t *copyTask) copiesOf(
@@ -333,17 +370,9 @@ func (t *copyTask) copiesOf(
 	there *there,
 	to target,
 ) (map[channel.Key]writer.Copy, error) {
-	held, err := there.copies(ctx)
+	held, err := to.held(ctx, there)
 	if err != nil {
 		return nil, err
-	}
-	// The identity comes after the copies, so held is what the Core of to holds.
-	id, err := there.Identity(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if id != to.id {
-		return nil, errChanged
 	}
 	to.progress.findDeleted(held)
 	copies := make(map[channel.Key]writer.Copy, len(to.here))

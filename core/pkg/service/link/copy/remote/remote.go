@@ -12,6 +12,7 @@ package remote
 
 import (
 	"context"
+	"io"
 	"sync"
 	"uuid"
 
@@ -83,6 +84,23 @@ func (c *Core) Send[RQ, RS any](
 	res, err = session.Send[RQ, RS](ctx, path, req)
 	c.check(session, err)
 	return res, err
+}
+
+// Download calls the unary route at path with req and returns the bytes of its response
+// in contentType. The caller must close them. It returns the errors of
+// link.Session.Download.
+func (c *Core) Download[RQ any](
+	ctx context.Context,
+	path, contentType string,
+	req RQ,
+) (io.ReadCloser, error) {
+	session, err := c.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	body, err := session.Download(ctx, path, contentType, req)
+	c.check(session, err)
+	return body, err
 }
 
 // Stream opens the stream route at path, whose messages codec encodes. It returns the

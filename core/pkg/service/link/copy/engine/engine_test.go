@@ -27,12 +27,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/x/breaker"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/http"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -49,10 +46,12 @@ type remote struct {
 	lives int
 	// onLate is called before each writer of late spans opens.
 	onLate func()
-	// onLiveClose is called after each live writer ended its requests.
+	// onLiveClose is called after each live writer ended.
 	onLiveClose func()
 	// asked counts the questions for the times that to holds.
 	asked int
+	// askedBefore holds what asked was at each delete.
+	askedBefore []int
 	// onAnswer is called once to has an answer, before the Engine gets it.
 	onAnswer func(held []telem.TimeRange) []telem.TimeRange
 }
@@ -90,6 +89,7 @@ func (r *remote) DeleteTimeRange(
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
+	r.set(func() { r.askedBefore = append(r.askedBefore, r.asked) })
 	return r.to.Framer.DeleteTimeRange(ctx, keys, tr)
 }
 
@@ -127,21 +127,19 @@ func (s *stream) Send(req writer.Request) error {
 	return s.ClientStream.Send(req)
 }
 
-func (s *stream) CloseSend() error {
-	err := s.ClientStream.CloseSend()
-	s.remote.mu.Lock()
-	onLiveClose := s.remote.onLiveClose
-	s.remote.mu.Unlock()
-	if s.live && onLiveClose != nil {
-		onLiveClose()
-	}
-	return err
-}
-
 func (s *stream) Receive() (writer.Response, error) {
 	res, err := s.ClientStream.Receive()
-	if err != nil || res.Command != svcframer.WriterCommandCommit {
+	if err != nil {
+		s.remote.mu.Lock()
+		onLiveClose := s.remote.onLiveClose
+		s.remote.mu.Unlock()
+		if s.live && onLiveClose != nil {
+			onLiveClose()
+		}
 		return res, err
+	}
+	if res.Command != svcframer.WriterCommandCommit {
+		return res, nil
 	}
 	s.remote.mu.Lock()
 	defer s.remote.mu.Unlock()
@@ -302,36 +300,6 @@ var _ = Describe("Engine", func() {
 			}
 			g.Expect(fills.All()).To(BeEmpty())
 		}).WithTimeout(20 * time.Second).Should(Succeed())
-	}
-
-	// listen streams the first copy on to, and returns a function that waits until the
-	// stream holds value.
-	listen := func(ctx context.Context) (hear func(value int64)) {
-		GinkgoHelper()
-		s := MustSucceed(to.Framer.NewStreamer(ctx, svcframer.StreamerConfig{
-			Keys: copies[:1], SendOpenAck: true,
-		}))
-		sCtx, cancel := signal.WithCancel(context.WithoutCancel(ctx))
-		in, out := confluencetestutil.Attach(s, 100)
-		s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		DeferCleanup(func() {
-			in.Close()
-			Eventually(out.Outlet()).Should(BeClosed())
-			cancel()
-		})
-		Eventually(out.Outlet()).Should(Receive())
-		return func(value int64) {
-			GinkgoHelper()
-			Eventually(out.Outlet()).Should(Receive(WithTransform(
-				func(res svcframer.StreamerResponse) (values []int64) {
-					for _, series := range res.Frame.Get(copies[0]).Series {
-						values = append(values, series.Unmarshal[int64]()...)
-					}
-					return values
-				},
-				ContainElement(value),
-			)))
-		}
 	}
 
 	// deleteThere deletes the channels of to with keys.
@@ -681,8 +649,14 @@ var _ = Describe("Engine", func() {
 		}()
 		for range 5 {
 			e, stop := start(ctx)
-			Eventually(func() telem.TimeStamp { return e.State().Positions[keys[0]] }).
-				Should(BeNumerically(">", cfg.Positions[keys[0]]))
+			// A stop that cuts a late part can lose an answer, and then the next start
+			// asks what the other Core holds.
+			Eventually(func(g Gomega) {
+				g.Expect(e.State().Positions[keys[0]]).To(
+					BeNumerically(">", cfg.Positions[keys[0]]),
+				)
+				g.Expect(fills.All()).To(BeEmpty())
+			}).Should(Succeed())
 			stop()
 			cfg.Positions = e.State().Positions
 		}
@@ -774,6 +748,51 @@ var _ = Describe("Engine", func() {
 		Expect(deletes.All()).To(BeEmpty())
 	})
 
+	It(
+		"Should ask for some channels at a time, and make a delete before the rest",
+		func(
+			ctx SpecContext,
+		) {
+			keys = append(keys, from.CreateChannels(ctx, engine.MaxAsks)...)
+			copies = append(copies, to.CreateChannels(ctx, engine.MaxAsks)...)
+			fills.Track(keys)
+			deletes.Track(keys)
+			for _, key := range keys {
+				cfg.Positions[key] = 0
+			}
+			// No scan opens the live writer again, so only the delete closes it.
+			cfg.ScanInterval = telem.Minute
+			var (
+				closed, goOn = make(chan struct{}), make(chan struct{})
+				release      = sync.OnceFunc(func() { close(goOn) })
+				waiting      atomic.Int32
+			)
+			line.onAnswer = func(held []telem.TimeRange) []telem.TimeRange {
+				defer GinkgoRecover()
+				waiting.Add(1)
+				Eventually(goOn).WithTimeout(time.Minute).Should(BeClosed())
+				return held
+			}
+			line.onLiveClose = sync.OnceFunc(func() { close(closed) })
+			store(ctx, svcframer.WriterModePersistStream, 10, 11)
+			storeThere(ctx, 10, 11)
+			start(ctx)
+			DeferCleanup(release)
+			Eventually(waiting.Load).WithTimeout(20 * time.Second).
+				Should(BeEquivalentTo(engine.MaxAsks))
+			Expect(from.Framer.DeleteTimeRange(
+				ctx, keys, (10 * telem.SecondTS).Range(11*telem.SecondTS),
+			)).To(Succeed())
+			Eventually(closed).WithTimeout(10 * time.Second).Should(BeClosed())
+			// The delete waits for the part once the live writer ended.
+			Consistently(waiting.Load).WithTimeout(300 * time.Millisecond).
+				Should(BeEquivalentTo(engine.MaxAsks))
+			release()
+			arrive(ctx, 11)
+			line.set(func() { Expect(line.askedBefore[0]).To(Equal(engine.MaxAsks)) })
+		},
+	)
+
 	It("Should make a delete from before the start", func(ctx SpecContext) {
 		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
 		e, stop := start(ctx)
@@ -855,17 +874,17 @@ var _ = Describe("Engine", func() {
 	It("Should copy the live samples that this Core has no room to store", func(
 		ctx SpecContext,
 	) {
-		source, setFull := testutil.OpenOnDisk(ctx)
+		source, setFree := testutil.OpenOnDisk(ctx)
 		connect(ctx, source, other)
 		start(ctx)
 		w := open(ctx, svcframer.WriterModePersistStream)
 		write(w, 10)
 		arrive(ctx, 10)
-		setFull(true)
+		setFree(0)
 		write(w, 11)
 		write(w, 12)
 		arrive(ctx, 10, 11, 12)
-		setFull(false)
+		setFree(testutil.DiskSize)
 		write(w, 13)
 		arrive(ctx, 10, 11, 12, 13)
 		Expect(from.Stored(ctx, keys[0])).To(Equal([]int64{10, 13}))
@@ -874,14 +893,14 @@ var _ = Describe("Engine", func() {
 	It("Should stream to a Core with a full disk, and fill it once it has room", func(
 		ctx SpecContext,
 	) {
-		target, setFull := testutil.OpenOnDisk(ctx)
+		target, setFree := testutil.OpenOnDisk(ctx)
 		connect(ctx, here, target)
 		e, _ := start(ctx)
 		w := open(ctx, svcframer.WriterModePersistStream)
 		write(w, 10)
 		arrive(ctx, 10)
-		hear := listen(ctx)
-		setFull(true)
+		hear := to.Listen(ctx, copies[0], time.Second)
+		setFree(0)
 		write(w, 11)
 		Eventually(fills.All).ShouldNot(BeEmpty())
 		By("Sending live samples while the late ones wait")
@@ -894,7 +913,7 @@ var _ = Describe("Engine", func() {
 			HaveField("Unsaved", Not(BeZero())), HaveField("Err", BeNil()),
 		))
 		Expect(to.Stored(ctx, copies[0])).To(Equal([]int64{10}))
-		setFull(false)
+		setFree(testutil.DiskSize)
 		write(w, 20)
 		arrive(ctx, 10, 11, 12, 13, 14, 15, 16, 20)
 	})
