@@ -292,7 +292,8 @@ export class Client extends query.Retriever<
 
   /**
    * Moves Arcs and directories into the directory to in one transaction.
-   * @throws {ValidationError} if the directory would hold two entries with one name or handle.
+   * @throws {ValidationError} if the directory would hold two entries with one name or
+   *   one handle.
    */
   async move(to: resource.ID, ...children: resource.ID[]): Promise<void> {
     await this.cfg.batch.send(this.moveRequests(to, ...children));
