@@ -835,10 +835,10 @@ var _ = Describe("Writer", func() {
 				Output:     out.Key(),
 				Expression: "return in * 2.0",
 				Units:      []channel.UnitUse{{Channel: in.Key()}},
-			})).To(MatchError(SatisfyAll(
+			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("units: set by the Core")),
-			)))
+			))
 		})
 	})
 

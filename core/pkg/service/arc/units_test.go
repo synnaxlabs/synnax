@@ -11,6 +11,8 @@ package arc_test
 
 import (
 	"context"
+	"encoding/json/v2"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -18,14 +20,17 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/uuid"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Units", func() {
 	const ignored = channel.UnitKey(telem.UnknownUnit)
-	var bar, kelvin, plain, out channel.Channel
+	var bar, out channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		chs := []channel.Channel{
 			{Name: "au_bar", Units: map[channel.UnitKey]string{0: "bar"}},
@@ -38,7 +43,7 @@ var _ = Describe("Units", func() {
 		}
 		chs[3].DataType = telem.Uint8T
 		createChannels(ctx, chs)
-		bar, kelvin, plain, out = chs[0], chs[1], chs[2], chs[3]
+		bar, out = chs[0], chs[3]
 	})
 	create := func(ctx SpecContext, t arc.Type, name, raw string) arc.Key {
 		GinkgoHelper()
@@ -251,10 +256,64 @@ var _ = Describe("Units", func() {
 				Units:  []channel.UnitUse{{Channel: bar.Key()}},
 			})
 			Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })).
-				To(MatchError(SatisfyAll(
+				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("units: set by the Core")),
-				)))
+				))
+		})
+	})
+
+	Describe("Import", func() {
+		// imported returns the units of an automation that ignores the unit of ch,
+		// after
+		// an export, edit of the file, and an import.
+		imported := func(
+			ctx SpecContext, ch *channel.Channel, edit func(file string) string,
+		) []channel.UnitUse {
+			GinkgoHelper()
+			a := newArc(arc.TypeAutomation, arc.Base{
+				Name: "au_file",
+				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+					Raw: ch.Name + " > 50psi -> au_out",
+				}}},
+			})
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.Create(ctx, &a)
+			})).To(Succeed())
+			key := a.Base().Key
+			used(ctx, key, ch.Key())
+			label(ctx, ch, "K")
+			adopt(ctx, first(*ch), nil)
+			env := MustSucceed(svc.Export(ctx, db, arc.ResourceID(key)))
+			file := edit(string(MustSucceed(json.Marshal(env))))
+			Expect(json.Unmarshal([]byte(file), &env)).To(Succeed())
+			// The import lands beside the original, where the name is taken.
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.Delete(ctx, key)
+			})).To(Succeed())
+			var id resource.ID
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				id, err = imexSvc.Import(
+					ctx, tx, env, imex.ImportOptions{Parent: testParent},
+				)
+				return err
+			})).To(Succeed())
+			return units(ctx, MustSucceed(uuid.Parse(id.Key)))
+		}
+
+		It("Should keep that a program ignores a unit", func(ctx SpecContext) {
+			ch := late(ctx, "au_file_ignored")
+			same := func(file string) string { return file }
+			Expect(imported(ctx, &ch, same)).
+				To(ConsistOf(channel.UnitUse{Channel: ch.Key(), Unit: ignored}))
+		})
+
+		It("Should drop the key of a unit of another Core", func(ctx SpecContext) {
+			ch := late(ctx, "au_file_named")
+			Expect(imported(ctx, &ch, func(file string) string {
+				Expect(file).To(ContainSubstring(`"unit":65535`))
+				return strings.ReplaceAll(file, `"unit":65535`, `"unit":3`)
+			})).To(BeEmpty())
 		})
 	})
 })

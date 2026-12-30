@@ -58,15 +58,28 @@ var _ = Describe("Units of channels", func() {
 		return diag
 	}
 
-	DescribeTable("Should accept",
+	DescribeTable(
+		"Should accept",
 		func(ctx SpecContext, raw string) { Expect(analyze(ctx, raw)).To(Succeed()) },
 		Entry("a write to a channel with no unit", "p_psi -> out"),
 		Entry("a write from a channel with no unit", "plain -> out_psi"),
 		Entry("a write to a channel in the same unit", "p_psi -> out_psi"),
 		Entry("a computed write to a unit that converts", "p_psi * 2.0 -> out_bar"),
-		Entry("an average into no unit", "p_psi -> math.avg() -> out"),
-		Entry("an average into the same unit", "p_psi -> math.avg() -> out_psi"),
-		Entry("a rate into another unit", "p_psi -> math.derivative() -> out_bar"),
+		Entry("a write to a channel in a unit that converts", "p_psi -> out_bar"),
+		Entry("a literal in a unit that converts", "5psi -> out_bar"),
+		Entry("an average into a unit that converts",
+			"import math\np_psi -> math.avg() -> out_bar"),
+		Entry("a plain write in a function that converts",
+			"func f(v f64 psi) { out_bar = v }\np_psi -> f()"),
+		Entry("an average into no unit", "import math\np_psi -> math.avg() -> out"),
+		Entry(
+			"an average into the same unit",
+			"import math\np_psi -> math.avg() -> out_psi",
+		),
+		Entry(
+			"a rate into another unit",
+			"import math\np_psi -> math.derivative() -> out_bar",
+		),
 		Entry("two units that convert", "p_psi > p_bar -> out_bool"),
 		Entry("a root of a value with a unit", "p_psi ^ 0.5 -> out"),
 		Entry("a number beside a unit that Arc cannot convert", "temp * 2.0 -> out"),
@@ -76,8 +89,14 @@ var _ = Describe("Units of channels", func() {
 		func(ctx SpecContext, raw, message string) {
 			Expect(analyze(ctx, raw)).To(MatchError(ContainSubstring(message)))
 		},
-		Entry("an average into another unit",
-			"p_psi -> math.avg() -> out_bar", "type mismatch"),
+		Entry("a write to a channel in a unit that does not convert",
+			"p_psi -> temp_k", "cannot write psi to 'temp_k' (K)"),
+		Entry("an average into a unit that does not convert",
+			"import math\np_psi -> math.avg() -> temp_k",
+			"cannot write psi to 'temp_k' (K)"),
+		Entry("a plain write in a function that does not convert",
+			"func f(v f64 psi) { temp_k = v }\np_psi -> f()",
+			"cannot write psi to 'temp_k' (K)"),
 		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
 			"incompatible units: °C vs K"),
 	)

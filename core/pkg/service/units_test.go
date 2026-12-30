@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -314,7 +315,9 @@ var _ = Describe("Units on screens", func() {
 			GinkgoHelper()
 			return MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key)).Program.WASM
 		}
+		// The Core stores the channels that a program reads a moment after a save.
 		Eventually(func() []channel.Key { return automation().Reads }).
+			WithTimeout(10 * time.Second).
 			Should(ConsistOf(key))
 		before := program()
 		Expect(dispatch(ctx, label("K"))).To(Succeed())

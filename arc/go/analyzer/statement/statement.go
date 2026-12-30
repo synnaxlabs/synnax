@@ -1498,13 +1498,28 @@ func analyzeChannelAssignment(
 		return
 	}
 
-	// Check magnitude safety for unit conversions (warnings only)
+	expected := chanValueType
 	if chanValueType.Unit != nil && exprType.Unit != nil {
+		converts, ok := expression.CheckUnits(ctx, expression.Write{
+			AST:           ctx.AST,
+			Expr:          expr,
+			Source:        exprType,
+			Target:        chanValueType,
+			Subject:       "'" + parser.AssignmentName(ctx.AST).String() + "'",
+			SameDimension: true,
+		})
+		if !ok {
+			return
+		}
+		if converts {
+			expected.Unit = exprType.Unit
+		}
+		// Check magnitude safety for unit conversions (warnings only)
 		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
 
 	checkValueType(
-		ctx, chanValueType, exprType, expr, "channel write type compatibility",
+		ctx, expected, exprType, expr, "channel write type compatibility",
 		func() diagnostics.Diagnostic {
 			return codes.TypeMismatch.Atf(
 				ctx.AST, "type mismatch: cannot write %s to channel '%s' (type %s)",

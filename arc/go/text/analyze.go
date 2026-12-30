@@ -2777,6 +2777,9 @@ func buildChannelReadNode(
 	return newNodeResult(n, "", ir.DefaultOutputParam), true
 }
 
+// channelWriteType is the type of a node that writes a value to a channel.
+const channelWriteType = "write"
+
 func buildChannelWriteNode(
 	name string,
 	sym *symbol.Symbol,
@@ -2787,7 +2790,7 @@ func buildChannelWriteNode(
 	chKey := shell.channelKey(sym)
 	n := ir.Node{
 		Key:      nodeKey,
-		Type:     "write",
+		Type:     channelWriteType,
 		Channels: types.NewChannels(),
 		Inputs: types.Params{
 			{Name: ir.DefaultInputParam, Type: sym.Type.Unwrap()},
@@ -3842,8 +3845,8 @@ func (p *flowChainProcessor) addArgs(args []ir.Node) {
 }
 
 // sinkScale returns the node that converts a value of type from for node when node is
-// a sink in another unit, such as a variable. It returns false when the value needs no
-// conversion.
+// a sink in another unit, such as a variable or a channel. It returns false when the
+// value needs no conversion.
 func sinkScale(
 	from types.Type,
 	node nodeResult,
@@ -3851,6 +3854,10 @@ func sinkScale(
 	kg *keyGenerator,
 ) (nodeResult, bool) {
 	to := node.node.Outputs
+	// The output of a channel write is its trigger, not the value.
+	if node.node.Type == channelWriteType {
+		to = node.node.Inputs
+	}
 	if !isSink || len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
 		return nodeResult{}, false
 	}
