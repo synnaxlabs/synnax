@@ -254,10 +254,15 @@ describe("a paste of text on a table", () => {
   });
 
   describe("planListOf", () => {
-    const list = (t: table.Table, clipboard: string, selected: string[]) =>
+    const list = (
+      t: table.Table,
+      clipboard: string,
+      selected: string[],
+      named = NAMED,
+    ) =>
       Paste.planListOf(t, Paste.parse(clipboard), {
         selected,
-        named: NAMED,
+        named,
         widthOf: () => NAME_WIDTH,
       });
 
@@ -268,6 +273,17 @@ describe("a paste of text on a table", () => {
       expect(shown(t, plan)).toEqual([["readout 1"], ["b"], ["readout 2"]]);
       expect(plan.cells).toEqual(["a1", "a3"]);
       expect(plan.losses.map(({ y }) => y)).toEqual([0, 2]);
+    });
+
+    it("should make two readouts of a command and its state", () => {
+      const state = channelOf(6, "valve_state", { dataType: DataType.UINT8 });
+      const named = new Map([...NAMED, [state.name, [state]]]);
+      const plan = list(EMPTY, "valve_cmd\nvalve_state", ["b1"], named);
+      if (plan == null) throw new Error("the paste has no plan");
+      expect(shown(EMPTY, plan).map((cells) => cells[1])).toEqual([
+        "readout 3",
+        "readout 6",
+      ]);
     });
 
     it("should add the rows that it needs", () => {

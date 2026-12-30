@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 import { DisconnectedError, type table } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { strings, unique } from "@synnaxlabs/x";
@@ -13,7 +14,7 @@ import { strings, unique } from "@synnaxlabs/x";
 import { Synnax } from "@/synnax";
 import type { ConfirmLosses, Loss } from "@/table/change";
 import { Drop } from "@/table/drop";
-import { describeMissing, findByName, type Named } from "@/table/names";
+import { describeMissing, findByName } from "@/table/names";
 import {
   entryOf,
   type ListPlanOptions,
@@ -79,47 +80,44 @@ export const useText = ({
   const warn = (message: string, description: string): void =>
     addStatus({ variant: "warning", message, description });
 
-  const find = async (names: string[]): Promise<Named> => {
-    if (names.length === 0) return new Map();
-    if (client == null)
-      throw new DisconnectedError("Cannot find channels: no Core connected.");
-    return await findByName(client, names);
-  };
-
   const paste = async (text: string, selected: string[]): Promise<void> => {
+    if (client == null)
+      throw new DisconnectedError("Cannot paste cells: no Core connected.");
     const block = parse(text);
     const before = getCurrent();
     if (before == null) return;
-    const { length: count } = targetsOf(before, block, selected);
+    // A whole column of a spreadsheet is too long to lay out.
+    const { length: count } =
+      block.length > MAX_CELLS ? block : targetsOf(before, block, selected);
     if (count === 0) return;
     if (count > MAX_CELLS) {
       warn(
         "Too many cells to paste",
-        `A paste of text fills up to ${MAX_CELLS} cells, and this one needs ${count}. Paste a smaller block.`,
+        `A paste of text fills up to ${MAX_CELLS.toLocaleString()} cells. Paste a smaller block.`,
       );
       return;
     }
     const { names, hasText } = planOf(before, block, { selected, named: new Map() });
     const list = chooseList != null && hasText ? namesInList(block) : [];
-    const named = await find(unique.unique([...names, ...list]));
+    const named = await findByName(client, unique.unique([...names, ...list]));
     // The table can change during the lookup or a question, so each step reads it.
     const planWith = (plan: Planner) => (): Plan | null => {
       const current = getCurrent();
-      return current == null ? null : plan(current, block, { selected, named, widthOf });
+      return current == null
+        ? null
+        : plan(current, block, { selected, named, widthOf });
     };
     const read = (plan: () => Plan | null) => () => plan()?.losses ?? [];
 
-    const asCells = planWith(planOf);
-    let plan = asCells;
     const isNames = list.length > 0 && list.every((n) => entryOf(n, named) != null);
-    if (isNames && chooseList != null) {
-      const asChannels = planWith(planListOf);
-      const answer = await chooseList({ count: list.length, read: read(asChannels) });
-      if (answer == null) return;
-      if (answer === "channels") plan = asChannels;
-    }
-    if (plan === asCells && confirmLosses != null)
-      if (!(await confirmLosses(read(asCells)))) return;
+    const asChannels = planWith(planListOf);
+    let choice: Awaited<ReturnType<ChooseList>> = "text";
+    if (isNames && chooseList != null)
+      choice = await chooseList({ count: list.length, read: read(asChannels) });
+    if (choice == null) return;
+    const plan = choice === "channels" ? asChannels : planWith(planOf);
+    // The question about the list names what the channels remove, so one is enough.
+    if (choice === "text" && (await confirmLosses?.(read(plan))) === false) return;
 
     const final = plan();
     if (final == null) return;

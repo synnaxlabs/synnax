@@ -30,6 +30,7 @@ import type { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
+import { Cell } from "@/table/cells";
 import { TestCell } from "@/table/cells/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
@@ -169,6 +170,11 @@ describe("Cell.Readout kinds", () => {
     let text = (): string | undefined => undefined;
     let textColor = (): color.Crude | undefined => undefined;
     let textDrawn = (): box.Box | undefined => undefined;
+    let copied: string | undefined;
+    const publish: Cell.PublishText = (_, text) => {
+      copied = text;
+      return () => (copied = undefined);
+    };
     class NumberProbe extends value.Value {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
@@ -207,13 +213,15 @@ describe("Cell.Readout kinds", () => {
         <table className="pluto-table">
           <tbody>
             <tr className="pluto-table__row">
-              <Counted id="c1">
-                <TestCell
-                  config={{ variant: "readout", ...config }}
-                  box={cell}
-                  {...rest}
-                />
-              </Counted>
+              <Cell.ShownText value={publish}>
+                <Counted id="c1">
+                  <TestCell
+                    config={{ variant: "readout", ...config }}
+                    box={cell}
+                    {...rest}
+                  />
+                </Counted>
+              </Cell.ShownText>
             </tr>
           </tbody>
         </table>
@@ -243,6 +251,8 @@ describe("Cell.Readout kinds", () => {
       text: () => text(),
       textColor: () => textColor(),
       page: () => find("td").textContent,
+      /** What the page gives a copy of the cell. */
+      copied: () => copied,
       state: () => getComputedStyle(find(".pluto-table__state")),
       renders: () => counts.get("c1") ?? 0,
       resetRenders: reset,
@@ -386,6 +396,24 @@ describe("Cell.Readout kinds", () => {
       await s.send(0);
       await expectShown(s, { page: "Closed" });
       expect(s.state().backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    });
+
+    it("should give a copy the name while the page shows it", async () => {
+      const channel = await createChannel(DataType.UINT8);
+      const enumeration = await createNames(createEntry("Open", 1));
+      const s = await setup({ channel, enumeration });
+      await s.send(1);
+      await expectShown(s, { page: "Open" });
+      expect(s.copied()).toBe("Open");
+      // The worker gives a number that has no name.
+      await s.send(7);
+      await expectShown(s, { number: "7.00" });
+      expect(s.copied()).toBeUndefined();
+      await s.send(1);
+      await expect.poll(s.copied).toBe("Open");
+      await client.channels.delete(channel);
+      await expectShown(s, { page: "Deleted channel" });
+      expect(s.copied()).toBeUndefined();
     });
 
     it("should show dashes until a sample arrives", async () => {
