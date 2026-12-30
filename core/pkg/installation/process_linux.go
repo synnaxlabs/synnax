@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//go:build !windows
-
 package installation
 
 import (
+	"io/fs"
+	"syscall"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/process"
@@ -30,6 +30,10 @@ func processStart(id uint32) (telem.TimeStamp, bool, error) {
 		return 0, false, err
 	}
 	created, err := p.CreateTime()
+	// The process can end after NewProcess finds it.
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return 0, false, nil
+	}
 	if err != nil {
 		return 0, false, err
 	}
