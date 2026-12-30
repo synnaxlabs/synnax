@@ -50,12 +50,14 @@ interface Payload {
 
 // fit returns the cells as a table of the project can hold them: a text style that it
 // cannot use becomes its size and weight.
-const fit = (
+const fit = async (
   client: Client,
   { cells, looks }: Payload,
   project?: project.Key,
-): CellPayload[] =>
-  query.mapNamed(cells, (ref) => Text.pasteRef(client, ref, project, looks) ?? ref);
+): Promise<CellPayload[]> => {
+  const pasteRef = await Text.createPasteRef(client, cells, project, looks);
+  return query.mapNamed(cells, (ref) => pasteRef(ref) ?? ref);
+};
 
 export interface UseClipboardParams extends Paste.UseTextParams {
   selected: string[];
@@ -125,6 +127,7 @@ const useClipboardBase = ({
   const getTable = useRead({ key });
   const pasteText = Paste.useText({ key, confirmLosses, chooseList, onPaste });
   const addStatus = Status.useAdder();
+  const handleError = Status.useErrorHandler();
   const { copy, cut, paste, remember, isCutting } = clipboard.useTriggers({
     mime: MIME,
     container,
@@ -201,32 +204,17 @@ const useClipboardBase = ({
     if (written.length > 0) onCut?.(written);
   };
 
-  const handlePaste: ClipboardEventHandler = (e) => {
-    if (isInputOrContentEditable(e)) return;
-    const raw = e.clipboardData.getData(MIME);
-    if (raw === "") {
-      // The text of a copied schematic only describes it.
-      if (e.clipboardData.types.some((type) => type.startsWith(MIME_PREFIX))) return;
-      const text = e.clipboardData.getData(TEXT);
-      if (text === "") return;
-      e.preventDefault();
-      pasteText(text, selectedRef.current);
-      return;
-    }
-    let payload: Payload;
-    try {
-      payload = JSON.parse(raw) as Payload;
-    } catch {
-      return;
-    }
-    if (payload.version !== VERSION || payload.cells.length === 0) return;
+  const pasteCells = async (
+    client: Client,
+    payload: Payload,
+    selected: string[],
+  ): Promise<void> => {
+    const cells = await fit(client, payload, getTable()?.project);
+    // Read after the wait, so the paste goes into the table as it is now.
     const t = getTable();
-    if (client == null || t == null) return;
-    const cells = fit(client, payload, t.project);
-    const at = Paste.targetsOf(t, cells, selectedRef.current);
+    if (t == null) return;
+    const at = Paste.targetsOf(t, cells, selected);
     if (at.length === 0) return;
-    e.preventDefault();
-
     const { actions: added, grown } = growTo(
       t,
       Math.max(...at.map(({ y }) => y)) + 1,
@@ -271,6 +259,36 @@ const useClipboardBase = ({
     });
     dispatch([...added, ...place(grown, copies)]);
     onPaste?.(targets.map(({ key }) => key));
+  };
+
+  const handlePaste: ClipboardEventHandler = (e) => {
+    if (isInputOrContentEditable(e)) return;
+    const raw = e.clipboardData.getData(MIME);
+    if (raw === "") {
+      // The text of a copied schematic only describes it.
+      if (e.clipboardData.types.some((type) => type.startsWith(MIME_PREFIX))) return;
+      const text = e.clipboardData.getData(TEXT);
+      if (text === "") return;
+      e.preventDefault();
+      pasteText(text, selectedRef.current);
+      return;
+    }
+    let payload: Payload;
+    try {
+      payload = JSON.parse(raw) as Payload;
+    } catch {
+      return;
+    }
+    if (payload.version !== VERSION || payload.cells.length === 0) return;
+    const t = getTable();
+    if (client == null || t == null) return;
+    const selected = selectedRef.current;
+    if (Paste.targetsOf(t, payload.cells, selected).length === 0) return;
+    e.preventDefault();
+    handleError(
+      async () => await pasteCells(client, payload, selected),
+      "Failed to paste",
+    );
   };
 
   return {

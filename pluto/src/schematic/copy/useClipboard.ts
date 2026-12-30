@@ -80,24 +80,20 @@ const fit = async (
   { nodes, edges, looks }: Payload,
   project?: project.Key,
 ): Promise<Items> => {
-  const pasteText = (ref: query.NamedRef) => Text.pasteRef(client, ref, project, looks);
+  const pasteRef = await Text.createPasteRef(client, [nodes, edges], project, looks);
   const keys = new Set<string>();
   query.mapNamed([nodes, edges], (ref) => {
-    if (pasteText(ref) == null) keys.add(ref.key);
+    if (pasteRef(ref) == null) keys.add(ref.key);
     return ref;
   });
-  const held = new Set<string>();
+  const colors = new Set<string>();
   if (keys.size > 0) {
     const where = { key: { in: [...keys] } };
-    const records = await Promise.all([
-      client.colors.retrieve({ where }),
-      client.textStyles.retrieve({ where }),
-    ]);
-    records.flat().forEach(({ key }) => held.add(key));
+    (await client.colors.retrieve({ where })).forEach(({ key }) => colors.add(key));
   }
   const fitted = query.mapNamed(
     { nodes, edges },
-    (ref) => pasteText(ref) ?? (held.has(ref.key) ? ref : undefined),
+    (ref) => pasteRef(ref) ?? (colors.has(ref.key) ? ref : undefined),
   );
   return {
     nodes: fitted.nodes.map((n) => ({

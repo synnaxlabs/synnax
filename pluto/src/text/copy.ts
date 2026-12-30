@@ -36,22 +36,38 @@ export const looksIn = (client: Synnax, value: unknown): Looks => {
 };
 
 /**
- * Returns what a pasted text stores for a named reference: the reference, or the size
- * and the weight of the style when the document cannot use it, as after a delete, in
- * another project, or on another Core.
+ * Returns what a pasted text stores for a named reference, or undefined when the key is
+ * of no known text style, as for a named color.
+ */
+type PasteRef = (ref: query.NamedRef) => text.Ref | undefined;
+
+/**
+ * Returns the function that a paste maps the named references of the copied value with.
+ * It keeps a reference, or gives the size and the weight of the style when the document
+ * cannot use it, as after a delete, in another project, or on another Core. It first
+ * asks the Core for each style that the client has not loaded, as in a new window.
  * @param project - The project of the document that takes the paste.
  * @param looks - What the copy carries. See {@link looksIn}.
- * @returns undefined when the key is of no known text style, as for a named color.
  */
-export const pasteRef = (
+export const createPasteRef = async (
   client: Synnax,
-  ref: query.NamedRef,
+  copied: unknown,
   project?: project.Key,
   looks: Looks = {},
-): text.Ref | undefined => {
-  const style = lastOf(client, ref.key);
-  if (style == null) return looks[ref.key];
-  const live = query.isLive(client.textStyles.watch(ref.key).getCached());
-  const usable = live && (style.project == null || style.project === project);
-  return usable ? ref : fixed(style);
+): Promise<PasteRef> => {
+  const missing = new Set<string>();
+  query.mapNamed(copied, (ref) => {
+    const isColor = client.colors.watch(ref.key).getCached() != null;
+    if (!isColor && lastOf(client, ref.key) == null) missing.add(ref.key);
+    return ref;
+  });
+  if (missing.size > 0)
+    await client.textStyles.retrieve({ where: { key: { in: [...missing] } } });
+  return (ref) => {
+    const style = lastOf(client, ref.key);
+    if (style == null) return looks[ref.key];
+    const live = query.isLive(client.textStyles.watch(ref.key).getCached());
+    const usable = live && (style.project == null || style.project === project);
+    return usable ? ref : fixed(style);
+  };
 };

@@ -15,7 +15,7 @@ import {
   table,
   type text,
 } from "@synnaxlabs/client";
-import { createPanelProject } from "@synnaxlabs/client/testutil";
+import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
@@ -708,6 +708,33 @@ describe("Table cell menu", () => {
         expect(d).toMatchObject({
           config: { textStyle: { type: "fixed", size: 31, weight: 650 } },
         });
+      });
+    });
+
+    // Each window has its own client, and the windows share what was copied.
+    it("should keep a copied style that the window has not loaded", async () => {
+      const { key, size, weight } = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 31,
+        weight: 650,
+      });
+      const textStyle: text.Ref = { type: "named", key };
+      const config = table.cellConfigZ.parse({ variant: "text", textStyle });
+      const menu = await renderMenu(["d"], createGrid(), { as: createTestClient() });
+      act(() => {
+        menu.store.dispatch(
+          Session.Table.copyProperties({
+            cells: [[{ config, borders: {} }]],
+            looks: { [key]: { type: "fixed", size, weight } },
+          }),
+        );
+      });
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Style");
+      await waitFor(async () => {
+        const [d] = await menu.cells("d");
+        expect(d).toMatchObject({ config: { textStyle } });
       });
     });
 

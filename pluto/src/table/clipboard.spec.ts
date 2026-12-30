@@ -624,6 +624,7 @@ describe("table clipboard", () => {
       await act(async () =>
         result.current.clipboard.onPaste(makeClipboardEvent({ [MIME]: raw })),
       );
+      await waitFor(() => expect(onPaste).toHaveBeenCalled());
       const [keys] = onPaste.mock.lastCall ?? [[]];
       const saved = await waitFor(async () => {
         const saved = await createTestClient().tables.retrieve(key);
@@ -643,6 +644,16 @@ describe("table clipboard", () => {
       const raw = await copyOf(await createStyled(style));
       const named = { type: "named", key: style.key };
       expect(await pasted(raw, await createTable(), "d")).toEqual([named, named]);
+    });
+
+    it("keeps a style that the client has not loaded", async () => {
+      const style = await createStyle();
+      const raw = await copyOf(await createStyled(style));
+      const { key } = await createTable();
+      // Each window of the Console has its own client.
+      wrapper = await createAsyncSynnaxWrapper({ client: createTestClient() });
+      const named = { type: "named", key: style.key };
+      expect(await pasted(raw, { key }, "d")).toEqual([named, named]);
     });
 
     it("pastes the last size and weight of a deleted style", async () => {
