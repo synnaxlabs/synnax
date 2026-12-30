@@ -146,7 +146,7 @@ const buildBase = (ref: string): string => {
 const { values } = parseArgs({
   options: {
     base: { type: "string", default: "main" },
-    engine: { type: "string", default: "chromium,webkit" },
+    engine: { type: "string", default: Object.keys(ENGINES).join(",") },
     scenario: { type: "string", default: "forms" },
     rounds: { type: "string", default: "10" },
     "base-dir": { type: "string" },
@@ -158,7 +158,7 @@ const scenario = SCENARIOS[values.scenario];
 if (scenario == null) throw new Error(`there is no scenario ${values.scenario}`);
 const engines = values.engine.split(",");
 for (const engine of engines)
-  if (!(engine in ENGINES)) throw new Error(`there is no engine ${engine}`);
+  if (!(engine in ENGINES)) throw new Error(`cannot measure ${engine} on this machine`);
 const dirs = {
   base: values["base-dir"] ?? buildBase(values.base),
   head: values["head-dir"] ?? buildHead(TARGET, path.join(CACHE, "head")),

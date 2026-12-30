@@ -53,10 +53,8 @@ const openChromium = async (): Promise<Session> => {
 };
 
 // WebKit reports no CPU time and does not name its page process. The process is the new
-// one that works while the page spins.
+// one that works while the page spins. Only macOS gives the time, through ps.
 const openWebKit = async (): Promise<Session> => {
-  if (process.platform !== "darwin")
-    throw new Error("the WebKit benchmark reads CPU time from ps on macOS only");
   const old = readProcesses();
   const browser = await webkit.launch();
   const page = await browser.newPage({ viewport: VIEWPORT });
@@ -79,8 +77,8 @@ const openWebKit = async (): Promise<Session> => {
   return { browser, page, cpu };
 };
 
-/** Opens a page in each browser engine. */
+/** Opens a page in each browser engine that this machine can measure. */
 export const ENGINES: Record<string, () => Promise<Session>> = {
   chromium: openChromium,
-  webkit: openWebKit,
+  ...(process.platform === "darwin" && { webkit: openWebKit }),
 };
