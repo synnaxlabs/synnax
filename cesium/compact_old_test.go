@@ -310,6 +310,29 @@ var _ = Describe("Copies of old data files", func() {
 			Expect(errs.sent()).To(BeEmpty())
 		})
 
+	It(
+		"Should copy each file raw with encoding off, and pack the copies once it is on "+
+			"again",
+		func(ctx SpecContext) {
+			write(oldSamples)
+			held := check(ctx, 1)
+			_, closeDB := open(ctx, roomy, cesium.WithEncodingDisabled())
+			Eventually(olds).Should(BeEmpty())
+			closeDB()
+			for _, key := range keys {
+				Expect(segmentSizes(disk, key)).
+					To(ConsistOf(BeNumerically(">", 8*oldSamples)))
+			}
+			db, _ := open(ctx, roomy)
+			for _, key := range keys {
+				Eventually(func() []int64 { return segmentSizes(disk, key) }).
+					Should(ConsistOf(BeNumerically("<=", 8*oldSamples*4/5)))
+			}
+			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+			Expect(errs.sent()).To(BeEmpty())
+		},
+	)
+
 	It("Should change no file of the old layout without the option",
 		func(ctx SpecContext) {
 			write(oldSamples)

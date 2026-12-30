@@ -221,6 +221,12 @@ timeout = 1s * 2 // holds 2000
 timeout = 1s + 5 // holds 6000
 ```
 
+An integer that converts to a unit in which it does not fit its type wraps, as integer
+math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
+units uses the values before they wrap, and its arithmetic result wraps. A factor above
+the `i32` range, such as `min` to `ns`, converts an integer of 32 bits or less through a
+float, so the value stops at the limit of the type.
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.
@@ -679,6 +685,9 @@ An output routing entry's case body is a sink, a full flow statement, or a stage
 sequence with no name. The routed output feeds a sink or a func at the head of a flow,
 and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
 entry.
+
+A node of a flow cannot give a series. A func that returns a series runs only in the
+body of another func.
 
 ### Simple pipelines
 
