@@ -1924,8 +1924,7 @@ func (i *Iterator) sliceDomain(ctx context.Context) (start, end int64, err error
 func (i *Iterator) unordered() error {
 	return errors.Wrapf(
 		index.ErrDiscontinuous,
-		"the stamps of clock %d in %s are not in order",
-		i.index().Channel.Key,
+		"the stamps in %s are not in order",
 		i.internal.TimeRange(),
 	)
 }

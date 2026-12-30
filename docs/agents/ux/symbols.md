@@ -247,6 +247,15 @@
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
   the same problem of the same channel. Otherwise its badge sits at the right of the
   body, or on a side with no item.
+- A button, a setpoint, a select, an input, a gauge, or a scale with no channel shows a
+  gray badge with the None icon in the same place, to the right of a button. A control
+  with no channel is grayed out and takes no press, but keeps its look while a person
+  edits, so its colors show. Yellow says that data is lost, and gray says that a part
+  was never set up. A valve, a tank, a switch, or a fitting shows nothing, because many
+  drawings have parts with no channel on purpose, and a readout keeps its dashes.
+- Rejected for a part with no channel: a "No channel" text under it, a yellow, blue, or
+  violet badge, and a plug icon, which is too complex at 12 px and means Disconnect in
+  the account menu.
 - Rejected places for the badges: the top right corner of the body, where a badge covers
   the drawing, and under or to the right of the symbol, where it covers the names of the
   symbols nearby.
@@ -259,7 +268,8 @@
   from.
 - A small warning button with the number of causes sits under the toolbar, in line with
   its right edge. It stays when the toolbar fades out. It is gone when nothing is wrong
-  and while a person edits.
+  and while a person edits. It is yellow while any data is lost, and gray when only
+  parts with no channel are left. Lost data comes first in its list.
 - Its list is a popover. It opens while the pointer is on the button, and a click holds
   it open until Escape or a click elsewhere.
 - A line of the list names one cause and the number of symbols it touches. One failed
@@ -270,8 +280,8 @@
 - A pipe that lost data shows one badge, however many lines and tees make it: stale,
   unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
   of the lines that lost data, on a solid ground, and its hover panel gives the reason.
-  Where no stretch is 60 px long, it shows none when a symbol at the end of a line has a
-  problem.
+  Where no stretch is 60 px long, it shows none when a symbol at the end of a line lost
+  data too.
 - A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
   regulator where two lines meet. It ends at every other symbol, because a wrong join
   hides a loss, and a missed join only draws one more badge. A line that a person still

@@ -36,11 +36,7 @@ interface EmptyContentProps {
 }
 
 const EmptyContent = ({ onCreateRule }: EmptyContentProps): ReactElement => (
-  <Empty.Action
-    message="No annotations"
-    action="Create annotation"
-    onClick={onCreateRule}
-  />
+  <Empty.Action message="No rules" action="Create rule" onClick={onCreateRule} />
 );
 
 interface ListItemProps extends PList.ItemProps<string> {}
@@ -96,7 +92,7 @@ const List = ({
     >
       <Flex.Box className={CSS.BE("line-plot", "toolbar", "annotations-add")}>
         <Button.Button
-          tooltip="Add annotation"
+          tooltip="Create rule"
           onClick={onCreate}
           size="small"
           variant="filled"

@@ -21,7 +21,7 @@ import { compare, map } from "@synnaxlabs/x";
 import type { Reports } from "@/vis/problem/reports";
 
 /** Kind is what sort of problem a cause is, which picks its icon. */
-export type Kind = "stale" | "missing" | "failed" | "setup";
+export type Kind = "stale" | "missing" | "failed" | "setup" | "unset";
 
 /** Part is a part of a view that a cause touches: a symbol, a line, or a cell. */
 export interface Part {
@@ -79,7 +79,14 @@ const DELETED: Found = {
   key: "deleted",
   kind: "setup",
   message: "Deleted channel",
-  description: "Pick another channel in its properties.",
+  description: "Pick another channel.",
+};
+
+const UNSET: Found = {
+  key: "unset",
+  kind: "unset",
+  message: "No channel set",
+  description: "Pick a channel in its properties.",
 };
 
 const UNMATCHED: Found = {
@@ -131,7 +138,8 @@ const byKey = <K, V extends { key: K }>(records: V[]): Map<K, V> =>
  * reports: it cannot tell a channel that nothing writes from one whose writer the user
  * may not read.
  * @returns the causes, the one that touches the most parts first. The parts with no
- * known cause come last, in one cause.
+ * known cause come after them, in one cause, and last those with no channel, which lost
+ * nothing.
  */
 export const resolve = (
   reports: Iterable<[string, Reports.Report]>,
@@ -285,13 +293,16 @@ export const resolve = (
     compare.by(([, { group }]) => (group == null ? 0 : 1), compare.numbers),
   );
   for (const [key, report] of ordered) {
-    const { name, stale, missing, unmatched, unreadable, deleted, group } = report;
+    const { name, stale, missing, unmatched, unreadable, deleted, unset, group } =
+      report;
     const partOf = (ch: channel.Key): Part => ({
       key,
       name: name || (channels.get(ch)?.name ?? ""),
       group,
     });
     const lost = [...stale, ...missing, ...unmatched, ...unreadable];
+    // The state of the Core never explains a channel that nobody picked.
+    if (unset === true) add(partOf(0), UNSET);
     if (lost.length === 0 && !deleted) continue;
     if (!isConnected(connection)) {
       add(partOf(lost[0] ?? 0), {
@@ -313,6 +324,7 @@ export const resolve = (
   }
   return [...causes.values()].sort(
     compare.chain<Cause>(
+      compare.by((c) => (c.kind === "unset" ? 1 : 0), compare.numbers),
       compare.by((c) => (c.key === UNKNOWN_KEY ? 1 : 0), compare.numbers),
       compare.by((c) => -countParts(c), compare.numbers),
       compare.by((c) => c.source ?? c.message),
