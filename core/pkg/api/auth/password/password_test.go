@@ -11,7 +11,9 @@ package password_test
 
 import (
 	"context"
+	"crypto/cipher"
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,7 +27,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -544,6 +548,101 @@ var _ = Describe("Create", func() {
 			Subject:  nopass.ResourceID(),
 			Password: "synnax-password",
 		})).Error().To(MatchError(ContainSubstring("username: required")))
+	})
+})
+
+// heldAEAD reports an Open to entered, then holds it until release closes.
+type heldAEAD struct {
+	cipher.AEAD
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (a heldAEAD) Open([]byte, []byte, []byte, []byte) ([]byte, error) {
+	close(a.entered)
+	<-a.release
+	return nil, errors.New("held")
+}
+
+var _ = Describe("A Core with no free hash slot", func() {
+	var (
+		held        heldAEAD
+		busy        *apipassword.Service
+		bob, nopass user.User
+		login       chan error
+	)
+	BeforeEach(func(ctx SpecContext) {
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		nopass = MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			db,
+			rbacSvc,
+			userSvc,
+			user.User{Name: "nopass"},
+		))
+		held = heldAEAD{
+			AEAD:    secrettestutil.NewCipher(),
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		}
+		passwords := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:              held,
+			DB:                  db,
+			WeakHashes:          new(true),
+			MaxConcurrentHashes: 1,
+			HashWait:            time.Millisecond,
+		}))
+		busy = MustSucceed(apipassword.NewService(apipassword.ServiceConfig{
+			DB:       db,
+			Auth:     authSvc,
+			Password: passwords,
+			User:     userSvc,
+			RBAC:     rbacSvc,
+		}))
+		login = make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			_, err := passwords.Authenticate(
+				ctx,
+				passwordProof(bob.Name, "synnax-password"),
+			)
+			login <- err
+		}()
+		Eventually(held.entered).Should(BeClosed())
+	})
+	It("Should refuse the own password of a user, and hash those of an owner", func(
+		ctx SpecContext,
+	) {
+		owner := authed(ctx, logIn(ctx, passwordProof(creds.Username, creds.Password)))
+		hashes := make(chan error, 2)
+		go func() {
+			defer GinkgoRecover()
+			_, err := busy.PrepareCreate(owner, apipassword.CreateRequest{
+				Subject:  nopass.ResourceID(),
+				Username: "nopass", Password: "the-new-password",
+			})
+			hashes <- err
+		}()
+		go func() {
+			defer GinkgoRecover()
+			_, err := busy.PrepareSet(owner, apipassword.SetRequest{
+				Subject: bob.ResourceID(), Password: "the-new-password",
+			})
+			hashes <- err
+		}()
+		first := authed(ctx, logIn(ctx, keyProof(createKey(ctx, nopass.ResourceID()))))
+		Expect(busy.PrepareCreate(first, apipassword.CreateRequest{
+			Username: "nopass", Password: "the-new-password",
+		})).Error().To(MatchError(auth.ErrBusy))
+		own := authed(ctx, logIn(ctx, passwordProof(bob.Name, "synnax-password")))
+		Expect(busy.PrepareSet(own, apipassword.SetRequest{
+			CurrentPassword: "synnax-password", Password: "the-new-password",
+		})).Error().To(MatchError(auth.ErrBusy))
+		close(held.release)
+		Eventually(login).Should(Receive(MatchError(ContainSubstring("held"))))
+		for range cap(hashes) {
+			Eventually(hashes).Should(Receive(BeNil()))
+		}
 	})
 })
 
