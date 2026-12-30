@@ -374,14 +374,18 @@ describe("Tooltip", () => {
         findByXDecimal: () => [FOUND],
         region: REGION,
       });
-      const start = new TimeStamp(HIDDEN.lower).toString("dateTime", "local");
+      const [from, to] = [HIDDEN.lower, HIDDEN.upper].map((n) => {
+        const t = new TimeStamp(n);
+        const [date, time] = [t.toString("date", "local"), t.toString("time", "local")];
+        return `${date}, ${t.localYear} ${time}`;
+      });
       expect(texts(recorder)).toEqual([
         "Hidden",
         "23h",
         "From",
-        start,
+        from,
         "To",
-        new TimeStamp(HIDDEN.upper).toString("dateTime", "local"),
+        to,
         "Click to show",
       ]);
       expect(arcs(recorder)).toBe(0);
