@@ -32,7 +32,7 @@ import (
 func (s *groupSender) sendPart(ctx context.Context) (bool, error) {
 	var end telem.TimeStamp
 	for _, sp := range s.spans {
-		if !s.waits.Contains(sp.Channel) {
+		if !s.waiting.Contains(sp.Channel) {
 			end = max(end, sp.ranges[len(sp.ranges)-1].End)
 		}
 	}
@@ -144,7 +144,7 @@ func (s *groupSender) touched(
 		known = make(set.Set[begin])
 	)
 	for _, sp := range s.spans {
-		if s.waits.Contains(sp.Channel) {
+		if s.waiting.Contains(sp.Channel) {
 			continue
 		}
 		sp.ranges = within(sp.ranges, telem.TimeRange{End: s.heads[sp.Channel].sent})

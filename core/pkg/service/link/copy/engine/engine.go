@@ -13,8 +13,8 @@ package engine
 
 import (
 	"context"
-	"fmt"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -211,8 +211,9 @@ type State struct {
 	Refused telem.TimeStamp
 	// Unsaved is the last time at which the disk of the other Core was full.
 	Unsaved telem.TimeStamp
-	// Err is why the last attempt failed, or why a late span waits. It is nil once an
-	// attempt stored samples, or found that the other Core has every one.
+	// Err is why samples wait for a writer on the other Core that holds their time.
+	// When none do, it is why the last attempt failed, until an attempt stored samples,
+	// or found that the other Core has every one.
 	Err error
 }
 
@@ -228,6 +229,10 @@ type Engine struct {
 	// uncounted is how many senders of the attempt have not found each sample from
 	// before its start.
 	uncounted int
+	// blocked is, for each sender with samples that wait for a writer on the other
+	// Core,
+	// why they do.
+	blocked map[string]error
 }
 
 // New returns an Engine that copies nothing until Run.
@@ -237,7 +242,9 @@ func New(cfgs ...Config) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		cfg: cfg, state: State{Positions: maps.Clone(cfg.Positions)},
+		cfg:     cfg,
+		state:   State{Positions: maps.Clone(cfg.Positions)},
+		blocked: make(map[string]error),
 	}, nil
 }
 
@@ -248,6 +255,9 @@ func (e *Engine) State() State {
 	defer e.mu.Unlock()
 	s := e.state
 	s.Positions = maps.Clone(s.Positions)
+	if len(e.blocked) > 0 {
+		s.Err = e.blocked[slices.Min(lo.Keys(e.blocked))]
+	}
 	return s
 }
 
@@ -255,6 +265,21 @@ func (e *Engine) update(fn func(s *State)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	fn(&e.state)
+}
+
+// works notes that the attempt works, which ends the failure before it.
+func (e *Engine) works() { e.update(func(s *State) { s.Err = nil }) }
+
+// waits notes why samples of sender wait for a writer on the other Core. A nil err
+// notes that none do.
+func (e *Engine) waits(sender string, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err == nil {
+		delete(e.blocked, sender)
+		return
+	}
+	e.blocked[sender] = err
 }
 
 // takeLate returns the new late spans of the channels of copies.
@@ -297,6 +322,7 @@ func (e *Engine) Run(ctx context.Context) error {
 					brk.Reset()
 				}
 				s.Err, s.Counted = err, false
+				clear(e.blocked)
 			})
 		}
 		if !brk.Wait(ctx) {
@@ -346,7 +372,7 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 			return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
 		}
 		start("live", &liveSender{Engine: e, plain: p, frames: frames})
-		start("late", &lateSender{
+		start(plainLate, &lateSender{
 			Engine: e,
 			plain:  p,
 			owed:   e.owed(),
@@ -355,10 +381,7 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 		})
 	}
 	for with, copies := range groups {
-		start(
-			fmt.Sprintf("%s of %d", with.aggregation, with.size),
-			newGroupSender(e, frames, with, copies),
-		)
+		start(with.String(), newGroupSender(e, frames, with, copies))
 	}
 	return sCtx.Wait()
 }

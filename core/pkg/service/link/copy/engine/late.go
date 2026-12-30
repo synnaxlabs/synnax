@@ -36,6 +36,8 @@ const (
 	lateWait = 500 * time.Millisecond
 	// chunkSize is the most samples of each channel in one frame.
 	chunkSize = 1000
+	// plainLate names the sender of the late spans of plain copies.
+	plainLate = "late"
 )
 
 // lateSender sends the late spans of an Engine, newest part first, while no live frame
@@ -60,9 +62,11 @@ func (s *lateSender) run(ctx context.Context) error {
 			return err
 		}
 		sent, err := s.sendPart(ctx)
-		if err != nil {
+		// A writer that ended can hold its time until it closed there.
+		if err != nil && !errors.Is(err, control.ErrHeld) {
 			return err
 		}
+		s.waits(plainLate, err)
 		if sent {
 			continue
 		}
@@ -107,11 +111,6 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 			return false, nil
 		}
 		return true, err
-	}
-	if errors.Is(err, control.ErrHeld) {
-		// A writer that ended can hold its time until it closed there.
-		s.update(func(st *State) { st.Err = err })
-		return false, nil
 	}
 	if err != nil {
 		return false, err
@@ -165,7 +164,7 @@ func (s *lateSender) onStore(fills []late.Fill) {
 		}
 	}
 	if len(fills) > 0 {
-		s.update(func(st *State) { st.Err = nil })
+		s.works()
 	}
 }
 

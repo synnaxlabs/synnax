@@ -12,6 +12,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -35,6 +36,8 @@ type setting struct {
 	aggregation telem.Aggregation
 	size        uint32
 }
+
+func (s setting) String() string { return fmt.Sprintf("%s of %d", s.aggregation, s.size) }
 
 // groupSender sends the values of groups of samples to the copies with one setting. It
 // makes each value from the samples that this Core stores of the group, and keeps no
@@ -60,9 +63,10 @@ type groupSender struct {
 	// scanned is when the last search for new samples ended, with what it sent. The
 	// next one waits from then on, so that late spans also go out on a slow line.
 	scanned time.Time
-	// waits holds the channels with a time that a writer there holds. The sender leaves
+	// waiting holds the channels with a time that a writer there holds. The sender
+	// leaves
 	// them out until the next search.
-	waits set.Set[channel.Key]
+	waiting set.Set[channel.Key]
 }
 
 // head is how far a groupSender got with a channel.
@@ -94,7 +98,7 @@ func newGroupSender(
 		frames:  frames,
 		heads:   make(map[channel.Key]*head, len(copies)),
 		window:  Window{Span: telem.Second, Min: telem.Millisecond},
-		waits:   make(set.Set[channel.Key]),
+		waiting: make(set.Set[channel.Key]),
 	}
 }
 
@@ -155,7 +159,7 @@ func (s *groupSender) step(ctx, wCtx context.Context) (bool, error) {
 		return false, err
 	}
 	if d, ok := s.cfg.Deletes.first(func(key channel.Key) bool {
-		return lo.HasKey(s.copies, key) && !s.waits.Contains(key)
+		return lo.HasKey(s.copies, key) && !s.waiting.Contains(key)
 	}); ok {
 		return true, s.split(d.Channels, func(keys channel.Keys) error {
 			return s.deleteThere(ctx, Delete{Channels: keys, TimeRange: d.TimeRange})
@@ -179,9 +183,9 @@ func (s *groupSender) split(keys channel.Keys, do func(channel.Keys) error) erro
 	if !errors.Is(err, control.ErrHeld) {
 		return err
 	}
-	s.update(func(st *State) { st.Err = err })
+	s.waits(s.String(), err)
 	if len(keys) == 1 {
-		s.waits.Add(keys[0])
+		s.waiting.Add(keys[0])
 		return nil
 	}
 	for _, half := range lo.Chunk(keys, (len(keys)+1)/2) {
@@ -264,7 +268,10 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 		// The attempt worked since the last scan, and the other Core has every value.
 		s.works()
 	}
-	clear(s.waits)
+	if len(s.waiting) == 0 {
+		s.waits(s.String(), nil)
+	}
+	clear(s.waiting)
 	found, err := s.scan(ctx, s.keys)
 	if err != nil || len(found) == 0 {
 		return err
@@ -289,7 +296,7 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	for key := range s.waits {
+	for key := range s.waiting {
 		delete(found, key)
 		// The next scan must find the groups again.
 		s.heads[key].stored = 0
@@ -302,13 +309,6 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 		h.sent, h.unsure = tr.End, tr.End == h.stored
 	}
 	return nil
-}
-
-// works drops the last error, but not that of a channel that waits.
-func (s *groupSender) works() {
-	if len(s.waits) == 0 {
-		s.update(func(st *State) { st.Err = nil })
-	}
 }
 
 // fromParts makes each time in found start with the part of a group that the other Core

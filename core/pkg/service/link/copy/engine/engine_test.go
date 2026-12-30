@@ -1006,6 +1006,30 @@ var _ = Describe("Engine", func() {
 		Expect(attempts.Load()).To(BeEquivalentTo(1))
 	})
 
+	It("Should report the writer that a late sample waits for while live ones go on",
+		func(ctx SpecContext) {
+			store(ctx, svcframer.WriterModePersistStream, 10, 30)
+			e, _ := start(ctx)
+			arrive(ctx, 10, 30)
+			there := openOn(ctx, to, copies, svcframer.WriterModePersistOnly)
+			MustSucceed(there.Write(frameFor(there, copies, 20)))
+			store(ctx, svcframer.WriterModePersistOnly, 20)
+			failure := func() error { return e.State().Err }
+			Eventually(failure).WithTimeout(10 * time.Second).
+				Should(MatchError(control.ErrHeld))
+			w, next := open(ctx, svcframer.WriterModePersistStream), int64(40)
+			Consistently(func() error {
+				write(w, next)
+				next++
+				return failure()
+			}).WithTimeout(time.Second).WithPolling(50 * time.Millisecond).
+				Should(MatchError(control.ErrHeld))
+			Expect(there.Close()).To(Succeed())
+			Eventually(failure).WithTimeout(10 * time.Second).Should(Succeed())
+			Expect(to.Stored(ctx, copies[0])).To(ContainElements(int64(20), int64(40)))
+		},
+	)
+
 	It("Should report no failure once the other Core has every sample", func(
 		ctx SpecContext,
 	) {
@@ -2163,6 +2187,29 @@ var _ = Describe("Engine", func() {
 			Eventually(e.State).WithTimeout(5 * time.Second).
 				Should(HaveField("Err", BeNil()))
 		})
+
+		It("Should report the writer that a value waits for while plain samples go on",
+			func(ctx SpecContext) {
+				reduceTo(telem.AggregationAverage)
+				keepPlain()
+				e, _ := start(ctx)
+				there := hold(ctx, 11)
+				store(ctx, svcframer.WriterModePersistStream, ticks(10, 14)...)
+				failure := func() error { return e.State().Err }
+				Eventually(failure).WithTimeout(10 * time.Second).
+					Should(MatchError(control.ErrHeld))
+				w, next := open(ctx, svcframer.WriterModePersistStream), int64(20)
+				Consistently(func() error {
+					write(w, next)
+					next++
+					return failure()
+				}).WithTimeout(time.Second).WithPolling(50 * time.Millisecond).
+					Should(MatchError(control.ErrHeld))
+				Expect(stored(ctx, copies[1])).To(ContainElement(point{20, 20}))
+				Expect(there.Close()).To(Succeed())
+				Eventually(failure).WithTimeout(10 * time.Second).Should(Succeed())
+			},
+		)
 
 		It("Should send both kinds and plain samples side by side", func(
 			ctx SpecContext,

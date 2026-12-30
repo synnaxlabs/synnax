@@ -280,11 +280,10 @@ func (s *liveSender) onSkip(fills []late.Fill) {
 }
 
 func (s *liveSender) onStore(fills []late.Fill) {
-	works := len(fills) > 0 || len(s.cfg.Fills.All()) == 0
+	if len(fills) > 0 || len(s.cfg.Fills.All()) == 0 {
+		s.works()
+	}
 	s.update(func(st *State) {
-		if works {
-			st.Err = nil
-		}
 		for _, f := range fills {
 			st.Positions[f.Channel] = max(st.Positions[f.Channel], f.TimeRange.End)
 		}
