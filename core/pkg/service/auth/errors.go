@@ -24,6 +24,9 @@ var (
 	// ErrAccountUnlinked is returned when a provider proves an account that no user has
 	// linked, and the login may not create a user.
 	ErrAccountUnlinked = errors.Wrap(ErrAuth, "no user is linked to the account")
+	// ErrProviderRefused is returned when a provider rejects the code of a login, or
+	// gives no valid ID token for it.
+	ErrProviderRefused = errors.Wrap(ErrAuth, "the provider refused the login")
 	// ErrMissingCredentials is returned when a request carries no token or cookie.
 	ErrMissingCredentials = errors.Wrap(ErrAuth, "missing credentials")
 	// ErrRepeatedUsername is returned when a username is already taken.
@@ -50,6 +53,7 @@ const (
 	errorType              = "sy.auth"
 	invalidCredentialsType = errorType + ".invalid-credentials"
 	accountUnlinkedType    = errorType + ".account_unlinked"
+	providerRefusedType    = errorType + ".provider_refused"
 	missingCredentialsType = errorType + ".missing_credentials"
 	invalidTokenType       = errorType + ".invalid_token"
 	sessionEndedType       = errorType + ".session_ended"
@@ -93,6 +97,12 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 	if errors.CheapIs(err, ErrAccountUnlinked) {
 		return errors.Payload{
 			Type: accountUnlinkedType,
+			Data: err.Error(),
+		}, true
+	}
+	if errors.CheapIs(err, ErrProviderRefused) {
+		return errors.Payload{
+			Type: providerRefusedType,
 			Data: err.Error(),
 		}, true
 	}
@@ -141,6 +151,8 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 		return wrap(ErrInvalidCredentials, p.Data), true
 	case accountUnlinkedType:
 		return wrap(ErrAccountUnlinked, p.Data), true
+	case providerRefusedType:
+		return wrap(ErrProviderRefused, p.Data), true
 	case missingCredentialsType:
 		return wrap(ErrMissingCredentials, p.Data), true
 	case invalidTokenType:

@@ -19,6 +19,7 @@ import { beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   AccessDeniedError,
   AccountLinkedError,
+  AccountUnlinkedError,
   APIKeyUnavailableError,
   AuthError,
   ContiguityError,
@@ -28,6 +29,7 @@ import {
   ExpiredLicenseError,
   InProgressError,
   InternalError,
+  InvalidCredentialsError,
   InvalidLicenseError,
   InvalidTokenError,
   isConnectionError,
@@ -43,6 +45,7 @@ import {
   PasswordExistsError,
   PathError,
   ProviderLinkedError,
+  ProviderRefusedError,
   QueryError,
   RepeatedUsernameError,
   RequiresTLS,
@@ -260,6 +263,16 @@ describe("error", () => {
       const decoded = errors.decode(errors.encode(new PasswordExistsError("set")));
       expect(PasswordExistsError.matches(decoded)).toBe(true);
       expect(AuthError.matches(decoded)).toBe(true);
+    });
+
+    test.each([
+      ["refused provider login", ProviderRefusedError],
+      ["unlinked account", AccountUnlinkedError],
+    ])("round trips a %s as an auth error", (_, Err) => {
+      const decoded = errors.decode(errors.encode(new Err("refused")));
+      expect(Err.matches(decoded)).toBe(true);
+      expect(AuthError.matches(decoded)).toBe(true);
+      expect(InvalidCredentialsError.matches(decoded)).toBe(false);
     });
 
     test.each([
