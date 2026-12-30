@@ -1463,7 +1463,7 @@ var _ = Describe("Layer", func() {
 			if err != nil {
 				return err
 			}
-			hash, err := l.Password.Hash(creds.Password)
+			hash, err := l.Password.Hash(ctx, creds.Password)
 			if err != nil {
 				return err
 			}
