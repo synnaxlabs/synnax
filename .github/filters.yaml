@@ -286,6 +286,7 @@ desktop_shell:
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - vendor/openssl_fips.bzl
 
 site_common: &site_common
   - *lyra
