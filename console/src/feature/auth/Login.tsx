@@ -614,6 +614,12 @@ export const Login = (): ReactElement => {
                     </Text.Text>
                   </Flex.Box>
                 )}
+                {target != null && passwordAccepted && (
+                  <Core.PlainTextWarning
+                    host={target.host}
+                    insecure={target.insecure}
+                  />
+                )}
               </Flex.Box>
               {reached != null && untrusted ? (
                 <Certificate core={reached} {...certificateRead} />
