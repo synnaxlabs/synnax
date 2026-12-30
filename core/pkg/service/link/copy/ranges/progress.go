@@ -262,8 +262,10 @@ func (p *progress) work(ctx context.Context, t Target) error {
 		if claimed {
 			more, err = p.step(ctx, t)
 		}
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return nil
+		default:
 		}
 		if errors.Is(err, errMoved) {
 			t.OnChange()
