@@ -98,6 +98,17 @@ describe("text.Client", () => {
       );
     });
 
+    it("should retrieve a text style by its handle", async () => {
+      const style = await client.textStyles.create({
+        name: `Banner ${id.create()}`,
+        size: 14,
+        weight: 400,
+      });
+      expect(await client.textStyles.retrieve({ handle: style.handle })).toEqual([
+        style,
+      ]);
+    });
+
     it("should retrieve text styles by search term", async () => {
       const prefix = `searchable-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];

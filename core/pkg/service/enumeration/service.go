@@ -139,8 +139,7 @@ func (s *Service) NumberDuplicateNames(
 }
 
 // FillHandles gives each stored enumeration with no handle one from its name. A
-// built-in chooses
-// first.
+// built-in chooses first.
 func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	return s.indexes.handled(s.table).Fill(ctx, tx, func(e *Enumeration) bool {
 		return isBuiltin(e.Key)

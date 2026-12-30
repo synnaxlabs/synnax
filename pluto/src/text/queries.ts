@@ -117,7 +117,7 @@ export const useForm = Flux.createDocumentForm<text.Key, text.Style, typeof form
     schema: formSchema,
     domain: (client) => client.textStyles,
     useEnsure,
-    toValues: ({ key: _, project: __, ...values }) => values,
+    toValues: ({ name, size, weight, color }) => ({ name, size, weight, color }),
   },
 );
 
