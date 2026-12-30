@@ -282,6 +282,15 @@ TEST(testTLS, unreadableRootsFileVariableIsError) {
     EXPECT_EQ(ASSERT_OCCURRED_AS_P(std::move(res), x::fs::READ_ERROR), nullptr);
 }
 
+/// @brief it should use the system trust store when the gRPC variable names a file that
+/// does not exist.
+TEST(testTLS, missingRootsFileVariableIsNotAnError) {
+    x::env::set(priv::ROOTS_FILE_ENV, "freighter/cpp/grpc/testutil/missing.pem");
+    auto res = ssl_credentials("");
+    x::env::unset(priv::ROOTS_FILE_ENV);
+    EXPECT_NE(ASSERT_NIL_P(std::move(res)), nullptr);
+}
+
 /// @brief a CA file that does not exist is an error.
 TEST(testTLS, missingCACertIsError) {
     ASSERT_OCCURRED_AS_P(
