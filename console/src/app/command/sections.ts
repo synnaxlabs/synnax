@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { search } from "@synnaxlabs/x";
 
 import { COMMANDS } from "@/app/command/commands";
 import { Command } from "@/feature/command";
@@ -67,11 +68,6 @@ export const collectUnavailable = (ctx: Shortcut.ContextValue): Section[] => {
   return Array.from(sections, ([name, entries]) => ({ name, entries }));
 };
 
-/** @returns whether each word of the term starts a word of the name, in any case. */
-export const matches = (name: string, term: string): boolean => {
-  const words = name.toLowerCase().split(/\s+/);
-  return term
-    .toLowerCase()
-    .split(/\s+/)
-    .every((part) => words.some((word) => word.startsWith(part)));
-};
+/** @returns whether each word of the term starts a word of the name. */
+export const matches = (name: string, term: string): boolean =>
+  search.matches(name, term, { typos: false });
