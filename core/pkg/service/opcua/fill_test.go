@@ -320,9 +320,7 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 		ctx SpecContext,
 	) {
 		got := write(ctx, store(ctx, nil, nil), v2.WriteChannel{
-			BaseChannel: v2.BaseChannel{
-				Key: "a", NodeID: "NS=2;I=8", NodeName: "Speed", DataType: telem.Int16T,
-			},
+			Key: "a", NodeID: "NS=2;I=8", NodeName: "Speed", DataType: telem.Int16T,
 			CmdChannel: text,
 		})
 		Expect(got[0].DataType).To(HaveValue(Equal(telem.Int16T)))
@@ -333,9 +331,7 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 		ctx SpecContext,
 	) {
 		key := putRead(ctx, store(ctx, nil, nil), v2.ReadChannel{
-			BaseChannel: v2.BaseChannel{
-				Key: "a", NodeID: "NS=2;I=8", NodeName: "Speed", DataType: telem.Int16T,
-			},
+			Key: "a", NodeID: "NS=2;I=8", NodeName: "Speed", DataType: telem.Int16T,
 			Channel: small,
 		})
 		open(ctx)

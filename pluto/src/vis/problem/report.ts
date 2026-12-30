@@ -111,6 +111,15 @@ export const useReportsOf = (
 export const useReports = (): ReadonlyMap<string, Report> =>
   useReportsOf(use(StoreContext));
 
+/** @returns what is wrong with the part, by its key, or null for nothing. */
+export const useReported = (key: string): Report | null => {
+  const store = use(StoreContext);
+  return useSyncExternalStore(
+    store?.subscribe ?? subscribeNone,
+    () => store?.all().get(key) ?? null,
+  );
+};
+
 /**
  * @returns whether the parts with a name already show the problem of every channel in
  * channels.

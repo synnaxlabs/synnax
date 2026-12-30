@@ -560,7 +560,9 @@ func (c *Compactor) encodeLive(
 			cand.Key,
 			id,
 			segment.ProgressionVersion,
-			func(w *segment.Writer) (bool, error) { return c.encode(ctx, w, live/2) },
+			func(w *segment.Writer) (bool, error) {
+				return c.encodeStamps(ctx, w, live/2)
+			},
 		)
 		if err != nil || r != nil {
 			return r, segment.ProgressionVersion, err
@@ -671,15 +673,15 @@ func (c *Compactor) write(
 	}, nil
 }
 
-// encode writes the stamps of the live pointers of the clock segment of the rewrite in
-// progress to w as version 2, in two read passes. It reports false when the result
-// would take more than limit stream bytes, or the stamps do not rise.
-func (c *Compactor) encode(
+// encodeStamps writes the stamps of the live pointers of the clock segment of the
+// rewrite in progress to w as version 2, in two read passes. It reports false when the
+// result would take more than limit stream bytes, or the stamps do not rise.
+func (c *Compactor) encodeStamps(
 	ctx context.Context,
 	w *segment.Writer,
 	limit int64,
 ) (bool, error) {
-	enc := segment.NewEncoder(w, limit)
+	enc := segment.NewProgressionEncoder(w, limit)
 	if fits, err := c.readFitting(ctx, enc); err != nil || !fits {
 		return false, err
 	}

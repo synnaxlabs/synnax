@@ -1293,7 +1293,8 @@ var _ = Describe("Claims over parts", func() {
 	refusal := SatisfyAll(
 		MatchError(validate.ErrValidation),
 		MatchError(ContainSubstring(
-			"inside its stored data from 1000000000 to 3000000000",
+			"inside its stored data from "+
+				"1970-01-01T00:00:01Z to 1970-01-01T00:00:03Z",
 		)),
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -1404,7 +1405,8 @@ var _ = Describe("Claims over parts", func() {
 		Expect(commitAt()).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
-				"overlaps its stored data from 1000000000 to 3000000000",
+				"overlaps its stored data from "+
+					"1970-01-01T00:00:01Z to 1970-01-01T00:00:03Z",
 			)),
 		))
 	})
@@ -1646,7 +1648,8 @@ var _ = Describe("Claims in a stretch over parts", func() {
 		Expect(openAt(27 * telem.SecondTS)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
-				"inside its stored data from 20000000001 to 44000000000",
+				"inside its stored data from "+
+					"1970-01-01T00:00:20.000000001Z to 1970-01-01T00:00:44Z",
 			)),
 		))
 	})
