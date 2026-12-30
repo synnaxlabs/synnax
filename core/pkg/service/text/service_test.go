@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
@@ -71,13 +72,19 @@ var _ = Describe("Service", func() {
 			tx    gorp.Tx
 			logs  *log.Service
 			style text.Style
+			proj  project.Project
 		)
 		BeforeEach(func(ctx SpecContext) {
 			logs = MustOpen(log.OpenService(ctx, log.ServiceConfig{
 				DB:   db,
 				ImEx: imex.NewService(),
 			}))
+			projects := MustOpen(
+				project.OpenService(ctx, project.ServiceConfig{DB: db}),
+			)
 			tx = DeferClose(db.OpenTx())
+			proj = project.Project{Name: "Stand 3"}
+			Expect(projects.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
 			style = text.Style{Name: "Banner", Size: 33, Weight: 600}
 			Expect(createOne(ctx, svc.NewWriter(tx), &style)).To(Succeed())
 		})
@@ -90,10 +97,11 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			used := defaults.Fill(log.Log{
+				Project:   &proj.Key,
 				Name:      "used",
 				TextStyle: text.Ref{Variant: text.NamedRef{Key: style.Key}},
 			})
-			unused := defaults.Fill(log.Log{Name: "unused"})
+			unused := defaults.Fill(log.Log{Project: &proj.Key, Name: "unused"})
 			w := logs.NewWriter(tx)
 			Expect(w.Create(ctx, &used)).To(Succeed())
 			Expect(w.Create(ctx, &unused)).To(Succeed())

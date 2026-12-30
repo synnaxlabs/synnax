@@ -245,6 +245,7 @@ var _ = Describe("Retrieve uses", func() {
 	createLog := func(ctx SpecContext, name string, key text.Key) log.Log {
 		GinkgoHelper()
 		l := defaults.Fill(log.Log{
+			Project:   &proj.Key,
 			Name:      name,
 			TextStyle: text.Ref{Variant: text.NamedRef{Key: key}},
 		})

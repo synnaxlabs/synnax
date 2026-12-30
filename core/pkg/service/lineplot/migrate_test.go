@@ -188,7 +188,7 @@ var _ = Describe("Stored v7 line plots", func() {
 				{YAxis: lineplot.YAxisKeyY1, YChannel: 8, StrokeWidth: 4},
 			},
 		}
-		stored.Axes.SetDefaults()
+		stored.SetDefaults()
 		stored.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
 		stored.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 		stored.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
@@ -230,7 +230,7 @@ var _ = Describe("Stored v7 line plots", func() {
 			Name:     "plot",
 			Channels: lineplot.Channels{X1: &x},
 		}
-		stored.Axes.SetDefaults()
+		stored.SetDefaults()
 		stored.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 		stored.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
 		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
@@ -268,7 +268,7 @@ var _ = Describe("Stored v7 line plots", func() {
 				Name:     "plot",
 				Channels: lineplot.Channels{X1: &x},
 			}
-			p.Axes.SetDefaults()
+			p.SetDefaults()
 			p.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 			p.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
 			Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
@@ -311,7 +311,7 @@ var _ = Describe("Stored v7 line plots", func() {
 			Name:     "plot",
 			Channels: lineplot.Channels{X1: &x, Y1: []channel.Key{y}},
 		}
-		stored.Axes.SetDefaults()
+		stored.SetDefaults()
 		stored.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
 		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
 			Entry(&stored).
