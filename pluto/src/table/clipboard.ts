@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { table } from "@synnaxlabs/client";
+import {
+  type project,
+  query,
+  type Synnax as Client,
+  type table,
+} from "@synnaxlabs/client";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -24,6 +29,8 @@ import { Paste } from "@/table/paste";
 import { type Copy, place } from "@/table/place";
 import { useRead } from "@/table/queries";
 import { Scope } from "@/table/scope";
+import { Synnax } from "@/synnax";
+import { Text } from "@/text";
 
 // The "web " prefix is required: Chrome silently drops custom MIME types from
 // the clipboard without it.
@@ -37,7 +44,18 @@ interface CellPayload extends Omit<table.Cell, "key">, Paste.BlockCell {}
 interface Payload {
   version: number;
   cells: CellPayload[];
+  /** What a paste draws for a text style that it cannot use. */
+  looks: Text.Looks;
 }
+
+// fit returns the cells as a table of the project can hold them: a text style that it
+// cannot use becomes its size and weight.
+const fit = (
+  client: Client,
+  { cells, looks }: Payload,
+  project?: project.Key,
+): CellPayload[] =>
+  query.mapNamed(cells, (ref) => Text.pasteRef(client, ref, project, looks) ?? ref);
 
 export interface UseClipboardParams extends Paste.UseTextParams {
   selected: string[];
@@ -101,6 +119,7 @@ const useClipboardBase = ({
   onCut,
   container,
 }: UseClipboardParams): UseClipboardReturn => {
+  const client = Synnax.use();
   const dispatch = Merge.useDispatch({ key });
   const selectedRef = useSyncedRef(selected);
   const getTable = useRead({ key });
@@ -127,7 +146,7 @@ const useClipboardBase = ({
     const marked = window.getSelection()?.toString();
     if (marked != null && marked.length > 0) return [];
     const t = getTable();
-    if (t == null) return [];
+    if (client == null || t == null) return [];
     const rows = layoutOf(t);
     const shown = Borders.shown(t.rows);
     const merges = Merge.mergesOf(t);
@@ -153,7 +172,8 @@ const useClipboardBase = ({
       row: c.row - minRow,
       col: c.col - minCol,
     }));
-    const payload: Payload = { version: VERSION, cells };
+    const looks = Text.looksIn(client, cells);
+    const payload: Payload = { version: VERSION, cells, looks };
     const json = JSON.stringify(payload);
     const texts = cells.map(
       ({ config }, i) => Cell.textOf(config) ?? (textOf == null ? "" : textOf(keys[i])),
@@ -204,8 +224,9 @@ const useClipboardBase = ({
     }
     if (payload.version !== VERSION || payload.cells.length === 0) return;
     const t = getTable();
-    if (t == null) return;
-    const at = Paste.targetsOf(t, payload.cells, selectedRef.current);
+    if (client == null || t == null) return;
+    const cells = fit(client, payload, t.project);
+    const at = Paste.targetsOf(t, cells, selectedRef.current);
     if (at.length === 0) return;
     e.preventDefault();
 
@@ -217,7 +238,7 @@ const useClipboardBase = ({
     const targets = at.map(({ x, y }) => grown.rows[y].cells[x]);
     const marks = Merge.remark(
       at.map(({ cell: { merge: mark }, copy }) => ({ mark, copy })),
-      (mark) => payload.cells.filter(({ merge }) => merge === mark).length,
+      (mark) => cells.filter(({ merge }) => merge === mark).length,
     );
     const copies = at.map(({ x, y, cell }, i): Copy => {
       const { config, fillColor, align, borders } = cell;
@@ -230,7 +251,7 @@ const useClipboardBase = ({
         align,
         borders: { ...outerLinesOf(grown, { x, y }), ...borders },
         // One cell fills a merged cell, and any other block brings its own.
-        merge: payload.cells.length === 1 ? targets[i].merge : marks[i],
+        merge: cells.length === 1 ? targets[i].merge : marks[i],
         width: config.variant === targets[i].config.variant ? 0 : minWidth,
       };
     });

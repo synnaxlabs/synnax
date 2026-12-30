@@ -79,7 +79,7 @@ describe("Table in a tab", () => {
           size: 36,
           cells: Array.from({ length: COLUMN_COUNT }, (_, i) => ({
             key: `c${i}`,
-            config: { variant: "readout" as const, level: "h5" as const },
+            config: { variant: "readout" as const },
           })),
         },
       ],

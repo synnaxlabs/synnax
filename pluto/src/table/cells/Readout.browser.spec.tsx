@@ -15,21 +15,13 @@ import {
   DataType,
   type enumeration,
   table,
+  type text,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import {
-  box,
-  color,
-  id,
-  location,
-  scale,
-  type text,
-  TimeSpan,
-  xy,
-} from "@synnaxlabs/x";
+import { box, color, id, location, scale, TimeSpan, xy } from "@synnaxlabs/x";
 import { act } from "@testing-library/react";
 import type { ComponentProps, ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -638,29 +630,35 @@ describe("Cell.Readout kinds", () => {
 
     interface Args {
       cell: box.Box;
-      level?: text.Level;
+      /** The size of the reading in px. */
+      size?: number;
     }
 
-    const showUnits = async ({ cell, level = "h5" }: Args) => {
+    const styleOf = (size: number): text.Ref => ({ type: "fixed", size, weight: 400 });
+
+    const showUnits = async ({ cell, size = 14 }: Args) => {
       const channel = await createChannel();
       const s = await setup(
-        { channel, units: "psi", redline: REDLINE, level },
+        { channel, units: "psi", redline: REDLINE, textStyle: styleOf(size) },
         { cell },
       );
       await s.send(12);
       await expectShown(s, { number: "12.00", page: "psi" });
-      return { s, content: s.find(".pluto-table__units"), level };
+      return { s, content: s.find(".pluto-table__units"), size };
     };
 
-    const showName = async ({ cell, level = "h5" }: Args) => {
+    const showName = async ({ cell, size = 14 }: Args) => {
       const channel = await createChannel(DataType.UINT8);
       const names = await createNames(
         createEntry("Open", 1, { color: { type: "fixed", value: RED } }),
       );
-      const s = await setup({ channel, enumeration: names, level }, { cell });
+      const s = await setup(
+        { channel, enumeration: names, textStyle: styleOf(size) },
+        { cell },
+      );
       await s.send(1);
       await expectShown(s, { page: "Open" });
-      return { s, content: s.find("td .lyra-text"), level };
+      return { s, content: s.find("td .lyra-text"), size };
     };
 
     describe.each([
@@ -675,10 +673,10 @@ describe("Cell.Readout kinds", () => {
 
       it.each([
         ["a short cell", { cell: SHORT }],
-        ["a cell of large text", { cell: CELL, level: "h1" as const }],
+        ["a cell of large text", { cell: CELL, size: 33 }],
       ])("should clear the bar in %s", async (_, args) => {
-        const { s, content, level } = await show(args);
-        const digits = THEME.typography[level].size * THEME.sizes.base * 0.73;
+        const { s, content, size } = await show(args);
+        const digits = size * 0.73;
         const { y } = box.center(box.construct(content));
         const bar = box.construct(s.find(".pluto-table__bar"));
         expect(y + digits / 2).toBeLessThan(box.top(bar));
