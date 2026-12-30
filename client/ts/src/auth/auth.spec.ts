@@ -1097,7 +1097,14 @@ describe("auth", () => {
           await answered;
           return resSchema.parse({
             token: "syk_new",
-            key: { key: uuid.create(), subject, name: "r", created: 0, expires: 1 },
+            key: {
+              key: uuid.create(),
+              subject,
+              name: "r",
+              created: 0,
+              expires: 1,
+              rotated: 0,
+            },
           });
         },
       };

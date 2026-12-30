@@ -45,6 +45,9 @@ var _ = Describe("Codec", func() {
 				Created:      telem.TimeStamp(8),
 				Expires:      telem.TimeStamp(9),
 				PreviousHash: []byte{9, 10, 11},
+				Rotated:      telem.TimeStamp(11),
+				LastUsed:     new(telem.TimeStamp(12)),
+				CreatedBy:    new(resource.ID{Type: resource.Type("arc"), Key: "test_14"}),
 			}),
 			Entry("zero values", v1.APIKey{
 				Key:          uuid.Nil(),
@@ -54,6 +57,9 @@ var _ = Describe("Codec", func() {
 				Created:      telem.TimeStamp(0),
 				Expires:      telem.TimeStamp(0),
 				PreviousHash: nil,
+				Rotated:      telem.TimeStamp(0),
+				LastUsed:     nil,
+				CreatedBy:    nil,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -72,6 +78,9 @@ func BenchmarkEncodeDecodeAPIKey(b *testing.B) {
 		Created:      telem.TimeStamp(8),
 		Expires:      telem.TimeStamp(9),
 		PreviousHash: []byte{9, 10, 11},
+		Rotated:      telem.TimeStamp(11),
+		LastUsed:     new(telem.TimeStamp(12)),
+		CreatedBy:    new(resource.ID{Type: resource.Type("arc"), Key: "test_14"}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -98,6 +107,9 @@ func FuzzDecodeAPIKey(f *testing.F) {
 			Created:      telem.TimeStamp(8),
 			Expires:      telem.TimeStamp(9),
 			PreviousHash: []byte{9, 10, 11},
+			Rotated:      telem.TimeStamp(11),
+			LastUsed:     new(telem.TimeStamp(12)),
+			CreatedBy:    new(resource.ID{Type: resource.Type("arc"), Key: "test_14"}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -114,6 +126,9 @@ func FuzzDecodeAPIKey(f *testing.F) {
 			Created:      telem.TimeStamp(0),
 			Expires:      telem.TimeStamp(0),
 			PreviousHash: nil,
+			Rotated:      telem.TimeStamp(0),
+			LastUsed:     nil,
+			CreatedBy:    nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

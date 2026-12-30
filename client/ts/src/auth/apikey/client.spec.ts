@@ -21,7 +21,8 @@ describe("apiKey", () => {
       key: "00000000-0000-0000-0000-000000000000",
       subject: { type: "user", key: "u" },
       name: "k",
-      created,
+      created: created.sub(TimeSpan.days(365)),
+      rotated: created,
       expires: lifetime == null ? TimeStamp.MAX : created.add(lifetime),
     });
 
@@ -48,11 +49,15 @@ describe("apiKey", () => {
     expect(token.startsWith("syk_")).toBe(true);
     expect(key.name).toEqual("spec");
     expect(key.subject).toEqual(owner.subject);
+    expect(key.createdBy).toEqual(owner.subject);
+    expect(key.rotated.equals(key.created)).toBe(true);
+    expect(key.lastUsed).toBeUndefined();
     const keyed = createTestAuthClient({ apiKey: token });
     await keyed.sessions.retrieve();
     expect(keyed.session?.credential).toEqual(key.key);
     expect(keyed.subject).toEqual(owner.subject);
-    expect((await owner.apiKeys.retrieve()).map((k) => k.key)).toContain(key.key);
+    const used = (await owner.apiKeys.retrieve()).find((k) => k.key === key.key);
+    expect(used?.lastUsed?.afterEq(key.created)).toBe(true);
     await owner.apiKeys.delete(key.key);
     expect((await owner.apiKeys.retrieve()).map((k) => k.key)).not.toContain(key.key);
   });

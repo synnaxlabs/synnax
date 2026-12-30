@@ -158,7 +158,7 @@ void Renewer::run() {
     x::thread::set_name("api_key");
     auto key = this->own_key();
     while (key && !never_expires(*key)) {
-        const auto lifetime = key->expires - key->created;
+        const auto lifetime = key->expires - key->rotated;
         const auto renew_at = key->expires - lifetime * this->cfg.renew_lead;
         this->breaker.wait_for(renew_at - x::telem::Timestamp::now());
         if (!this->breaker.running()) return;

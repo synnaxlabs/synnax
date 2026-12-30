@@ -145,7 +145,9 @@ OIDCLink struct {
 A subject holds one password, any number of API keys, and one link per provider. A hash
 never leaves the Core. Passwords and API keys record `created` so that a later age
 policy, such as password rotation or key expiry, applies to credentials that already
-exist. A link has no lifecycle of its own, so it carries no date.
+exist. An API key also records `rotated`, `created_by`, and `last_used`. The Core writes
+`last_used` in the transaction that stores a login or the activity of a session, at most
+once an hour for each key. A link has no lifecycle of its own, so it carries no date.
 
 **Passwords.** The username lives here, so a rename edits one field. New passwords use
 Argon2id, the

@@ -56,6 +56,7 @@ var _ = Describe("Migration", func() {
 			Hash:    old.Hash,
 			Name:    old.Name,
 			Created: old.Created,
+			Rotated: old.Created,
 			Expires: telem.TimeStampMax,
 		}))
 	})

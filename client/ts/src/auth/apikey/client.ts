@@ -53,7 +53,7 @@ export const RENEW_BEFORE = TimeSpan.days(7);
  */
 export const renewAt = (key: APIKey): TimeStamp => {
   if (key.expires.equals(TimeStamp.MAX)) return TimeStamp.MAX;
-  const half = key.created.span(key.expires).div(2);
+  const half = key.rotated.span(key.expires).div(2);
   return key.expires.sub(half.lessThan(RENEW_BEFORE) ? half : RENEW_BEFORE);
 };
 

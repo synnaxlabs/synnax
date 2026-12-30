@@ -14,6 +14,8 @@ package apikey
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -30,6 +32,9 @@ import (
 )
 
 const prefix = "syk_"
+
+// useInterval is the least time between two stored uses of a key.
+const useInterval = telem.Hour
 
 // ServiceConfig is the configuration for opening a [Service].
 type ServiceConfig struct {
@@ -77,7 +82,7 @@ type Service struct {
 	indexes indexes
 }
 
-var _ auth.Authenticator = (*Service)(nil)
+var _ auth.KeyAuthenticator = (*Service)(nil)
 
 // OpenService opens a [Service] with the given configurations.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
@@ -171,9 +176,9 @@ func (s *Service) longest(now telem.TimeStamp) telem.TimeStamp {
 }
 
 // renewedExpiry returns the expiry of k after a rotation at now: as far from now as
-// k's expiry was from its creation, at most the maximum lifetime.
+// k's expiry was from its last rotation, at most the maximum lifetime.
 func (s *Service) renewedExpiry(k APIKey, now telem.TimeStamp) telem.TimeStamp {
-	lifetime := k.Created.Span(k.Expires)
+	lifetime := k.Rotated.Span(k.Expires)
 	if k.Expires == telem.TimeStampMax ||
 		(s.cfg.MaxLifetime != 0 && lifetime > s.cfg.MaxLifetime) {
 		return s.longest(now)
@@ -223,7 +228,7 @@ func (s *Service) Authenticate(
 	return auth.Identity{
 		Subject:    p.Subject,
 		Credential: p.Key,
-		Version:    p.Created,
+		Version:    p.Rotated,
 	}, nil
 }
 
@@ -310,5 +315,34 @@ func (s *Service) Version(
 	if s.Expired(k) {
 		return 0, errors.Wrapf(auth.ErrInvalidCredentials, "API key %s expired", k.Key)
 	}
-	return k.Created, nil
+	return k.Rotated, nil
+}
+
+// MarkUsed implements [auth.KeyAuthenticator]. It stores a use only when the key has no
+// stored use in the hour before it, so a client that logs in often rarely causes a
+// write.
+func (s *Service) MarkUsed(
+	ctx context.Context,
+	tx gorp.Tx,
+	uses map[uuid.UUID]telem.TimeStamp,
+) error {
+	var keys []APIKey
+	if err := gorp.BindValues(s.table.NewRetrieve(), &keys).
+		Where(gorp.MatchKeys[Key, *APIKey](slices.Collect(maps.Keys(uses))...)).
+		SkipMissingKeys().
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	var due []*APIKey
+	for i := range keys {
+		k, at := &keys[i], uses[keys[i].Key]
+		if k.LastUsed == nil || k.LastUsed.Span(at) >= useInterval {
+			k.LastUsed = &at
+			due = append(due, k)
+		}
+	}
+	if len(due) == 0 {
+		return nil
+	}
+	return s.table.NewCreate().Entries(&due).Exec(ctx, tx)
 }

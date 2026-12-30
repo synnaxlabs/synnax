@@ -571,11 +571,17 @@ class TestAPIKeys:
         assert token.startswith("syk_")
         assert key.name == "script"
         assert key.subject == owner.auth.subject
+        assert key.created_by == owner.auth.subject
+        assert key.rotated == key.created
+        assert key.last_used is None
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         assert keyed.auth.subject == owner.auth.subject
         assert keyed.auth.session is not None
         assert keyed.auth.session.credential == key.key
-        assert [k.key for k in owner.auth.api_keys.retrieve()] == [key.key]
+        [used] = owner.auth.api_keys.retrieve()
+        assert used.key == key.key
+        assert used.last_used is not None
+        assert used.last_used >= key.created
         owner.auth.api_keys.delete(key.key)
         assert owner.auth.api_keys.retrieve() == []
         keyed.close()
