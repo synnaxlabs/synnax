@@ -845,14 +845,30 @@ var _ = Describe("Hash slots", func() {
 			auth.ErrBusy,
 		),
 		Entry(
-			"with the context error for a new hash when the context ends",
+			"with ErrBusy for a new hash",
+			func(ctx context.Context) error {
+				_, err := svc.Hash(ctx, "the-new-password")
+				return err
+			},
+			auth.ErrBusy,
+		),
+		Entry(
+			"with the context error for a queued hash when the context ends",
 			func(ctx context.Context) error {
 				cancelled, cancel := context.WithCancel(ctx)
 				cancel()
-				_, err := svc.Hash(cancelled, "the-new-password")
+				_, err := svc.HashQueued(cancelled, "the-new-password")
 				return err
 			},
 			context.Canceled,
+		),
+		Entry(
+			"with the limit for a queued hash of a password that breaks it",
+			func(ctx context.Context) error {
+				_, err := svc.HashQueued(ctx, "short")
+				return err
+			},
+			validate.ErrValidation,
 		),
 		Entry(
 			"with the limit for a new password that breaks it",
@@ -957,7 +973,7 @@ func (c waitingContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-var _ = Describe("New password hashes", func() {
+var _ = Describe("Queued hashes", func() {
 	var (
 		blocking blockingAEAD
 		svc      *password.Service
@@ -998,7 +1014,7 @@ var _ = Describe("New password hashes", func() {
 		for range cap(hashes) {
 			go func() {
 				defer GinkgoRecover()
-				_, err := svc.Hash(ctx, "the-new-password")
+				_, err := svc.HashQueued(ctx, "the-new-password")
 				hashes <- err
 			}()
 		}

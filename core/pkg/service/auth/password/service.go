@@ -64,8 +64,8 @@ type ServiceConfig struct {
 	// [OPTIONAL] - Defaults to half of the CPUs, and at least 1, so that a flood of
 	// logins leaves CPU time for the rest of the Core.
 	MaxConcurrentHashes int
-	// HashWait is how long a password check waits for a free slot before it fails with
-	// [auth.ErrBusy].
+	// HashWait is how long a password check or a new hash waits for a free slot before
+	// it fails with [auth.ErrBusy]. HashQueued has no such limit.
 	//
 	// [OPTIONAL] - Defaults to 3 seconds, which leaves a slow check 2 seconds of the 5
 	// second read timeout of the Python client.
@@ -117,9 +117,9 @@ type Service struct {
 	// same for an unknown username as for a known one, whatever the stored algorithm.
 	pads  []pad
 	slots chan struct{}
-	// setting has room for one call of Hash. The others wait for it, so that a script
-	// that creates many users puts one hash at a time in the line of the logins.
-	setting chan struct{}
+	// queued has room for one call of HashQueued. The others wait for it, so that a
+	// script that creates many users puts one hash at a time in the line of the logins.
+	queued chan struct{}
 }
 
 var _ auth.Authenticator = (*Service)(nil)
@@ -145,8 +145,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 			"folded_username",
 			func(p *Password) string { return foldUsername(p.Username) },
 		),
-		slots:   make(chan struct{}, cfg.MaxConcurrentHashes),
-		setting: make(chan struct{}, 1),
+		slots:  make(chan struct{}, cfg.MaxConcurrentHashes),
+		queued: make(chan struct{}, 1),
 	}
 	s.current, s.accepted, s.pads = hashers(*cfg.FIPS, *cfg.WeakHashes)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
@@ -392,16 +392,28 @@ func (h Hash) check(stored Password) error {
 
 // Hash hashes plaintext, a password to set, with the current algorithm. It returns a
 // validation error that names the limit when plaintext breaks a limit of [Plaintext],
-// and one that says so when plaintext is a common password.
-//
-// Hash checks no proof, so the caller must first check that the request may set the
-// password. For the same reason Hash never fails with [auth.ErrBusy]: calls run one at
-// a time, and wait for a slot until ctx ends.
+// and one that says so when plaintext is a common password. It returns [auth.ErrBusy]
+// when no hash slot frees within the configured wait.
 func (s *Service) Hash(ctx context.Context, plaintext string) (Hash, error) {
 	if err := validateNew(plaintext); err != nil {
 		return Hash{}, err
 	}
-	leave, err := enter(ctx, s.setting)
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer release()
+	return Hash{value: s.current.hash(plaintext)}, nil
+}
+
+// HashQueued hashes plaintext as Hash does, but never fails with [auth.ErrBusy]. Calls
+// run one at a time, and wait until ctx ends. The wait has no other limit, so the
+// caller must first check that the request may set the passwords of other users.
+func (s *Service) HashQueued(ctx context.Context, plaintext string) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
+		return Hash{}, err
+	}
+	leave, err := enter(ctx, s.queued)
 	if err != nil {
 		return Hash{}, err
 	}

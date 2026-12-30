@@ -121,8 +121,9 @@ type CreateRequest struct {
 
 // PrepareCreate hashes the password that Create stores. It returns a validation error
 // when the password method is off or the subject is not a user, an error wrapping
-// access.ErrDenied when the caller cannot create and update another user, and
-// [auth.ErrPasswordExists] when the user already has a password.
+// access.ErrDenied when the caller cannot create and update another user,
+// [auth.ErrPasswordExists] when the user already has a password, and [auth.ErrBusy]
+// when too many hashes run at once and the subject is the caller.
 func (s *Service) PrepareCreate(
 	ctx context.Context,
 	req CreateRequest,
@@ -134,7 +135,9 @@ func (s *Service) PrepareCreate(
 	if err != nil {
 		return password.Hash{}, err
 	}
+	hash := s.password.Hash
 	if caller := apiauth.GetSubject(ctx); subject != caller {
+		hash = s.password.HashQueued
 		// The binder checks the same access when it stores the password. Each hash is
 		// slow, so a denied caller costs none.
 		if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -162,7 +165,7 @@ func (s *Service) PrepareCreate(
 	}); err != nil {
 		return password.Hash{}, err
 	}
-	return s.password.Hash(ctx, req.Password)
+	return hash(ctx, req.Password)
 }
 
 func (s *Service) assertNoPassword(
@@ -242,7 +245,7 @@ type SetResponse struct {
 // another's. It returns [auth.ErrInvalidCredentials] for a wrong current password,
 // access.ErrDenied when the caller cannot update the user, a validation error when the
 // password method is off or the subject is not a user, [auth.ErrBusy] when too many
-// checks run at once to check the current password, and an error wrapping
+// hashes run at once and the caller sets its own, and an error wrapping
 // query.ErrNotFound when the caller has no password.
 func (s *Service) PrepareSet(
 	ctx context.Context,
@@ -267,7 +270,7 @@ func (s *Service) PrepareSet(
 		}); err != nil {
 			return password.Hash{}, err
 		}
-		return s.password.Hash(ctx, req.Password)
+		return s.password.HashQueued(ctx, req.Password)
 	}
 	var current password.Password
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
