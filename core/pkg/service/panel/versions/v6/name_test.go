@@ -20,7 +20,11 @@ var _ = DescribeNameMigration(
 	v6.NameMigration,
 	"Panel",
 	func(name string) *v6.Panel {
-		return &v6.Panel{Key: uuid.New(), Name: name}
+		return &v6.Panel{
+			Key:  uuid.New(),
+			Name: name,
+			Root: v6.Node{Variant: v6.LeafNode{}},
+		}
 	},
 	func(e *v6.Panel) string { return e.Name },
 )
