@@ -63,6 +63,16 @@ var _ = Describe("Sanitize", func() {
 		),
 		Entry("a device name left bare by the trim", "prn.", "_prn"),
 	)
+	DescribeTable("Should report a device name of Windows as reserved",
+		func(name string, reserved bool) {
+			Expect(filename.IsReserved(name)).To(Equal(reserved))
+		},
+		Entry("a device name", "con", true),
+		Entry("a device name in capitals", "COM1", true),
+		Entry("a device name with an extension", "aux.json", true),
+		Entry("a longer word", "console", false),
+		Entry("a device name behind an underscore", "_con", false),
+	)
 	DescribeTable("Should push a hidden-filename out of the way",
 		func(name, expected string) { Expect(sanitize(name)).To(Equal(expected)) },
 		Entry("a leading dot", ".hidden", "_.hidden"),
