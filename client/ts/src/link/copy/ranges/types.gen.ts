@@ -20,6 +20,12 @@ const detailsZSchema = z.object({
   task: task.keyZ,
   /** link is the key of the link by which the task reached that Core. */
   link: link.keyZ,
+  /**
+   * store is the key of the store that held the samples of the other Core. That Core
+   * has a new one, and can lack ranges of the progress, after it was rebuilt from a
+   * backup.
+   */
+  store: z.string(),
   /** start is the time before which a range must have ended to stay here. */
   start: telem.timeStampZ,
   /**

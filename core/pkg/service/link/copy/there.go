@@ -176,6 +176,28 @@ func (t *there) layout(ctx context.Context) (*layout, error) {
 	return newLayout(held.Projects, folders.Groups), nil
 }
 
+// holdings is what the other Core holds, as far as a start of the copy needs it.
+type holdings struct {
+	// store is the key of its data store, which is another one after a rebuild.
+	store string
+	// copies holds the copies of the channels of this Core, by the key here.
+	copies map[channel.Key]thereChannel
+	layout *layout
+}
+
+// holdings returns what the other Core holds, whose data store has the key store.
+func (t *there) holdings(ctx context.Context, store string) (holdings, error) {
+	copies, err := t.copies(ctx)
+	if err != nil {
+		return holdings{}, err
+	}
+	l, err := t.layout(ctx)
+	if err != nil {
+		return holdings{}, err
+	}
+	return holdings{store: store, copies: copies, layout: l}, nil
+}
+
 // siblings returns the channels in the folders with keys in and those in no folder.
 func (t *there) siblings(
 	ctx context.Context,
@@ -193,24 +215,22 @@ func (t *there) siblings(
 	return res.Channels, err
 }
 
-// plan makes p hold what the other Core lacks: the copies of the channels in unknown
-// that are not in copies, with their folders and projects, and the new names of the
-// copies whose channels have one.
+// plan makes p hold what the other Core, which holds held, lacks: the copies of the
+// channels in unknown, with their folders and projects, and the new names of the copies
+// whose channels have one.
 func (t *there) plan(
 	ctx context.Context,
 	p *placement,
-	copies map[channel.Key]thereChannel,
+	held holdings,
 	unknown []copied,
-) (err error) {
-	if p.layout, err = t.layout(ctx); err != nil {
-		return err
-	}
+) error {
+	p.layout = held.layout
 	missing := lo.Reject(unknown, func(c copied, _ int) bool {
-		return lo.HasKey(copies, c.Key())
+		return lo.HasKey(held.copies, c.Key())
 	})
 	renames := lo.FilterMap(p.here, func(c copied, _ int) (rename, bool) {
-		held, ok := copies[c.Key()]
-		return rename{held: held, name: c.Name}, ok && held.Name != c.Name
+		ch, ok := held.copies[c.Key()]
+		return rename{held: ch, name: c.Name}, ok && ch.Name != c.Name
 	})
 	if len(missing) == 0 && len(renames) == 0 {
 		return nil

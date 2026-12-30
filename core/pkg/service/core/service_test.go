@@ -140,6 +140,17 @@ var _ = Describe("Service", func() {
 		Entry("too long", strings.Repeat("a", 257)),
 	)
 
+	It("Should return the key of its store, which no other store has", func(
+		ctx SpecContext,
+	) {
+		other := DeferClose(storagetestutil.OpenLayer(ctx))
+		empty := MustOpen(core.OpenService(ctx, core.ServiceConfig{
+			DB: other.Gorp, Storage: other.Layer, Key: cfg.Key,
+		}))
+		Expect(svc.StoreKey()).To(MatchRegexp("^[0-9a-f]{16}$"))
+		Expect(empty.StoreKey()).ToNot(Equal(svc.StoreKey()))
+	})
+
 	It("Should write a backup that holds the key-value store", func(ctx SpecContext) {
 		var archive bytes.Buffer
 		Expect(svc.WriteBackup(ctx, &archive)).To(Succeed())

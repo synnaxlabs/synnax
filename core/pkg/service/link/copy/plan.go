@@ -84,8 +84,8 @@ func (l *layout) rename(ch thereChannel, name string) {
 	l.addChannel(ch)
 }
 
-// placeOf returns the place of g. A parent of an unknown type counts as the top of the
-// Global tier.
+// placeOf returns the place of g. A parent of an unknown type counts as the top of
+// Global.
 func placeOf(g group.Group) group.Sibling {
 	at := group.Sibling{Name: g.Name}
 	if g.Parent == nil {
@@ -105,7 +105,7 @@ func placeOf(g group.Group) group.Sibling {
 }
 
 // inside returns the key of the folder or the project that holds at directly, and the
-// zero key at the top of the Global tier.
+// zero key at the top of Global.
 func inside(at group.Sibling) uuid.UUID {
 	if at.Parent != (group.Key{}) {
 		return at.Parent
@@ -167,8 +167,8 @@ type rename struct {
 }
 
 // target returns the project there that gets the channels of the project with key here,
-// and the zero key for the Global tier. gone is true when a person must pick another
-// one, and found is false when the task must make it.
+// and the zero key for Global. gone is true when a person must pick another one, and
+// found is false when the task must make it.
 func (p *placement) target(here project.Key) (there project.Key, found, gone bool) {
 	there, found = p.picked[here]
 	if !found && here == (project.Key{}) {
@@ -401,7 +401,7 @@ func (p *placement) isFree(at group.Sibling, ch channel.Key, help string) bool {
 }
 
 // clash returns what stops a name at the place at, and nothing for a free one. A name
-// at the top of the Global tier is at the top of no project.
+// at the top of Global is at the top of no project.
 func (p *placement) clash(at group.Sibling) string {
 	held, ok := p.layout.held[at]
 	switch {

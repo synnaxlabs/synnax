@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
@@ -58,6 +59,7 @@ type progress struct {
 	// task is the zero key while no task copies to the other Core.
 	task           task.Key
 	link           link.Key
+	store          string
 	start          telem.TimeStamp
 	walked         *ranger.Key
 	sent           set.Set[ranger.Key]
@@ -92,7 +94,8 @@ func newProgress(cfg Config, there uuid.UUID, saves chan struct{}) *progress {
 // load replaces the progress with the saved one.
 func (p *progress) load(s status.Status[Details]) {
 	d := s.Details
-	p.task, p.link, p.start, p.walked = d.Task, d.Link, d.Start, d.Walked
+	p.task, p.link, p.store = d.Task, d.Link, d.Store
+	p.start, p.walked = d.Start, d.Walked
 	p.sent, p.added = set.New(d.Sent...), set.New(d.Added...)
 	p.changed = set.New(d.Changed...)
 	p.taskName, p.name = s.Name, strings.TrimPrefix(s.Message, messagePrefix)
@@ -103,7 +106,8 @@ func (p *progress) load(s status.Status[Details]) {
 
 // forgetLocked makes the progress hold nothing. p.mu must be held.
 func (p *progress) forgetLocked() {
-	p.task, p.link, p.start, p.walked = task.Key{}, link.Key{}, 0, nil
+	p.task, p.link, p.store = task.Key{}, link.Key{}, ""
+	p.start, p.walked = 0, nil
 	p.sent, p.added = make(set.Set[ranger.Key]), make(set.Set[ranger.Key])
 	p.changed = make(set.Set[ranger.Key])
 	p.doubted, p.refused = make(set.Set[ranger.Key]), make(map[ranger.Key]refusal)
@@ -187,7 +191,8 @@ func (p *progress) drop(key ranger.Key) {
 }
 
 // claim makes the task of t that of the progress. The progress starts again from
-// nothing when a person deleted its status, and when it is that of another task.
+// nothing when a person deleted its status, when it is that of another task, and when
+// the other Core was rebuilt.
 func (p *progress) claim(ctx context.Context, t Target) error {
 	p.saveMu.Lock()
 	defer p.saveMu.Unlock()
@@ -214,9 +219,16 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !held || p.task != t.Task.Key {
+	isNew := !held || p.task != t.Task.Key
+	if isNew || p.store != t.Identity.StoreKey {
+		// The new walk skips a range that ended before the start and is there only as a
+		// parent, so a rebuilt Core gets the changes of these ranges from here.
+		older := slices.Concat(p.sent.Slice(), p.changed.Slice())
 		p.forgetLocked()
 		p.stored = p.stored && held
+		if !isNew {
+			p.changed.Add(older...)
+		}
 	}
 	if p.walked != nil {
 		for _, r := range owed {
@@ -228,7 +240,8 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	}
 	clear(p.refused)
 	clear(p.doubted)
-	p.task, p.link, p.start = t.Task.Key, t.Link, t.From
+	p.task, p.link, p.store = t.Task.Key, t.Link, t.Identity.StoreKey
+	p.start = t.From
 	p.taskName, p.name, p.problem = t.Task.Name, t.Name, ""
 	p.working = true
 	p.markLocked()
@@ -256,6 +269,10 @@ func (p *progress) work(ctx context.Context, t Target) error {
 			more, err = p.step(ctx, t)
 		}
 		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, errMoved) {
+			t.OnChange()
 			return nil
 		}
 		p.report(err)
@@ -548,8 +565,14 @@ func (p *progress) statusLocked() status.Status[Details] {
 		Description: p.describeLocked(len(added), len(changed)),
 		Time:        telem.Now(),
 		Details: Details{
-			Task: p.task, Link: p.link, Start: p.start, Walked: p.walked,
-			Sent: p.sent.Slice(), Added: added.Slice(), Changed: changed.Slice(),
+			Task:    p.task,
+			Link:    p.link,
+			Store:   p.store,
+			Start:   p.start,
+			Walked:  p.walked,
+			Sent:    p.sent.Slice(),
+			Added:   added.Slice(),
+			Changed: changed.Slice(),
 		},
 	}
 	if p.problem != "" || len(p.refused) > 0 {

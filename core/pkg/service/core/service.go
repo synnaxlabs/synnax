@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 // Package core holds what concerns this Core as a whole: the name that an administrator
-// gives it, and a backup of its metadata.
+// gives it, the key of the store that holds its samples, and a backup of its metadata.
 package core
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"uuid"
 
@@ -70,7 +71,7 @@ func (c ServiceConfig) Validate() error {
 	return v.Error()
 }
 
-// Service names this Core and backs it up.
+// Service names this Core, tells which store it has, and backs it up.
 type Service struct {
 	key     Key
 	table   *gorp.Table[Key, *Core]
@@ -111,6 +112,13 @@ func (s *Service) Name(ctx context.Context, snap gorp.Snapshot) (string, bool, e
 		return "", false, err
 	}
 	return c.Name, true, nil
+}
+
+// StoreKey returns the key of the store that holds the samples of this Core. The store
+// keeps its key for its life. A Core that starts without its samples, such as one that
+// was rebuilt from a backup, makes a new store.
+func (s *Service) StoreKey() string {
+	return fmt.Sprintf("%016x", s.storage.TS.Identity().DB)
 }
 
 // WriteBackup writes a new backup of the metadata of this Core to w, as

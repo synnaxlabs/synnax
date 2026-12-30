@@ -27,13 +27,13 @@ import (
 
 // Proxy is the network between two Cores of one link.
 type Proxy struct {
-	target string
 	// delay is the time in ns that each byte takes in one direction.
-	delay atomic.Int64
-	mu    sync.Mutex
-	isCut bool
-	open  set.Set[stdnet.Conn]
-	ended sync.WaitGroup
+	delay  atomic.Int64
+	mu     sync.Mutex
+	target string
+	isCut  bool
+	open   set.Set[stdnet.Conn]
+	ended  sync.WaitGroup
 }
 
 // LinkThrough opens a link as LinkTo does, through a Proxy that works until the end of
@@ -82,6 +82,13 @@ func (p *Proxy) Cut() {
 	}
 }
 
+// LeadTo makes each new connection go to the Core to, as after a move of its address.
+func (p *Proxy) LeadTo(to Core) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.target = net.HostPort(to.address, 0)
+}
+
 // Restore accepts connections again.
 func (p *Proxy) Restore() {
 	p.mu.Lock()
@@ -98,7 +105,10 @@ func closeConn(conn stdnet.Conn) {
 
 func (p *Proxy) relay(near stdnet.Conn) {
 	defer closeConn(near)
-	far, err := stdnet.Dial("tcp", p.target)
+	p.mu.Lock()
+	target := p.target
+	p.mu.Unlock()
+	far, err := stdnet.Dial("tcp", target)
 	if err != nil {
 		return
 	}

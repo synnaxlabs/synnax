@@ -51,26 +51,33 @@ func OpenOnDisk(ctx context.Context) (c Core, setFull func(full bool)) {
 
 func nodeOnDisk(ctx context.Context) (n testutil.Node, setFull func(full bool)) {
 	GinkgoHelper()
-	clocks := MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
-		ErrorHandler: func(err error) { panic(err) },
-	}))
 	d := &disk{FS: vfs.NewMem()}
-	layer := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname: "data",
-		Version: "0.0.0",
-		KVFS:    d,
-		TSFS:    xfs.NewMem(),
-		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
-			keys, err := clocks.Take(ctx, n)
-			return keys.Uint32(), err
-		},
-	}))
-	StartRun(layer.Run)
-	n = testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
-	clocks.Bind(n.Channel)
+	n, layer := nodeOn(ctx, storage.LayerConfig{
+		Dirname: "data", Version: "0.0.0", KVFS: d, TSFS: xfs.NewMem(),
+	})
 	return n, func(full bool) {
 		GinkgoHelper()
 		d.full.Store(full)
 		Eventually(layer.DiskFull).WithTimeout(15 * time.Second).Should(Equal(full))
 	}
+}
+
+// nodeOn opens a node on the storage that cfg describes.
+func nodeOn(
+	ctx context.Context,
+	cfg storage.LayerConfig,
+) (testutil.Node, *storage.Layer) {
+	GinkgoHelper()
+	clocks := MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	cfg.ClockKeys = func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys, err := clocks.Take(ctx, n)
+		return keys.Uint32(), err
+	}
+	layer := MustOpenContext(storage.OpenLayer(ctx, cfg))
+	StartRun(layer.Run)
+	n := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
+	clocks.Bind(n.Channel)
+	return n, layer
 }

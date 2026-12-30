@@ -84,6 +84,10 @@ type Details struct {
 	Task task.Key `json:"task" msgpack:"task"`
 	// Link is the key of the link by which the task reached that Core.
 	Link link.Key `json:"link" msgpack:"link"`
+	// Store is the key of the store that held the samples of the other Core. That Core
+	// has a new one, without the samples of the progress, after it was rebuilt from a
+	// backup.
+	Store string `json:"store" msgpack:"store"`
 	// Start is the time from which on every sample to copy is sent or in the fills.
 	Start telem.TimeStamp `json:"start" msgpack:"start"`
 	// Positions holds how far each channel is copied. A channel that the task no longer
@@ -98,6 +102,9 @@ type Details struct {
 	// Deleted are the channels on this Core whose copy was deleted on the other Core.
 	// The task does not copy them.
 	Deleted []channel.Key `json:"deleted" msgpack:"deleted"`
+	// Lost are the channels on this Core that the other Core lost when it was rebuilt
+	// from a backup, and whose copy the task has not made again.
+	Lost []channel.Key `json:"lost" msgpack:"lost"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
 }
@@ -114,12 +121,12 @@ func (d Details) Validate() error {
 
 // PlannedProject is where the copies of the channels of a project go.
 type PlannedProject struct {
-	// Project is the project on this Core. Absent for the Global tier.
+	// Project is the project on this Core. Absent for Global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// There is the key of the project on the other Core. Absent when the start of the
-	// task creates the project, and for the Global tier when no person picked a project
-	// for it. The key of a project that is gone there, or that the user of the link
-	// cannot see, stays until a person picks another one.
+	// task creates the project, and for Global when no person picked a project for it.
+	// The key of a project that is gone there, or that the user of the link cannot see,
+	// stays until a person picks another one.
 	There *uuid.UUID `json:"there,omitzero" msgpack:"there,omitempty"`
 	// Name is the name of the project on the other Core, or Global. For a project that
 	// is gone there, it is the name on this Core.

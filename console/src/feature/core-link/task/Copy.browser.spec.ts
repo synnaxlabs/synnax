@@ -137,6 +137,7 @@ describe("Copy form", () => {
         details: {
           task: taskKey,
           link: target.key,
+          store: "a store",
           start,
           positions: [
             { sent: start, channels: [1] },
@@ -145,6 +146,7 @@ describe("Copy form", () => {
           projects,
           fills: [],
           deleted: [],
+          lost: [],
           deletes: [],
         },
       }),

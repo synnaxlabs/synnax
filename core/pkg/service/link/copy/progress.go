@@ -230,14 +230,19 @@ type progress struct {
 	deletes *engine.Deletes
 	// unsaved is set while a change waits for the next save of the registry.
 	unsaved atomic.Bool
-	mu      sync.Mutex
+	// mu is taken before a transaction or a snapshot of the DB, never inside one.
+	mu sync.Mutex
 	// stored is true once a status holds the progress.
 	stored bool
-	// status holds the task, the start, and the text. The other fields hold the rest.
+	// status holds the text, the task, the start, the store, and the pairs of projects.
+	// The other fields hold the rest.
 	status    status.Status[Details]
 	positions map[channel.Key]telem.TimeStamp
 	// deleted holds the channels here whose copy a person deleted there.
 	deleted set.Set[channel.Key]
+	// lost holds the channels of positions that the other Core lost when it was
+	// rebuilt, until a start made their copies again. Nothing of them is sent.
+	lost set.Set[channel.Key]
 	// left holds the channels of positions that the last start did not copy.
 	left set.Set[channel.Key]
 	// keepsDeleted is true when the other Core makes no deletes.
@@ -257,6 +262,7 @@ func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
 		deletes:   engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),
+		lost:      make(set.Set[channel.Key]),
 		left:      make(set.Set[channel.Key]),
 	}
 }
@@ -270,6 +276,7 @@ func (p *progress) load(s status.Status[Details]) {
 		}
 	}
 	p.deleted = set.New(s.Details.Deleted...)
+	p.lost = set.New(s.Details.Lost...)
 	p.trackLocked()
 	var fills []late.Fill
 	for _, span := range s.Details.Fills {
@@ -358,6 +365,7 @@ func (p *progress) forgetLocked() {
 	}
 	clear(p.positions)
 	clear(p.deleted)
+	clear(p.lost)
 	clear(p.left)
 	p.trackLocked()
 }
@@ -399,57 +407,113 @@ func (p *progress) release(ctx context.Context, key task.Key) error {
 	return nil
 }
 
-// know drops the channels that this Core no longer has, and returns those of here that
-// the progress does not hold.
-func (p *progress) know(here []copied, stored set.Set[channel.Key]) []copied {
+// know drops the channels that this Core no longer has, and what the other Core, which
+// holds held, lost. It returns the channels of here whose copy a start must make: those
+// that the progress does not hold, and the lost ones. No rule here deletes the samples
+// of a lost channel, also while the other Core does not take it again.
+func (p *progress) know(
+	here []copied,
+	stored set.Set[channel.Key],
+	held holdings,
+) []copied {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	maps.DeleteFunc(p.positions, func(key channel.Key, _ telem.TimeStamp) bool {
-		return !stored.Contains(key)
-	})
-	p.trackLocked()
-	copies := set.New(lo.Map(here, func(c copied, _ int) channel.Key {
+	named := set.New(lo.Map(here, func(c copied, _ int) channel.Key {
 		return c.Key()
 	})...)
 	clear(p.left)
 	for key := range p.positions {
-		if !copies.Contains(key) {
+		if !stored.Contains(key) {
+			delete(p.positions, key)
+			p.lost.Remove(key)
+			continue
+		}
+		if p.isLostLocked(key, held) {
+			p.positions[key] = p.status.Details.Start
+			p.deleted.Remove(key)
+			p.lost.Add(key)
+			p.unsaved.Store(true)
+		}
+		if !named.Contains(key) {
 			p.left.Add(key)
 		}
 	}
-	return p.unknownLocked(here)
+	p.status.Details.Projects = fromPairs(p.pairsLocked(held))
+	p.status.Details.Store = held.store
+	p.trackLocked()
+	return p.unknownLocked(here, held)
+}
+
+// isLostLocked reports whether the other Core, which holds held, lost the samples of
+// the channel with key, and maybe its copy, when it was rebuilt. A copy that a person
+// deleted there before is not lost. p.mu must be held.
+func (p *progress) isLostLocked(key channel.Key, held holdings) bool {
+	return p.lost.Contains(key) || p.status.Details.Store != held.store &&
+		(!p.deleted.Contains(key) || lo.HasKey(held.copies, key))
+}
+
+// pairsLocked returns the project on the other Core, which holds held, of each project
+// here that has one, without those that it lost when it was rebuilt. p.mu must be held.
+func (p *progress) pairsLocked(held holdings) map[project.Key]project.Key {
+	pairs := toPairs(p.status.Details.Projects)
+	if p.status.Details.Store != held.store {
+		maps.DeleteFunc(pairs, func(_, there project.Key) bool {
+			return !lo.HasKey(held.layout.projects, there)
+		})
+	}
+	return pairs
+}
+
+// toPairs returns pairs by the project here, with the zero key for Global.
+func toPairs(pairs []ProjectPair) map[project.Key]project.Key {
+	return lo.SliceToMap(pairs, func(p ProjectPair) (project.Key, project.Key) {
+		return lo.FromPtr(p.Project), p.There
+	})
+}
+
+// fromPairs returns pairs in the order of the projects here.
+func fromPairs(pairs map[project.Key]project.Key) []ProjectPair {
+	projects := make([]ProjectPair, 0, len(pairs))
+	for here, there := range pairs {
+		projects = append(projects, ProjectPair{Project: &here, There: there})
+	}
+	slices.SortFunc(projects, func(a, b ProjectPair) int {
+		return cmp.Compare(a.Project.String(), b.Project.String())
+	})
+	return projects
 }
 
 // next returns the pairs of projects, and the channels of here that the progress does
-// not hold, as the next start of a task that uses the link with key finds them. A start
-// forgets a progress whose status is gone, and that of a task that copies no more.
+// not hold, as the next start of a task that uses the link with key finds them. The
+// other Core holds held. A start forgets a progress whose status is gone, and that of
+// a task that copies no more.
 func (p *progress) next(
 	ctx context.Context,
 	key link.Key,
 	here []copied,
+	held holdings,
 ) (map[project.Key]project.Key, []copied, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	held, err := p.isHeld(ctx, p.cfg.DB)
+	saved, err := p.isHeld(ctx, p.cfg.DB)
 	if err != nil {
 		return nil, nil, err
 	}
-	_, cfg, copies, err := p.taskLocked(ctx, p.cfg.DB)
+	_, cfg, works, err := p.taskLocked(ctx, p.cfg.DB)
 	if err != nil {
 		return nil, nil, err
 	}
-	if p.stored && !held || !copies && cfg.Link != key {
+	if p.stored && !saved || !works && cfg.Link != key {
 		return nil, here, nil
 	}
-	return toPairs(p.status.Details.Projects), p.unknownLocked(here), nil
+	return p.pairsLocked(held), p.unknownLocked(here, held), nil
 }
 
-// unknownLocked returns the channels of here that the progress does not hold. p.mu must
-// be held.
-func (p *progress) unknownLocked(here []copied) []copied {
-	return lo.Reject(here, func(c copied, _ int) bool {
-		_, ok := p.positions[c.Key()]
-		return ok
+// unknownLocked returns the channels of here that the progress does not hold, or that
+// the other Core, which holds held, lost. p.mu must be held.
+func (p *progress) unknownLocked(here []copied, held holdings) []copied {
+	return lo.Filter(here, func(c copied, _ int) bool {
+		return !lo.HasKey(p.positions, c.Key()) || p.isLostLocked(c.Key(), held)
 	})
 }
 
@@ -460,34 +524,17 @@ func (p *progress) pairs() map[project.Key]project.Key {
 	return toPairs(p.status.Details.Projects)
 }
 
-// pair makes the progress hold pairs, also after a project gets another name.
-func (p *progress) pair(pairs map[project.Key]project.Key) {
+// begin makes the progress that of a start which made what the other Core lacked. pairs
+// are the pairs of projects, also after a project gets another name. The progress then
+// holds each of added, with nothing sent. The other Core must have their copies: a
+// channel of the progress with no copy counts as deleted there, unless it is lost.
+func (p *progress) begin(pairs map[project.Key]project.Key, added []copied) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	held := make([]ProjectPair, 0, len(pairs))
-	for here, there := range pairs {
-		held = append(held, ProjectPair{Project: &here, There: there})
-	}
-	slices.SortFunc(held, func(a, b ProjectPair) int {
-		return cmp.Compare(a.Project.String(), b.Project.String())
-	})
-	p.status.Details.Projects = held
-}
-
-// toPairs returns pairs by the project here, with the zero key for the Global tier.
-func toPairs(pairs []ProjectPair) map[project.Key]project.Key {
-	return lo.SliceToMap(pairs, func(p ProjectPair) (project.Key, project.Key) {
-		return lo.FromPtr(p.Project), p.There
-	})
-}
-
-// add makes the progress hold each of added, with nothing sent. The other Core must
-// have their copies: a channel of the progress with no copy counts as deleted there.
-func (p *progress) add(added []copied) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.status.Details.Projects = fromPairs(pairs)
 	for _, c := range added {
 		p.positions[c.Key()] = p.status.Details.Start
+		p.lost.Remove(c.Key())
 	}
 	p.trackLocked()
 }
@@ -498,7 +545,7 @@ func (p *progress) findDeleted(copies map[channel.Key]thereChannel) {
 	defer p.mu.Unlock()
 	clear(p.deleted)
 	for key := range p.positions {
-		if _, ok := copies[key]; !ok && !p.left.Contains(key) {
+		if _, ok := copies[key]; !ok && !p.left.Contains(key) && !p.lost.Contains(key) {
 			p.deleted.Add(key)
 		}
 	}
@@ -556,6 +603,7 @@ func (p *progress) save(ctx context.Context) {
 		func(d engine.Delete, _ int) Span { return Span(d) },
 	)
 	p.status.Details.Deleted = slices.Sorted(maps.Keys(p.deleted))
+	p.status.Details.Lost = slices.Sorted(maps.Keys(p.lost))
 	p.status.Description = p.describeLocked()
 	p.status.Time = telem.Now()
 	ended := false
@@ -643,7 +691,7 @@ func (p *progress) describeLocked() string {
 // copiesLocked reports whether the other Core has a copy of the channel with key that
 // the task keeps up to date. p.mu must be held.
 func (p *progress) copiesLocked(key channel.Key) bool {
-	return !p.deleted.Contains(key) && !p.left.Contains(key)
+	return !p.deleted.Contains(key) && !p.lost.Contains(key) && !p.left.Contains(key)
 }
 
 // deletedThere returns how many channels a person deleted on the other Core.
@@ -712,15 +760,24 @@ func countWere(n int, noun string) string {
 }
 
 // unsent returns what the task of the progress still copies.
-func (p *progress) unsent(ctx context.Context, snap gorp.Snapshot) ([]Unsent, error) {
+func (p *progress) unsent(ctx context.Context) ([]Unsent, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	t, cfg, copies, err := p.taskLocked(ctx, snap)
-	if err != nil || !copies {
-		return nil, err
-	}
-	found, err := p.cfg.resolve(ctx, snap, cfg.Sources)
-	if err != nil {
+	var (
+		t     task.Task
+		found found
+	)
+	if err := p.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		var (
+			cfg    Config
+			copies bool
+		)
+		if t, cfg, copies, err = p.taskLocked(ctx, snap); err != nil || !copies {
+			return err
+		}
+		found, err = p.cfg.resolve(ctx, snap, cfg.Sources)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if p.engine != nil {

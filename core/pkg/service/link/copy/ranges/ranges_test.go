@@ -56,6 +56,8 @@ type bench struct {
 	link        link.Key
 	proxy       *testutil.Proxy
 	task        task.Task
+	// changed gets a value when the Core behind the link is not the target any more.
+	changed chan struct{}
 }
 
 func (b *bench) config() ranges.Config {
@@ -108,20 +110,22 @@ func (b *bench) deleteTask(ctx context.Context) {
 // start copies the ranges that ended after from until stop.
 func (b *bench) start(ctx context.Context, from telem.TimeStamp) (stop func()) {
 	GinkgoHelper()
-	return b.startTo(ctx, b.there.ClusterKey, from)
+	return b.startTo(ctx, remote.Identity{
+		ClusterKey: b.there.ClusterKey, StoreKey: b.there.Core.StoreKey(),
+	}, from)
 }
 
 func (b *bench) startTo(
 	ctx context.Context,
-	cluster uuid.UUID,
+	id remote.Identity,
 	from telem.TimeStamp,
 ) (stop func()) {
 	GinkgoHelper()
 	core := remote.NewCore(b.here.Link, b.link)
 	// The ctx of a spec ends before its cleanups, and a task outlives neither.
 	end := b.registry.Start(context.WithoutCancel(ctx), ranges.Target{
-		Core: core, ClusterKey: cluster, Name: "Lab", Task: b.task, Link: b.link,
-		From: from,
+		Core: core, Identity: id, Name: "Lab", Task: b.task, Link: b.link,
+		From: from, OnChange: func() { b.changed <- struct{}{} },
 	})
 	stop = sync.OnceFunc(func() {
 		end()
@@ -281,6 +285,7 @@ var _ = Describe("Ranges", func() {
 	BeforeEach(func(ctx SpecContext) {
 		b = &bench{
 			here: testutil.Serve(ctx, "Engine"), there: testutil.Serve(ctx, "Lab"),
+			changed: make(chan struct{}, 1),
 		}
 		b.link, b.proxy = b.here.LinkThrough(ctx, b.there, "Lab")
 		b.task = b.newTask(ctx, "Copy to Lab")
@@ -856,6 +861,64 @@ var _ = Describe("Ranges", func() {
 				b.forgotten(ctx)
 			},
 		)
+		It("Should make again what a Core lost that was rebuilt from a backup", func(
+			ctx SpecContext,
+		) {
+			kept := createRange(ctx, b.here, ranger.Range{Name: "Kept"})
+			b.settled(ctx)
+			b.held(ctx, kept.Key)
+			backup := b.there.Backup(ctx)
+			lost := createRange(ctx, b.here, ranger.Range{Name: "Lost"})
+			edit(ctx, b.here, kept.Key, "name", "Renamed")
+			b.held(ctx, lost.Key)
+			b.settled(ctx)
+			b.proxy.Cut()
+			b.there = testutil.ServeRebuilt(ctx, "Lab", backup)
+			b.proxy.LeadTo(b.there)
+			b.proxy.Restore()
+
+			By("Sending nothing to it before the task starts again")
+			late := createRange(ctx, b.here, ranger.Range{Name: "Late"})
+			Eventually(b.changed).WithTimeout(arrival).Should(Receive())
+			Expect(find(ctx, b.there, late.Key)).
+				Error().To(MatchError(query.ErrNotFound))
+
+			By("Making the ranges after")
+			stop()
+			b.start(ctx, 0)
+			b.held(ctx, lost.Key)
+			b.held(ctx, late.Key)
+			b.settled(ctx)
+			Expect(find(ctx, b.there, kept.Key)).To(HaveField("Name", "Renamed"))
+			Expect(b.progress(ctx)).
+				To(HaveField("Details.Store", b.there.Core.StoreKey()))
+		})
+		It("Should change a parent from before the start on a rebuilt Core", func(
+			ctx SpecContext,
+		) {
+			stop()
+			parent := createRange(ctx, b.here, ranger.Range{
+				Name: "Campaign", TimeRange: seconds(10, 20),
+			})
+			child := createRange(ctx, b.here, ranger.Range{
+				Name: "First", TimeRange: seconds(40, 50), Parent: &parent.Key,
+			})
+			stop = b.start(ctx, 30*telem.SecondTS)
+			b.held(ctx, child.Key)
+			b.settled(ctx)
+			backup := b.there.Backup(ctx)
+			edit(ctx, b.here, parent.Key, "name", "Renamed")
+			b.settled(ctx)
+			stop()
+			b.proxy.Cut()
+			b.there = testutil.ServeRebuilt(ctx, "Lab", backup)
+			b.proxy.LeadTo(b.there)
+			b.proxy.Restore()
+			b.start(ctx, 30*telem.SecondTS)
+			Eventually(find).WithArguments(ctx, b.there, parent.Key).
+				WithTimeout(arrival).
+				Should(HaveField("Name", "Renamed"))
+		})
 		It("Should start again for another task, with what was deleted there", func(
 			ctx SpecContext,
 		) {
@@ -881,7 +944,7 @@ var _ = Describe("Ranges", func() {
 		)
 		It("Should end when its task copies to another Core", func(ctx SpecContext) {
 			stop()
-			b.startTo(ctx, uuid.New(), 0)
+			b.startTo(ctx, remote.Identity{ClusterKey: uuid.New()}, 0)
 			b.forgotten(ctx)
 		})
 		It("Should save many changes about once a second", func(ctx SpecContext) {
@@ -1051,17 +1114,8 @@ var _ = Describe("Ranges", func() {
 			"Should send nothing to another Core behind the link",
 			func(ctx SpecContext) {
 				r := createRange(ctx, b.here, ranger.Range{Name: "Hot fire"})
-				expected := uuid.New()
-				b.startTo(ctx, expected, 0)
-				Eventually(func() (string, error) {
-					var s status.Status[ranges.Details]
-					err := b.here.Status.NewRetrieve[ranges.Details]().
-						Where(status.MatchKeys[ranges.Details](statusKey(expected))).
-						Entry(&s).
-						Exec(ctx, b.here.DB)
-					return s.Description, err
-				}).WithTimeout(arrival).
-					Should(ContainSubstring("another Core answers this link now"))
+				b.startTo(ctx, remote.Identity{ClusterKey: uuid.New()}, 0)
+				Eventually(b.changed).WithTimeout(arrival).Should(Receive())
 				Expect(find(ctx, b.there, r.Key)).
 					Error().To(MatchError(query.ErrNotFound))
 			},

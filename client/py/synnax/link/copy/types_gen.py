@@ -72,11 +72,11 @@ class PlannedProject(BaseModel):
     """Is where the copies of the channels of a project go.
 
     Attributes:
-        project: Is the project on this Core. Absent for the Global tier.
+        project: Is the project on this Core. Absent for Global.
         there: Is the key of the project on the other Core. Absent when the start of the
-            task creates the project, and for the Global tier when no person picked a
-            project for it. The key of a project that is gone there, or that the user of
-            the link cannot see, stays until a person picks another one.
+            task creates the project, and for Global when no person picked a project for
+            it. The key of a project that is gone there, or that the user of the link
+            cannot see, stays until a person picks another one.
         name: Is the name of the project on the other Core, or Global. For a project
             that is gone there, it is the name on this Core.
     """
@@ -137,6 +137,9 @@ class Details(BaseModel):
     Attributes:
         task: Is the key of the task that copies to the other Core.
         link: Is the key of the link by which the task reached that Core.
+        store: Is the key of the store that held the samples of the other Core. That
+            Core has a new one, without the samples of the progress, after it was
+            rebuilt from a backup.
         start: Is the time from which on every sample to copy is sent or in the fills.
         positions: Holds how far each channel is copied. A channel that the task no
             longer copies stays until it is deleted.
@@ -146,16 +149,22 @@ class Details(BaseModel):
             before the copy, from a cut, from a slow line, and those written late.
         deleted: Are the channels on this Core whose copy was deleted on the other Core.
             The task does not copy them.
+        lost: Are the channels on this Core that the other Core lost when it was rebuilt
+            from a backup, and whose copy the task has not made again.
         deletes: Holds the deletes that the other Core has not made, oldest first.
     """
 
     task: task_.Key
     link: types_gen.Key
+    store: str
     start: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     positions: list[Position] = Field(default_factory=list)
     projects: list[ProjectPair] = Field(default_factory=list)
     fills: list[Span] = Field(default_factory=list)
     deleted: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    lost: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
     deletes: list[Span] = Field(default_factory=list)

@@ -60,13 +60,13 @@ export interface SpanZ extends SpanZSchema {}
 export const spanZ: SpanZ = spanZSchema;
 export interface Span extends z.infer<typeof spanZ> {}
 const plannedProjectZSchema = z.object({
-  /** project is the project on this Core. Absent for the Global tier. */
+  /** project is the project on this Core. Absent for Global. */
   project: project.keyZ.optional(),
   /**
    * there is the key of the project on the other Core. Absent when the start of the
-   * task creates the project, and for the Global tier when no person picked a project
-   * for it. The key of a project that is gone there, or that the user of the link
-   * cannot see, stays until a person picks another one.
+   * task creates the project, and for Global when no person picked a project for it.
+   * The key of a project that is gone there, or that the user of the link cannot see,
+   * stays until a person picks another one.
    */
   there: z.uuid().optional(),
   /**
@@ -160,6 +160,12 @@ const detailsZSchema = z.object({
   task: task.keyZ,
   /** link is the key of the link by which the task reached that Core. */
   link: link.keyZ,
+  /**
+   * store is the key of the store that held the samples of the other Core. That Core
+   * has a new one, without the samples of the progress, after it was rebuilt from a
+   * backup.
+   */
+  store: z.string(),
   /** start is the time from which on every sample to copy is sent or in the fills. */
   start: telem.timeStampZ,
   /**
@@ -182,6 +188,11 @@ const detailsZSchema = z.object({
    * task does not copy them.
    */
   deleted: channel.keyZ.array().default(() => []),
+  /**
+   * lost are the channels on this Core that the other Core lost when it was rebuilt
+   * from a backup, and whose copy the task has not made again.
+   */
+  lost: channel.keyZ.array().default(() => []),
   /** deletes holds the deletes that the other Core has not made, oldest first. */
   deletes: spanZ.array().default(() => []),
 });

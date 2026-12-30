@@ -52,16 +52,19 @@ var _ = Describe("Core", func() {
 		core = open(here.LinkAs(ctx, there, "Core A", as))
 	})
 
-	It("Should return the cluster key of the other Core", func(ctx SpecContext) {
-		Expect(core.ClusterKey(ctx)).To(Equal(there.ClusterKey))
+	It("Should return the identity of the other Core", func(ctx SpecContext) {
+		Expect(core.Identity(ctx)).To(Equal(remote.Identity{
+			ClusterKey: there.ClusterKey, StoreKey: there.Core.StoreKey(),
+		}))
+		Expect(there.Core.StoreKey()).ToNot(Equal(here.Core.StoreKey()))
 	})
 
 	It("Should log in once for all of its calls, and log out at the end", func(
 		ctx SpecContext,
 	) {
 		before := len(sessions(ctx))
-		Expect(core.ClusterKey(ctx)).To(Equal(there.ClusterKey))
-		Expect(core.ClusterKey(ctx)).To(Equal(there.ClusterKey))
+		Expect(core.Identity(ctx)).To(HaveField("ClusterKey", there.ClusterKey))
+		Expect(core.Identity(ctx)).To(HaveField("ClusterKey", there.ClusterKey))
 		Expect(sessions(ctx)).To(HaveLen(before + 1))
 		core.Close()
 		Eventually(sessions).WithArguments(ctx).Should(HaveLen(before))
@@ -107,7 +110,7 @@ var _ = Describe("Core", func() {
 
 	It("Should return link.ErrDown while the link is down", func(ctx SpecContext) {
 		down := open(here.LinkDown(ctx, "Core C"))
-		Expect(down.ClusterKey(ctx)).Error().To(MatchError(link.ErrDown))
+		Expect(down.Identity(ctx)).Error().To(MatchError(link.ErrDown))
 		Expect(down.Stream[struct{}, struct{}](
 			ctx, "/api/v1/frame/stream", json.Codec,
 		)).Error().To(MatchError(link.ErrDown))

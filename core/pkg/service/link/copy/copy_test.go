@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -338,6 +339,166 @@ var _ = Describe("Copy", func() {
 		line = here.LinkTo(ctx, other, "Core B")
 	})
 	everything := func() linkcopy.Config { return wholeCore(line) }
+
+	It("Should copy again what the other Core lost when it was rebuilt", func(
+		ctx SpecContext,
+	) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		cfg := wholeCore(through)
+		keys := here.channels(ctx, nil, "p_01", "p_02", "p_03")
+		here.store(ctx, keys, 1, 2)
+		t := here.newTask(ctx, "Copy", cfg)
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 2)
+		deleteThere := func(key channel.Key, message string) {
+			GinkgoHelper()
+			// The other Core refuses the delete while the task writes to the copy.
+			stop()
+			deleteChannel(ctx, other, MustSucceed(here.copyOf(ctx, other, key)).Key())
+			stop = here.start(ctx, t)
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Message", message))
+		}
+		deleteThere(keys[0], "1 channel was deleted on Lab")
+		backup := other.Backup(ctx)
+		deleteThere(keys[1], "2 channels were deleted on Lab")
+		added := here.channels(ctx, nil, "p_04")
+		here.store(ctx, added, 3)
+		here.arrive(ctx, other, added, 3)
+
+		proxy.Cut()
+		other = testutil.ServeRebuilt(ctx, "Lab", backup)
+		proxy.LeadTo(other)
+		proxy.Restore()
+		here.arrive(ctx, other, keys[1:], 1, 2)
+		here.arrive(ctx, other, added, 3)
+		Expect(here.copyOf(ctx, other, keys[0])).Error().
+			To(MatchError(query.ErrNotFound))
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(10 * time.Second).
+			Should(HaveField("Message", "1 channel was deleted on Lab"))
+		stop()
+		Expect(here.progressTo(ctx, other)).
+			To(HaveField("Details.Store", other.Core.StoreKey()))
+	})
+
+	It("Should hold back what a rebuilt Core lost when a cut ends the start", func(
+		ctx SpecContext,
+	) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		backup := other.Backup(ctx)
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		t := here.newTask(ctx, "Copy", wholeCore(through))
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 2)
+		stop()
+		Expect(here.factory.Unsent(ctx)).To(ConsistOf(
+			HaveField("TimeRange.Start", BeNumerically(">", 2*telem.SecondTS)),
+		))
+		proxy.Cut()
+		other = testutil.ServeRebuilt(ctx, "Lab", backup)
+		proxy.LeadTo(other)
+		proxy.Restore()
+		isMade := make(chan struct{})
+		cut := sync.OnceFunc(func() {
+			proxy.Cut()
+			close(isMade)
+		})
+		DeferCleanup(other.DB.Observe().OnChange(
+			func(_ context.Context, c gorp.Commit) {
+				for range other.Channel.Changes(c) {
+					cut()
+				}
+			},
+		))
+		DeferCleanup(here.start(ctx, t))
+		Eventually(isMade).WithTimeout(20 * time.Second).Should(BeClosed())
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(20 * time.Second).
+			Should(HaveField("Message", "Cannot copy to Lab"))
+		Expect(here.factory.Unsent(ctx)).To(ConsistOf(SatisfyAll(
+			HaveField("Channel", keys[0]),
+			HaveField("TimeRange.Start", telem.TimeStamp(0)),
+		)))
+		proxy.Restore()
+		here.arrive(ctx, other, keys, 1, 2)
+	})
+
+	It("Should hold back a lost channel until a rebuilt Core takes it again", func(
+		ctx SpecContext,
+	) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		backup := other.Backup(ctx)
+		keys := here.channels(ctx, nil, "p_01", "p_02")
+		here.store(ctx, keys, 1, 2)
+		t := here.newTask(ctx, "Copy", wholeCore(through))
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 2)
+		stop()
+		proxy.Cut()
+		other = testutil.ServeRebuilt(ctx, "Lab", backup)
+		held := newChannel(ctx, other, channel.Channel{Name: "p_01"})
+		proxy.LeadTo(other)
+		proxy.Restore()
+		isHeldBack := ContainElement(SatisfyAll(
+			HaveField("Channel", keys[0]),
+			HaveField("TimeRange.Start", telem.TimeStamp(0)),
+		))
+		stop = here.start(ctx, t)
+		here.arrive(ctx, other, keys[1:], 1, 2)
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(20 * time.Second).
+			Should(HaveField("Message", "1 path is not free on Lab"))
+		Expect(here.factory.Unsent(ctx)).To(isHeldBack)
+		stop()
+
+		By("Holding it back also after a restart of this Core")
+		here.reopen(ctx)
+		Expect(here.factory.Unsent(ctx)).To(isHeldBack)
+		here.store(ctx, keys, 3)
+		stop = here.start(ctx, t)
+		here.arrive(ctx, other, keys[1:], 1, 2, 3)
+		Expect(here.factory.Unsent(ctx)).To(isHeldBack)
+		stop()
+
+		By("Copying it once its path is free")
+		deleteChannel(ctx, other, held)
+		DeferCleanup(here.start(ctx, t))
+		here.arrive(ctx, other, keys, 1, 2, 3)
+		Eventually(here.factory.Unsent).WithArguments(ctx).
+			WithTimeout(20 * time.Second).
+			ShouldNot(isHeldBack)
+	})
+
+	It("Should send ranges to a rebuilt Core that gets no channel", func(
+		ctx SpecContext,
+	) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		backup := other.Backup(ctx)
+		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", wholeCore(through))))
+		arrives := func(name string) {
+			GinkgoHelper()
+			r := ranger.Range{Name: name, TimeRange: telem.NewRangeSeconds(1, 2)}
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Ranger.NewWriter(tx).Create(ctx, &r)
+			})).To(Succeed())
+			Eventually(func() error {
+				var held ranger.Range
+				return other.Ranger.NewRetrieve().
+					Where(ranger.MatchKeys(r.Key)).
+					Entry(&held).
+					Exec(ctx, other.DB)
+			}).WithTimeout(20 * time.Second).Should(Succeed())
+		}
+		arrives("Before")
+		proxy.Cut()
+		other = testutil.ServeRebuilt(ctx, "Lab", backup)
+		proxy.LeadTo(other)
+		proxy.Restore()
+		arrives("After")
+	})
 
 	It("Should write no channel there when nothing changed here", func(
 		ctx SpecContext,
@@ -1360,6 +1521,20 @@ var _ = Describe("Copy", func() {
 	})
 
 	Describe("Unsent", func() {
+		It("Should answer again and again while the progress saves", func(
+			ctx SpecContext,
+		) {
+			here.saveInterval = telem.Millisecond
+			here.reopen(ctx)
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+			here.arrive(ctx, other, keys, 1)
+			for range 2000 {
+				Expect(here.factory.Unsent(ctx)).To(HaveLen(1))
+			}
+		})
+
 		It("Should hold what the other Core does not have, also while stopped", func(
 			ctx SpecContext,
 		) {

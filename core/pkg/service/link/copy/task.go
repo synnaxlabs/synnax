@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"sync/atomic"
 	"time"
-	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -44,7 +43,7 @@ const (
 
 var (
 	// errChanged ends the copy when it must start again: the link leads to another Core
-	// than before, or the sources name other channels.
+	// than before, that Core was rebuilt, or the sources name other channels.
 	errChanged = errors.New("the target or the channels of the copy changed")
 	errSelf    = refuse(
 		"The link leads back to this Core, so the task copies nothing. " +
@@ -169,7 +168,7 @@ func (t *copyTask) onCommit(_ context.Context, c gorp.Commit) {
 // target is the Core that a copyTask copies to.
 type target struct {
 	name     string
-	cluster  uuid.UUID
+	id       remote.Identity
 	progress *progress
 	// placement is what the start did on the other Core. Its layout is not kept.
 	*placement
@@ -183,7 +182,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	defer t.copyRanges(ctx, there, to)()
+	defer t.copyRanges(ctx, there, to, func() { cancel(errChanged) })()
 	e, err := engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,
@@ -237,15 +236,17 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	return err
 }
 
-// copyRanges copies the ranges of this Core until the caller calls stop.
+// copyRanges copies the ranges of this Core until the caller calls stop. It calls
+// onChange when the link does not lead to the Core of to any more.
 func (t *copyTask) copyRanges(
 	ctx context.Context,
 	there *there,
 	to target,
+	onChange func(),
 ) (stop func()) {
 	return t.ranges.Start(ctx, ranges.Target{
-		Core: there.Core, ClusterKey: to.cluster, Name: to.name, Task: t.task,
-		Link: t.cfg.Link, From: t.cfg.From,
+		Core: there.Core, Identity: to.id, Name: to.name, Task: t.task,
+		Link: t.cfg.Link, From: t.cfg.From, OnChange: onChange,
 	})
 }
 
@@ -283,16 +284,16 @@ func (t *copyTask) prepare(
 	there *there,
 	name string,
 ) (target, error) {
-	cluster, err := there.ClusterKey(ctx)
+	id, err := there.Identity(ctx)
 	if err != nil {
 		return target{}, err
 	}
-	if cluster == there.here {
+	if id.ClusterKey == there.here {
 		return target{}, errSelf
 	}
-	to := target{name: name, cluster: cluster}
+	to := target{name: name, id: id}
 	if to.progress, err = t.progress.claim(
-		ctx, cluster, t.task, t.cfg, name,
+		ctx, id.ClusterKey, t.task, t.cfg, name,
 	); err != nil {
 		return target{}, err
 	}
@@ -300,51 +301,49 @@ func (t *copyTask) prepare(
 	if err != nil {
 		return target{}, err
 	}
-	copies, err := there.copies(ctx)
+	held, err := there.holdings(ctx, id.StoreKey)
 	if err != nil {
 		return target{}, err
 	}
+	unknown := to.progress.know(p.here, p.stored, held)
 	p.paired = to.progress.pairs()
-	unknown := to.progress.know(p.here, p.stored)
-	if err = there.plan(ctx, p, copies, unknown); err != nil {
+	if err = there.plan(ctx, p, held, unknown); err != nil {
 		return target{}, err
 	}
-	if err = there.update(ctx, p, copies); err != nil {
+	if err = there.update(ctx, p, held.copies); err != nil {
 		return target{}, err
 	}
 	if err = there.create(ctx, p); err != nil {
 		return target{}, err
 	}
-	to.progress.pair(p.pairs())
-	to.placement, p.layout = p, nil
-	// The copies come first: a channel of the progress with no copy counts as deleted.
 	made := set.New(lo.Map(p.channels, func(ch thereChannel, _ int) channel.Key {
 		return ch.Origin.Channel
 	})...)
-	to.progress.add(lo.Filter(unknown, func(c copied, _ int) bool {
-		_, ok := copies[c.Key()]
-		return ok || made.Contains(c.Key())
+	to.progress.begin(p.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
+		return lo.HasKey(held.copies, c.Key()) || made.Contains(c.Key())
 	}))
+	to.placement, p.layout = p, nil
 	return to, nil
 }
 
 // copiesOf returns the copies that the Core of to holds now. It returns errChanged when
-// the link leads to another Core.
+// the link leads to another Core, or that Core was rebuilt.
 func (t *copyTask) copiesOf(
 	ctx context.Context,
 	there *there,
 	to target,
 ) (map[channel.Key]writer.Copy, error) {
-	cluster, err := there.ClusterKey(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if cluster != to.cluster {
-		return nil, errChanged
-	}
 	held, err := there.copies(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// The identity comes after the copies, so held is what the Core of to holds.
+	id, err := there.Identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if id != to.id {
+		return nil, errChanged
 	}
 	to.progress.findDeleted(held)
 	copies := make(map[channel.Key]writer.Copy, len(to.here))
@@ -387,14 +386,14 @@ func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 	if len(to.taken) > 0 {
 		return true
 	}
-	copies, err := there.copies(ctx)
+	held, err := there.holdings(ctx, to.id.StoreKey)
 	if err != nil {
 		return true
 	}
-	if err = there.plan(ctx, p, copies, nil); err != nil {
+	if err = there.plan(ctx, p, held, nil); err != nil {
 		return true
 	}
-	if err = there.update(ctx, p, copies); err != nil {
+	if err = there.update(ctx, p, held.copies); err != nil {
 		return true
 	}
 	p.unlicensed, p.layout = to.unlicensed, nil
@@ -455,7 +454,7 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 			Message: message, Description: description,
 		}.Degraded())
 	}
-	refused := t.ranges.Refused(to.cluster)
+	refused := t.ranges.Refused(to.id.ClusterKey)
 	switch deleted := to.progress.deletedThere(); {
 	case s.Err != nil:
 		t.reportFailure(ctx, to.name, s.Err)

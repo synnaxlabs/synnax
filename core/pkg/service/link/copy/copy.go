@@ -338,14 +338,14 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 		Core: remote.NewCore(f.cfg.Link, cfg.Link), here: f.cfg.ClusterKey,
 	}
 	defer there.Close()
-	cluster, err := there.ClusterKey(ctx)
+	id, err := there.Identity(ctx)
 	if err != nil {
 		return Plan{}, err
 	}
-	if cluster == there.here {
+	if id.ClusterKey == there.here {
 		return Plan{}, errSelf
 	}
-	copies, err := there.copies(ctx)
+	held, err := there.holdings(ctx, id.StoreKey)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -357,12 +357,14 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 		return Plan{}, err
 	}
 	unknown := p.here
-	if known, ok := f.progress.find(cluster); ok {
-		if p.paired, unknown, err = known.next(ctx, cfg.Link, p.here); err != nil {
+	if known, ok := f.progress.find(id.ClusterKey); ok {
+		if p.paired, unknown, err = known.next(
+			ctx, cfg.Link, p.here, held,
+		); err != nil {
 			return Plan{}, err
 		}
 	}
-	if err = there.plan(ctx, p, copies, unknown); err != nil {
+	if err = there.plan(ctx, p, held, unknown); err != nil {
 		return Plan{}, err
 	}
 	return p.plan(), nil
@@ -382,17 +384,12 @@ type Unsent struct {
 // never reached the other Core copies nothing yet.
 func (f *Factory) Unsent(ctx context.Context) ([]Unsent, error) {
 	var unsent []Unsent
-	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		for _, p := range f.progress.all() {
-			found, err := p.unsent(ctx, snap)
-			if err != nil {
-				return err
-			}
-			unsent = append(unsent, found...)
+	for _, p := range f.progress.all() {
+		found, err := p.unsent(ctx)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	}); err != nil {
-		return nil, err
+		unsent = append(unsent, found...)
 	}
 	return unsent, nil
 }

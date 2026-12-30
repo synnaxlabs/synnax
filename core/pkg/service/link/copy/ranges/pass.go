@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/x/encoding/json"
@@ -82,8 +83,9 @@ type (
 	}
 )
 
-// errMoved is returned when another Core answers the link.
-var errMoved = errors.New("another Core answers this link now")
+// errMoved is returned when another Core answers the link, or the same one after it was
+// rebuilt.
+var errMoved = errors.New("the Core that answers this link changed")
 
 // edit holds what one range still needs on the other Core.
 type edit struct {
@@ -206,10 +208,10 @@ func (s *pass) colorKeys() []color.Key {
 }
 
 // readThere reads what the other Core has of what the ranges need, all at once. It
-// returns errMoved when it is not the Core of the progress.
+// returns errMoved when it is not the target any more.
 func (s *pass) readThere(ctx context.Context) error {
 	var (
-		cluster     uuid.UUID
+		id          remote.Identity
 		foundRanges ranges
 		foundLabels labels
 		foundColors colors
@@ -220,7 +222,7 @@ func (s *pass) readThere(ctx context.Context) error {
 		calls     errgroup.Group
 	)
 	calls.Go(func() (err error) {
-		cluster, err = s.to.Core.ClusterKey(ctx)
+		id, err = s.to.Core.Identity(ctx)
 		return err
 	})
 	calls.Go(func() (err error) {
@@ -254,7 +256,7 @@ func (s *pass) readThere(ctx context.Context) error {
 	if err := calls.Wait(); err != nil {
 		return err
 	}
-	if cluster != s.to.ClusterKey {
+	if id != s.to.Identity {
 		return errMoved
 	}
 	s.keepThere(foundRanges.Ranges, foundLabels.Labels, foundColors.Colors)

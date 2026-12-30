@@ -163,6 +163,13 @@ Details struct {
     link      link.Key        {
         @doc value "is the key of the link by which the task reached that Core."
     }
+    store     string          {
+        @doc value """
+            is the key of the store that held the samples of the other Core. That Core
+            has a new one, without the samples of the progress, after it was rebuilt
+            from a backup.
+        """
+    }
     start     telem.TimeStamp {
         @doc value """
             is the time from which on every sample to copy is sent or in the fills.
@@ -192,6 +199,12 @@ Details struct {
             task does not copy them.
         """
     }
+    lost      channel.Key[]   {
+        @doc value """
+            are the channels on this Core that the other Core lost when it was rebuilt
+            from a backup, and whose copy the task has not made again.
+        """
+    }
     deletes   Span[]          {
         @doc value "holds the deletes that the other Core has not made, oldest first."
     }
@@ -204,14 +217,14 @@ Details struct {
 
 PlannedProject struct {
     project project.Key? {
-        @doc value "is the project on this Core. Absent for the Global tier."
+        @doc value "is the project on this Core. Absent for Global."
     }
     there   uuid?        {
         @doc value """
             is the key of the project on the other Core. Absent when the start of the
-            task creates the project, and for the Global tier when no person picked a
-            project for it. The key of a project that is gone there, or that the user of
-            the link cannot see, stays until a person picks another one.
+            task creates the project, and for Global when no person picked a project for
+            it. The key of a project that is gone there, or that the user of the link
+            cannot see, stays until a person picks another one.
         """
     }
     name    string       {
