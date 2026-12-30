@@ -149,7 +149,7 @@ func (r *registry) clear(ctx context.Context) {
 	r.clearMu.Lock()
 	defer r.clearMu.Unlock()
 	r.mu.RLock()
-	isDue := r.unread != nil && len(r.blockers) == 0
+	isDue := false
 	r.mu.RUnlock()
 	if !isDue {
 		return
