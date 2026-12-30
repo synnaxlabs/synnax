@@ -398,7 +398,13 @@ describe("table clipboard", () => {
       const { retrieve } = result.current;
       await client.tables.dispatch(retrieve?.key ?? "", [
         ...Table.setFillColor(retrieve?.rows ?? [], ["e"], RED),
-        ...Table.Borders.set(retrieve?.rows ?? [], ["b"], "bottom", THICK),
+        ...Table.Borders.set(
+          retrieve?.rows ?? [],
+          Table.Merge.NONE,
+          ["b"],
+          "bottom",
+          THICK,
+        ),
       ]);
       await waitFor(() =>
         expect(cellOf(result.current.retrieve, "b")?.borders.bottom).toEqual(THICK),
@@ -467,8 +473,8 @@ describe("table clipboard", () => {
       const { key = "", rows = [] } = result.current.retrieve ?? {};
       const all = rows.flatMap(({ cells }) => cells.map(({ key }) => key));
       await client.tables.dispatch(key, [
-        ...Table.Borders.set(rows, all, "outside", SOLID),
-        ...Table.Borders.set(rows, ["i"], "left", SOLID),
+        ...Table.Borders.set(rows, Table.Merge.NONE, all, "outside", SOLID),
+        ...Table.Borders.set(rows, Table.Merge.NONE, ["i"], "left", SOLID),
       ]);
       const lines = () => cellOf(result.current.retrieve, "i")?.borders;
       await waitFor(() => expect(lines()?.left).toEqual(SOLID));
@@ -513,7 +519,7 @@ describe("table clipboard", () => {
         table.resizeRow({ key: rows[2].key, size: 50 }),
         table.resizeCol({ key: columns[2].key, size: 120 }),
         ...Table.setFillColor(rows, ["h", "i"], RED),
-        ...Table.Borders.set(rows, all, "outside", LINE),
+        ...Table.Borders.set(rows, Table.Merge.NONE, all, "outside", LINE),
       ]);
       await waitFor(() =>
         expect(
@@ -636,9 +642,7 @@ describe("table clipboard", () => {
         ["d"],
       );
       expect(ev.defaultPrevented).toBe(true);
-      await waitFor(() =>
-        expect(onPaste).toHaveBeenCalledExactlyOnceWith(["d", "e"]),
-      );
+      await waitFor(() => expect(onPaste).toHaveBeenCalledExactlyOnceWith(["d", "e"]));
       expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("1"));
       expect(configOf(result.current.retrieve, "e")).toMatchObject(textCfg("2"));
     });
@@ -725,10 +729,9 @@ describe("table clipboard", () => {
     });
 
     it("takes no block past the limit", async () => {
-      const { result, ev, onPaste } = await pasteText(
-        { [TEXT]: "x\n".repeat(5_001) },
-        ["d"],
-      );
+      const { result, ev, onPaste } = await pasteText({ [TEXT]: "x\n".repeat(5_001) }, [
+        "d",
+      ]);
       expect(ev.defaultPrevented).toBe(true);
       expect(onPaste).not.toHaveBeenCalled();
       expect(result.current.retrieve?.rows).toHaveLength(3);

@@ -1,0 +1,575 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { table } from "@synnaxlabs/client";
+import type { direction } from "@synnaxlabs/x";
+import { describe, expect, it } from "vitest";
+
+import { insert } from "@/table/insert";
+import { Merge } from "@/table/merge";
+import { Move } from "@/table/move";
+
+const LETTERS = "ABCDEFGH";
+
+// Each cell is its text. One that starts with a mark and a colon is part of a merged
+// cell: "f:Fuel", "f:", "f:". A number is a setpoint with that channel, and "sp" one
+// with none.
+const tableOf = (rows: string[][]): table.Table =>
+  table.tableZ.parse({
+    key: "00000000-0000-4000-8000-000000000001",
+    name: "t",
+    columns: rows[0].map((_, x) => ({ key: LETTERS[x], size: 60 })),
+    rows: rows.map((cells, y) => ({
+      key: `${y + 1}`,
+      size: 40,
+      cells: cells.map((cell, x) => {
+        const [text, merge] = cell.split(":").reverse();
+        const isSetpoint = text === "sp" || /^\d+$/.test(text);
+        return {
+          key: `${LETTERS[x]}${y + 1}`,
+          merge,
+          config: isSetpoint
+            ? { variant: "setpoint", commandChannel: text === "sp" ? 0 : Number(text) }
+            : { variant: "text", value: text },
+        };
+      }),
+    })),
+  });
+
+const textOf = ({ config }: table.Cell): string => {
+  if (config.variant === "text") return config.value;
+  if (config.variant !== "setpoint") return config.variant;
+  return config.commandChannel === 0 ? "sp" : `${config.commandChannel}`;
+};
+
+// Draws a table as a person sees it. A merged cell shows its size, and "<" is a cell
+// that it covers.
+const draw = (t: table.Table): string[][] => {
+  const merges = Merge.mergesOf(t);
+  return t.rows.map(({ cells }) =>
+    cells.map((cell) => {
+      if (Merge.isCovered(merges, cell.key)) return "<";
+      const merged = merges.get(cell.key);
+      if (merged == null) return textOf(cell);
+      const { start, end } = merged;
+      return `${textOf(cell)} ${end.x - start.x + 1}x${end.y - start.y + 1}`;
+    }),
+  );
+};
+
+// Checks what an edit gives, that no mark is left on a cell that shows alone, and that
+// its undo gives back the start.
+const expectAfter = (
+  t: table.Table,
+  actions: table.Action[],
+  expected: string[][],
+): table.Table => {
+  const { next, inverse } = table.reduceAll(t, actions);
+  expect(draw(next)).toEqual(expected);
+  const merges = Merge.mergesOf(next);
+  const marked = next.rows.flatMap(({ cells }) => cells.filter((c) => c.merge != null));
+  expect(marked.map(({ key }) => key).filter((key) => !merges.has(key))).toEqual([]);
+  expect(table.reduceAll(next, inverse).next).toEqual(t);
+  return next;
+};
+
+const settled = (
+  t: table.Table,
+  actions: table.Action[],
+  expected: string[][],
+): table.Table => expectAfter(t, Merge.settle(t, actions), expected);
+
+const moved = (
+  t: table.Table,
+  dir: direction.Direction,
+  indices: number[],
+  to: number,
+  expected: string[][],
+): table.Table => {
+  const move = { indices, to };
+  const { to: landing } = Move.landingOf(t, dir, move);
+  return settled(t, Move.actionsOf(t, dir, { ...move, to: landing }), expected);
+};
+
+const setText = (key: string, value: string): table.Action =>
+  table.setCell({
+    cell: { key, config: table.cellConfigZ.parse({ variant: "text", value }) },
+  });
+
+const eraseOf = (...cells: string[]): table.Action =>
+  table.eraseCells({ cells, template: { variant: "text" } });
+
+const RED = { type: "fixed", value: [255, 0, 0, 255] } as const;
+const RIGHT = { x: "right", y: "center" } as const;
+
+const cellOf = ({ rows }: table.Table, key: string): table.Cell | undefined =>
+  rows.flatMap(({ cells }) => cells).find((c) => c.key === key);
+
+describe("merged cells", () => {
+  describe("what shows as one cell", () => {
+    it.each<[string, string[][], string[][]]>([
+      ["cells side by side", [["f:Fuel", "f:", ""]], [["Fuel 2x1", "<", ""]]],
+      ["cells below each other", [["f:Fuel"], ["f:"]], [["Fuel 1x2"], ["<"]]],
+      [
+        "a block",
+        [
+          ["f:Fuel", "f:"],
+          ["f:", "f:"],
+        ],
+        [
+          ["Fuel 2x2", "<"],
+          ["<", "<"],
+        ],
+      ],
+      ["no cells", [["f:", "f:"]], [[" 2x1", "<"]]],
+      ["an empty setpoint under a title", [["f:Fuel", "f:sp"]], [["Fuel 2x1", "<"]]],
+      [
+        "two groups side by side",
+        [["f:Fuel", "f:", "o:Ox", "o:"]],
+        [["Fuel 2x1", "<", "Ox 2x1", "<"]],
+      ],
+    ])("should merge %s", (_, cells, expected) => {
+      expect(draw(tableOf(cells))).toEqual(expected);
+    });
+
+    it.each<[string, string[][]]>([
+      ["one cell with a mark", [["f:Fuel", ""]]],
+      ["cells with a gap", [["f:Fuel", "", "f:"]]],
+      [
+        "cells that fill no rectangle",
+        [
+          ["f:Fuel", "f:"],
+          ["f:", ""],
+        ],
+      ],
+      ["a covered cell with text", [["f:Fuel", "f:x"]]],
+      ["a covered setpoint with a channel", [["f:Fuel", "f:9"]]],
+      ["content in a covered cell alone", [["f:", "f:Fuel"]]],
+    ])("should show each cell on its own for %s", (_, cells) => {
+      const t = tableOf(cells);
+      expect(Merge.mergesOf(t).size).toEqual(0);
+    });
+  });
+
+  describe("wholeOf", () => {
+    const at = (x: number, y: number) => ({ x, y });
+    const merges = Merge.mergesOf(
+      tableOf([
+        ["f:", "f:", "", ""],
+        ["", "o:", "o:", ""],
+        ["", "", "", ""],
+      ]),
+    );
+
+    it("should leave a block that meets no merged cell", () => {
+      const block = { start: at(0, 2), end: at(3, 2) };
+      expect(Merge.wholeOf(merges, block)).toBe(block);
+    });
+
+    it("should grow until it holds each merged cell that it meets", () => {
+      expect(Merge.wholeOf(merges, { start: at(0, 0), end: at(0, 1) })).toEqual({
+        start: at(0, 0),
+        end: at(2, 1),
+      });
+    });
+  });
+
+  describe("merge", () => {
+    it("should keep the content and the look of the first cell with content", () => {
+      const t = tableOf([["", "Fuel", "Ox", ""]]);
+      Object.assign(t.rows[0].cells[1], { fillColor: RED, align: RIGHT });
+      expect(Merge.lostIn(t, ["A1", "B1", "C1"]).map(({ x }) => x)).toEqual([2]);
+      const next = expectAfter(t, Merge.merge(t, ["A1", "B1", "C1"]), [
+        ["Fuel 3x1", "<", "<", ""],
+      ]);
+      expect(cellOf(next, "A1")).toMatchObject({ fillColor: RED, align: RIGHT });
+    });
+
+    it("should lose nothing when one cell has content", () => {
+      const t = tableOf([["", "Fuel", "sp"]]);
+      expect(Merge.lostIn(t, ["A1", "B1", "C1"])).toEqual([]);
+      const next = expectAfter(t, Merge.merge(t, ["A1", "B1", "C1"]), [
+        ["Fuel 3x1", "<", "<"],
+      ]);
+      expectAfter(next, Merge.unmerge(next, ["A1"]), [["Fuel", "", "sp"]]);
+    });
+
+    it("should take in a merged cell that the block holds whole", () => {
+      const t = tableOf([
+        ["f:Fuel", "f:"],
+        ["", ""],
+      ]);
+      expectAfter(t, Merge.merge(t, ["A1", "B1", "A2", "B2"]), [
+        ["Fuel 2x2", "<"],
+        ["<", "<"],
+      ]);
+    });
+
+    it.each<[string, string[]]>([
+      ["one cell", ["C1"]],
+      ["one merged cell", ["A1", "B1"]],
+      ["cells that are no block", ["A2", "C1"]],
+      ["a part of a merged cell", ["B1", "C1"]],
+    ])("should not merge %s", (_, cells) => {
+      const t = tableOf([
+        ["f:Fuel", "f:", ""],
+        ["", "", ""],
+      ]);
+      expect(Merge.merge(t, cells)).toEqual([]);
+      expect(Merge.lostIn(t, cells)).toEqual([]);
+    });
+  });
+
+  describe("unmerge", () => {
+    it.each(["A1", "B1"])("should take apart the merged cell that holds %s", (key) => {
+      const t = tableOf([["f:Fuel", "f:", "o:Ox", "o:"]]);
+      expect(Merge.canUnmerge(Merge.marksOf(t), [key])).toBe(true);
+      expectAfter(t, Merge.unmerge(t, [key]), [["Fuel", "", "Ox 2x1", "<"]]);
+    });
+
+    it("should take the marks off cells that do not show as one", () => {
+      const t = tableOf([["f:Fuel", "f:x"]]);
+      expect(Merge.canUnmerge(Merge.marksOf(t), ["B1"])).toBe(true);
+      expectAfter(t, Merge.unmerge(t, ["B1"]), [["Fuel", "x"]]);
+    });
+
+    it("should do nothing for a cell that shares no mark", () => {
+      const t = tableOf([["f:Fuel", "f:", ""]]);
+      expect(Merge.canUnmerge(Merge.marksOf(t), ["C1"])).toBe(false);
+      expect(Merge.unmerge(t, ["C1"])).toEqual([]);
+    });
+  });
+
+  describe("settle", () => {
+    const TITLE = tableOf([
+      ["f:Fuel", "f:", "f:", ""],
+      ["a", "b", "c", "d"],
+    ]);
+
+    it("should leave the actions on a table with no merged cell", () => {
+      const actions = [table.removeCol({ key: "A" })];
+      expect(Merge.settle(tableOf([["a", "b"]]), actions)).toBe(actions);
+    });
+
+    it.each<[string, number, string[][]]>([
+      [
+        "grow for a column inside it",
+        1,
+        [
+          ["Fuel 4x1", "<", "<", "<", ""],
+          ["a", "", "b", "c", "d"],
+        ],
+      ],
+      [
+        "stay for a column before it",
+        0,
+        [
+          ["", "Fuel 3x1", "<", "<", ""],
+          ["", "a", "b", "c", "d"],
+        ],
+      ],
+      [
+        "stay for a column after it",
+        3,
+        [
+          ["Fuel 3x1", "<", "<", "", ""],
+          ["a", "b", "c", "", "d"],
+        ],
+      ],
+    ])("should %s", (_, index, expected) => {
+      settled(TITLE, insert(TITLE, "x", { index, like: 1 }), expected);
+    });
+
+    it("should grow a tall merged cell for a row inside it", () => {
+      const t = tableOf([
+        ["f:Fuel", "a"],
+        ["f:", "b"],
+      ]);
+      settled(t, insert(t, "y", { index: 1, like: 0 }), [
+        ["Fuel 1x3", "a"],
+        ["<", ""],
+        ["<", "b"],
+      ]);
+    });
+
+    it("should shrink when a covered column goes", () => {
+      settled(
+        TITLE,
+        [table.removeCol({ key: "B" })],
+        [
+          ["Fuel 2x1", "<", ""],
+          ["a", "c", "d"],
+        ],
+      );
+    });
+
+    it("should pass the content and the look on when the first column goes", () => {
+      const t = structuredClone(TITLE);
+      Object.assign(t.rows[0].cells[0], { fillColor: RED, align: RIGHT });
+      const next = settled(
+        t,
+        [table.removeCol({ key: "A" })],
+        [
+          ["Fuel 2x1", "<", ""],
+          ["b", "c", "d"],
+        ],
+      );
+      expect(cellOf(next, "B1")).toMatchObject({ fillColor: RED, align: RIGHT });
+    });
+
+    it("should leave a normal cell when one column is left", () => {
+      settled(
+        TITLE,
+        [table.removeCol({ key: "A" }), table.removeCol({ key: "B" })],
+        [
+          ["Fuel", ""],
+          ["c", "d"],
+        ],
+      );
+    });
+
+    it("should pass the look on, but no content, when an erase takes the first column", () => {
+      const t = structuredClone(TITLE);
+      t.rows[0].cells[0].fillColor = RED;
+      const next = settled(
+        t,
+        [eraseOf("A1", "B1", "C1", "A2")],
+        [
+          [" 2x1", "<", ""],
+          ["b", "c", "d"],
+        ],
+      );
+      expect(cellOf(next, "B1")?.fillColor).toEqual(RED);
+    });
+
+    it("should come apart when a covered cell gets text", () => {
+      settled(
+        TITLE,
+        [setText("A1", "x"), setText("B1", "y")],
+        [
+          ["x", "y", "", ""],
+          ["a", "b", "c", "d"],
+        ],
+      );
+    });
+
+    it("should come apart, with no old content, when a paste takes a mark", () => {
+      const t = tableOf([["f:Fuel", "f:", "f:", "f:"]]);
+      const [, second] = t.rows[0].cells;
+      settled(
+        t,
+        [
+          setText("A1", "x"),
+          setText("B1", "y"),
+          ...Merge.unmark([{ x: 1, y: 0, row: "1", cell: second }]),
+        ],
+        [["x", "y", "", ""]],
+      );
+    });
+  });
+
+  describe("moves", () => {
+    it.each<[string, number, number, string[][]]>([
+      [
+        "its first column within it",
+        0,
+        2,
+        [
+          ["Fuel 3x1", "<", "<", "", ""],
+          ["b", "c", "a", "d", "e"],
+        ],
+      ],
+      [
+        "a covered column within it",
+        1,
+        2,
+        [
+          ["Fuel 3x1", "<", "<", "", ""],
+          ["a", "c", "b", "d", "e"],
+        ],
+      ],
+      [
+        "its first column out of it",
+        0,
+        3,
+        [
+          ["Fuel 2x1", "<", "", "", ""],
+          ["b", "c", "d", "a", "e"],
+        ],
+      ],
+      [
+        "a covered column out of it",
+        1,
+        4,
+        [
+          ["Fuel 2x1", "<", "", "", ""],
+          ["a", "c", "d", "e", "b"],
+        ],
+      ],
+      [
+        "a column with an empty cell into it",
+        4,
+        1,
+        [
+          ["Fuel 4x1", "<", "<", "<", ""],
+          ["a", "e", "b", "c", "d"],
+        ],
+      ],
+    ])("should keep a title for a move of %s", (_, from, to, expected) => {
+      const t = tableOf([
+        ["f:Fuel", "f:", "f:", "", ""],
+        ["a", "b", "c", "d", "e"],
+      ]);
+      moved(t, "x", [from], to, expected);
+    });
+
+    it("should move all of a title as one", () => {
+      const t = tableOf([["f:Fuel", "f:", "", "x"]]);
+      moved(t, "x", [0, 1], 2, [["", "x", "Fuel 2x1", "<"]]);
+    });
+
+    it.each<[number, string[][]]>([
+      [1, [["x", "Fuel 3x1", "<", "<"]]],
+      [2, [["Fuel 3x1", "<", "<", "x"]]],
+    ])(
+      "should land a column with content beside a title, not at %s",
+      (to, expected) => {
+        moved(tableOf([["f:Fuel", "f:", "f:", "x"]]), "x", [3], to, expected);
+      },
+    );
+
+    it("should not land a part of a tall merged cell in a title, also an empty one", () => {
+      const t = tableOf([
+        ["f:Fuel", "f:", "", "g:"],
+        ["", "", "", "g:"],
+      ]);
+      moved(t, "x", [3], 1, [
+        [" 1x2", "Fuel 2x1", "<", ""],
+        ["<", "", "", ""],
+      ]);
+    });
+
+    it("should find a place that cuts no title in any row", () => {
+      const t = tableOf([
+        ["f:Fuel", "f:", "f:", "", "x"],
+        ["", "o:Ox", "o:", "o:", "y"],
+      ]);
+      moved(t, "x", [4], 2, [
+        ["x", "Fuel 3x1", "<", "<", ""],
+        ["y", "", "Ox 3x1", "<", "<"],
+      ]);
+    });
+
+    it("should let the first column of one title join another", () => {
+      const t = tableOf([["f:Fuel", "f:", "f:", "o:Ox", "o:", "o:"]]);
+      moved(t, "x", [0], 3, [["Fuel 2x1", "<", "Ox 4x1", "<", "<", "<"]]);
+    });
+
+    it("should keep a tall label for a move of rows", () => {
+      const t = tableOf([
+        ["f:Fuel", "a"],
+        ["f:", "b"],
+        ["x", "c"],
+      ]);
+      moved(t, "y", [2], 1, [
+        ["x", "c"],
+        ["Fuel 1x2", "a"],
+        ["<", "b"],
+      ]);
+    });
+  });
+
+  describe("two people at once", () => {
+    it("should show single cells, with all content, when a row and a column cross", () => {
+      const t = tableOf([
+        ["f:Fuel", "f:"],
+        ["f:", "f:"],
+      ]);
+      const row = Merge.settle(t, insert(t, "y", { index: 1, like: 0 }));
+      const column = Merge.settle(t, insert(t, "x", { index: 1, like: 0 }));
+      const { next } = table.reduceAll(t, [...row, ...column]);
+      expect(Merge.mergesOf(next).size).toEqual(0);
+      expect(textOf(next.rows[0].cells[0])).toEqual("Fuel");
+      const all = next.rows.flatMap(({ cells }) => cells.map(({ key }) => key));
+      expect(draw(table.reduceAll(next, Merge.merge(next, all)).next)).toEqual([
+        ["Fuel 3x3", "<", "<"],
+        ["<", "<", "<"],
+        ["<", "<", "<"],
+      ]);
+    });
+  });
+
+  it("should keep a valid table, and undo to the start, for any mix of edits", () => {
+    // The same numbers on each run, between 0 and 1.
+    let state = 7;
+    const random = (): number => {
+      state = (state * 48271) % 2147483647;
+      return state / 2147483647;
+    };
+    const below = (n: number): number => Math.floor(random() * n);
+    const start = tableOf([
+      ["f:Fuel", "f:", "f:", "o:Ox", "o:"],
+      ["g:Tall", "a", "b", "", "9"],
+      ["g:", "", "h:Box", "h:", ""],
+      ["c", "", "h:", "h:", "sp"],
+    ]);
+    const editOf = (t: table.Table): table.Action[] => {
+      const dir = below(2) === 0 ? "x" : "y";
+      const items = dir === "x" ? t.columns : t.rows;
+      const index = below(items.length);
+      const block = Merge.wholeOf(Merge.mergesOf(t), {
+        start: { x: 0, y: 0 },
+        end: { x: below(t.columns.length), y: below(t.rows.length) },
+      });
+      const cells = Merge.placesIn(t, block).map(({ cell }) => cell.key);
+      switch (below(7)) {
+        case 0:
+          return Merge.settle(t, insert(t, dir, { index, like: index }));
+        case 1:
+          if (items.length < 3) return [];
+          return Merge.settle(t, [
+            dir === "x"
+              ? table.removeCol({ key: items[index].key })
+              : table.removeRow({ key: items[index].key }),
+          ]);
+        case 2: {
+          const move = { indices: [index], to: below(items.length) };
+          const { to } = Move.landingOf(t, dir, move);
+          const actions = Move.actionsOf(t, dir, { ...move, to });
+          expect(Merge.cuts(t, actions)).toBe(false);
+          return Merge.settle(t, actions);
+        }
+        case 3:
+          return Merge.settle(t, [setText(cells[below(cells.length)], `t${index}`)]);
+        case 4:
+          return Merge.merge(t, cells);
+        case 5:
+          return Merge.unmerge(t, cells.slice(0, 1));
+        default:
+          return block.end.x < t.columns.length - 1 && block.end.y < t.rows.length - 1
+            ? Merge.settle(t, [eraseOf(...cells)])
+            : [];
+      }
+    };
+    let t = start;
+    const inverses: table.Action[][] = [];
+    for (let i = 0; i < 200; i++) {
+      const { next, inverse } = table.reduceAll(t, editOf(t));
+      expect(table.tableZ.parse(next)).toEqual(next);
+      const merges = Merge.mergesOf(next);
+      for (const { cells } of next.rows)
+        for (const { key, merge } of cells)
+          if (merge != null) expect(merges.has(key)).toBe(true);
+      inverses.push(inverse);
+      t = next;
+    }
+    for (const inverse of inverses.reverse()) t = table.reduceAll(t, inverse).next;
+    expect(t).toEqual(start);
+  });
+});

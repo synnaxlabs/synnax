@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 import { DisconnectedError, type table } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { strings, unique } from "@synnaxlabs/x";
@@ -13,6 +14,7 @@ import { strings, unique } from "@synnaxlabs/x";
 import { Synnax } from "@/synnax";
 import type { ConfirmLosses, Loss } from "@/table/change";
 import { Drop } from "@/table/drop";
+import { Merge } from "@/table/merge";
 import { describeMissing, findByName, type Named } from "@/table/names";
 import {
   entryOf,
@@ -25,7 +27,7 @@ import {
   type TextCell,
 } from "@/table/paste/plan";
 import { targetsOf } from "@/table/paste/targets";
-import { type KeyParams, useRead, useSingleDispatch } from "@/table/queries";
+import { type KeyParams, useRead } from "@/table/queries";
 
 // A column copied whole in a spreadsheet can hold a million rows.
 const MAX_CELLS = 5_000;
@@ -72,7 +74,7 @@ export const useText = ({
 }: UseTextParams): ((text: string, selected: string[]) => void) => {
   const client = Synnax.use();
   const getCurrent = useRead({ key });
-  const dispatch = useSingleDispatch({ key });
+  const dispatch = Merge.useDispatch({ key });
   const widthOf = Drop.useNameWidth();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
@@ -105,7 +107,9 @@ export const useText = ({
     // The table can change during the lookup or a question, so each step reads it.
     const planWith = (plan: Planner) => (): Plan | null => {
       const current = getCurrent();
-      return current == null ? null : plan(current, block, { selected, named, widthOf });
+      return current == null
+        ? null
+        : plan(current, block, { selected, named, widthOf });
     };
     const read = (plan: () => Plan | null) => () => plan()?.losses ?? [];
 
@@ -124,7 +128,7 @@ export const useText = ({
     const final = plan();
     if (final == null) return;
     const { actions, cells, missing } = final;
-    if (actions.length > 0) dispatch(actions);
+    dispatch(actions);
     onPaste?.(cells);
     if (missing.length === 0) return;
     warn(

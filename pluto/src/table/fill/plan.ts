@@ -15,6 +15,7 @@ import { Cell } from "@/table/cells";
 import { namesAfter, textAfter } from "@/table/fill/series";
 import { clearCopy, ENDS, type Growth, insert } from "@/table/insert";
 import { blockOf, layoutOf } from "@/table/layout";
+import { Merge } from "@/table/merge";
 import { type Copy, place } from "@/table/place";
 import type { Preview } from "@/table/preview";
 
@@ -37,6 +38,8 @@ export interface Plan {
   actions: table.Action[];
   /** The table with the rows and columns that the fill adds. */
   grown: table.Table;
+  /** The merged cells after the fill. */
+  merges: Merge.Merges;
   cells: PlannedCell[];
   /** The names of the channels that could fit, for the caller to look up. */
   names: string[];
@@ -197,6 +200,9 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const missing = new Map<string, string[]>();
   const cells: PlannedCell[] = [];
   const copies: Copy[] = [];
+  const merges = Merge.mergesOf(t);
+  const chosen = new Set(selected);
+  const copied: Merge.Copied[] = [];
 
   for (let lane = start[across]; lane <= end[across]; lane++) {
     const line = Array.from({ length }, (_, i) => {
@@ -227,6 +233,9 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
       // A column never grows past the one that it repeats, whose width a person set.
       const { size: like } = t.columns[at(lane, start[dir] + from).x];
       const { minWidth = 0 } = Cell.REGISTRY[config.variant];
+      const merged = merges.get(source.key);
+      const isWhole = merged?.cells.every((key) => chosen.has(key)) === true;
+      copied.push({ mark: isWhole ? merged?.mark : undefined, copy: cycle });
       copies.push({
         x,
         y,
@@ -242,9 +251,19 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
       });
     }
   }
-  return {
-    actions: [...added, ...place(grown, copies)],
+  const marks = Merge.remark(
+    copied,
+    (mark) => t.rows.flatMap((row) => row.cells.filter((c) => c.merge === mark)).length,
+  );
+  const placed = place(
     grown,
+    copies.map((copy, i) => ({ ...copy, merge: marks[i] })),
+  );
+  return {
+    actions: [...added, ...placed],
+    grown,
+    merges:
+      merges.size === 0 ? merges : Merge.mergesOf(table.reduceAll(grown, placed).next),
     cells,
     names: [...names],
     missing: [...missing.values()],

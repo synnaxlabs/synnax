@@ -26,6 +26,8 @@ export { useFreeze } from "@/table/freeze";
 export * from "@/table/Icons";
 export * from "@/table/layout";
 export { Menu } from "@/table/menu";
+export { Merge } from "@/table/merge";
+export { useMergeCells } from "@/table/mergeCells";
 export type { ChooseList, NameList } from "@/table/paste/useText";
 export * from "@/table/queries";
 export { Scope } from "@/table/scope";

@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Table } from "@/table";
 import { Borders } from "@/table/borders";
+import { Merge } from "@/table/merge";
 
 const line = (l: Partial<table.Line> = {}): table.Line => table.lineZ.parse(l);
 
@@ -46,8 +47,8 @@ const createRows = (
     })),
   }));
 
-const ON = { gridlines: true, indicators: false };
-const OFF = { gridlines: false, indicators: false };
+const ON = { gridlines: true, indicators: false, merges: Merge.NONE };
+const OFF = { ...ON, gridlines: false };
 const SIZES = { x: [100, 50], y: [40, 30] };
 const SQUARE: Borders.Corners = {
   topLeft: 0,

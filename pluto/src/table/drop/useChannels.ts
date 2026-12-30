@@ -15,7 +15,8 @@ import { Synnax } from "@/synnax";
 import type { ConfirmLosses } from "@/table/change";
 import { planOf, type PlanOptions } from "@/table/drop/plan";
 import { useNameWidth } from "@/table/drop/useNameWidth";
-import { useRead, useSingleDispatch } from "@/table/queries";
+import { Merge } from "@/table/merge";
+import { useRead } from "@/table/queries";
 
 export interface UseChannelsParams {
   /** Without it, a drop does nothing. */
@@ -37,7 +38,7 @@ export const useChannels = ({
 ) => void) => {
   const client = Synnax.use();
   const getCurrent = useRead();
-  const dispatch = useSingleDispatch();
+  const dispatch = Merge.useDispatch();
   const widthOf = useNameWidth();
   const handleError = Status.useErrorHandler();
   return (keys, options) =>

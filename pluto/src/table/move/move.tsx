@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { table } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { type direction, math, xy } from "@synnaxlabs/x";
@@ -23,6 +24,7 @@ import { CSS } from "@/css";
 import { useDrag } from "@/table/drag";
 import { Frozen } from "@/table/frozen";
 import { Indicator } from "@/table/indicator";
+import { Merge } from "@/table/merge";
 import { transform } from "@/table/shift";
 import { offsetOf, type Sized } from "@/table/sizing";
 
@@ -32,7 +34,12 @@ export interface Plan {
   indices: number[];
   /** Where the moved ones start once they land, counted among the rest. */
   to: number;
+  /** The merged cells once the moved ones land, when the move changes any. */
+  merges?: Merge.Merges;
 }
+
+/** Where a move lands, and the merged cells after it. */
+export interface Landing extends Pick<Plan, "to" | "merges"> {}
 
 /** A move, and how far it slides each row or column to show where it lands. */
 export interface Preview extends Plan {
@@ -50,6 +57,8 @@ export interface UseDirectionProps {
   ref: RefObject<HTMLElement | null>;
   /** The size of the first columns and rows that stay in view, in px. */
   frozen: xy.XY;
+  /** @returns where a move lands, which can be beside the place it asks for. */
+  land: (move: Plan) => Landing;
   /**
    * Called on release with the finished move, resolved against the latest items. Escape
    * and a lost pointer drop the move.
@@ -68,24 +77,23 @@ export interface UseDirectionReturn {
 
 // Held is a move by the keys of what it carries, so it survives the items changing
 // under it.
-interface Held {
+interface Held extends Landing {
   keys: string[];
-  to: number;
 }
 
 const indicesOf = (items: Sized[], keys: string[]): number[] =>
   items.flatMap((item, i) => (keys.includes(item.key) ? [i] : []));
 
 // resolve returns where the held items sit in items, or null when none are left.
-const resolve = (items: Sized[], { keys, to }: Held): Plan | null => {
+const resolve = (items: Sized[], { keys, to, merges }: Held): Plan | null => {
   const indices = indicesOf(items, keys);
   if (indices.length === 0) return null;
-  return { indices, to: Math.min(to, items.length - indices.length) };
+  return { indices, to: Math.min(to, items.length - indices.length), merges };
 };
 
-// landing returns where the moved items land when their leading edge sits at pos: the
+// placeAt returns where the moved items go when their leading edge sits at pos: the
 // number of the rest whose midpoint, with the moved ones lifted out, lies before pos.
-const landing = (sizes: number[], indices: number[], pos: number): number => {
+const placeAt = (sizes: number[], indices: number[], pos: number): number => {
   let to = 0;
   let edge = 0;
   for (const [i, size] of sizes.entries()) {
@@ -110,16 +118,20 @@ export const useDirection = ({
   selected,
   ref,
   frozen,
+  land,
   onMove,
 }: UseDirectionProps): UseDirectionReturn => {
   const [held, setHeld] = useState<Held | null>(null);
   const itemsRef = useSyncedRef(items);
   const selectedRef = useSyncedRef(selected);
   const onMoveRef = useSyncedRef(onMove);
+  const landRef = useSyncedRef(land);
   const heldRef = useRef<Held | null>(null);
   const pressedRef = useRef<{ key: string; keys: string[] }>({ key: "", keys: [] });
   // How far the pointer sits past the leading edge of the moved block.
   const grabRef = useRef(0);
+  // Where the pointer last asked for, so a new place is worked out only once.
+  const askedRef = useRef(0);
   const movedRef = useRef(false);
   const end = (): Held | null => {
     const last = heldRef.current;
@@ -144,7 +156,8 @@ export const useDirection = ({
       const before = indices.filter((i) => i < pressed);
       const edge = offsetOf(sizes, pressed) - math.sum(before.map((i) => sizes[i]));
       grabRef.current = at[dir] - edge;
-      heldRef.current = { keys, to: landing(sizes, indices, edge) };
+      askedRef.current = placeAt(sizes, indices, edge);
+      heldRef.current = { keys, to: askedRef.current };
       setHeld(heldRef.current);
       Cursor.setGlobalStyle("grabbing");
     },
@@ -155,15 +168,20 @@ export const useDirection = ({
       const move = resolve(items, current);
       if (move == null) return;
       const sizes = items.map((item) => item.size);
-      const to = landing(sizes, move.indices, at[dir] - grabRef.current);
-      if (to === current.to) return;
-      heldRef.current = { keys: current.keys, to };
+      const asked = placeAt(sizes, move.indices, at[dir] - grabRef.current);
+      if (asked === askedRef.current) return;
+      askedRef.current = asked;
+      const landing = landRef.current({ indices: move.indices, to: asked });
+      if (landing.to === current.to) return;
+      heldRef.current = { keys: current.keys, ...landing };
       setHeld(heldRef.current);
     },
     onEnd: () => {
       const last = end();
       const move = last == null ? null : resolve(itemsRef.current, last);
-      if (move != null) onMoveRef.current(move);
+      if (move == null) return;
+      // Another session can change the table after the last step of the drag.
+      onMoveRef.current({ ...move, ...landRef.current(move) });
     },
     onCancel: end,
   });
@@ -232,6 +250,39 @@ export const steps = ({ indices, to }: Plan): Array<{ from: number; to: number }
     ...all.filter((s) => s.from < s.to).reverse(),
     ...all.filter((s) => s.from > s.to),
   ];
+};
+
+/** @returns the actions that make a move of the rows (y) or the columns (x). */
+export const actionsOf = (
+  { rows, columns }: Record<"rows" | "columns", { key: string }[]>,
+  dir: direction.Direction,
+  move: Plan,
+): table.Action[] =>
+  steps(move).map(({ from, to }) =>
+    dir === "y"
+      ? table.moveRow({ key: rows[from].key, to })
+      : table.moveCol({ key: columns[from].key, to }),
+  );
+
+/**
+ * @returns where a move lands: at the nearest place to the one it asks for that takes
+ * no merged cell apart. Beside the first row or column nothing comes between the cells
+ * of a merged cell, so there is always such a place.
+ */
+export const landingOf = (
+  t: table.Table,
+  dir: direction.Direction,
+  move: Plan,
+): Landing => {
+  if (Merge.mergesOf(t).size === 0) return { to: move.to };
+  const { length } = dir === "y" ? t.rows : t.columns;
+  const places = Array.from({ length: length - move.indices.length + 1 }, (_, i) => i);
+  places.sort((a, b) => Math.abs(a - move.to) - Math.abs(b - move.to));
+  const cuts = (to: number): boolean =>
+    Merge.cuts(t, actionsOf(t, dir, { ...move, to }));
+  const to = places.find((to) => !cuts(to)) ?? 0;
+  const actions = Merge.settle(t, actionsOf(t, dir, { ...move, to }));
+  return { to, merges: Merge.mergesOf(table.reduceAll(t, actions).next) };
 };
 
 export interface OverlayProps {

@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 import { table } from "@synnaxlabs/client";
 import { csv, type xy } from "@synnaxlabs/x";
 
@@ -14,6 +15,7 @@ import { Cell } from "@/table/cells";
 import type { Loss } from "@/table/change";
 import { Drop } from "@/table/drop";
 import { growTo } from "@/table/insert";
+import { Merge } from "@/table/merge";
 import type { Named } from "@/table/names";
 import { type BlockCell, targetsOf } from "@/table/paste/targets";
 import { type Need, widen } from "@/table/sizing";
@@ -97,6 +99,7 @@ export const planOf = (
     Math.max(0, ...targets.map(({ y }) => y + 1)),
     Math.max(0, ...targets.map(({ x }) => x + 1)),
   );
+  const merges = Merge.mergesOf(grown);
   const names = new Set<string>();
   const missing = new Set<string>();
   const losses: Loss[] = [];
@@ -110,7 +113,8 @@ export const planOf = (
       changes.push(table.setCell({ cell: { key, config: next } }));
       if (lost.length > 0) losses.push({ x, y, lost });
       if (next.variant === config.variant) return;
-      needs.push({ x, width: Cell.REGISTRY[next.variant].minWidth ?? 0 });
+      const { minWidth: width = 0 } = Cell.REGISTRY[next.variant];
+      needs.push(Merge.needOf(merges, grown.columns, key, { x, width }));
     };
     if (config.variant === "text") {
       hasText ||= text !== "";

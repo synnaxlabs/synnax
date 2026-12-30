@@ -11,7 +11,7 @@ import { table } from "@synnaxlabs/client";
 import { direction, id, type location, math } from "@synnaxlabs/x";
 
 import { Cell } from "@/table/cells";
-import { setCellLine } from "@/table/format";
+import { lookOf, setCellLine } from "@/table/format";
 
 const SIZES: Record<direction.Direction, number> = {
   x: table.columnZ.parse({}).size,
@@ -42,16 +42,16 @@ export interface InsertOptions {
 export const clearCopy = (config: Cell.Config): Cell.Config =>
   Cell.clearChannelFacts(Cell.clearContent(config));
 
-const copyCell = (
-  { config, fillColor, borders, align }: table.Cell,
-  sides: readonly location.Outer[],
-): table.Cell => ({
+// A copy leaves out the mark of a merged cell, so a new row or column joins one only
+// when it goes inside it.
+const copyCell = (cell: table.Cell, sides: readonly location.Outer[]): table.Cell => ({
   key: id.create(),
-  config,
-  fillColor,
-  align,
+  config: cell.config,
+  ...lookOf(cell),
   borders: Object.fromEntries(
-    sides.flatMap((side) => (borders[side] == null ? [] : [[side, borders[side]]])),
+    sides.flatMap((side) =>
+      cell.borders[side] == null ? [] : [[side, cell.borders[side]]],
+    ),
   ),
 });
 

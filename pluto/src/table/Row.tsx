@@ -19,6 +19,7 @@ import type { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import type { Frozen } from "@/table/frozen";
 import { Indicator } from "@/table/indicator";
+import { Merge } from "@/table/merge";
 import { useRowCells, useSingleDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
 
@@ -48,6 +49,8 @@ export interface RowProps extends Pick<
   top?: number;
   /** Where each column stays in view, if it does. */
   lefts?: Frozen.Places;
+  /** The cells that are part of a merged cell, when the row has any. */
+  merged?: Merge.DrawnCells;
 }
 
 export const Row = memo(
@@ -69,6 +72,7 @@ export const Row = memo(
     colShifts,
     top: stay,
     lefts,
+    merged,
   }: RowProps): ReactElement => {
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
@@ -105,43 +109,90 @@ export const Row = memo(
             stay={stay}
           />
         )}
-        {cells.map(({ key, config, fillColor, align }, i) => (
-          <VariantCell
-            key={key}
-            row={itemKey}
-            column={columns[i].key}
-            cellKey={key}
-            config={config}
-            fillColor={fillColor}
-            align={align}
-            width={columns[i].size}
-            height={size}
-            borderRadius={borderRadii[i]}
-            bottomInset={bottomInsets[i]}
-            shiftX={colShifts?.[i] ?? 0}
-            shiftY={shift}
-            left={lefts?.[i]}
-            top={stay}
-          />
-        ))}
+        {cells.map(({ key, config, fillColor, align }, i) => {
+          const drawn = merged?.get(key);
+          const place = {
+            cellKey: key,
+            width: columns[i].size,
+            height: size,
+            borderRadius: borderRadii[i],
+            shiftX: colShifts?.[i] ?? 0,
+            shiftY: shift,
+            left: lefts?.[i],
+            top: stay,
+          };
+          if (drawn != null && drawn.content == null)
+            return <CoveredCell key={key} fillColor={drawn.fillColor} {...place} />;
+          return (
+            <VariantCell
+              key={key}
+              row={itemKey}
+              column={columns[i].key}
+              config={config}
+              fillColor={fillColor}
+              align={align}
+              bottomInset={bottomInsets[i]}
+              merged={drawn?.content}
+              {...place}
+            />
+          );
+        })}
       </tr>
     );
   },
 );
 Row.displayName = "Row";
 
-interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor" | "align"> {
-  row: string;
-  column: string;
+interface CoveredCellProps extends Pick<table.Cell, "fillColor"> {
   cellKey: string;
   width: number;
   height: number;
   borderRadius?: border.CrudeRadius;
-  bottomInset: number;
   shiftX: number;
   shiftY: number;
   left?: number;
   top?: number;
+}
+
+// CoveredCell renders the <td> of a cell that a merged cell covers. It shows only a part
+// of the fill and of the selection.
+const CoveredCell = memo(
+  ({
+    cellKey,
+    fillColor,
+    width,
+    height,
+    borderRadius,
+    shiftX,
+    shiftY,
+    left,
+    top,
+  }: CoveredCellProps): ReactElement => {
+    const selected = Selection.useIsMember(cellKey);
+    const resolve = Color.useResolve();
+    return (
+      <Cell.Cell
+        cellKey={cellKey}
+        box={box.construct(xy.ZERO, { width, height })}
+        borderRadius={borderRadius}
+        fill={resolve(fillColor)}
+        shift={{ x: shiftX, y: shiftY }}
+        left={left}
+        top={top}
+        selected={selected}
+      />
+    );
+  },
+);
+CoveredCell.displayName = "CoveredCell";
+
+interface VariantCellProps
+  extends CoveredCellProps, Pick<table.Cell, "config" | "fillColor" | "align"> {
+  row: string;
+  column: string;
+  bottomInset: number;
+  /** The place of the content, when the cell is the first one of a merged cell. */
+  merged?: Merge.Content;
 }
 
 // VariantCell renders the <td> of a cell, and in it the content of its variant. It
@@ -164,6 +215,7 @@ const VariantCell = memo(
     shiftY,
     left,
     top,
+    merged,
   }: VariantCellProps): ReactElement => {
     const selected = Selection.useIsMember(cellKey);
     const dispatch = useSingleDispatch();
@@ -172,9 +224,16 @@ const VariantCell = memo(
       aetherKey: cellKey,
       type: aetherTable.Cell.TYPE,
       schema: aetherTable.Cell.stateZ,
-      state: { row, column },
+      state: {
+        row,
+        column,
+        lastRow: merged?.last.row,
+        lastColumn: merged?.last.column,
+      },
     });
-    const b = box.construct(xy.ZERO, { width, height });
+    const area = Merge.useArea(merged);
+    const own = box.construct(xy.ZERO, { width, height });
+    const b = area == null ? own : box.construct(xy.ZERO, area);
     const shift = { x: shiftX, y: shiftY };
     const fill = resolve(fillColor);
     const handleChange = (next: table.CellConfig) => {
@@ -184,22 +243,23 @@ const VariantCell = memo(
     return (
       <Cell.Cell
         cellKey={cellKey}
-        box={b}
+        box={own}
         borderRadius={borderRadius}
         fill={fill}
         shift={shift}
         left={left}
         top={top}
+        merged={merged == null || area == null ? undefined : { ...merged, area }}
         selected={selected}
       >
         <Aether.Composite path={path}>
           <Spec.Content
             cellKey={cellKey}
             box={b}
-            borderRadius={borderRadius}
+            borderRadius={merged?.borderRadius ?? borderRadius}
             fill={fill}
             align={align}
-            bottomInset={bottomInset}
+            bottomInset={merged?.bottomInset ?? bottomInset}
             onChange={handleChange}
             {...config}
           />

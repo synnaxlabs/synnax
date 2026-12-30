@@ -1,0 +1,141 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { table } from "@synnaxlabs/client";
+
+import { Cell } from "@/table/cells";
+import { setCellMerge } from "@/table/format";
+import { boundsOf, countOf } from "@/table/layout";
+import {
+  clear,
+  give,
+  type Merged,
+  mergesOf,
+  type Place,
+  placesIn,
+  placesOf,
+  unmark,
+} from "@/table/merge/merge";
+
+/** What a list of actions does to the merged cells of a table. */
+interface Outcome {
+  /** The actions, and the ones that keep each merged cell right after them. */
+  actions: table.Action[];
+  /** Whether a merged cell comes apart because of a cell that cannot join it. */
+  cuts: boolean;
+}
+
+/** A merged cell from before an edit, with the cells that are still in it. */
+interface Kept {
+  mark: string;
+  cells: string[];
+}
+
+// movedBy returns whether a move carried the row or the column of a cell.
+const movedBy = (
+  actions: table.Action[],
+  { columns }: table.Table,
+): ((place: Place) => boolean) => {
+  const keys = new Set(
+    actions.flatMap((a) => {
+      if (a.type === "move_row") return [a.moveRow.key];
+      return a.type === "move_col" ? [a.moveCol.key] : [];
+    }),
+  );
+  return ({ row, x }) => keys.has(row) || keys.has(columns[x].key);
+};
+
+// stayingOf returns the cells that are still in their merged cell. When they fill no
+// rectangle, the ones that moved leave, except one that is between two that did not.
+const stayingOf = (places: Place[], isMoved: (place: Place) => boolean): Place[] => {
+  if (places.length === 0 || countOf(boundsOf(places)) === places.length) return places;
+  const still = places.filter((place) => !isMoved(place));
+  if (still.length === 0) return [];
+  const { start, end } = boundsOf(still);
+  return places.filter(
+    ({ x, y }) => x >= start.x && x <= end.x && y >= start.y && y <= end.y,
+  );
+};
+
+const isErasedBy = (actions: table.Action[], { cells }: Merged): boolean =>
+  actions.some(
+    (a) =>
+      a.type === "erase_cells" &&
+      cells.every((key) => a.eraseCells.cells.includes(key)),
+  );
+
+const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
+  const merges = new Set(mergesOf(t).values());
+  if (merges.size === 0) return { actions, cuts: false };
+  const edited = table.reduceAll(t, actions).next;
+  const isMoved = movedBy(actions, edited);
+  const before = placesOf(t);
+  const after = placesOf(edited);
+  const kept: Kept[] = [];
+  const changes: table.Action[] = [];
+  for (const merged of merges) {
+    const places = merged.cells.flatMap((key) => after.get(key) ?? []);
+    // The edit gave a mark to some of the cells, or took it. The rest are not merged.
+    if (places.some(({ cell }) => cell.merge !== merged.mark)) {
+      changes.push(...unmark(places.filter(({ cell }) => cell.merge === merged.mark)));
+      continue;
+    }
+    const staying = stayingOf(places, isMoved);
+    changes.push(...unmark(places.filter((place) => !staying.includes(place))));
+    if (staying.length === 0) continue;
+    kept.push({ mark: merged.mark, cells: staying.map(({ cell }) => cell.key) });
+    const [first] = staying.toSorted((a, b) => a.y - b.y || a.x - b.x);
+    const [key] = merged.cells;
+    if (first.cell.key === key || !Cell.isEmpty(first.cell.config)) continue;
+    const old = after.get(key);
+    const source = old ?? before.get(key);
+    if (source == null) continue;
+    // The look passes on also when the edit erased the content.
+    const { config } = isErasedBy(actions, merged) ? first.cell : source.cell;
+    changes.push(...give(first, { ...source.cell, config }));
+    if (old != null) changes.push(clear(key));
+  }
+
+  // A merged cell can wait for a cell that another one leaves in the same edit.
+  const left = table.reduceAll(edited, changes).next;
+  const ready = placesOf(left);
+  let cuts = false;
+  for (const { mark, cells } of kept) {
+    const places = cells.flatMap((key) => ready.get(key) ?? []);
+    const inside = placesIn(left, boundsOf(places));
+    const isWhole = inside.every(
+      ({ cell }, i) =>
+        (cell.merge == null || cell.merge === mark) &&
+        (i === 0 || Cell.isEmpty(cell.config)),
+    );
+    cuts ||= !isWhole;
+    changes.push(
+      ...(isWhole && inside.length > 1
+        ? inside.flatMap(({ row, cell }) => setCellMerge(row, cell, mark))
+        : unmark(places)),
+    );
+  }
+  return { actions: [...actions, ...changes], cuts };
+};
+
+/**
+ * @returns the actions of an edit, and the ones that keep each merged cell of the table
+ * right after it. A new row or column inside a merged cell joins it, and the content
+ * passes on when the first cell goes. A merged cell comes apart when a cell in it gets
+ * content of its own.
+ */
+export const settle = (t: table.Table, actions: table.Action[]): table.Action[] =>
+  resolve(t, actions).actions;
+
+/**
+ * @returns whether an edit takes a merged cell apart, because a cell with content or a
+ * part of another merged cell comes between its cells.
+ */
+export const cuts = (t: table.Table, actions: table.Action[]): boolean =>
+  resolve(t, actions).cuts;
