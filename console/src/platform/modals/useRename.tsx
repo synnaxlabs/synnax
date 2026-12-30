@@ -69,11 +69,7 @@ const Rename = ({
     <Modal.Frame>
       <Modal.Header icon={icon}>{title}</Modal.Header>
       <Modal.Body>
-        <Input.Item
-          helpText={error}
-          status={error != null ? "error" : "success"}
-          padHelpText
-        >
+        <Input.Item helpText={error} status={error != null ? "error" : "success"}>
           <Input.Text
             autoFocus
             placeholder={label}
