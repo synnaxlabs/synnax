@@ -96,7 +96,7 @@ const Connect = ({
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
           <Form.Sections>
-            <Device.NameSection />
+            <PlatformDevice.NameSection />
             <Form.Section title="Connection">
               <Address.Field
                 path={formPath.address}
