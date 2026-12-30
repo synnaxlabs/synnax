@@ -36,6 +36,8 @@ const (
 	// of them fits. The Driver splits a larger frame of several endpoints by its
 	// MAX_MESSAGE_SIZE, which must not be more than this limit.
 	defaultMessageSizeLimit = 32 << 20
+	// defaultRequestSizeLimit is the limit that the HTTP router has for a request.
+	defaultRequestSizeLimit = 4 << 20
 )
 
 // GRPCBranch is a Branch that serves gRPC traffic.
@@ -60,10 +62,16 @@ type GRPCBranch struct {
 	// [OPTIONAL] - Defaults to 20 seconds.
 	KeepaliveTimeout time.Duration
 	// MessageSizeLimit is the largest message in bytes that the Core reads from a
-	// client. A larger message fails its call.
+	// client. A larger message fails its call. Only a message with a bulk field, such
+	// as a write of a frame, can be larger than RequestSizeLimit.
 	//
 	// [OPTIONAL] - Defaults to 32 MiB.
 	MessageSizeLimit int
+	// RequestSizeLimit is the largest message in bytes that the Core decodes, without
+	// the bulk field of the message. A larger message fails its call.
+	//
+	// [OPTIONAL] - Defaults to 4 MiB.
+	RequestSizeLimit int
 	// ShutdownTimeout bounds how long Stop waits for the calls in flight to return.
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
@@ -93,7 +101,7 @@ func (g *GRPCBranch) Key() string { return "grpc" }
 // Init implements Branch.
 func (g *GRPCBranch) Init(ctx BranchContext) {
 	g.ins = ctx.Instrumentation
-	g.server = grpc.NewServer(
+	opts := []grpc.ServerOption{
 		g.credentials(ctx),
 		grpc.WaitForHandlers(true),
 		grpc.MaxConcurrentStreams(
@@ -113,7 +121,13 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 		grpc.ChainStreamInterceptor(
 			fgrpc.RecoveryStreamServerInterceptor(ctx.Instrumentation, ctx.FaultGuard),
 		),
-	)
+	}
+	g.server = grpc.NewServer(append(
+		opts,
+		fgrpc.LimitMessages(
+			cmp.Or(g.RequestSizeLimit, defaultRequestSizeLimit),
+		)...,
+	)...)
 	for _, t := range g.Transports {
 		t.BindTo(g.server)
 	}
