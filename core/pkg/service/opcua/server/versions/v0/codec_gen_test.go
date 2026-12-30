@@ -89,7 +89,7 @@ var _ = Describe("Codec", func() {
 				ClientTimeout:         telem.TimeSpan(5),
 				SecureChannelLifetime: telem.TimeSpan(6),
 				SessionTimeout:        telem.TimeSpan(7),
-				ReadNodeTimeout:       new(telem.TimeSpan(8)),
+				ReadNodeTimeout:       telem.TimeSpan(8),
 			}),
 			Entry("zero values", v0.Connection{
 				Endpoint:              "",
@@ -98,7 +98,7 @@ var _ = Describe("Codec", func() {
 				ClientTimeout:         telem.TimeSpan(0),
 				SecureChannelLifetime: telem.TimeSpan(0),
 				SessionTimeout:        telem.TimeSpan(0),
-				ReadNodeTimeout:       nil,
+				ReadNodeTimeout:       telem.TimeSpan(0),
 			}),
 		)
 	})
@@ -179,7 +179,7 @@ var _ = Describe("Codec", func() {
 					ClientTimeout:         telem.TimeSpan(9),
 					SecureChannelLifetime: telem.TimeSpan(10),
 					SessionTimeout:        telem.TimeSpan(11),
-					ReadNodeTimeout:       new(telem.TimeSpan(12)),
+					ReadNodeTimeout:       telem.TimeSpan(12),
 				},
 				Reads: []v0.Read{
 					{
@@ -211,7 +211,7 @@ var _ = Describe("Codec", func() {
 					ClientTimeout:         telem.TimeSpan(0),
 					SecureChannelLifetime: telem.TimeSpan(0),
 					SessionTimeout:        telem.TimeSpan(0),
-					ReadNodeTimeout:       nil,
+					ReadNodeTimeout:       telem.TimeSpan(0),
 				},
 				Reads:      []v0.Read{},
 				Writes:     []v0.Write{},
@@ -230,7 +230,7 @@ var _ = Describe("Codec", func() {
 					ClientTimeout:         telem.TimeSpan(9),
 					SecureChannelLifetime: telem.TimeSpan(10),
 					SessionTimeout:        telem.TimeSpan(11),
-					ReadNodeTimeout:       new(telem.TimeSpan(12)),
+					ReadNodeTimeout:       telem.TimeSpan(12),
 				},
 				Reads:      []v0.Read{},
 				Writes:     []v0.Write{},
@@ -324,7 +324,7 @@ func BenchmarkEncodeDecodeConnection(b *testing.B) {
 		ClientTimeout:         telem.TimeSpan(5),
 		SecureChannelLifetime: telem.TimeSpan(6),
 		SessionTimeout:        telem.TimeSpan(7),
-		ReadNodeTimeout:       new(telem.TimeSpan(8)),
+		ReadNodeTimeout:       telem.TimeSpan(8),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -404,7 +404,7 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 			ClientTimeout:         telem.TimeSpan(9),
 			SecureChannelLifetime: telem.TimeSpan(10),
 			SessionTimeout:        telem.TimeSpan(11),
-			ReadNodeTimeout:       new(telem.TimeSpan(12)),
+			ReadNodeTimeout:       telem.TimeSpan(12),
 		},
 		Reads: []v0.Read{
 			{
@@ -552,7 +552,7 @@ func FuzzDecodeConnection(f *testing.F) {
 			ClientTimeout:         telem.TimeSpan(5),
 			SecureChannelLifetime: telem.TimeSpan(6),
 			SessionTimeout:        telem.TimeSpan(7),
-			ReadNodeTimeout:       new(telem.TimeSpan(8)),
+			ReadNodeTimeout:       telem.TimeSpan(8),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -568,7 +568,7 @@ func FuzzDecodeConnection(f *testing.F) {
 			ClientTimeout:         telem.TimeSpan(0),
 			SecureChannelLifetime: telem.TimeSpan(0),
 			SessionTimeout:        telem.TimeSpan(0),
-			ReadNodeTimeout:       nil,
+			ReadNodeTimeout:       telem.TimeSpan(0),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -745,7 +745,7 @@ func FuzzDecodeServer(f *testing.F) {
 				ClientTimeout:         telem.TimeSpan(9),
 				SecureChannelLifetime: telem.TimeSpan(10),
 				SessionTimeout:        telem.TimeSpan(11),
-				ReadNodeTimeout:       new(telem.TimeSpan(12)),
+				ReadNodeTimeout:       telem.TimeSpan(12),
 			},
 			Reads: []v0.Read{
 				{
@@ -784,7 +784,7 @@ func FuzzDecodeServer(f *testing.F) {
 				ClientTimeout:         telem.TimeSpan(0),
 				SecureChannelLifetime: telem.TimeSpan(0),
 				SessionTimeout:        telem.TimeSpan(0),
-				ReadNodeTimeout:       nil,
+				ReadNodeTimeout:       telem.TimeSpan(0),
 			},
 			Reads:      []v0.Read{},
 			Writes:     []v0.Write{},
@@ -810,7 +810,7 @@ func FuzzDecodeServer(f *testing.F) {
 				ClientTimeout:         telem.TimeSpan(9),
 				SecureChannelLifetime: telem.TimeSpan(10),
 				SessionTimeout:        telem.TimeSpan(11),
-				ReadNodeTimeout:       new(telem.TimeSpan(12)),
+				ReadNodeTimeout:       telem.TimeSpan(12),
 			},
 			Reads:      []v0.Read{},
 			Writes:     []v0.Write{},
