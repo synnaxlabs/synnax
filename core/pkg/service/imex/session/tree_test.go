@@ -158,11 +158,11 @@ var _ = Describe("Tree files", func() {
 			change(body)
 		}
 		b = MustSucceed(json.Marshal(body, json.Deterministic(true)))
-		paths := []string{trip.Key.String(), "Alarms.Trip"}
+		text := strings.ReplaceAll(string(b), trip.Key.String(), "Alarms.Trip")
 		for _, s := range servicetext.Builtins() {
-			paths = append(paths, s.Key.String(), s.Name)
+			text = strings.ReplaceAll(text, s.Key.String(), s.Name)
 		}
-		return strings.NewReplacer(paths...).Replace(string(b))
+		return text
 	}
 	fileIn := func(in *group.Key, text string) session.File {
 		return session.File{
@@ -286,6 +286,7 @@ var _ = Describe("Tree files", func() {
 			stored := createLog(ctx, &feed.Key)
 			f := fileIn(nil, treeText(ctx, stored.ResourceID(), func(b map[string]any) {
 				b["channels"] = []any{}
+				delete(b, "text_style")
 			}))
 			p := MustSucceed(plan(ctx, f))
 			Expect(p.Records).To(BeEmpty())
