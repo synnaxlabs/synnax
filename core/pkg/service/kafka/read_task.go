@@ -708,7 +708,7 @@ func (rs *readRecords) convert(rec *kgo.Record, skip func(row, string)) bool {
 	}
 	samples, ok, err := rd.source.Decode(rec.Value)
 	if err != nil {
-		skip(r, "Record value: "+err.Error())
+		skip(r, "Record value: "+task.ErrorText(err))
 	} else if !ok {
 		skip(r, "Record value matches no message")
 	}
