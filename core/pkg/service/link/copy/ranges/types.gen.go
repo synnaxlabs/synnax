@@ -31,6 +31,10 @@ type Details struct {
 	// Each range up to it is on the other Core or in added. Absent before the walk. The
 	// highest key means that the walk ended.
 	Walked *ranger.Key `json:"walked,omitzero" msgpack:"walked,omitempty"`
+	// Ahead are the ranges after walked that the other Core has got already, because
+	// new ranges and parents do not wait for the walk. The walk passes over them, so
+	// one that a person deletes there stays deleted.
+	Ahead []ranger.Key `json:"ahead" msgpack:"ahead"`
 	// Added are the ranges that the other Core has not got yet.
 	Added []ranger.Key `json:"added" msgpack:"added"`
 	// Changed are the ranges that changed here since the other Core got them, in their

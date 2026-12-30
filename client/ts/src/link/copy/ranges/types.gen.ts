@@ -28,6 +28,12 @@ const detailsZSchema = z.object({
    * highest key means that the walk ended.
    */
   walked: ranger.keyZ.optional(),
+  /**
+   * ahead are the ranges after walked that the other Core has got already, because new
+   * ranges and parents do not wait for the walk. The walk passes over them, so one that
+   * a person deletes there stays deleted.
+   */
+  ahead: ranger.keyZ.array().default(() => []),
   /** added are the ranges that the other Core has not got yet. */
   added: ranger.keyZ.array().default(() => []),
   /**
