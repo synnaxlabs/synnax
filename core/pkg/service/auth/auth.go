@@ -64,7 +64,8 @@ func NextVersion(prev, now telem.TimeStamp) telem.TimeStamp { return max(now, pr
 // Authenticator checks proofs for one [Method].
 type Authenticator interface {
 	// Authenticate checks the proof and returns the identity it proves. It returns
-	// [ErrInvalidCredentials] when the proof matches no stored credential.
+	// [ErrInvalidCredentials] when the proof matches no stored credential, and
+	// [ErrAccountUnlinked] when it proves a provider account that no user is linked to.
 	Authenticate(ctx context.Context, proof Proof) (Identity, error)
 	// Version returns the [Identity.Version] of the credential in snap. It returns an
 	// error wrapping query.ErrNotFound when the authenticator holds no such credential,
