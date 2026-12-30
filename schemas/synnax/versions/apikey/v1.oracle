@@ -13,10 +13,6 @@ import "schemas/x/versions/telem/v0"
 Key = v0.Key
 
 APIKey struct extends v0.APIKey {
-    name          resource.Name   {
-        @doc value           "is a label that tells the subject's keys apart."
-        @validate min_length 1
-    }
     expires       telem.TimeStamp {
         @doc value "is when the key stops logging in. TimeStamp max means never."
     }
@@ -25,5 +21,9 @@ APIKey struct extends v0.APIKey {
             is the hash of the secret that the last rotation was sent with, in the
             format of hash, or empty. It logs in until a newer secret logs in.
         """
+    }
+    name          resource.Name   {
+        @doc value           "is a label that tells the subject's keys apart."
+        @validate min_length 1
     }
 }

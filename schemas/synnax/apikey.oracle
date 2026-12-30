@@ -39,6 +39,9 @@ APIKey struct {
     name          resource.Name   {
         @doc value "is a label that tells the subject's keys apart."
     }
+    created       telem.TimeStamp {
+        @doc value "is when the key's current secret was created."
+    }
     expires       telem.TimeStamp {
         @doc value "is when the key stops logging in. TimeStamp max means never."
     }
@@ -47,9 +50,6 @@ APIKey struct {
             is the hash of the secret that the last rotation was sent with, in the
             format of hash, or empty. It logs in until a newer secret logs in.
         """
-    }
-    created       telem.TimeStamp {
-        @doc value "is when the key's current secret was created."
     }
 
     @cpp omit
