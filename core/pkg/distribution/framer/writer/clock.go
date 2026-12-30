@@ -216,6 +216,8 @@ type clockWriter struct {
 	skipLacked func(cesium.ChannelKey) bool
 	// types holds the data type of each key of member.
 	types map[cesium.ChannelKey]telem.DataType
+	// units holds the key of the unit of each key of member that has one.
+	units map[cesium.ChannelKey]uint16
 }
 
 // readControl returns the skip of a Cesium call. For a session with gates, it reads

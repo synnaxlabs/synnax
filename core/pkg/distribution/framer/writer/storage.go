@@ -177,6 +177,7 @@ func (s *Service) clockWriters(
 		c := &clockWriter{
 			member: &groupMember{subject: cfg.ControlSubject, keys: keys[first]},
 			types:  typesOf(keys[first], byKey),
+			units:  unitsOf(keys[first], byKey),
 		}
 		c.entry = s.controls.groupEntry(byKey[first])
 		c.group = &group{entry: c.entry, source: source}
@@ -201,6 +202,23 @@ func typesOf(
 		types[k] = byKey[k].DataType
 	}
 	return types
+}
+
+// unitsOf returns the unit of each of keys that has one, from their records in byKey.
+func unitsOf(
+	keys []cesium.ChannelKey,
+	byKey map[cesium.ChannelKey]channel.Channel,
+) map[cesium.ChannelKey]uint16 {
+	var units map[cesium.ChannelKey]uint16
+	for _, k := range keys {
+		if unit := byKey[k].Unit; unit != 0 {
+			if units == nil {
+				units = make(map[cesium.ChannelKey]uint16, len(keys))
+			}
+			units[k] = unit
+		}
+	}
+	return units
 }
 
 // storedRecords returns the record of each of keys, which holds no free key, in the
@@ -310,12 +328,14 @@ func (s *Service) openShared(
 	var (
 		groups = make([]cesium.Group, len(ws))
 		types  = make(map[cesium.ChannelKey]telem.DataType)
+		units  = make(map[cesium.ChannelKey]uint16)
 	)
 	for i, c := range ws {
 		c.member.ready = make(chan struct{})
 		c.entry.join(c.member)
 		groups[i] = s.controls.storageGroup(cfg, c)
 		maps.Copy(types, c.types)
+		maps.Copy(units, c.units)
 	}
 	w, err := s.cfg.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Groups:     groups,
@@ -325,6 +345,7 @@ func (s *Service) openShared(
 		SkipsLate:  *cfg.SkipsLate,
 		Holder:     cfg.ControlSubject,
 		Types:      types,
+		Units:      units,
 	})
 	if err != nil {
 		s.controls.left.Add(1)
@@ -357,6 +378,7 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 			SkipsLate: *cfg.SkipsLate,
 			Holder:    cfg.ControlSubject,
 			Types:     c.types,
+			Units:     c.units,
 		}
 		wCfg.Groups = []cesium.Group{s.controls.storageGroup(cfg, c)}
 		w, err := s.cfg.TS.OpenWriter(ctx, wCfg)

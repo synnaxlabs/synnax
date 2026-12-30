@@ -15,8 +15,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -111,12 +113,13 @@ var _ = Describe("Unit", func() {
 			db     *gorp.DB
 			svc    *channel.Service
 			frames *distframer.Service
+			ts     *cesium.DB
 			rec    *Recorder[channel.Key, channel.Action]
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			dist := testutil.NewNode(ctx)
-			db, frames = dist.DB, dist.Framer
+			db, frames, ts = dist.DB, dist.Framer, dist.Storage.TS
 			cfg, _ := serviceConfig(ctx, dist, db)
 			svc = MustOpen(channel.OpenService(ctx, cfg))
 		})
@@ -226,18 +229,31 @@ var _ = Describe("Unit", func() {
 			})
 		})
 
-		It("Should let a writer open again after a change of the unit", func(
-			ctx SpecContext,
-		) {
+		It("Should store the samples of a later writer in the new unit, and leave the "+
+			"older samples as they are", func(ctx SpecContext) {
 			ch := create(ctx)
+			write := func(value float32) {
+				GinkgoHelper()
+				w := MustSucceed(frames.OpenWriter(ctx, distframer.WriterConfig{
+					ControlSubject: control.Subject{Key: "read", Name: "PT Read"},
+					Keys:           channel.Keys{ch.Key()},
+					ArrivalTimed:   new(true),
+				}))
+				Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(value)))).
+					To(BeTrue())
+				MustSucceed2(w.Commit())
+				Expect(w.Close()).To(Succeed())
+			}
+			write(1.5)
 			Expect(apply(ctx, ch.Key(), set("psi"))).To(BeEmpty())
-			w := MustSucceed(frames.OpenWriter(ctx, distframer.WriterConfig{
-				ControlSubject: control.Subject{Key: "read", Name: "PT Read"},
-				Keys:           channel.Keys{ch.Key()},
-				Start:          20 * telem.SecondTS,
-				ArrivalTimed:   new(true),
-			}))
-			Expect(w.Close()).To(Succeed())
+			write(20)
+			key := cesium.ChannelKey(ch.Key())
+			series := MustSucceed(ts.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
+			Expect(series).To(HaveLen(2))
+			Expect(series[0].Unit).To(Equal(uint16(channel.UnlabeledUnit)))
+			Expect(series[0].Unmarshal[float32]()).To(Equal([]float32{1.5}))
+			Expect(series[1].Unit).To(Equal(uint16(1)))
+			Expect(series[1].Unmarshal[float32]()).To(Equal([]float32{20}))
 		})
 
 		It("Should keep the unit of new samples when old ones get the same label", func(

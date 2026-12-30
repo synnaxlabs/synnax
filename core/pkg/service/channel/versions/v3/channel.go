@@ -50,6 +50,7 @@ func (c Channel) Distribution() channel.Channel {
 		Name:     c.Name,
 		DataType: c.DataType,
 		Virtual:  c.Virtual,
+		Unit:     uint16(c.Unit),
 	}
 }
 

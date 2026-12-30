@@ -118,7 +118,8 @@ A segment stores a `uint16` unit beside its data type. Cesium never reads its me
 - **Repair can lose it**: A repair finds the data type and clock of a segment that lost
   both records from the checksum of its blocks (`cesium/internal/place`). The unit stays
   out of the checksum, since a search over it would be 65,536 times longer.
-  `repairer.apply` writes 65535, and the repair report names the channel.
+  `repairer.apply` takes the unit from a later rewrite of the segment, if the log holds
+  one. Otherwise it writes 65535, and `synnax repair` lists the channel.
 - **API**: `WriterConfig` gets `Units`, beside `Types`. `telem.Series` in Go gets
   `Unit`, beside `Clock`. `DB.Units` returns each unit of a channel in a time range with
   the range it covers, and reads no samples, as `DB.Types` does (`cesium/channel.go`).
@@ -487,7 +488,7 @@ No automation reads a unit before phase 6, which adds the list that a label fix 
 | ----- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | 1     | Store a unit number with each segment              | `cesium`, `x/go/telem`                                                                                                                                                                | -          |
 | 2     | Give a channel a unit                              | `oracle`, `schemas`, `x/go/unit`, `x/ts/src/unit`, `core/pkg/service/channel`, `core/pkg/distribution/framer`, `core/pkg/api`, `client`, `console/src/feature/channel`, `docs/agents` | 1          |
-| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/transport`, `client`, `pluto/src/telem`, `site/docs`                                                                    | 2          |
+| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/service/sift`, `core/pkg/api`, `core/pkg/transport`, `arc/go`, `x/go/telem`, `client`, `pluto/src/telem`, `site/docs`   | 2          |
 | 4     | Keep units on the local bus of a Driver            | `oracle`, `x/cpp`, `client/cpp`, `driver`                                                                                                                                             | 3          |
 | 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                     | 3          |
 | 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                       | 4          |

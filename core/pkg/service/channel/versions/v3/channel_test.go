@@ -56,14 +56,20 @@ var _ = Describe("Channel", func() {
 		}, control.ConcurrencyShared, false),
 	)
 
-	It("Should give the distribution layer its key, name, type, and storage", func() {
-		Expect(virtual.Distribution()).To(Equal(channel.Channel{
-			RawKey:   virtual.RawKey,
-			Name:     "doubled",
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}))
-	})
+	It(
+		"Should give the distribution layer its key, name, type, storage, and unit",
+		func() {
+			ch := virtual
+			ch.Unit, ch.Units = 2, map[v3.UnitKey]string{0: "psi", 2: "bar"}
+			Expect(ch.Distribution()).To(Equal(channel.Channel{
+				RawKey:   virtual.RawKey,
+				Name:     "doubled",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Unit:     2,
+			}))
+		},
+	)
 
 	DescribeTable("Should differ in each field that Equals compares, unless excluded",
 		func(field string, edit func(*v3.Channel)) {
