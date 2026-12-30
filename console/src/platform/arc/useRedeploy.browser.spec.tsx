@@ -14,7 +14,6 @@ import { describe, expect, it } from "vitest";
 
 import { Arc } from "@/platform/arc";
 import { createArcBeforeUnits } from "@/platform/arc/testutil";
-import { Modals } from "@/platform/modals";
 import { awaitCommand, reportTaskRunning } from "@/platform/task/testutil";
 import { renderResourceMenu } from "@/platform/tree/testutil";
 
@@ -22,12 +21,9 @@ const client = createTestClient();
 const roles = new RoleClients(client);
 
 const renderMenu = async (a: arc.Arc, as: Synnax = client): Promise<void> => {
-  await renderResourceMenu(
-    <Modals.Stack>
-      <Arc.ContextMenu keys={[a.key]} onRename={() => {}} />
-    </Modals.Stack>,
-    { client: as },
-  );
+  await renderResourceMenu(<Arc.ContextMenu keys={[a.key]} onRename={() => {}} />, {
+    client: as,
+  });
 };
 
 const openDialog = async (a: arc.Arc): Promise<HTMLElement> => {

@@ -743,6 +743,10 @@ describe("Channel.Overview", () => {
         type: "automation",
         source: { mode: "text", text: { raw: `${ch.name} > 50psi -> ${high.name}` } },
       });
+      // The Core stores the channels of an automation a moment after the create.
+      await expect
+        .poll(async () => (await client.arcs.retrieve(a.key)).reads)
+        .toEqual([ch.key]);
       await renderOverview(ch.key);
       await fill(await findUnit(), "bar");
       await screen.findByText(/These automations and calculations change:$/);
