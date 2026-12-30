@@ -49,7 +49,10 @@ class CapturingBandStrip extends aether.Leaf<typeof bandStrip.stateZ> {
   }
 }
 
-const renderReadout = (config: Partial<table.ReadoutCellConfig>): RenderResult => {
+const renderReadout = (
+  config: Partial<table.ReadoutCellConfig>,
+  place?: location.XY,
+): RenderResult => {
   const [workerSide, mainSide] = aether.createMockPair();
   aether.render({
     worker: workerSide,
@@ -63,7 +66,7 @@ const renderReadout = (config: Partial<table.ReadoutCellConfig>): RenderResult =
       <table>
         <tbody>
           <tr>
-            <TestCell config={{ variant: "readout", ...config }} />
+            <TestCell config={{ variant: "readout", ...config }} align={place} />
           </tr>
         </tbody>
       </table>
@@ -212,14 +215,14 @@ describe("Cell.Readout", () => {
     const stateOf = async (
       sparkline: Partial<table.Sparkline>,
       config: Partial<table.ReadoutCellConfig> = {},
+      place?: location.XY,
     ): Promise<z.infer<typeof value.Value.z>> => {
       CapturingValue.states.length = 0;
       const defaults = table.readoutCellConfigZ.parse({ variant: "readout" }).sparkline;
-      renderReadout({
-        channel: 7,
-        ...config,
-        sparkline: { ...defaults, ...sparkline },
-      });
+      renderReadout(
+        { channel: 7, ...config, sparkline: { ...defaults, ...sparkline } },
+        place,
+      );
       await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(0));
       return value.Value.z.parse(CapturingValue.states.at(-1));
     };
@@ -230,13 +233,13 @@ describe("Cell.Readout", () => {
       expect(state.location).toEqual(location.CENTER);
     });
 
-    it("should place its value at its location only while visible", async () => {
-      const config = { location: location.TOP_RIGHT };
-      expect((await stateOf({}, config)).location).toEqual(location.CENTER);
-      const visible = await stateOf({ visible: true }, config);
-      expect(visible.location).toEqual(location.TOP_RIGHT);
-      expect((await stateOf({ visible: true })).location).toEqual(location.CENTER_LEFT);
-    });
+    it.each([false, true])(
+      "should place its value where the cell aligns it, visible %s",
+      async (visible) => {
+        const { location: place } = await stateOf({ visible }, {}, location.TOP_RIGHT);
+        expect(place).toEqual(location.TOP_RIGHT);
+      },
+    );
 
     it("should leave no room for units while visible", async () => {
       expect((await stateOf({}, { units: "psi" })).group?.units).toBe("psi");
@@ -362,10 +365,10 @@ describe("Cell.Readout", () => {
       return parsed.success ? xcolor.hex(parsed.data) : undefined;
     };
     const sent = (): Array<string | undefined> => {
-      const state = CapturingValue.states.at(-1);
+      const { fill, look } = value.Value.z.parse(CapturingValue.states.at(-1));
       const background = container.querySelector("td")?.style.backgroundColor;
-      expect(hex(state?.fill)).toBe(hex(background));
-      return [hex(state?.color), hex(background)];
+      expect(hex(fill)).toBe(hex(background));
+      return [hex(look.color), hex(background)];
     };
     await waitFor(() => expect(sent()).toEqual(["#111111", "#222222"]));
     await client.colors.dispatch(

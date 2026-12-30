@@ -8,56 +8,56 @@
 // included in the file licenses/APL.txt.
 
 import type { location } from "@synnaxlabs/x";
-import { Position as RFPosition } from "@xyflow/react";
+import { Position } from "@xyflow/react";
 
 const ORIENTATION_RF_POSITIONS: Record<
   location.Outer,
-  Record<location.Outer, RFPosition>
+  Record<location.Outer, Position>
 > = {
   left: {
-    left: RFPosition.Left,
-    right: RFPosition.Right,
-    top: RFPosition.Top,
-    bottom: RFPosition.Bottom,
+    left: Position.Left,
+    right: Position.Right,
+    top: Position.Top,
+    bottom: Position.Bottom,
   },
   right: {
-    left: RFPosition.Right,
-    right: RFPosition.Left,
-    top: RFPosition.Bottom,
-    bottom: RFPosition.Top,
+    left: Position.Right,
+    right: Position.Left,
+    top: Position.Bottom,
+    bottom: Position.Top,
   },
   top: {
-    left: RFPosition.Bottom,
-    right: RFPosition.Top,
-    top: RFPosition.Left,
-    bottom: RFPosition.Right,
+    left: Position.Bottom,
+    right: Position.Top,
+    top: Position.Left,
+    bottom: Position.Right,
   },
   bottom: {
-    left: RFPosition.Top,
-    right: RFPosition.Bottom,
-    top: RFPosition.Right,
-    bottom: RFPosition.Left,
+    left: Position.Top,
+    right: Position.Bottom,
+    top: Position.Right,
+    bottom: Position.Left,
   },
 };
 
 export const smart = (
   position: location.Outer,
   orientation: location.Outer,
-): RFPosition => ORIENTATION_RF_POSITIONS[orientation][position];
+): Position => ORIENTATION_RF_POSITIONS[orientation][position];
 
-export const swap = (position: RFPosition, bypass: boolean = false): RFPosition => {
+export const swap = (position: Position, bypass: boolean = false): Position => {
   if (bypass) return position;
   switch (position) {
-    case RFPosition.Left:
-      return RFPosition.Right;
-    case RFPosition.Right:
-      return RFPosition.Left;
-    case RFPosition.Top:
-      return RFPosition.Bottom;
-    case RFPosition.Bottom:
-      return RFPosition.Top;
+    case Position.Left:
+      return Position.Right;
+    case Position.Right:
+      return Position.Left;
+    case Position.Top:
+      return Position.Bottom;
+    case Position.Bottom:
+      return Position.Top;
     default:
-      return RFPosition.Top;
+      return Position.Top;
   }
 };
 

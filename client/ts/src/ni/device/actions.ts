@@ -19,15 +19,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/ni/device/actions.gen";
-import {
-  analogInputPortsZ,
-  analogOutputChannelsZ,
-  counterInputChannelsZ,
-  type Device,
-  digitalInputChannelsZ,
-  digitalOutputChannelsZ,
-  hardwareZ,
-} from "@/ni/device/types.gen";
+import { type Device, hardwareZ } from "@/ni/device/types.gen";
 import { rack } from "@/rack";
 
 const documentZ = z.object({
@@ -40,11 +32,6 @@ const documentZ = z.object({
   chassis: zod.nullToUndefined(niChassis.keyZ),
   hardware: zod.nullToUndefined(hardwareZ),
   identifier: zod.nullToUndefined(z.string()),
-  analogInput: analogInputPortsZ,
-  analogOutput: z.record(zod.uint16, analogOutputChannelsZ),
-  counterInput: z.record(zod.uint16, counterInputChannelsZ),
-  digitalInput: z.record(zod.uint16, digitalInputChannelsZ),
-  digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ),
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });

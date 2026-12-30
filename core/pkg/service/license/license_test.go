@@ -924,6 +924,18 @@ var _ = Describe("License", func() {
 			lic.Fingerprints = []string{"0000", fingerprint[0]}
 			MustSucceed(svc.Activate(ctx, sign(lic)))
 		})
+		It("should take the fingerprint of its config over that of the machine", func(
+			ctx SpecContext,
+		) {
+			fingerprint := license.Fingerprint{"a1", "2:b2"}
+			svc := open(ctx, license.ServiceConfig{Fingerprint: fingerprint})
+			Expect(svc.Retrieve().Fingerprint).To(Equal(fingerprint))
+			lic := newLicense()
+			lic.Fingerprints = []string{"a1"}
+			info := MustSucceed(svc.Activate(ctx, sign(lic)))
+			Expect(info.State).To(Equal(license.StateOk))
+			Expect(info.Fingerprint).To(Equal(fingerprint))
+		})
 		It("should hash each hardware address under both schemes", func() {
 			ifaces := MustSucceed(net.Interfaces())
 			addrs := make([]string, 0, len(ifaces))

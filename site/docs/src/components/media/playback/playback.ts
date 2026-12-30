@@ -78,9 +78,10 @@ export const start = (): void => {
     else playing.add(video);
     if (paint === 0 && playing.size > 0) paint = requestAnimationFrame(drawProgress);
   };
-  // Media events do not bubble.
-  document.addEventListener("play", onPlayback, { capture: true });
-  document.addEventListener("pause", onPlayback, { capture: true });
+  // Media events do not bubble. A load stops playback with an emptied event, not a
+  // pause event.
+  for (const type of ["play", "pause", "emptied"])
+    document.addEventListener(type, onPlayback, { capture: true });
 
   // The play, pause, and replay buttons work on any device. On a touch device, a tap
   // anywhere on the video plays and pauses it too.
@@ -102,9 +103,14 @@ export const start = (): void => {
   });
 
   // A video picks its source once, so a themed video reloads when the scheme changes.
+  // A load stops playback, so a playing video plays again.
   window.matchMedia(DARK).addEventListener("change", () => {
-    for (const video of document.querySelectorAll<HTMLVideoElement>("video"))
-      if (video.querySelector("source[media]") != null) video.load();
+    for (const video of document.querySelectorAll<HTMLVideoElement>("video")) {
+      if (video.querySelector("source[media]") == null) continue;
+      const paused = video.paused;
+      video.load();
+      if (!paused) video.play().catch(console.error);
+    }
   });
 
   document.addEventListener("astro:after-swap", () => {

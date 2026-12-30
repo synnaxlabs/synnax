@@ -30,6 +30,9 @@ import (
 
 // CommanderConfig is the configuration for creating a Commander.
 type CommanderConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Status answers the commands.
 	//

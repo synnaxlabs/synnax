@@ -21,7 +21,7 @@ export interface UseProps extends Pick<
 
 export interface UseReturn extends Pick<
   z.infer<typeof stateIndicator.stateZ>,
-  "key" | "unmatched" | "stale"
+  "key" | "unmatched" | "stale" | "received"
 > {}
 
 export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
@@ -30,5 +30,10 @@ export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
     type: stateIndicator.StateIndicator.TYPE,
     schema: stateIndicator.stateZ,
     props,
-    select: ({ key, unmatched, stale }) => ({ key, unmatched, stale }),
+    select: ({ key, unmatched, stale, received }) => ({
+      key,
+      unmatched,
+      stale,
+      received,
+    }),
   }).reported;

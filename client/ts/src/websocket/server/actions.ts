@@ -21,7 +21,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/websocket/server/actions.gen";
-import { type Server, serverZ } from "@/websocket/server/types.gen";
+import type { Server } from "@/websocket/server/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,
@@ -33,8 +33,6 @@ const documentZ = z.object({
   auth: httpAuth.authZ,
   headers: http.headerZ.array(),
   maxMessageSize: z.number(),
-  reads: serverZ.shape.reads,
-  writes: serverZ.shape.writes,
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });

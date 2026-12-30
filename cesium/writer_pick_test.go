@@ -76,27 +76,6 @@ func (l *clockLease) count() int {
 
 var errRootRefused = errors.New("root sync refused")
 
-// refuseRootSyncFS refuses the sync of its root while refuse is true.
-type refuseRootSyncFS struct {
-	xfs.FS
-	sub    bool
-	refuse *atomic.Bool
-}
-
-func (f refuseRootSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	// Open takes its root as the empty name, which is still the root.
-	f.FS, f.sub = sub, f.sub || name != ""
-	return f, err
-}
-
-func (f refuseRootSyncFS) SyncDir(name string) error {
-	if !f.sub && name == "" && f.refuse.Load() {
-		return errRootRefused
-	}
-	return f.FS.SyncDir(name)
-}
-
 // countFiles returns the number of files in dir of fs and in the directories below it.
 func countFiles(fs xfs.FS, dir string) int {
 	GinkgoHelper()
@@ -260,12 +239,7 @@ var _ = Describe("Picked clocks", func() {
 		key cesium.ChannelKey,
 	) []int64 {
 		GinkgoHelper()
-		read := MustSucceed(db.Read(ctx, tr, key)).Get(key)
-		out := make([]int64, 0, read.Len())
-		for _, s := range read.Series {
-			out = append(out, s.Unmarshal[int64]()...)
-		}
-		return out
+		return int64s(MustSucceed(db.Read(ctx, tr, key)), key)
 	}
 
 	It("Should keep one clock for 200 short writers of the same keys", func(
@@ -1084,7 +1058,7 @@ var _ = Describe("Picked clocks", func() {
 			ctx SpecContext,
 		) {
 			refuse := &atomic.Bool{}
-			fs = refuseRootSyncFS{FS: xfs.NewMem(), refuse: refuse}
+			fs = failWhile(xfs.NewMem(), rootSync, refuse, errRootRefused)
 			start(ctx)
 			create()
 			w := open(ctx, 10, d1)

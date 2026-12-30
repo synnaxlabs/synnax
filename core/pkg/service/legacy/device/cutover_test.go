@@ -159,28 +159,6 @@ var _ = Describe("Cutover", func() {
 		})
 	})
 
-	Describe("ReportPorts", func() {
-		It("Should name each port once, in order", func(ctx SpecContext) {
-			Expect(device.ReportPorts(
-				ctx, tx, stat, dev, []string{"DIO1", "AIN9", "DIO1"},
-			)).To(Succeed())
-			Expect(reports(ctx)).To(HaveExactElements(And(
-				HaveField("Name", dev.Name),
-				HaveField("Message", "Removed ports in the update"),
-				HaveField(
-					"Description",
-					"This device does not have these ports, so the "+
-						"update left them out: `AIN9`, `DIO1`.",
-				),
-			)))
-		})
-
-		It("Should do nothing with no ports", func(ctx SpecContext) {
-			Expect(device.ReportPorts(ctx, tx, stat, dev, nil)).To(Succeed())
-			Expect(reports(ctx)).To(BeEmpty())
-		})
-	})
-
 	Describe("Decode", func() {
 		DescribeTable("Should refuse a text that is not UTF-8",
 			func(change func(*device.Device)) {

@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -1015,8 +1014,8 @@ var _ = Describe("Edge task", func() {
 			)))
 			// The writer of a command closes at once, so its control state is brief.
 			subjects := make(chan control.Subject, 10)
-			DeferCleanup(controlSvc.OnChange(
-				func(_ context.Context, u distcontrol.Update) {
+			DeferCleanup(framerSvc.OnControlUpdate(
+				func(_ context.Context, u framer.ControlUpdate) {
 					for _, t := range u.Transfers {
 						if t.To != nil && t.To.Resource == cmdData[0].Key() {
 							subjects <- t.To.Subject

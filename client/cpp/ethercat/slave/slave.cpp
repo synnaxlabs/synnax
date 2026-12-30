@@ -11,6 +11,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ethercat/slave/proto.gen.h"
 #include "client/cpp/ethercat/slave/slave.h"
@@ -33,23 +34,11 @@ Client::Client(
 x::errors::Error
 Client::create(std::vector<Slave> &slaves, const CreateOptions &options) const {
     grpc::ethercat_slave::CreateRequest req;
-    for (const auto &s: slaves) {
-        auto [pb, err] = s.to_proto();
-        if (err) return err;
-        *req.add_slaves() = std::move(pb);
-    }
+    if (const auto err = common::add_protos(*req.mutable_slaves(), slaves)) return err;
     req.set_rename_if_taken(options.rename_if_taken);
     auto [res, err] = this->create_client->send("/ethercat/slave/create", req);
     if (err) return err;
-    if (res.slaves_size() != static_cast<int>(slaves.size()))
-        return errors::unexpected_missing_error("slave");
-    for (std::size_t i = 0; i < slaves.size(); i++) {
-        auto [key, key_err] = x::uuid::UUID::parse(res.slaves(i).key());
-        if (key_err) return key_err;
-        slaves[i].key = key;
-        slaves[i].name = res.slaves(i).name();
-    }
-    return x::errors::NIL;
+    return common::set_keys_and_names("slave", slaves, res.slaves());
 }
 
 x::errors::Error Client::create(Slave &slave, const CreateOptions &options) const {
@@ -90,11 +79,7 @@ x::errors::Error
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     grpc::ethercat_slave::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions) {
-        auto [encoded, err] = x::json::encode(to_json(action));
-        if (err) return err;
-        req.add_actions(std::move(encoded));
-    }
+    if (const auto err = common::add_actions(req, actions)) return err;
     return this->dispatch_client->send("/ethercat/slave/dispatch", req).second;
 }
 

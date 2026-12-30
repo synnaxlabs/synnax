@@ -76,6 +76,8 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Status *status.Service
 	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// CollectionInterval sets the interval at which metrics will be collected from the
 	// host machine.

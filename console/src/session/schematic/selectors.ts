@@ -10,7 +10,6 @@
 import { schematic } from "@synnaxlabs/client";
 import {
   Access,
-  type Control,
   type Diagram,
   type Properties,
   Schematic,
@@ -20,6 +19,7 @@ import type { control, record } from "@synnaxlabs/x";
 import { useSelector, useStore } from "react-redux";
 
 import {
+  type Copied,
   type LayersState,
   type LegendState,
   type Lens,
@@ -59,12 +59,11 @@ export const useGet = (): ((args?: { key?: schematic.Key }) => State) => {
     });
 };
 
-const selectCopied = (state: StoreState): schematic.ElementConfig | null =>
+const selectCopied = (state: StoreState): Copied | null =>
   selectSliceState(state).copied;
 
-/** @returns the config of the element whose properties were copied last, or null. */
-export const useSelectCopied = (): schematic.ElementConfig | null =>
-  useSelector(selectCopied);
+/** @returns the properties copied last, or null. */
+export const useSelectCopied = (): Copied | null => useSelector(selectCopied);
 
 const selectRecentSymbols = (state: StoreState): string[] =>
   selectSliceState(state).recentSymbols;
@@ -72,11 +71,8 @@ const selectRecentSymbols = (state: StoreState): string[] =>
 /** @returns the symbols placed last, in any schematic, newest first. */
 export const useSelectRecentSymbols = (): string[] => useSelector(selectRecentSymbols);
 
-/**
- * @returns a function that reads the config of the element whose properties were
- * copied last, or null, when it runs.
- */
-export const useGetCopied = (): (() => schematic.ElementConfig | null) => {
+/** @returns a function that reads the properties copied last, or null, when it runs. */
+export const useGetCopied = (): (() => Copied | null) => {
   const store = useStore<StoreState>();
   return () => selectCopied(store.getState());
 };
@@ -86,11 +82,8 @@ const selectSelected = (params: KeyedSelectorParams): string[] =>
 
 export const useSelectSelected = createSelector(selectSelected);
 
-const selectControlStatus = (params: KeyedSelectorParams): Control.Status =>
-  selectState(params).control.status;
-
 const selectControlIsAcquired = (params: KeyedSelectorParams): boolean =>
-  selectControlStatus(params) === "acquired";
+  selectState(params).control.status === "acquired";
 
 export const useSelectControlIsAcquired = createSelector(selectControlIsAcquired);
 
@@ -178,6 +171,5 @@ export const useSelectEditable = (args?: {
   const key = Schematic.useKey(args?.key);
   const hasUpdatePermission = Access.useUpdateGranted(schematic.resourceID(key));
   const editable = useSelectEditableBase(args);
-  const editing = hasUpdatePermission && editable;
-  return { canEdit: hasUpdatePermission, editing };
+  return { canEdit: hasUpdatePermission, editing: hasUpdatePermission && editable };
 };

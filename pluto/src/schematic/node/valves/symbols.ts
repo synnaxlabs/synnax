@@ -188,11 +188,13 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
     name: "Check",
     label: "Check valve",
     ...define({ body: "check", actuator: "none" }),
+    inline: true,
   },
   check_valve_with_arrow: {
     name: "Check (arrow)",
     label: "Check valve",
     ...define({ body: "check", actuator: "none" }),
+    inline: true,
   },
   relief_valve: {
     name: "Relief",
@@ -219,11 +221,16 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
     label: "Breather valve",
     ...define({ body: "breather", actuator: "none", family: "valve" }),
   },
-  regulator: { name: "Regulator", ...define({ body: "gate", actuator: "regulator" }) },
+  regulator: {
+    name: "Regulator",
+    ...define({ body: "gate", actuator: "regulator" }),
+    inline: true,
+  },
   back_pressure_regulator: {
     name: "Back pressure",
     label: "Back pressure regulator",
     ...define({ body: "gate", actuator: "backPressure" }),
+    inline: true,
   },
   regulator_manual: {
     name: "Manual",
@@ -233,11 +240,13 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
       actuator: "manualRegulator",
       keys: { top: "1", in: "2", out: "3" },
     }),
+    inline: true,
   },
   electric_regulator: {
     name: "Electric",
     label: "Electric regulator",
     ...define({ body: "gate", actuator: "electronic" }),
+    inline: true,
   },
   electric_regulator_motorized: {
     name: "Motorized",
@@ -248,10 +257,12 @@ export const DEFINITIONS: Record<string, Custom.Definition> = {
       keys: { in: "6", out: "7", left: "1", top: "4", right: "5" },
       extra: { "2": "topLeft", "3": "topRight" },
     }),
+    inline: true,
   },
   mass_flow_controller: {
     name: "Mass flow controller",
     ...define({ body: "mfc", actuator: "head" }),
+    inline: true,
   },
 };
 

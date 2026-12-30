@@ -140,6 +140,21 @@ var _ = Describe("UniqueIndex", func() {
 			return folders.NewCreate().Entry(f).Exec(ctx, tx)
 		}
 		itemTarget = func(k uint32) gorp.Target { return gorp.NewTarget("item", k) }
+		// openWithItem opens both tables, creates item 1 in folder "a", and returns the
+		// unique index of the item table.
+		openWithItem = func(
+			ctx SpecContext,
+		) *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling] {
+			GinkgoHelper()
+			openDB()
+			openFolders(ctx)
+			idx := openItems(ctx)
+			Expect(createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"})).
+				To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
+				To(Succeed())
+			return idx
+		}
 	)
 
 	Describe("One table", func() {
@@ -540,14 +555,7 @@ var _ = Describe("UniqueIndex", func() {
 	Describe("Key", func() {
 		var itemIndex *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling]
 		BeforeEach(func(ctx SpecContext) {
-			openDB()
-			openFolders(ctx)
-			itemIndex = openItems(ctx)
-			Expect(
-				createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"}),
-			).To(Succeed())
-			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
-				To(Succeed())
+			itemIndex = openWithItem(ctx)
 		})
 
 		It("Should return the key of the entry of its table that holds a value", func(
@@ -599,14 +607,7 @@ var _ = Describe("UniqueIndex", func() {
 	Describe("Taken", func() {
 		var itemIndex *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling]
 		BeforeEach(func(ctx SpecContext) {
-			openDB()
-			openFolders(ctx)
-			itemIndex = openItems(ctx)
-			Expect(
-				createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"}),
-			).To(Succeed())
-			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
-				To(Succeed())
+			itemIndex = openWithItem(ctx)
 		})
 
 		It("Should return the clash with the holder in any table of the space", func(
@@ -677,13 +678,7 @@ var _ = Describe("UniqueIndex", func() {
 	Describe("Filters", func() {
 		var itemIndex *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling]
 		BeforeEach(func(ctx SpecContext) {
-			openDB()
-			openFolders(ctx)
-			itemIndex = openItems(ctx)
-			Expect(createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"})).
-				To(Succeed())
-			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
-				To(Succeed())
+			itemIndex = openWithItem(ctx)
 			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt"})).To(Succeed())
 			Expect(
 				createItem(ctx, db, &uniqueItem{Key: 3, Name: "free", Exempt: true}),

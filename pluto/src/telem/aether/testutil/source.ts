@@ -91,7 +91,7 @@ export class TestSource<V> implements Source<V>, Telem {
 
   // Takes the props of a spec for the same test source.
   update(props: unknown): boolean {
-    return propsZ.parse(props).testId === this.id;
+    return propsZ.safeParse(props).data?.testId === this.id;
   }
 }
 

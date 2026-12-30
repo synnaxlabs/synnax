@@ -965,6 +965,22 @@ var _ = Describe("Check", func() {
 				))
 			})
 
+			It("Should give no problem to two requests that share a JSON rule", func() {
+				reply := matching("Reply", text("/reply"))
+				status := matching("Status", icd.JSONMatch{Variant: icd.StringJSONMatch{
+					JSONBaseMatch: icd.JSONBaseMatch{Pointer: "/type"},
+					Value:         "status",
+				}})
+				first := matching("Speed query", text("/type"))
+				second := matching("Temperature query", text("/type"))
+				first.Replies = []icd.MessageKey{reply.Key}
+				second.Replies = []icd.MessageKey{reply.Key}
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					reply, status, first, second,
+				}}
+				Expect(sameMatchProblems(ic)).To(BeEmpty())
+			})
+
 			DescribeTable("Should not pair JSON rules that meet different payloads",
 				func(a, b icd.JSONMatch) {
 					ic := icd.ICD{Name: "L", Messages: []icd.Message{

@@ -103,6 +103,58 @@ describe("Enumeration.Settings", () => {
     );
   });
 
+  it("should show the Core's refusal of a taken name under the name field", async () => {
+    const existing = await client.enumerations.create({
+      name: uniqueName("enumeration"),
+    });
+    await renderEnumerations();
+    await clickAndSettle("Create enumeration");
+    const field = await screen.findByLabelText("Enumeration name");
+    const controls = [
+      field,
+      screen.getByRole("button", { name: "Create" }),
+      screen.getByRole("button", { name: "Cancel" }),
+    ];
+    const centers = (): number[] =>
+      controls.map((el) => {
+        const { top, height } = el.getBoundingClientRect();
+        return top + height / 2;
+      });
+    const before = centers();
+    for (const center of before) expect(center).toBeCloseTo(before[0], 0);
+    fireEvent.change(field, { target: { value: existing.name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    const message = `An enumeration named ${existing.name} already exists`;
+    const help = await screen.findByText(message);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(centers()).toEqual(before);
+    const name = uniqueName("enumeration");
+    fireEvent.change(field, { target: { value: name } });
+    expect(screen.queryByText(message)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    await screen.findByRole("region", { name: `${name} entries` });
+    const found = await client.enumerations.retrieve({
+      where: { name: { eq: existing.name } },
+    });
+    expect(found.map(({ key }) => key)).toEqual([existing.key]);
+  });
+
+  it("should keep the gutter of the entries left of the name", async () => {
+    const { name } = await createEnumeration();
+    await renderEnumerations();
+    await searchList(client, "Search enumerations", name);
+    const entries = await openEntries(name);
+    const title = within(screen.getByRole("option", { name })).getByText(name);
+    const leftOf = (el: Element): number => el.getBoundingClientRect().left;
+    expect(leftOf(within(entries).getByRole("table"))).toBeLessThan(leftOf(title));
+  });
+
   it("should list a new enumeration first before the Core answers", async () => {
     const prefix = uniqueName("order");
     await client.enumerations.create({ name: `${prefix}-a` });

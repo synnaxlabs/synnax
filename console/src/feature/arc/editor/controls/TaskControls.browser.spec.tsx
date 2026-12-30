@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, type Synnax as Client, task } from "@synnaxlabs/client";
+import { arc, type connection, type Synnax as Client, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
-import { Arc } from "@synnaxlabs/pluto";
+import { Arc, Synnax } from "@synnaxlabs/pluto";
 import { crdt } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -38,6 +38,7 @@ import {
   queryIcon,
   queryIconButton,
   renderSuspended,
+  UNREACHABLE_STATUS,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -56,13 +57,16 @@ const renderControls = async (
   arcKey: arc.Key,
   as: Client = client,
   analytics: Analytics.Sink = Analytics.NOOP,
+  status?: connection.Status,
 ) => {
   const { wrapper } = await createConsoleWrapper({ client: as });
   return await renderSuspended(
     <Analytics.Provider sink={analytics}>
       <Suspense fallback={null}>
         <Arc.Suspended arcKey={arcKey}>
-          <TaskControls.TaskControls />
+          <Synnax.TestProvider client={as} status={status}>
+            <TaskControls.TaskControls />
+          </Synnax.TestProvider>
         </Arc.Suspended>
       </Suspense>
     </Analytics.Provider>,
@@ -112,6 +116,17 @@ describe("TaskControls", () => {
     } finally {
       streamer.close();
     }
+  });
+
+  it("should not call the arc running while the Core is unreachable", async () => {
+    const rck = await createArcRack();
+    const a = await createAutomation();
+    const tsk = await client.arcs.updateTask(a.key, { rack: rck.key });
+    if (tsk == null) throw new Error("expected a deployment task");
+    await reportTaskRunning(client, tsk);
+    await renderControls(a.key, client, Analytics.NOOP, UNREACHABLE_STATUS);
+    await screen.findByText("Status unknown");
+    await screen.findByText(/The Console cannot reach the Core/);
   });
 
   it("should report the automation it deployed", async () => {

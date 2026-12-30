@@ -9,11 +9,7 @@
 
 package channel
 
-import (
-	"slices"
-
-	"github.com/samber/lo"
-)
+import "github.com/samber/lo"
 
 // NormalizeWhere returns w with each name that it matches in NFC, the form in which the
 // Core stores names, so a lookup by another normal form finds the channel. A regular
@@ -50,49 +46,4 @@ func normalizePtr(s *string) *string {
 	}
 	n := normalizeName(*s)
 	return &n
-}
-
-// normalizeNames returns names, each in NFC, the form in which the Core stores names.
-// It returns names itself when every name is in NFC, so the caller must not change the
-// result.
-func normalizeNames(names []string) []string {
-	var out []string
-	for i, n := range names {
-		nfc := normalizeName(n)
-		if nfc == n {
-			continue
-		}
-		// Copy only when a name changes, so names already in NFC allocate nothing.
-		if out == nil {
-			out = slices.Clone(names)
-		}
-		out[i] = nfc
-	}
-	if out == nil {
-		return names
-	}
-	return out
-}
-
-// normalizeNameActions returns acts with the name of each rename in NFC, so the Core
-// stores and broadcasts one form.
-func normalizeNameActions(acts []Action) []Action {
-	var out []Action
-	for i, a := range acts {
-		if a.Rename == nil {
-			continue
-		}
-		if nfc := normalizeName(a.Rename.Name); nfc != a.Rename.Name {
-			if out == nil {
-				out = slices.Clone(acts)
-			}
-			p := *a.Rename
-			p.Name = nfc
-			out[i].Rename = &p
-		}
-	}
-	if out == nil {
-		return acts
-	}
-	return out
 }

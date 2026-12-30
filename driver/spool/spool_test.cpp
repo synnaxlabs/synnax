@@ -1281,6 +1281,30 @@ TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
 #endif
 
 #ifndef _WIN32
+/// @brief it should refuse the frame whose write of the buffer fails, also when the
+/// record of the frame is as long as the file start that the failed write leaves.
+TEST_F(SpoolTest, RefusesTheFrameOfAFailedWriteOfTheFileStartSize) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
+    const x::telem::Frame frame{1, x::telem::Series(std::vector<float>(4, 1.5f))};
+    int written = 0;
+    x::errors::Error err;
+    {
+        x::fs::FileSizeLimit limit(journal::HEADER_SIZE);
+        for (; written < 100000 && !err; written++)
+            err = writer->write(frame);
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_FALSE(writer->kept_last());
+    EXPECT_EQ(spool->refused(), written);
+    EXPECT_EQ(writer->lost(), written - 1);
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_NIL(writer->close());
+    EXPECT_TRUE(spool->segments().empty());
+}
+#endif
+
+#ifndef _WIN32
 /// @brief it should commit from an open reader after a remove of its segment fails.
 /// Windows cannot put a directory at the name of a removed file that a reader holds.
 TEST_F(SpoolTest, CommitsAfterFailedRemove) {

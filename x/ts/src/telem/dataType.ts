@@ -57,7 +57,7 @@ export class DataType
       if (!isName(value)) throw new Error(`"${value}" is not a data type`);
       super(value);
     } else {
-      const t = DataType.ARRAY_CONSTRUCTOR_DATA_TYPES.get(value.constructor.name);
+      const t = DataType.ARRAY_CONSTRUCTOR_DATA_TYPES.get(value[Symbol.toStringTag]);
       if (t == null)
         throw new Error(`unable to find data type for ${value.toString()}`);
       super(t.valueOf());

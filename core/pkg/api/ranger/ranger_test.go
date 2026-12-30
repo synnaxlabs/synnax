@@ -28,7 +28,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
@@ -514,6 +514,22 @@ var _ = Describe("Create", func() {
 			Expect(withChildren(MustSucceed(create(keyed, req())))).To(Equal(first))
 		})
 
+		It("Should return no configuration for a retry after an attach", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Ranger.NewWriter(tx).AttachConfiguration(
+					ctx,
+					first.Ranges[0].Key,
+					ranger.Configuration{Time: 1},
+				)
+			})).To(Succeed())
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Ranges).To(HaveLen(1))
+			Expect(second.Ranges[0].Configuration).To(BeNil())
+		})
+
 		It("Should send no broadcast for a retry", func(ctx SpecContext) {
 			MustSucceed(send(ctx, key))
 			rec := &Recorder[ranger.Key, ranger.Action]{}
@@ -760,7 +776,7 @@ var _ = Describe("Delete", func() {
 		"Should not need update on the range to delete its key-value pairs with it",
 		func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KV.NewWriter(tx).Create(ctx, []kv.Pair{
+				return svc.RangeMetadata.NewWriter(tx).Create(ctx, []metadata.Pair{
 					{Range: child.Key, Key: "k", Value: "v"},
 				}...)
 			})).To(Succeed())

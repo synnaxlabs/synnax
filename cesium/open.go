@@ -78,7 +78,14 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 			History:   changes.Notify,
 			Guard:     guard,
 		},
-		compact: rewrite.NewCompactor(e, readLimit, fileLimit, &o.RootConfig),
+		compact: rewrite.NewCompactor(
+			e,
+			o.gcCfg,
+			readLimit,
+			fileLimit,
+			o.room,
+			o.Version0Rewritable,
+		),
 		check: check.NewChecker(
 			e,
 			o.L,

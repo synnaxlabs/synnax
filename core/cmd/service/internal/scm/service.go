@@ -116,12 +116,12 @@ func (s Service) RestartAfterError() error {
 }
 
 // Uninstall removes the service, the management tool, and from the state folder
-// stateDir a hold and the last update of inst. cleanUp removes what else the service
-// has on this computer, and comes only when the service is gone, so a service that
-// stays keeps it. Windows keeps a service that runs until it stops. Uninstall writes
-// each warning to out. After a failure, another Uninstall finishes the work, because it
-// also removes a tool whose service is gone. It returns ErrNotInstalled when there is
-// neither.
+// stateDir a hold, the last update of inst, and the last move of the data. cleanUp
+// removes what else the service has on this computer, and comes only when the service
+// is gone, so a service that stays keeps it. Windows keeps a service that runs until it
+// stops. Uninstall writes each warning to out. After a failure, another Uninstall
+// finishes the work, because it also removes a tool whose service is gone. It returns
+// ErrNotInstalled when there is neither.
 func (s Service) Uninstall(
 	ctx context.Context,
 	out io.Writer,
@@ -173,6 +173,9 @@ func (s Service) uninstall(
 	if err := inst.RemoveUpdate(stateDir); err != nil {
 		return err
 	}
+	if err := installation.RemoveMove(stateDir); err != nil {
+		return err
+	}
 	if err := cleanUp(ctx); err != nil {
 		return err
 	}
@@ -195,6 +198,28 @@ func (s Service) Start() error {
 		err := errors.Skip(service.Start(), windows.ERROR_SERVICE_ALREADY_RUNNING)
 		return errors.Wrapf(err, "failed to start %s", s.Name)
 	})
+}
+
+// RequestRestart asks the Core for a restart, which each user who is logged in may do.
+// It returns before the Core stops, and does not learn when the Core refuses. A service
+// that does not run starts instead.
+func (s Service) RequestRestart() error {
+	const access = windows.SERVICE_USER_DEFINED_CONTROL
+	err := s.open(access, func(service *mgr.Service) error {
+		_, err := service.Control(restartCode)
+		return err
+	})
+	switch {
+	case errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE):
+		return s.Start()
+	case errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL):
+		return errors.Wrap(
+			err,
+			"the Core starts or stops now. Only an administrator can restart it",
+		)
+	default:
+		return errors.Wrapf(err, "failed to ask %s for a restart", s.Name)
+	}
 }
 
 // Stop stops the service and waits until the Core exits. It does nothing when the

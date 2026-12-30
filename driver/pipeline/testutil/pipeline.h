@@ -162,6 +162,12 @@ public:
     // Each call to open_streamer consumes the next error.
     std::vector<x::errors::Error> open_errors;
 
+    /// @brief while true, each open after open_errors fails with refusal.
+    std::atomic<bool> refusing = false;
+
+    /// @brief the error of a refused open. Set it before the first open.
+    x::errors::Error refusal;
+
     // Sequence of configurations for created Streamers.
     // Each new Streamer takes the next config, or the last config if exhausted.
     std::shared_ptr<std::vector<StreamerConfig>> configs;
@@ -206,9 +212,11 @@ public:
         this->config = config;
         this->streamer_opens.fetch_add(1, std::memory_order_release);
         const auto opens = this->streamer_opens.load(std::memory_order_relaxed);
-        // try to grab the first error. if not, freighter nil
-        auto err = opens > this->open_errors.size() ? x::errors::NIL
-                                                    : this->open_errors.at(opens - 1);
+        x::errors::Error err;
+        if (opens <= this->open_errors.size())
+            err = this->open_errors.at(opens - 1);
+        else if (this->refusing)
+            err = this->refusal;
         if (err) return {nullptr, err};
         if (this->configs->empty())
             return {nullptr, x::errors::Error("no streamer configs provided")};
@@ -353,6 +361,12 @@ public:
     /// A queue of errors to return when opening writers.
     std::vector<x::errors::Error> open_errors;
 
+    /// @brief while true, each open after open_errors fails with refusal.
+    std::atomic<bool> refusing = false;
+
+    /// @brief the error of a refused open. Set it before the first open.
+    x::errors::Error refusal;
+
     /// A queue of errors for writers to return when closed.
     std::vector<x::errors::Error> close_errors;
 
@@ -413,10 +427,12 @@ public:
         }
         this->config = config;
         this->writer_opens.fetch_add(1, std::memory_order_release);
-        auto err = this->open_errors.empty() ? x::errors::NIL
-                                             : this->open_errors.front();
-        if (!this->open_errors.empty())
+        x::errors::Error err;
+        if (!this->open_errors.empty()) {
+            err = this->open_errors.front();
             this->open_errors.erase(this->open_errors.begin());
+        } else if (this->refusing)
+            err = this->refusal;
         auto close_err = this->close_errors.empty() ? x::errors::NIL
                                                     : this->close_errors.front();
         if (!this->close_errors.empty())

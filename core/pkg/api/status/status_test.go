@@ -827,6 +827,64 @@ var _ = Describe("Service.Retrieve", func() {
 		))
 	})
 
+	It("Should page the statuses in order of variant, then name", func(
+		ctx SpecContext,
+	) {
+		names := []string{"b", "A", "c"}
+		statuses := make([]status.Status[any], len(names))
+		keys := make([]status.Key, len(names))
+		for i, name := range names {
+			statuses[i] = createStatus(ctx, name)
+			statuses[i].Name = name
+			statuses[i].Variant = status.VariantSuccess
+			keys[i] = statuses[i].Key
+		}
+		statuses[2].Variant = status.VariantError
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statusSvc.NewWriter(tx).SetMany(ctx, &statuses)
+		})).To(Succeed())
+		req := apistatus.RetrieveRequest{
+			Where: &status.Where{Key: &filter.Set[status.Key]{In: keys}},
+			Order: &apistatus.Order{Field: apistatus.OrderFieldVariant},
+			Limit: new(uint32(2)),
+		}
+		first := MustSucceed(retrieve(AuthedCtx(ctx, author), req)).Statuses
+		Expect(first).To(HaveExactElements(
+			HaveField("Key", keys[2]), HaveField("Key", keys[1]),
+		))
+		req.After = &apistatus.Cursor{
+			Key: first[1].Key, Variant: &first[1].Variant, Name: &first[1].Name,
+		}
+		Expect(MustSucceed(retrieve(AuthedCtx(ctx, author), req)).Statuses).
+			To(HaveExactElements(HaveField("Key", keys[0])))
+	})
+
+	DescribeTable("Should refuse to resume an order by variant",
+		func(ctx SpecContext, after apistatus.Cursor, message string) {
+			after.Key = uuid.New().String()
+			Expect(retrieve(AuthedCtx(ctx, author), apistatus.RetrieveRequest{
+				Order: &apistatus.Order{Field: apistatus.OrderFieldVariant},
+				After: &after,
+			})).Error().To(MatchError(message))
+		},
+		Entry(
+			"from a cursor with no variant",
+			apistatus.Cursor{Name: new("a")},
+			"after.variant: is required to resume an order by variant: "+
+				"validation error",
+		),
+		Entry(
+			"from a cursor with no name",
+			apistatus.Cursor{Variant: new(status.VariantInfo)},
+			"after.name: is required to resume an order by variant: validation error",
+		),
+		Entry(
+			"from a cursor with a variant that does not exist",
+			apistatus.Cursor{Variant: new(status.Variant("bogus")), Name: new("a")},
+			"after.variant: invalid variant: bogus",
+		),
+	)
+
 	It("Should return a path error under where for an invalid where", func(
 		ctx SpecContext,
 	) {

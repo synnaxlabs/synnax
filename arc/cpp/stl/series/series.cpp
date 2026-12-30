@@ -9,12 +9,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "wasmtime.hh"
 
@@ -30,6 +34,18 @@ std::optional<wasmtime::Trap> check_index(const uint32_t index, const size_t siz
         "index " + std::to_string(i) + " out of bounds for series of size " +
         std::to_string(size)
     );
+}
+
+x::telem::Series replace_string(
+    const x::telem::Series &s,
+    const uint32_t index,
+    const std::string &value
+) {
+    auto samples = s.strings();
+    const auto i = static_cast<int32_t>(index);
+    const auto from_end = i < 0 ? samples.size() : 0;
+    samples[from_end + i] = value;
+    return x::telem::Series(samples, s.data_type());
 }
 
 namespace {
@@ -174,6 +190,130 @@ void bind_arithmetic(
     series_op("compare_le_", "comparison", std::less_equal<>());
     series_op("compare_eq_", "comparison", std::equal_to<>());
     series_op("compare_ne_", "comparison", std::not_equal_to<>());
+}
+
+/// @brief returns the series that holds op of each sample of the str series s.
+template<typename Op>
+x::telem::Series map_strings(const x::telem::Series &s, Op op) {
+    using R = std::invoke_result_t<Op, const std::string &>;
+    std::vector<std::conditional_t<std::is_same_v<R, bool>, uint8_t, R>> out;
+    out.reserve(s.size());
+    for (const auto &sample: s.strings())
+        out.push_back(op(sample));
+    if constexpr (std::is_same_v<R, bool>)
+        return x::telem::Series(out, x::telem::BOOLEAN_T);
+    else
+        return x::telem::Series(out);
+}
+
+/// @brief registers the element access of a str series. A str value crosses as a handle
+/// of strs.
+void bind_str_elements(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::shared_ptr<strings::State> &strs
+) {
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "create_empty_str",
+            [ss](uint32_t length) -> uint32_t {
+                return ss->store(x::telem::Series(std::vector<std::string>(length)));
+            }
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "set_element_str",
+            [ss, strs](uint32_t handle, uint32_t index, uint32_t value)
+                -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                auto *s = ss->get(handle);
+                if (s == nullptr || !strs->exists(value)) return handle;
+                if (auto trap = check_index(index, s->size())) return std::move(*trap);
+                *s = replace_string(*s, index, strs->get(value));
+                return handle;
+            }
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "index_str",
+            [ss, strs](uint32_t handle, uint32_t index)
+                -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                const auto *s = ss->get(handle);
+                if (s == nullptr) return uint32_t{0};
+                if (auto trap = check_index(index, s->size())) return std::move(*trap);
+                return strs->create(s->at<std::string>(static_cast<int>(index)));
+            }
+        )
+        .unwrap();
+}
+
+/// @brief registers the concatenation and the equality of a str series with a str
+/// series or a str scalar.
+void bind_str_operators(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::shared_ptr<strings::State> &strs
+) {
+    const auto series_op = [&](const std::string &name, std::string what, auto op) {
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                name,
+                [ss, what = std::move(what), op](uint32_t a, uint32_t b)
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                    const auto *sa = ss->get(a);
+                    const auto *sb = ss->get(b);
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};
+                    if (sa->size() != sb->size()) return length_mismatch(what);
+                    const auto right = sb->strings();
+                    size_t i = 0;
+                    return ss->store(map_strings(*sa, [&](const std::string &left) {
+                        return op(left, right[i++]);
+                    }));
+                }
+            )
+            .unwrap();
+    };
+    const auto scalar_op = [&](const std::string &name, auto op) {
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                name,
+                [ss, strs, op](uint32_t handle, uint32_t scalar) -> uint32_t {
+                    const auto *s = ss->get(handle);
+                    if (s == nullptr || !strs->exists(scalar)) return 0;
+                    const auto v = strs->get(scalar);
+                    return ss->store(map_strings(*s, [&](const std::string &sample) {
+                        return op(sample, v);
+                    }));
+                }
+            )
+            .unwrap();
+    };
+    series_op("series_add_str", "addition", std::plus<>());
+    series_op("compare_eq_str", "comparison", std::equal_to<>());
+    series_op("compare_ne_str", "comparison", std::not_equal_to<>());
+    scalar_op("element_add_str", std::plus<>());
+    scalar_op("compare_eq_scalar_str", std::equal_to<>());
+    scalar_op("compare_ne_scalar_str", std::not_equal_to<>());
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "element_radd_str",
+            [ss, strs](uint32_t scalar, uint32_t handle) -> uint32_t {
+                const auto *s = ss->get(handle);
+                if (s == nullptr || !strs->exists(scalar)) return 0;
+                const auto v = strs->get(scalar);
+                return ss->store(map_strings(*s, [&](const std::string &sample) {
+                    return v + sample;
+                }));
+            }
+        )
+        .unwrap();
 }
 }
 
@@ -342,16 +482,8 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
 
 #undef BIND_SERIES_OPS
 
-    // A str series holds variable-length samples, so it starts with no samples.
-    linker
-        .func_wrap(
-            MODULE_NAME,
-            "create_empty_str",
-            [ss](uint32_t) -> uint32_t {
-                return ss->store(x::telem::Series(x::telem::STRING_T, 0));
-            }
-        )
-        .unwrap();
+    bind_str_elements(linker, ss, this->str_state);
+    bind_str_operators(linker, ss, this->str_state);
 
     // Registers the series operations valid on a bool series: allocation,
     // element access, indexing, logic, and equality. Bool series arise from
@@ -577,6 +709,17 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                 const auto last = slice_bound(end, src->size());
                 if (first >= last)
                     return ss->store(x::telem::Series(src->data_type(), 0));
+                if (src->data_type() == x::telem::STRING_T) {
+                    const auto samples = src->strings();
+                    return ss->store(
+                        x::telem::Series(
+                            std::vector(
+                                samples.begin() + static_cast<std::ptrdiff_t>(first),
+                                samples.begin() + static_cast<std::ptrdiff_t>(last)
+                            )
+                        )
+                    );
+                }
                 const auto slice_len = last - first;
                 auto sliced = x::telem::Series(src->data_type(), slice_len);
                 const auto density = src->data_type().density();

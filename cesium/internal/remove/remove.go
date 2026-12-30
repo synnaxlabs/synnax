@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/read"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
-	"github.com/synnaxlabs/cesium/internal/write"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -41,7 +40,7 @@ import (
 func DeleteChannels(r *read.Reads, asked []channel.Key) error {
 	asked = lo.Uniq(asked)
 	for {
-		// write.IsClock can read a part, so it runs between the locks, and only for the
+		// read.IsClock can read a part, so it runs between the locks, and only for the
 		// keys that can be hidden clocks. A writer can turn a clock into a data key in
 		// between. The delete then ends it as a clock, which logs the same intent.
 		r.E.Keys.RLock()
@@ -49,7 +48,7 @@ func DeleteChannels(r *read.Reads, asked []channel.Key) error {
 			return r.E.Keys.MayHideClock(key)
 		})
 		r.E.Keys.RUnlock()
-		checked, own := set.New(maybe...), write.ClocksAmong(r.E, maybe)
+		checked, own := set.New(maybe...), read.ClocksAmong(r.E, maybe)
 		r.E.Keys.Lock()
 		if r.E.Keys.Closed.Load() {
 			r.E.Keys.Unlock()
@@ -176,14 +175,14 @@ func logIntents(e *store.Engine, d *state.Delete) ([]channel.Key, error) {
 	return d.EndedClocks, nil
 }
 
-// RemoveDeleted removes the files of each key with a live delete intent that no open
-// writer claims. The close of a writer asks for it again. A clock goes only once no
-// other key stores a segment on it and no channel names it as its index, so it keeps
-// its intent until then. A key whose removal failed waits for its next delete or the
-// next Open. RemoveDeleted returns when ctx ends.
+// RemoveDeleted removes the files of each key in Keys.Deleting with a live delete
+// intent that no open writer claims. The close of a writer asks for it again. A clock
+// goes only once no other key stores a segment on it and no channel names it as its
+// index, so it keeps its intent until then. A key whose removal failed waits for its
+// next delete or the next Open. RemoveDeleted returns when ctx ends.
 func RemoveDeleted(ctx context.Context, e *store.Engine) {
-	idle, failed := e.Keys.Removals()
-	if idle {
+	deleting, failed := e.Keys.Removals()
+	if len(deleting) == 0 {
 		return
 	}
 	// A key with a live intent gains no writer claim, as OpenWriter refuses it. A
@@ -196,11 +195,12 @@ func RemoveDeleted(ctx context.Context, e *store.Engine) {
 		))
 		return
 	}
-	pending := set.New(snapshot.Intents...)
-	for key := range failed {
-		pending.Remove(key)
-	}
-	users := store.ClockUsers(snapshot)
+	// A range delete marks the clocks that it ends once their intents are durable, so
+	// a key whose intent is not marked yet waits for the pass that the mark asks for.
+	pending := set.New(lo.Filter(snapshot.Intents, func(key channel.Key, _ int) bool {
+		return deleting.Contains(key)
+	})...).Difference(failed)
+	users := store.SnapshotClockUsers(snapshot)
 	kills := lo.GroupBy(
 		snapshot.Kills,
 		func(k state.Kill) channel.Key { return k.Key },
