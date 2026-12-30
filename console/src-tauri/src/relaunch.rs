@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! Restarts the app on macOS without a second Dock icon. Tauri opens the new process
-//! while the old one still runs, and the Dock gives a second instance its own icon.
-//! Remove this module once Tauri waits for the exit:
+//! Restarts the program on macOS without a second Dock icon. Tauri opens the new
+//! process while the old one still runs, and the Dock gives a second instance its own
+//! icon. Remove this module once Tauri waits for the exit:
 //! <https://github.com/tauri-apps/tauri/issues/16449>.
 
 use std::ffi::OsString;
@@ -30,15 +30,15 @@ i=0
 while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
 "$open" -n -g "$bundle" --args "$@" || exec "$exe" "$@""#;
 
-/// Takes over the restarts of the app from Tauri.
+/// Takes over the restarts of the program from Tauri.
 #[derive(Default)]
 pub struct Relaunch {
     requested: bool,
 }
 
 impl Relaunch {
-    /// Handles an event of the app. It ends the process on the exit of a restart, so
-    /// call it after every other handler. Outside a bundle, Tauri restarts the app.
+    /// Handles an event of the program. It ends the process on the exit of a restart,
+    /// so call it after every other handler. Outside a bundle, Tauri does the restart.
     pub fn handle<R: Runtime>(&mut self, app: &AppHandle<R>, event: &RunEvent) {
         match event {
             RunEvent::ExitRequested {
@@ -55,7 +55,7 @@ fn restart<R: Runtime>(app: &AppHandle<R>) {
     let env = app.env();
     let exe = match tauri::process::current_binary(&env) {
         Ok(exe) => exe,
-        Err(err) => return eprintln!("failed to find the app executable: {err}"),
+        Err(err) => return eprintln!("failed to find the executable to restart: {err}"),
     };
     let Some(bundle) = bundle(&exe) else {
         return;
@@ -66,11 +66,11 @@ fn restart<R: Runtime>(app: &AppHandle<R>) {
             app.cleanup_before_exit();
             process::exit(0);
         }
-        Err(err) => eprintln!("failed to start the restart of the app: {err}"),
+        Err(err) => eprintln!("failed to start the shell that does the restart: {err}"),
     }
 }
 
-/// Returns the app bundle that holds the executable, or None outside a bundle.
+/// Returns the bundle that holds the executable, or None outside a bundle.
 fn bundle(exe: &Path) -> Option<&Path> {
     let dir = exe.parent().filter(|dir| dir.ends_with("Contents/MacOS"))?;
     dir.ancestors().nth(2)
