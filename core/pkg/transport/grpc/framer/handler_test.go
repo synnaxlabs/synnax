@@ -228,6 +228,66 @@ var _ = Describe("gRPC Framer Transport", func() {
 			)))
 		})
 
+		It("Should reject a buffer that decodes to more than the limit", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.BooleanT)
+			requests, errs := serve(transport.FrameWriter, 3)
+			enc := newClientCodec(ctx, keys)
+			write := func(samples int64) *grpcframer.WriterRequest {
+				GinkgoHelper()
+				return &grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandWrite),
+					Buffer: MustSucceed(enc.Encode(ctx, frame.NewUnary(
+						keys[0],
+						telem.Series{
+							DataType: telem.BooleanT,
+							Data:     make([]byte, samples),
+						},
+					))),
+				}
+			}
+			fits := decodeLimit - codec.SeriesOverhead
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config:  &grpcframer.WriterConfig{Keys: keys.Uint32()},
+				},
+				write(fits),
+				write(fits+1),
+			)
+			Eventually(requests).Should(Receive())
+			var received framer.WriterRequest
+			Eventually(requests).Should(Receive(&received))
+			Expect(received.Frame.Get(keys[0]).Series[0].Len()).To(Equal(fits))
+			Eventually(errs).Should(Receive(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("limit of 1048576 bytes")),
+			)))
+		})
+
+		It("Should reject an open command with more keys than the limit", func(
+			ctx SpecContext,
+		) {
+			_, errs := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys: make([]uint32, decodeLimit/codec.SeriesOverhead+1),
+					},
+				},
+			)
+			Eventually(errs).Should(Receive(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("channel keys are more than the limit")),
+			)))
+		})
+
 		It("Should receive an open command for a missing channel", func(
 			ctx SpecContext,
 		) {
@@ -257,7 +317,8 @@ var _ = Describe("gRPC Framer Transport", func() {
 				pool *Pool
 			)
 			addr := StartServer(func(reg grpc.ServiceRegistrar, p *Pool) {
-				grpcframer.New(&t, resolver, api.NewErrorCodec()).BindTo(reg)
+				grpcframer.New(&t, resolver, decodeLimit, api.NewErrorCodec()).
+					BindTo(reg)
 				pool = p
 			})
 			c := MustSucceed(pool.Acquire(addr))

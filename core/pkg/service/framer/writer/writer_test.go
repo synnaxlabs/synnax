@@ -458,25 +458,32 @@ var _ = Describe("Writer", func() {
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
 		)
-		It("Should reject an out-of-bounds command", func(ctx SpecContext) {
-			ch := createVirtual(ctx)
-			s := MustSucceed(writerSvc.NewStream(ctx, writer.Config{
-				ControlSubject: testSubject,
-				Keys:           channel.Keys{ch.Key()},
-				Start:          10 * telem.SecondTS,
-			}))
-			sCtx, cancel := signal.WithCancel(ctx)
-			defer cancel()
-			inlet, outlet := confluencetestutil.Attach(s)
-			s.Flow(
-				sCtx,
-				confluence.CloseOutputInletsOnExit(),
-				confluence.CancelOnFail(),
-			)
-			inlet.Inlet() <- writer.Request{Command: writer.CommandEndDomain + 1}
-			Eventually(outlet.Outlet()).Should(BeClosed())
-			Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
-		})
+		DescribeTable(
+			"Should reject a request with a command that it does not take",
+			func(
+				ctx SpecContext, command writer.Command,
+			) {
+				ch := createVirtual(ctx)
+				s := MustSucceed(writerSvc.NewStream(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{ch.Key()},
+					Start:          10 * telem.SecondTS,
+				}))
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				inlet, outlet := confluencetestutil.Attach(s)
+				s.Flow(
+					sCtx,
+					confluence.CloseOutputInletsOnExit(),
+					confluence.CancelOnFail(),
+				)
+				inlet.Inlet() <- writer.Request{Command: command}
+				Eventually(outlet.Outlet()).Should(BeClosed())
+				Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
+			},
+			Entry("an open of an open writer", writer.CommandOpen),
+			Entry("an unknown command", writer.CommandEndDomain+1),
+		)
 	})
 
 	Describe("The clock of a written channel", func() {

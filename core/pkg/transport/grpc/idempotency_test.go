@@ -31,7 +31,7 @@ var _ = Describe("Idempotency keys", func() {
 	BeforeEach(func(ctx SpecContext) {
 		lis := MustSucceed(new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0"))
 		server := ggrpc.NewServer()
-		fgrpc.CompoundBindableTransport(grpc.Bind(apiLayer)).BindTo(server)
+		fgrpc.CompoundBindableTransport(grpc.Bind(apiLayer, 1<<20)).BindTo(server)
 		served := make(chan error, 1)
 		go func() { served <- server.Serve(lis) }()
 		DeferCleanup(func() {
