@@ -362,9 +362,9 @@ x -> a
 func pair() {v f32} series f32 {
     return [v, v]
 }
-v := x * [1.0, 2.0]
-v -> a
-v -> b
+y := x * [1.0, 2.0]
+y -> a
+y -> b
 x -> pair() -> c
 `),
 		Entry("rule 5: a series and a value from it", `

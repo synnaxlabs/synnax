@@ -798,7 +798,7 @@ TEST(WriteTest, NextWritesEachElementOfASeries) {
 TEST(WriteTest, NextWritesNoSeriesWhenAnElementDoesNotConvert) {
     SeriesWriteUnderTest w(::x::telem::INT32_T);
     EXPECT_TRUE(w.cycle(500, {{1.0, 2.0}, {1e20}}).empty());
-    EXPECT_TRUE(w.error);
+    ASSERT_OCCURRED_AS(w.error, ::x::telem::OUT_OF_RANGE);
     EXPECT_FALSE(w.changed);
 
     EXPECT_EQ(w.cycle(501, {{3.0}}).at<int32_t>(100, 0), 3);
