@@ -147,7 +147,7 @@ func (s *Session) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (so SessionOrigin) EncodeOrc(w *orc.Writer) error {
+func (so StoredOrigin) EncodeOrc(w *orc.Writer) error {
 	w.Write(so.Key[:])
 	if err := so.Subject.EncodeOrc(w); err != nil {
 		return err
@@ -159,7 +159,7 @@ func (so SessionOrigin) EncodeOrc(w *orc.Writer) error {
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
-func (so *SessionOrigin) DecodeOrc(r *orc.Reader) error {
+func (so *StoredOrigin) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(so.Key[:]); err != nil {
 		return err

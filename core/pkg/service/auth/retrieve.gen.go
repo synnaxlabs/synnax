@@ -204,15 +204,15 @@ func (r Retrieve) Exists(ctx context.Context, snap gorp.Snapshot) (bool, error) 
 	return r.gorp.Exists(ctx, snap)
 }
 
-// sessionOriginReferences returns the references of SessionOrigin.
-func sessionOriginReferences() []gorp.Reference[SessionKey, *SessionOrigin] {
-	return []gorp.Reference[SessionKey, *SessionOrigin]{
-		gorp.NewTargetReference(gorp.TargetReferenceConfig[SessionKey, *SessionOrigin]{
+// storedOriginReferences returns the references of StoredOrigin.
+func storedOriginReferences() []gorp.Reference[SessionKey, *StoredOrigin] {
+	return []gorp.Reference[SessionKey, *StoredOrigin]{
+		gorp.NewTargetReference(gorp.TargetReferenceConfig[SessionKey, *StoredOrigin]{
 			Name:     "subject",
 			Tables:   []string{"user", "rack"},
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
-			Targets: func(e *SessionOrigin) []gorp.Target {
+			Targets: func(e *StoredOrigin) []gorp.Target {
 				var targets []gorp.Target
 				targets = append(targets, gorp.Target{Table: string(e.Subject.Type), Key: e.Subject.Key})
 				return targets
@@ -220,7 +220,7 @@ func sessionOriginReferences() []gorp.Reference[SessionKey, *SessionOrigin] {
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
-				e *SessionOrigin,
+				e *StoredOrigin,
 				to map[gorp.Target]gorp.Target,
 			) error {
 				if t, ok := to[gorp.Target{Table: string(e.Subject.Type), Key: e.Subject.Key}]; ok {
