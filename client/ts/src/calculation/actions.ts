@@ -23,12 +23,13 @@ import { type Calculation, operationZ } from "@/calculation/types.gen";
 import { channel } from "@/channel";
 
 // The fields that path actions edit, checked for shape only. The Core validates them,
-// and sets reads from each compile.
+// and sets the reads from each compile, and the units at the first unit of a channel.
 const documentZ = z.object({
   expression: z.string(),
   operations: operationZ.array(),
   primary: zod.nullToUndefined(channel.keyZ),
   reads: channel.keyZ.array(),
+  units: channel.unitUseZ.array(),
 });
 
 const applyPath = (state: Draft<Calculation>, action: patch.Action): HandlerResult =>
@@ -47,7 +48,7 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a calculation in order. Path actions edit the expression, the
- * operations, the primary, and the reads.
+ * operations, the primary, the reads, and the units.
  * @throws {Error} if the calculation cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

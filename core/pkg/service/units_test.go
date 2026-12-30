@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -443,5 +444,34 @@ var _ = Describe("Units on screens", func() {
 		pickBar(ctx)
 		reopen()
 		expectScreens(ctx, "bar")
+	})
+})
+
+var _ = Describe("Units of programs", func() {
+	It("Should keep an Arc from v0.62 as it is at the first unit of its channel", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "out"},
+			func(cs []channelv1.Channel) {
+				cs[0].DataType, cs[1].DataType = telem.Float64T, telem.Float64T
+			},
+		)
+		pt := stored[0].Key()
+		key := storeArcs(ctx, n, []string{"pt + 1psi -> out"}, nil)[0]
+		l := MustOpenContext(layer.Open(ctx, n))
+		before := MustSucceed(l.Arc.CompileProgram(ctx, key)).Program.WASM
+		By("Giving the channel a unit before the Core compiles the Arc on its own")
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.Channel.NewWriter(tx).Apply(ctx, pt,
+				channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: "K"}))
+			return err
+		})).To(Succeed())
+		Expect(
+			MustSucceed(l.Arc.CompileProgram(ctx, key)).Program.WASM,
+		).To(Equal(before))
 	})
 })

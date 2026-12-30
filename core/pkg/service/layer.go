@@ -2156,6 +2156,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Secret,
 				l.Certificate,
 			),
+			newArcListMigration(l.Arc),
 		),
 	}); !ok(err, nil) {
 		return nil, err

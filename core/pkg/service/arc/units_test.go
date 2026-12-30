@@ -11,20 +11,27 @@ package arc_test
 
 import (
 	"context"
+	"crypto/rand"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/lsp/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
+	"go.lsp.dev/uri"
 )
 
 var _ = Describe("Units", func() {
@@ -153,6 +160,69 @@ var _ = Describe("Units", func() {
 			adopt(ctx, first(ch), nil)
 			Expect(units(ctx, module)).To(HaveLen(1))
 			MustSucceed(svc.CompileProgram(ctx, key))
+		})
+	})
+
+	Describe("NewLSP", func() {
+		// open opens raw as the document at doc, and returns the errors that it shows.
+		open := func(
+			ctx SpecContext, doc uri.URI, raw string,
+		) []protocol.Diagnostic {
+			GinkgoHelper()
+			server := MustSucceed(svc.NewLSP(lspConfig))
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(server.Shutdown(ctx)).To(Succeed())
+			})
+			client := &MockClient{}
+			server.SetClient(client)
+			OpenArcDocument(server, ctx, doc, raw)
+			return client.Diagnostics()
+		}
+		// document returns the URI of an editor of kind for the record with id.
+		document := func(kind string, id resource.ID) uri.URI {
+			escaped := strings.ReplaceAll(id.String(), ":", "%3A")
+			return uri.URI("arc://" + kind + "/" + escaped + "/" + rand.Text())
+		}
+		refused := ContainElement(SatisfyAll(
+			HaveField("Severity", protocol.DiagnosticSeverityError),
+			WithTransform(DiagnosticMessage, ContainSubstring("incompatible")),
+		))
+
+		It("Should show no error for an Arc from before the unit of its channel", func(
+			ctx SpecContext,
+		) {
+			const raw = "ed_late > 50psi -> au_out"
+			ch := late(ctx, "ed_late")
+			key := create(ctx, arc.TypeAutomation, "ed_late_arc", raw)
+			used(ctx, key, ch.Key())
+			label(ctx, &ch, "K")
+			doc := document("text", arc.ResourceID(key))
+			Expect(open(ctx, doc, raw)).To(refused)
+			adopt(ctx, first(ch), nil)
+			Expect(open(ctx, doc, raw)).ToNot(refused)
+			By("Refusing the same text in a document of no record")
+			Expect(open(ctx, "arc://text/new", raw)).To(refused)
+		})
+
+		It("Should show no error for a calculation from before the unit", func(
+			ctx SpecContext,
+		) {
+			const raw = "return ed_calc + 1psi"
+			ch := late(ctx, "ed_calc")
+			calculations := calctestutil.Creator{
+				DB: db, Channel: channelSvc, Calculation: calculationSvc,
+			}
+			output := MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
+				Name: "ed_calc_out", Expression: raw,
+			}))
+			label(ctx, &ch, "K")
+			// The fragment says that the document is the body of a function.
+			doc := document("block", output.ResourceID()) + "#eyJpc19ibG9jayI6dHJ1ZX0"
+			Expect(open(ctx, doc, raw)).To(refused)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return calculationSvc.AdoptUnits(ctx, tx, first(ch), nil)
+			})).To(Succeed())
+			Expect(open(ctx, doc, raw)).ToNot(refused)
 		})
 	})
 

@@ -240,6 +240,27 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 	})
 }
 
+// StoreLists stores the channel lists of every Arc in tx from its stored text. An Arc
+// that does not compile keeps its lists.
+func (s *Service) StoreLists(ctx context.Context, tx gorp.Tx) error {
+	var arcs []Arc
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	for _, a := range arcs {
+		base := a.Base()
+		b, err := s.buildIn(ctx, tx, new(resolver.Lookups), base.Key)
+		if err != nil {
+			return err
+		}
+		if err = w.syncKeys(ctx, base, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // FillLists schedules a fill of the channel lists of every stored Arc from its stored
 // text. Call it once the stored text is current, after the migrations that rewrite it.
 func (s *Service) FillLists(ctx context.Context) error {
