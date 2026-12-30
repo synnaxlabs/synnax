@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { ThrottledFn } from "@/scheduler/throttle";
+import { type CrudeTimeSpan, TimeSpan } from "@/telem";
 
 /** @returns A promise that resolves on the next microtask. */
 export const nextMicrotask = (): Promise<void> => Promise.resolve();
@@ -15,6 +16,40 @@ export const nextMicrotask = (): Promise<void> => Promise.resolve();
 /** @returns A promise that resolves on the next task, after pending microtasks run. */
 export const nextTask = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
+
+// A timer waits 4 ms or more after some repeats, and up to a minute in a hidden page. A
+// message has no such wait.
+const yieldTask = (): Promise<void> =>
+  new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+
+/**
+ * Splits long work into tasks, so that the thread can draw and handle input between
+ * them. Call pause between the steps of the work, and await what it returns.
+ */
+export class Slicer {
+  private readonly budget: number;
+  private started = performance.now();
+
+  /** @param budget - How long a task works before it gives the thread back. */
+  constructor(budget: CrudeTimeSpan = TimeSpan.milliseconds(8)) {
+    this.budget = new TimeSpan(budget).milliseconds;
+  }
+
+  /** @returns undefined while the budget lasts, else a promise of the next task. */
+  pause(): Promise<void> | undefined {
+    if (performance.now() - this.started < this.budget) return undefined;
+    return yieldTask().then(() => {
+      this.started = performance.now();
+    });
+  }
+}
 
 /** @returns A promise that resolves on the next animation frame. */
 export const nextFrame = (): Promise<void> =>
