@@ -37,6 +37,7 @@ var _ = Describe("Structs", func() {
 		channel("a_pt", types.F32(), 1048578),
 		channel("a_out", types.I64(), 1048579),
 		channel("a_level", types.F32(), 1048580),
+		channel("b_out", types.I64(), 1048581),
 	}
 	const tank = `
 struct tank {
@@ -289,5 +290,19 @@ stage hold() {
 
 trig => hold()
 `, "argument for parameter 't.limit' of sequence 'fill' cannot read a channel"),
+		Entry("a channel field that gets another channel", `
+sequence main() {
+    t := tank{pt = a_pt, out = a_out, limit = 1}
+    stage first {
+        fill(t)
+        a_pt > 1 => next
+    }
+    stage second {
+        t.out = b_out
+    }
+}
+
+trig => main()
+`, "argument for parameter 't.out' of sequence 'fill' is not fixed at compile time"),
 	)
 })
