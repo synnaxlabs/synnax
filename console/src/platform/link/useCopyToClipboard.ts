@@ -10,7 +10,7 @@
 import type { resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 
-import type { Address } from "@/platform/address";
+import { Address } from "@/platform/address";
 import { Clipboard } from "@/platform/clipboard";
 import { create } from "@/platform/link/types";
 
@@ -29,15 +29,17 @@ export const useCopyToClipboard = (): CopyToClipboard => {
   const copy = Clipboard.useCopy();
   const addStatus = Status.useAdder();
   return ({ core, name, resourceID }) => {
-    if (core == null) {
+    const fail = (description: string): void =>
       addStatus({
         variant: "error",
         name,
         message: "Failed to copy link",
-        description: "Connect to a Core, then copy the link again.",
+        description,
       });
-      return;
-    }
+    if (core == null) return fail("Connect to a Core, then copy the link again.");
+    // The Core list can hold a Core whose host is not valid, since it never connected.
+    if (!URL.canParse(Address.toURL(core)))
+      return fail("The address of the Core is not valid. Edit the Core to correct it.");
     return copy(create(core, resourceID), "link", name);
   };
 };

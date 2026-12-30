@@ -46,6 +46,27 @@ describe("Link.useCopyToClipboard", () => {
     );
   });
 
+  it("reports a Core whose host is not valid", async () => {
+    const { result } = await renderHookWithConsole(() => ({
+      copy: Link.useCopyToClipboard(),
+      notifications: Status.useNotifications(),
+    }));
+    const core = createCore("My Core", { host: "core.example.com:9090" });
+    act(() => result.current.copy({ core, name: "My Core" }));
+    await waitFor(() =>
+      expect(result.current.notifications.statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: "My Core",
+          message: "Failed to copy link",
+          description:
+            "The address of the Core is not valid. Edit the Core to correct it.",
+        }),
+      ),
+    );
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it("copies nothing without a Core", async () => {
     const { result } = await renderHookWithConsole(() => ({
       copy: Link.useCopyToClipboard(),

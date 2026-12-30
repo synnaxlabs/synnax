@@ -162,7 +162,9 @@ describe("Core List", () => {
     await renderList([BRAVO], BRAVO);
     fireEvent.contextMenu(await screen.findByText("Bravo"));
     fireEvent.click(await screen.findByText("Copy link"));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(Link.create(BRAVO)));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(`http://${BRAVO.host}:9099/`),
+    );
   });
 
   it("should put the host of an IPv6 Core in brackets", async () => {

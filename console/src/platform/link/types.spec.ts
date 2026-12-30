@@ -8,14 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { resource } from "@synnaxlabs/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
-
-vi.mock("@/session/runtime", async (importOriginal) => {
-  const { mockRuntimeEngine } = await import("@/testutil/runtime");
-  return await mockRuntimeEngine(importOriginal, mocks);
-});
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Link } from "@/platform/link";
 import { createCore } from "@/session/core/testutil";
@@ -27,17 +20,25 @@ const CORE = createCore("Alpha", {
   insecure: false,
 });
 
-describe("Link.create", () => {
+const PAGE = new URL(window.location.origin);
+/** The Core that serves the page. */
+const SERVING = createCore("Serving", {
+  host: PAGE.hostname,
+  port: PAGE.port === "" ? 80 : Number(PAGE.port),
+  insecure: true,
+});
+
+describe("Link.create for the Core that serves the page", () => {
   const original = window.location.href;
   beforeEach(() => window.history.replaceState(null, "", "/console/?tab=2#top"));
   afterEach(() => window.history.replaceState(null, "", original));
 
   it("should be the Console's address alone without a resource", () => {
-    expect(Link.create(CORE)).toBe(`${window.location.origin}/console/`);
+    expect(Link.create(SERVING)).toBe(`${window.location.origin}/console/`);
   });
 
   it("should name the resource on the Console's address", () => {
-    expect(Link.create(CORE, RANGE)).toBe(
+    expect(Link.create(SERVING, RANGE)).toBe(
       `${window.location.origin}/console/?type=range&key=r1`,
     );
   });
@@ -47,14 +48,7 @@ describe("Link.create", () => {
   });
 });
 
-describe("Link.create in the desktop Console", () => {
-  beforeEach(() => {
-    mocks.engine = "tauri";
-  });
-  afterEach(() => {
-    mocks.engine = "web";
-  });
-
+describe("Link.create for another Core", () => {
   it("should be the address of the Core without a resource", () => {
     expect(Link.create(CORE)).toBe("https://core.example.com:9090/");
   });
