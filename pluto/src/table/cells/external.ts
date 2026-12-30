@@ -17,3 +17,4 @@ export { defaultPlace, SIDE } from "@/table/cells/place";
 export * from "@/table/cells/Preview";
 export * from "@/table/cells/Readout";
 export * from "@/table/cells/registry";
+export { type PublishText, ShownText } from "@/table/cells/shownText";
