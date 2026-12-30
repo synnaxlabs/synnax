@@ -414,6 +414,71 @@ var _ = Describe("Pass", func() {
 			Expect(refusalOf(req)).To(MatchError(HavePrefix(reason)))
 		})
 
+		Describe("From a Core behind this one", func() {
+			var (
+				c   *runningCore
+				toB link.Key
+				bob auth.Session
+			)
+			BeforeEach(func(ctx SpecContext) {
+				c = openCore(ctx, "Core C")
+				u := MustSucceed(rbactestutil.CreateUser(
+					ctx, c.db, c.access, c.users, user.User{Name: "Bob"},
+				))
+				bob = auth.Session{Key: uuid.New(), Subject: u.ResourceID()}
+				b.api = func(w http.ResponseWriter, r *http.Request) {
+					path := strings.TrimPrefix(
+						r.URL.EscapedPath(), "/api/v1/link/"+key.String()+"/",
+					)
+					if err := b.link.Pass(w, r, link.PassedCall{
+						Link: key, Path: path, Session: session,
+					}); err != nil {
+						b.refuse(w, err)
+					}
+				}
+				toB = c.dial(ctx, b, "Core B", false)
+				c.keep()
+				Eventually(c.statusOf).WithArguments(ctx, toB).Should(beConnected())
+			})
+			// callA sends a call to path of Core A, over Core B.
+			callA := func(
+				ctx context.Context, path string,
+			) (*httptest.ResponseRecorder, error) {
+				w := httptest.NewRecorder()
+				err := c.link.Pass(w, newRequest(ctx, http.MethodPost, "", "{}"),
+					link.PassedCall{
+						Link:    toB,
+						Path:    "link/" + key.String() + "/" + path,
+						Session: bob,
+					})
+				return w, err
+			}
+
+			It("Should pass only an update", func(ctx SpecContext) {
+				w := MustSucceed(callA(ctx, "installation/retrieve"))
+				Expect(w.Code).To(Equal(http.StatusOK))
+				Expect(w.Body.String()).To(HavePrefix(
+					"POST /api/v1/installation/retrieve HTTP/1.1\r\n",
+				))
+				w = MustSucceed(callA(ctx, "rack/retrieve"))
+				Expect(w.Code).To(Equal(http.StatusBadRequest))
+				Expect(w.Body.String()).To(ContainSubstring(reason))
+			})
+
+			It("Should pass nothing once this Core has the other release too", func(
+				ctx SpecContext,
+			) {
+				b.version.Store(new("9.41.0"))
+				b.line.cut()
+				Eventually(func() (link.Status, error) {
+					c.clock.Advance(maxWait)
+					return c.statusOf(ctx, toB)
+				}).Should(passOnlyUpdate("Core B", "9.41.0"))
+				Expect(callA(ctx, "installation/retrieve")).Error().
+					To(MatchError(link.ErrDown))
+			})
+		})
+
 		It("Should ask only for the rights of an update", func(ctx SpecContext) {
 			grant(ctx, access.ActionUpdate, resource.ID{Type: resource.TypeBuiltin})
 			grant(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeChannel})

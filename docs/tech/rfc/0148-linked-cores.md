@@ -125,12 +125,13 @@ share it, and neither side knows who dialed.
   Its state is `other_release`, and the status names both releases. The Core that sends
   a call refuses each one that is not on a fixed list: the connectivity check, the login
   with its renewal and its logout, a read of the state of the installation, and an
-  update with its resume and its cancel (Phase 20). No call goes on over a second link.
-  The login asks only for the rights that the list needs. The first release that has
-  links holds this list, because the older of two Cores needs it too. A later release
-  can add a field to a call of the list, but never removes one, renames one, or changes
-  its type. Open: whether a request to update a Driver, and a read of its state, cross
-  too.
+  update with its resume and its cancel (Phase 20). Each Core on the way checks only the
+  next one, so the list also reaches a Core of another release behind a Core of the same
+  one. Over a link between two minor releases, no call goes on to a second link. The
+  login asks only for the rights that the list needs. The first release that has links
+  holds this list, because the older of two Cores needs it too. A later release can add
+  a field to a call of the list, but never removes one, renames one, or changes its
+  type. Open: whether a request to update a Driver, and a read of its state, cross too.
 
 ### 3.3 The pass-through
 
