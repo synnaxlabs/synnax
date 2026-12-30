@@ -154,7 +154,7 @@ export const Row = memo(
             return <Indicator.Gap key={`gap-${at}`} span={part.span} />;
           const { index: i } = part;
           if (i >= length) return null;
-          const { key, config, fillColor } = cells[i];
+          const { key, config, fillColor, align } = cells[i];
           return (
             <VariantCell
               key={key}
@@ -163,6 +163,7 @@ export const Row = memo(
               cellKey={key}
               config={config}
               fillColor={fillColor}
+              align={align}
               width={columns[i].size}
               height={size}
               borderRadius={
@@ -181,7 +182,7 @@ export const Row = memo(
 );
 Row.displayName = "Row";
 
-interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor"> {
+interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor" | "align"> {
   row: string;
   column: string;
   cellKey: string;
@@ -206,6 +207,7 @@ const VariantCell = memo(
     cellKey,
     config,
     fillColor,
+    align,
     width,
     height,
     borderRadius,
@@ -246,6 +248,7 @@ const VariantCell = memo(
             box={b}
             borderRadius={borderRadius}
             fill={fill}
+            align={align}
             bottomInset={bottomInset}
             onChange={handleChange}
             {...config}

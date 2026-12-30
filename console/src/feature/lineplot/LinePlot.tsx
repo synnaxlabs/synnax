@@ -19,6 +19,7 @@ import {
   Channel,
   LinePlot as Base,
   Panel as PlutoPanel,
+  Problem,
   Ranger,
   Viewport,
 } from "@synnaxlabs/pluto";
@@ -584,49 +585,54 @@ const Internal = (): ReactElement => {
   );
 
   return (
-    <div className={CSS.cls(CSS.BE("line-plot", "container"), menuProps.className)}>
-      {hasUpdatePermission && <Hold.Handler pKey={key} />}
-      <Menu.ContextMenu {...menuProps} menu={menuRenderProp}>
-        <Base.LinePlot
-          ref={linePlotRef}
-          aetherKey={key}
-          editable={hasUpdatePermission}
-          ranges={ranges}
-          enableTooltip={enableTooltip}
-          enableMeasure={clickMode === "measure"}
-          measureMode={vis.measure.mode}
-          onMeasureModeChange={handleMeasureModeChange}
-          initialViewport={initialViewport}
-          onViewportChange={handleViewportChange}
-          viewportGestures={gestures}
-          rangeProviderProps={rangeProviderProps}
-          onSelectRule={handleSelectRule}
-          hiddenLines={new Set(hidden.lines)}
-          hiddenRanges={new Set(hidden.ranges)}
-          hiddenTraces={new Set(hidden.traces)}
-          onLineVisibleChange={handleLineVisibleChange}
-          onRangeVisibleChange={handleRangeVisibleChange}
-          onRangeColorChange={hasUpdatePermission ? handleRangeColorChange : undefined}
-          onHoveredChange={handleHoveredChange}
-          onZoomedChange={setZoomed}
-          hold={hold}
-          onHold={handleHold}
-          onContextMenu={handleContextMenu}
-          onDoubleClick={handleDoubleClick}
-          clearOverScan={CLEAR_OVERSCAN}
-          visible={visible}
-          breaksHidden={breaksHidden}
-          onBreakCountsChange={setBreaks}
-          initialOpenBreaks={vis.breaks.open}
-          onOpenBreaksChange={handleOpenBreaksChange}
-        >
-          <Controls
-            hasAnnotations={hasAnnotations}
-            hasBreaks={breaks.open + breaks.closed > 0}
-          />
-        </Base.LinePlot>
-      </Menu.ContextMenu>
-    </div>
+    // A plot has no edit mode: its lines keep reading while a person edits it.
+    <Problem.Provider visible={visible} editable={false}>
+      <div className={CSS.cls(CSS.BE("line-plot", "container"), menuProps.className)}>
+        {hasUpdatePermission && <Hold.Handler pKey={key} />}
+        <Menu.ContextMenu {...menuProps} menu={menuRenderProp}>
+          <Base.LinePlot
+            ref={linePlotRef}
+            aetherKey={key}
+            editable={hasUpdatePermission}
+            ranges={ranges}
+            enableTooltip={enableTooltip}
+            enableMeasure={clickMode === "measure"}
+            measureMode={vis.measure.mode}
+            onMeasureModeChange={handleMeasureModeChange}
+            initialViewport={initialViewport}
+            onViewportChange={handleViewportChange}
+            viewportGestures={gestures}
+            rangeProviderProps={rangeProviderProps}
+            onSelectRule={handleSelectRule}
+            hiddenLines={new Set(hidden.lines)}
+            hiddenRanges={new Set(hidden.ranges)}
+            hiddenTraces={new Set(hidden.traces)}
+            onLineVisibleChange={handleLineVisibleChange}
+            onRangeVisibleChange={handleRangeVisibleChange}
+            onRangeColorChange={
+              hasUpdatePermission ? handleRangeColorChange : undefined
+            }
+            onHoveredChange={handleHoveredChange}
+            onZoomedChange={setZoomed}
+            hold={hold}
+            onHold={handleHold}
+            onContextMenu={handleContextMenu}
+            onDoubleClick={handleDoubleClick}
+            clearOverScan={CLEAR_OVERSCAN}
+            visible={visible}
+            breaksHidden={breaksHidden}
+            onBreakCountsChange={setBreaks}
+            initialOpenBreaks={vis.breaks.open}
+            onOpenBreaksChange={handleOpenBreaksChange}
+          >
+            <Controls
+              hasAnnotations={hasAnnotations}
+              hasBreaks={breaks.open + breaks.closed > 0}
+            />
+          </Base.LinePlot>
+        </Menu.ContextMenu>
+      </div>
+    </Problem.Provider>
   );
 };
 
