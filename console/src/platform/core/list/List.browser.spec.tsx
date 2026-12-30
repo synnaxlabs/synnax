@@ -460,18 +460,20 @@ describe("removing a Core", () => {
     fireEvent.click(await screen.findByText("Remove"));
   };
 
-  it("should end the session and delete the saved token", async () => {
-    const tokenless = auth.createTokenlessClient({
-      ...testCoreAddress(),
-      insecure: true,
-    });
-    const { token, session } = await auth.createSession(tokenless, {
-      method: "password",
-      ...TEST_CREDENTIALS,
-    });
+  const openSession = async () =>
+    await auth.createSession(
+      auth.createTokenlessClient({ ...testCoreAddress(), insecure: true }),
+      { method: "password", ...TEST_CREDENTIALS },
+    );
+
+  const createSessionReader = (): (() => Promise<string[]>) => {
     const client = createTestClient();
-    const open = async () =>
-      (await client.auth.sessions.retrieve()).map(({ key }) => key);
+    return async () => (await client.auth.sessions.retrieve()).map(({ key }) => key);
+  };
+
+  it("should end the session and delete the saved token", async () => {
+    const { token, session } = await openSession();
+    const open = createSessionReader();
     expect(await open()).toContain(session.key);
     const deleted = stubKeychain(() => token);
     await renderList([ALPHA, BRAVO]);
@@ -480,6 +482,27 @@ describe("removing a Core", () => {
       expect(deleted()).toEqual([{ account: keychainAccount(ALPHA) }]),
     );
     await expect.poll(open).not.toContain(session.key);
+  });
+
+  it("should end the session when the keychain cannot delete the token", async () => {
+    const { token, session } = await openSession();
+    const open = createSessionReader();
+    mockIPC((cmd) => {
+      if (cmd === "keychain_delete") throw new Error("keychain locked");
+      return cmd === "keychain_get" ? token : undefined;
+    });
+    onTestFinished(() => {
+      cleanup();
+      clearMocks();
+    });
+    const statuses = await renderListWithStatuses([ALPHA, BRAVO]);
+    await remove("Alpha");
+    await expect.poll(open).not.toContain(session.key);
+    await waitFor(() =>
+      expect(statuses()).toContainEqual(
+        expect.objectContaining({ message: "Failed to forget the session" }),
+      ),
+    );
   });
 
   it("should remove a Core that does not answer and delete its token", async () => {

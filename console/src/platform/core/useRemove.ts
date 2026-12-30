@@ -14,11 +14,15 @@ import { errors } from "@synnaxlabs/x";
 import { deleteToken, readToken } from "@/platform/core/token";
 import { Session } from "@/session";
 
-const takeToken = async (core: Session.Core.Core): Promise<string | undefined> => {
+// The delete reports its own failure, so the token still ends its session.
+const takeToken = async (
+  core: Session.Core.Core,
+  handleError: Status.ErrorHandler,
+): Promise<string | undefined> => {
   try {
     return core.token ?? (await readToken(core));
   } finally {
-    await deleteToken(core);
+    handleError(async () => await deleteToken(core), "Failed to forget the session");
   }
 };
 
@@ -34,7 +38,7 @@ export const useRemove = (): ((core: Session.Core.Core) => void) => {
   return (core) => {
     dispatch(Session.Core.remove(core.key));
     handleError(async () => {
-      const token = await takeToken(core);
+      const token = await takeToken(core, handleError);
       if (token == null) return;
       const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
       try {
@@ -47,6 +51,6 @@ export const useRemove = (): ((core: Session.Core.Core) => void) => {
           description: `The session stays open on the Core until it is idle for too long. ${errors.fromUnknown(e).message}`,
         });
       }
-    }, "Failed to forget the session");
+    }, "Failed to read the saved session");
   };
 };
