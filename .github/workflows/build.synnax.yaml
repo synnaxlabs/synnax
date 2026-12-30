@@ -639,16 +639,6 @@ jobs:
         if: inputs.sign_binaries && matrix.os == 'windows-build-bot'
         uses: ./.github/actions/setup-artifact-signing-cli
 
-      # Bazel writes read-only files.
-      - name: Make the Driver writable (Windows)
-        if:
-          inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
-          'windows-build-bot'
-        shell: powershell
-        run:
-          Set-ItemProperty -Path bazel-bin/driver/driver.exe -Name IsReadOnly -Value
-          $false
-
       - name: Set the name and the icon of the Driver (Windows)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
@@ -952,6 +942,13 @@ jobs:
           startsWith(matrix.os, 'macos')
         run: python3 .github/scripts/check_macos_floor.py "core/synnax-v$VERSION"
 
+      - name: Set the name and the icon of the Core (Windows)
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
+        shell: bash
+        run:
+          .github/scripts/set_windows_resources.sh "core/synnax-v$VERSION.exe"
+          core/winres.json "$VERSION"
+
       - name: Check the cryptography of the Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         working-directory: core
@@ -962,13 +959,6 @@ jobs:
           grep -q "GOFIPS140=$(cat fips140.version)" <<< "$info"
           grep -q -- "-tags=.*tlsoverlay" <<< "$info"
           grep -q "DefaultGODEBUG=.*fips140=off" <<< "$info"
-
-      - name: Set the name and the icon of the Core (Windows)
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
-        shell: bash
-        run:
-          .github/scripts/set_windows_resources.sh "core/synnax-v$VERSION.exe"
-          core/winres.json "$VERSION"
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'

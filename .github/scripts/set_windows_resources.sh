@@ -11,7 +11,8 @@
 
 # Gives a Windows program the name, the icon, and the version that Explorer and Task
 # Manager show. It refuses a signed program, so run it before the signature. A failed
-# download of the tool runs again, up to three attempts in total.
+# download of the tool runs again, up to three attempts in total. It runs on Windows,
+# which reads the name back at the end.
 # Usage: set_windows_resources.sh <exe> <winres.json> <version>
 
 set -euo pipefail
@@ -34,3 +35,10 @@ until go run "$tool" help > /dev/null; do
 done
 go run "$tool" patch --no-backup --in "$2" --file-version "$3" \
     --product-version "$3" "$1"
+
+name=$(powershell -NoProfile -Command "(Get-Item '$1').VersionInfo.FileDescription")
+if [ -z "$name" ]; then
+    echo "::error::Windows reads no name from $1"
+    exit 1
+fi
+echo "Windows shows $1 as $name"
