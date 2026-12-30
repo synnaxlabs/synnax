@@ -557,6 +557,10 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	}
 	switch sym.Kind {
 	case KindVariable, KindStatefulVariable:
+		// The fields of a struct variable take the slots.
+		if child.HoldsStruct() {
+			break
+		}
 		if _, err := s.ClosestAncestorOfKind(KindFunction); err != nil {
 			root := s.Root()
 			child.ID = root.addIndex()

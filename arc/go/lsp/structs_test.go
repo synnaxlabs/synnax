@@ -10,6 +10,8 @@
 package lsp_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -132,6 +134,49 @@ var _ = Describe("Structs", func() {
 			End:   protocol.Position{Line: 2, Character: 9},
 		}),
 	)
+
+	Describe("A struct variable in a function", func() {
+		const local = "struct tank {\n" +
+			"    pt chan f32,\n" +
+			"    limit f32,\n" +
+			"}\n" +
+			"func f() f32 {\n" +
+			"    t := tank{pt = a_pt, limit = 300}\n" +
+			"    return t.limit\n" +
+			"}\n"
+		BeforeEach(func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, local)
+		})
+
+		It("Should hover the variable and its field", func(ctx SpecContext) {
+			Expect(HoverContents(Hover(server, ctx, uri, 5, 4))).
+				To(And(
+					ContainSubstring("Struct Variable"),
+					ContainSubstring("limit f32"),
+				))
+			Expect(HoverContents(Hover(server, ctx, uri, 6, 14))).
+				To(ContainSubstring("t.limit"))
+		})
+
+		It("Should go to the field from a use of it", func(ctx SpecContext) {
+			locations := Definition(server, ctx, uri, 6, 14)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start).
+				To(Equal(protocol.Position{Line: 2, Character: 4}))
+		})
+
+		It("Should give the fields after a dot", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, strings.Replace(
+				local, "return t.limit", "return t.", 1,
+			))
+			list := Completion(server, ctx, uri, 6, 13)
+			Expect(lo.Map(list.Items, func(
+				i protocol.CompletionItem, _ int,
+			) string {
+				return i.Label
+			})).To(Equal([]string{"pt", "limit"}))
+		})
+	})
 
 	Describe("Completion", func() {
 		labels := func(list *protocol.CompletionList) []string {

@@ -516,6 +516,24 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`, "use '<value> -> p' to write to 'p'"),
+			Entry("a new channel for a field of a struct variable", `
+				struct tank { p chan f64 }
+				sequence main() {
+					t := tank{p = pressure}
+					t.p = pressure
+					stage s1 {
+					}
+				}
+			`, "use '<value> -> t.p' to write to 't.p'"),
+			Entry("a new value for a struct variable", `
+				struct tank { p chan f64 }
+				sequence main() {
+					t := tank{p = pressure}
+					t = 1
+					stage s1 {
+					}
+				}
+			`, "'t' holds a struct, use one of its fields"),
 			Entry("rebinding a channel read/write to an undefined name", `
 				sequence main() {
 					p := pressure

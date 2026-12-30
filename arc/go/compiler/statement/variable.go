@@ -52,11 +52,37 @@ func compileVariableDeclaration(
 }
 
 func compileLocalVariable(ctx context.Context[parser.ILocalVariableContext]) error {
-	name := ctx.AST.IDENTIFIER().GetText()
-	varScope, err := ctx.Scope.Resolve(ctx, name)
+	varScope, err := ctx.Scope.Resolve(ctx, ctx.AST.IDENTIFIER().GetText())
 	if err != nil {
 		return err
 	}
+	if varScope.HoldsStruct() {
+		return compileStructVariable(ctx, varScope)
+	}
+	return compileInitializer(ctx, varScope, ctx.AST.Expression())
+}
+
+// compileStructVariable sets each field of the struct variable to its value.
+func compileStructVariable(
+	ctx context.Context[parser.ILocalVariableContext],
+	variable *symbol.Symbol,
+) error {
+	value := parser.StructValueOf(ctx.AST.Expression())
+	for _, v := range value.AllStructFieldValue() {
+		field := variable.Field(v.IDENTIFIER().GetText())
+		if err := compileInitializer(ctx, field, v.Expression()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// compileInitializer sets the variable varScope to the value of expr.
+func compileInitializer(
+	ctx context.Context[parser.ILocalVariableContext],
+	varScope *symbol.Symbol,
+	expr parser.IExpressionContext,
+) error {
 	// A reactive variable lowers at flow level; its declaration emits nothing.
 	if varScope.IsReactive() {
 		return nil
@@ -70,23 +96,23 @@ func compileLocalVariable(ctx context.Context[parser.ILocalVariableContext]) err
 	//   sp2 := sp        (where sp is a variable with chan f32)
 	//   alias := channel (where channel is a global KindChannel)
 	if varType.Kind == types.KindChan || varScope.Kind == symbol.KindChannel {
-		if rhsScope := resolveChannelSource(
-			ctx,
-			ctx.AST.Expression(),
-		); rhsScope != nil {
+		rhsScope, err := resolveChannelSource(ctx, varScope, expr)
+		if err != nil {
+			return err
+		}
+		if rhsScope != nil {
 			expression.EmitChannelKey(ctx, rhsScope)
 			ctx.Writer.WriteLocalSet(varScope.ID)
 			return nil
 		}
 	}
 
-	exprCtx := ctx.Child(ctx.AST.Expression()).WithHint(varType)
-	exprType, err := expression.Compile(exprCtx)
+	exprType, err := expression.Compile(ctx.Child(expr).WithHint(varType))
 	if err != nil {
 		return errors.Wrapf(
 			err,
 			"failed to compile initialization expression for '%s'",
-			name,
+			varScope.Name,
 		)
 	}
 	if !types.Equal(varType, exprType) {
@@ -99,32 +125,35 @@ func compileLocalVariable(ctx context.Context[parser.ILocalVariableContext]) err
 }
 
 // resolveChannelSource returns the channel symbol expr names when expr is a lone name
-// whose channel key a declaration can copy. It returns nil otherwise, and the
-// declaration compiles expr as a value.
+// whose channel key the declaration of variable can copy. It returns nil otherwise, and
+// the declaration compiles expr as a value.
 func resolveChannelSource(
 	ctx context.Context[parser.ILocalVariableContext],
+	variable *symbol.Symbol,
 	expr parser.IExpressionContext,
-) *symbol.Symbol {
+) (*symbol.Symbol, error) {
 	n := parser.ExpressionName(expr)
 	if n.Head == "" {
-		return nil
+		return nil, nil
 	}
 	scope, err := ctx.Scope.ResolveName(ctx, n)
-	if err != nil {
-		return nil
+	if err != nil || scope.Kind == symbol.KindChannel {
+		return scope, err
 	}
-	if scope.Kind == symbol.KindChannel {
-		return scope
+	// The declared name hides a channel of the same name, which only its key finds.
+	if scope.AST == ctx.AST && variable.SourceID != nil {
+		return ctx.Scope.ResolveChannelKey(
+			ctx, xmath.MustNarrow[uint32](*variable.SourceID),
+		)
 	}
-	if scope.Type.Kind != types.KindChan ||
-		(scope.Kind != symbol.KindInput && scope.Kind != symbol.KindVariable) {
-		return nil
-	}
+	holdsChannel := scope.Type.Kind == types.KindChan &&
+		(scope.Kind == symbol.KindInput || scope.Kind == symbol.KindVariable)
 	// A variable from outside the function has a key only when it aliases a channel.
-	if !expression.SameFunction(ctx.Scope, scope) && scope.SourceID == nil {
-		return nil
+	if holdsChannel &&
+		(expression.SameFunction(ctx.Scope, scope) || scope.SourceID != nil) {
+		return scope, nil
 	}
-	return scope
+	return nil, nil
 }
 
 // compileStatefulVariable handles stateful variable declarations (x $= expr).

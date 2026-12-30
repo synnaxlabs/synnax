@@ -460,7 +460,9 @@ func collectLocals(scope *symbol.Symbol) []wasm.ValueType {
 		switch child.Kind {
 		case symbol.KindVariable, symbol.KindStatefulVariable,
 			symbol.KindOutput, symbol.KindLoopVariable:
-			locals = append(locals, wasm.ConvertType(child.Type))
+			if !child.HoldsStruct() {
+				locals = append(locals, wasm.ConvertType(child.Type))
+			}
 		case symbol.KindBlock, symbol.KindLoop:
 			locals = append(locals, collectLocals(child)...)
 		case symbol.KindChannel, symbol.KindFunction, symbol.KindInput,

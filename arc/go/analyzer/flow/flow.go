@@ -613,7 +613,7 @@ func checkFlowTarget(
 	}
 	if (sym.Kind == symbol.KindVariable || sym.Kind == symbol.KindStatefulVariable) &&
 		sym.Type.Kind != types.KindChan {
-		if ctx.RejectTopLevel(sym, name) {
+		if ctx.RejectValueField(sym, name) || ctx.RejectTopLevel(sym, name) {
 			return false
 		}
 		sym.Reassigned = true

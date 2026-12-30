@@ -346,3 +346,20 @@ sequence fill(t tank) {              // one parameter gives all the fields
 a_run := fill(tank_a)
 start_a => a_run
 ```
+
+A function, a stage, or a sequence can also declare a struct variable of its own:
+
+```arc channels="a_pt, a_vlv" bodies="protect"
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+func protect() {
+    t := tank{pt = a_pt, vlv = a_vlv, limit = 300}   // only this function sees t
+    if t.pt > t.limit {
+        t.vlv = false
+    }
+}
+```
