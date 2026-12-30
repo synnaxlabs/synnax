@@ -363,17 +363,25 @@ describe("Channel.Chooser", () => {
       await expectChosen([...channels, late]);
     });
 
-    it("should say why it cannot list the channels when the Core refuses the read", async () => {
+    it("should say why it cannot list the channels until the Core answers", async () => {
       const { key } = await createFolder("valve", 2);
       // The client also reports the failure of its own background reads.
       const viewer = createTestClient({ onInternalError: () => {} });
       const query = { where: { groups: [key] } };
       await PChannel.retrieveList(viewer, query);
-      failRequests(viewer, "/channel/retrieve", new Error("the disk is gone"));
+      let failing = true;
+      failRequests(
+        viewer,
+        (target) => failing && target === "/channel/retrieve",
+        new Error("the disk is gone"),
+      );
       const { wrapper } = await createConsoleWrapper({ client: viewer });
       await renderSuspended(<Harness query={query} />, { wrapper });
       expect(await screen.findByText("Failed to retrieve channels")).toBeTruthy();
       expect(screen.queryByRole("tree", { name: "Channels" })).toBeNull();
+      failing = false;
+      expect(await screen.findByRole("tree", { name: "Channels" })).toBeTruthy();
+      expect(screen.queryByText("Failed to retrieve channels")).toBeNull();
     });
   });
 

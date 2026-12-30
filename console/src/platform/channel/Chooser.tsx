@@ -22,7 +22,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Channel, Flux, Group, Resource, Synnax } from "@synnaxlabs/pluto";
-import { destructor, search } from "@synnaxlabs/x";
+import { destructor, search, sleep, TimeSpan } from "@synnaxlabs/x";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -56,6 +56,7 @@ import { CSS } from "@/platform/css";
 
 const B = "channel-chooser";
 const LINE_HEIGHT = 30;
+const RETRY_WAIT = TimeSpan.seconds(2);
 
 const EVERY_FOLDER = { where: FOLDERS };
 const NO_CHANNELS: channel.Channel[] = [];
@@ -69,11 +70,11 @@ export interface Choices {
    * left behind, so a caller can take its first choice from it.
    */
   root?: Branch;
-  /** Why the channels did not load. */
+  /** Why the channels did not load. It goes when a later read works. */
   error?: Flux.ErrorResult["status"];
 }
 
-/** A finished read of the lists behind the choices. */
+/** The last read of the lists behind the choices. */
 interface ChoicesRead extends Pick<Choices, "error"> {
   client: Client;
   query: Channel.ListQuery;
@@ -88,28 +89,27 @@ const isReadOf = (
 /** Retrieves the channels of the query with the folders that hold them. */
 export const useChoices = (query: Channel.ListQuery): Choices => {
   const client = Synnax.use();
-  // A reconnect reads again, so a failure goes once the Core is back.
-  const { epoch } = Synnax.useConnectionStatus().details;
   const [read, setRead] = useState<ChoicesRead>();
   useAsyncEffect(
     async (signal) => {
       if (client == null) return;
-      let error: Choices["error"];
-      try {
-        await Promise.all([
-          Channel.retrieveList(client, query),
-          client.groups.watch(EVERY_FOLDER).retrieve(),
-        ]);
-      } catch (exc) {
-        error = Flux.errorResult("retrieve channels", exc).status;
+      while (!signal.aborted) {
+        let error: Choices["error"];
+        try {
+          await Promise.all([
+            Channel.retrieveList(client, query),
+            client.groups.watch(EVERY_FOLDER).retrieve(),
+          ]);
+        } catch (exc) {
+          error = Flux.errorResult("retrieve channels", exc).status;
+        }
+        if (signal.aborted) return;
+        setRead({ client, query, error });
+        if (error == null) return;
+        await sleep.sleep(RETRY_WAIT);
       }
-      if (signal.aborted) return;
-      setRead((prev) => {
-        const shown = isReadOf(prev, client, query) && prev.error == null;
-        return error != null && shown ? prev : { client, query, error };
-      });
     },
-    [client, query, epoch],
+    [client, query],
   );
   const channels = Channel.useResultList(query);
   const folders = Group.useResultList(EVERY_FOLDER);
