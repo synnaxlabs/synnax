@@ -12,6 +12,7 @@ package copy_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -496,11 +497,10 @@ var _ = Describe("Plan", func() {
 			Where(channel.MatchGroups(here.Metrics.Folder())).
 			Entries(&metrics).
 			Exec(ctx, here.DB)).To(Succeed())
-		moved, _ := lo.Find(
-			metrics,
-			func(ch channel.Channel) bool { return !ch.Virtual },
-		)
-		Expect(moved).ToNot(BeZero())
+		// A calculation reads the two sizes, so they cannot move into a project.
+		moved := MustBeOk(lo.Find(metrics, func(ch channel.Channel) bool {
+			return strings.HasSuffix(ch.Name, "_cpu_percentage")
+		}))
 		move := func(ctx context.Context, to *group.Key) {
 			GinkgoHelper()
 			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
