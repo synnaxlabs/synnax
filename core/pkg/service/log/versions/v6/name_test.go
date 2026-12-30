@@ -14,13 +14,14 @@ import (
 
 	v6 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v6"
 	. "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/defaults"
 )
 
 var _ = DescribeNameMigration(
 	v6.NameMigration,
 	"Log",
 	func(name string) *v6.Log {
-		return &v6.Log{Key: uuid.New(), Name: name}
+		return new(defaults.Fill(v6.Log{Key: uuid.New(), Name: name}))
 	},
 	func(e *v6.Log) string { return e.Name },
 )
