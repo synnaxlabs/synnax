@@ -44,23 +44,34 @@ func writeBinary(path string, r io.Reader) error {
 }
 
 const (
-	renameAttempts = 50
-	renameInterval = 100 * time.Millisecond
+	heldAttempts = 50
+	heldInterval = 100 * time.Millisecond
 )
 
-// rename moves the binary at from to the path to. Windows refuses that while the
-// process of a Core that stopped still ends, and while a virus scanner reads the
-// binary, so there rename tries for some seconds.
-func rename(from, to string) error {
-	err := os.Rename(from, to)
-	for range renameAttempts {
+// retryHeld calls op, which moves or removes a binary, until it succeeds. Windows
+// refuses that while the process of the binary still ends, and while a virus scanner
+// reads the binary, so there retryHeld tries for up to 5 seconds.
+func retryHeld(op func() error) error {
+	err := op()
+	for range heldAttempts {
 		if err == nil || runtime.GOOS != "windows" || errors.Is(err, os.ErrNotExist) {
 			break
 		}
-		time.Sleep(renameInterval)
-		err = os.Rename(from, to)
+		time.Sleep(heldInterval)
+		err = op()
 	}
 	return err
+}
+
+// rename moves the binary at from to the path to.
+func rename(from, to string) error {
+	return retryHeld(func() error { return os.Rename(from, to) })
+}
+
+// remove removes the binary at path, and does nothing when there is none.
+func remove(path string) error {
+	err := retryHeld(func() error { return os.Remove(path) })
+	return errors.Skip(err, os.ErrNotExist)
 }
 
 // replace moves the binary of inst to inst.Old, then moves the binary at staged in its
