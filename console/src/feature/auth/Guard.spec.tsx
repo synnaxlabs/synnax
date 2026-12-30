@@ -404,7 +404,11 @@ describe("auth guard", () => {
   describe("a login the person cancelled", () => {
     const UNFINISHED = /^You cancelled the login, or the provider refused it\./;
 
-    const renderReturn = async (status: connection.Status, core = LOCAL) => {
+    const renderReturn = async (
+      status: connection.Status,
+      core = LOCAL,
+      invite: Session.Link.Invite | null = null,
+    ) => {
       sessionStorage.setItem(
         "synnax-oidc-login",
         JSON.stringify({
@@ -434,6 +438,7 @@ describe("auth guard", () => {
           status,
           preloadedState: {
             [Session.Core.SLICE_NAME]: { ...CoreState(core), selected: CORE_KEY },
+            [Session.Link.SLICE_NAME]: { ...Session.Link.ZERO_SLICE_STATE, invite },
           },
         },
       );
@@ -449,6 +454,18 @@ describe("auth guard", () => {
       act(() => setStatus(connection.DEFAULT_STATUS));
       expect(await screen.findByLabelText("Password")).toBeTruthy();
       expect(screen.queryByText(UNFINISHED)).toBeNull();
+    });
+
+    it("should keep the reason on the card of an invite over an open session", async () => {
+      const { statuses } = await renderReturn(CONNECTED, TYPED, {
+        core: CORE_KEY,
+        code: "syi_code",
+      });
+      expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+      await expectAlways(() => {
+        expect(screen.queryByText(UNFINISHED)).not.toBeNull();
+        expect(statuses()).toEqual([]);
+      });
     });
 
     it("should give the reason in a status over an open session", async () => {
