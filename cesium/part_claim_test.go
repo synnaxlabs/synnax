@@ -501,8 +501,8 @@ var _ = Describe("Claims over parts", func() {
 		)
 
 		DescribeTable(
-			"Should keep the files of a channel while its delete cannot read "+
-				"a part, and remove them on the next delete",
+			"Should keep the files while a delete cannot read a part, and remove them "+
+				"on the next delete, for",
 			func(key cesium.ChannelKey) {
 				Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 				Eventually(errs).Should(Receive(SatisfyAll(
@@ -520,10 +520,10 @@ var _ = Describe("Claims over parts", func() {
 				Eventually(removed(key)).Should(BeTrue())
 			},
 			Entry(
-				"which holds whether a data channel is a clock",
+				"a data channel, which the part could name as a clock",
 				cesium.ChannelKey(2),
 			),
-			Entry("which holds the users of a clock", cesium.ChannelKey(4)),
+			Entry("a clock, whose users the part could name", cesium.ChannelKey(4)),
 		)
 	})
 

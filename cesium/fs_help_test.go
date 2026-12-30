@@ -10,15 +10,52 @@
 package cesium_test
 
 import (
+	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/testutil"
 )
+
+// segmentFile returns the name in fs of the one segment file of key.
+func segmentFile(fs xfs.FS, key cesium.ChannelKey) string {
+	GinkgoHelper()
+	dir := strconv.FormatUint(uint64(key), 10)
+	var segs []string
+	for _, e := range MustSucceed(fs.List(dir)) {
+		if strings.HasSuffix(e.Name(), ".seg") {
+			segs = append(segs, e.Name())
+		}
+	}
+	Expect(segs).To(HaveLen(1))
+	return dir + "/" + segs[0]
+}
+
+// openSegment opens the one segment file of key on fs for reads and writes.
+func openSegment(fs xfs.FS, key cesium.ChannelKey) xfs.File {
+	GinkgoHelper()
+	return MustSucceed(fs.Open(segmentFile(fs, key), os.O_RDWR))
+}
+
+// flip flips the low bit of the byte at file offset off of the one segment of key.
+func flip(fs xfs.FS, key cesium.ChannelKey, off int64) {
+	GinkgoHelper()
+	f := openSegment(fs, key)
+	b := make([]byte, 1)
+	MustSucceed(f.ReadAt(b, off))
+	b[0] ^= 1
+	MustSucceed(f.WriteAt(b, off))
+	Expect(f.Close()).To(Succeed())
+}
 
 // openFS counts the open files of its tree, and refuses to remove or rename a file or
 // directory that holds an open file, as Windows does.

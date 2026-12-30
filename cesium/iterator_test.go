@@ -562,7 +562,7 @@ var _ = Describe("Reads that a commit races", func() {
 		return out
 	}
 
-	DescribeTable("Should read the samples that a commit adds during a call", func(
+	DescribeTable("Should read what a commit adds in the call when it comes", func(
 		ctx SpecContext,
 		later, own, back bool,
 	) {
@@ -583,11 +583,12 @@ var _ = Describe("Reads that a commit races", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 		}
 	},
-		Entry("by another writer, after the last range", false, false, false),
-		Entry("by the writer of the last range", false, true, false),
-		Entry("by another writer, into a gap before a later range",
+		Entry("from another writer, after the last range", false, false, false),
+		Entry("from the writer of the last range", false, true, false),
+		Entry("from another writer, in a gap before a later range",
 			true, false, false),
-		Entry("by the writer of a range before a gap", true, true, false),
-		Entry("by another writer, into a gap, in a backward call", true, false, true),
+		Entry("from the writer of a range before a gap", true, true, false),
+		Entry("from another writer, in a gap, and the call goes back",
+			true, false, true),
 	)
 })

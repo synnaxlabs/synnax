@@ -215,8 +215,8 @@ var _ = Describe("Part reads", func() {
 	})
 
 	DescribeTable(
-		"Should read nothing in bounds that need no sample of a damaged part, "+
-			"with no error, and fail once wider bounds need it",
+		"Should read nothing, with no error, in bounds that need no sample of a "+
+			"damaged part, and read the part once wider bounds need it",
 		func(ctx SpecContext, bounds telem.TimeRange, repaired bool) {
 			failPart(ctx)
 			Expect(MustSucceed(db.Read(ctx, bounds, 1)).Count()).To(BeZero())
@@ -243,11 +243,12 @@ var _ = Describe("Part reads", func() {
 			).To(ConsistOf(MatchSeriesDataV(telem.SecondTS)))
 			Expect(iter.Close()).To(Succeed())
 		},
-		Entry("empty, at the first stamp of the part",
+		Entry("empty, at the first stamp of the part, which stays damaged",
 			sealed.Start.Range(sealed.Start), false),
-		Entry("empty, at the first stamp of the part, which a repair then heals",
+		Entry("empty, at the first stamp of the part, which a repair heals first",
 			sealed.Start.Range(sealed.Start), true),
-		Entry("all before the part", telem.TimeRange{End: sealed.Start}, false),
+		Entry("all before the part, which stays damaged",
+			telem.TimeRange{End: sealed.Start}, false),
 	)
 })
 

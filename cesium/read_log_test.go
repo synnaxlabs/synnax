@@ -309,8 +309,8 @@ var _ = Describe("Reads on the pointer log", func() {
 			Should(BeFalse())
 		Expect(fs.openUnder(dir)).To(BeEmpty())
 	},
-		Entry("when the state holds the record of the segment", false),
-		Entry("when a part holds the record of the segment", true),
+		Entry("when the state holds the records of the segments", false),
+		Entry("when a part holds the records of the segments", true),
 	)
 
 	It("Should return the error of the close of a file that a read opened", func(
@@ -481,7 +481,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(fr.Get(data).Series[0].Len()).To(Equal(int64(commits)))
 	})
 
-	DescribeTable("Should open, seek, and close a read with few allocations", func(
+	DescribeTable("Should take few allocations to open, seek, and close a read", func(
 		ctx SpecContext,
 		clocks, perClock int,
 		bounds telem.TimeRange,
@@ -530,7 +530,7 @@ var _ = Describe("Reads on the pointer log", func() {
 	},
 		// The engine pools the clock with its view, index, and data source. The seek
 		// looks up both ends of the bounds in the index, which allocates 7.
-		Entry("of one key on its clock, with bounds between its samples", 1, 1,
+		Entry("of one key on its clock, with bounds inside its samples", 1, 1,
 			(11*telem.SecondTS).SpanRange(telem.Second), 14.0),
 		// The view of each clock fits in its own arrays, so each clock costs the same.
 		Entry("of each of many clocks", 20, 0, telem.TimeRangeMax, 42.0),

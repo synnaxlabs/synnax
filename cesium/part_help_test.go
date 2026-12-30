@@ -13,9 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,37 +29,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
-
-// segmentFile returns the name in fs of the one segment file of key.
-func segmentFile(fs xfs.FS, key cesium.ChannelKey) string {
-	GinkgoHelper()
-	dir := strconv.FormatUint(uint64(key), 10)
-	var segs []string
-	for _, e := range MustSucceed(fs.List(dir)) {
-		if strings.HasSuffix(e.Name(), ".seg") {
-			segs = append(segs, e.Name())
-		}
-	}
-	Expect(segs).To(HaveLen(1))
-	return dir + "/" + segs[0]
-}
-
-// openSegment opens the one segment file of key on fs for reads and writes.
-func openSegment(fs xfs.FS, key cesium.ChannelKey) xfs.File {
-	GinkgoHelper()
-	return MustSucceed(fs.Open(segmentFile(fs, key), os.O_RDWR))
-}
-
-// flip flips the low bit of the byte at file offset off of the one segment of key.
-func flip(fs xfs.FS, key cesium.ChannelKey, off int64) {
-	GinkgoHelper()
-	f := openSegment(fs, key)
-	b := make([]byte, 1)
-	MustSucceed(f.ReadAt(b, off))
-	b[0] ^= 1
-	MustSucceed(f.WriteAt(b, off))
-	Expect(f.Close()).To(Succeed())
-}
 
 // openParted opens a DB on fs and clock whose switches put each sealed record in a
 // part.
@@ -290,7 +257,7 @@ type partRoot struct {
 	failed []error
 }
 
-// partFile is the file name of the part of a partRoot.
+// partFile is the file name of the first part of a root.
 const partFile = "0000000000000001.part"
 
 // partChannels are the channels that a partRoot writes: index 1 with data channel 2 on

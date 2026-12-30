@@ -53,7 +53,14 @@ const (
 	partDelCommits = 6
 )
 
-// partDelTypes holds the data type of each channel of the workload and of partDelNudge.
+// partDelChannels are the channels of the workload and partDelNudge.
+var partDelChannels = []testutil.Channel{
+	{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
+	{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
+	{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
+}
+
+// partDelTypes holds the data type of each of partDelChannels.
 var partDelTypes = testutil.Types(partDelChannels...)
 
 // partDelValues returns the values of the workload, less the ones in deleted. Commit i
@@ -164,8 +171,8 @@ func partDelRecover(
 	return partDelRead(ctx, db)
 }
 
-// partDelNudges returns a func that commits a sample to the nudge key of db, whose data
-// types types hold, each later than the one before.
+// partDelNudges returns a func that commits one sample to partDelNudge in db, each
+// later than the one before. types holds the data type of each channel of db.
 func partDelNudges(
 	ctx context.Context,
 	db *cesium.DB,
@@ -470,6 +477,7 @@ func partedCorrupt(profile crash.Profile, err error) bool {
 // noteFaults returns disk with a flag that is true once a call on it failed with an I/O
 // error or a full disk.
 func noteFaults(disk xfs.FS) (xfs.FS, *atomic.Bool) {
+	GinkgoHelper()
 	failed := &atomic.Bool{}
 	on := fstestutil.Intercept(disk)
 	on.Add(

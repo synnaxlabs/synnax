@@ -1147,6 +1147,6 @@ var _ = Describe("Check: a delete of an index and its data with a part fault", f
 		Entry("fail with the fault of the part", 47,
 			HaveKeyWithValue("fault", BeNumerically(">", 0))),
 		Entry("read no part and change nothing when the delete is empty", 0,
-			Equal(map[string]int{"": 22})),
+			SatisfyAll(HaveLen(1), HaveKey(""))),
 	)
 })

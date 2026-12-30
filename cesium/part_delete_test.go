@@ -107,13 +107,6 @@ func partSwitchSpan(start, end int) []int {
 	return out
 }
 
-// partDelChannels are the channels that the writers of a partWorkload write.
-var partDelChannels = []testutil.Channel{
-	{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
-	{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
-	{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
-}
-
 // partIterSwitches is the number of switches after the delete. The parts that the
 // delete cuts leave the last two heads within them.
 const partIterSwitches = 3
@@ -163,7 +156,8 @@ type partIterResult struct {
 	final []string
 }
 
-// partWorkload is the workload of check 2 on its own disk, with parts at each switch.
+// partWorkload is the workload of partDelWrite on its own disk, with parts at each
+// switch.
 type partWorkload struct {
 	disk    *fault.FS
 	clock   *timetestutil.Clock
@@ -176,8 +170,8 @@ type partWorkload struct {
 	nudges int
 }
 
-// openPartWorkload writes the workload of check 2 to a new disk, and moves two switches
-// past it, so that parts hold its segments.
+// openPartWorkload writes the workload of partDelWrite to a new disk, and moves two
+// switches past it, so that parts hold its segments.
 func openPartWorkload(ctx context.Context, sizeCap telem.Size) *partWorkload {
 	GinkgoHelper()
 	wl := &partWorkload{
@@ -1035,12 +1029,12 @@ var _ = Describe("Forgotten segments", func() {
 			Expect(r.read(ctx)).To(Equal([]int64{5, 10, 11, 12, 13}))
 		},
 		Entry("with no delete", func(context.Context) {}),
-		Entry("before the start of a delete far ahead", deleteAhead),
-		Entry("before a delete far ahead and a switch", func(ctx context.Context) {
+		Entry("after a delete far ahead", deleteAhead),
+		Entry("after a delete far ahead and a switch", func(ctx context.Context) {
 			deleteAhead(ctx)
 			r.switchLog(ctx)
 		}),
-		Entry("before a delete far ahead, a switch, and a reopen",
+		Entry("after a delete far ahead, a switch, and a reopen",
 			func(ctx context.Context) {
 				deleteAhead(ctx)
 				r.switchLog(ctx)
