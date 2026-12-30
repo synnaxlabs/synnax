@@ -10,5 +10,4 @@ section: minor
   **Readout**, **Label**, and **Note**. You can change each one, restore it, and make
   your own. A Python or TypeScript script can make text styles too, with
   `client.text_styles` and `client.textStyles`.
-- Your schematics, line plots, and logs keep the size and weight of their text. The
-  names of lines in a schematic now draw at a normal weight in place of bold.
+- Your schematics, line plots, and logs keep the size and weight of their text.

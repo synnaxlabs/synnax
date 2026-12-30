@@ -12,5 +12,5 @@ topic: Text styles
   - TypeScript: `title.textStyle` replaces `title.level`, and `labelStyle` replaces
     `labelLevel` on an axis.
   - In a schematic, `text_style` (`textStyle` in TypeScript) replaces `level` on a
-    readout, a text box, a scale, a tank, and the label of a symbol or a line. A
-    setpoint and a gauge keep `level`.
+    readout, a text box, a scale, a tank, and the label of a symbol. A setpoint and a
+    gauge keep `level`.

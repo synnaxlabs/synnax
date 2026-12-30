@@ -101,7 +101,7 @@ export const LineLabelSection = (props: LineSectionProps): ReactElement => {
         />
       </Input.Item>
       <MultiEdit.TextFields
-        values={all.map((c) => ({ ...c.label, fallback: fallbackOf(c.strokeColor) }))}
+        values={all.map((c) => ({ ...c.label, fallback: fallbackOf(c) }))}
         onChange={(editText) => edit((c) => ({ ...c, label: editText(c.label) }))}
       />
     </Form.Section>

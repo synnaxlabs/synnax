@@ -9,7 +9,7 @@
 
 import "@/schematic/edge/common/segmented/Segmented.css";
 
-import type { color, schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -18,7 +18,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type color as xcolor, deep } from "@synnaxlabs/x";
+import { type color, deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
@@ -44,20 +44,28 @@ export const WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
 };
 
 /**
- * Returns a function that gives the color of the name of a line that sets none for it,
- * from the stored color of the line.
+ * Returns a function that gives the color of the name of a line that sets none for it:
+ * the stored color of the line. A vacuum line never draws in its stored color.
  */
-export const useLabelFallback = (): ((lineColor?: color.Ref) => xcolor.Color) => {
+export const useLabelFallback = (): ((
+  line: Pick<schematic.EdgeConfig, "variant" | "strokeColor">,
+) => color.Color) => {
   const { colors } = Theming.use();
   const resolve = Color.useResolve();
-  return (lineColor) => resolve(lineColor) ?? colors.gray.l10;
+  return ({ variant, strokeColor }) =>
+    (variant === "vacuum" ? undefined : resolve(strokeColor)) ?? colors.gray.l10;
 };
 
 const LabelTextFields = (): ReactElement => {
   const fallbackOf = useLabelFallback();
-  const lineColor = Base.useFieldValue(path.strokeColor, { optional: true });
+  const variant = Base.useFieldValue(path.variant);
+  const strokeColor =
+    Base.useFieldValue(path.strokeColor, { optional: true }) ?? undefined;
   return (
-    <PText.FormFields path={path.label} fallback={fallbackOf(lineColor ?? undefined)} />
+    <PText.FormFields
+      path={path.label}
+      fallback={fallbackOf({ variant, strokeColor })}
+    />
   );
 };
 
