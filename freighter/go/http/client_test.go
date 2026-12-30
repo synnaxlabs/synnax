@@ -14,9 +14,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -200,6 +202,27 @@ var _ = Describe("Client", func() {
 			Expect(s.CloseSend()).To(Succeed())
 			Expect(s.Send(greetRequest{})).To(MatchError(freighter.ErrStreamClosed))
 			Expect(s.Receive()).Error().To(MatchError(io.EOF))
+			Expect(s.Receive()).Error().To(MatchError(io.EOF))
+		})
+
+		It("Should send nothing of a message that fails to encode", func(
+			ctx SpecContext,
+		) {
+			type floatRequest struct {
+				Name  string  `json:"name"`
+				Value float64 `json:"value"`
+			}
+			client, _ := serveGreets(greet)
+			s := MustSucceed(client.Stream[floatRequest, greetResponse](
+				ctx, "/greet", "", json.Codec,
+			))
+			// JSON has no NaN, so the codec fails after it writes the name.
+			Expect(s.Send(
+				floatRequest{Name: strings.Repeat("a", 4096), Value: math.NaN()},
+			)).To(MatchError(ContainSubstring("unsupported value: NaN")))
+			Expect(s.Send(floatRequest{Name: "Core A", Value: 1})).To(Succeed())
+			Expect(s.Receive()).To(Equal(greetResponse{Text: "Hello Core A"}))
+			Expect(s.CloseSend()).To(Succeed())
 			Expect(s.Receive()).Error().To(MatchError(io.EOF))
 		})
 

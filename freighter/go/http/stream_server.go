@@ -10,7 +10,6 @@
 package http
 
 import (
-	"bytes"
 	"context"
 	"io"
 	nethttp "net/http"
@@ -350,23 +349,14 @@ type serverStream[RQ, RS freighter.Payload] struct {
 	mu sync.Mutex
 }
 
-// send encodes msg whole before it writes a frame. A codec can write part of a message
-// before it fails, and the peer would read that part as a message, or join it to the
-// next one.
 func (s *serverStream[RQ, RS]) send(msg WSMessage[RS]) error {
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()
-	buf, ok := bufferPool.Get().(*bytes.Buffer)
-	if !ok {
-		panic("buffer pool holds a value that is not a *bytes.Buffer")
-	}
-	defer func() {
-		buf.Reset()
-		bufferPool.Put(buf)
-	}()
-	if err := s.codec.EncodeStream(buf, msg); err != nil {
+	buf, err := s.encode(msg)
+	if err != nil {
 		return err
 	}
+	defer releaseBuffer(buf)
 	data := buf.Bytes()
 	for s.partSize > 0 && len(data) > s.partSize {
 		if err := s.writeFrame(data[:s.partSize], true); err != nil {

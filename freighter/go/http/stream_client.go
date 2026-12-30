@@ -109,7 +109,12 @@ func (s *clientStream[RQ, RS]) CloseSend() error {
 }
 
 func (s *clientStream[RQ, RS]) send(msg WSMessage[RQ]) error {
-	err := s.core.send(msg)
+	buf, err := s.core.encode(msg)
+	if err != nil {
+		return err
+	}
+	defer releaseBuffer(buf)
+	err = s.core.conn.WriteMessage(ws.BinaryMessage, buf.Bytes())
 	if err != nil && s.ctx.Err() != nil {
 		return s.ctx.Err()
 	}
