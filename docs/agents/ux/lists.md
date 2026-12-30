@@ -76,6 +76,10 @@
 - A heading over a field lines up with the field's text, not its box.
 - A write task names two channel columns, Command and State
   (`Task.Views.LIST_WRITE_CHANNEL_COLUMNS`). The enabled switch follows the state name.
+- One line of text by "Add channel" shows the first error of a task's channel list. It
+  names the channel by its port and gives the message ("port0/line2: Another channel
+  uses port0/line2"), then counts the others ("and 2 more"). It stays outside the scroll
+  area, so it also names a channel that is out of view. No item moves.
 - A record table that does not fit its pane scrolls sideways, and the headings scroll
   with it. Fields never shrink to fit: a cut value can read as another value.
 - An item of a record table can open a drawer under it for fields that need more room

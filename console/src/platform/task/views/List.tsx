@@ -62,8 +62,11 @@ export interface ListProps<C extends Channel>
 
 /** The fields that every `ListChannelItem` shows. */
 const CHANNEL_FIELDS = {
+  name: "name",
   channel: "channel",
+  cmdChannelName: "command name",
   cmdChannel: "command channel",
+  stateChannelName: "state name",
   stateChannel: "state channel",
 };
 

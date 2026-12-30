@@ -9,11 +9,12 @@
 
 import { deep } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { Form } from "@/form";
+import { Input } from "@/input";
 
 const schema = z.object({
   lines: z.array(
@@ -30,6 +31,35 @@ const LINES = [
 
 let form: Form.UseReturn<typeof schema>;
 
+const renders = new Map<string, number>();
+
+interface RowProps {
+  rowKey: string;
+}
+
+// Memoized, as an item of a list is.
+const Row = memo(({ rowKey }: RowProps): ReactElement => {
+  const field = Form.useField(path.lines[rowKey].line);
+  const messageID = Form.useRowMessageID(path.lines[rowKey].line);
+  renders.set(rowKey, (renders.get(rowKey) ?? 0) + 1);
+  return (
+    <Input.Item
+      showLabel={false}
+      showHelpText={false}
+      status={field.status.variant}
+      helpText={field.status.message}
+      messageID={messageID}
+    >
+      <Input.Numeric
+        value={field.value}
+        onChange={field.onChange}
+        aria-label={`Line ${rowKey}`}
+      />
+    </Input.Item>
+  );
+});
+Row.displayName = "Row";
+
 interface HarnessProps {
   /** The keys of the rows in view. */
   mounted: string[];
@@ -45,14 +75,7 @@ const Harness = ({ mounted }: HarnessProps): ReactElement => {
         fields={{ port: "", line: "", device: "device" }}
       >
         {mounted.map((key) => (
-          <div key={key}>
-            <Form.NumericField
-              path={path.lines[key].line}
-              showLabel={false}
-              showHelpText={false}
-              inputProps={{ "aria-label": `Line ${key}` }}
-            />
-          </div>
+          <Row key={key} rowKey={key} />
         ))}
         <Form.RowErrorLine />
       </Form.Rows>
@@ -103,6 +126,14 @@ describe("Form.Rows", () => {
     fireEvent.change(field, { target: { value: "7" } });
     fireEvent.blur(field);
     expect(screen.queryByText(/Taken/)).toBeNull();
+  });
+
+  it("should render only the edited row on an edit", () => {
+    render(<Harness mounted={["a", "b"]} />);
+    const before = renders.get("b");
+    act(() => form.set(path.lines.a.line, 7));
+    expect(renders.get("a")).toBeGreaterThan(1);
+    expect(renders.get("b")).toBe(before);
   });
 
   it("should throw when a line has no rows around it", () => {

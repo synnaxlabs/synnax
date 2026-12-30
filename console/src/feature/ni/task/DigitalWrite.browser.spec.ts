@@ -234,6 +234,24 @@ describe("DigitalWrite channel names", () => {
     expect(within(item).getAllByRole("img", { name: "New channel" })).toHaveLength(2);
   });
 
+  it("should name the channel whose command name another channel has", async () => {
+    const dev = await createNIDevice(client);
+    const ch = createChannel(0, 3);
+    await renderDigitalWrite(
+      createConfig([createChannel(0, 2, { cmdChannelName: "twin_cmd" }), ch], dev.key),
+    );
+    await findChannelListItem("twin_cmd");
+    const editID = Task.getChannelNameID(ch.key, "cmd");
+    act(() => Text.edit(editID));
+    const el = await awaitTextEditing(editID);
+    act(() => commitTextEdit(el, "twin_cmd"));
+    const [text] = await screen.findAllByText(
+      /^port0\/line\d command name: Name twin_cmd is used for multiple channels$/,
+    );
+    const described = document.querySelector(`[aria-describedby="${text.id}"]`);
+    expect(described?.textContent).toBe("twin_cmd");
+  });
+
   it("should let a disabled channel be renamed", async () => {
     const dev = await createNIDevice(client);
     const ch = createChannel(0, 2, { disabled: true });

@@ -198,8 +198,19 @@ interface NamedProps extends UnboundProps {
 const Named = ({ icon, skipped, ...rest }: NamedProps) => {
   const field = Form.useFieldState(rest.namePath, { optional: true });
   Form.useStatusDisplay(rest.namePath);
+  const messageID = Form.useRowMessageID(rest.namePath);
   if (field?.status.variant !== "error")
     return <Unbound {...rest} icon={icon} skipped={skipped} />;
+  if (messageID != null)
+    return lead(
+      icon,
+      <Unresolved
+        {...rest}
+        unnamed={NEW_CHANNEL}
+        status="error"
+        aria-describedby={messageID}
+      />,
+    );
   return (
     <Message
       variant="error"
