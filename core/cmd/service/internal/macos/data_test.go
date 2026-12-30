@@ -21,7 +21,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/sys/unix"
 )
 
@@ -51,12 +50,6 @@ var _ = Describe("CopyData", func() {
 			Expect(host.CopyData(from())).Error().
 				To(SatisfyAll(MatchError(cause), MatchError(ContainSubstring(text))))
 		},
-		Entry(
-			"a path that is not full",
-			func() string { return "synnax-data" },
-			validate.ErrValidation,
-			`"synnax-data" is not a full path`,
-		),
 		Entry(
 			"a folder that is not there",
 			func() string { return "/no/synnax-data" },

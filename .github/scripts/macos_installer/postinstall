@@ -18,7 +18,7 @@ SCRIPTS=$(cd "$(dirname "$0")" && pwd)
 SERVICE=/Library/LaunchDaemons/com.synnaxlabs.core.plist
 INSTALLED="/Library/Application Support/synnax-core/synnax"
 TOOL="/Applications/Synnax Core Manager.app"
-# The config file that a Core started by hand reads.
+# The config file that a Core reads when a person starts it in a terminal.
 OLD_CONFIG=/usr/local/synnax/config.yaml
 
 # The user at the screen. It is root while nobody is logged in, and only the installer

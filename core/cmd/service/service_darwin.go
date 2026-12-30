@@ -13,6 +13,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -169,7 +170,7 @@ func install(ctx context.Context, out io.Writer) error {
 		return errors.Wrap(err, "failed to resolve executable path")
 	}
 	if viper.GetBool(flagCopyData) {
-		if err = copyData(); err != nil {
+		if err = copyData(out); err != nil {
 			return err
 		}
 	}
@@ -190,11 +191,19 @@ func install(ctx context.Context, out io.Writer) error {
 }
 
 // copyData copies the data folder in viper into the folder of the service, and gives
-// viper the copy. It does nothing when the service has a config file, which install
-// keeps.
-func copyData() error {
+// viper the copy. When the service has a config file, install keeps that file and its
+// data, and copyData only says so.
+func copyData(out io.Writer) error {
 	exists, err := xos.FileExists(ConfigPath())
-	if err != nil || exists {
+	if err != nil {
+		return err
+	}
+	if exists {
+		_, err = fmt.Fprintf(
+			out,
+			"Kept the settings and the data of the earlier install in %s.\n",
+			ConfigDir(),
+		)
 		return err
 	}
 	data, err := core().CopyData(viper.GetString(cmdstart.FlagData))

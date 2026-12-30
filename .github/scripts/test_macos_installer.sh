@@ -490,13 +490,14 @@ uninstall_again() {
     wait_core "$NEW_VERSION"
 }
 
-# A person of the last stable release put the plain Core at $LINK and starts it by hand.
-by_hand() {
+# A person of the last stable release put the plain Core at $LINK and starts it in a
+# terminal.
+keeps_old_core() {
     local key pid
     uninstall_core
     sudo rm -rf "$DIR"
     sudo install -m 0755 "$STABLE" "$LINK"
-    "$LINK" start --insecure --no-driver --data "$WORK/by_hand" > "$WORK/by_hand.log" \
+    "$LINK" start --insecure --no-driver --data "$WORK/first" > "$WORK/first.log" \
         2>&1 &
     pid=$!
     wait_core "$(version_of "$STABLE")"
@@ -519,7 +520,7 @@ by_hand() {
 moves_data() {
     sudo "$CORE" service stop
     sudo mv "$DATA" "$DATA-empty"
-    sudo cp -R "$WORK/by_hand" "$DATA"
+    sudo cp -R "$WORK/first" "$DATA"
     sudo "$CORE" service start
     wait_core "$NEW_VERSION"
     [ "$(cluster)" = "$(cat "$WORK/key")" ] || fail "the Core did not open the data"
@@ -579,7 +580,7 @@ check "An update that fails puts the old Core back" failed_update
 check "An install puts back a Core that an update lost" lost_binary
 check "An uninstall keeps the settings and the data" uninstall
 check "An uninstall that failed finishes later" uninstall_again
-check "An install keeps the Core that a person starts by hand" by_hand
+check "An install keeps the Core that a person starts in a terminal" keeps_old_core
 check "The service opens the data of that Core" moves_data
 check "An install takes over a Core with a config file" takes_over
 

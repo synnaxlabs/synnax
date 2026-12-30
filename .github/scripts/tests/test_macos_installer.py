@@ -109,7 +109,7 @@ class TestCheck:
         assert "Core 0.65.1 is installed" in result["message"]
         assert "this package has Core 0.64.0" in result["message"]
 
-    def test_should_warn_about_a_core_that_someone_starts_by_hand(self) -> None:
+    def test_should_warn_about_a_core_that_someone_starts_in_a_terminal(self) -> None:
         passed, result = check(files=(LINK,))
         assert not passed
         assert result["type"] == "Warn"
@@ -169,7 +169,7 @@ class Mac:
     installed: bool = False
     # An update that lost power can leave the service with no binary.
     binary: bool = True
-    # The config file of a Core that a person starts by hand.
+    # The config file of a Core that a person starts in a terminal.
     old_config: bool = False
     person: int = 501
     fails: dict[str, str] = field(default_factory=dict)

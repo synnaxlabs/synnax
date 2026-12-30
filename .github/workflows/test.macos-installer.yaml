@@ -23,7 +23,8 @@ env:
   # are far above each version that it compares with.
   OLD: 0.900.0
   NEW: 0.901.0
-  # The last stable release without a macOS installer. A person starts its Core by hand.
+  # The last stable release without a macOS installer. A person starts its Core in a
+  # terminal.
   STABLE: 0.62.1
 
 jobs:
