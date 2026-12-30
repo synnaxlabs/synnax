@@ -20,11 +20,11 @@ import {
   clickDeploy,
   createChannelReadOnlyClient,
   deployAndAwaitTask,
+  expectRowError,
   findChannelListItem,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
-  expectRowError,
 } from "@/platform/task/testutil";
 import {
   awaitTextEditingElement,

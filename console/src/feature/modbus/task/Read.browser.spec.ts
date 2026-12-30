@@ -31,6 +31,7 @@ import {
   createWithHook,
   deployAndAwaitTask,
   expectRedeployTooltip,
+  expectRowError,
   getAddChannelButton,
   pickChannel,
   preloadForms,
@@ -40,7 +41,6 @@ import {
   reportTaskStopped,
   selectFromDropdown,
   START_FAILURE,
-  expectRowError,
 } from "@/platform/task/testutil";
 import { findIconButton, getBySelector, getIconButton, resizePage } from "@/testutil";
 

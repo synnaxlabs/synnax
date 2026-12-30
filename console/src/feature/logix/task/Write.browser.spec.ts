@@ -24,12 +24,12 @@ import {
   awaitEditableForm,
   clickFailedDeploy,
   deployAndAwaitTask,
+  expectRowError,
   pickChannel,
   preloadForms,
   renderTaskFormTab,
   reportTaskStopped,
   selectFromDropdown,
-  expectRowError,
 } from "@/platform/task/testutil";
 import { dragOnto } from "@/testutil";
 

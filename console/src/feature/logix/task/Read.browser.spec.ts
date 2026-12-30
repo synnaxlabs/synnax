@@ -50,13 +50,13 @@ import {
   createTaskReadOnlyClient,
   deployAndAwaitTask,
   expectRedeployTooltip,
+  expectRowError,
   pickChannel,
   preloadForms,
   renderTaskFormTab,
   reportTaskRunning,
   reportTaskStopped,
   selectFromDropdown,
-  expectRowError,
 } from "@/platform/task/testutil";
 import {
   dragOnto,

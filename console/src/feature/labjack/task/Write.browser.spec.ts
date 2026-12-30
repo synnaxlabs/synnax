@@ -27,6 +27,7 @@ import {
   createWithHook,
   deployAndAwaitTask,
   expectRedeployTooltip,
+  expectRowError,
   findChannelListItem,
   getAddChannelButton,
   preloadForms,
@@ -34,7 +35,6 @@ import {
   type RenderTaskFormTabOptions,
   reportTaskRunning,
   START_FAILURE,
-  expectRowError,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
