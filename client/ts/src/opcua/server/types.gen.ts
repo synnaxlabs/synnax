@@ -13,7 +13,6 @@ import { filter, telem, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { certificate } from "@/certificate";
-import { channel } from "@/channel";
 import { group } from "@/group";
 import { project } from "@/project";
 import { rack } from "@/rack";
@@ -40,49 +39,6 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-const readZSchema = z.object({
-  /** key is the channel key as a string, which keys the binding in the list. */
-  key: z.string(),
-  /**
-   * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-   * identifier alone in namespace 0.
-   */
-  node: z
-    .string()
-    .min(1, "Node is required")
-    .check(zod.maxUTF8Bytes(4096, { label: "Node", when: zod.filled })),
-  /**
-   * field is the path to a member of the node's structure value. Names join with '.',
-   * and '&' escapes the next character. Empty binds the whole value.
-   */
-  field: z.string().default(""),
-  /** channel is the channel that holds the samples of the node. */
-  channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
-});
-type ReadZSchema = typeof readZSchema;
-export interface ReadZ extends ReadZSchema {}
-/** Read binds a node, or a member of its structure value, to a channel. */
-export const readZ: ReadZ = readZSchema;
-export interface Read extends z.infer<typeof readZ> {}
-const writeZSchema = z.object({
-  /** key is the channel key as a string, which keys the binding in the list. */
-  key: z.string(),
-  /**
-   * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-   * identifier alone in namespace 0.
-   */
-  node: z
-    .string()
-    .min(1, "Node is required")
-    .check(zod.maxUTF8Bytes(4096, { label: "Node", when: zod.filled })),
-  /** channel is the channel that commands the node. */
-  channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
-});
-type WriteZSchema = typeof writeZSchema;
-export interface WriteZ extends WriteZSchema {}
-/** Write binds a node to the channel that commands it. */
-export const writeZ: WriteZ = writeZSchema;
-export interface Write extends z.infer<typeof writeZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -229,52 +185,6 @@ export const TRUST_SCHEMAS: {
   first_use: firstUseTrustZ,
   pinned: pinnedTrustZ,
   validation_disabled: validationDisabledTrustZ,
-};
-
-const readUnresolvedZSchema = readZ.extend({
-  kind: z.literal("read"),
-});
-type ReadUnresolvedZSchema = typeof readUnresolvedZSchema;
-export interface ReadUnresolvedZ extends ReadUnresolvedZSchema {}
-/** ReadUnresolved is a read binding. */
-export const readUnresolvedZ: ReadUnresolvedZ = readUnresolvedZSchema;
-export interface ReadUnresolved extends z.infer<typeof readUnresolvedZ> {}
-
-const writeUnresolvedZSchema = writeZ.extend({
-  kind: z.literal("write"),
-});
-type WriteUnresolvedZSchema = typeof writeUnresolvedZSchema;
-export interface WriteUnresolvedZ extends WriteUnresolvedZSchema {}
-/** WriteUnresolved is a write binding. */
-export const writeUnresolvedZ: WriteUnresolvedZ = writeUnresolvedZSchema;
-export interface WriteUnresolved extends z.infer<typeof writeUnresolvedZ> {}
-
-export const UNRESOLVED_TYPES = ["read", "write"] as const;
-const unresolvedTypeZSchema = z.enum(UNRESOLVED_TYPES);
-type UnresolvedTypeZSchema = typeof unresolvedTypeZSchema;
-export interface UnresolvedTypeZ extends UnresolvedTypeZSchema {}
-export const unresolvedTypeZ: UnresolvedTypeZ = unresolvedTypeZSchema;
-export type UnresolvedType = z.infer<typeof unresolvedTypeZ>;
-
-const unresolvedZSchema = z.discriminatedUnion("kind", [
-  readUnresolvedZ,
-  writeUnresolvedZ,
-]);
-type UnresolvedZSchema = typeof unresolvedZSchema;
-export interface UnresolvedZ extends UnresolvedZSchema {}
-/**
- * Unresolved is a binding whose node ID names its namespace by index, as
- * ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
- * it connects to the server.
- */
-export const unresolvedZ: UnresolvedZ = unresolvedZSchema;
-export type Unresolved = ReadUnresolved | WriteUnresolved;
-
-export const UNRESOLVED_SCHEMAS: {
-  [K in UnresolvedType]: z.ZodType<Extract<Unresolved, { kind: K }>>;
-} = {
-  read: readUnresolvedZ,
-  write: writeUnresolvedZ,
 };
 const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the server belongs to. */
@@ -447,9 +357,8 @@ const connectionZSchema = z.object({
     .default(1200000000000),
   /**
    * readNodeTimeout is the longest time that reading the details of one node may take.
-   * Absent for the Driver default of 20 seconds.
    */
-  readNodeTimeout: zod.nullToUndefined(telem.numericTimeSpanZ.check(z.gt(0))),
+  readNodeTimeout: telem.numericTimeSpanZ.check(z.gt(0)).default(20000000000),
 });
 type ConnectionZSchema = typeof connectionZSchema;
 export interface ConnectionZ extends ConnectionZSchema {}
@@ -465,18 +374,6 @@ const serverZSchema = z.object({
   name: z.string().min(1, "Name is required"),
   /** connection holds the settings that the Driver connects with. */
   connection: connectionZ,
-  /** reads bind the nodes that read tasks sample to channels. */
-  reads: readZ
-    .array()
-    .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
-    .default(() => []),
-  /** writes bind the nodes that write tasks command to channels. */
-  writes: writeZ
-    .array()
-    .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
-    .default(() => []),
-  /** unresolved hold the bindings that wait for the scan task to resolve them. */
-  unresolved: unresolvedZ.array().default(() => []),
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */

@@ -171,6 +171,7 @@ inline std::pair<::service::certificate::pb::Base, x::errors::Error>
 Base::to_proto() const {
     ::service::certificate::pb::Base pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_name(this->name);
     if (this->uses.has_value()) {
         auto *wrapper = pb.mutable_uses();
@@ -191,6 +192,7 @@ Base::from_proto(const ::service::certificate::pb::Base &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.name = pb.name();
     if (pb.has_uses()) {
         cpp.uses.emplace();
@@ -231,6 +233,11 @@ Where::to_proto() const {
         auto [v, err] = uuid_set_to_proto(*this->key);
         if (err) return {{}, err};
         *pb.mutable_key() = v;
+    }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
     }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
@@ -273,6 +280,11 @@ Where::from_proto(const ::service::certificate::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());

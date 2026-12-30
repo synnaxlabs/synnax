@@ -38,7 +38,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":device",
-        ":holders",
         ":sender",
         ":tasks",
         "//client/cpp/bus",
@@ -47,6 +46,7 @@ cc_library(
         "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:holders",
         "//driver/task",
         "//driver/transport",
         "//x/cpp/breaker",
@@ -93,32 +93,6 @@ cc_test(
 )
 
 cc_library(
-    name = "holders",
-    srcs = ["holders.cpp"],
-    hdrs = ["holders.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        "//client/cpp/task",
-        "//driver/errors",
-        "//x/cpp/errors",
-    ],
-)
-
-cc_test(
-    name = "holders_test",
-    size = "small",
-    srcs = ["holders_test.cpp"],
-    deps = [
-        ":holders",
-        "//client/cpp/task",
-        "//driver/errors",
-        "//x/cpp/testutil",
-        "//x/cpp/uuid",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_library(
     name = "tasks",
     srcs = [
         "read_task.cpp",
@@ -128,7 +102,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":device",
-        ":holders",
         ":inputs",
         ":receiver",
         ":sender",
@@ -138,6 +111,7 @@ cc_library(
         "//client/cpp/icd",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:holders",
         "//driver/common:input",
         "//driver/icd:retrieve",
         "//driver/task",

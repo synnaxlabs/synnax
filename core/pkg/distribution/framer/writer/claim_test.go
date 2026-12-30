@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // expectClaimAfterClose expects a delete claim on key to fail while w holds it, and to
@@ -44,7 +46,7 @@ func expectClaimAfterClose(db *testDB, w *writer.Writer, key cesium.ChannelKey) 
 	release()
 }
 
-var _ = Describe("Delete claim", func() {
+var _ = Describe("Claim", func() {
 	var (
 		db   *testDB
 		key  cesium.ChannelKey
@@ -94,6 +96,79 @@ var _ = Describe("Delete claim", func() {
 		Expect(w.Close()).To(Succeed())
 		release := MustSucceed(db.svc.ClaimDelete(keys))
 		release()
+	})
+
+	Describe("For a change of the unit", func() {
+		refusal := func(name string) OmegaMatcher {
+			return SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot change the unit while "+strconv.Quote(name)+
+						" has the channel open: stop it, change the unit, then "+
+						"start it again",
+				)),
+			)
+		}
+
+		It("Should name a writer that has the channel open", func(ctx SpecContext) {
+			cfg.ControlSubject = control.Subject{Key: "task-1", Name: "PT Read"}
+			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("PT Read"))
+			Expect(w.Close()).To(Succeed())
+			release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+			release()
+		})
+
+		It("Should let the unit change while the only writer names its own", func(
+			ctx SpecContext,
+		) {
+			db.addUnit(keys[0], 1, "psi")
+			cfg.Units = map[channel.Key]string{keys[0]: "psi"}
+			named := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+			release()
+			cfg.ControlSubject = control.Subject{Key: "second", Name: "Second"}
+			cfg.Units = map[channel.Key]string{keys[0]: " "}
+			second := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("Second"))
+			Expect(second.Close()).To(Succeed())
+			Expect(named.Close()).To(Succeed())
+		})
+
+		DescribeTable("Should let the unit change while the writer names a key",
+			func(ctx SpecContext, unit uint16) {
+				db.addUnit(keys[0], 1, "psi")
+				cfg.UnitKeys = map[channel.Key]uint16{keys[0]: unit}
+				w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+				release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+				release()
+				Expect(w.Close()).To(Succeed())
+			},
+			Entry("Of a unit that the channel had", uint16(1)),
+			Entry("Of samples with no unit", uint16(0)),
+		)
+
+		It("Should name the writer that is left when another one closes", func(
+			ctx SpecContext,
+		) {
+			cfg.ControlSubject = control.Subject{Key: "first", Name: "First"}
+			first := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			cfg.ControlSubject = control.Subject{Key: "second", Name: "Second"}
+			second := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(first.Close()).To(Succeed())
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("Second"))
+			Expect(second.Close()).To(Succeed())
+		})
+
+		It("Should make a writer that opens wait for the claim", func(
+			ctx SpecContext,
+		) {
+			release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+			opened := openAsync(ctx)
+			Consistently(opened).ShouldNot(Receive())
+			release()
+			Expect(receive(ctx, opened)).To(Succeed())
+		})
 	})
 
 	It("Should open a writer once the claim it waits on releases", func(

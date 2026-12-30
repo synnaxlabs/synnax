@@ -130,7 +130,6 @@ const createLabJack = async (on: rack.Rack): Promise<labjack.device.Device> =>
     serial: Math.floor(Math.random() * 0xfffffffe) + 1,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
 
 const createOPCUAServer = async (on: rack.Rack): Promise<opcua.server.Server> =>
@@ -652,7 +651,7 @@ describe("channels of a device", () => {
       await open(device.name);
       await findTreeRow(ch.name);
       fireEvent.click(await findCount(1, 39));
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await screen.findByRole("dialog", { name: "Free ports" });
       expect(within(dialog).getByText("Free ports")).toBeVisible();
       expect(within(dialog).getByText("AIN0–2, 4–13")).toBeVisible();
       expect(within(dialog).getByText("FIO0–7")).toBeVisible();
@@ -668,7 +667,6 @@ describe("channels of a device", () => {
         serial,
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
       });
       await renderRecords(toResource(device));
       await open(device.name);
@@ -690,7 +688,6 @@ describe("channels of a device", () => {
         serial,
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
       });
       await renderRecords(toResource(device));
       const line = await findTreeRow(device.name);

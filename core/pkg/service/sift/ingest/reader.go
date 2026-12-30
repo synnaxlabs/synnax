@@ -235,7 +235,10 @@ func (r *reader) catchUp(ctx context.Context) error {
 // sendFrame sends a live frame on every flow, then asks for a checkpoint when one is
 // due.
 func (r *reader) sendFrame(ctx context.Context, fr framer.Frame) error {
-	k := newKeyed(fr)
+	k, err := r.engine.keyed(ctx, fr)
+	if err != nil {
+		return err
+	}
 	for _, f := range r.engine.flows {
 		if err := r.sendLive(ctx, f, k); err != nil {
 			return err

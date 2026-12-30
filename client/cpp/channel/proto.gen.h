@@ -183,22 +183,6 @@ string_set_from_proto(const ::service::channel::pb::StringSet &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
-CommandStatePair::to_proto() const {
-    ::service::channel::pb::CommandStatePair pb;
-    pb.set_command(this->command);
-    if (this->state.has_value()) pb.set_state(*this->state);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<CommandStatePair, x::errors::Error>
-CommandStatePair::from_proto(const ::service::channel::pb::CommandStatePair &pb) {
-    CommandStatePair cpp;
-    cpp.command = pb.command();
-    if (pb.has_state()) cpp.state = pb.state();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::api::channel::pb::Channel, x::errors::Error>
 Channel::to_proto() const {
     ::api::channel::pb::Channel pb;
@@ -215,6 +199,8 @@ Channel::to_proto() const {
     }
     if (this->path.has_value()) pb.set_path(*this->path);
     pb.set_description(this->description);
+    pb.set_unit(this->unit);
+    pb.set_unit_key(this->unit_key);
     return {pb, x::errors::NIL};
 }
 
@@ -238,6 +224,12 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     }
     if (pb.has_path()) cpp.path = pb.path();
     cpp.description = pb.description();
+    cpp.unit = pb.unit();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());
+        if (err) return {{}, err};
+        cpp.unit_key = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

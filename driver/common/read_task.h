@@ -28,6 +28,7 @@
 #include "driver/common/scaler.h"
 #include "driver/common/status.h"
 #include "driver/common/tare.h"
+#include "driver/common/units.h"
 #include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -309,7 +310,9 @@ class ReadTask final : public driver::task::Task {
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->internal->writer_config();
             const auto inputs = this->internal->inputs();
-            name_data_types(cfg, channels_of(inputs));
+            const auto channels = channels_of(inputs);
+            name_data_types(cfg, channels);
+            name_units(cfg, channels);
             add_raw_channels(cfg, inputs);
             cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();

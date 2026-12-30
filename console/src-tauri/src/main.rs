@@ -32,6 +32,9 @@ use tauri_plugin_prevent_default::KeyboardShortcut;
 use tauri_plugin_prevent_default::ModifierKey::MetaKey;
 
 fn main() {
+    desktop::fips::run_setup_command();
+    // The updater plugin takes ring when the process names no provider.
+    let _ = desktop::crypto::default_provider().install_default();
     // WebKitGTK's DMABUF renderer draws a black window when the WebKitGTK bundled in an
     // AppImage runs on the host's graphics stack.
     #[cfg(target_os = "linux")]

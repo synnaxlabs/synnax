@@ -12,6 +12,9 @@ package writer_test
 import (
 	"context"
 	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -268,4 +271,175 @@ var _ = Describe("Channels that sessions take from each other", func() {
 			}
 		},
 	)
+
+	// take opens a session with another control subject and a higher authority, which
+	// takes key at now from the session that writes it.
+	take := func(
+		ctx context.Context,
+		key channel.Key,
+		now telem.TimeStamp,
+	) *writer.Writer {
+		GinkgoHelper()
+		keys := channel.Keys{key}
+		cfg := controlConfig("operator", high, key)
+		cfg.Start = now * telem.SecondTS
+		operator := s.open(ctx, autoHourly(cfg))
+		Expect(operator.Write(clockedFrame(operator, keys, now))).To(BeTrue())
+		return operator
+	}
+
+	DescribeTable(
+		"Should take a channel from a session after the control subject of the session "+
+			"was refused in another open",
+		func(ctx SpecContext, mode writer.Mode, refusal error) {
+			keys := create(ctx, 1)
+			first := open(ctx, controlConfig("first", low, keys...))
+			Expect(first.Write(clockedFrame(first, keys, 1))).To(BeTrue())
+			again := controlConfig("first", low, keys...)
+			again.Mode, again.Start = mode, 2*telem.SecondTS
+			Expect(s.db.svc.Open(ctx, autoHourly(again))).Error().
+				To(MatchError(refusal))
+			Expect(take(ctx, keys[0], 2).Close()).To(Succeed())
+			Expect(first.Close()).To(Succeed())
+			expectStored(ctx, upTo(2), keys[0])
+		},
+		Entry(
+			"that stores and streams",
+			writer.ModePersistStream,
+			control.ErrSubjectTaken,
+		),
+		Entry("that only stores", writer.ModePersistOnly, control.ErrHeld),
+		Entry("that only streams", writer.ModeStreamOnly, control.ErrSubjectTaken),
+	)
+
+	It("Should take a channel from a session after storage refused another open with "+
+		"the control subject of the session", func(ctx SpecContext) {
+		keys := create(ctx, 2)
+		past := open(ctx, controlConfig("past", low, keys[1]))
+		Expect(past.Write(clockedFrame(past, keys[1:], upTo(5)...))).To(BeTrue())
+		Expect(past.Close()).To(Succeed())
+		first := open(ctx, controlConfig("first", low, keys[0]))
+		Expect(first.Write(clockedFrame(first, keys[:1], 1))).To(BeTrue())
+		again := controlConfig("first", low, keys...)
+		again.Start = 2 * telem.SecondTS
+		Expect(s.db.svc.Open(ctx, autoHourly(again))).Error().
+			To(MatchError(ContainSubstring("write conflict")))
+		Expect(take(ctx, keys[0], 2).Close()).To(Succeed())
+		Expect(first.Close()).To(Succeed())
+		expectStored(ctx, upTo(2), keys[0])
+	})
+
+	It("Should take a channel from a session while another open with the control "+
+		"subject of the session is pending", func(ctx SpecContext) {
+		var (
+			holding       atomic.Bool
+			pending, free = make(chan struct{}), make(chan struct{})
+			release       = sync.OnceFunc(func() { close(free) })
+		)
+		s = newStoreSpec(ctx, cesium.WithClockKeys(
+			func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				if holding.CompareAndSwap(true, false) {
+					close(pending)
+					<-free
+				}
+				return newClockKeys(ctx, n)
+			},
+		))
+		keys := create(ctx, 1)
+		first := open(ctx, controlConfig("first", low, keys...))
+		Expect(first.Write(clockedFrame(first, keys, 1))).To(BeTrue())
+		cfg := controlConfig("operator", high, keys...)
+		cfg.Start = 2 * telem.SecondTS
+		operator := s.open(ctx, autoHourly(cfg))
+		again := controlConfig("first", low, keys...)
+		again.Start = 2 * telem.SecondTS
+		// The release comes before the cleanups that close the sessions.
+		DeferCleanup(release)
+		opened := make(chan struct{})
+		holding.Store(true)
+		go func() {
+			defer GinkgoRecover()
+			defer close(opened)
+			Expect(s.db.svc.Open(ctx, autoHourly(again))).Error().
+				To(MatchError(control.ErrSubjectTaken))
+		}()
+		Eventually(pending, callLimit).Should(BeClosed())
+		wrote := writeBeside(operator, clockedFrame(operator, keys, 2))
+		Consistently(wrote).ShouldNot(Receive())
+		release()
+		Eventually(opened, callLimit).Should(BeClosed())
+		Eventually(wrote, callLimit).Should(Receive(BeTrue()))
+		Expect(operator.Close()).To(Succeed())
+		Expect(first.Close()).To(Succeed())
+		expectStored(ctx, upTo(2), keys...)
+	})
+
+	Describe("Beside refused opens with the subject of a session", func() {
+		const rounds = 40
+		// openBeside opens sessions with the control subject first on key, and closes
+		// each one that opens, until a call of stop or the end of the spec.
+		openBeside := func(ctx context.Context, key channel.Key) (stop func()) {
+			var (
+				cfg  = autoHourly(controlConfig("first", low, key))
+				done = make(chan struct{})
+				wg   sync.WaitGroup
+			)
+			cfg.Start = 1000 * telem.SecondTS
+			for range 3 {
+				wg.Go(func() {
+					defer GinkgoRecover()
+					for {
+						select {
+						case <-done:
+							return
+						default:
+						}
+						w, err := s.db.svc.Open(ctx, cfg)
+						if err != nil {
+							Expect(err).To(MatchError(control.ErrSubjectTaken))
+							continue
+						}
+						Expect(w.Close()).To(Succeed())
+					}
+				})
+			}
+			stop = sync.OnceFunc(func() { close(done); wg.Wait() })
+			DeferCleanup(stop)
+			return stop
+		}
+
+		It("Should write a channel that the session gets back", func(ctx SpecContext) {
+			keys := create(ctx, 1)
+			first := open(ctx, controlConfig("first", low, keys...))
+			stop := openBeside(ctx, keys[0])
+			for i := range telem.TimeStamp(rounds) {
+				Expect(take(ctx, keys[0], 2*i+1).Close()).To(Succeed())
+				Expect(first.Write(clockedFrame(first, keys, 2*i+2))).To(BeTrue())
+			}
+			stop()
+			Expect(first.Close()).To(Succeed())
+			expectStored(ctx, upTo(2*rounds), keys...)
+		})
+
+		It("Should write a channel that the session then loses", func(ctx SpecContext) {
+			keys := create(ctx, 1)
+			stop := openBeside(ctx, keys[0])
+			for i := range telem.TimeStamp(rounds) {
+				cfg := controlConfig("first", low, keys...)
+				cfg.Start = (2*i + 1) * telem.SecondTS
+				var first *writer.Writer
+				Eventually(func() (err error) {
+					first, err = s.db.svc.Open(ctx, autoHourly(cfg))
+					return err
+				}, callLimit, time.Millisecond).Should(Succeed())
+				DeferCleanup(func() { Expect(first.Close()).To(Succeed()) })
+				Expect(first.Write(clockedFrame(first, keys, 2*i+1))).To(BeTrue())
+				operator := take(ctx, keys[0], 2*i+2)
+				Expect(first.Close()).To(Succeed())
+				Expect(operator.Close()).To(Succeed())
+			}
+			stop()
+			expectStored(ctx, upTo(2*rounds), keys...)
+		})
+	})
 })

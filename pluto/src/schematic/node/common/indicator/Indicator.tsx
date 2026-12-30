@@ -9,55 +9,14 @@
 
 import "@/schematic/node/common/indicator/Indicator.css";
 
-import { Badge } from "@synnaxlabs/lyra/badge";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Problem } from "@/vis/problem";
-import { Staleness } from "@/vis/staleness";
 
-/** Unknown shows that a state has no data, or names no entry. */
-const Unknown = (): ReactElement => (
-  <Badge.Badge
-    status="warning"
-    className={CSS.B("unknown-badge")}
-    role="img"
-    aria-label="Unknown"
-  >
-    <Status.Indicator variant="warning">
-      <Icon.QuestionMark className={CSS.BE("unknown-badge", "icon")} />
-    </Status.Indicator>
-  </Badge.Badge>
-);
+type Problems = Problem.Lost & Pick<Problem.Report, "unset">;
 
-export interface BadgesProps {
-  stale: boolean;
-  unknown?: boolean;
-}
-
-/** Badges shows the stale and unknown badges side by side. */
-export const Badges = ({ stale, unknown = false }: BadgesProps): ReactElement => (
-  <Flex.Box x align="center" gap="tiny">
-    {stale && <Staleness.Badge />}
-    {unknown && <Unknown />}
-  </Flex.Box>
-);
-
-/** @returns the badges that show the problems. */
-export const badgesOf = ({
-  stale,
-  missing,
-  unmatched,
-  unreadable,
-}: Problem.Lost): BadgesProps => ({
-  stale: stale.length > 0,
-  unknown: missing.length > 0 || unmatched.length > 0 || unreadable.length > 0,
-});
-
-export interface NamedProps extends Problem.Lost {
+export interface NamedProps extends Problems {
   /** What the badges sit beside. Defaults to the name. */
   beside?: "name" | "body";
 }
@@ -75,7 +34,7 @@ export const Named = ({ beside = "name", ...problems }: NamedProps): ReactElemen
       CSS.BM("node-indicator", `beside-${beside}`),
     )}
   >
-    <Badges {...badgesOf(problems)} />
+    <Problem.Badges {...Problem.badgesOf(problems)} />
   </div>
 );
 
@@ -88,13 +47,14 @@ export const Unnamed = ({
   missing,
   unmatched,
   unreadable,
-}: Problem.Lost): ReactElement | null => {
+  unset = false,
+}: Problems): ReactElement | null => {
   const showsStale = !Problem.useIsRepeated("stale", stale);
   const showsMissing = !Problem.useIsRepeated("missing", missing);
   const showsUnmatched = !Problem.useIsRepeated("unmatched", unmatched);
   const showsUnreadable = !Problem.useIsRepeated("unreadable", unreadable);
   const showsUnknown = showsMissing || showsUnmatched || showsUnreadable;
-  if (!showsStale && !showsUnknown) return null;
+  if (!showsStale && !showsUnknown && !unset) return null;
   return (
     <div
       className={CSS.cls(
@@ -102,7 +62,7 @@ export const Unnamed = ({
         CSS.BM("node-indicator", "beside-body"),
       )}
     >
-      <Badges stale={showsStale} unknown={showsUnknown} />
+      <Problem.Badges stale={showsStale} unknown={showsUnknown} unset={unset} />
     </div>
   );
 };

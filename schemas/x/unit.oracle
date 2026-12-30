@@ -1,0 +1,1001 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// cspell:words bara barg Femtoamperes Femtograms Femtokelvins Femtometers Femtovolts
+// cspell:words Gibibytes Hectopascals Kibibytes Kiloamperes Kilohms Kilokelvins
+// cspell:words Kilopounds klbf kohm krpm mbara mbarg Mebibytes Megaamperes Meganewtons
+// cspell:words Microamperes Microcoulombs Microkelvins Micropascals Microstrain
+// cspell:words Microvolts milliamp milliamps Millicoulombs Millikelvins Millinewtons
+// cspell:words Millipascals Millitorr Milliwatts mohm Nanoamperes Nanocoulombs
+// cspell:words Nanokelvins Nanopascals Nanovolts Picoamperes Picokelvins Picometers
+// cspell:words Picopascals Picovolts ustrain µstrain
+
+@cpp output "x/cpp/unit"
+@go output  "x/go/unit"
+@ts output  "x/ts/src/unit"
+
+Kind enum {
+    pressure               = "pressure"
+    absolute_pressure      = "absolute_pressure"
+    gauge_pressure         = "gauge_pressure"
+    temperature            = "temperature"
+    temperature_difference = "temperature_difference"
+    mass_flow              = "mass_flow"
+    volume_flow            = "volume_flow"
+    force                  = "force"
+    torque                 = "torque"
+    mass                   = "mass"
+    length                 = "length"
+    area                   = "area"
+    volume                 = "volume"
+    speed                  = "speed"
+    acceleration           = "acceleration"
+    angle                  = "angle"
+    rotational_speed       = "rotational_speed"
+    time                   = "time"
+    frequency              = "frequency"
+    voltage                = "voltage"
+    current                = "current"
+    resistance             = "resistance"
+    charge                 = "charge"
+    power                  = "power"
+    energy                 = "energy"
+    strain                 = "strain"
+    bridge_ratio           = "bridge_ratio"
+    ratio                  = "ratio"
+    count                  = "count"
+    amount_of_data         = "amount_of_data"
+
+    @doc value """
+        is a quantity, such as pressure. Only units of one kind convert into each other.
+    """
+}
+
+Unit struct {
+    symbol  string   {
+        @doc value "is the unit as Synnax shows it, such as psi."
+    }
+    name    string   {
+        @doc value "is the unit in words, such as Pounds per square inch."
+    }
+    kind    Kind     {
+        @doc value "is the quantity that the unit measures."
+    }
+    factor  float64 = 1.0 {
+        @doc value """
+            and divisor give the size of the unit in the base unit of its kind, which is
+            factor / divisor, such as 5 / 9 for °F. Both are above zero. They are whole
+            numbers, which a float holds exactly, except in a unit with π.
+        """
+    }
+    divisor float64 = 1.0 {
+        @doc value "divides the factor."
+    }
+    zero    float64 = 0.0 {
+        @doc value """
+            is the value in this unit at the zero of the base unit, such as 32 for °F. A
+            value x is (x - zero) * factor / divisor in the base unit.
+        """
+    }
+    aliases string[] = [] {
+        @doc value "are other texts that name only this unit, such as degC for °C."
+    }
+    loose   string[] = [] {
+        @doc value """
+            are symbols of other units that people also write for this one, such as lb
+            for a pound of force.
+        """
+    }
+
+    @doc value "is a unit of measure."
+}
+
+// Each unit once, by kind. The base unit of a kind has a size of one, and °C is the one
+// of temperature, because 0 °C is a round number in °F and K. The list leaves out text
+// that people use for two units: C and F, for degrees and for coulombs and farads; fps,
+// for feet and for frames per second; ton, for 1,000 kg and for 2,000 lb; and KB, MB,
+// and GB, for powers of 1,000 and of 1,024. A pressure such as psi does not say its
+// zero, so it is of another kind than psia and psig.
+Units const Unit[] = [
+    {
+        symbol = "psi",
+        name = "Pounds per square inch",
+        kind = pressure,
+        factor = 44482216152605.0,
+        divisor = 6451600000.0,
+        aliases = ["lbf/in²", "lbf/in2"]
+    },
+    {
+        symbol = "ksi",
+        name = "Kilopounds per square inch",
+        kind = pressure,
+        factor = 44482216152605.0,
+        divisor = 6451600.0
+    },
+    { symbol = "bar", name = "Bar", kind = pressure, factor = 100000.0 },
+    { symbol = "mbar", name = "Millibar", kind = pressure, factor = 100.0 },
+    { symbol = "hPa", name = "Hectopascals", kind = pressure, factor = 100.0 },
+    { symbol = "kPa", name = "Kilopascals", kind = pressure, factor = 1000.0 },
+    { symbol = "MPa", name = "Megapascals", kind = pressure, factor = 1000000.0 },
+    { symbol = "GPa", name = "Gigapascals", kind = pressure, factor = 1000000000.0 },
+    { symbol = "Pa", name = "Pascals", kind = pressure, aliases = ["pascal"] },
+    { symbol = "mPa", name = "Millipascals", kind = pressure, divisor = 1000.0 },
+    {
+        symbol = "µPa",
+        name = "Micropascals",
+        kind = pressure,
+        divisor = 1000000.0,
+        aliases = ["uPa"]
+    },
+    { symbol = "nPa", name = "Nanopascals", kind = pressure, divisor = 1000000000.0 },
+    { symbol = "pPa", name = "Picopascals", kind = pressure, divisor = 1000000000000.0 },
+    { symbol = "atm", name = "Atmospheres", kind = pressure, factor = 101325.0 },
+    {
+        symbol = "torr",
+        name = "Torr",
+        kind = pressure,
+        factor = 101325.0,
+        divisor = 760.0
+    },
+    {
+        symbol = "mTorr",
+        name = "Millitorr",
+        kind = pressure,
+        factor = 101325.0,
+        divisor = 760000.0
+    },
+    {
+        symbol = "mmHg",
+        name = "Millimeters of mercury",
+        kind = pressure,
+        factor = 133322387415.0,
+        divisor = 1000000000.0,
+        loose = ["torr"]
+    },
+    {
+        symbol = "inHg",
+        name = "Inches of mercury, conventional",
+        kind = pressure,
+        factor = 3386388640341.0,
+        divisor = 1000000000.0
+    },
+    {
+        symbol = "inH₂O",
+        name = "Inches of water, conventional",
+        kind = pressure,
+        factor = 24908891.0,
+        divisor = 100000.0,
+        aliases = ["inH2O", "inWC"]
+    },
+    {
+        symbol = "psia",
+        name = "Pounds per square inch, absolute",
+        kind = absolute_pressure,
+        factor = 44482216152605.0,
+        divisor = 6451600000.0,
+        loose = ["psi"]
+    },
+    {
+        symbol = "bara",
+        name = "Bar, absolute",
+        kind = absolute_pressure,
+        factor = 100000.0,
+        loose = ["bar"]
+    },
+    {
+        symbol = "mbara",
+        name = "Millibar, absolute",
+        kind = absolute_pressure,
+        factor = 100.0,
+        loose = ["mbar"]
+    },
+    {
+        symbol = "kPaa",
+        name = "Kilopascals, absolute",
+        kind = absolute_pressure,
+        factor = 1000.0,
+        loose = ["kPa"]
+    },
+    {
+        symbol = "MPaa",
+        name = "Megapascals, absolute",
+        kind = absolute_pressure,
+        factor = 1000000.0,
+        loose = ["MPa"]
+    },
+    {
+        symbol = "psig",
+        name = "Pounds per square inch, gauge",
+        kind = gauge_pressure,
+        factor = 44482216152605.0,
+        divisor = 6451600000.0,
+        loose = ["psi"]
+    },
+    {
+        symbol = "barg",
+        name = "Bar, gauge",
+        kind = gauge_pressure,
+        factor = 100000.0,
+        loose = ["bar"]
+    },
+    {
+        symbol = "mbarg",
+        name = "Millibar, gauge",
+        kind = gauge_pressure,
+        factor = 100.0,
+        loose = ["mbar"]
+    },
+    {
+        symbol = "kPag",
+        name = "Kilopascals, gauge",
+        kind = gauge_pressure,
+        factor = 1000.0,
+        loose = ["kPa"]
+    },
+    {
+        symbol = "MPag",
+        name = "Megapascals, gauge",
+        kind = gauge_pressure,
+        factor = 1000000.0,
+        loose = ["MPa"]
+    },
+    {
+        symbol = "°C",
+        name = "Degrees Celsius",
+        kind = temperature,
+        aliases = ["degC", "deg C", "celsius"]
+    },
+    {
+        symbol = "°F",
+        name = "Degrees Fahrenheit",
+        kind = temperature,
+        factor = 5.0,
+        divisor = 9.0,
+        zero = 32.0,
+        aliases = ["degF", "deg F", "fahrenheit"]
+    },
+    {
+        symbol = "K",
+        name = "Kelvins",
+        kind = temperature,
+        zero = 273.15,
+        aliases = ["kelvin"]
+    },
+    {
+        symbol = "°R",
+        name = "Degrees Rankine",
+        kind = temperature,
+        factor = 5.0,
+        divisor = 9.0,
+        zero = 491.67,
+        aliases = ["degR", "deg R", "rankine"]
+    },
+    {
+        symbol = "kK",
+        name = "Kilokelvins",
+        kind = temperature,
+        factor = 1000.0,
+        zero = 0.27315
+    },
+    {
+        symbol = "mK",
+        name = "Millikelvins",
+        kind = temperature,
+        divisor = 1000.0,
+        zero = 273150.0
+    },
+    {
+        symbol = "µK",
+        name = "Microkelvins",
+        kind = temperature,
+        divisor = 1000000.0,
+        zero = 273150000.0,
+        aliases = ["uK"]
+    },
+    {
+        symbol = "nK",
+        name = "Nanokelvins",
+        kind = temperature,
+        divisor = 1000000000.0,
+        zero = 273150000000.0
+    },
+    {
+        symbol = "pK",
+        name = "Picokelvins",
+        kind = temperature,
+        divisor = 1000000000000.0,
+        zero = 273150000000000.0
+    },
+    {
+        symbol = "fK",
+        name = "Femtokelvins",
+        kind = temperature,
+        divisor = 1000000000000000.0,
+        zero = 273150000000000000.0
+    },
+    {
+        symbol = "Δ°C",
+        name = "Degrees Celsius, difference",
+        kind = temperature_difference,
+        aliases = ["ΔC", "delta degC", "delta_degC"]
+    },
+    {
+        symbol = "Δ°F",
+        name = "Degrees Fahrenheit, difference",
+        kind = temperature_difference,
+        factor = 5.0,
+        divisor = 9.0,
+        aliases = ["ΔF", "delta degF", "delta_degF"]
+    },
+    {
+        symbol = "ΔK",
+        name = "Kelvins, difference",
+        kind = temperature_difference,
+        aliases = ["delta K", "delta_K"]
+    },
+    { symbol = "kg/s", name = "Kilograms per second", kind = mass_flow },
+    { symbol = "g/s", name = "Grams per second", kind = mass_flow, divisor = 1000.0 },
+    {
+        symbol = "lb/s",
+        name = "Pounds per second",
+        kind = mass_flow,
+        factor = 45359237.0,
+        divisor = 100000000.0,
+        aliases = ["lbm/s"]
+    },
+    {
+        symbol = "kg/min",
+        name = "Kilograms per minute",
+        kind = mass_flow,
+        divisor = 60.0
+    },
+    {
+        symbol = "lb/min",
+        name = "Pounds per minute",
+        kind = mass_flow,
+        factor = 45359237.0,
+        divisor = 6000000000.0,
+        aliases = ["lbm/min"]
+    },
+    {
+        symbol = "kg/h",
+        name = "Kilograms per hour",
+        kind = mass_flow,
+        divisor = 3600.0,
+        aliases = ["kg/hr"]
+    },
+    {
+        symbol = "t/h",
+        name = "Metric tons per hour",
+        kind = mass_flow,
+        factor = 1000.0,
+        divisor = 3600.0,
+        aliases = ["t/hr"]
+    },
+    {
+        symbol = "lb/h",
+        name = "Pounds per hour",
+        kind = mass_flow,
+        factor = 45359237.0,
+        divisor = 360000000000.0,
+        aliases = ["lb/hr", "lbm/h", "lbm/hr"]
+    },
+    {
+        symbol = "gpm",
+        name = "US gallons per minute",
+        kind = volume_flow,
+        factor = 630901964.0,
+        divisor = 10000000000000.0,
+        aliases = ["gal/min"]
+    },
+    {
+        symbol = "L/min",
+        name = "Liters per minute",
+        kind = volume_flow,
+        divisor = 60000.0,
+        aliases = ["lpm"]
+    },
+    {
+        symbol = "L/h",
+        name = "Liters per hour",
+        kind = volume_flow,
+        divisor = 3600000.0,
+        aliases = ["L/hr"]
+    },
+    { symbol = "L/s", name = "Liters per second", kind = volume_flow, divisor = 1000.0 },
+    {
+        symbol = "mL/min",
+        name = "Milliliters per minute",
+        kind = volume_flow,
+        divisor = 60000000.0
+    },
+    {
+        symbol = "m³/s",
+        name = "Cubic meters per second",
+        kind = volume_flow,
+        aliases = ["m3/s"]
+    },
+    {
+        symbol = "m³/h",
+        name = "Cubic meters per hour",
+        kind = volume_flow,
+        divisor = 3600.0,
+        aliases = ["m3/h", "m3/hr"]
+    },
+    {
+        symbol = "ft³/min",
+        name = "Cubic feet per minute",
+        kind = volume_flow,
+        factor = 4719474432.0,
+        divisor = 10000000000000.0,
+        aliases = ["ft3/min", "cfm"]
+    },
+    {
+        symbol = "lbf",
+        name = "Pounds of force",
+        kind = force,
+        factor = 44482216152605.0,
+        divisor = 10000000000000.0,
+        loose = ["lb"]
+    },
+    {
+        symbol = "klbf",
+        name = "Kilopounds of force",
+        kind = force,
+        factor = 44482216152605.0,
+        divisor = 10000000000.0,
+        aliases = ["kip", "kips"]
+    },
+    {
+        symbol = "ozf",
+        name = "Ounces of force",
+        kind = force,
+        factor = 44482216152605.0,
+        divisor = 160000000000000.0,
+        loose = ["oz"]
+    },
+    { symbol = "N", name = "Newtons", kind = force, aliases = ["newton"] },
+    { symbol = "mN", name = "Millinewtons", kind = force, divisor = 1000.0 },
+    { symbol = "kN", name = "Kilonewtons", kind = force, factor = 1000.0 },
+    { symbol = "MN", name = "Meganewtons", kind = force, factor = 1000000.0 },
+    {
+        symbol = "kgf",
+        name = "Kilograms of force",
+        kind = force,
+        factor = 980665.0,
+        divisor = 100000.0,
+        loose = ["kg"]
+    },
+    {
+        symbol = "N·m",
+        name = "Newton meters",
+        kind = torque,
+        aliases = ["N*m", "N-m", "Nm", "N.m"]
+    },
+    {
+        symbol = "kN·m",
+        name = "Kilonewton meters",
+        kind = torque,
+        factor = 1000.0,
+        aliases = ["kN*m", "kN-m", "kNm"]
+    },
+    {
+        symbol = "ft·lb",
+        name = "Foot pounds",
+        kind = torque,
+        factor = 3389544870828501.0,
+        divisor = 2500000000000000.0,
+        aliases = [
+            "ft*lb",
+            "ft-lb",
+            "ft·lbf",
+            "ft*lbf",
+            "ft-lbf",
+            "lbf·ft",
+            "lbf*ft",
+            "lbf-ft",
+            "ft-lbs",
+            "ft*lbs"
+        ]
+    },
+    {
+        symbol = "in·lb",
+        name = "Inch pounds",
+        kind = torque,
+        factor = 1129848290276167.0,
+        divisor = 10000000000000000.0,
+        aliases = [
+            "in*lb",
+            "in-lb",
+            "in·lbf",
+            "in*lbf",
+            "in-lbf",
+            "lbf·in",
+            "lbf*in",
+            "lbf-in",
+            "in-lbs",
+            "in*lbs"
+        ]
+    },
+    {
+        symbol = "in·oz",
+        name = "Inch ounces",
+        kind = torque,
+        factor = 1129848290276167.0,
+        divisor = 160000000000000000.0,
+        aliases = ["in*oz", "in-oz"]
+    },
+    { symbol = "kg", name = "Kilograms", kind = mass, aliases = ["KG"] },
+    { symbol = "g", name = "Grams", kind = mass, divisor = 1000.0 },
+    { symbol = "mg", name = "Milligrams", kind = mass, divisor = 1000000.0 },
+    {
+        symbol = "µg",
+        name = "Micrograms",
+        kind = mass,
+        divisor = 1000000000.0,
+        aliases = ["ug"]
+    },
+    { symbol = "ng", name = "Nanograms", kind = mass, divisor = 1000000000000.0 },
+    { symbol = "pg", name = "Picograms", kind = mass, divisor = 1000000000000000.0 },
+    { symbol = "fg", name = "Femtograms", kind = mass, divisor = 1000000000000000000.0 },
+    {
+        symbol = "t",
+        name = "Metric tons",
+        kind = mass,
+        factor = 1000.0,
+        aliases = ["tonne", "tonnes"]
+    },
+    {
+        symbol = "lb",
+        name = "Pounds",
+        kind = mass,
+        factor = 45359237.0,
+        divisor = 100000000.0,
+        aliases = ["LB", "lbs", "lbm"]
+    },
+    {
+        symbol = "oz",
+        name = "Ounces",
+        kind = mass,
+        factor = 28349523125.0,
+        divisor = 1000000000000.0
+    },
+    { symbol = "m", name = "Meters", kind = length, aliases = ["meter"] },
+    { symbol = "km", name = "Kilometers", kind = length, factor = 1000.0 },
+    { symbol = "dm", name = "Decimeters", kind = length, divisor = 10.0 },
+    { symbol = "cm", name = "Centimeters", kind = length, divisor = 100.0 },
+    { symbol = "mm", name = "Millimeters", kind = length, divisor = 1000.0 },
+    {
+        symbol = "µm",
+        name = "Micrometers",
+        kind = length,
+        divisor = 1000000.0,
+        aliases = ["um", "micron", "microns"]
+    },
+    { symbol = "nm", name = "Nanometers", kind = length, divisor = 1000000000.0 },
+    { symbol = "pm", name = "Picometers", kind = length, divisor = 1000000000000.0 },
+    { symbol = "fm", name = "Femtometers", kind = length, divisor = 1000000000000000.0 },
+    {
+        symbol = "in",
+        name = "Inches",
+        kind = length,
+        factor = 254.0,
+        divisor = 10000.0,
+        aliases = ["IN", "inch"]
+    },
+    {
+        symbol = "mil",
+        name = "Thousandths of an inch",
+        kind = length,
+        factor = 254.0,
+        divisor = 10000000.0,
+        aliases = ["thou"]
+    },
+    {
+        symbol = "ft",
+        name = "Feet",
+        kind = length,
+        factor = 3048.0,
+        divisor = 10000.0,
+        aliases = ["FT", "foot"]
+    },
+    { symbol = "yd", name = "Yards", kind = length, factor = 9144.0, divisor = 10000.0 },
+    {
+        symbol = "mi",
+        name = "Miles",
+        kind = length,
+        factor = 1609344.0,
+        divisor = 1000.0,
+        aliases = ["mile"]
+    },
+    { symbol = "nmi", name = "Nautical miles", kind = length, factor = 1852.0 },
+    { symbol = "m²", name = "Square meters", kind = area, aliases = ["m2"] },
+    {
+        symbol = "cm²",
+        name = "Square centimeters",
+        kind = area,
+        divisor = 10000.0,
+        aliases = ["cm2"]
+    },
+    {
+        symbol = "mm²",
+        name = "Square millimeters",
+        kind = area,
+        divisor = 1000000.0,
+        aliases = ["mm2"]
+    },
+    {
+        symbol = "in²",
+        name = "Square inches",
+        kind = area,
+        factor = 64516.0,
+        divisor = 100000000.0,
+        aliases = ["in2"]
+    },
+    {
+        symbol = "ft²",
+        name = "Square feet",
+        kind = area,
+        factor = 9290304.0,
+        divisor = 100000000.0,
+        aliases = ["ft2"]
+    },
+    {
+        symbol = "L",
+        name = "Liters",
+        kind = volume,
+        divisor = 1000.0,
+        aliases = ["l", "liter"]
+    },
+    {
+        symbol = "mL",
+        name = "Milliliters",
+        kind = volume,
+        divisor = 1000000.0,
+        aliases = ["ml", "cc"]
+    },
+    { symbol = "m³", name = "Cubic meters", kind = volume, aliases = ["m3"] },
+    {
+        symbol = "cm³",
+        name = "Cubic centimeters",
+        kind = volume,
+        divisor = 1000000.0,
+        aliases = ["cm3"]
+    },
+    {
+        symbol = "in³",
+        name = "Cubic inches",
+        kind = volume,
+        factor = 16387064.0,
+        divisor = 1000000000000.0,
+        aliases = ["in3"]
+    },
+    {
+        symbol = "ft³",
+        name = "Cubic feet",
+        kind = volume,
+        factor = 28316846592.0,
+        divisor = 1000000000000.0,
+        aliases = ["ft3"]
+    },
+    {
+        symbol = "gal",
+        name = "US gallons",
+        kind = volume,
+        factor = 3785411784.0,
+        divisor = 1000000000000.0,
+        aliases = ["gallon", "gallons"]
+    },
+    { symbol = "m/s", name = "Meters per second", kind = speed },
+    { symbol = "mm/s", name = "Millimeters per second", kind = speed, divisor = 1000.0 },
+    {
+        symbol = "km/h",
+        name = "Kilometers per hour",
+        kind = speed,
+        factor = 1000.0,
+        divisor = 3600.0,
+        aliases = ["kph", "km/hr"]
+    },
+    {
+        symbol = "ft/s",
+        name = "Feet per second",
+        kind = speed,
+        factor = 3048.0,
+        divisor = 10000.0
+    },
+    {
+        symbol = "in/s",
+        name = "Inches per second",
+        kind = speed,
+        factor = 254.0,
+        divisor = 10000.0,
+        aliases = ["ips"]
+    },
+    {
+        symbol = "mph",
+        name = "Miles per hour",
+        kind = speed,
+        factor = 44704.0,
+        divisor = 100000.0,
+        aliases = ["mi/h", "Mph"]
+    },
+    {
+        symbol = "kn",
+        name = "Knots",
+        kind = speed,
+        factor = 1852.0,
+        divisor = 3600.0,
+        aliases = ["kt", "knot"]
+    },
+    {
+        symbol = "m/s²",
+        name = "Meters per second squared",
+        kind = acceleration,
+        aliases = ["m/s2"]
+    },
+    {
+        symbol = "ft/s²",
+        name = "Feet per second squared",
+        kind = acceleration,
+        factor = 3048.0,
+        divisor = 10000.0,
+        aliases = ["ft/s2"]
+    },
+    {
+        symbol = "in/s²",
+        name = "Inches per second squared",
+        kind = acceleration,
+        factor = 254.0,
+        divisor = 10000.0,
+        aliases = ["in/s2"]
+    },
+    {
+        symbol = "g₀",
+        name = "Standard gravities",
+        kind = acceleration,
+        factor = 980665.0,
+        divisor = 100000.0,
+        aliases = ["g0", "gee", "gees"],
+        loose = ["g"]
+    },
+    { symbol = "rad", name = "Radians", kind = angle, aliases = ["radian"] },
+    {
+        symbol = "°",
+        name = "Degrees",
+        kind = angle,
+        factor = 3.141592653589793,
+        divisor = 180.0,
+        aliases = ["deg", "degree"]
+    },
+    { symbol = "rev", name = "Revolutions", kind = angle, factor = 6.283185307179586 },
+    {
+        symbol = "rpm",
+        name = "Revolutions per minute",
+        kind = rotational_speed,
+        factor = 6.283185307179586,
+        divisor = 60.0,
+        aliases = ["rev/min", "r/min"]
+    },
+    {
+        symbol = "krpm",
+        name = "Thousand revolutions per minute",
+        kind = rotational_speed,
+        factor = 6283.185307179587,
+        divisor = 60.0
+    },
+    {
+        symbol = "rps",
+        name = "Revolutions per second",
+        kind = rotational_speed,
+        factor = 6.283185307179586,
+        aliases = ["rev/s"]
+    },
+    { symbol = "rad/s", name = "Radians per second", kind = rotational_speed },
+    {
+        symbol = "°/s",
+        name = "Degrees per second",
+        kind = rotational_speed,
+        factor = 3.141592653589793,
+        divisor = 180.0,
+        aliases = ["deg/s"]
+    },
+    { symbol = "s", name = "Seconds", kind = time, aliases = ["sec", "second"] },
+    {
+        symbol = "ms",
+        name = "Milliseconds",
+        kind = time,
+        divisor = 1000.0,
+        aliases = ["msec"]
+    },
+    {
+        symbol = "µs",
+        name = "Microseconds",
+        kind = time,
+        divisor = 1000000.0,
+        aliases = ["us", "usec"]
+    },
+    {
+        symbol = "ns",
+        name = "Nanoseconds",
+        kind = time,
+        divisor = 1000000000.0,
+        aliases = ["nsec"]
+    },
+    {
+        symbol = "min",
+        name = "Minutes",
+        kind = time,
+        factor = 60.0,
+        aliases = ["minute"]
+    },
+    {
+        symbol = "h",
+        name = "Hours",
+        kind = time,
+        factor = 3600.0,
+        aliases = ["hr", "hour"]
+    },
+    { symbol = "d", name = "Days", kind = time, factor = 86400.0, aliases = ["day"] },
+    { symbol = "Hz", name = "Hertz", kind = frequency, aliases = ["hz", "HZ"] },
+    { symbol = "kHz", name = "Kilohertz", kind = frequency, factor = 1000.0 },
+    {
+        symbol = "MHz",
+        name = "Megahertz",
+        kind = frequency,
+        factor = 1000000.0,
+        aliases = ["mhz"]
+    },
+    { symbol = "GHz", name = "Gigahertz", kind = frequency, factor = 1000000000.0 },
+    { symbol = "V", name = "Volts", kind = voltage, aliases = ["v", "volt"] },
+    {
+        symbol = "mV",
+        name = "Millivolts",
+        kind = voltage,
+        divisor = 1000.0,
+        aliases = ["mv", "millivolt"]
+    },
+    {
+        symbol = "µV",
+        name = "Microvolts",
+        kind = voltage,
+        divisor = 1000000.0,
+        aliases = ["uV"]
+    },
+    { symbol = "nV", name = "Nanovolts", kind = voltage, divisor = 1000000000.0 },
+    { symbol = "pV", name = "Picovolts", kind = voltage, divisor = 1000000000000.0 },
+    { symbol = "fV", name = "Femtovolts", kind = voltage, divisor = 1000000000000000.0 },
+    {
+        symbol = "kV",
+        name = "Kilovolts",
+        kind = voltage,
+        factor = 1000.0,
+        aliases = ["KV"]
+    },
+    { symbol = "MV", name = "Megavolts", kind = voltage, factor = 1000000.0 },
+    {
+        symbol = "A",
+        name = "Amperes",
+        kind = current,
+        aliases = ["amp", "amps", "ampere"]
+    },
+    {
+        symbol = "mA",
+        name = "Milliamperes",
+        kind = current,
+        divisor = 1000.0,
+        aliases = ["ma", "milliamp", "milliamps"]
+    },
+    {
+        symbol = "µA",
+        name = "Microamperes",
+        kind = current,
+        divisor = 1000000.0,
+        aliases = ["uA"]
+    },
+    { symbol = "nA", name = "Nanoamperes", kind = current, divisor = 1000000000.0 },
+    { symbol = "pA", name = "Picoamperes", kind = current, divisor = 1000000000000.0 },
+    {
+        symbol = "fA",
+        name = "Femtoamperes",
+        kind = current,
+        divisor = 1000000000000000.0
+    },
+    { symbol = "kA", name = "Kiloamperes", kind = current, factor = 1000.0 },
+    { symbol = "MA", name = "Megaamperes", kind = current, factor = 1000000.0 },
+    { symbol = "Ω", name = "Ohms", kind = resistance, aliases = ["ohm"] },
+    {
+        symbol = "mΩ",
+        name = "Milliohms",
+        kind = resistance,
+        divisor = 1000.0,
+        aliases = ["mohm", "mOhm"]
+    },
+    {
+        symbol = "kΩ",
+        name = "Kilohms",
+        kind = resistance,
+        factor = 1000.0,
+        aliases = ["kohm"]
+    },
+    {
+        symbol = "MΩ",
+        name = "Megohms",
+        kind = resistance,
+        factor = 1000000.0,
+        aliases = ["Mohm", "MOhm"]
+    },
+    { symbol = "mC", name = "Millicoulombs", kind = charge, divisor = 1000.0 },
+    {
+        symbol = "µC",
+        name = "Microcoulombs",
+        kind = charge,
+        divisor = 1000000.0,
+        aliases = ["uC"]
+    },
+    { symbol = "nC", name = "Nanocoulombs", kind = charge, divisor = 1000000000.0 },
+    { symbol = "pC", name = "Picocoulombs", kind = charge, divisor = 1000000000000.0 },
+    { symbol = "Ah", name = "Ampere hours", kind = charge, factor = 3600.0 },
+    {
+        symbol = "mAh",
+        name = "Milliampere hours",
+        kind = charge,
+        factor = 36.0,
+        divisor = 10.0
+    },
+    { symbol = "W", name = "Watts", kind = power, aliases = ["watt"] },
+    { symbol = "mW", name = "Milliwatts", kind = power, divisor = 1000.0 },
+    {
+        symbol = "kW",
+        name = "Kilowatts",
+        kind = power,
+        factor = 1000.0,
+        aliases = ["kw", "KW"]
+    },
+    { symbol = "MW", name = "Megawatts", kind = power, factor = 1000000.0 },
+    {
+        symbol = "hp",
+        name = "Mechanical horsepower",
+        kind = power,
+        factor = 7456998715822702.0,
+        divisor = 10000000000000.0
+    },
+    { symbol = "J", name = "Joules", kind = energy, aliases = ["joule"] },
+    { symbol = "kJ", name = "Kilojoules", kind = energy, factor = 1000.0 },
+    { symbol = "MJ", name = "Megajoules", kind = energy, factor = 1000000.0 },
+    { symbol = "Wh", name = "Watt hours", kind = energy, factor = 3600.0 },
+    { symbol = "kWh", name = "Kilowatt hours", kind = energy, factor = 3600000.0 },
+    { symbol = "strain", name = "Strain", kind = strain },
+    {
+        symbol = "µε",
+        name = "Microstrain",
+        kind = strain,
+        divisor = 1000000.0,
+        aliases = ["uε", "ue", "ustrain", "µstrain"]
+    },
+    { symbol = "V/V", name = "Volts per volt", kind = bridge_ratio },
+    {
+        symbol = "mV/V",
+        name = "Millivolts per volt",
+        kind = bridge_ratio,
+        divisor = 1000.0
+    },
+    { symbol = "%", name = "Percent", kind = ratio, divisor = 100.0, aliases = ["pct"] },
+    { symbol = "ppm", name = "Parts per million", kind = ratio, divisor = 1000000.0 },
+    { symbol = "ppb", name = "Parts per billion", kind = ratio, divisor = 1000000000.0 },
+    { symbol = "count", name = "Counts", kind = count },
+    { symbol = "samples", name = "Samples", kind = count, aliases = ["sample"] },
+    { symbol = "ticks", name = "Ticks", kind = count, aliases = ["tick"] },
+    { symbol = "bit", name = "Bits", kind = amount_of_data },
+    { symbol = "byte", name = "Bytes", kind = amount_of_data, factor = 8.0 },
+    { symbol = "KiB", name = "Kibibytes", kind = amount_of_data, factor = 8192.0 },
+    { symbol = "MiB", name = "Mebibytes", kind = amount_of_data, factor = 8388608.0 },
+    { symbol = "GiB", name = "Gibibytes", kind = amount_of_data, factor = 8589934592.0 }
+] {
+    @doc value "holds each unit that Synnax knows, by kind."
+}

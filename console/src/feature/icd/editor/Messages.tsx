@@ -252,9 +252,7 @@ export const Messages = ({
         </Select.Frame>
       </Menu.ContextMenu>
       {mode !== "preview" && (
-        <Button.CreateListItem size="small" onClick={onAdd}>
-          Add message
-        </Button.CreateListItem>
+        <Button.CreateListItem onClick={onAdd}>Add message</Button.CreateListItem>
       )}
     </Flex.Box>
   );

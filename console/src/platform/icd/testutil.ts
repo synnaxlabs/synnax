@@ -23,18 +23,6 @@ import { documentIn } from "@/session/window/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
 /**
- * @returns an ICD key that the Core lists before random keys. The Core compares keys
- * from the last byte to the first, and these keys differ only in their first bytes.
- * Give an ICD at this key no messages: other specs expect none ahead of theirs.
- */
-export const createFirstKey = (): icd.Key =>
-  `${uuid.create().slice(0, 19)}8000-000000000000`;
-
-/** @returns an ICD key that the Core lists after each key that ends in six 0 bytes. */
-export const createSecondKey = (): icd.Key =>
-  `${uuid.create().slice(0, 19)}8000-000000000001`;
-
-/**
  * Opens the message format field that shows current, searches for term, such as the
  * name of an ICD or of a message, and waits for the search to answer: every option
  * shows term. Until then the list shows its first page, and the answer replaces those
@@ -77,7 +65,7 @@ export const pickMessageFormat = async (
 
 /**
  * Opens the message format field that shows current, and clicks its create item named
- * text, such as "New text message".
+ * text, such as "Create text message".
  */
 export const pickNewMessage = async (current: string, text: string): Promise<void> => {
   fireEvent.click(await findDialogTriggerByText(current));
@@ -87,7 +75,7 @@ export const pickNewMessage = async (current: string, text: string): Promise<voi
 };
 
 /**
- * Picks option, such as "New message", in the select of the held message that the
+ * Picks option, such as "Create message", in the select of the held message that the
  * fields of a shape read or send.
  * @param name - The name of the select. It ends with the message that the select shows,
  * so match its start, such as `/^Message of plant\/oven /`.
@@ -215,7 +203,7 @@ export const expectRefused = async (
 };
 
 /** @returns a client of the Owner role that can do only the given actions on ICDs. */
-export const createICDClient = async (
+const createICDClient = async (
   client: Synnax,
   actions: access.Action[],
 ): Promise<Synnax> => {
@@ -269,42 +257,6 @@ export const createEntry = async (
     icd: format.key,
     messages: [{ message: message.key, bindings }],
   });
-};
-
-/** The first byte of a message, whose value selects the fields of createModeField. */
-export const MODE = icd.binaryFieldZ.parse({ name: "mode", kind: "unsigned" });
-
-/**
- * @returns a field in a byte of a message that also holds MODE. MODE selects it at
- * values, or each payload holds it when values is empty.
- */
-export const createModeField = (
-  name: string,
-  byte: number,
-  values: number[] = [],
-  rest: Partial<icd.UnsignedBinaryField> = {},
-): icd.BinaryField =>
-  icd.binaryFieldZ.parse({
-    name,
-    kind: "unsigned",
-    startBit: 8 * byte,
-    ...(values.length > 0 && { multiplexor: MODE.key, multiplexValues: values }),
-    ...rest,
-  });
-
-/** @returns an entry that reads fields of a new message that also holds MODE. */
-export const createModeEntry = async (
-  client: Synnax,
-  ...fields: icd.BinaryField[]
-): Promise<bus.ReadEntry> => {
-  const held = [MODE, ...fields.filter((f) => f !== MODE)];
-  const payload = icd.binaryPayloadZ.parse({ format: "binary", fields: held });
-  const entry = await createEntry(client, payload);
-  const [read] = entry.messages;
-  read.bindings = read.bindings.filter(({ field }) =>
-    fields.some(({ key }) => key === field),
-  );
-  return entry;
 };
 
 /**

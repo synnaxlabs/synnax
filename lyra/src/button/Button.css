@@ -309,7 +309,6 @@
        half a step above the canvas, so a row of cards does not read as heavy. */
     &.lyra-btn--card {
         gap: 2rem;
-        height: auto;
         padding: 2.5rem;
         text-align: start;
 

@@ -33,6 +33,7 @@ import (
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/net/proxy"
@@ -118,31 +119,29 @@ func settingsFailure(err error) error {
 }
 
 func connectFailure(err error) error {
+	reason := stringer.Sentence(err.Error())
 	switch {
 	case errors.Is(err, packets.ErrorRefusedNotAuthorised),
 		errors.Is(err, packets.ErrorRefusedBadUsernameOrPassword):
 		return driver.Failure{
 			Message:     "Authentication failed",
-			Description: fmt.Sprintf("%s. Check the username and the password.", err),
+			Description: reason + " Check the username and the password.",
 		}
 	case errors.Is(err, packets.ErrorRefusedIDRejected):
 		return driver.Failure{
-			Message: "Client ID rejected",
-			Description: fmt.Sprintf(
-				"%s. Set a client ID that the broker accepts.", err,
-			),
+			Message:     "Client ID rejected",
+			Description: reason + " Set a client ID that the broker accepts.",
 		}
 	case errors.Is(err, packets.ErrorRefusedServerUnavailable):
 		return driver.Failure{
 			Message:     "Broker not available",
-			Description: fmt.Sprintf("%s. Try again later.", err),
+			Description: reason + " Try again later.",
 		}
 	default:
 		return driver.Failure{
 			Message: "Failed to connect",
-			Description: fmt.Sprintf(
-				"%s. Check that the TLS setting matches the port of the broker.", err,
-			),
+			Description: reason +
+				" Check that the TLS setting matches the port of the broker.",
 		}
 	}
 }

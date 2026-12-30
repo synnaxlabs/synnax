@@ -60,6 +60,18 @@ describe("Ranger.Timeline", () => {
     }
   });
 
+  it("should name the menu of the stage", async () => {
+    const now = TimeStamp.now();
+    await renderThemed(
+      <Ranger.Timeline
+        value={range(now.sub(HOUR.mult(2)), now.sub(HOUR))}
+        onChange={() => {}}
+      />,
+    );
+    await clickInPage(page.getByRole("button", { name: "Completed" }));
+    await expect.element(page.getByRole("dialog", { name: "Stage" })).toBeVisible();
+  });
+
   it("should offer a planned end once a range is scheduled", async () => {
     const start = TimeStamp.now().truncate(TimeSpan.SECOND).add(HOUR);
     const onChange = vi.fn();
@@ -70,6 +82,36 @@ describe("Ranger.Timeline", () => {
     await fillInPage(page.getByRole("textbox"), "start + 2h");
     await pressInPage(page.getByRole("textbox"), "Enter");
     expect(onChange).toHaveBeenCalledWith(range(start, start.add(HOUR.mult(2))));
+  });
+
+  it("should refuse an end before the start and say why", async () => {
+    const start = TimeStamp.now().sub(HOUR.mult(2));
+    const onChange = vi.fn();
+    await renderThemed(
+      <Ranger.Timeline value={range(start, start.add(HOUR))} onChange={onChange} />,
+    );
+    await clickInPage(page.getByRole("button", { name: /^End, / }));
+    await fillInPage(page.getByRole("textbox"), "start - 1h");
+    await pressInPage(page.getByRole("textbox"), "Enter");
+    await expect
+      .element(page.getByText("End must not be before the start"))
+      .toBeVisible();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("should refuse a start after the end and say why", async () => {
+    const start = TimeStamp.now().sub(HOUR.mult(2));
+    const onChange = vi.fn();
+    await renderThemed(
+      <Ranger.Timeline value={range(start, start.add(HOUR))} onChange={onChange} />,
+    );
+    await clickInPage(page.getByRole("button", { name: /^Start, / }));
+    await fillInPage(page.getByRole("textbox"), "now");
+    await pressInPage(page.getByRole("textbox"), "Enter");
+    await expect
+      .element(page.getByText("Start must not be after the end"))
+      .toBeVisible();
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("should end a running range at its start on a zero elapsed time", async () => {

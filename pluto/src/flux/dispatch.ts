@@ -7,12 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { actions, query, Synnax as Client } from "@synnaxlabs/client";
+import {
+  type actions,
+  type query,
+  ReversalTooLargeError,
+  type Synnax as Client,
+  TooLargeError,
+} from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { record } from "@synnaxlabs/x";
 import { useSyncExternalStore } from "react";
 
-import { errorResult } from "@/flux/result";
+import { type ErrorResult, errorResult } from "@/flux/result";
 import { Synnax } from "@/synnax";
 
 /** One or more actions aimed at the document with the given key. */
@@ -42,7 +48,53 @@ export interface CreateDispatchParams<
    * visualization-layer context (e.g. diagram geometry).
    */
   preprocess?: actions.Preprocess<State, Action>;
+  /** Names what a user changed too much of at once, and what to do instead. */
+  tooLarge?: TooLargeText;
 }
+
+type TooLargeText = Required<Pick<Status.NotificationSpec, "message" | "description">>;
+
+const TOO_LARGE: TooLargeText = {
+  message: "Change is too large to save",
+  description: "Make the change in smaller steps.",
+};
+
+// failure builds the error status of an operation. The sizes of a request that is too
+// large stay in the details, since they tell the user nothing to do.
+const failure = (
+  op: string,
+  error: unknown,
+  tooLarge: TooLargeText,
+): ErrorResult["status"] => {
+  const { status } = errorResult(op, error);
+  return TooLargeError.matches(error) ? { ...status, ...tooLarge } : status;
+};
+
+const tooLargeTo = (side: "undo" | "redo"): TooLargeText => ({
+  message: `Failed to ${side} change`,
+  description: `The change is too large to ${side} with your other edits. Try again.`,
+});
+
+// reversalFailure builds the error status of an undo or a redo. The changes below one
+// on the undo stack are older, and those below one on the redo stack are later.
+const reversalFailure = (
+  side: "undo" | "redo",
+  error: unknown,
+): ErrorResult["status"] => {
+  const status = failure(`${side} change`, error, tooLargeTo(side));
+  if (!ReversalTooLargeError.matchExact(error)) return status;
+  const sentences = [
+    `The change is too large to ${side}, so the document stays as it is.`,
+  ];
+  if (error.droppedOthers)
+    sentences.push(
+      side === "undo"
+        ? "Older changes to the same parts can no longer be undone."
+        : "Later changes to the same parts can no longer be redone.",
+    );
+  if (error.othersLeft) sentences.push(`You can still ${side} other changes.`);
+  return { ...status, description: sentences.join(" ") };
+};
 
 /** Return value for the `useDispatch` hook. */
 export interface UseDispatchReturn<Key extends record.Key, Action> {
@@ -88,6 +140,7 @@ export const createDispatch = <
 >({
   domain,
   preprocess,
+  tooLarge = TOO_LARGE,
 }: CreateDispatchParams<Key, State, Action>): CreateDispatchReturn<Key, Action> => {
   const useCanReverse = ({
     key,
@@ -122,7 +175,7 @@ export const createDispatch = <
           preprocess,
         });
       } catch (e) {
-        addStatus(errorResult("apply changes", e).status);
+        addStatus(failure("apply changes", e, tooLarge));
         return false;
       }
     };
@@ -143,7 +196,7 @@ export const createDispatch = <
           try {
             return await tx.commit(opts);
           } catch (e) {
-            addStatus(errorResult("apply changes", e).status);
+            addStatus(failure("apply changes", e, tooLarge));
             return false;
           }
         },
@@ -161,7 +214,7 @@ export const createDispatch = <
       if (client == null) return;
       domain(client)
         .undo(key)
-        .catch((e: unknown) => addStatus(errorResult("undo change", e).status));
+        .catch((e: unknown) => addStatus(reversalFailure("undo", e)));
     };
     return { undo, canUndo };
   };
@@ -174,7 +227,7 @@ export const createDispatch = <
       if (client == null) return;
       domain(client)
         .redo(key)
-        .catch((e: unknown) => addStatus(errorResult("redo change", e).status));
+        .catch((e: unknown) => addStatus(reversalFailure("redo", e)));
     };
     return { redo, canRedo };
   };
