@@ -67,6 +67,10 @@
             padding: 0 2rem;
         }
 
+        & textarea {
+            padding-right: calc(2rem - var(--pluto-scrollbar-width, 0px));
+        }
+
         & .lyra-input__placeholder {
             padding-left: 2rem;
             width: calc(100% - 2rem);
@@ -120,8 +124,7 @@
            grows from the top, so it pads its own block edges. */
         padding-block: 1rem;
 
-        /* The room of the bar comes out of the inset, so a bar that shows moves no
-           text. */
+        /* The scroll bar takes its room from the right padding. */
         padding-right: calc(1.5rem - var(--pluto-scrollbar-width, 0px));
         overflow-y: var(--pluto-scrollbar-overflow, auto);
 

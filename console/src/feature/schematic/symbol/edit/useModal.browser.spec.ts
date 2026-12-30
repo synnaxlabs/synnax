@@ -767,15 +767,9 @@ describe("Schematic.Symbol.Edit.useModal", () => {
 
     it("should scroll the fields of the inspector under a header that holds still", async () => {
       await openEditModal();
-      const heading = await within(getInspector()).findByRole("heading", {
-        name: "Look",
-      });
-      const line = heading.closest("header") ?? heading.parentElement;
-      assertDefined(line, "the heading has no line");
-      let box: HTMLElement | null = line;
-      while (box != null && !/auto|scroll/.test(getComputedStyle(box).overflowY))
-        box = box.parentElement;
-      assertDefined(box, "the inspector has no scroll box");
+      const line = getInspectorSection("Look");
+      const box = line.closest<HTMLElement>(".console-symbol-inspector__body");
+      assertDefined(box, "the section is in no inspector body");
       const name = screen.getByPlaceholderText("Part name");
       const { top } = name.getBoundingClientRect();
       const { fits, scrolls } = scrollGaps(line, box);
@@ -2932,6 +2926,18 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("#b");
       expect(await expectHeading("B")).toBeDefined();
       expect(within(getInspector()).getByText("In no part")).toBeDefined();
+    });
+
+    it("should keep the place of the actions on a shape when they start to scroll", async () => {
+      await openDrawing(TWO_RECTS);
+      await clickShape("#b");
+      await expectHeading("B");
+      const [item] = within(getInspector()).getAllByRole("menuitem");
+      const box = item.closest<HTMLElement>(".console-symbol-inspector__actions");
+      assertDefined(box, "the item is in no list of actions");
+      const { fits, scrolls } = scrollGaps(item, box);
+      expect(scrolls).toEqual(fits);
+      expect(fits.right).toBe(fits.left);
     });
 
     it("selects the part of a shape clicked with the whole drawing selected", async () => {
