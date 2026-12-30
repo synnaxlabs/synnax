@@ -29,8 +29,10 @@ STATE_SHUT_DOWN: Literal["shut_down"] = "shut_down"
 
 STATE_CONNECTING: Literal["connecting"] = "connecting"
 
+STATE_OTHER_RELEASE: Literal["other_release"] = "other_release"
 
-State = Literal["disconnected", "connected", "shut_down", "connecting"]
+
+State = Literal["disconnected", "connected", "shut_down", "connecting", "other_release"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 

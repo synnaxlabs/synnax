@@ -203,13 +203,16 @@ const (
 	// StateConnecting is a link that this Core opens and has not tried yet since it
 	// started, or since the route or the secret of the link is new.
 	StateConnecting State = "connecting"
+	// StateOtherRelease is a link that is up, but whose other Core runs another minor
+	// release. Only an update of the other Core works over it.
+	StateOtherRelease State = "other_release"
 )
 
 // IsValid reports whether s is one of the defined State
 // values.
 func (s State) IsValid() bool {
 	switch s {
-	case StateDisconnected, StateConnected, StateShutDown, StateConnecting:
+	case StateDisconnected, StateConnected, StateShutDown, StateConnecting, StateOtherRelease:
 		return true
 	default:
 		return false

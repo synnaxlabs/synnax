@@ -63,4 +63,7 @@ const (
 	// StateConnecting is a link that this Core opens and has not tried yet since it
 	// started, or since the route or the secret of the link is new.
 	StateConnecting State = v0.StateConnecting
+	// StateOtherRelease is a link that is up, but whose other Core runs another minor
+	// release. Only an update of the other Core works over it.
+	StateOtherRelease State = v0.StateOtherRelease
 )
