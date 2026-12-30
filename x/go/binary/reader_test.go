@@ -22,12 +22,14 @@ import (
 
 var _ = Describe("Reader", func() {
 	It("Should correctly read values from the buffer", func() {
-		w := xbinary.NewWriter(13, binary.LittleEndian)
+		w := xbinary.NewWriter(15, binary.LittleEndian)
 		w.Uint8(1)
+		w.Uint16(512)
 		w.Uint32(256)
 		w.Uint64(1024)
 		r := xbinary.NewReader(bytes.NewReader(w.Bytes()), binary.LittleEndian)
 		Expect(MustSucceed(r.Uint8())).To(Equal(uint8(1)))
+		Expect(MustSucceed(r.Uint16())).To(Equal(uint16(512)))
 		Expect(MustSucceed(r.Uint32())).To(Equal(uint32(256)))
 		Expect(MustSucceed(r.Uint64())).To(Equal(uint64(1024)))
 	})
@@ -35,6 +37,10 @@ var _ = Describe("Reader", func() {
 		r := xbinary.NewReader(bytes.NewReader([]byte{1, 2}), binary.LittleEndian)
 		Expect(MustSucceed(r.Uint8())).To(Equal(uint8(1)))
 		Expect(r.Uint32()).Error().To(MatchError(io.ErrUnexpectedEOF))
+	})
+	It("Should return an error when a Uint16 ends early", func() {
+		r := xbinary.NewReader(bytes.NewReader([]byte{1}), binary.LittleEndian)
+		Expect(r.Uint16()).Error().To(MatchError(io.ErrUnexpectedEOF))
 	})
 	It("Should return EOF when no data remains", func() {
 		r := xbinary.NewReader(bytes.NewReader([]byte{1}), binary.LittleEndian)
@@ -51,12 +57,14 @@ var _ = Describe("Reader", func() {
 		Expect(buf).To(Equal([]byte{5, 6, 7, 8}))
 	})
 	It("Should work with big-endian data", func() {
-		w := xbinary.NewWriter(13, binary.BigEndian)
+		w := xbinary.NewWriter(15, binary.BigEndian)
 		w.Uint8(1)
+		w.Uint16(512)
 		w.Uint32(256)
 		w.Uint64(1024)
 		r := xbinary.NewReader(bytes.NewReader(w.Bytes()), binary.BigEndian)
 		Expect(MustSucceed(r.Uint8())).To(Equal(uint8(1)))
+		Expect(MustSucceed(r.Uint16())).To(Equal(uint16(512)))
 		Expect(MustSucceed(r.Uint32())).To(Equal(uint32(256)))
 		Expect(MustSucceed(r.Uint64())).To(Equal(uint64(1024)))
 	})

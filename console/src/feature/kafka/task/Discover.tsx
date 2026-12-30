@@ -25,6 +25,7 @@ import {
   map,
   payload,
   search,
+  strings,
   TimeSpan,
   TimeStamp,
   unique,
@@ -1101,8 +1102,10 @@ const Content = ({
     const warning = [
       activeTopic == null || activeTopic.error === ""
         ? null
-        : `Could not measure every partition. ${activeTopic.error}`,
-      data.error === "" ? null : `Could not read every record. ${data.error}`,
+        : `Could not measure every partition. ${strings.completeSentence(activeTopic.error)}`,
+      data.error === ""
+        ? null
+        : `Could not read every record. ${strings.completeSentence(data.error)}`,
     ]
       .filter((w) => w != null)
       .join(" ");

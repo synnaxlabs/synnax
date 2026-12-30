@@ -39,6 +39,7 @@
 #include "driver/common/common.h"
 #include "driver/common/data_types.h"
 #include "driver/common/status.h"
+#include "driver/common/units.h"
 #include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -59,6 +60,8 @@ public:
         x::telem::DataType data_type;
         /// @brief the name of the command channel, which warnings show.
         std::string name;
+        /// @brief the unit of the command channel. The sink gets each command in it.
+        synnax::channel::Unit unit;
     };
 
     /// @brief the commands of one write, each converted to the data type of every
@@ -102,6 +105,8 @@ private:
     std::vector<Output> outputs;
     /// @brief the name of each command channel that has one, which the task logs.
     std::unordered_map<synnax::channel::Key, std::string> names;
+    /// @brief the unit of each command channel, which each open of the stream names.
+    synnax::framer::Units units;
     /// @brief the commands of the current write.
     Commands commands;
     /// @brief the state channels, by key.
@@ -245,6 +250,7 @@ public:
         Sink(std::vector<synnax::channel::Key>{}) {
         for (const auto &ch: channels) {
             this->cmd_channels.push_back(ch.key);
+            this->units.emplace(ch.key, unit_of(ch));
             if (!ch.name.empty()) this->names.emplace(ch.key, ch.name);
         }
     }
@@ -271,6 +277,7 @@ public:
             auto &ch = this->commands.channels[out.command];
             if (ch.converted.empty()) {
                 this->cmd_channels.push_back(out.command);
+                this->units.emplace(out.command, out.unit);
                 ch.name = out.name;
                 if (!out.name.empty()) this->names.emplace(out.command, out.name);
             }
@@ -329,7 +336,10 @@ public:
     virtual x::errors::Error stop() { return x::errors::NIL; }
 
     [[nodiscard]] synnax::framer::StreamerConfig streamer_config() const {
-        return synnax::framer::StreamerConfig{.channels = this->cmd_channels};
+        return synnax::framer::StreamerConfig{
+            .channels = this->cmd_channels,
+            .units = this->units,
+        };
     }
 
     /// @returns the name of the command channel with key, or text with its key when the
@@ -356,6 +366,7 @@ public:
             data_saving_writer_mode(this->data_saving_disabled)
         );
         name_data_types(cfg, chs);
+        name_units(cfg, chs);
         return cfg;
     }
 

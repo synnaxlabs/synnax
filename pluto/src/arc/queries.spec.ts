@@ -219,6 +219,22 @@ describe("Arc queries", () => {
       });
     });
 
+    it("should start the reason of a refused create with a capital", async () => {
+      const taken = {
+        name: `taken-${id.create()}`,
+        type: "automation",
+        source: { mode: "text" },
+      } as const;
+      await client.arcs.create(taken);
+      const { result } = renderHook(() => Arc.useCreate(), { wrapper });
+      await act(async () => {
+        expect(await result.current.updateAsync(taken)).toBe(false);
+      });
+      expect(result.current.status.description).toBe(
+        `Name "${taken.name}" is already used in this folder`,
+      );
+    });
+
     it("does not attach a deployment task", async () => {
       const { result } = renderHook(() => Arc.useCreate(), { wrapper });
       const name = `arc_no_task_${id.create()}`;
@@ -468,6 +484,24 @@ describe("Arc queries", () => {
 
       const retrieved = await client.arcs.retrieve(testArc.key);
       expect(retrieved.name).toBe(newName);
+    });
+
+    it("should start the reason of a refused rename with a capital", async () => {
+      const [first, second] = await client.arcs.create(
+        ["first", "second"].map((prefix) => ({
+          name: `${prefix}-${id.create()}`,
+          type: "automation" as const,
+          source: { mode: "text" as const },
+        })),
+      );
+      const { result } = renderHook(() => Arc.useRename(), { wrapper });
+      await act(async () => {
+        const data = { key: second.key, name: first.name };
+        expect(await result.current.updateAsync(data)).toBe(false);
+      });
+      expect(result.current.status.description).toBe(
+        `Name "${first.name}" is already used in this folder`,
+      );
     });
   });
 

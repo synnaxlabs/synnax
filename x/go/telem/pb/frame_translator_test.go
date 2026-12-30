@@ -27,6 +27,7 @@ var _ = Describe("Frame Translator", func() {
 				Alignment:         telem.NewAlignment(1, 5),
 				AlignmentMultiple: 3,
 				Clock:             5,
+				Unit:              3,
 				TimeRange: telem.TimeRange{
 					Start: telem.TimeStamp(1000),
 					End:   telem.TimeStamp(2000),
@@ -34,12 +35,14 @@ var _ = Describe("Frame Translator", func() {
 			}
 			pb := MustSucceed(telempb.SeriesToPB(original))
 			Expect(pb.Clock).To(Equal(uint32(5)))
+			Expect(pb.UnitKey).To(Equal(uint32(3)))
 			result := MustSucceed(telempb.SeriesFromPB(pb))
 			Expect(result.DataType).To(Equal(original.DataType))
 			Expect(result.Data).To(Equal(original.Data))
 			Expect(result.Alignment).To(Equal(original.Alignment))
 			Expect(result.AlignmentMultiple).To(Equal(original.AlignmentMultiple))
 			Expect(result.Clock).To(Equal(original.Clock))
+			Expect(result.Unit).To(Equal(original.Unit))
 			Expect(result.TimeRange.Start).To(Equal(original.TimeRange.Start))
 			Expect(result.TimeRange.End).To(Equal(original.TimeRange.End))
 		})

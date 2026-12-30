@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -381,7 +382,7 @@ func describeUpkeep(st *status.Status[any], err error) bool {
 				"data. They can take disk space until a later start, or for old logs "+
 				"a later log switch, cleans them. This status clears at the next "+
 				"start that does not report the fault. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, cesium.ErrDeletesDamaged):
 		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
@@ -393,7 +394,7 @@ func describeUpkeep(st *status.Status[any], err error) bool {
 				"switching, and writes fail when that last log fills. Check the free "+
 				"space and the health of the disk that holds the storage directory. "+
 				"A later checkpoint that succeeds clears this status. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	default:
 		return false
@@ -417,7 +418,7 @@ func describeSamples(st *status.Status[any], err error) bool {
 				"them. Check the free space and the health of the disk that holds the "+
 				"storage directory, then delete this status. %s",
 			key,
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, cesium.ErrLogSyncFailed):
 		st.Key, st.Message = logSyncKey, "Failed to sync the storage log"
@@ -425,7 +426,7 @@ func describeSamples(st *status.Status[any], err error) bool {
 			"Storage failed to sync its log. From then until the next restart of the "+
 				"Core, each write failed. Fix the storage, then restart the Core if it "+
 				"has not restarted since. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, cesium.ErrPartReadFailed):
 		partErr, _ := errors.AsType[cesium.PartError](err)
@@ -446,7 +447,7 @@ func describeSamples(st *status.Status[any], err error) bool {
 			id,
 			partErr.TimeRange.Start,
 			partErr.TimeRange.End,
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, cesium.ErrMetaInvalid):
 		// Cesium names the channel of each directory that it skips.
@@ -458,7 +459,7 @@ func describeSamples(st *status.Status[any], err error) bool {
 				"missing or invalid, or whose index cannot load. Its files stay. A "+
 				"crash during a channel create can leave such a directory. %s",
 			key,
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	default:
 		return false
@@ -485,7 +486,7 @@ func describeConversion(st *status.Status[any], err error) {
 				"samples are not in the new storage layout. Keep the files to read "+
 				"them with the Core version that wrote them, or delete them by hand "+
 				"once you no longer need that telemetry, then delete this status. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, storage.ErrMovedAside):
 		st.Key, st.Variant = movedAsideKey, status.VariantWarning
@@ -497,7 +498,7 @@ func describeConversion(st *status.Status[any], err error) {
 				"longer need that telemetry, delete them by hand from the Cesium "+
 				"directory and from each channel directory in it. This status clears "+
 				"once they are gone. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	}
 }

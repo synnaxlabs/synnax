@@ -81,6 +81,10 @@ type Config struct {
 	// [OPTIONAL] - Defaults to false, for a series for each stretch of samples whose
 	// alignments rise by one.
 	Contiguous bool `json:"contiguous"`
+	// Units is the unit that the read gives each channel in.
+	//
+	// [OPTIONAL] - Defaults to the unit that each channel has at the open.
+	Units framer.UnitSelection `json:"units"`
 }
 
 func (c Config) distribution() framer.IteratorConfig {
@@ -90,6 +94,7 @@ func (c Config) distribution() framer.IteratorConfig {
 		ChunkSize:   c.ChunkSize,
 		Reduction:   c.Reduction,
 		UntimedKeys: c.UntimedKeys,
+		Units:       c.Units,
 	}
 }
 
@@ -99,6 +104,7 @@ func (c Config) validate() error {
 	if c.Reduction.Variant != nil {
 		v.Exec(c.Reduction.Validate)
 	}
+	v.Exec(c.Units.Validate)
 	if len(c.UntimedKeys) == 0 {
 		return v.Error()
 	}
@@ -314,6 +320,10 @@ func (s *Service) openCalculated(
 	) (channel.Key, bool) {
 		return ch.Key(), ch.DataType == telem.TimestampT && !keep.Contains(ch.Key())
 	})
+	inputUnits, outputUnits, err := s.newUnitReaders(ctx, cfg.Units, modules, keep)
+	if err != nil {
+		return nil, nil, groupSizes{}, err
+	}
 	pc, err := openPacer(ctx, pacerConfig{
 		framer:      s.cfg.Framer,
 		modules:     modules,
@@ -321,6 +331,8 @@ func (s *Service) openCalculated(
 		keep:        keep,
 		untimed:     set.New(cfg.UntimedKeys...),
 		storedTimes: storedTimes,
+		inputUnits:  inputUnits,
+		outputUnits: outputUnits,
 		bounds:      cfg.Bounds,
 		chunkSize:   cfg.ChunkSize,
 	})
@@ -334,6 +346,34 @@ func (s *Service) openCalculated(
 		}
 	}
 	return pc, sizer, sizes, nil
+}
+
+// newUnitReaders returns the reader of the inputs of modules, each in the unit that its
+// channel has now, and the reader of the outputs of the calculated channels with keys
+// in keep, each in the unit that s names.
+func (s *Service) newUnitReaders(
+	ctx context.Context,
+	selection framer.UnitSelection,
+	modules []compiler.Module,
+	keep set.Set[channel.Key],
+) (inputs, outputs *framer.UnitReader, err error) {
+	reads := make(set.Set[channel.Key])
+	for _, m := range modules {
+		reads.Add(m.Dependencies.Reads.Slice()...)
+	}
+	inputs, err = s.cfg.Framer.NewUnitReader(
+		ctx,
+		framer.UnitSelection{},
+		reads.Slice(),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	outputs, err = s.cfg.Framer.NewUnitReader(ctx, selection, keep.Slice())
+	if err != nil {
+		return nil, nil, err
+	}
+	return inputs, outputs, nil
 }
 
 // retrieveBases returns the stored channels at the end of the chains of calcGraph. It

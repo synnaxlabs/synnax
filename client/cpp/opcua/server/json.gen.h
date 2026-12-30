@@ -67,8 +67,9 @@ inline Connection Connection::parse(x::json::Parser parser) {
             "session_timeout",
             ::x::telem::TimeSpan(1200000000000)
         ),
-        .read_node_timeout = parser.field<std::optional<::x::telem::TimeSpan>>(
-            "read_node_timeout"
+        .read_node_timeout = parser.field<::x::telem::TimeSpan>(
+            "read_node_timeout",
+            ::x::telem::TimeSpan(20000000000)
         ),
     };
     if (!parser.field_has_err("client_timeout") &&
@@ -86,9 +87,8 @@ inline Connection Connection::parse(x::json::Parser parser) {
     if (!parser.field_has_err("session_timeout") &&
         result.session_timeout.nanoseconds() < 1000000000)
         parser.field_err("session_timeout", "must be greater than or equal to 1s");
-    if (result.read_node_timeout.has_value() &&
-        !parser.field_has_err("read_node_timeout") &&
-        result.read_node_timeout->nanoseconds() <= 0)
+    if (!parser.field_has_err("read_node_timeout") &&
+        result.read_node_timeout.nanoseconds() <= 0)
         parser.field_err("read_node_timeout", "must be greater than 0s");
     return result;
 }
@@ -101,8 +101,7 @@ inline x::json::json Connection::to_json() const {
     j["client_timeout"] = this->client_timeout.nanoseconds();
     j["secure_channel_lifetime"] = this->secure_channel_lifetime.nanoseconds();
     j["session_timeout"] = this->session_timeout.nanoseconds();
-    if (this->read_node_timeout.has_value())
-        j["read_node_timeout"] = this->read_node_timeout->nanoseconds();
+    j["read_node_timeout"] = this->read_node_timeout.nanoseconds();
     return j;
 }
 
