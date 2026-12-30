@@ -66,12 +66,15 @@ var _ = Describe("Faults of an iterator", func() {
 	) bool {
 		return i.Next(ctx, cesium.AutoSpan)
 	}}
+	// The read takes one second, so a second read has samples left.
 	nextChunks := call{(*cesium.Iterator).SeekFirst, func(
 		ctx context.Context, i *cesium.Iterator,
 	) bool {
 		GinkgoHelper()
-		return MustSucceed(i.NextChunks(ctx, ten, emitNothing))
+		return MustSucceed(i.NextChunks(ctx, telem.Second, emitNothing))
 	}}
+	// The read starts before the first sample. A start between two samples needs a
+	// lookup of the index, whose error PrevChunks returns.
 	prevChunks := call{(*cesium.Iterator).SeekLast, func(
 		ctx context.Context, i *cesium.Iterator,
 	) bool {
