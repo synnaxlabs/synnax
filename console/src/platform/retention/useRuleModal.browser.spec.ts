@@ -1004,7 +1004,7 @@ describe("useRuleModal", () => {
     await open(targetOf(ch));
     await pick(AGE, "30 days");
     expect(await screen.findByText("Failed to preview the rule")).toBeTruthy();
-    expect(screen.getByText("the records are gone")).toBeTruthy();
+    expect(screen.getByText("The records are gone")).toBeTruthy();
     expect(isDisabled(findButton("Create rule"))).toBe(true);
     fails = false;
     fireEvent.click(findButton("Try again"));
@@ -1040,7 +1040,7 @@ describe("useRuleModal", () => {
       failRequests(own, target, new Error("the records are gone"));
       await show(targetOf(ch), { client: own });
       expect(await screen.findByText(`Failed to read ${what}`)).toBeTruthy();
-      expect(screen.getByText(/the records are gone$/)).toBeTruthy();
+      expect(screen.getByText(/The records are gone$/)).toBeTruthy();
       expect(screen.queryByText("Try again")).toBeNull();
     },
   );

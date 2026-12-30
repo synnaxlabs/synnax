@@ -154,7 +154,7 @@ describe("synnax.aether.Provider", () => {
     expect(stat.message).toBe("Failed to refresh cached data");
     expect(stat.description).toBe(
       "Some lists and values may be out of date until they change again. Reload " +
-        "the window to fetch them again. stream broke",
+        "the window to fetch them again. Stream broke",
     );
   });
 
@@ -174,7 +174,7 @@ describe("synnax.aether.Provider", () => {
     expect(stat.message).toBe("Failed to show a change");
     expect(stat.description).toBe(
       "Views of ranges may not show the latest data. Reload the window to refresh " +
-        "them. subscriber broke",
+        "them. Subscriber broke",
     );
   });
 

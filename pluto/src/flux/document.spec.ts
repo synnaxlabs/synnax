@@ -770,7 +770,7 @@ describe("createDocumentForm", () => {
         expect.objectContaining({
           variant: "error",
           name: t.name,
-          description: `Required. ${NEXT_STEP} name: required`,
+          description: `Required. ${NEXT_STEP} Name: required`,
         }),
       ]),
     );
@@ -906,7 +906,7 @@ describe("createDocumentForm", () => {
         expect(result.current.failures).toEqual([
           expect.objectContaining({
             name: t.name,
-            description: "The change was undone. not ready",
+            description: "The change was undone. Not ready",
           }),
         ]),
       );

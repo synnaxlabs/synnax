@@ -2301,7 +2301,7 @@ describe("useResult", () => {
       rerender();
       expect(result.current.variant).toEqual("error");
       expect(result.current.data).toBeUndefined();
-      expect(result.current.status.description).toContain("Boom");
+      expect(result.current.status.description).toContain("boom");
       expect(harness.retrieve).toHaveBeenCalledTimes(1);
       expect(consoleError).not.toHaveBeenCalled();
     } finally {

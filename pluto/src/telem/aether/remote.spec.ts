@@ -366,7 +366,7 @@ describe("remote", () => {
       const source = createNumber(client, key);
       await expect
         .poll(() => source.value().status.description, POLL)
-        .toBe("history unavailable");
+        .toBe("History unavailable");
       expect(source.value().data).toBeNaN();
       core.advance(RATE.period);
       const latest = newest(core, key).at(-1);
@@ -581,7 +581,7 @@ describe("remote", () => {
       expect(statuses[0]).toMatchObject({
         variant: "error",
         message: "Failed to stream channel",
-        description: `You do not have permission to do that. access to channel ${key} denied`,
+        description: `You do not have permission to do that. Access to channel ${key} denied`,
       });
     });
   });
