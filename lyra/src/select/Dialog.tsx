@@ -62,6 +62,11 @@ export interface DialogProps extends BaseDialog.DialogProps {
    * every option. A pinned option, such as one in the footer, never opens `menu`.
    */
   hasMenu?: (key: string) => boolean;
+  /**
+   * Whether the dialog closes after an item of `menu` acts. Leave it off for a menu
+   * with an item that opens a view in the dialog.
+   */
+  closeOnMenuItem?: boolean;
 }
 
 const subscribe = (): destructor.Destructor => destructor.NOOP;
@@ -106,7 +111,8 @@ const useRevealChoice = (placed: boolean): void => {
   }, [placed, registry, readRef]);
 };
 
-interface ViewsProps extends PropsWithChildren, Pick<DialogProps, "menu" | "hasMenu"> {
+interface ViewsProps
+  extends PropsWithChildren, Pick<DialogProps, "menu" | "hasMenu" | "closeOnMenuItem"> {
   /** Whether the dialog is open. Only an open dialog has an option menu. */
   open: boolean;
   /** Packs the views as the dialog packs, so the options join as they would in it. */
@@ -121,7 +127,14 @@ const optionKey = (option: HTMLElement): string => option.dataset.menuKey ?? opt
 
 // Like the hover's Enter, the menu keys act anywhere in the window while the dialog is
 // open.
-const MenuViews = ({ menu, hasMenu, pack, children }: MenuViewsProps): ReactNode => {
+const MenuViews = ({
+  menu,
+  hasMenu,
+  closeOnMenuItem = false,
+  pack,
+  children,
+}: MenuViewsProps): ReactNode => {
+  const { close } = BaseDialog.useContext();
   const setViewing = useViewingContext("Select.Dialog");
   const [viewing, setLocalViewing] = useState(false);
   const contextMenu = Menu.useContextMenu();
@@ -172,6 +185,7 @@ const MenuViews = ({ menu, hasMenu, pack, children }: MenuViewsProps): ReactNode
     >
       <Menu.ContextMenu
         {...contextMenu}
+        onClick={closeOnMenuItem ? close : undefined}
         menu={(props) =>
           menu({
             ...props,
@@ -185,11 +199,23 @@ const MenuViews = ({ menu, hasMenu, pack, children }: MenuViewsProps): ReactNode
   );
 };
 
-const Views = ({ menu, hasMenu, open, pack, children }: ViewsProps): ReactNode => {
+const Views = ({
+  menu,
+  hasMenu,
+  closeOnMenuItem,
+  open,
+  pack,
+  children,
+}: ViewsProps): ReactNode => {
   const setViewing = useViewingContext("Select.Dialog");
   if (menu != null && open)
     return (
-      <MenuViews menu={menu} hasMenu={hasMenu} pack={pack}>
+      <MenuViews
+        menu={menu}
+        hasMenu={hasMenu}
+        closeOnMenuItem={closeOnMenuItem}
+        pack={pack}
+      >
         {children}
       </MenuViews>
     );
@@ -214,6 +240,7 @@ export const Dialog = ({
   filtered = false,
   menu,
   hasMenu,
+  closeOnMenuItem,
   ...rest
 }: DialogProps): ReactNode => {
   const { visible, placed } = BaseDialog.useContext();
@@ -231,6 +258,7 @@ export const Dialog = ({
     <Views
       menu={menu}
       hasMenu={hasMenu}
+      closeOnMenuItem={closeOnMenuItem}
       open={visible && !nested}
       pack={rest.pack ?? (surface === "menu" ? menuSurface.pack : true)}
     >

@@ -36,7 +36,7 @@ export interface MultipleProps<
       MultipleTriggerProps<K, E>,
       "disabled" | "icon" | "haulType" | "createHaulItem"
     >,
-    Pick<DialogProps, "menu" | "hasMenu">,
+    Pick<DialogProps, "menu" | "hasMenu" | "closeOnMenuItem">,
     Pick<List.ItemsProps<K>, "children"> {
   /**
    * Singular name of the thing being selected. It is pluralized for the placeholder.
@@ -81,6 +81,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
   dialogProps,
   menu,
   hasMenu,
+  closeOnMenuItem,
   variant = "connected",
   preview,
   itemHeight,
@@ -134,7 +135,12 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
         >
           {renderTag}
         </MultipleTrigger>
-        <Dialog {...dialogProps} menu={menu} hasMenu={hasMenu}>
+        <Dialog
+          {...dialogProps}
+          menu={menu}
+          hasMenu={hasMenu}
+          closeOnMenuItem={closeOnMenuItem}
+        >
           <Body<K>
             onSearch={onSearch}
             emptyContent={emptyContent}
