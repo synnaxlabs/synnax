@@ -655,6 +655,7 @@ simdaq
 sizekind
 sizeversions
 skia
+sntp
 socketcan
 soem
 sparkline
