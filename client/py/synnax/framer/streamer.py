@@ -175,10 +175,6 @@ class Streamer:
                 res = self._stream.receive(timeout=remaining)
             except TimeoutError:
                 return None
-            except Exception as e:
-                if self._dropped:
-                    raise EOF from e
-                raise
             if not res.missed:
                 return self._adapter.adapt(Frame(res.frame))
             _report_missed(self._on_missed)
