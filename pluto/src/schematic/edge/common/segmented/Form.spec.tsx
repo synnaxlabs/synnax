@@ -189,12 +189,6 @@ describe("Segmented form", () => {
     await waitFor(() => expect(value(path.label.text)).toBe("N2"));
   });
 
-  it("should set the size of the label", async () => {
-    const { getByText, value } = renderPipeForm(CONFIG, "label");
-    fireEvent.click(getByText("L"));
-    await waitFor(() => expect(value(path.label.level)).toBe("h3"));
-  });
-
   it("should show an automatic path with no reset", () => {
     const { getByText, queryByText } = renderPipeForm(CONFIG, "arrange");
     expect(getByText("Automatic")).toBeTruthy();

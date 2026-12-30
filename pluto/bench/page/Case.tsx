@@ -150,7 +150,7 @@ const ValueNode = ({ aetherKey, box: b, telem: t, cell }: ValueNodeProps): null 
     aetherKey,
     box: b,
     telem: t,
-    level: cell ? "h5" : "p",
+    look: { size: cell ? 14 : 13, weight: 400 },
     location: { x: "center", y: "center" },
     clip: cell,
     borderRadius: cell ? 2 : undefined,

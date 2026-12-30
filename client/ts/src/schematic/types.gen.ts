@@ -421,7 +421,7 @@ const edgeLabelZSchema = z.object({
   }),
   /**
    * textColor is the color of the label text, a named color or a fixed color. Absent
-   * uses the color of the text style, or else the text color of the theme.
+   * uses the color of the text style, or else the color of the line.
    */
   textColor: zod.nullToUndefined(color.refZ),
   /**

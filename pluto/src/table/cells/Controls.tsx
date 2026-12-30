@@ -31,6 +31,7 @@ import { CSS } from "@/css";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
 import { useEditable } from "@/table/cells/editable";
+import { canvasLook, pageLook } from "@/table/cells/look";
 import { Problems } from "@/table/cells/Problems";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
@@ -340,19 +341,21 @@ const useNumberState = ({
   stateChannel,
   stalenessTimeout,
   level,
-}: NumberStateProps): Value.UseReturn =>
-  Value.use({
+}: NumberStateProps): Value.UseReturn => {
+  const t = Theming.use();
+  return Value.use({
     aetherKey: stateKey(cellKey),
     box: stateBox(b),
     telem: telem.streamChannelValue({ channel: stateChannel }),
     fill,
     stalenessTimeout,
-    level,
+    look: canvasLook(t, level),
     location: location.CENTER,
     clip: true,
     placeholder: Readout.PLACEHOLDER,
     faded: Problem.useIsFaded(cellKey),
   });
+};
 
 const NumberState = (props: NumberStateProps): ReactElement => {
   const { cellKey, box: b, stateChannel } = props;
@@ -427,7 +430,7 @@ const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement 
       <State box={b}>
         {unnamed && <Unnamed {...props} level="h5" />}
         {ready && entry == null && !unnamed && (
-          <Readout.Placeholder level="h5" fill={fill} />
+          <Readout.Placeholder look={pageLook(t, "h5")} fill={fill} />
         )}
         {entry != null && (
           <Text.Text

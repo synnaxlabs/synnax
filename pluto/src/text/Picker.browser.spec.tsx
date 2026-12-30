@@ -75,15 +75,16 @@ const renderFields = async ({
     const [item, setItem] = useState({ value: initial, color: initialColor });
     ({ value, color } = item);
     return (
-      <Text.LookFields
-        name="Title"
-        value={item.value}
-        color={item.color}
-        fallback="#000000"
-        project={project}
-        onChange={(value, color = item.color) => setItem({ value, color })}
-        onColorChange={(color) => setItem({ ...item, color })}
-      />
+      <Text.ProjectProvider value={project}>
+        <Text.LookFields
+          name="Title"
+          value={item.value}
+          color={item.color}
+          fallback="#000000"
+          onChange={(value, color = item.color) => setItem({ value, color })}
+          onColorChange={(color) => setItem({ ...item, color })}
+        />
+      </Text.ProjectProvider>
     );
   };
   const inside = as == null ? wrapper : await createAsyncSynnaxWrapper({ client: as });

@@ -9,7 +9,7 @@
 
 import "@/schematic/edge/common/segmented/Segmented.css";
 
-import type { schematic } from "@synnaxlabs/client";
+import type { color, schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -17,16 +17,19 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep } from "@synnaxlabs/x";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { type color as xcolor, deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
+import { Color } from "@/color";
 import { CSS } from "@/css";
 import type { Variant } from "@/schematic/edge/registry";
 import { changeVariant, VARIANTS } from "@/schematic/edge/variants";
 import { Flow } from "@/schematic/flow";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
+import { Text as PText } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
@@ -38,6 +41,24 @@ export const WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
   bounds: { lower: 1, upper: 20 },
   integer: true,
   endContent: "px",
+};
+
+/**
+ * Returns a function that gives the color of the name of a line that sets none for it,
+ * from the stored color of the line.
+ */
+export const useLabelFallback = (): ((lineColor?: color.Ref) => xcolor.Color) => {
+  const { colors } = Theming.use();
+  const resolve = Color.useResolve();
+  return (lineColor) => resolve(lineColor) ?? colors.gray.l10;
+};
+
+const LabelTextFields = (): ReactElement => {
+  const fallbackOf = useLabelFallback();
+  const lineColor = Base.useFieldValue(path.strokeColor, { optional: true });
+  return (
+    <PText.FormFields path={path.label} fallback={fallbackOf(lineColor ?? undefined)} />
+  );
 };
 
 export interface SelectVariantProps extends Omit<
@@ -219,11 +240,7 @@ export const Form = ({ tab, onTabChange }: Properties.SelectionProps): ReactElem
           <Label.NameField />
           <Label.TextField path={path.label.text} />
           <Label.ShowField path={path.label.hidden} />
-          <Base.Field path={path.label.level} label="Size" padHelpText={false}>
-            {({ value, onChange }) => (
-              <Select.Text.Level value={value} onChange={onChange} />
-            )}
-          </Base.Field>
+          <LabelTextFields />
         </Base.Section>
       </Base.Sections>
     </Tabs.Content>

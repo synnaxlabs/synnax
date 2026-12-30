@@ -19,7 +19,6 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 
@@ -39,11 +38,7 @@ export const TextBoxForm = (): ReactElement => {
       <Base.Section title="Content">
         <Label.NameField />
         <Base.TextField path={path.value} label="Text" padHelpText={false} />
-        <Base.Field path={path.level} label="Size" padHelpText={false}>
-          {({ value, onChange }) => (
-            <Select.Text.Level value={value} onChange={onChange} />
-          )}
-        </Base.Field>
+        <Label.StyleFields path={path} />
         <Base.Field path={path.align} label="Alignment" padHelpText={false}>
           {({ value, onChange }) => (
             <Select.Flex.Alignment value={value} onChange={onChange} />
@@ -51,7 +46,6 @@ export const TextBoxForm = (): ReactElement => {
         </Base.Field>
       </Base.Section>
       <Base.Section title="Appearance">
-        <Form.ColorField path={path.textColor} label="Text" />
         <Base.Field
           onChange={(_, { set }) => set(path.autoFitDisabled, true)}
           path={path.inlineSize}

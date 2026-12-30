@@ -1076,7 +1076,7 @@ EdgeLabel struct {
     text_color color.Ref?          {
         @doc value """
             is the color of the label text, a named color or a fixed color. Absent uses
-            the color of the text style, or else the text color of the theme.
+            the color of the text style, or else the color of the line.
         """
     }
     positions  EdgeLabelPosition[] = [] {

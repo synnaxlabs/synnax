@@ -503,8 +503,7 @@ class EdgeLabel(BaseModel):
         hidden: Hides the label.
         text_style: Is the size and weight of the label text.
         text_color: Is the color of the label text, a named color or a fixed color.
-            Absent uses the color of the text style, or else the text color of the
-            theme.
+            Absent uses the color of the text style, or else the color of the line.
         positions: Are the copies of the label that a person placed. Empty places one
             copy automatically.
     """

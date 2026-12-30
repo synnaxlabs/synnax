@@ -162,7 +162,7 @@ type EdgeLabel struct {
 	// TextStyle is the size and weight of the label text.
 	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
 	// TextColor is the color of the label text, a named color or a fixed color. Absent
-	// uses the color of the text style, or else the text color of the theme.
+	// uses the color of the text style, or else the color of the line.
 	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 	// Positions are the copies of the label that a person placed. Empty places one copy
 	// automatically.
