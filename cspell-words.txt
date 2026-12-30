@@ -681,6 +681,7 @@ statusv
 steinhart
 stljoin
 stlop
+stlseries
 stlstrings
 storer
 straightenable
