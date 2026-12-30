@@ -91,6 +91,29 @@ describe("User.useRegisterModal", () => {
     expect(screen.queryByText("Password is required")).toBeNull();
   });
 
+  it.each([
+    [{ Username: "ada" }, "Password is required"],
+    [{ Password: "synnax-password" }, "Username is required"],
+    [
+      { Username: "ada", Password: "short" },
+      "Password must be at least 15 characters long",
+    ],
+  ])("should show every error of %o on one click", async (login, message) => {
+    await openModal(User.useRegisterModal, { client: createTestClient() });
+    await screen.findByText("Username");
+    await waitFor(() =>
+      expect(findButton("Register").className).not.toContain("lyra--disabled"),
+    );
+    for (const [label, value] of Object.entries(login))
+      fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), {
+        target: { value },
+      });
+    fireEvent.click(findButton("Register"));
+    await screen.findByText(message);
+    expect(screen.getByText("Name is required")).toBeTruthy();
+    expect(screen.getByText("Role is required")).toBeTruthy();
+  });
+
   it("should show the password rule, then the limit that a password breaks", async () => {
     const client = createTestClient();
     await openModal(User.useRegisterModal, { client });

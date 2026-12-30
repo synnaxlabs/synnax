@@ -447,4 +447,15 @@ describe("User.formSchema", () => {
   it("should report the name and the pair together", () => {
     expect(errorPaths({ name: "", username: "ada" })).toEqual(["name", "password"]);
   });
+
+  it.each([
+    ["a username with no password", { username: "ada" }, "password"],
+    ["a password with no username", { password: "synnax-password" }, "username"],
+    ["a short password", { username: "ada", password: "short" }, "password"],
+  ])("should report the role and the name with %s", (_, login, field) => {
+    const paths = (values: Partial<typeof VALUES>) =>
+      new Set(errorPaths({ ...login, ...values }));
+    expect(paths({ role: "" })).toEqual(new Set([field, "role"]));
+    expect(paths({ role: "", name: "" })).toEqual(new Set([field, "name", "role"]));
+  });
 });
