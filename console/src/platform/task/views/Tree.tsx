@@ -236,7 +236,6 @@ export const TreeList = ({
       </Menu.ContextMenu>
       {!isPreview && (
         <Button.CreateListItem
-          size="small"
           onClick={onAdd}
           disabled={addDisabled || addDisabledReason != null}
           tooltip={addDisabledReason}

@@ -79,6 +79,7 @@ type_to_pb(const std::string &cpp) {
         {TYPE_SCALE, ::service::resource::pb::TYPE_SCALE},
         {TYPE_GIT_REMOTE, ::service::resource::pb::TYPE_GIT_REMOTE},
         {TYPE_RETENTION_RULE, ::service::resource::pb::TYPE_RETENTION_RULE},
+        {TYPE_TEXT_STYLE, ::service::resource::pb::TYPE_TEXT_STYLE},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -195,6 +196,8 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_GIT_REMOTE, x::errors::NIL};
         case ::service::resource::pb::TYPE_RETENTION_RULE:
             return {TYPE_RETENTION_RULE, x::errors::NIL};
+        case ::service::resource::pb::TYPE_TEXT_STYLE:
+            return {TYPE_TEXT_STYLE, x::errors::NIL};
         default:
             return {
                 {},

@@ -58,7 +58,9 @@ Gridlines enum { always, editing, never }
 Cell struct  {
     key, config, fill_color color.Ref?, borders Borders = {}, align spatial.LocationXY?
 }
-Table struct { ..., gridlines Gridlines = GridlinesAlways }
+Table struct {
+    ..., gridlines Gridlines = GridlinesAlways, frozen_row string?, frozen_column string?
+}
 ```
 
 - **An edge has three states**: No line set, which shows the gridline; `none`, which
@@ -215,11 +217,36 @@ values fits. The preview shows each name. A cell with no match, or with two, sta
 empty, and a warning lists it. A fill replaces content with no question, as in a
 spreadsheet.
 
+### 3.12 Frozen rows and columns
+
+The first rows and columns can stay in view while the rest scrolls, for every person who
+opens the table. `frozen_row` and `frozen_column` hold the key of the last one that
+stays. A key that no row has freezes nothing.
+
+| Edit                           | Frozen rows after |
+| ------------------------------ | ----------------- |
+| Add among them                 | One more          |
+| Add after them                 | The same          |
+| Remove one of them             | One less          |
+| Move one of them out           | One less          |
+| Move another one in among them | One more          |
+| Any other move                 | The same          |
+
+The key then names the last of them, and with none left it is cleared. Columns follow
+the same rule. The reducers apply it in Go and in TypeScript, and both suites read one
+list of cases, `core/testdata/table_reduce/vectors.json`. A count in place of a key is
+rejected: two people who edit at once would each move the edge.
+
+The letters and the numbers stay in view too. A line of 2 px marks the edge while cells
+are hidden under it, unless a person set a line there. An axis freezes only while 78 px
+beside the frozen part can scroll. In a smaller tab the table scrolls as one, and
+nothing stored changes.
+
 ## 4 Outside this design
 
 - Text styles shared by every visualization (a name, a size, a weight, a color) get
   their own RFC. The weight of a readout comes with them.
-- Merged cells, frozen rows, and formulas.
+- Merged cells and formulas.
 
 ## 5 Implementation phases
 

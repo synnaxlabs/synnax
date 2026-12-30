@@ -11,7 +11,7 @@ import { DataType, lineplot } from "@synnaxlabs/client";
 import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
@@ -26,6 +26,7 @@ import {
   STUB_REGISTRY,
   type WorkerAnswers,
 } from "@/feature/lineplot/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { getBySelector } from "@/testutil";
@@ -97,7 +98,7 @@ describe("LinePlot context menu", () => {
     });
     openPlotMenu();
     fireEvent.click(await screen.findByText("Download region"));
-    expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
+    await findDownloadDialog();
     fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
   });
@@ -117,7 +118,10 @@ describe("LinePlot context menu", () => {
     });
     openRangeStripMenu();
     fireEvent.click(await screen.findByText("Download data"));
-    expect(await screen.findByText(`Download data for ${range.name}`)).toBeDefined();
+    const dialog = await findDownloadDialog();
+    expect(
+      await within(dialog).findByRole("button", { name: `Range ${range.name}` }),
+    ).toBeDefined();
     fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
   });
