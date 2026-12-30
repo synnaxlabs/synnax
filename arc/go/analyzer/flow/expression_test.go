@@ -662,7 +662,7 @@ var _ = Describe("LiftVarReads", func() {
 	})
 
 	It(
-		"Should not lift an unreassigned read-only variable backed by a real channel",
+		"Should not lift a read-only variable that is never reassigned, with a real channel",
 		func(bCtx SpecContext) {
 			addVar(bCtx, symbol.Symbol{
 				Name: "r", Kind: symbol.KindVariable,

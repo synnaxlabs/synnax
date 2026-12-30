@@ -43,8 +43,8 @@ const MIN_LEGIBLE_CONTRAST = 1.5;
 // The most space between the room of a text at the top or bottom and the edge there.
 const MAX_TEXT_INSET = 5;
 
-/** The least space between a number and the footer under it, in pixels. */
-export const FOOTER_GAP = 2;
+// The least space between a number and the footer under it, in pixels.
+const FOOTER_GAP = 2;
 
 const missingZ = z.enum(["samples", "numbers"]);
 
@@ -83,8 +83,8 @@ const valueState = live.stateZ.extend({
   // placeholder shows in the quiet color of the fill while the value is empty. It draws
   // from the number atlas, so it holds only the characters that a number can.
   placeholder: z.string().default(""),
-  // group draws the number and its units as one group in the middle of the box, with
-  // the decimal point held still. It takes the place of minWidth and the x of location.
+  // group draws the number and its units as one, with the decimal point held still. It
+  // takes the place of minWidth.
   group: z
     .object({
       // width is the width of the host for the number and its units. A number too wide
@@ -174,6 +174,44 @@ export const groupEdge = ({
   const sign = Math.floor(fontHeight * NEGATIVE_SIGN_OFFSET);
   if (range != null && range.lower >= 0) return Math.max(Math.round(base * 1.5), sign);
   return Math.max(base * 2, Math.ceil(signWidth + base / 2), sign);
+};
+
+/** What sets the place that {@link middleOf} returns, in px. */
+export interface MiddleOptions {
+  y: location.XY["y"];
+  /** The height of the box, with the footer. */
+  height: number;
+  /** The height at the bottom of the box that the host draws in. */
+  footer: number;
+  /** The size of the font. */
+  fontHeight: number;
+  /** The height of a digit. */
+  digitHeight: number;
+  /** The base size of the theme. */
+  base: number;
+}
+
+/**
+ * @returns how far the middle of a number is from the top of its box. A host that shows
+ * a text beside numbers puts the middle of the text there, so all of them are level.
+ */
+export const middleOf = ({
+  y,
+  height,
+  footer,
+  fontHeight,
+  digitHeight,
+  base,
+}: MiddleOptions): number => {
+  // The room of the number above and below its digits. A box with less centers it.
+  const room = fontHeight + base * 2;
+  const inset = (within: number): number =>
+    Math.min(MAX_TEXT_INSET, (within - room) / 2) + room / 2;
+  const free = height - footer;
+  if (y === "bottom") return free - inset(free);
+  const level = y === "top" ? inset(height) : height / 2;
+  const lowest = free - (footer > 0 ? FOOTER_GAP : 0) - digitHeight / 2;
+  return Math.min(level, Math.max(lowest, digitHeight / 2));
 };
 
 // The whole part, the decimals with their point, and the exponent of a shown number.
@@ -314,6 +352,11 @@ export class Value
     return (stale ? stalenessColor : undefined) ?? this.internal.textColor;
   }
 
+  // side is the space from a side of the box to a number there.
+  private get side(): number {
+    return this.state.side ?? 6 + this.fontHeight * 0.75;
+  }
+
   private get placeholderColor(): color.Color {
     return theme.mutedTextOn(this.internal.live.theme, this.state.fill);
   }
@@ -390,7 +433,13 @@ export class Value
 
   private layoutGroup({ width }: GroupState, value: number, full: string): Group {
     const { unitsWidth } = this.internal;
+    const { side } = this;
+    const { x } = this.state.location;
     const edge = this.groupEdge;
+    // The sign of a number at the left sits in that space, so its other end needs less.
+    let edges = 2 * edge;
+    if (x === "left") edges = side + this.internal.live.theme.sizes.base;
+    else if (x === "right") edges = edge + side;
     const total = width ?? this.defaultGroupWidth;
     const now = TimeStamp.now();
     let text = full;
@@ -399,20 +448,22 @@ export class Value
       ? { lead: 0, width: this.textWidth(text) }
       : this.slot(unsigned(text), now);
     if (width != null && !empty) {
-      const room = total - 2 * edge - unitsWidth;
+      const room = total - edges - unitsWidth;
       for (let p = this.state.precision - 1; p >= 0 && slot.width > room; p--) {
         text = this.format(value, p);
         slot = this.slot(unsigned(text), now);
       }
     }
-    const side = Math.max(edge, (total - slot.width - unitsWidth) / 2);
-    const left = side + slot.width;
-    const groupWidth = Math.max(total, Math.ceil(left + unitsWidth + side));
+    const content = slot.width + unitsWidth;
+    const groupWidth = Math.max(total, Math.ceil(content + edges));
+    let start = Math.max(edge, (total - content) / 2);
+    if (x === "left") start = side;
+    else if (x === "right") start = groupWidth - content - side;
     return {
       text,
-      x: side + slot.lead,
+      x: start + slot.lead,
       groupWidth,
-      width: unitsWidth > 0 ? Math.ceil(left) : groupWidth,
+      width: unitsWidth > 0 ? Math.ceil(start + slot.width) : groupWidth,
     };
   }
 
@@ -434,42 +485,39 @@ export class Value
     if (group != null) ({ text } = group);
     const negative = !empty && text[0] === "-";
     if (negative) text = unsigned(text);
-    const fontHeight = this.fontHeight;
+    const { fontHeight } = this;
+    const { base } = theme.sizes;
     const dims = renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS);
     const width =
       group?.width ??
       nextWidth(
         this.state.width,
-        dims.width + theme.sizes.base * 2 + fontHeight,
+        dims.width + base * 2 + fontHeight,
         this.state.minWidth,
         fontHeight,
       );
     const offset = { ...xy.ZERO };
-    const { side = 6 + fontHeight * 0.75 } = this.state;
+    const { side } = this;
     if (group != null) offset.x = group.x;
     else if (location.x === "left") offset.x = side;
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
     else offset.x = box.width(b) - dims.width - side;
-    const height = box.height(b) - footer;
-    // The room of the text above and below its digits. A box with less centers it.
-    const room = fontHeight + theme.sizes.base * 2;
-    const inset = (within: number): number =>
-      Math.min(MAX_TEXT_INSET, (within - room) / 2) + room / 2;
-    if (location.y === "bottom") offset.y = height - inset(height);
-    else {
-      const full = box.height(b);
-      const level = location.y === "top" ? inset(full) : full / 2;
-      const lowest = height - (footer > 0 ? FOOTER_GAP : 0) - dims.height / 2;
-      offset.y = Math.min(level, Math.max(lowest, dims.height / 2));
-    }
-    offset.y += dims.height / 2;
+    const middle = middleOf({
+      y: location.y,
+      height: box.height(b),
+      footer,
+      fontHeight,
+      digitHeight: dims.height,
+      base,
+    });
+    offset.y = middle + dims.height / 2;
     const position = xy.translate(topLeft, offset);
     const clip = this.state.clip
       ? { region: b, radius: this.state.borderRadius }
       : null;
     const plot = this.internal.sparkline?.layout({
-      box: box.construct(topLeft, box.width(b), height),
-      number: { width, height: room },
+      box: box.construct(topLeft, box.width(b), box.height(b) - footer),
+      number: { width, height: fontHeight + base * 2 },
       location,
       precision: this.state.precision,
       notation: this.state.notation,

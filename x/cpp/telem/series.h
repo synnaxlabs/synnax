@@ -19,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -1054,12 +1055,6 @@ public:
             std::is_same_v<T, std::string> || std::is_same_v<T, const char *> ||
             std::is_same_v<T, char *>
         ) {
-            if (!this->data_type().is_variable())
-                throw std::runtime_error(
-                    "cannot write a string to a series of a fixed-length data type"
-                );
-            this->ensure_exclusive();
-
             const char *str_data = nullptr;
             size_t str_len = 0;
             if constexpr (std::is_same_v<T, std::string>) {
@@ -1070,19 +1065,7 @@ public:
                 str_len = strlen(d);
             }
 
-            const auto needed = this->cached_byte_size + VARIABLE_LENGTH_PREFIX_SIZE +
-                                str_len;
-            if (needed > this->byte_cap())
-                this->reserve_bytes(std::max(needed, 2 * this->byte_cap()));
-            write_u32_le(
-                this->buffer.get() + this->cached_byte_size,
-                static_cast<uint32_t>(str_len)
-            );
-            memcpy(this->buffer.get() + this->cached_byte_size + 4, str_data, str_len);
-            this->cached_byte_size += str_len + VARIABLE_LENGTH_PREFIX_SIZE;
-            this->sample_count++;
-            this->capacity = this->sample_count;
-            return 1;
+            return this->write_bytes({str_data, str_len});
         } else if constexpr (std::is_same_v<T, Timestamp>)
             return this->write(d.nanoseconds());
         else {
@@ -1098,6 +1081,29 @@ public:
             memcpy(this->buffer.get() + this->sample_count++ * width, &d, width);
             return 1;
         }
+    }
+
+    /// @brief writes one sample that holds bytes to a string, JSON, or bytes series,
+    /// and grows its buffer to fit the sample.
+    /// @returns 1, the number of samples written.
+    /// @throws std::runtime_error if the data type of the series has a fixed length.
+    size_t write_bytes(const std::string_view bytes) {
+        if (!this->data_type().is_variable())
+            throw std::runtime_error(
+                "cannot write a string to a series of a fixed-length data type"
+            );
+        this->ensure_exclusive();
+        const auto needed = this->cached_byte_size + VARIABLE_LENGTH_PREFIX_SIZE +
+                            bytes.size();
+        if (needed > this->byte_cap())
+            this->reserve_bytes(std::max(needed, 2 * this->byte_cap()));
+        auto *dst = this->buffer.get() + this->cached_byte_size;
+        write_u32_le(dst, static_cast<uint32_t>(bytes.size()));
+        memcpy(dst + VARIABLE_LENGTH_PREFIX_SIZE, bytes.data(), bytes.size());
+        this->cached_byte_size = needed;
+        this->sample_count++;
+        this->capacity = this->sample_count;
+        return 1;
     }
 
     /// @brief Optimized hot path for writing timestamps to the series.
@@ -1138,17 +1144,29 @@ public:
             throw std::runtime_error(
                 "cannot convert a series of a fixed-length data type to strings"
             );
-        std::vector<std::string> v;
-        v.reserve(this->size());
+        std::vector<std::string_view> views;
+        this->view_samples(views);
+        return {views.begin(), views.end()};
+    }
+
+    /// @brief sets views to the samples of a string, JSON, or bytes series, without a
+    /// copy of their bytes. The next write to the series invalidates the views.
+    /// @throws std::runtime_error if the data type of the series has a fixed length.
+    void view_samples(std::vector<std::string_view> &views) const {
+        if (!this->data_type().is_variable())
+            throw std::runtime_error(
+                "cannot view a series of a fixed-length data type as strings"
+            );
+        views.clear();
+        views.reserve(this->size());
         const auto *ptr = this->buffer.get();
         const auto *end = ptr + this->byte_size();
         while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
             const uint32_t len = read_u32_le(ptr);
-            ptr += 4;
-            v.emplace_back(reinterpret_cast<const char *>(ptr), len);
+            ptr += VARIABLE_LENGTH_PREFIX_SIZE;
+            views.emplace_back(reinterpret_cast<const char *>(ptr), len);
             ptr += len;
         }
-        return v;
     }
 
     /// @brief returns the data as a vector of UUIDs. This method can only be used
