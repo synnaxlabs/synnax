@@ -122,9 +122,11 @@
         }
     }
 
-    /* The error of a bound wraps before it widens the bound. */
-    .console-line-plot__toolbar-axes .lyra-input-help-text {
-        contain: inline-size;
+    /* The fields share the row, so the error of a bound wraps before it widens the
+       bound. */
+    .console-line-plot__toolbar-axes-number {
+        flex: 1 1 0;
+        min-width: 0;
     }
 
     .console-line-plot__toolbar-axes-label-direction {

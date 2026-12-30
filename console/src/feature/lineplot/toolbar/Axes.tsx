@@ -122,7 +122,7 @@ const BoundInput = ({
 }: BoundInputProps): ReactElement => (
   <Input.Item
     label={LABELS[edge]}
-    grow
+    className={CSS.BE("line-plot", "toolbar", "axes-number")}
     status={refused ? "error" : undefined}
     helpText={refused ? REFUSALS[edge] : undefined}
   >
@@ -201,7 +201,10 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             onAuto={handleAutoBoundEnable(edge)}
           />
         ))}
-        <Input.Item label="Tick spacing" grow>
+        <Input.Item
+          label="Tick spacing"
+          className={CSS.BE("line-plot", "toolbar", "axes-number")}
+        >
           <Input.Numeric
             resetValue={DEFAULT_TICK_SPACING}
             dragScale={AXES_BOUNDS_DRAG_SCALE}
