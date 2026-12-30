@@ -14,10 +14,10 @@ import { assert, describe, expect, it, vi } from "vitest";
 import { auth } from "@/auth";
 import { password } from "@/auth/password";
 import {
+  ExpiredTokenError,
   InvalidCredentialsError,
   InvalidTokenError,
   NotFoundError,
-  PasswordChangedError,
   PasswordExistsError,
   RepeatedUsernameError,
   ValidationError,
@@ -264,7 +264,7 @@ describe("password", () => {
         currentPassword: "the-old-password",
       });
       await set.responded.promise;
-      // a request that the Core refused with the old session logs in again
+      // a request whose session timed out logs in again
       const ctx: Context = {
         target: "test",
         role: "client",
@@ -274,7 +274,7 @@ describe("password", () => {
       let calls = 0;
       const reopen = self.middleware()(ctx, async (c) => {
         calls += 1;
-        if (calls === 1) throw new InvalidTokenError();
+        if (calls === 1) throw new ExpiredTokenError();
         return c;
       });
       await login.responded.promise;
@@ -299,7 +299,9 @@ describe("password", () => {
       const { transport, client: self } = createAuth(username);
       const responded = Promise.withResolvers<void>();
       const released = Promise.withResolvers<void>();
+      let logins = 0;
       transport.use(async (ctx, next) => {
+        if (ctx.target.endsWith("/auth/session/create")) logins++;
         if (!ctx.target.endsWith("/auth/password/set")) return await next(ctx);
         try {
           return await next(ctx);
@@ -327,13 +329,14 @@ describe("password", () => {
         tokens.push(c.params.Authorization);
         if (tokens.length > 1) return c;
         refused.resolve();
-        throw new PasswordChangedError();
+        throw new InvalidTokenError();
       });
       await refused.promise;
       released.resolve();
       await change;
       await late;
       expect(tokens).toEqual([`Bearer ${old}`, `Bearer ${self.token}`]);
+      expect(logins).toBe(1);
       await self.sessions.retrieve();
     });
 

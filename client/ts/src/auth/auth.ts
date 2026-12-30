@@ -756,10 +756,11 @@ export class Client {
           throw ended;
         }
         if (!cookieLost && !RETRY_ON.some((e) => e.matches(parsed))) throw parsed;
-        // The Core ends the old session before it answers a password change of this
-        // client, so the answer can still bring the next session.
+        // The Core ends the old session, with no reason, before it answers a password
+        // change of this client, so the answer can still bring the next session.
         if (
-          PasswordChangedError.matches(parsed) &&
+          InvalidTokenError.matches(parsed) &&
+          !SessionRevokedError.matches(parsed) &&
           !reqCtx.target.endsWith(password.SET_ENDPOINT)
         )
           await this.changing;
