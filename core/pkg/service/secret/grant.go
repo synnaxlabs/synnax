@@ -167,6 +167,13 @@ func (s *Service) open(sec Secret, reader rack.Key) ([]byte, error) {
 	base := sec.Base()
 	switch variant := sec.Variant.(type) {
 	case StoredSecret:
+		if len(variant.Value) == 0 {
+			return nil, errors.Newf(
+				"secret %q has no value since the secrets key was reset, so set its "+
+					"value again",
+				base.Name,
+			)
+		}
 		value, err := s.aead.Open(nil, nil, variant.Value, base.Key[:])
 		if err != nil {
 			return nil, errors.Wrapf(err, "decrypt secret %q", base.Name)

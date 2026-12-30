@@ -93,7 +93,7 @@ const Tab = (): ReactElement =>
 const EDIT_ITEMS = [
   ["Cut", "Copy", "Paste", "Copy properties", "Select all"],
   ["Add row above", "Add row below", "Add column left", "Add column right"],
-  ["Arrange", "Edit text", "Change cell type", "Select same type"],
+  ["Align", "Arrange", "Edit text", "Change cell type", "Select same type"],
   ["Undo", "Redo"],
   ["Delete row 1", "Delete column A", "Erase cell"],
   ["Disable editing", "Align table to top left"],
@@ -322,6 +322,36 @@ describe("Table cell menu", () => {
     });
   });
 
+  describe("Align", () => {
+    it("should align every selected cell, in one step", async () => {
+      const top = { x: "left", y: "top" } as const;
+      const { open, cells } = await renderMenu(
+        ["a", "b"],
+        createGrid({ b: { align: top } }),
+      );
+      const alignOf = async () =>
+        (await cells("a", "b", "c")).map(({ align }) => align);
+      await open("a");
+      await openSubmenu("Align");
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Right" }));
+      const next = [{ x: "right", y: "center" }, { x: "right", y: "top" }, undefined];
+      await waitFor(async () => expect(await alignOf()).toEqual(next));
+      await open("a");
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Undo" }));
+      await waitFor(async () =>
+        expect(await alignOf()).toEqual([undefined, top, undefined]),
+      );
+    });
+
+    it("should not be there for controls alone", async () => {
+      const button = { config: PTable.Cell.defaultConfig("button") };
+      const { open } = await renderMenu(["a"], createGrid({ a: button }));
+      await open("a");
+      expect(await screen.findByText("Arrange")).toBeDefined();
+      expect(screen.queryByText("Align")).toBeNull();
+    });
+  });
+
   describe("Arrange", () => {
     const sizesOf = ({ rows, columns }: table.Table) => ({
       rows: rows.map(({ size }) => size),
@@ -409,6 +439,32 @@ describe("Table cell menu", () => {
           fillColor: RED,
           config: { value: "D", textColor: RED, level: "h2" },
         });
+      });
+    });
+
+    it("should paste the alignment with the style, but none from a control", async () => {
+      const align = { x: "right", y: "top" } as const;
+      const button = { config: PTable.Cell.defaultConfig("button") };
+      const menu = await renderMenu(
+        ["a"],
+        createGrid({ a: { align, fillColor: RED }, b: button, e: { align } }),
+      );
+      const pasteStyle = async (from: string, onto: string[]) => {
+        await copyFrom(menu, from, onto);
+        await menu.open(onto[0]);
+        await openSubmenu("Paste properties");
+        await menu.choose("Style");
+      };
+      await pasteStyle("a", ["d", "f"]);
+      await waitFor(async () =>
+        expect(await menu.cells("d", "f")).toMatchObject([{ align }, { align }]),
+      );
+      menu.select(["b"]);
+      await pasteStyle("b", ["d", "e"]);
+      await waitFor(async () => {
+        const cells = await menu.cells("d", "e");
+        expect(cells[0].fillColor).toBeUndefined();
+        expect(cells).toMatchObject([{ align }, { align }]);
       });
     });
 

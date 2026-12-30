@@ -162,6 +162,8 @@ arc_go:
   - "**/*.arc"
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
+  # The host function specs share a list with arc_cpp.
+  - arc/testdata/**
 
 freighter_integration: &freighter_integration
   - *alamos_go
@@ -432,6 +434,8 @@ arc_cpp: &arc_cpp
   - vendor/wasmtime/**
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
+  # The host function specs share a list with arc_go.
+  - arc/testdata/**
 
 client_cpp: &client_cpp
   - *cpp
@@ -572,10 +576,14 @@ ci_scripts:
   - .github/workflows/**
   - deploy/preview/**
   - infra/agent-cli/**
+  - infra/agent-runner/*.sh
+  - infra/runner-fleet/*.sh
   - integration/scripts/download_artifacts.sh
   - oracle/install.sh
   - scripts/agent/**
   - scripts/common/**
+  - scripts/runners/agent_install.*
+  - scripts/runners/core.ps1
 
 release_notes:
   - scripts/release_notes.py
@@ -609,7 +617,9 @@ macos_installer:
   - core/pkg/installation/**
   - core/pkg/manager/**
   - core/pkg/service/setup/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
 
 # Like macos_installer.
 windows_installer:
@@ -622,7 +632,9 @@ windows_installer:
   - core/cmd/update/**
   - core/pkg/installation/**
   - core/pkg/manager/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.

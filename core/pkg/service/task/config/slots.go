@@ -1,0 +1,181 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package config
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"uuid"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// Slot is a place in a config that holds the key of a channel, with what a deploy needs
+// to make that channel.
+type Slot struct {
+	// Name is the name of a channel made for the slot, before a number is added to a
+	// name that is taken.
+	Name string
+	// NamePosition is the path of the field that stores Name, in the form of Position.
+	// An error about the name goes there. It is empty when the config stores no name.
+	NamePosition []string
+	// Unnamed is the error of a deploy that must make a channel for the slot while the
+	// integration has no name for it. It is nil when Name is set.
+	Unnamed error
+	// DataType is the data type of a channel made for the slot.
+	DataType telem.DataType
+	// Path is the path of the key in the config, in the form of the path of a set
+	// action: a segment into a list names the key of the entry.
+	Path []string
+	// Position is Path with the position of each list entry in place of its key, as the
+	// path of a validation error has it.
+	Position []string
+	// Accepts holds the data types that a channel of the slot may have. A deploy sets a
+	// channel with another type to DataType when both are numbers, and refuses any
+	// other channel.
+	Accepts []telem.DataType
+	// Converts is whether a channel of any number type works in the slot, because the
+	// Driver converts its samples. A deploy then keeps a virtual channel of a number
+	// type that Accepts lacks, and still sets a stored one to DataType.
+	Converts bool
+	// AnyKind is whether the task starts with a channel of any kind in the slot, also
+	// one that holds no numbers. A deploy then keeps the data type of each channel,
+	// and refuses none for it.
+	AnyKind bool
+	// Channel is the key in the slot, or zero when it holds none yet.
+	Channel channel.Key
+	// Virtual is whether a channel made for the slot streams its samples and stores
+	// none. A slot that holds a channel keeps it, virtual or not.
+	Virtual bool
+	// Disabled is whether the task skips the slot.
+	Disabled bool
+	// Entry is what an error calls the entry that has the slot, such as its port.
+	Entry string
+	// Exclusive is whether the Driver refuses a task in which the same field of another
+	// enabled entry holds the same channel. The deploy then refuses it too. A command
+	// and a state may share a channel.
+	Exclusive bool
+	// RawOf is whether the slot saves the readings of the slot before it in the list,
+	// before the scale and the tare. The deploy then takes Name, DataType, Accepts, and
+	// Virtual from the channel of that slot, and leaves out the slot when that channel
+	// holds no numbers.
+	RawOf bool
+}
+
+// FloatTypes returns the data types that keep decimals.
+func FloatTypes() []telem.DataType {
+	return []telem.DataType{telem.Float32T, telem.Float64T}
+}
+
+// AnalogTypes returns the data types that the channel of an analog entry may have. It
+// leaves out uint8: such a channel comes from a port that was digital.
+func AnalogTypes() []telem.DataType {
+	return []telem.DataType{
+		telem.Float32T, telem.Float64T,
+		telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T,
+		telem.Uint16T, telem.Uint32T, telem.Uint64T,
+	}
+}
+
+// DigitalTypes returns the data types that the channel of a digital entry may have.
+func DigitalTypes() []telem.DataType { return append(AnalogTypes(), telem.Uint8T) }
+
+// SwitchTypes returns the data types that the channel of an on or off value may have,
+// such as the command and the state of a digital output. The Driver converts booleans.
+func SwitchTypes() []telem.DataType { return append(DigitalTypes(), telem.BooleanT) }
+
+// IsNumber returns whether samples of dt are numbers that a scale can take.
+func IsNumber(dt telem.DataType) bool {
+	return telem.Reducible(dt) && dt != telem.TimestampT && dt != telem.BooleanT
+}
+
+// NumberTypes returns the data types that the channel of an entry of type dt may have,
+// when the Driver converts between numbers.
+func NumberTypes(dt telem.DataType) []telem.DataType {
+	if dt == telem.Uint8T {
+		return DigitalTypes()
+	}
+	return AnalogTypes()
+}
+
+// Decimals returns s, which accepts only a float when its DataType is a float. Call it
+// for each input that sends decimals.
+func (s Slot) Decimals() Slot {
+	if slices.Contains(FloatTypes(), s.DataType) {
+		s.Accepts, s.Converts = FloatTypes(), false
+	}
+	return s
+}
+
+// Scaled returns s for an entry with a scale, which makes its numbers decimals of type
+// float64.
+func (s Slot) Scaled() Slot {
+	if IsNumber(s.DataType) {
+		s.DataType = telem.Float64T
+	}
+	return s.Decimals()
+}
+
+// Raw returns the slot of the channel key held, which saves the readings of the input
+// of s before its scale and tare. s is the slot of the field "channel" of an entry.
+func (s Slot) Raw(held channel.Key) Slot {
+	field := func(of []string) []string {
+		return append(slices.Clip(of[:len(of)-1]), "raw", "channel")
+	}
+	return Slot{
+		Path:      field(s.Path),
+		Position:  field(s.Position),
+		Channel:   held,
+		Entry:     "the raw reading of " + s.Entry,
+		Disabled:  s.Disabled,
+		Exclusive: true,
+		RawOf:     true,
+	}
+}
+
+// SlotsFunc returns the slots of e in deploy order. snap reads the records that e
+// references, such as the device that names the channels. It writes nothing.
+type SlotsFunc[E any] func(ctx context.Context, snap gorp.Snapshot, e E) ([]Slot, error)
+
+// Slots implements Store.
+func (s *Service[T, E]) Slots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+) ([]Slot, error) {
+	if s.cfg.Slots == nil {
+		return nil, nil
+	}
+	e, err := s.retrieve(ctx, snap, key)
+	if err != nil {
+		return nil, err
+	}
+	return s.cfg.Slots(ctx, snap, e)
+}
+
+// NameField returns the field that stores the name of a new channel, for an entry with
+// a name beside each channel field: "name" for "channel", and "cmd_channel_name" for
+// "cmd_channel".
+func NameField(field string) string {
+	if field == "channel" {
+		return "name"
+	}
+	return field + "_name"
+}
+
+// EntryType returns the data type of an entry that stores dt and holds a channel of
+// type held, which is empty when the entry holds none.
+func EntryType[T ~string](dt *T, held telem.DataType) telem.DataType {
+	return cmp.Or(telem.DataType(lo.FromPtr(dt)), held, telem.Float32T)
+}

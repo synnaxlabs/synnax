@@ -81,6 +81,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/tetratelabs/wazero/experimental"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -1330,6 +1331,55 @@ var _ = Describe("Task", func() {
 			// The stop can end before StopIn looks at the ctx.
 			Expect(arcTask.Stop(stopCtx)).To(Or(Succeed(), MatchError(errLimit)))
 			stopRun()
+		})
+
+		It("Should close the WASM guest when a start panics", func(ctx SpecContext) {
+			in := createVirtualCh(ctx, "panic_in", telem.Float32T)
+			prog := arc.Text{Raw: fmt.Sprintf(`
+				func double(v f32) f32 {
+					return v * 2
+				}
+				%[1]s -> double(%[1]s)
+			`, in.Name)}
+			t := newTask(ctx, newFactoryWith(
+				func(
+					ctx context.Context,
+					key uuid.UUID,
+					_ rack.Key,
+				) (svcarc.AutomationArc, error) {
+					module, err := arc.CompileText(ctx, prog, symbol.NewRoot(
+						resolver.New(channelSvc, db, nil),
+						stl.NewSymbols(),
+					))
+					if err != nil {
+						return svcarc.AutomationArc{}, err
+					}
+					// A series has no density, so the creation of the node panics.
+					for _, f := range module.Functions {
+						if f.Key == "double" {
+							f.Outputs[0].Type = arctypes.Series(arctypes.F32())
+						}
+					}
+					return svcarc.AutomationArc{
+						Key:     key,
+						Name:    "test-arc",
+						Source:  svcarc.Source{Variant: svcarc.TextSource{Text: prog}},
+						Program: &module,
+					}, nil
+				},
+			))
+			var closed atomic.Int32
+			startCtx := experimental.WithCloseNotifier(
+				ctx,
+				experimental.CloseNotifyFunc(func(context.Context, uint32) {
+					closed.Add(1)
+				}),
+			)
+			Expect(func() {
+				Expect(t.Exec(startCtx, task.Command{Type: "start"})).To(Succeed())
+			}).To(Panic())
+			Expect(closed.Load()).To(BeNumerically(">", 0))
+			Expect(t.Stop(ctx)).To(Succeed())
 		})
 
 		It("Should support restart after stop", func(ctx SpecContext) {
@@ -7412,6 +7462,39 @@ START => main()
 				}).Should(Succeed())
 			},
 		)
+	})
+
+	It("Should run a program that uses a str series", func(ctx SpecContext) {
+		out := createVirtualCh(ctx, "str_series_out", telem.StringT)
+		responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+		DeferCleanup(stop)
+		prog := arc.Text{Raw: fmt.Sprintf(`
+			func unused(s series str) series str {
+				t series str $= []
+				t = s[1:]
+				t[0] += "x"
+				return t
+			}
+			func output() {
+				names := ["a", "b"] + "c"
+				names[0] = "d"
+				same := names != ["d", "d"]
+				r := f"{same[1]}"
+				for name := names {
+					r = r + " " + name
+				}
+				%s = r
+			}
+			interval(period=50ms) -> output()
+		`, out.Name)}
+		startText(ctx, prog, "test-str-series")
+		Eventually(func(g Gomega) {
+			var res framer.StreamerResponse
+			g.Expect(responses).To(Receive(&res))
+			g.Expect(res.Frame.Get(out.Key()).Series).To(HaveLen(1))
+			g.Expect(res.Frame.Get(out.Key()).Series[0].Unmarshal[string]()).
+				To(Equal([]string{"true d bc"}))
+		}).Should(Succeed())
 	})
 
 	Describe("Flows into a channel of another data type", func() {

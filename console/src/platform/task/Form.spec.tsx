@@ -18,6 +18,7 @@ import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
+  cleanup,
   fireEvent,
   getConfig,
   screen,
@@ -45,9 +46,10 @@ import { findIconButton, getLabeledInput, selectTestProject } from "@/testutil";
 const path = deep.path<Task.Values<typeof schemas>>();
 
 const schemas = {
-  type: z.literal("opc_read"),
+  type: z.enum(["opc_read", "http_read"]),
   config: z.object({
     device: z.string().optional(),
+    dataSavingDisabled: z.boolean().optional(),
     channels: z.array(z.object({ key: z.string(), disabled: z.boolean() })).default([]),
   }),
   statusData: z.object({ running: z.boolean() }).nullish(),
@@ -71,7 +73,8 @@ DeviceField.displayName = "DeviceField";
 
 interface MakeRendererParams {
   showControls?: boolean;
-  onConfigure?: Task.OnConfigure<(typeof schemas)["config"]>;
+  /** Null for a form whose channels the Core makes. */
+  onConfigure?: Task.OnConfigure<(typeof schemas)["config"]> | null;
   Form?: FC;
   deployConfigZ?: z.ZodType;
 }
@@ -81,6 +84,9 @@ const INITIAL_VALUES = {
   type: "opc_read",
   config: { channels: [] },
 };
+
+/** Deploys with no device, since the Core makes no channels for a task of its type. */
+const DEPLOYABLE_VALUES = { ...INITIAL_VALUES, type: "http_read" };
 
 const createRenderer = ({
   showControls = true,
@@ -93,7 +99,7 @@ const createRenderer = ({
     schemas,
     deployConfigZ,
     type: "opc_read",
-    onConfigure,
+    onConfigure: onConfigure ?? undefined,
     showControls,
   });
 
@@ -614,7 +620,7 @@ describe("wrapForm", () => {
 
     it("should keep a deploy warning after the task deploys", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
         renameIfTaken: true,
       });
       const Renderer = createRenderer({
@@ -646,9 +652,14 @@ describe("wrapForm", () => {
 
     it("should clear a fixed deploy error on the next deploy", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
-        renameIfTaken: true,
-      });
+      const draft = await client.tasks.create(
+        {
+          ...INITIAL_VALUES,
+          config: { ...INITIAL_VALUES.config, device: DEVICES.valid },
+        },
+        undefined,
+        { renameIfTaken: true },
+      );
       let offline = true;
       let configured = false;
       const Renderer = createRenderer({
@@ -686,7 +697,7 @@ describe("wrapForm", () => {
     it("should persist the configured rack and issue a pinned start", async () => {
       const client = createTestClient();
       const rack = await client.racks.create({ name: uniqueName("rack") });
-      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
         renameIfTaken: true,
       });
       const Renderer = createRenderer({
@@ -781,7 +792,7 @@ describe("wrapForm", () => {
 
     it("should report the type of the task it started", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
         renameIfTaken: true,
       });
       const analytics = createTestSink();
@@ -839,7 +850,7 @@ describe("wrapForm", () => {
       const client = createTestClient();
       const running = await client.racks.create({ name: uniqueName("rack") });
       const draft = await client.tasks.create(
-        { ...INITIAL_VALUES, rack: running.key },
+        { ...DEPLOYABLE_VALUES, rack: running.key },
         undefined,
         { renameIfTaken: true },
       );
@@ -877,10 +888,10 @@ describe("wrapForm", () => {
       // clock with each check, so no wait depends on how fast a busy runner ticks.
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       await act(async () => fireEvent.click(start));
-      await sent;
       await vi.waitFor(() => screen.getByText("Sending start command"), {
         timeout: getConfig().asyncUtilTimeout,
       });
+      await sent;
       await act(
         async () =>
           await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds),
@@ -897,7 +908,7 @@ describe("wrapForm", () => {
       const client = createTestClient();
       const rack = await client.racks.create({ name: uniqueName("rack") });
       const draft = await client.tasks.create(
-        { ...INITIAL_VALUES, rack: rack.key },
+        { ...DEPLOYABLE_VALUES, rack: rack.key },
         undefined,
         { renameIfTaken: true },
       );
@@ -929,7 +940,7 @@ describe("wrapForm", () => {
 
     it("should start a task whose status fails its status data schema", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
         renameIfTaken: true,
       });
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
@@ -990,7 +1001,7 @@ describe("wrapForm", () => {
 
     it("should show that a start configures until its command goes out", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+      const draft = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
         renameIfTaken: true,
       });
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
@@ -1020,6 +1031,89 @@ describe("wrapForm", () => {
         streamer.close();
       }
     });
+
+    describe("while the Driver starts", () => {
+      const startWhileDriverStarts = async (coreMakesChannels: boolean) => {
+        const client = createTestClient();
+        const { key: rackKey } = await client.racks.create({
+          name: uniqueName("starting"),
+        });
+        const setDriver = async (running: boolean) =>
+          await client.statuses.set({
+            owner: rack.resourceID(rackKey),
+            name: "Rack Status",
+            variant: running ? "success" : "loading",
+            message: running ? "Driver is running" : "Driver is starting",
+            time: TimeStamp.now(),
+            details: { running },
+          });
+        await setDriver(false);
+        const server = uuid.create();
+        await createServers(client, rackKey, [server]);
+        const draft = await client.tasks.create(
+          {
+            ...INITIAL_VALUES,
+            rack: coreMakesChannels ? rackKey : undefined,
+            config: { ...INITIAL_VALUES.config, device: server },
+          },
+          undefined,
+          { renameIfTaken: true },
+        );
+        const Renderer = createRenderer({
+          onConfigure: coreMakesChannels
+            ? null
+            : async (_client, config) => [config, rackKey],
+        });
+        const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        const { container } = await renderTaskFormTab(Renderer, {
+          client,
+          taskKey: draft.key,
+        });
+        await clickDeploy(container);
+        await screen.findByText("Waiting for the Driver to start");
+        const nextCommand = async () => (await awaitCommand(streamer, draft.key)).type;
+        return { container, setDriver, nextCommand };
+      };
+
+      it("should show that a start waits, and send it once the Driver runs", async () => {
+        const { setDriver, nextCommand } = await startWhileDriverStarts(false);
+        await setDriver(true);
+        expect(await nextCommand()).toBe("start");
+      });
+
+      it.each([
+        ["the Console", false],
+        ["the Core", true],
+      ])(
+        "should drop the start on a stop and show no failure when %s makes the channels",
+        async (_, coreMakesChannels) => {
+          const { container, setDriver, nextCommand } =
+            await startWhileDriverStarts(coreMakesChannels);
+          fireEvent.click(await findIconButton(container, "stop"));
+          expect(await nextCommand()).toBe("stop");
+          await setDriver(true);
+          await waitFor(() =>
+            expect(screen.queryByText("Waiting for the Driver to start")).toBeNull(),
+          );
+          expect(screen.queryByText("Failed to start task")).toBeNull();
+        },
+      );
+    });
+  });
+
+  it("should log no failed read of the channel slots once the form closes", async () => {
+    const client = createTestClient();
+    const { key: taskKey } = await createTask(client);
+    const answer = Promise.withResolvers<task.ChannelSlot[]>();
+    const read = vi.spyOn(client.tasks, "retrieveChannelSlots");
+    onTestFinished(() => read.mockRestore());
+    read.mockReturnValue(answer.promise);
+    await renderTaskFormTab(createRenderer({ onConfigure: null }), { client, taskKey });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    cleanup();
+    answer.reject(new Error("The client closed"));
+    await expect(answer.promise).rejects.toThrow("The client closed");
   });
 
   describe("deploy failure", () => {
@@ -1260,14 +1354,14 @@ describe("deploy with the form closed", () => {
   it("should store what onConfigure fills and pin that config", async () => {
     const client = createTestClient();
     const rack = await client.racks.create({ name: uniqueName("rack") });
-    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+    const { key } = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
       renameIfTaken: true,
     });
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     onTestFinished(() => streamer.close());
     const Renderer = createRenderer({
       onConfigure: async (_client, config) => [
-        { ...config, channels: [{ key: "filled", disabled: true }] },
+        { ...config, dataSavingDisabled: true },
         rack.key,
       ],
     });
@@ -1275,9 +1369,7 @@ describe("deploy with the form closed", () => {
     const cmd = await awaitCommand(streamer, key);
     const stored = await createTestClient().tasks.retrieve({ key });
     expect(stored.rack).toBe(rack.key);
-    expect(stored.config).toMatchObject({
-      channels: [{ key: "filled", disabled: true }],
-    });
+    expect(stored.config).toMatchObject({ dataSavingDisabled: true });
     expect(cmd).toMatchObject({
       type: "start",
       pinned: true,
@@ -1287,7 +1379,7 @@ describe("deploy with the form closed", () => {
 
   it("should configure with the open project", async () => {
     const client = createTestClient();
-    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+    const { key } = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
       renameIfTaken: true,
     });
     const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
@@ -1322,7 +1414,7 @@ describe("deploy with the form closed", () => {
 
   it("should not start a task once its signal aborts", async () => {
     const client = createTestClient();
-    const { key } = await client.tasks.create(INITIAL_VALUES, undefined, {
+    const { key } = await client.tasks.create(DEPLOYABLE_VALUES, undefined, {
       renameIfTaken: true,
     });
     const controller = new AbortController();
@@ -1388,8 +1480,18 @@ describe("Driver field errors", () => {
   const readSchemas = {
     type: z.literal("opc_read"),
     config: z.object({
+      device: z.string(),
       sampleRate: z.number().min(1, "Must be at least 1").default(50),
-      channels: z.array(z.object({ key: z.string(), nodeId: z.string() })).default([]),
+      channels: z
+        .array(
+          z.object({
+            key: z.string(),
+            nodeId: z.string(),
+            nodeName: z.string(),
+            dataType: z.string(),
+          }),
+        )
+        .default([]),
     }),
     statusData: Task.fieldErrorsZ.nullish(),
   };
@@ -1414,18 +1516,27 @@ describe("Driver field errors", () => {
 
   const RATE_ERROR = "Device would run at 1612.9 Hz";
 
-  const createReadTask = async (client: Synnax) =>
-    await client.tasks.create({
+  const createReadTask = async (client: Synnax) => {
+    const { key: rack } = await client.racks.create({ name: uniqueName("rack") });
+    const { key: device } = await client.opcua.servers.create({
+      rack,
+      name: uniqueName("server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
+    const node = { nodeName: uniqueName("node"), dataType: "float32" };
+    return await client.tasks.create({
       name: uniqueName("Read Task"),
       type: "opc_read",
       config: {
+        device,
         sampleRate: 10,
         channels: [
-          { key: "first", nodeId: "ns=2;i=1" },
-          { key: "second", nodeId: "ns=2;i=2" },
+          { ...node, key: "first", nodeId: "ns=2;i=1" },
+          { ...node, key: "second", nodeId: "ns=2;i=2" },
         ],
       },
     });
+  };
 
   const setStatus = async (
     client: Synnax,

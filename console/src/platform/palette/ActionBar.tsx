@@ -18,6 +18,7 @@ import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { useStale } from "@/platform/palette/stale";
 
 /** The key that runs an action on the highlighted result. */
 export type Slot = "enter" | "beside" | "alt" | "rename";
@@ -86,9 +87,10 @@ export interface ActionBarProps {
 /**
  * The actions of the highlighted result, each with its key. It provides the commands of
  * the actions and of More while it is mounted, so their keys never reach the workspace,
- * even when the result has no action for a key. Actions that do not fit fold into More,
- * which opens the menu of the result. Render it at the foot of a palette pane, inside
- * the palette's list.
+ * even when the result has no action for a key. The keys do nothing until the results
+ * answer the text in the search field. Actions that do not fit fold into More, which
+ * opens the menu of the result. Render it at the foot of a palette pane, inside the
+ * palette's list.
  */
 export const ActionBar = ({ actions }: ActionBarProps): ReactElement => {
   const { close } = Dialog.useContext();
@@ -109,14 +111,18 @@ export const ActionBar = ({ actions }: ActionBarProps): ReactElement => {
       more == null ? undefined : { x: more.left, y: more.top },
     );
   };
+  const stale = useStale();
   const runSlot = (slot: Slot): void => {
+    if (stale) return;
     const action = actions.find((a) => a.slot === slot);
     if (action != null) run(action);
   };
   Shortcut.useCommand(SECOND_ACTION_COMMAND, () => runSlot("beside"));
   Shortcut.useCommand(THIRD_ACTION_COMMAND, () => runSlot("alt"));
   Shortcut.useCommand(ContextMenu.RENAME_COMMAND, () => runSlot("rename"));
-  Shortcut.useCommand(MORE_ACTIONS_COMMAND, openMenu);
+  Shortcut.useCommand(MORE_ACTIONS_COMMAND, () => {
+    if (!stale) openMenu();
+  });
   return (
     <Flex.Box
       x

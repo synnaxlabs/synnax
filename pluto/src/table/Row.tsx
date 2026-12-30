@@ -18,7 +18,7 @@ import { table as aetherTable } from "@/table/aether";
 import type { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
-import { useCell, useSingleDispatch } from "@/table/queries";
+import { useRowCells, useSingleDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
 
 export interface RowProps extends Pick<
@@ -27,7 +27,6 @@ export interface RowProps extends Pick<
 > {
   index: number;
   size: number;
-  cells: string[];
   columns: table.Column[];
   editable: boolean;
   /** True when the row holds a selected cell. */
@@ -51,7 +50,6 @@ export const Row = memo(
     index,
     itemKey,
     size,
-    cells,
     columns,
     editable,
     selected,
@@ -67,8 +65,10 @@ export const Row = memo(
   }: RowProps): ReactElement => {
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
-    // A new size of one row gives every row a new list of cells. The radii read only
-    // its length, so the corner cells do not render.
+    // Only the row reads the table. If each cell looked for itself, every change would
+    // scan the whole row once for each of its cells.
+    const cells = useRowCells({ row: itemKey }) ?? [];
+    // The radii read only the length, so a changed cell does not render the corners.
     const { length } = cells;
     const borderRadii = Array.from({ length }, (_, i) => {
       const left = i === 0;
@@ -97,12 +97,15 @@ export const Row = memo(
             shift={shift}
           />
         )}
-        {cells.map((cellKey, i) => (
+        {cells.map(({ key, config, fillColor, align }, i) => (
           <VariantCell
-            key={cellKey}
+            key={key}
             row={itemKey}
             column={columns[i].key}
-            cellKey={cellKey}
+            cellKey={key}
+            config={config}
+            fillColor={fillColor}
+            align={align}
             width={columns[i].size}
             height={size}
             borderRadius={borderRadii[i]}
@@ -117,7 +120,7 @@ export const Row = memo(
 );
 Row.displayName = "Row";
 
-interface VariantCellProps {
+interface VariantCellProps extends Pick<table.Cell, "config" | "fillColor" | "align"> {
   row: string;
   column: string;
   cellKey: string;
@@ -138,14 +141,16 @@ const VariantCell = memo(
     row,
     column,
     cellKey,
+    config,
+    fillColor,
+    align,
     width,
     height,
     borderRadius,
     bottomInset,
     shiftX,
     shiftY,
-  }: VariantCellProps): ReactElement | null => {
-    const cell = useCell({ row, cellKey });
+  }: VariantCellProps): ReactElement => {
     const selected = Selection.useIsMember(cellKey);
     const dispatch = useSingleDispatch();
     const resolve = Color.useResolve();
@@ -157,8 +162,6 @@ const VariantCell = memo(
     });
     const b = box.construct(xy.ZERO, { width, height });
     const shift = { x: shiftX, y: shiftY };
-    if (cell == null) return null;
-    const { config, fillColor } = cell;
     const fill = resolve(fillColor);
     const handleChange = (next: table.CellConfig) => {
       dispatch(table.setChanged({ row, key: cellKey, base: config, next }));
@@ -179,6 +182,7 @@ const VariantCell = memo(
             box={b}
             borderRadius={borderRadius}
             fill={fill}
+            align={align}
             bottomInset={bottomInset}
             onChange={handleChange}
             {...config}

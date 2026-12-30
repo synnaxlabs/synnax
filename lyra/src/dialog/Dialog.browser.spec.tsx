@@ -328,6 +328,14 @@ const MenuTarget = (): ReactElement => {
   );
 };
 
+const PAGE_KEYS = { page: ["R"] };
+
+/** Runs on "R", as a command of the view behind a dialog does. */
+const PageCommand = ({ onRun }: { onRun: () => void }): null => {
+  Shortcut.useCommand("page", onRun);
+  return null;
+};
+
 /**
  * A dropdown one area deeper than the context menu around it. A right click in the
  * dropdown opens the outer menu over it.
@@ -453,6 +461,36 @@ const Chain = (): ReactElement => {
 };
 
 describe("Dialog", () => {
+  describe.each(["connected", "floating", "modal"] as const)(
+    "plain keys over a %s dialog",
+    (variant) => {
+      it("should not reach the page until the dialog closes", async () => {
+        const onRun = vi.fn();
+        const { getByText } = await renderThemed(
+          <Shortcut.Provider bindings={PAGE_KEYS}>
+            <PageCommand onRun={onRun} />
+            <Dialog.Frame variant={variant}>
+              <Dialog.Trigger>Toggle</Dialog.Trigger>
+              <Dialog.Dialog>
+                <p>Content</p>
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          </Shortcut.Provider>,
+        );
+        await userEvent.click(getByText("Toggle").element());
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        // A click on empty space of the dialog leaves the focus on the page.
+        await userEvent.click(getByText("Content").element());
+        await userEvent.keyboard("r");
+        expect(onRun).not.toHaveBeenCalled();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+        await userEvent.keyboard("r");
+        expect(onRun).toHaveBeenCalledOnce();
+      });
+    },
+  );
+
   describe("a trigger in a pack", () => {
     const CORNERS = ["top-left", "bottom-left", "top-right", "bottom-right"] as const;
 
@@ -870,6 +908,46 @@ describe("Dialog", () => {
         await userEvent.click(page.getByLabelText("Before"));
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(field("Before"));
+      });
+
+      describe("openOnFocusOutside", () => {
+        const dialog = page.getByRole("dialog");
+
+        beforeEach(async () => {
+          await renderThemed(
+            <Shortcut.Provider>
+              <input aria-label="Before" />
+              <Dialog.Frame initialVisible openOnFocusOutside>
+                <input aria-label="Count" />
+                <Dialog.Dialog>Message</Dialog.Dialog>
+              </Dialog.Frame>
+            </Shortcut.Provider>,
+          );
+          await expect.element(dialog).toBeVisible();
+          field("Count").focus();
+        });
+
+        it("should stay open on a focus outside until a click outside", async () => {
+          field("Before").focus();
+          await scheduler.nextFrame();
+          await expect.element(dialog).toBeVisible();
+          await userEvent.click(page.getByLabelText("Before"));
+          await expect.element(dialog).not.toBeInTheDocument();
+        });
+
+        it("should close on a key press outside, which still types", async () => {
+          await userEvent.keyboard("1");
+          await expect.element(dialog).toBeVisible();
+          field("Before").focus();
+          await userEvent.keyboard("2");
+          await expect.element(dialog).not.toBeInTheDocument();
+          await expect.element(page.getByLabelText("Before")).toHaveValue("2");
+        });
+
+        it("should close on Escape inside", async () => {
+          await userEvent.keyboard("{Escape}");
+          await expect.element(dialog).not.toBeInTheDocument();
+        });
       });
     });
   });

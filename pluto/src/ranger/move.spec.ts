@@ -18,11 +18,8 @@ const tr = (start: CrudeTimeStamp, end: CrudeTimeStamp): TimeRange =>
 const at = (value: CrudeTimeStamp): TimeStamp => new TimeStamp(value);
 
 describe("moveStart", () => {
-  it("should keep the end when the edit stays before it", () => {
+  it("should keep the end", () => {
     expect(Ranger.moveStart(tr(100, 200), at(150))).toEqual(tr(150, 200));
-  });
-  it("should slide the end to keep the duration when the edit crosses it", () => {
-    expect(Ranger.moveStart(tr(100, 200), at(300))).toEqual(tr(300, 400));
   });
   it("should leave an open end alone", () => {
     expect(Ranger.moveStart(tr(100, OPEN), at(500))).toEqual(tr(500, OPEN));
@@ -32,18 +29,35 @@ describe("moveStart", () => {
   });
 });
 
-describe("moveEnd", () => {
-  it("should keep the start when the edit stays after it", () => {
-    expect(Ranger.moveEnd(tr(100, 200), at(150))).toEqual(tr(100, 150));
+describe("checkStart", () => {
+  it("should refuse a start after the end", () => {
+    expect(Ranger.checkStart(tr(100, 200), 201)).toBe(
+      "Start must not be after the end",
+    );
   });
-  it("should slide the start to keep the duration when the edit crosses it", () => {
-    expect(Ranger.moveEnd(tr(100, 200), at(50))).toEqual(tr(-50, 50));
+  it("should accept a start at the end", () => {
+    expect(Ranger.checkStart(tr(100, 200), 200)).toBeNull();
   });
-  it("should clamp the start when the range was open", () => {
-    expect(Ranger.moveEnd(tr(100, OPEN), at(50))).toEqual(tr(50, 50));
+  it("should accept any start of an open range", () => {
+    expect(Ranger.checkStart(tr(100, OPEN), 500)).toBeNull();
   });
-  it("should keep the start when clearing the end", () => {
-    expect(Ranger.moveEnd(tr(100, 200), OPEN)).toEqual(tr(100, OPEN));
+  it("should accept an unscheduled start", () => {
+    expect(Ranger.checkStart(tr(100, 200), OPEN)).toBeNull();
+  });
+});
+
+describe("checkEnd", () => {
+  it("should refuse an end before the start", () => {
+    expect(Ranger.checkEnd(tr(100, 200), 99)).toBe("End must not be before the start");
+  });
+  it("should refuse an end before the start of an open range", () => {
+    expect(Ranger.checkEnd(tr(100, OPEN), 99)).toBe("End must not be before the start");
+  });
+  it("should accept an end at the start", () => {
+    expect(Ranger.checkEnd(tr(100, 200), 100)).toBeNull();
+  });
+  it("should accept an open end", () => {
+    expect(Ranger.checkEnd(tr(100, 200), OPEN)).toBeNull();
   });
 });
 
@@ -55,24 +69,10 @@ describe("exact bounds", () => {
     const next = Ranger.moveStart(range, range.start.add(TimeSpan.SECOND));
     expect(next.end.valueOf()).toBe(range.end.valueOf());
   });
-
-  it("should keep every nanosecond of the start when the end moves", () => {
-    const next = Ranger.moveEnd(range, range.end.sub(TimeSpan.SECOND));
-    expect(next.start.valueOf()).toBe(range.start.valueOf());
-  });
-
-  it("should keep every nanosecond of the duration when the edit crosses", () => {
-    const next = Ranger.moveStart(range, range.end.add(TimeSpan.SECOND));
-    expect(next.span.valueOf()).toBe(range.span.valueOf());
-  });
 });
 
 describe("crude inputs", () => {
   it("should move the start of a range of bigints to a bigint", () => {
     expect(Ranger.moveStart({ start: 100n, end: 200n }, 150n)).toEqual(tr(150, 200));
-  });
-
-  it("should move the end of a range of numbers to a number", () => {
-    expect(Ranger.moveEnd({ start: 100, end: 200 }, 150)).toEqual(tr(100, 150));
   });
 });

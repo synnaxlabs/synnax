@@ -9,7 +9,7 @@
 
 import "@/platform/framer/DownloadModal.css";
 
-import { channel, DisconnectedError } from "@synnaxlabs/client";
+import { channel, DisconnectedError, type group } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -57,13 +57,25 @@ export interface DownloadModalParams {
    * several with no edit.
    */
   timeRanges: CrudeTimeRange[];
-  channels: channel.Key[];
+  channels?: channel.Key[];
+  /** Starts with every channel in the folders, at any depth. */
+  folders?: group.Key[];
   name: string;
   icon?: Icon.ReactElement;
 }
 
-// Each channel with data that a file can hold: a stored channel or the output of a
-// calculation, but no video.
+/**
+ * @returns whether a file can hold the samples of the channel: a stored channel or the
+ * output of a calculation, but no video.
+ */
+export const isDownloadable = ({
+  virtual,
+  calculated,
+  dataType,
+}: channel.Channel): boolean =>
+  (!virtual || calculated) && !dataType.equals(DataType.VIDEO);
+
+// Matches the channels that isDownloadable accepts.
 const CHANNEL_QUERY: PChannel.ListQuery = {
   where: {
     not: { dataType: { eq: DataType.VIDEO } },
@@ -124,7 +136,8 @@ const TimeRangeFields = ({ index, preview, labelShown }: TimeRangeFieldsProps) =
 
 const Download = ({
   timeRanges,
-  channels,
+  channels = [],
+  folders,
   name,
   icon,
   close,
@@ -163,7 +176,11 @@ const Download = ({
       <Modal.Frame className={CSS.B("download")}>
         <Modal.Header icon={icon}>Data.Download</Modal.Header>
         <Modals.Cards>
-          <Channel.ChooserField path={path.channels} query={CHANNEL_QUERY} />
+          <Channel.ChooserField
+            path={path.channels}
+            query={CHANNEL_QUERY}
+            folders={folders}
+          />
           <Flex.Box y gap="huge" className={CSS.BE("download", "fields")}>
             <Text.Text level="h3" weight={450}>
               Download data for {name}

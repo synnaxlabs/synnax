@@ -335,13 +335,22 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             data_type = DataType(data_type)
         align = None if alignment is None else Alignment(alignment)
         scope: uuid.UUID | None = None
+        if isinstance(data, MultiSeries):
+            if len(data.series) != 1:
+                raise ValueError(
+                    "[Series] - MultiSeries with more than one series cannot be "
+                    "converted to a Series"
+                )
+            data = data.series[0]
         if isinstance(
             data, (Timestamp, int, float, np.number, np.bool_, np.datetime64)
         ):
             data_type = data_type or DataType(data)
             data_ = _encode_samples([data], data_type)
         elif isinstance(data, Series):
-            data_type = data_type or data.data_type
+            if data_type is not None and data_type != data.data_type:
+                data = data.astype(data_type)
+            data_type = data.data_type
             data_ = data.data
             time_range = data.time_range if time_range is None else time_range
             align = data.alignment if align is None else align
@@ -350,25 +359,6 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             if clock is None:
                 clock = data.clock
             scope = data._scope if align == data.alignment else None
-        elif isinstance(data, MultiSeries):
-            if len(data.series) == 1:
-                data_type = data_type or data.series[0].data_type
-                data_ = data.series[0].data
-                time_range = (
-                    data.series[0].time_range if time_range is None else time_range
-                )
-                align = data.series[0].alignment if align is None else align
-                if alignment_multiple is None:
-                    alignment_multiple = data.series[0].alignment_multiple
-                if clock is None:
-                    clock = data.series[0].clock
-                if align == data.series[0].alignment:
-                    scope = data.series[0]._scope
-            else:
-                raise ValueError(
-                    "[Series] - MultiSeries with more than one series cannot be "
-                    "converted to a Series"
-                )
         elif isinstance(data, np.ndarray) or _is_pandas_series(data):
             arr: np.ndarray
             if _is_pandas_series(data):

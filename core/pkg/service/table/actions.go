@@ -196,20 +196,66 @@ func cellPositions(rows []Row) map[string]cellPos {
 	return pos
 }
 
-// Handle replaces the config of the cell with the key p.Cell.Key, and keeps its fill
-// and borders. No-op if no row holds a cell with that key.
+// Handle replaces the config of the cell with the key p.Cell.Key, and keeps its format.
+// No-op if no row holds a cell with that key.
 func (p SetCellPayload) Handle(state Table) (Table, error) {
-	pos, ok := cellPositions(state.Rows)[p.Cell.Key]
-	if !ok {
-		return state, nil
-	}
-	state.Rows[pos.row].Cells[pos.col].Config = p.Cell.Config
+	p.setIn(state.Rows, cellPositions(state.Rows))
 	return state, nil
+}
+
+// setIn is Handle for a caller that holds the positions of the cells in rows.
+func (p SetCellPayload) setIn(rows []Row, posOf map[string]cellPos) {
+	if pos, ok := posOf[p.Cell.Key]; ok {
+		rows[pos.row].Cells[pos.col].Config = p.Cell.Config
+	}
+}
+
+// reduceBatch returns what Reduce returns. It reads the positions of the cells once for
+// all the set_cell actions between two actions that can move a cell, so a large batch
+// of them takes linear time.
+func reduceBatch(state Table, acts ...Action) (Table, error) {
+	var (
+		posOf map[string]cellPos
+		err   error
+	)
+	for i, a := range acts {
+		if a.Type == ActionTypeSetCell && a.SetCell != nil {
+			if posOf == nil {
+				posOf = cellPositions(state.Rows)
+			}
+			a.SetCell.setIn(state.Rows, posOf)
+			continue
+		}
+		if !keepsCellPositions(a.Type) {
+			posOf = nil
+		}
+		if state, err = Reduce(state, acts[i:i+1]...); err != nil {
+			return Table{}, err
+		}
+	}
+	return state, nil
+}
+
+// keepsCellPositions returns true if no action of the type adds, removes, or moves a
+// cell. A path action reaches only the fields of a cell.
+func keepsCellPositions(t string) bool {
+	switch t {
+	case ActionTypeSetCell,
+		ActionTypeResizeRow,
+		ActionTypeResizeCol,
+		ActionTypeSet,
+		ActionTypeRemove,
+		ActionTypeInsert,
+		ActionTypeMove:
+		return true
+	default:
+		return false
+	}
 }
 
 // Handle erases the selected cells. Fully-selected rows and columns are removed
 // entirely; surviving cells in the selection take the template's config, keeping their
-// keys, fills, and borders. Keys that no row holds are skipped.
+// keys and format. Keys that no row holds are skipped.
 func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	if len(p.Cells) == 0 {
 		return state, nil
@@ -257,13 +303,13 @@ func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 }
 
 // Handle applies the set to the table's name, group, project, or gridlines, or to the
-// config, fill, or borders of a cell.
+// config, fill, borders, or alignment of a cell.
 func (p SetPayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Set(p))
 }
 
 // Handle applies the remove to the table's group, project, or gridlines, or to the
-// config, fill, or borders of a cell.
+// config, fill, borders, or alignment of a cell.
 func (p RemovePayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Remove(p))
 }

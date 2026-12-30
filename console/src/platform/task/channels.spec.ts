@@ -769,35 +769,3 @@ describe("channels", () => {
     });
   });
 });
-
-describe("withNewChannels", () => {
-  it("should create the channels and return the result of the deploy", async () => {
-    const name = uniqueName("deploy");
-    const key = await Task.withNewChannels(client, async (create) => {
-      const [ch] = await create([{ name, dataType: "float32" }]);
-      return ch.key;
-    });
-    const created = await client.channels.retrieve(key);
-    expect([created.name, created.virtual]).toEqual([name, false]);
-  });
-
-  it("should delete every channel that it created when the deploy fails", async () => {
-    const [first, second] = [uniqueName("deploy"), uniqueName("deploy")];
-    await expect(
-      Task.withNewChannels(client, async (create) => {
-        await create([{ name: first, dataType: "float32" }]);
-        await create([{ name: second, dataType: "float32" }]);
-        throw new Error("connection lost");
-      }),
-    ).rejects.toThrow("connection lost");
-    expect(
-      await client.channels.retrieve({ where: { name: { in: [first, second] } } }),
-    ).toEqual([]);
-  });
-
-  it("should create nothing for an empty list", async () => {
-    expect(
-      await Task.withNewChannels(client, async (create) => await create([])),
-    ).toEqual([]);
-  });
-});

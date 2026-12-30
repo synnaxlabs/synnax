@@ -22,7 +22,7 @@ import {
 } from "@/feature/websocket/server/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/websocket/server/types";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Form as PlatformForm } from "@/platform/form";
 import { HTTP } from "@/platform/http";
 import { TLS } from "@/platform/tls";
@@ -34,7 +34,7 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "WebSocket",
@@ -43,12 +43,12 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
 });
 
 /** The connect form of a typed WebSocket server. Closes with the key of the server. */
-const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+const Connect = (props: Device.ConnectProps): ReactElement => {
   const { form, save, status: stat, variant, rack, reason } = useConnectForm(props);
   const name = Form.useFieldValue(formPath.name, { ctx: form });
   const transportType = Form.useFieldValue(formPath.transport.type, { ctx: form });
   return (
-    <PlatformDevice.ConnectFrame>
+    <Device.ConnectFrame>
       <Modal.Header icon={<Icon.Network />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large" justify="start">
         <Form.Form<typeof formSchema> {...form}>
@@ -81,7 +81,7 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
                 rack={rack}
                 name={name}
               />
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+              <Device.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Authentication">
               <HTTP.AuthField
@@ -107,7 +107,7 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
           </Form.Sections>
         </Form.Form>
       </Modal.Body>
-      <PlatformDevice.ConnectFooter
+      <Device.ConnectFooter
         reason={reason}
         variant={variant}
         message={stat.description}
@@ -115,14 +115,11 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
         onCancel={() => props.close()}
         onBack={props.onBack}
       />
-    </PlatformDevice.ConnectFrame>
+    </Device.ConnectFrame>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
 const NETWORK_TITLE = "WebSocket server";
 
@@ -151,7 +148,7 @@ const MAX_MESSAGE_SIZE_INPUT_PROPS = {
   showDragHandle: false,
 } as const;
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "WebSocket",
   title: NETWORK_TITLE,

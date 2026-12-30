@@ -323,6 +323,7 @@ class _TestConductor:
                 "error_message": t.error_message,
                 "skip_reason": t.skip_reason,
                 "metrics": dict(t.metrics),
+                "failed_metrics": dict(t.failed_metrics),
                 "bundle_dir": (
                     os.path.relpath(t.bundle_dir, str(self.run_dir))
                     if t.bundle_dir
@@ -377,7 +378,8 @@ The layout and inspection workflow are identical between local dev and CI.
    ```
 3. **Drill into the test's `bundle_dir`** for the raw artifacts behind a section.
    A test that ran again has one bundle for each attempt: `tests/<case>/`, then
-   `tests/<case> (attempt 2)/`. `bundle_dir` names the last attempt.
+   `tests/<case> (attempt 2)/`. `bundle_dir` names the last attempt. In
+   `summary.json`, `failed_metrics` holds the metrics of the first one.
    - `trace.zip` -> full Playwright trace (only on FAILED/TIMEOUT/KILLED)
    - `trace_console_<n>.zip` -> the trace of Console n, when the test opens several
    - `server.log` -> server log sliced to this test's wall-clock window
@@ -459,7 +461,9 @@ All matching is case-insensitive substring.
     parser.add_argument("--server", default="localhost", help="Synnax server address")
     parser.add_argument("--port", type=int, default=9090, help="Synnax server port")
     parser.add_argument("--username", default="synnax", help="Synnax username")
-    parser.add_argument("--password", default="seldon", help="Synnax password")
+    parser.add_argument(
+        "--password", default="synnax-test-password", help="Synnax password"
+    )
     parser.add_argument("--secure", action="store_true", help="Use secure connection")
     parser.add_argument("--ca-cert", help="CA certificate that signs the Core's cert")
     parser.add_argument(

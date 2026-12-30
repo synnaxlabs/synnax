@@ -11,10 +11,12 @@ package series_test
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"testing"
 
 	"github.com/synnaxlabs/arc/stl/series"
+	"github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/stl/testutil"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -50,7 +52,9 @@ func benchLogical(
 				}
 			}()
 			ss := series.NewProgramState()
-			if _, err := series.NewHost(ctx, rt.Underlying(), ss); err != nil {
+			if _, err := series.NewHost(
+				ctx, rt.Underlying(), ss, strings.NewProgramState(),
+			); err != nil {
 				b.Fatalf("instantiate host: %v", err)
 			}
 			rt.Passthrough(ctx, "series")
@@ -85,3 +89,16 @@ func BenchmarkOr(b *testing.B)        { benchLogical(b, "or", binaryArgs) }
 func BenchmarkAndScalar(b *testing.B) { benchLogical(b, "and_scalar", scalarArgs) }
 func BenchmarkOrScalar(b *testing.B)  { benchLogical(b, "or_scalar", scalarArgs) }
 func BenchmarkNot(b *testing.B)       { benchLogical(b, "not", unaryArgs) }
+
+func BenchmarkSlice(b *testing.B) {
+	benchLogical(b, "slice", func(
+		ss *series.ProgramState,
+		lhs, _ telem.Series,
+	) []uint64 {
+		return []uint64{
+			testutil.U32(ss.Store(lhs)),
+			testutil.I32(0),
+			testutil.I32(math.MaxInt32),
+		}
+	})
+}

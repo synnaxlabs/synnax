@@ -29,8 +29,9 @@
   "No matches". While the search has the focus, the first match is lit, and Enter picks
   the lit item. The arrow keys move into the items, and a key typed on an item goes on
   in the search. Esc closes the search, then the menu. Every menu is at least 32rem (192
-  px) wide, filtering or not. Keys typed into a field, such as the search of a picker,
-  never reach the filter.
+  px) wide, filtering or not, except the menu that asks which command to send, such as
+  Close or Open: it is as wide as its text, so it covers less of the schematic. Keys
+  typed into a field, such as the search of a picker, never reach the filter.
 - The filter also searches in submenus. Each word must be in the item or in the names of
   its submenus, in any order, so "copy link" finds Copy › Link. A match shows its icon,
   the submenu name with a caret, then its label. A submenu whose name matches shows
@@ -61,8 +62,8 @@
   there ends the task, so it closes the whole menu. A submenu that toggles values, such
   as Labels, stays open.
 - The heading of a group in an explorer has its own menu: it opens the task or device,
-  selects the items of the group, and expands or collapses every group. It never
-  deletes, renames, or moves.
+  selects the items of the group, downloads the data of its channels, and expands or
+  collapses every group. It never deletes, renames, or moves.
 - An item for an integration, such as "Upload to Sift", shows only while the Core has
   that integration.
 - A submenu of targets keeps a target that already has the change, with a check, and
@@ -77,6 +78,9 @@
   (`Icon.None`), such as "No parent". It is pinned under the list, below a divider, and
   it shows during a search. A click on the current value to clear it is not sufficient,
   because users do not find it.
+- One divider, as wide as an option, separates the list of a select from the options and
+  buttons pinned under it. `Select` draws it when its `footer` starts with an option or
+  a button, so a caller never adds one. A text hint there has no divider.
 - A select of things users make, such as labels or ranges, creates them in place. With
   an empty search, a pinned "New <noun>" opens the create modal. While the user types,
   it changes to "Create <noun> "text"", which creates the item at once and picks it. An

@@ -87,9 +87,9 @@ ignorePaths:
   - "**/nidaqmx.h"
   - "**/nisyscfg*.h"
   - "driver/ethercat/igh/ecrt.h"
-  - "driver/labjack/ljm/LabJackM*.h"
-  - "driver/labjack/ljm/LJM_*.h"
+  - "driver/labjack/ljm/LabJackM.h"
   - "client/lv/**/*.{lvclass,lvlib,lvproj,ctl,mnu}"
+  - "core/pkg/service/auth/password/common.txt"
   - "**/node_modules/**"
   - "licenses/**"
   # Build outputs.

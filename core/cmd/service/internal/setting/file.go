@@ -58,6 +58,17 @@ func Encrypt(data []byte) ([]byte, error) {
 	return f.bytes()
 }
 
+// WithData returns the config data of a Core, changed so that the Core keeps its data
+// in the folder dir.
+func WithData(data []byte, dir string) ([]byte, error) {
+	f, err := parse(data)
+	if err != nil {
+		return nil, err
+	}
+	setValue(f.root(), start.FlagData, dir, "!!str")
+	return f.bytes()
+}
+
 // Read returns the settings in the config file at path. They have no listener when a
 // person has to change that in the file: the file has several listeners, or several
 // networks for one.
@@ -162,16 +173,17 @@ func setNetworks(value string) editor {
 	}
 }
 
-func setReserve(value string) editor {
+// setNumber gives key the number value, or takes it out for defaultNumber.
+func setNumber(key, value string) editor {
 	return func(f *file) (string, error) {
-		before := defaultReserve
-		if node := find(f.root(), start.FlagDiskReserve); node != nil {
+		before := defaultNumber
+		if node := find(f.root(), key); node != nil {
 			before = node.Value
 		}
-		if value == defaultReserve {
-			remove(f.root(), start.FlagDiskReserve)
+		if value == defaultNumber {
+			remove(f.root(), key)
 		} else if before != value {
-			setValue(f.root(), start.FlagDiskReserve, value, "!!int")
+			setValue(f.root(), key, value, "!!int")
 		}
 		return before, nil
 	}

@@ -70,9 +70,10 @@ names.
 
 ## Devices toolbar
 
-To open the devices toolbar, click <Icon.Device /> in the left bar or press **D**. The
-toolbar shows each Driver, with its devices under it. NI modules show under their
-chassis. Each device shows its vendor logo, its name, its location, and a status dot.
+To open the devices toolbar, click <Icon.Device /> in the left bar or press **Alt+D**
+(**Option+D** on macOS). The toolbar shows each Driver, with its devices under it. NI
+modules show under their chassis. Each device shows its vendor logo, its name, its
+location, and a status dot.
 
 Click a device to show the channels that tasks read from it or write to it. The channels
 are in the order of their ports, and each one shows its port, its name, and its newest
@@ -101,8 +102,10 @@ Hover over a status dot to see its message.
 
 | Message                                        | Shown on                                                 | Meaning                                                                                                                                       |
 | ---------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Driver is starting                             | Driver                                                   | The Driver logged in to the Core but does not take commands yet. The Console and the TypeScript client hold a start for up to 5 seconds.      |
 | Driver is running                              | Driver                                                   | The Driver is connected to the Core.                                                                                                          |
 | Driver not running                             | Driver                                                   | The Core has not heard from the Driver for a few seconds.                                                                                     |
+| Driver stopped                                 | Driver                                                   | The Driver was stopped, or it restarts. It takes no commands until it runs again.                                                             |
 | Device present                                 | NI and LabJack devices                                   | The Driver found the device.                                                                                                                  |
 | Device connected                               | TCP, serial, and WebSocket devices                       | The Driver reached the server or the device.                                                                                                  |
 | Server connected                               | Modbus, OPC UA, and HTTP devices                         | The Driver reached the server.                                                                                                                |

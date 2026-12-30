@@ -316,8 +316,15 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             this->last_unsaved = std::exchange(this->unstored, false);
             this->factory.commits++;
             if (!this->bounded) {
-                this->factory.live_commits++;
+                if (this->factory.live_commits < this->factory.slow_commits)
+                    this->factory.commit_clock += this->factory.commit_time;
+                this->factory.commit_sizes.push_back(this->factory.uncommitted);
                 this->factory.uncommitted = 0;
+                if (this->factory.live_commits + 1 == this->factory.lose_at_commit) {
+                    this->factory.unreachable = true;
+                    this->factory.loss = freighter::UNREACHABLE;
+                }
+                this->factory.live_commits++;
             }
             if (this->factory.unreachable) return this->factory.loss;
             const auto &since = this->factory.values;
@@ -430,6 +437,17 @@ public:
     /// since their last commit, and the most of them before a commit.
     size_t uncommitted = 0;
     std::atomic<size_t> most_uncommitted = 0;
+    /// @brief the nanoseconds that each commit of a writer that is not
+    /// synnax::framer::PersistOnly takes on commit_clock, which nothing else moves.
+    std::atomic<std::int64_t> commit_time = 0;
+    std::atomic<std::int64_t> commit_clock = 0;
+    /// @brief the live commits that take commit_time, before later ones take none.
+    std::atomic<size_t> slow_commits = std::numeric_limits<size_t>::max();
+    /// @brief loses the Core at the live commit with this count, from 1. 0 never loses
+    /// it.
+    std::atomic<size_t> lose_at_commit = 0;
+    /// @brief the frames of each live commit. Read it only after the forwarder closes.
+    std::vector<size_t> commit_sizes;
     /// @brief fails each open at authority 0 as unreachable.
     std::atomic<bool> fail_checks = false;
     /// @brief makes each check open wait until its canceler ends it.
@@ -1198,43 +1216,118 @@ TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfTheBudget) {
     }
 }
 
+/// @returns a config whose clock only the live commits of server move.
+ForwarderConfig on_commit_clock(const std::shared_ptr<GatedFactory> &server) {
+    return {
+        .commit_interval = x::telem::HOUR,
+        .clock = [server] {
+            return std::chrono::steady_clock::time_point(
+                std::chrono::nanoseconds(server->commit_clock.load())
+            );
+        },
+    };
+}
+
+/// @brief writes frames of 4 KB to a forwarder, each with a value of its own.
+class LargeFrames {
+    float next = 0;
+
+public:
+    /// @returns the frame that the write gives back, which holds none when empty.
+    x::telem::Frame write(Forwarder &forwarder) {
+        auto fr = x::telem::Frame(
+            1,
+            x::telem::Series(std::vector<float>(1000, this->next++))
+        );
+        EXPECT_NIL(forwarder.write(fr));
+        return fr;
+    }
+
+    void write(Forwarder &forwarder, const size_t n) {
+        for (size_t i = 0; i < n; i++)
+            this->write(forwarder);
+    }
+};
+
+/// @brief the frames of LargeFrames that reach 512 KB and 2 MB, and one more, as the
+/// budget also counts what a frame holds beside its samples.
+constexpr size_t FAST_COMMIT_FRAMES = size_t{512} * 1024 / 4000 + 1;
+constexpr size_t SLOW_COMMIT_FRAMES = size_t{2048} * 1024 / 4000 + 1;
+constexpr std::int64_t SLOW_COMMIT_TIME = 5 * x::telem::MILLISECOND.nanoseconds();
+
 /// @brief it should commit within the bounds of the frames that wait for a commit
 /// while it sends a large batch, as after a write that the Core held up.
 TEST(ForwarderTest, CommitsWithinTheBoundsDuringALargeBatch) {
     const auto server = std::make_shared<GatedFactory>();
     const auto budget = std::make_shared<Budget>(size_t{64} * 1024 * 1024);
+    // The clock moves, as the writes stop waiting for the held Core by it.
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = budget, .commit_interval = x::telem::HOUR}
     );
     x::defer::defer release([&server] { server->allow(1000); });
-    const auto large = [](const size_t i) {
-        return x::telem::Frame(
-            1,
-            x::telem::Series(std::vector<float>(1000, static_cast<float>(i)))
-        );
-    };
-    auto first = large(0);
-    ASSERT_NIL(forwarder.write(first));
+    LargeFrames large;
+    large.write(forwarder, 1);
     ASSERT_AWAITED_SAME(server->started.load(), 1);
     constexpr size_t frames = 700;
-    for (size_t i = 1; i <= frames; i++) {
-        auto fr = large(i);
-        ASSERT_NIL(forwarder.write(fr));
-    }
+    large.write(forwarder, frames);
     server->allow(1000);
     ASSERT_AWAITED_SAME(server->written.load(), frames + 1);
-    // 2 MB of frames of 4 KB, and the frame that reaches it.
-    ASSERT_LE(server->most_uncommitted.load(), size_t{2048} * 1024 / 4000 + 1);
-    ASSERT_GT(server->most_uncommitted.load(), size_t{1024} * 1024 / 4000);
+    ASSERT_LE(server->most_uncommitted.load(), SLOW_COMMIT_FRAMES);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(budget->used(), 0);
     ASSERT_EQ(budget->held_sent(), 0);
 }
 
-/// @brief it should commit after 512 KB once the frames that all forwarders of a budget
-/// hold for a commit reach a share of it, so many fast tasks keep a bound.
+/// @brief it should send up to 2 MB between two commits while commits are slow, as a
+/// commit stops its sends, and 512 KB again once they are fast.
+TEST(ForwarderTest, CommitsLessOftenWhileCommitsAreSlow) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(10000);
+    server->commit_time = SLOW_COMMIT_TIME;
+    server->slow_commits = 2;
+    Forwarder forwarder(server, {.channels = {1}}, on_commit_clock(server));
+    LargeFrames().write(forwarder, 3 * SLOW_COMMIT_FRAMES);
+    ASSERT_NIL(forwarder.close());
+    // The forwarder learns from each commit how much to send before the next one.
+    const auto &sizes = server->commit_sizes;
+    ASSERT_GE(sizes.size(), 5);
+    ASSERT_LE(sizes[0], FAST_COMMIT_FRAMES);
+    for (const size_t i: {1, 2}) {
+        ASSERT_GT(sizes[i], SLOW_COMMIT_FRAMES / 2);
+        ASSERT_LE(sizes[i], SLOW_COMMIT_FRAMES);
+    }
+    ASSERT_LE(sizes[3], FAST_COMMIT_FRAMES);
+}
+
+/// @brief it should commit after 512 KB on a new Core writer, though the commits of the
+/// last one were slow, also the one that failed.
+TEST(ForwarderTest, CommitsSoonAfterAReopen) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(10000);
+    server->commit_time = SLOW_COMMIT_TIME;
+    server->lose_at_commit = 2;
+    auto cfg = on_commit_clock(server);
+    cfg.breaker = {.base_interval = x::telem::MILLISECOND};
+    Forwarder forwarder(server, {.channels = {1}}, cfg);
+    LargeFrames large;
+    large.write(forwarder, FAST_COMMIT_FRAMES + SLOW_COMMIT_FRAMES);
+    ASSERT_AWAITED_SAME(server->live_commits.load(), 2);
+    server->restore();
+    large.write(forwarder, SLOW_COMMIT_FRAMES);
+    ASSERT_AWAITED_AT_LEAST(server->live_commits.load(), 3);
+    ASSERT_NIL(forwarder.close());
+    const auto &sizes = server->commit_sizes;
+    ASSERT_GE(sizes.size(), 3);
+    ASSERT_GT(sizes[1], SLOW_COMMIT_FRAMES / 2);
+    ASSERT_GT(sizes[2], 0);
+    ASSERT_LE(sizes[2], FAST_COMMIT_FRAMES);
+}
+
+/// @brief it should commit after 512 KB, also while commits are slow, once the frames
+/// that all forwarders of a budget hold for a commit reach a share of it, so many fast
+/// tasks keep a bound.
 TEST(ForwarderTest, CommitsSoonerOnceAllForwardersReachTheShare) {
     // A share of 2 MB, of which a holds 1.6 MB.
     const auto budget = std::make_shared<Budget>(size_t{32} * 1024 * 1024);
@@ -1242,28 +1335,26 @@ TEST(ForwarderTest, CommitsSoonerOnceAllForwardersReachTheShare) {
     const auto second = std::make_shared<GatedFactory>();
     constexpr size_t held = 400;
     constexpr size_t frames = 500;
-    first->allow(held);
+    first->commit_time = SLOW_COMMIT_TIME;
+    second->commit_time = SLOW_COMMIT_TIME;
+    first->allow(FAST_COMMIT_FRAMES + held);
     second->allow(1000);
-    const ForwarderConfig cfg{.budget = budget, .commit_interval = x::telem::HOUR};
-    Forwarder a(first, {.channels = {1}}, cfg);
-    Forwarder b(second, {.channels = {1}}, cfg);
+    auto first_cfg = on_commit_clock(first);
+    auto second_cfg = on_commit_clock(second);
+    first_cfg.budget = budget;
+    second_cfg.budget = budget;
+    Forwarder a(first, {.channels = {1}}, first_cfg);
+    Forwarder b(second, {.channels = {1}}, second_cfg);
     x::defer::defer release([&first] { first->allow(1000); });
-    const auto write = [](Forwarder &forwarder, const size_t n) {
-        for (size_t i = 0; i < n; i++) {
-            auto fr = x::telem::Frame(
-                1,
-                x::telem::Series(std::vector<float>(1000, static_cast<float>(i)))
-            );
-            ASSERT_NIL(forwarder.write(fr));
-        }
-    };
-    // The write that waits for a credit shows that a decided not to commit.
-    write(a, held + 1);
-    ASSERT_AWAITED_SAME(first->started.load(), held + 1);
-    ASSERT_EQ(first->live_commits.load(), 0);
-    write(b, frames);
+    // a learns at its first commit that commits are slow. The write that waits for a
+    // credit then shows that a decided not to commit.
+    LargeFrames a_frames;
+    a_frames.write(a, FAST_COMMIT_FRAMES + held + 1);
+    ASSERT_AWAITED_SAME(first->started.load(), FAST_COMMIT_FRAMES + held + 1);
+    ASSERT_EQ(first->live_commits.load(), 1);
+    LargeFrames().write(b, frames);
     ASSERT_AWAITED_SAME(second->written.load(), frames);
-    ASSERT_LE(second->most_uncommitted.load(), size_t{512} * 1024 / 4000 + 1);
+    ASSERT_LE(second->most_uncommitted.load(), FAST_COMMIT_FRAMES);
     ASSERT_NIL(b.close());
     first->allow(1);
     ASSERT_NIL(a.close());
@@ -1274,28 +1365,30 @@ TEST(ForwarderTest, CommitsSoonerOnceAllForwardersReachTheShare) {
 /// allocates no frame while it sends the next one.
 TEST(ForwarderTest, GivesBackEachFrameOfAFullCommit) {
     const auto server = std::make_shared<GatedFactory>();
-    server->allow(5000);
-    Forwarder forwarder(server, {.channels = {1}}, {.commit_interval = x::telem::HOUR});
+    server->allow(10000);
+    server->commit_time = SLOW_COMMIT_TIME;
+    Forwarder forwarder(server, {.channels = {1}}, on_commit_clock(server));
+    LargeFrames large;
     size_t written = 0;
     size_t reused = 0;
     const auto write = [&] {
-        auto fr = x::telem::Frame(
-            1,
-            x::telem::Series(std::vector<float>(1000, static_cast<float>(written++)))
-        );
-        EXPECT_NIL(forwarder.write(fr));
-        if (fr.channels == nullptr) return false;
+        written++;
+        if (large.write(forwarder).channels == nullptr) return false;
         reused++;
         return true;
     };
-    while (server->live_commits.load() == 0) {
+    while (server->live_commits.load() < 2) {
         write();
         ASSERT_AWAITED_SAME(server->written.load(), written);
     }
+    // The first commit comes after at most FAST_COMMIT_FRAMES, so this waits for both.
+    ASSERT_AWAITED_AT_LEAST(
+        server->committed.load(),
+        FAST_COMMIT_FRAMES + SLOW_COMMIT_FRAMES / 2
+    );
     const auto sent = server->committed.load();
-    ASSERT_GT(sent, size_t{1024} * 1024 / 4000);
     // The forwarder thread gives the frames back when it waits for the next one. The
-    // last write above can already reuse one.
+    // writes above can already reuse some.
     ASSERT_TRUE(awaited([&] { return write(); }, "write()"));
     while (reused < sent && write()) {}
     ASSERT_EQ(reused, sent);
@@ -10589,6 +10682,231 @@ TEST(ForwarderTest, GoesOnWithNoSpoolAfterFramesThatAreTooLarge) {
     }
 }
 
+/// @brief adds channels 1 to 4 to fr, each with samples samples. Channels 1 and 2 are
+/// time group 0, and channels 3 and 4 are groups 1 and 2. The time of a group is its
+/// position plus 1.
+void fill_three_groups(x::telem::Frame &fr, const size_t samples) {
+    for (const synnax::channel::Key key: {1, 2, 3, 4})
+        fr.emplace(
+            key,
+            x::telem::Series(std::vector<float>(samples, static_cast<float>(key)))
+        );
+    for (std::uint32_t group = 0; group < 3; group++)
+        fr.emplace_time(group, x::telem::Series(x::telem::Timestamp(group + 1)));
+}
+
+/// @returns a new frame that fill_three_groups filled.
+x::telem::Frame three_groups(const size_t samples) {
+    x::telem::Frame fr(4);
+    fill_three_groups(fr, samples);
+    return fr;
+}
+
+/// @brief the config of a writer of three_groups.
+const synnax::framer::WriterConfig THREE_GROUPS{
+    .channels = {1, 2, 3, 4},
+    .time_groups = {{1, 2}, {3}, {4}},
+};
+
+/// @brief it should split a frame over the limit between its time groups, with as many
+/// whole groups in each frame as fit, and the time of each group in its frame.
+TEST(ForwarderTest, SplitsAFrameOverTheLimitBetweenItsTimeGroups) {
+    using Channels = std::vector<std::vector<synnax::channel::Key>>;
+    struct Case {
+        std::string name;
+        /// @brief the limit less the bytes of the samples that it has room for.
+        size_t samples;
+        Channels want;
+    };
+    // Each channel holds 1,000 samples of 4 bytes.
+    const std::vector<Case> cases{
+        {"every group fits", 4, {{1, 2, 3, 4}}},
+        {"two groups fit", 3, {{1, 2, 3}, {4}}},
+        {"one group fits", 2, {{1, 2}, {3, 4}}},
+        {"the first group does not fit", 1, {{1, 2}, {3}, {4}}},
+    };
+    for (const auto &c: cases) {
+        SCOPED_TRACE(c.name);
+        const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+        const auto
+            server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+                writes
+            );
+        Forwarder forwarder(
+            server,
+            THREE_GROUPS,
+            {.max_frame_size = c.samples * 4000 + 2000}
+        );
+        ASSERT_NIL(forwarder.write(three_groups(1000)));
+        ASSERT_NIL(forwarder.close());
+        EXPECT_EQ(forwarder.dropped().total(), 0);
+        Channels got;
+        for (const auto &fr: writes->snapshot()) {
+            got.push_back(*fr.channels);
+            for (const auto &[key, series]: fr) {
+                EXPECT_EQ(series.size(), 1000);
+                EXPECT_EQ(series.at<float>(0), static_cast<float>(key));
+                const std::uint32_t group = key < 3 ? 0 : key - 2;
+                const auto *time = fr.time(group);
+                ASSERT_NE(time, nullptr);
+                EXPECT_EQ(time->at<std::int64_t>(0), group + 1);
+            }
+            size_t groups = 0;
+            for (std::uint32_t group = 0; group < 3; group++)
+                if (fr.time(group) != nullptr) groups++;
+            EXPECT_EQ(fr.times->size(), groups);
+        }
+        EXPECT_EQ(got, c.want);
+    }
+}
+
+/// @brief writes fr to a new forwarder that splits it into single groups.
+/// @returns the channels and the time positions of each frame that the Core got.
+std::vector<std::pair<std::vector<synnax::channel::Key>, std::vector<std::uint32_t>>>
+split_write(x::telem::Frame &fr) {
+    const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        writes
+    );
+    Forwarder forwarder(server, THREE_GROUPS, {.max_frame_size = 1});
+    EXPECT_NIL(forwarder.write(fr));
+    EXPECT_NIL(forwarder.close());
+    EXPECT_EQ(forwarder.dropped().total(), 0);
+    std::vector<
+        std::pair<std::vector<synnax::channel::Key>, std::vector<std::uint32_t>>>
+        got;
+    for (const auto &w: writes->snapshot()) {
+        std::vector<std::uint32_t> times;
+        if (w.times != nullptr)
+            for (const auto &t: *w.times)
+                times.push_back(t.group);
+        got.emplace_back(*w.channels, times);
+    }
+    return got;
+}
+
+/// @brief it should leave only the groups that it did not take in a frame when a Core
+/// error stops it in the middle of a split, so a later writer loses and repeats none.
+/// The frame should then keep its group times when the caller fills it again.
+TEST(ForwarderTest, LeavesTheGroupsItDidNotTakeWhenItStopsInASplit) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto fr = three_groups(1);
+    {
+        // The write reads the clock when the first group in the queue paces the second.
+        Forwarder *stopping = nullptr;
+        const auto writer = std::this_thread::get_id();
+        Forwarder forwarder(
+            server,
+            THREE_GROUPS,
+            {.max_frame_size = 1, .clock = [&stopping, &server, writer] {
+                 if (std::this_thread::get_id() == writer && stopping != nullptr) {
+                     server->await_started(1);
+                     server->lose(x::errors::NOT_SUPPORTED);
+                     while (stopping->retry())
+                         std::this_thread::yield();
+                     stopping = nullptr;
+                 }
+                 return std::chrono::steady_clock::now();
+             }}
+        );
+        ASSERT_NIL(forwarder.opened());
+        stopping = &forwarder;
+        ASSERT_OCCURRED_AS(forwarder.write(fr), x::errors::NOT_SUPPORTED);
+        ASSERT_EQ(stopping, nullptr);
+        ASSERT_OCCURRED_AS(forwarder.close(), x::errors::NOT_SUPPORTED);
+        EXPECT_EQ(forwarder.dropped().total(), 1);
+    }
+    using Got = decltype(split_write(fr));
+    auto left = fr.shallow_copy();
+    EXPECT_EQ(split_write(left), (Got{{{3}, {1}}, {{4}, {2}}}));
+    fr.clear();
+    fill_three_groups(fr, 1);
+    EXPECT_EQ(split_write(fr), (Got{{{1, 2}, {0}}, {{3}, {1}}, {{4}, {2}}}));
+}
+
+/// @brief it should leave no groups in a frame that it split and then dropped, so the
+/// frame keeps its group times when the caller fills it again.
+TEST(ForwarderTest, KeepsTheTimesOfAFrameFilledAgainAfterItDropsASplit) {
+    const auto server = factory(
+        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
+    );
+    Forwarder forwarder(
+        server,
+        THREE_GROUPS,
+        {.budget = std::make_shared<Budget>(1),
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .max_frame_size = 1}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    auto fr = three_groups(1);
+    ASSERT_NIL(forwarder.write(fr));
+    EXPECT_EQ(forwarder.dropped().full, 3);
+    fr.clear();
+    fill_three_groups(fr, 1);
+    using Got = decltype(split_write(fr));
+    EXPECT_EQ(split_write(fr), (Got{{{1, 2}, {0}}, {{3}, {1}}, {{4}, {2}}}));
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should send a frame over the limit whole when its writer has no time
+/// groups, as nothing tells which channels share a time.
+TEST(ForwarderTest, KeepsAFrameOverTheLimitWithNoTimeGroupsWhole) {
+    const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        writes
+    );
+    Forwarder forwarder(server, {.channels = {1, 2}}, {.max_frame_size = 1});
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(1.0f));
+    fr.emplace(2, x::telem::Series(2.0f));
+    ASSERT_NIL(forwarder.write(fr));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(writes->size(), 1);
+    EXPECT_EQ(writes->snapshot()[0].size(), 2);
+}
+
+/// @brief it should split the channels that the task held along with the frame, so the
+/// spool keeps only those when the Core goes away before it takes the frame.
+TEST_F(ForwarderSpoolTest, SpoolsOnlyTheHeldChannelsOfASplitFrame) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto fr = three_groups(1);
+    const auto held = [](const std::uint32_t key) { return key != 2 && key != 4; };
+    {
+        Forwarder forwarder(
+            server,
+            THREE_GROUPS,
+            {.spool = this->spool,
+             .segment_header =
+                 [] {
+                     return std::pair<spool::Header, x::errors::Error>{
+                         {
+                             .cluster = x::uuid::create(),
+                             .channels = {1, 2, 3, 4},
+                             .data_types = std::vector(4, x::telem::FLOAT32_T),
+                             .time_groups = {{1, 2}, {3}, {4}},
+                         },
+                         x::errors::NIL,
+                     };
+                 },
+             .max_frame_size = 1}
+        );
+        ASSERT_NIL(forwarder.opened());
+        ASSERT_NIL(forwarder.write(fr, {.checked = true, .kept = fr.keep(held)}));
+        server->await_started(1);
+        server->lose();
+        ASSERT_NIL(forwarder.close());
+        EXPECT_EQ(forwarder.dropped().total(), 0);
+    }
+    std::vector<std::vector<synnax::channel::Key>> got;
+    for (const auto key: this->spool->segments()) {
+        const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
+        while (const auto next = ASSERT_NIL_P(reader->read()))
+            got.push_back(*next->channels);
+    }
+    EXPECT_EQ(got, (std::vector<std::vector<synnax::channel::Key>>{{1}, {3}}));
+}
+
 /// @brief it should drop only the frames that are too large for the Core from a run of
 /// frames that lack channels, which go to the Core together.
 TEST(ForwarderTest, DropsOnlyTheTooLargeFramesOfARunThatLacksChannels) {
@@ -12339,4 +12657,98 @@ TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
+namespace {
+/// @brief a Core that gives channel 1 to a writer named "holder" after each authority
+/// change that it confirms, or fails the change once lost.
+class ConfirmingFactory final : public ::driver::pipeline::WriterFactory {
+    class Writer final : public ::driver::pipeline::Writer {
+        ConfirmingFactory &factory;
+
+    public:
+        explicit Writer(ConfirmingFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            this->factory.ops.push_back("write");
+            return x::errors::NIL;
+        }
+
+        std::
+            pair<std::vector<x::control::State<synnax::channel::Key>>, x::errors::Error>
+            confirm_authority(const ::driver::pipeline::Authorities &) override {
+            this->factory.ops.push_back("confirm");
+            if (this->factory.lost) return {{}, freighter::UNREACHABLE};
+            return {
+                {{.subject = {.name = "holder"}, .resource = 1, .authority = 200}},
+                x::errors::NIL
+            };
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    const bool lost;
+    /// @brief the calls to the writer and on_holders, in order.
+    x::sync::List<std::string> ops;
+
+    explicit ConfirmingFactory(const bool lost): lost(lost) {}
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+
+    /// @returns a copy of ops.
+    [[nodiscard]] std::vector<std::string> calls() const {
+        const auto all = this->ops.snapshot();
+        return {all.begin(), all.end()};
+    }
+
+    /// @brief records the names of the holders in ops.
+    [[nodiscard]] OnHolders record() {
+        return [this](const auto &holders) {
+            for (const auto &state: holders)
+                this->ops.push_back(state.subject.name);
+        };
+    }
+};
+}
+
+/// @brief it should pass the holders on once the Core confirms an authority change, in
+/// order with the frames around it.
+TEST(ForwarderTest, GivesTheHoldersAfterAConfirmedAuthorityChange) {
+    const auto server = std::make_shared<ConfirmingFactory>(false);
+    Forwarder forwarder(server, {.channels = {1}});
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.set_authority(
+        {.keys = {1}, .authorities = {200}},
+        nullptr,
+        server->record()
+    ));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.close());
+    const std::vector<std::string> want{"write", "confirm", "holder", "write"};
+    ASSERT_EQ(server->calls(), want);
+}
+
+/// @brief it should give no holders when the Core is lost before it confirms.
+TEST(ForwarderTest, GivesNoHoldersWhenTheCoreIsLost) {
+    const auto server = std::make_shared<ConfirmingFactory>(true);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR}}
+    );
+    ASSERT_NIL(forwarder.set_authority(
+        {.keys = {1}, .authorities = {200}},
+        nullptr,
+        server->record()
+    ));
+    ASSERT_EVENTUALLY_EQ(server->ops.size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->calls(), std::vector<std::string>{"confirm"});
+}
 }

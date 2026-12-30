@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -19,11 +21,13 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/holders.h"
 #include "driver/common/write_task.h"
 #include "driver/ethercat/channel/channel.h"
 #include "driver/ethercat/engine/engine.h"
 #include "driver/ethercat/slaves.h"
 #include "driver/ethercat/steps.h"
+#include "driver/ethercat/telem/telem.h"
 
 namespace driver::ethercat {
 /// @brief configuration for EtherCAT write tasks.
@@ -113,24 +117,42 @@ class WriteTaskSink final : public common::Sink {
     WriteTaskConfig cfg;
     std::shared_ptr<engine::Engine> engine;
     std::unique_ptr<StartSteps> steps;
+    /// @brief the task that claims the outputs.
+    const synnax::task::Task task;
+    /// @brief the claims of every write task of the integration.
+    common::OutputClaims outputs;
+    /// @brief the claim on each output. Set on start and released on stop, after the
+    /// writer.
+    std::vector<std::unique_ptr<common::Holders::Claim>> claims;
     std::unique_ptr<engine::Engine::Writer> writer;
     /// @brief the arrival times of the next write.
     pipeline::ArrivalTimes times;
 
-public:
-    /// @param steps sends the steps of each start of the task.
-    explicit WriteTaskSink(
-        std::shared_ptr<engine::Engine> eng,
-        WriteTaskConfig cfg,
-        std::unique_ptr<StartSteps> steps = std::make_unique<StartSteps>()
-    ):
-        Sink(cfg.state_rate, cfg.output_channels(), cfg.data_saving_disabled),
-        cfg(std::move(cfg)),
-        engine(std::move(eng)),
-        steps(std::move(steps)) {}
+    /// @brief claims each output of the task by its slave and address. It claims all of
+    /// them or none.
+    x::errors::Error claim_outputs() {
+        std::vector<std::unique_ptr<common::Holders::Claim>> taken;
+        for (const auto &out: this->cfg.outputs) {
+            const auto address = telem::format_index_sub_index(
+                out->entry.index,
+                out->entry.sub_index
+            );
+            auto [claims, err] = this->outputs.claim(
+                this->task,
+                out->slave.value().to_string(),
+                out->slave_name,
+                {{.key = address, .name = "entry " + address}}
+            );
+            if (err) return err;
+            std::ranges::move(claims, std::back_inserter(taken));
+        }
+        this->claims = std::move(taken);
+        return x::errors::NIL;
+    }
 
+    /// @brief finds the slaves on the bus and opens the writer of the outputs.
     x::errors::Error
-    start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
+    open_writer(const std::string &cmd_key, x::breaker::Breaker &cancel) {
         const auto start = this->engine->begin_start(
             cancel,
             this->steps->begin(cmd_key)
@@ -159,8 +181,39 @@ public:
         return x::errors::NIL;
     }
 
+public:
+    /// @param task the task that claims the outputs while the sink runs.
+    /// @param outputs the claims of every write task of the integration.
+    /// @param steps sends the steps of each start of the task.
+    explicit WriteTaskSink(
+        std::shared_ptr<engine::Engine> eng,
+        WriteTaskConfig cfg,
+        synnax::task::Task task,
+        common::OutputClaims outputs,
+        std::unique_ptr<StartSteps> steps = std::make_unique<StartSteps>()
+    ):
+        Sink(cfg.state_rate, cfg.output_channels(), cfg.data_saving_disabled),
+        cfg(std::move(cfg)),
+        engine(std::move(eng)),
+        steps(std::move(steps)),
+        task(std::move(task)),
+        outputs(std::move(outputs)) {}
+
+    /// @returns the error of common::OutputClaims::claim when another task holds an
+    /// output.
+    x::errors::Error
+    start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
+        if (auto err = this->claim_outputs()) return err;
+        if (auto err = this->open_writer(cmd_key, cancel)) {
+            this->claims.clear();
+            return err;
+        }
+        return x::errors::NIL;
+    }
+
     x::errors::Error stop() override {
         this->writer.reset();
+        this->claims.clear();
         return x::errors::NIL;
     }
 

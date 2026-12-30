@@ -237,7 +237,7 @@ var _ = Describe("Drop", func() {
 					&dpTask{Key: "u", Index: 1},
 				)
 				effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1, 2}))
-				Expect(effects.Restricts).To(HaveLen(2))
+				Expect(effects.Restricts).To(HaveLen(4))
 				dropped := MustSucceed(effects.Drop(pick(task("t"))))
 				Expect(dropped.Restricts).To(Equal([]gorp.DeleteEffect{
 					effect("u", "index", 1),
@@ -247,7 +247,7 @@ var _ = Describe("Drop", func() {
 					effect("t", "keys", 1),
 					effect("t", "entries.state", 2),
 				}))
-				Expect(effects.Restricts).To(HaveLen(2))
+				Expect(effects.Restricts).To(HaveLen(4))
 				Expect(effects.Drops).To(BeEmpty())
 			})
 

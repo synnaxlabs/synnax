@@ -187,7 +187,6 @@ const createLabJack = async (rackKey: rack.Key) =>
     serial: Math.floor(Math.random() * 0xfffffffe) + 1,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
 
 type LabJack = Awaited<ReturnType<typeof createLabJack>>;
@@ -453,6 +452,99 @@ describe("channel explorer", () => {
       await screen.findByText("Select 1 channel");
       for (const item of ["Delete", "Rename", "Move to folder"])
         expect(screen.queryByText(item)).toBeNull();
+    });
+
+    describe("Download data", () => {
+      interface Stored {
+        a: channel.Channel;
+        b: channel.Channel;
+        /** Has no samples that a file can hold. */
+        live: channel.Channel;
+        apart: channel.Channel;
+        folder: group.Group;
+      }
+
+      const createStored = async (): Promise<Stored> => {
+        const folder = await createChannelGroup(client);
+        const dataType = DataType.FLOAT32;
+        const [a, b, live, apart] = await client.channels.create([
+          { name: uniqueName("a"), dataType, group: folder.key },
+          { name: uniqueName("b"), dataType, group: folder.key },
+          { name: uniqueName("live"), dataType, group: folder.key, virtual: true },
+          { name: uniqueName("apart"), dataType },
+        ]);
+        return { a, b, live, apart, folder };
+      };
+
+      /** Picks the item of the group, and expects the dialog on its channels. */
+      const expectDownload = async (
+        heading: HTMLElement,
+        name: string,
+        selected: number,
+      ): Promise<void> => {
+        fireEvent.contextMenu(heading);
+        fireEvent.click(await screen.findByText("Download data"));
+        await screen.findByText(`Download data for ${name}`);
+        await screen.findByText(`${selected} selected`);
+      };
+
+      it("should download the channels of a folder", async () => {
+        const { a, b, live, apart, folder } = await createStored();
+        await renderExplorer(await createViewOf("folder", [a, b, live, apart]));
+        await expectDownload(await findHeading(folder.name, 3), folder.name, 2);
+      });
+
+      it("should download the channels of a device", async () => {
+        const { a, b, live, apart } = await createStored();
+        const { device } = await createRead([
+          [a, "AIN0"],
+          [b, "AIN1"],
+          [live, "AIN2"],
+        ]);
+        await renderExplorer(await createViewOf("device", [a, b, live, apart]));
+        await expectDownload(await findHeading(device.name, 3), device.name, 2);
+      });
+
+      it("should download the channels of a task", async () => {
+        const { a, b, live, apart } = await createStored();
+        const { tsk } = await createRead([
+          [a, "AIN0"],
+          [b, "AIN1"],
+          [live, "AIN2"],
+        ]);
+        await renderExplorer(await createViewOf("task", [a, b, live, apart]));
+        await expectDownload(await findHeading(tsk.name, 3), tsk.name, 2);
+      });
+
+      it("should count the channels of a group that has no name of its own", async () => {
+        const { a, apart } = await createStored();
+        await renderExplorer(await createViewOf("folder", [a, apart]));
+        await expectDownload(await findHeading("No folder", 1), "1 channel", 1);
+      });
+
+      it("should download only the channels that a search leaves in the group", async () => {
+        const { a, b, folder } = await createStored();
+        await renderExplorer(await createViewOf("folder", [a, b]));
+        await findHeading(folder.name, 2);
+        search(a.name);
+        await expectDownload(await findHeading(folder.name, 1), folder.name, 1);
+      });
+
+      it("should download the channels of a closed group", async () => {
+        const { a, b, folder } = await createStored();
+        await renderExplorer(await createViewOf("folder", [a, b]));
+        fireEvent.click(await findHeading(folder.name, 2));
+        await waitFor(() => expect(listed()).toEqual([]));
+        await expectDownload(await findHeading(folder.name, 2), folder.name, 2);
+      });
+
+      it("should leave the item out when a file can hold none of the channels", async () => {
+        const { live, folder } = await createStored();
+        await renderExplorer(await createViewOf("folder", [live]));
+        fireEvent.contextMenu(await findHeading(folder.name, 1));
+        await screen.findByText("Select 1 channel");
+        expect(screen.queryByText("Download data")).toBeNull();
+      });
     });
   });
 

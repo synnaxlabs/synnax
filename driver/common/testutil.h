@@ -37,6 +37,9 @@ class SeveritySink final : public absl::LogSink {
 public:
     SeveritySink() { absl::AddLogSink(this); }
 
+    SeveritySink(const SeveritySink &) = delete;
+    SeveritySink &operator=(const SeveritySink &) = delete;
+
     ~SeveritySink() override { absl::RemoveLogSink(this); }
 
     void Send(const absl::LogEntry &entry) override {
