@@ -245,6 +245,13 @@ The agent deploy skips a stopped runner that AWS has no capacity to start, spot 
 on-demand, and puts a warning on the run. That runner updates its agent when it starts,
 but it keeps its old start scripts and services until a later agent deploy reaches it.
 
+On Ubuntu, `runner-updates.service` runs `security_updates.py` at boot, once a day at
+most, and the GitHub runner starts after it. The package timers of Ubuntu stay masked,
+because they fire minutes after a boot, during a job. A run stops after 90 s and goes on
+at the next boot. Packages from outside Ubuntu, such as Docker and LLVM, never change.
+`uv run updates_check.py` lists the runners that are behind, stopped ones included, from
+the reports in SSM Compliance.
+
 A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
 instance the `RunnerAgent` tag, with the name its agent reports under as the value. It
 needs no `STARTS` entry. The deploy never stops its agent and never starts the host.
