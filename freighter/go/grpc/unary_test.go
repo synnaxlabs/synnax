@@ -285,7 +285,8 @@ var _ = Describe("Unary request", func() {
 				grpc.ForceCodecV2(rawCodec{}),
 			)
 			Expect(status.Code(err)).To(Equal(code))
-			Expect(seen).To(Receive(WithTransform(status.Code, Equal(code))))
+			// gRPC answers the client before the middleware gets the error.
+			Eventually(seen).Should(Receive(WithTransform(status.Code, Equal(code))))
 		},
 		Entry("over the size limit", make([]byte, 1<<10+1), codes.ResourceExhausted),
 		Entry("not a protobuf message", []byte{0xff}, codes.Internal),
