@@ -20,7 +20,6 @@ import (
 	"sync"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
@@ -1069,23 +1068,30 @@ func (s *Service) checkedModuleKey(
 	)
 }
 
-// programChannels returns the channels of each node, function, and declared stage and
-// sequence of program. For a graph, only its functions and declarations count: the node
-// configs reference their own channels.
+// programChannels returns the channels of each node, function, declared stage and
+// sequence, and top-level name for a channel of program. For a graph, only its
+// functions
+// and declarations count: the node configs reference their own channels.
 func programChannels(program ir.IR, graph bool) []types.Channels {
-	// A body that no line uses has no node, so its symbol holds its channels.
+	// A body or a name for a channel that no line uses has no node, so its symbol holds
+	// its channels.
 	var bodies []*symbol.Symbol
+	names := types.NewChannels()
 	if program.Symbols != nil {
-		bodies = lo.Filter(
-			program.Symbols.Children(),
-			func(s *symbol.Symbol, _ int) bool { return s.IsTemplate() },
-		)
+		for _, s := range program.Symbols.Children() {
+			if s.IsTemplate() {
+				bodies = append(bodies, s)
+			} else if s.Type.Kind == types.KindChan && s.SourceID != nil {
+				names.Read[uint32(*s.SourceID)] = s.Name
+			}
+		}
 	}
 	held := make(
 		[]types.Channels,
 		0,
-		len(program.Nodes)+len(program.Functions)+len(bodies),
+		len(program.Nodes)+len(program.Functions)+len(bodies)+1,
 	)
+	held = append(held, names)
 	if !graph {
 		for i := range program.Nodes {
 			held = append(held, program.Nodes[i].Channels)
