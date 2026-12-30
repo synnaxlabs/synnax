@@ -13,20 +13,16 @@ import { tokens } from "@/index";
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-/** The surfaces that show Arc code in each theme. */
+/** The backgrounds of Arc code in each theme, without selected text. */
 const SURFACES = {
   light: {
     "the Console editor": "#fdfdff",
     "a code block": "#f6f7f9",
-    "a selection in the Console": "#add6ff",
-    "a selection without the focus": "#e5ebf1",
   },
   dark: {
     "the Console editor": "#040506",
     "a code block": "#0a0b0d",
     "the marked line of the website": "#132034",
-    "a selection in the Console": "#264f78",
-    "a selection without the focus": "#3a3d41",
   },
 };
 

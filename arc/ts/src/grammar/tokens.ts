@@ -8,16 +8,16 @@
 // included in the file licenses/APL.txt.
 
 // Token types that share a color read as one group in the editor. Every color reads at
-// 4.5:1 on each surface that shows Arc code. A selection in the Console is the hardest.
+// 4.5:1 on the backgrounds of Arc code, though not on selected text.
 const COLORS = {
   text: { dark: "#dadada", light: "#292929" },
-  comment: { dark: "#b6becd", light: "#535a68" },
-  keyword: { dark: "#fea5b6", light: "#b11442" },
-  body: { dark: "#d8acff", light: "#7b11e5" },
-  function: { dark: "#a8bbfe", light: "#2955b2" },
-  type: { dark: "#57d1b7", light: "#006657" },
-  channel: { dark: "#61c9fd", light: "#03608a" },
-  constant: { dark: "#9fca80", light: "#016901" },
+  comment: { dark: "#7F8794", light: "#6B7281" },
+  keyword: { dark: "#ED4979", light: "#B92048" },
+  body: { dark: "#A662FF", light: "#903AFF" },
+  function: { dark: "#627BFF", light: "#3470CC" },
+  type: { dark: "#4EC9B0", light: "#01806E" },
+  channel: { dark: "#61AFEF", light: "#0076BC" },
+  constant: { dark: "#98C379", light: "#008400" },
 };
 
 /**
