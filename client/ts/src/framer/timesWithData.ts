@@ -29,7 +29,7 @@ export const timesWithData = async (
   project?: project.Lookup,
 ): Promise<TimeRange[]> => {
   checkNoTime([lookup]);
-  const [{ key }] = await retrieveChannels([lookup], project);
+  const [{ key }] = await retrieveChannels([lookup], { project });
   const { timeRanges } = await client.send(
     "/frame/times-with-data",
     { key, bounds: new TimeRange(tr) },

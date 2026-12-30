@@ -787,23 +787,27 @@ var _ = Describe("Layer", func() {
 		})
 	})
 
-	It("Should refuse a framer writer on a change channel", func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		var ch channel.Channel
-		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchNames("sy_range_set")).
-			Entry(&ch).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-			Keys:           channel.Keys{ch.Key()},
-			Start:          telem.SecondTS,
-			ControlSubject: testSubject,
-		})).Error().To(MatchError(fmt.Sprintf(
-			"channel %d holds changes that only the Core writes: validation error",
-			ch.Key(),
-		)))
-	})
+	DescribeTable("Should refuse a framer writer on a channel that the Core publishes",
+		func(ctx SpecContext, name string) {
+			node := testutil.NewNode(ctx)
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			var ch channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchNames(name)).
+				Entry(&ch).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.SecondTS,
+				ControlSubject: testSubject,
+			})).Error().To(MatchError(fmt.Sprintf(
+				"channel %d holds changes that only the Core writes: validation error",
+				ch.Key(),
+			)))
+		},
+		Entry("of a table", "sy_range_set"),
+		Entry("of an observable", "sy_control"),
+	)
 
 	It("Should delete a stored snapshot task", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)

@@ -57,7 +57,7 @@ var _ = Describe("Channel", func() {
 	)
 
 	It(
-		"Should give the distribution layer its key, name, type, storage, and unit",
+		"Should give the distribution layer its key, name, type, storage, and units",
 		func() {
 			ch := virtual
 			ch.Unit, ch.Units = 2, map[v3.UnitKey]string{0: "psi", 2: "bar"}
@@ -67,7 +67,9 @@ var _ = Describe("Channel", func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Unit:     2,
+				Units:    map[uint16]string{0: "psi", 2: "bar"},
 			}))
+			Expect(virtual.Distribution().Units).To(BeNil())
 		},
 	)
 

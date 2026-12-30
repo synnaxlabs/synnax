@@ -106,7 +106,8 @@ protected:
     synnax::channel::Channel cmd_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch_2"),
         .data_type = x::telem::FLOAT64_T,
-        .is_virtual = true
+        .is_virtual = true,
+        .unit = "psi"
     };
 
     void parse_config() {
@@ -1000,8 +1001,8 @@ std::unique_ptr<WriteTaskSink<T>> create_sink(
 }
 }
 
-/// @brief it should give each output its command channel, the name of the channel, and
-/// the data type that the hardware takes.
+/// @brief it should give each output its command channel, the name and the unit of the
+/// channel, and the data type that the hardware takes.
 TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
     parse_config();
     const auto outs = cfg->output_channels(x::telem::FLOAT64_T);
@@ -1012,6 +1013,8 @@ TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
         });
         ASSERT_NE(out, outs.end());
         EXPECT_EQ(out->name, cmd.name);
+        EXPECT_EQ(out->unit.text, cmd.unit);
+        EXPECT_EQ(out->unit.key, cmd.unit_key);
         EXPECT_EQ(out->data_type, x::telem::FLOAT64_T);
     }
 }

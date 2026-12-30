@@ -87,6 +87,19 @@ describe("shiki", () => {
       expect(html).toContain(`color:${color(tokens.keyword)}">return</span>`);
     });
 
+    it.each(["// Note", "/* Note */"])(
+      "should color the Arc comment %s with the Console palette",
+      async (code) => {
+        const html = (await highlighter([grammar]))(code, "arc");
+        expect(html).toContain(`color:${color(tokens.comment)}">${code}</span>`);
+      },
+    );
+
+    it("should leave the comments of other languages to CSS", async () => {
+      const html = (await highlighter(["python"]))("# Note", "python");
+      expect(html).toContain('color:var(--astro-code-token-comment)"># Note</span>');
+    });
+
     it("should leave other languages on the CSS variable theme", async () => {
       const render = await highlighter(["python"]);
       const html = render("def f():\n    return 1", "python");

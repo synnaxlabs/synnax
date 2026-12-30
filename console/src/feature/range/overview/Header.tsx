@@ -165,7 +165,7 @@ const More = (props: MoreProps): ReactElement => (
     >
       <Icon.KebabMenu />
     </Dialog.Trigger>
-    <Menu.Dialog>
+    <Menu.Dialog aria-label="Range actions">
       <MoreMenu {...props} />
     </Menu.Dialog>
   </Dialog.Frame>

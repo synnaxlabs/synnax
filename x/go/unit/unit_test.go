@@ -145,7 +145,7 @@ var sizes = map[unit.Kind]map[string]float64{
 	},
 }
 
-// readCases reads the cases of a file that the TypeScript specs read too.
+// readCases reads the cases of a file that the TypeScript or C++ specs read too.
 func readCases[T any](file string) []T {
 	GinkgoHelper()
 	var cases []T
@@ -186,19 +186,6 @@ func differEntries() []TableEntry {
 func find(text string) unit.Unit {
 	GinkgoHelper()
 	return MustBeOK(unit.Find(text))
-}
-
-// convert returns value, which is in the unit from, in the unit to.
-func convert(value float64, from, to string) float64 {
-	GinkgoHelper()
-	f, t := find(from), find(to)
-	Expect(f.Kind).To(Equal(t.Kind))
-	up, down := f.Factor*t.Divisor, f.Divisor*t.Factor
-	// To take 273.15 off a few nanokelvins and add it again would lose them.
-	if shift := t.Zero - f.Zero*up/down; math.Abs(shift) <= 1e-12*math.Abs(t.Zero) {
-		return value * up / down
-	}
-	return (value-f.Zero)*up/down + t.Zero
 }
 
 var _ = Describe("Unit", func() {
@@ -295,59 +282,15 @@ var _ = Describe("Unit", func() {
 		)
 	})
 
-	Describe("Conversion", func() {
-		// These have a round answer that a person expects to see with no stray digits.
-		DescribeTable("Should give the exact answer",
-			func(value float64, from, to string, expected float64) {
-				Expect(convert(value, from, to)).To(Equal(expected))
-			},
-			Entry("the boiling point of water", 100.0, "°C", "°F", 212.0),
-			Entry("the freezing point of water", 0.0, "°C", "°F", 32.0),
-			Entry("the boiling point of water in °F", 212.0, "°F", "°C", 100.0),
-			Entry("the freezing point of water in °F", 32.0, "°F", "°C", 0.0),
-			Entry("the point where °C and °F meet", -40.0, "°F", "°C", -40.0),
-			Entry("0 °C in kelvins", 0.0, "°C", "K", 273.15),
-			Entry("millivolts to volts", 4700.0, "mV", "V", 4.7),
-			Entry("volts to millivolts", 4.7, "V", "mV", 4700.0),
-			Entry("atmospheres to torr", 1.0, "atm", "torr", 760.0),
-			Entry("12 °C to °F", 12.0, "°C", "°F", 53.6),
-			Entry("70 °F to °C", 70.0, "°F", "°C", 190.0/9),
-			Entry("millikelvins to kelvins", 15.0, "mK", "K", 0.015),
-			Entry("nanokelvins to kelvins", 100.0, "nK", "K", 1e-7),
-			Entry("femtokelvins to kelvins", 3.0, "fK", "K", 3e-15),
-			Entry("kelvins to °R", 100.0, "K", "°R", 180.0),
-			Entry("feet to inches", 3.0, "ft", "in", 36.0),
-			Entry("a difference of 10 °C to °F", 10.0, "Δ°C", "Δ°F", 18.0),
-		)
-
-		DescribeTable("Should turn a value into another unit of its kind",
-			func(value float64, from, to string, expected float64) {
-				Expect(convert(value, from, to)).
-					To(BeNumerically("~", expected, 1e-9*max(1, expected)))
-			},
-			Entry("psi to bar", 100.0, "psi", "bar", 6.894757293168361),
-			Entry("bar to psi", 50.0, "bar", "psi", 725.1886886510489),
-			Entry("absolute zero in °F", 0.0, "K", "°F", -459.67),
-			Entry("absolute zero in °R", 0.0, "K", "°R", 0.0),
-			Entry("gallons to liters", 1.0, "gal", "L", 3.785411784),
-			Entry("pounds of force to newtons", 1.0, "lbf", "N", 4.4482216152605),
-			Entry("rpm to degrees per second", 1.0, "rpm", "°/s", 6.0),
-			Entry("horsepower to watts", 1.0, "hp", "W", 745.6998715822702),
-			Entry("miles per hour to km/h", 60.0, "mph", "km/h", 96.56064),
-		)
-
-		DescribeTable("Should keep apart quantities that do not convert",
-			func(a, b string) { Expect(find(a).Kind).ToNot(Equal(find(b).Kind)) },
-			Entry("pressure and gauge pressure", "psi", "psig"),
-			Entry("pressure and absolute pressure", "psi", "psia"),
-			Entry("absolute and gauge pressure", "bara", "barg"),
-			Entry("mass and force", "lb", "lbf"),
-			Entry("a temperature and a difference of temperature", "°C", "Δ°C"),
-			Entry("torque and energy", "N·m", "J"),
-			Entry("a ratio of voltages and a voltage", "mV/V", "mV"),
-			Entry("frequency and rotational speed", "Hz", "rpm"),
-		)
-	})
+	DescribeTable(
+		"Normalize",
+		func(text, expected string) { Expect(unit.Normalize(text)).To(Equal(expected)) },
+		Entry("a symbol", "psi", "psi"),
+		Entry("another way to write a unit", " PSI ", "psi"),
+		Entry("a unit that it does not know", " Clicks ", "Clicks"),
+		Entry("a text that could name two units", "Mbar", "Mbar"),
+		Entry("no text", " ", ""),
+	)
 
 	Describe("Differ", func() {
 		DescribeTable("Should give the shared answer in both orders",

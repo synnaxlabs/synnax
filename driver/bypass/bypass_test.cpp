@@ -271,14 +271,13 @@ TEST(BusTest, GivesAGroupedFrameItsPublishTime) {
     bus.publish(timed({1}, {0}, 1, 100), *origin);
     const auto after = std::chrono::steady_clock::now();
     for (const auto &sub: {copied, moved}) {
-        x::telem::Frame r;
-        std::chrono::steady_clock::time_point at;
-        ASSERT_TRUE(sub->try_pop(r, at));
-        EXPECT_GE(at, before);
-        EXPECT_LE(at, after);
-        ASSERT_NE(time_of(r, 0), nullptr);
+        Delivery next;
+        ASSERT_TRUE(sub->try_pop(next));
+        EXPECT_GE(next.at, before);
+        EXPECT_LE(next.at, after);
+        ASSERT_NE(time_of(next.frame, 0), nullptr);
         EXPECT_EQ(
-            time_of(r, 0)->series.at<x::telem::Timestamp>(0),
+            time_of(next.frame, 0)->series.at<x::telem::Timestamp>(0),
             x::telem::Timestamp(100)
         );
     }
@@ -696,9 +695,8 @@ TEST(BusTest, GivesALateFrameTheTimeOfItsWrite) {
     auto sub = bus.subscribe({1});
     const auto written = std::chrono::steady_clock::now() - std::chrono::seconds(1);
     bus.publish(frame_of(1), *origin, written);
-    x::telem::Frame r;
-    std::chrono::steady_clock::time_point at;
-    ASSERT_TRUE(sub->try_pop(r, at));
-    ASSERT_EQ(at, written);
+    Delivery next;
+    ASSERT_TRUE(sub->try_pop(next));
+    ASSERT_EQ(next.at, written);
 }
 }
