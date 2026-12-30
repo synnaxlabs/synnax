@@ -11,7 +11,7 @@
 
 /* The labels fold into a count, then go, before the name of the range truncates. */
 .pluto-range__labels {
-    flex-shrink: 1000;
+    flex-shrink: 100000;
     justify-content: flex-end;
     margin-left: auto;
 
