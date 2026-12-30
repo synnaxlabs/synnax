@@ -1,0 +1,7 @@
+---
+section: patch
+---
+
+- An Arc function does not run in a cycle where one of its arguments has a runtime
+  error, such as an integer division by zero. Before, `set_authority` and the other
+  functions of the standard library ran with 0 or an empty string for that argument.

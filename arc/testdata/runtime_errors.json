@@ -1,5 +1,6 @@
 {
   "prelude": [
+    "import math",
     "func join(o f64) {v f64} f64 {",
     "    return v * 1000.0 + o",
     "}",
@@ -38,6 +39,12 @@
       "source": ["%x% -> size(s=label(%x%)) -> %out%"],
       "inputs": [[5], [0], [10]],
       "expected": [[5003], [], [10003]]
+    },
+    {
+      "name": "an argument of a standard library function",
+      "source": ["%x% -> math.avg(count=10 / i64(%x%)) -> %out%"],
+      "inputs": [[10], [0], [10]],
+      "expected": [[10], [], [10]]
     }
   ]
 }

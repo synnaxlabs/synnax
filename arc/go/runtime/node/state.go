@@ -12,6 +12,7 @@ package node
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
@@ -113,6 +114,7 @@ func (s *ProgramState) bindInput(key string, p types.Param) input {
 		src := ir.Handle{Node: p.Type.Name, Param: ir.DefaultOutputParam}
 		return input{
 			reference: true,
+			computed:  !s.isVariable(src.Node),
 			source:    s.outputs[src],
 			rearm:     s.rearmRule(key, src.Node),
 		}
@@ -173,11 +175,10 @@ func (s *ProgramState) appendTriggerInputs(nd *State, n ir.Node) {
 // Register reads re-arm on fresh values; deref reads on post-entry values; self-write
 // feeders on Reset only.
 func (s *ProgramState) rearmRule(key, source string) rearmRule {
-	srcNode, found := s.ir.Nodes.Find(source)
-	if !found ||
-		(srcNode.Type != "variable" && srcNode.Type != "stateful_variable") {
+	if !s.isVariable(source) {
 		return rearmAlways
 	}
+	srcNode := s.ir.Nodes.Get(source)
 	if s.hasEdge(key, srcNode.Key) {
 		return rearmOnReset
 	}
@@ -185,6 +186,12 @@ func (s *ProgramState) rearmRule(key, source string) rearmRule {
 		return rearmOnArrival
 	}
 	return rearmOnFresh
+}
+
+// isVariable reports whether the node at key holds a variable.
+func (s *ProgramState) isVariable(key string) bool {
+	n, found := s.ir.Nodes.Find(key)
+	return found && (n.Type == "variable" || n.Type == "stateful_variable")
 }
 
 // writesVarRef reports whether the node feeds a variable it reads by var ref.
@@ -213,6 +220,9 @@ type input struct {
 	// reference marks a channel or variable reference. It carries no data series and
 	// never gates execution.
 	reference bool
+	// computed marks a reference to a node that computes the argument of a call, not to
+	// a variable.
+	computed bool
 	// literal marks an input fed by a configured value rather than an edge. A
 	// configured value has no time of its own.
 	literal bool
@@ -368,6 +378,23 @@ func (s *State) RefreshInputs() (recalculate bool) {
 // InputStale reports whether the input at paramIndex was consumed by an earlier run.
 func (s *State) InputStale(paramIndex int) bool {
 	return paramIndex >= 0 && paramIndex < len(s.inputs) && s.inputs[paramIndex].stale
+}
+
+// hasComputedArgument reports whether a node computes an argument of this node.
+func (s *State) hasComputedArgument() bool {
+	return slices.ContainsFunc(s.inputs, func(in input) bool { return in.computed })
+}
+
+// argumentsReady reports whether each computed argument has a value. An argument has
+// none after a runtime error in the node that computes it.
+func (s *State) argumentsReady() bool {
+	for i := range s.inputs {
+		in := &s.inputs[i]
+		if in.computed && in.source != nil && in.source.data.Len() == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // RefSourced reports whether the reference input at paramIndex is edge-fed.

@@ -71,4 +71,28 @@ TEST(RuntimeErrorsTest, GivesTheResultsOfTheGoRuntime) {
         }
     }
 }
+
+/// @brief it should not change the authority when the argument has a runtime error.
+TEST(RuntimeErrorsTest, KeepsTheAuthorityOnAnArgumentWithAnError) {
+    const auto client = new_test_client();
+    const testutil::Channels channels(
+        client,
+        {{"x", x::telem::FLOAT64_T}, {"out", x::telem::FLOAT64_T}}
+    );
+    testutil::Harness harness(
+        client,
+        channels.substitute(
+            "u8(%x%) -> set_authority(value=100 / u8(%x%), channel=%out%)"
+        )
+    );
+    harness.ingest(channels.key("x"), x::telem::Series(0.0));
+    harness.tick(x::telem::MILLISECOND);
+    EXPECT_TRUE(harness.flush_authority().empty());
+    harness.drain();
+    harness.ingest(channels.key("x"), x::telem::Series(5.0));
+    harness.tick(2 * x::telem::MILLISECOND);
+    const auto changes = harness.flush_authority();
+    ASSERT_EQ(changes.size(), 1);
+    EXPECT_EQ(changes[0].authority, 20);
+}
 }

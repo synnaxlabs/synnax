@@ -77,4 +77,22 @@ var _ = Describe("Runtime errors in an argument", func() {
 			return Entry(p.Name, p)
 		}),
 	)
+
+	It("Should not change the authority on an argument with an error", func(
+		ctx SpecContext,
+	) {
+		h := newFlowHarness(
+			ctx,
+			"u8(x) -> set_authority(value=100 / u8(x), channel=out)",
+			telem.Float64T,
+			telem.Float64T,
+		)
+		defer h.Close(ctx)
+		h.Step(ctx, 100, telem.NewSeriesV(0.0))
+		Expect(h.FlushAuthority()).To(BeEmpty())
+		h.Step(ctx, 100, telem.NewSeriesV(5.0))
+		changes := h.FlushAuthority()
+		Expect(changes).To(HaveLen(1))
+		Expect(changes[0].Authority).To(Equal(uint8(20)))
+	})
 })
