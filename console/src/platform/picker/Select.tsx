@@ -15,7 +15,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select as Base } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Flux } from "@synnaxlabs/pluto";
@@ -240,7 +239,6 @@ export const Select = <E extends Entry>(props: SelectProps<E>): ReactElement => 
             footer={
               (handleCreate != null || selection.allowNone) && (
                 <>
-                  <Menu.Divider />
                   {handleCreate != null && (
                     <Base.CreateItem<string, E>
                       resourceName={resourceName}

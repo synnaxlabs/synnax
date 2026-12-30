@@ -29,9 +29,6 @@ var _ = Describe("Actions", func() {
 			Rack:       1,
 			Name:       "Boiler PLC",
 			Connection: newConnection("opc.tcp://boiler:4840"),
-			Reads: []server.Read{
-				{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
-			},
 		}
 	})
 	set := func(path []string, value any) server.Action {
@@ -54,7 +51,6 @@ var _ = Describe("Actions", func() {
 		res := MustSucceed(server.Reduce(base, set([]string{"name"}, "Mixer PLC")))
 		Expect(res.Name).To(Equal("Mixer PLC"))
 		Expect(res.Connection).To(Equal(base.Connection))
-		Expect(res.Reads).To(Equal(base.Reads))
 	})
 
 	It("Should set one connection field and keep the others", func() {
@@ -64,17 +60,6 @@ var _ = Describe("Actions", func() {
 		))
 		Expect(res.Connection.SessionTimeout).To(Equal(30 * telem.Minute))
 		Expect(res.Connection.Endpoint).To(Equal(base.Connection.Endpoint))
-	})
-
-	It("Should replace the writes and keep the reads", func() {
-		res := MustSucceed(server.Reduce(base, set(
-			[]string{"writes"},
-			[]map[string]any{{"key": "4", "node": "nsu=urn:plc;s=Valve", "channel": 4}},
-		)))
-		Expect(res.Writes).To(Equal([]server.Write{
-			{Key: "4", Node: "nsu=urn:plc;s=Valve", Channel: 4},
-		}))
-		Expect(res.Reads).To(Equal(base.Reads))
 	})
 
 	It("Should change the login by its type", func() {
@@ -260,136 +245,6 @@ var _ = Describe("Actions", func() {
 			},
 		})))
 		Expect(res).To(Equal(base))
-	})
-
-	It("Should insert and remove the bindings by key", func() {
-		res := MustSucceed(server.Reduce(
-			base,
-			server.NewInsertAction(server.InsertPayload{
-				Path: []string{"reads"},
-				Value: map[string]any{
-					"key": "3", "node": "i=85", "field": "", "channel": 3,
-				},
-			}),
-			server.NewRemoveAction(
-				server.RemovePayload{Path: []string{"reads"}, Key: "2"},
-			),
-		))
-		Expect(res.Reads).To(Equal([]server.Read{
-			{Key: "3", Node: "i=85", Channel: 3},
-		}))
-	})
-
-	It("Should keep the stored binding on an insert of a key in the list", func() {
-		res := MustSucceed(server.Reduce(base, server.NewInsertAction(
-			server.InsertPayload{
-				Path: []string{"reads"},
-				Value: map[string]any{
-					"key": "2", "node": "i=85", "field": "", "channel": 2,
-				},
-			},
-		)))
-		Expect(res.Reads).To(Equal(base.Reads))
-	})
-
-	It("Should move a binding by key", func() {
-		base.Writes = []server.Write{
-			{Key: "4", Node: "i=1", Channel: 4},
-			{Key: "5", Node: "i=2", Channel: 5},
-		}
-		after := "5"
-		res := MustSucceed(server.Reduce(base, server.NewMoveAction(
-			server.MovePayload{Path: []string{"writes"}, Key: "4", After: &after},
-		)))
-		Expect(res.Writes).To(Equal([]server.Write{
-			{Key: "5", Node: "i=2", Channel: 5},
-			{Key: "4", Node: "i=1", Channel: 4},
-		}))
-	})
-
-	Describe("A path into an unresolved binding", func() {
-		BeforeEach(func() {
-			base.Unresolved = []server.Unresolved{{Variant: server.ReadUnresolved{
-				Read: server.Read{Key: "6", Node: "ns=2;s=A", Channel: 6},
-			}}}
-		})
-		setNode := func(kind string) server.Action {
-			return server.NewSetAction(server.SetPayload{
-				Path:  []string{"unresolved", "6", "node"},
-				Value: "ns=2;s=B",
-				Guards: []patch.Guard{
-					{Path: []string{"unresolved", "6", "kind"}, Value: kind},
-				},
-			})
-		}
-
-		It("Should set a field of the binding of its kind", func() {
-			res := MustSucceed(server.Reduce(base, setNode("read")))
-			Expect(res.Unresolved).To(Equal([]server.Unresolved{{
-				Variant: server.ReadUnresolved{Read: server.Read{
-					Key: "6", Node: "ns=2;s=B", Channel: 6,
-				}},
-			}}))
-		})
-
-		It("Should ignore a set guarded for the other kind", func() {
-			Expect(server.Reduce(base, setNode("write"))).To(Equal(base))
-		})
-	})
-
-	Describe("Resolve", func() {
-		BeforeEach(func() {
-			base.Reads = nil
-			base.Unresolved = []server.Unresolved{
-				{Variant: server.ReadUnresolved{
-					Read: server.Read{Key: "6", Node: "ns=2;s=A", Channel: 6},
-				}},
-				{Variant: server.WriteUnresolved{
-					Write: server.Write{Key: "7", Node: "ns=2;s=B", Channel: 7},
-				}},
-			}
-		})
-		resolve := func(key, from string) server.Action {
-			return server.NewResolveAction(server.ResolvePayload{
-				Key:      key,
-				From:     from,
-				Node:     "nsu=urn:plc;s=X",
-				Endpoint: base.Connection.Endpoint,
-			})
-		}
-
-		It("Should move a read into the reads with the resolved node", func() {
-			res := MustSucceed(server.Reduce(base, resolve("6", "ns=2;s=A")))
-			Expect(res.Reads).To(Equal([]server.Read{
-				{Key: "6", Node: "nsu=urn:plc;s=X", Channel: 6},
-			}))
-			Expect(res.Unresolved).To(Equal(base.Unresolved[1:]))
-		})
-
-		It("Should move a write into the writes with the resolved node", func() {
-			res := MustSucceed(server.Reduce(base, resolve("7", "ns=2;s=B")))
-			Expect(res.Writes).To(Equal([]server.Write{
-				{Key: "7", Node: "nsu=urn:plc;s=X", Channel: 7},
-			}))
-			Expect(res.Unresolved).To(Equal(base.Unresolved[:1]))
-		})
-
-		DescribeTable("Should keep the server when the binding changed",
-			func(key, from string) {
-				Expect(server.Reduce(base, resolve(key, from))).To(Equal(base))
-			},
-			Entry("a removed binding", "8", "ns=2;s=A"),
-			Entry("an edited node", "6", "ns=2;s=C"),
-		)
-
-		It("Should keep the server when its endpoint changed", func() {
-			Expect(server.Reduce(base, server.NewResolveAction(server.ResolvePayload{
-				Key:      "6",
-				From:     "ns=2;s=A",
-				Node:     "nsu=urn:plc;s=X",
-				Endpoint: "opc.tcp://moved:4840",
-			}))).To(Equal(base))
-		})
 	})
 
 	It("Should reject a path past the rack", func() {

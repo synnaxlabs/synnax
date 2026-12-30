@@ -13,12 +13,9 @@ package camera
 
 import (
 	"context"
-	"slices"
-	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -53,7 +50,6 @@ type indexes struct {
 	transportServerTrustCertificate *gorp.KeyReference[Key, *Camera, certificate.Key]
 	transportClientCertificate      *gorp.KeyReference[Key, *Camera, certificate.Key]
 	authPassword                    *gorp.KeyReference[Key, *Camera, secret.Key]
-	readsChannel                    *gorp.KeyReference[Key, *Camera, channel.Key]
 	search                          *gorp.SearchIndex[Key, *Camera]
 	sibling                         *gorp.UniqueIndex[Key, *Camera, group.Sibling]
 }
@@ -346,60 +342,6 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Camera, channel.Key]{
-			Name:     "reads.channel",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Camera) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					if targets == nil {
-						targets = make([]channel.Key, 0, len(e.Reads))
-					}
-					targets = append(targets, v1.Channel)
-				}
-				return targets
-			},
-			Locate: func(e *Camera, t channel.Key) []string {
-				for i4, v5 := range e.Reads {
-					if v5.Channel == t {
-						return []string{"reads", strconv.Itoa(i4), "channel"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Camera, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
-					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Drop: func(e *Camera, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
-					if v6.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Camera,
-				to map[channel.Key]channel.Key,
-			) error {
-				for i3 := range e.Reads {
-					if t, ok := to[e.Reads[i3].Channel]; ok {
-						e.Reads[i3].Channel = t
-					}
-				}
-				return nil
-			},
-		}),
 		search: gorp.NewSearchIndex[Key, *Camera](
 			"search",
 			func(e *Camera) []string {
@@ -452,7 +394,6 @@ func (i indexes) references() []gorp.Reference[Key, *Camera] {
 		i.transportServerTrustCertificate,
 		i.transportClientCertificate,
 		i.authPassword,
-		i.readsChannel,
 	}
 }
 
