@@ -26,11 +26,13 @@ import { channel } from "@/channel";
 import { framer } from "@/framer";
 import type { icd } from "@/icd";
 import {
+  AccessDeniedError,
   DisconnectedError,
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
   type Synnax,
+  type SynnaxParams,
   ValidationError,
 } from "@/index";
 import { labjack } from "@/labjack";
@@ -687,8 +689,8 @@ describe("Task", async () => {
         };
 
         /** Creates a task, and a client that holds the first answer about its slots. */
-        const createReader = async () => {
-          const reader = createTestClient();
+        const createReader = async (params?: Partial<SynnaxParams>) => {
+          const reader = createTestClient(params);
           await waitForStreamLive(reader.connection);
           const { key, dev } = await createRead();
           await reader.tasks.retrieve(key);
@@ -933,6 +935,69 @@ describe("Task", async () => {
             expect(seen).toEqual([...seen].sort());
             expect(seen).not.toContain(null);
           });
+
+          it("should report no error when another client deletes the task", async () => {
+            const handleError = vi.fn();
+            const { reader, key, channelSlots, subscribe, nameHeld } =
+              await createReader({ onInternalError: handleError });
+            subscribe();
+            await channelSlots.retrieve(key);
+            await client.tasks.delete(key);
+            await expect.poll(nameHeld).toBeNull();
+            const reads = countReads(reader);
+            await client.channels.create({ name: id.create(), dataType: "float32" });
+            await expect.poll(reads).toBe(1);
+            await expect(channelSlots.retrieve(key)).rejects.toThrow(NotFoundError);
+            expect(handleError).not.toHaveBeenCalled();
+          });
+
+          it.each([
+            ["the device", [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID]],
+            ["any channel", []],
+          ])(
+            "should name the channels for a user who cannot read %s",
+            async (_, objects) => {
+              const held = await client.channels.create({
+                name: id.create(),
+                dataType: "float32",
+              });
+              const dev = await createDevice();
+              const { key } = await testRack.createTask({
+                name: `task-slots-policy ${id.create()}`,
+                type: "labjack_read",
+                config: {
+                  device: dev.key,
+                  channels: [
+                    analog("a", "AIN0"),
+                    analog("b", "AIN1", { channel: held.key }),
+                  ],
+                },
+              });
+              const handleError = vi.fn();
+              const reader = await createTestClientWithPolicy(
+                client,
+                {
+                  name: "slots",
+                  objects: [task.resourceID(key), ...objects],
+                  actions: ["retrieve"],
+                },
+                handleError,
+              );
+              await expect(reader.labjack.devices.retrieve(dev.key)).rejects.toThrow(
+                AccessDeniedError,
+              );
+              await reader.tasks.retrieve(key);
+              const { channelSlots } = reader.tasks;
+              onTestFinished(channelSlots.watch(key).onChange(() => {}));
+              const read = async () =>
+                (await channelSlots.retrieve(key))?.slots[CHANNEL]?.name;
+              expect(await read()).toBe(`${dev.identifier}_AIN0`);
+              await setPort(key, "AIN5");
+              await expect.poll(read).toBe(`${dev.identifier}_AIN5`);
+              expect(heldName(reader, key)).toBe(`${dev.identifier}_AIN5`);
+              expect(handleError).not.toHaveBeenCalled();
+            },
+          );
 
           it("should not read when nobody subscribes", async () => {
             const { reader, key, dev, channelSlots, subscribe } = await createReader();

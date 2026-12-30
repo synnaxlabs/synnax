@@ -561,7 +561,8 @@ export class Client extends query.Retriever<
    * channel that a deploy makes for it, the data type of its channel after the next
    * deploy, and the data types that its channel can have. The path of a slot is the
    * path of the {@link set} that changes it. The Core computes the slots. An answer
-   * stays until the next one that has slots, and a delete of the task drops it.
+   * stays until the next one that has slots, and a delete of the task drops it. An
+   * answer follows the edits of a task that the client holds.
    * @internal
    */
   readonly channelSlots: query.Retrieves<Key, ChannelSlots | null>;
