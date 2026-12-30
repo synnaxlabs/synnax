@@ -207,7 +207,7 @@ export const usePlot = (): ((tasks: PlotSource[]) => void) => {
         create({
           key,
           project,
-          name: `Plot for ${strings.naturalLanguageJoin(names, "task")}`,
+          name: `Plot for ${strings.naturalLanguageJoin(names, "task")}`.trim(),
           channels,
           axes: Object.fromEntries(
             Y_AXES.flatMap((axis) => {

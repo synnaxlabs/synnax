@@ -36,7 +36,7 @@ export const useAddToNewPlot = (): ((
           "range",
         );
         create({
-          name: relative ? `Compare ${names}` : `Plot for ${names}`,
+          name: (relative ? `Compare ${names}` : `Plot for ${names}`).trim(),
           ranges: ranges.map(({ key }) => ({ variant: "key", key })),
           axes: {
             x1: {
