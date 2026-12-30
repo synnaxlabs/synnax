@@ -690,12 +690,12 @@ trig > 0 => main()
 sequence inner() {
     `+declare+`
     stage one {
-        1 -> `+out+`
+        i64(a_pt) -> `+out+`
         a_pt > 5 => next
     }
     stage two {
         `+out+` = b_out
-        2 -> `+out+`
+        i64(a_pt) -> `+out+`
     }
 }
 
@@ -718,8 +718,9 @@ trig > 0 => main()
 			plainA, plainB := enter("out := a_out", "out")
 			Expect(structA).To(Equal(plainA))
 			Expect(structB).To(Equal(plainB))
-			Expect(len(structA)).To(BeNumerically(">", 1))
-			Expect(structB).To(ContainElement(int64(2)))
+			Expect(structB).To(ContainElement(int64(9)))
+			Expect(structA).NotTo(BeEmpty())
+			Expect(structA[len(structA)-1]).To(Equal(int64(1)))
 		})
 	})
 
