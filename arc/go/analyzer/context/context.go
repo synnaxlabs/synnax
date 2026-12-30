@@ -107,6 +107,9 @@ type Context[AST antlr.ParserRuleContext] struct {
 	Constraints *constraints.System
 	// TypeMap caches resolved types for AST nodes.
 	TypeMap map[antlr.ParserRuleContext]types.Type
+	// Conversions holds the type of the target of each value that converts to the unit
+	// of its target.
+	Conversions map[parser.IExpressionContext]types.Type
 	// FmtStrings holds the segments of each format string, so the compiler compiles
 	// the same placeholder nodes the analyzer typed.
 	FmtStrings parser.FmtStrings
@@ -376,6 +379,7 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 		Diagnostics: &diagnostics.Diagnostics{},
 		Constraints: constraints.New(),
 		TypeMap:     make(map[antlr.ParserRuleContext]types.Type),
+		Conversions: make(map[parser.IExpressionContext]types.Type),
 		FmtStrings:  make(parser.FmtStrings),
 		CallEdges:   &[]CallEdge{},
 		VarReads:    &[]VarRead{},
@@ -399,6 +403,7 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		Diagnostics:         ctx.Diagnostics,
 		Constraints:         ctx.Constraints,
 		TypeMap:             ctx.TypeMap,
+		Conversions:         ctx.Conversions,
 		FmtStrings:          ctx.FmtStrings,
 		CallEdges:           ctx.CallEdges,
 		VarReads:            ctx.VarReads,

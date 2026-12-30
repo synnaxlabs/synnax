@@ -40,6 +40,9 @@ type Negation struct {
 	AST parser.IUnaryExpressionContext
 	// Type is the type of the operand. For a channel, it is the type of its values.
 	Type types.Type
+	// Target is the type that the operand converts to before the operator applies. It
+	// is invalid when the operand is not a literal that takes the unit of its target.
+	Target types.Type
 }
 
 // UnsignedNegations returns each '-' on a value or a series of an unsigned type that
@@ -61,7 +64,11 @@ func UnsignedNegations[T antlr.ParserRuleContext](ctx context.Context[T]) []Nega
 		if !typ.Unwrap().IsUnsignedInteger() || isInteger(operand) {
 			continue
 		}
-		found = append(found, Negation{AST: negation, Type: typ.UnwrapChan()})
+		found = append(found, Negation{
+			AST:    negation,
+			Type:   typ.UnwrapChan(),
+			Target: literalTarget(ctx, operand),
+		})
 	}
 	slices.SortFunc(found, func(a, b Negation) int {
 		at, other := a.AST.GetStart(), b.AST.GetStart()
@@ -71,6 +78,45 @@ func UnsignedNegations[T antlr.ParserRuleContext](ctx context.Context[T]) []Nega
 		)
 	})
 	return found
+}
+
+// literalTarget returns the type of the target of operand, when operand is a literal
+// that converts to the unit of that target, or an invalid type.
+func literalTarget[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	operand parser.IUnaryExpressionContext,
+) types.Type {
+	if !hasUnit(operand) {
+		return types.Type{}
+	}
+	for node := operand.GetParent(); node != nil; node = node.GetParent() {
+		switch n := node.(type) {
+		case parser.IExpressionContext:
+			if target, ok := ctx.Conversions[n]; ok {
+				return target.Unwrap()
+			}
+		case parser.IUnaryExpressionContext, parser.IPrimaryExpressionContext,
+			parser.IExpressionListContext, parser.ISeriesLiteralContext:
+		default:
+			if n.GetChildCount() != 1 {
+				return types.Type{}
+			}
+		}
+	}
+	return types.Type{}
+}
+
+// hasUnit reports whether node is a literal with a unit, also in parentheses.
+func hasUnit(node antlr.Tree) bool {
+	switch n := node.(type) {
+	case parser.INumericLiteralContext:
+		return n.IDENTIFIER() != nil
+	case parser.IPrimaryExpressionContext:
+		if n.LPAREN() != nil {
+			return hasUnit(n.Expression())
+		}
+	}
+	return node.GetChildCount() == 1 && hasUnit(node.GetChild(0))
 }
 
 // isInteger reports whether operand is an integer literal without a unit.

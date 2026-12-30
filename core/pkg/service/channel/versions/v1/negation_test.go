@@ -65,6 +65,32 @@ var _ = Describe("Negations", func() {
 			"func f(x u8) {\n    y := f\"é° {(0 - x)} {(0 - x)}\"\n}"),
 	)
 
+	DescribeTable("Should cast a literal that takes the unit of its target",
+		func(ctx SpecContext, src, expected string) {
+			res := rewrite(ctx, v1.Source{Text: src, Form: v1.FormProgram})
+			Expect(res).To(Equal(v1.Result{Text: expected, Parsed: true}))
+		},
+		Entry("a declaration", "func f() {\n    y u16 s := -5000ms\n}",
+			"func f() {\n    y u16 s := (0 - u16 s(5000ms))\n}"),
+		Entry("a stateful variable", "func f() {\n    y u16 s $= -5000ms\n}",
+			"func f() {\n    y u16 s $= (0 - u16 s(5000ms))\n}"),
+		Entry("an assignment", "func f() {\n    y u16 s := 1s\n    y = -5000ms\n}",
+			"func f() {\n    y u16 s := 1s\n    y = (0 - u16 s(5000ms))\n}"),
+		Entry("a result", "func f() u16 s {\n    return -5000ms\n}",
+			"func f() u16 s {\n    return (0 - u16 s(5000ms))\n}"),
+		Entry("an argument",
+			"func g(a u16 s) {}\nfunc f() {\n    g(-5000ms)\n}",
+			"func g(a u16 s) {}\nfunc f() {\n    g((0 - u16 s(5000ms)))\n}"),
+		Entry("the elements of a series",
+			"func f() {\n    y series u16 s := [-5000ms, -1000ms]\n}",
+			"func f() {\n    y series u16 s := [(0 - u16 s(5000ms)), "+
+				"(0 - u16 s(1000ms))]\n}"),
+		Entry("a value in parentheses", "func f() {\n    y u16 s := (-(5000ms))\n}",
+			"func f() {\n    y u16 s := ((0 - u16 s((5000ms))))\n}"),
+		Entry("the unit of the target", "func f() {\n    y u16 s := -5s\n}",
+			"func f() {\n    y u16 s := (0 - 5s)\n}"),
+	)
+
 	DescribeTable("Should keep another text",
 		func(ctx SpecContext, src string) {
 			res := rewrite(ctx, v1.Source{Text: src, Form: v1.FormProgram})
@@ -76,8 +102,6 @@ var _ = Describe("Negations", func() {
 		Entry("a series, which never compiled",
 			"func f(x series u8) {\n    y := -x\n}"),
 		Entry("a cast of a literal", "func f() {\n    y := u8(-5)\n}"),
-		Entry("a literal that converts to the unit of its variable",
-			"func f() {\n    y u16 s := -5000ms\n}"),
 	)
 
 	It("Should rewrite a calculation, whose first line moves", func(ctx SpecContext) {
