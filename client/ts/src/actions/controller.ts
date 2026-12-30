@@ -1919,8 +1919,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   /**
    * Applies frames as {@link applyFrames} does, after slices that reduce the actions of
-   * each one. A local edit during the slices keeps the base of the doc. A fetch or an
-   * unsequenced write replaces it, and then the frames reduce again.
+   * each one. A local edit during the slices keeps the base of the doc. A fetch or a
+   * write with no seq replaces it, and then the frames reduce again.
    */
   private async applySliced(
     received: Array<Frame<Key, Action>>,
