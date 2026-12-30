@@ -809,6 +809,42 @@ var _ = Describe("Service", func() {
 			MustSucceed(svc.Authenticate(ctx, token))
 		})
 	})
+	Describe("An origin that storage refuses", func() {
+		failure := errors.New("disk failed")
+		refuse := func(op hookkv.Op) (restore func()) {
+			restore = store.FailOp(op, []byte("StoredOrigin"), failure)
+			DeferCleanup(restore)
+			return restore
+		}
+		It("Should open no session", func(ctx SpecContext) {
+			refuse(hookkv.OpSet)
+			Expect(svc.LogIn(
+				ctx, proof(username, "synnax-password"), auth.Origin{},
+			)).Error().To(MatchError(failure))
+			Expect(svc.NewRetrieve().Exists(ctx, db)).To(BeFalse())
+		})
+		It("Should return the error of a load, and authenticate", func(
+			ctx SpecContext,
+		) {
+			session, token := logIn(ctx)
+			refuse(hookkv.OpGet)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(svc.LoadOrigins(ctx, tx)).To(Succeed())
+				return svc.LoadOrigins(ctx, tx, &session)
+			})).To(MatchError(failure))
+			MustSucceed(svc.Authenticate(ctx, token))
+		})
+		It("Should keep a session that it cannot delete", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			restore := refuse(hookkv.OpGet)
+			Expect(endSessions(ctx, session.Key)).To(MatchError(failure))
+			MustSucceed(svc.Authenticate(ctx, token))
+			restore()
+			Expect(endSessions(ctx, session.Key)).To(Succeed())
+			Expect(svc.Authenticate(ctx, token)).Error().
+				To(MatchError(auth.ErrInvalidToken))
+		})
+	})
 	Describe("An end reason that storage refuses", func() {
 		var (
 			failure = errors.New("disk failed")
