@@ -66,3 +66,31 @@ describe("change", () => {
     expect(Unit.change(settings, recorded, to)).toEqual({ ...settings, units: to });
   });
 });
+
+describe("carry", () => {
+  const settings = { units: "", bounds: BOUNDS, redline: redline(800) };
+
+  it("should convert from the unit of the source to the unit of the target", () => {
+    const next = Unit.carry(settings, "bar", { recorded: "psi", units: "kPa" });
+    expect(next.bounds).toEqual({ lower: 0, upper: 100_000 });
+    expect(thresholds(next)).toEqual([80_000]);
+  });
+
+  it("should convert to the unit of the target channel when the target names none", () => {
+    const next = Unit.carry({ ...settings, units: "bar" }, "psi", { recorded: "kPa" });
+    expect(next.bounds).toEqual({ lower: 0, upper: 100_000 });
+  });
+
+  it("should keep the units of the source", () => {
+    const next = Unit.carry(settings, "bar", { recorded: "psi", units: "kPa" });
+    expect(next.units).toBe("");
+  });
+
+  it.each([
+    { name: "the source has no unit", recorded: "", target: { recorded: "psi" } },
+    { name: "the target has no unit", recorded: "psi", target: { recorded: "" } },
+    { name: "they measure two things", recorded: "psi", target: { recorded: "V" } },
+  ])("should keep the numbers when $name", ({ recorded, target }) => {
+    expect(Unit.carry(settings, recorded, target)).toEqual(settings);
+  });
+});

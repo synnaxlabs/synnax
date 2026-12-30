@@ -164,10 +164,20 @@ export const useResultDataType = createResultSelector(
   (a, b) => a.equals(b),
 );
 
+const unitOf = (ch: channel.Channel): string =>
+  unit.measures(ch.dataType) ? ch.unit : "";
+
 /** The unit of the numbers in the channel, empty when it has none. */
-export const useResultUnit = createResultSelector((ch) =>
-  unit.measures(ch.dataType) ? ch.unit : "",
-);
+export const useResultUnit = createResultSelector(unitOf);
+
+/**
+ * @returns the unit of the numbers in the channel, empty when it has none or the client
+ * does not hold the channel.
+ */
+export const cachedUnit = (client: Client, key: channel.Key): string => {
+  const ch = client.channels.watch(key).getCached();
+  return query.isLive(ch) ? unitOf(ch) : "";
+};
 
 /**
  * The icon of the channel, and whether it is built-in or virtual. Compared by value.

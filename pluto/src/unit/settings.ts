@@ -28,22 +28,11 @@ const unitOf = (recorded: string, units: string): string => {
   return conversion != null || mismatched ? units : recorded;
 };
 
-/**
- * @param recorded - the unit of the channel, or empty for none.
- * @param units - the next unit, or empty to follow the channel.
- * @returns settings in units, with each number at the same quantity as before.
- */
-export const change = <S extends Settings>(
-  settings: S,
-  recorded: string,
-  units: string,
-): S => {
-  const next = { ...settings, units };
-  const from = unitOf(recorded, settings.units ?? "");
-  const to = unitOf(recorded, units);
-  if (unit.normalize(from) === unit.normalize(to)) return next;
+const convert = <S extends Settings>(settings: S, from: string, to: string): S => {
+  if (unit.normalize(from) === unit.normalize(to)) return settings;
   const conversion = unit.Conversion.between(from, to);
-  if (conversion == null) return next;
+  if (conversion == null) return settings;
+  const next = { ...settings };
   if (settings.bounds != null) {
     const { lower, upper } = settings.bounds;
     next.bounds = {
@@ -61,3 +50,42 @@ export const change = <S extends Settings>(
     };
   return next;
 };
+
+/**
+ * @param recorded - the unit of the channel, or empty for none.
+ * @param units - the next unit, or empty to follow the channel.
+ * @returns settings in units, with each number at the same quantity as before.
+ */
+export const change = <S extends Settings>(
+  settings: S,
+  recorded: string,
+  units: string,
+): S => ({
+  ...convert(settings, unitOf(recorded, settings.units ?? ""), unitOf(recorded, units)),
+  units,
+});
+
+/** What the numbers of a config are in. */
+export interface Basis {
+  /** The unit of the channel, or empty for none. */
+  recorded: string;
+  /** The unit of the config, or empty to follow the channel. */
+  units?: string;
+}
+
+/**
+ * @param recorded - the unit of the channel of settings, or empty for none.
+ * @param target - the basis of the config that takes a copy of the numbers.
+ * @returns settings with each number as the target has to hold it. Numbers that do not
+ * convert stay as they are.
+ */
+export const carry = <S extends Settings>(
+  settings: S,
+  recorded: string,
+  target: Basis,
+): S =>
+  convert(
+    settings,
+    unitOf(recorded, settings.units ?? ""),
+    unitOf(target.recorded, target.units ?? ""),
+  );

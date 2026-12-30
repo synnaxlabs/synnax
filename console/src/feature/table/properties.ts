@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Table } from "@synnaxlabs/pluto";
+import { Channel, Synnax, Table } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/table/category";
 import { Session } from "@/session";
@@ -82,6 +82,7 @@ export interface Clipboard {
  * paste time.
  */
 export const useClipboard = (): Clipboard => {
+  const client = Synnax.use();
   const getCurrent = Table.useRead();
   const dispatch = Table.useSingleDispatch();
   const setChanged = Table.useSetChanged();
@@ -110,7 +111,7 @@ export const useClipboard = (): Clipboard => {
     paste: (cellKeys, categories) => {
       const copied = getCopied();
       const current = getCurrent();
-      if (copied == null || current == null) return;
+      if (client == null || copied == null || current == null) return;
       const { rows } = current;
       const sources = assign(copied, Table.layoutOf(current), cellKeys);
       const actions = setChanged(
@@ -118,7 +119,9 @@ export const useClipboard = (): Clipboard => {
           cells.flatMap(({ key, config: base }) => {
             const source = sources.get(key);
             if (source == null) return [];
-            const next = Category.paste(source.config, base, categories);
+            const next = Category.paste(source.config, base, categories, (key) =>
+              Channel.cachedUnit(client, key),
+            );
             return [{ key, base, next }];
           }),
         ),
