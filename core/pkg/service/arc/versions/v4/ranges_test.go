@@ -38,7 +38,9 @@ var _ = Describe("ParseStored", func() {
 	DescribeTable("Should return the config that a stored text parses with",
 		func(src string, dashed bool) {
 			_, cfg := MustSucceed2(v4.ParseStored(src))
-			Expect(cfg).To(Equal(parser.Config{AllowDashedNames: dashed}))
+			Expect(
+				cfg,
+			).To(Equal(parser.Config{AllowDashedNames: dashed, FreeLines: true}))
 		},
 		Entry("a subtraction", "func f(a f64, b f64) f64 {\n    return a-b\n}", false),
 		Entry("a declared name with a dash", "func my-fn() {}", true),
@@ -49,7 +51,7 @@ var _ = Describe("ParseStored", func() {
 	It("Should return the error of a text that parses in neither way", func() {
 		_, cfg, diag := v4.ParseStored("func f( {")
 		Expect(diag).To(MatchError(ContainSubstring("syntax error")))
-		Expect(cfg).To(Equal(parser.Config{}))
+		Expect(cfg).To(Equal(parser.Config{FreeLines: true}))
 	})
 })
 
