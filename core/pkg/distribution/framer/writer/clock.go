@@ -15,10 +15,12 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -44,10 +46,10 @@ type groupEntry struct {
 	mu sync.RWMutex
 	// first is the first channel of the group, the key of the entry.
 	first cesium.ChannelKey
-	// members holds the sessions with a shared writer on the group, by the key of their
-	// control subject. A member joins before its writer opens, so a write that the open
-	// of the member refuses finds it.
-	members map[string]*groupMember
+	// members holds the sessions with a shared writer on the group. A member joins
+	// before its writer opens, so a write that the open of the member refuses finds it.
+	// Until its open fails, a session can share the control subject of another member.
+	members set.Set[*groupMember]
 	ins     alamos.Instrumentation
 }
 
@@ -93,16 +95,25 @@ func (m *groupMember) takeLost() error {
 func (e *groupEntry) join(m *groupMember) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.members[m.subject.Key] = m
+	e.members.Add(m)
 }
 
 // leave removes m, whose writer closed, from e, and returns the loss of m. The caller
 // holds mu.
 func (e *groupEntry) leave(m *groupMember) error {
-	if e.members[m.subject.Key] == m {
-		delete(e.members, m.subject.Key)
-	}
+	e.members.Remove(m)
 	return m.takeLost()
+}
+
+// membersOf returns the members of e with the control subject s that write one of keys.
+// The caller holds mu.
+func (e *groupEntry) membersOf(
+	s control.Subject,
+	keys []cesium.ChannelKey,
+) []*groupMember {
+	return lo.Filter(e.members.Slice(), func(m *groupMember, _ int) bool {
+		return m.subject.Key == s.Key && sharesAny(m.keys, keys)
+	})
 }
 
 // closeRefused closes the writer of from, which refused with err to give keys, so that
@@ -146,23 +157,20 @@ func takeOver(
 		if !ok {
 			return nil, false, nil
 		}
-		if s.Key == to.subject.Key {
-			continue
-		}
 		found := false
 		for _, e := range entries {
-			from := e.members[s.Key]
-			if from == nil || !sharesAny(from.keys, to.keys) {
-				continue
+			for _, from := range e.membersOf(s, to.keys) {
+				found = true
+				// Another session with the subject of to can hold a key until its open
+				// is refused.
+				if from == to || !sharesAny(from.keys, keys) {
+					continue
+				}
+				if from.w == nil {
+					return from.ready, true, nil
+				}
+				froms = append(froms, holding{e: e, from: from})
 			}
-			found = true
-			if !sharesAny(from.keys, keys) {
-				continue
-			}
-			if from.w == nil {
-				return from.ready, true, nil
-			}
-			froms = append(froms, holding{e: e, from: from})
 		}
 		if !found {
 			return nil, false, nil
