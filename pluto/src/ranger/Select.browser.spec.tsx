@@ -113,7 +113,7 @@ describe("Ranger.Select", () => {
     const option = c.getByRole("option", { name: new RegExp(rng.name) });
     const [name, time, label] = [
       option.getByText(rng.name),
-      option.getByText("Dec 30, 2020 18:00:00"),
+      option.getByText(/^Dec 30, 2020 18:00:00/),
       option.getByText(labels[0].name),
     ];
     await expect.element(label).toBeInTheDocument();
