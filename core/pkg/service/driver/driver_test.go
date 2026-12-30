@@ -2005,7 +2005,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(statuses).To(HaveLen(1))
 					g.Expect(statuses[0].Variant).To(Equal(status.VariantError))
 					g.Expect(statuses[0].Message).To(Equal("Failed to configure task"))
-					g.Expect(statuses[0].Description).To(Equal("bad config"))
+					g.Expect(statuses[0].Description).To(Equal("Bad config."))
 					g.Expect(statuses[0].Details.Cmd).To(Equal("cmd-ack"))
 					g.Expect(statuses[0].Details.Running).To(BeFalse())
 				}).Should(Succeed())
@@ -2041,7 +2041,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Description).To(Equal(
 						"No integration on this Core runs 'pagerduty_alert' tasks. " +
 							"Move the task to a Driver that has the integration. " +
-							"task type 'pagerduty_alert': task not handled by factory",
+							"Task type 'pagerduty_alert': task not handled by factory.",
 					))
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-unhandled"))
 					g.Expect(stat.Details.Running).To(BeFalse())
@@ -2394,10 +2394,10 @@ var _ = Describe("Driver", func() {
 			},
 			Entry("running", true,
 				"Failed to deploy changes",
-				"The task still runs its last deployed config. bad config",
+				"The task still runs its last deployed config. Bad config.",
 				"good",
 			),
-			Entry("stopped", false, "Failed to configure task", "bad config", ""),
+			Entry("stopped", false, "Failed to configure task", "Bad config.", ""),
 		)
 
 		It("should configure existing tasks on startup", func(ctx SpecContext) {
