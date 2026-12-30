@@ -20,6 +20,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v6"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -179,12 +180,18 @@ var _ = Describe("Log", func() {
 					TimestampConfig: v6.TimestampConfig{Format: "ISO", TimeZone: "UTC"},
 				}},
 				TimestampPrecision: 2,
+				TextStyle: text.Ref{
+					Variant: text.FixedRef{Size: 13, Weight: 400},
+				},
+				TextColor: &servicecolor.Ref{
+					Variant: servicecolor.FixedRef{Value: color.Color{G: 1, A: 255}},
+				},
 			}.EncodeOrc(w)).To(Succeed())
 			return w.Bytes()
 		}
 
-		It("Should encode the truncation fixture in 96 bytes", func() {
-			Expect(encode()).To(HaveLen(96))
+		It("Should encode the truncation fixture in 122 bytes", func() {
+			Expect(encode()).To(HaveLen(122))
 		})
 
 		DescribeTable("Should reject a log truncated inside a field",
@@ -212,11 +219,17 @@ var _ = Describe("Log", func() {
 			Entry("channel alias", 64),
 			Entry("channel timestamp", 73),
 			Entry("timestamp precision", 87),
-			Entry("channel names hidden", 88),
-			Entry("timestamps hidden", 89),
-			Entry("time zone", 92),
-			Entry("group presence", 94),
-			Entry("project presence", 95),
+			Entry("text style variant", 88),
+			Entry("text style size", 97),
+			Entry("text style weight", 98),
+			Entry("text color presence", 100),
+			Entry("text color variant", 101),
+			Entry("text color", 110),
+			Entry("channel names hidden", 114),
+			Entry("timestamps hidden", 115),
+			Entry("time zone", 118),
+			Entry("group presence", 120),
+			Entry("project presence", 121),
 		)
 	})
 })

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import { useMemoArray } from "@synnaxlabs/lyra/memo";
+import { useMemoArray, useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { primitive, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   createContext,
@@ -70,14 +70,21 @@ export const useMissing = (silent: channel.Key[]): channel.Key[] => {
   return set.filter((ch) => store == null || late.includes(ch));
 };
 
-/** Reports what is wrong with a part, by its key. Null for nothing. */
-export const useReport = (key: string, report: Report | null): void => {
+/**
+ * Reports what is wrong with a part, by its key, while anything is.
+ * @returns the report, which stays the same object until something in it changes.
+ */
+export const useReport = (key: string, report: Report): Report => {
   const store = use(StoreContext);
+  // A part can draw again on each live value, which must wake no reader.
+  const stable = useMemoDeepEqual(report);
+  const isWrong = isShown(stable) || stable.deleted || stable.unset === true;
   // A layout effect, so a part with no name never repeats a badge for a frame.
   useLayoutEffect(
-    () => (report == null ? undefined : store?.report(key, report)),
-    [store, key, report],
+    () => (isWrong ? store?.report(key, stable) : undefined),
+    [store, key, stable, isWrong],
   );
+  return stable;
 };
 
 // How often the reader of all reports draws again at most. The channels of one failed
@@ -110,6 +117,15 @@ export const useReportsOf = (
  */
 export const useReports = (): ReadonlyMap<string, Report> =>
   useReportsOf(use(StoreContext));
+
+/** @returns what is wrong with the part, by its key, or null for nothing. */
+export const useReported = (key: string): Report | null => {
+  const store = use(StoreContext);
+  return useSyncExternalStore(
+    store?.subscribe ?? subscribeNone,
+    () => store?.all().get(key) ?? null,
+  );
+};
 
 /**
  * @returns whether the parts with a name already show the problem of every channel in

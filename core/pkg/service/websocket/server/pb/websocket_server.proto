@@ -34,7 +34,7 @@ message StatusDetails {
 
 // Server is a WebSocket server that a rack's Driver connects to.
 message Server {
-  reserved 12, 13, 16;
+  reserved 14;
   // key uniquely identifies the server.
   string key = 1;
   // handle names the server in files, links, and scripts. It is unique among the
@@ -64,9 +64,9 @@ message Server {
   // message and warns.
   uint32 max_message_size = 11;
   // status is the current connection status of the server.
-  optional .service.status.pb.Status status = 14;
+  optional .service.status.pb.Status status = 12;
   // group is the group the server sits in, if any.
-  optional string group = 15;
+  optional string group = 13;
 }
 message WhereList {
   repeated Where values = 1;

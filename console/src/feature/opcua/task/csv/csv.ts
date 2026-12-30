@@ -47,7 +47,7 @@ export const encode = (
       ch.nodeName,
       ch.nodeId,
       "field" in ch ? ch.field : "",
-      ch.dataType,
+      ch.dataType ?? "",
       String(!ch.disabled),
     ];
     if (timed) row.push("false");

@@ -35,7 +35,8 @@
                 "value": "si"
               }
             }
-          ]
+          ],
+          "disabled_bindings": []
         },
         "messages": [
           {
@@ -46,7 +47,8 @@
                 "field": "00000000-0000-0000-0000-000000000008",
                 "channel": 1
               }
-            ]
+            ],
+            "disabled_bindings": []
           }
         ]
       }

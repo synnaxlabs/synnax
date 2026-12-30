@@ -561,6 +561,7 @@ func (w Writer) parentScope(
 		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,

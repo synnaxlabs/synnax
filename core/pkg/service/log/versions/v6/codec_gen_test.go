@@ -22,6 +22,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/log/versions/v6"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -94,11 +95,13 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				TimestampPrecision: 15,
+				TextStyle:          text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810")}},
+				TextColor:          new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")}}),
 				ChannelNamesHidden: true,
 				TimestampsHidden:   false,
 				TimeZone:           telem.TimeZone("local"),
-				Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
-				Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
+				Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
+				Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 			}),
 			Entry("zero values", v6.Log{
 				Key:                uuid.Nil(),
@@ -106,6 +109,8 @@ var _ = Describe("Codec", func() {
 				Name:               "",
 				Channels:           []v6.ChannelEntry{},
 				TimestampPrecision: 0,
+				TextStyle:          text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				TextColor:          nil,
 				ChannelNamesHidden: false,
 				TimestampsHidden:   false,
 				TimeZone:           telem.TimeZone(""),
@@ -118,11 +123,13 @@ var _ = Describe("Codec", func() {
 				Name:               "test_3",
 				Channels:           []v6.ChannelEntry{},
 				TimestampPrecision: 6,
+				TextStyle:          text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}},
+				TextColor:          new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809")}}),
 				ChannelNamesHidden: false,
 				TimestampsHidden:   true,
 				TimeZone:           telem.TimeZone("local"),
-				Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-				Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+				Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -178,11 +185,13 @@ func BenchmarkEncodeDecodeLog(b *testing.B) {
 			},
 		},
 		TimestampPrecision: 15,
+		TextStyle:          text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810")}},
+		TextColor:          new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")}}),
 		ChannelNamesHidden: true,
 		TimestampsHidden:   false,
 		TimeZone:           telem.TimeZone("local"),
-		Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
-		Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
+		Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
+		Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -278,11 +287,13 @@ func FuzzDecodeLog(f *testing.F) {
 				},
 			},
 			TimestampPrecision: 15,
+			TextStyle:          text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810")}},
+			TextColor:          new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")}}),
 			ChannelNamesHidden: true,
 			TimestampsHidden:   false,
 			TimeZone:           telem.TimeZone("local"),
-			Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
-			Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
+			Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
+			Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -297,6 +308,8 @@ func FuzzDecodeLog(f *testing.F) {
 			Name:               "",
 			Channels:           []v6.ChannelEntry{},
 			TimestampPrecision: 0,
+			TextStyle:          text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+			TextColor:          nil,
 			ChannelNamesHidden: false,
 			TimestampsHidden:   false,
 			TimeZone:           telem.TimeZone(""),
@@ -316,11 +329,13 @@ func FuzzDecodeLog(f *testing.F) {
 			Name:               "test_3",
 			Channels:           []v6.ChannelEntry{},
 			TimestampPrecision: 6,
+			TextStyle:          text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}},
+			TextColor:          new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809")}}),
 			ChannelNamesHidden: false,
 			TimestampsHidden:   true,
 			TimeZone:           telem.TimeZone("local"),
-			Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-			Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+			Group:              new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Project:            new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

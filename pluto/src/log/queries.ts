@@ -53,6 +53,16 @@ export interface KeyParams {
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
+export const useTextStyle = Scope.bindHook(
+  createSelector(({ textStyle }) => textStyle),
+);
+
+export const useTextColor = Scope.bindHook(
+  createSelector(({ textColor }) => textColor),
+);
+
 export const useChannels = Scope.bindHook(createSelector(({ channels }) => channels));
 
 // useChannelKeys returns the ordered channel keys, re-rendering only when the set or

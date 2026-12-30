@@ -118,15 +118,17 @@ public:
     /// @brief writes fr, and leaves in it a frame that the writer is done with. That
     /// frame can still hold its old series, so the caller chooses the thread that
     /// frees them, and must clear fr before it fills it again. A writer that keeps fr
-    /// can take it instead of copying it. Leaves fr unchanged on error.
+    /// can take it instead of copying it. On error, fr holds only what the writer did
+    /// not take, so a rewrite of it on a later writer sends nothing twice.
     [[nodiscard]] virtual x::errors::Error write_and_swap(x::telem::Frame &fr) {
         return this->write(fr);
     }
 
     /// @brief writes a frame whose write failed on an earlier writer of the same
     /// pipeline. A writer that delivers frames somewhere besides the Core already
-    /// delivered this one there, so it sends it to the Core only.
-    [[nodiscard]] virtual x::errors::Error rewrite(const x::telem::Frame &fr) {
+    /// delivered this one there, so it sends it to the Core only. Leaves in fr what
+    /// write_and_swap does.
+    [[nodiscard]] virtual x::errors::Error rewrite(x::telem::Frame &fr) {
         return this->write(fr);
     }
 

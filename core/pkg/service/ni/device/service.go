@@ -93,16 +93,6 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// DropDangling removes from d each channel that does not exist in tx. It reports
-// whether it removed one.
-func (s *Service) DropDangling(
-	ctx context.Context,
-	tx gorp.Tx,
-	d *Device,
-) (bool, error) {
-	return s.table.DropDangling(ctx, tx, d)
-}
-
 // FollowChassis moves each device in the chassis with key into the project proj in tx.
 // Give it to the OnProjectSet of the chassis service. It returns a validation error
 // when the chassis is in another project.

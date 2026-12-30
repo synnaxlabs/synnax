@@ -59,17 +59,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 
 OrderField = Literal["name"]
 
-FLEX_ALIGNMENT_START: Literal["start"] = "start"
-
-FLEX_ALIGNMENT_CENTER: Literal["center"] = "center"
-
-FLEX_ALIGNMENT_END: Literal["end"] = "end"
-
-FLEX_ALIGNMENT_STRETCH: Literal["stretch"] = "stretch"
-
-
-FlexAlignment = Literal["start", "center", "end", "stretch"]
-
 Key: TypeAlias = UUID
 
 
@@ -208,7 +197,6 @@ class TextCellConfig(BaseModel):
     value: str = ""
     level: text.Level = "h5"
     weight: float = Field(default=400, ge=1, le=1000, allow_inf_nan=False)
-    align: FlexAlignment = "center"
     text_color: color_.Ref | None = None
 
 
@@ -217,7 +205,6 @@ class ReadoutCellConfig(vis.ReadoutConfig):
 
     variant: Literal["readout"] = "readout"
     level: text.Level = "h5"
-    location: spatial.LocationXY | None = None
     sparkline: Sparkline = Field(default_factory=lambda: Sparkline())
 
 
@@ -305,12 +292,16 @@ class Cell(BaseModel):
         fill_color: Is the fill behind the cell, a named color or a fixed color. Absent
             paints no fill.
         borders: Are the lines on the edges of the cell.
+        align: Is where the cell places its content. Absent places a number beside a
+            visible sparkline at the left center, and centers any other content. A
+            control fills its cell, so it has no place.
     """
 
     key: str
     config: CellConfig
     fill_color: color_.Ref | None = None
     borders: Borders = Field(default_factory=lambda: Borders())
+    align: spatial.LocationXY | None = None
 
 
 class Row(BaseModel):
@@ -337,6 +328,12 @@ class Table(BaseModel):
             folder.
         name: Is a human-readable name for the table.
         gridlines: Is when the table shows the thin lines between its cells.
+        frozen_row: Is the key of the last row that stays in view while the other rows
+            scroll. The rows above it stay too. Absent, or the key of no row, keeps
+            none.
+        frozen_column: Is the key of the last column that stays in view while the other
+            columns scroll. The columns to the left of it stay too. Absent, or the key
+            of no column, keeps none.
         rows: Are the table rows in display order, top to bottom.
         columns: Are the table columns in display order, left to right.
         group: Is the group the table sits in, if any.
@@ -349,6 +346,8 @@ class Table(BaseModel):
     )
     name: str = Field(min_length=1)
     gridlines: Gridlines = "always"
+    frozen_row: str | None = Field(default=None, min_length=1)
+    frozen_column: str | None = Field(default=None, min_length=1)
     rows: list[Row] = Field(default_factory=list)
     columns: list[Column] = Field(default_factory=list)
     group: group_.Key | None = None

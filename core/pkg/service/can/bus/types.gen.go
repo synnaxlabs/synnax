@@ -37,12 +37,6 @@ const (
 // FD configures the CAN FD data phase of a bus.
 type FD = versions.FD
 
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels = versions.ReadChannels
-
-// WriteChannel holds the command channel that a deploy made for one bound field.
-type WriteChannel = versions.WriteChannel
-
 // StatusDetails identifies the bus and rack of a status, and holds the health of the
 // bus.
 type StatusDetails = versions.StatusDetails

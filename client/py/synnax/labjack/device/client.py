@@ -28,7 +28,14 @@ from synnax.labjack.device.types_gen import (
     WhereInput,
 )
 from synnax.rack import Key as RackKey
-from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    ReplaceRequest,
+    request_where,
+    returns_one,
+    sole,
+)
 from x import filter
 from x.lists import normalize
 
@@ -109,6 +116,24 @@ class Client:
         """
         self._client.send(
             "/labjack/device/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
+
+    def replace(self, key: Key, replacement: Key) -> None:
+        """Gives a device the hardware of another device, then deletes the other one.
+
+        Use it when a new unit takes the place of a broken one. The device keeps its
+        name, tasks, and channels. Start its tasks again to use the new hardware.
+
+        :param key: The key of the device to keep.
+        :param replacement: The key of the device whose hardware moves to the first.
+        :raises NotFoundError: If either device does not exist.
+        :raises ValidationError: If the devices differ in model or rack, or a task uses
+            the replacement.
+        """
+        self._client.send(
+            "/labjack/device/replace",
+            ReplaceRequest[Key](key=key, replacement=replacement),
+            Empty,
         )
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:

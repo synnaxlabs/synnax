@@ -233,10 +233,13 @@ array element or a map value also detaches: the detach drops the element or the 
 When the field is in a union variant and the field that holds the union defaults to an
 empty variant (`command Command = none`), the detach resets the union to that default
 and keeps the element. An array or map between the union and the field still drops its
-own element. The same rules hold for top-level and nested fields. A nested `map<K, Key>`
-holds one target per value, and its detach drops the entry. A walk also reaches through
-the values of a map of structs. A walk skips a `@go marshal omit` field, because no
-stored entry holds it. Drop the `@ref` of a field that only such a field reaches.
+own element. An `on_delete inline` reference sits in a union, and its detach replaces
+the union: an optional one becomes absent, and a required one takes the default of its
+field. With no default, an import that misses the target is refused. The same rules hold
+for top-level and nested fields. A nested `map<K, Key>` holds one target per value, and
+its detach drops the entry. A walk also reaches through the values of a map of structs.
+A walk skips a `@go marshal omit` field, because no stored entry holds it. Drop the
+`@ref` of a field that only such a field reaches.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
@@ -255,7 +258,7 @@ type parameters, and no two actions of a type may share one.
 
 A `telem.TimeSpan` default or `@validate` value takes Go-style units: `ns`, `us`, `ms`,
 `s`, `m`, `h`, and compounds such as `1m30s`. Write
-`staleness_timeout telem.TimeSpan = 5s`, never `= 5000000000`. A `telem.Rate` value
+`staleness_timeout telem.TimeSpan = 30s`, never `= 30000000000`. A `telem.Rate` value
 takes `Hz`, `kHz`, or `MHz`: `sample_rate telem.Rate = 1kHz`. Struct and array literals
 take no units. The analyzer stores nanoseconds and Hz, so generated code does not
 change. It rejects a unit on any other type and a duration that is not whole
@@ -470,6 +473,27 @@ insert or remove of one value keeps a concurrent edit of another value.
 entry to its `@patch` fields. A path that ends at the list or at one entry then fails,
 so only a declared action adds, removes, or replaces an entry. A struct with `@patch`
 fields that a document reaches outside a list fails generation.
+
+## Constants
+
+`Units const Unit[] = [{ symbol = "psi", ... }, ...]` declares a list of values that
+every language shares, such as the units and their factors. Use it for a table that more
+than one language reads, instead of a copy in each language or a generator of its own.
+Go gets a function, `func Units() []Unit`, that returns a new list on each call, so no
+caller can change another caller's list. TypeScript gets `UNITS`, a read-only array.
+Both go in `constants.gen.*` next to the types.
+
+- The value is a list of any length. It holds text, numbers, booleans, members of a
+  string enum, or structs of these and lists of these. The types are in the same file as
+  the constant. The analyzer refuses every other type, a struct with `extends`, and an
+  optional field.
+- The analyzer checks each value against its type. A struct value names every required
+  field, and Oracle writes the default of each field it leaves out.
+- Only Go and TypeScript have a generator. In a file with a `@py` or `@cpp` output, put
+  `@py omit` or `@cpp omit` on the constant.
+- A constant is not stored, so it goes in a live schema, never in a version file.
+- A float is written so that it reads back exactly. A spec SHOULD check the values
+  against a source other than the constant.
 
 ## Filters and sorted indexes
 

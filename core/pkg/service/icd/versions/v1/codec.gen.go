@@ -1697,6 +1697,15 @@ func (rm ReadMessage) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	w.Bool(rm.DisabledBindings != nil)
+	if rm.DisabledBindings != nil {
+		w.Uint32(uint32(len(rm.DisabledBindings)))
+		for i := range rm.DisabledBindings {
+			if err := rm.DisabledBindings[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -1731,6 +1740,24 @@ func (rm *ReadMessage) DecodeOrc(r *orc.Reader) error {
 			rm.Bindings = make([]ReadBinding, n)
 			for i := range rm.Bindings {
 				if err = rm.Bindings[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rm.DisabledBindings = make([]ReadBinding, n)
+			for i := range rm.DisabledBindings {
+				if err = rm.DisabledBindings[i].DecodeOrc(r); err != nil {
 					return err
 				}
 			}
@@ -2163,6 +2190,15 @@ func (wm WriteMessage) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	w.Bool(wm.DisabledBindings != nil)
+	if wm.DisabledBindings != nil {
+		w.Uint32(uint32(len(wm.DisabledBindings)))
+		for i := range wm.DisabledBindings {
+			if err := wm.DisabledBindings[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -2184,6 +2220,24 @@ func (wm *WriteMessage) DecodeOrc(r *orc.Reader) error {
 			wm.Bindings = make([]WriteBinding, n)
 			for i := range wm.Bindings {
 				if err = wm.Bindings[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wm.DisabledBindings = make([]WriteBinding, n)
+			for i := range wm.DisabledBindings {
+				if err = wm.DisabledBindings[i].DecodeOrc(r); err != nil {
 					return err
 				}
 			}

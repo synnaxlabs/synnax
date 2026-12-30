@@ -22,6 +22,7 @@ import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
 import { searchChooser } from "@/platform/channel/testutil";
 import { Device } from "@/platform/device";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 import {
@@ -214,7 +215,7 @@ describe("group tree item", () => {
       resources: [groupResource(outer)],
     });
     fireEvent.click(await screen.findByText("Download data"));
-    expect(await screen.findByText(`Download data for ${outer.name}`)).toBeTruthy();
+    await findDownloadDialog();
     expect(await screen.findByText("3 selected")).toBeTruthy();
     await searchChooser(prefix);
     const isChecked = async ({ name }: channel.Channel): Promise<boolean> =>
@@ -244,7 +245,7 @@ describe("group tree item", () => {
       resources: folders.map(groupResource),
     });
     fireEvent.click(await screen.findByText("Download data"));
-    expect(await screen.findByText("Download data for 2 folders")).toBeTruthy();
+    await findDownloadDialog();
     expect(await screen.findByText("2 selected")).toBeTruthy();
   });
 
@@ -275,7 +276,7 @@ describe("group tree item", () => {
       resources: [groupResource(g)],
     });
     expect(await screen.findByText("Rename")).toBeTruthy();
-    expect(screen.getByText("Ungroup")).toBeTruthy();
+    expect(screen.getByText("Delete folder only")).toBeTruthy();
     expect(screen.getByText("Copy as JSON")).toBeTruthy();
   });
 
@@ -289,7 +290,7 @@ describe("group tree item", () => {
       parentID: null,
     });
     expect(await screen.findByText("Reload Console")).toBeTruthy();
-    expect(screen.getByText("Ungroup")).toBeTruthy();
+    expect(screen.getByText("Delete folders only")).toBeTruthy();
   });
 
   it("should ungroup a nested group, moving its groups and members to the parent", async () => {
@@ -320,7 +321,7 @@ describe("group tree item", () => {
       parentID: group.resourceID(parent.key),
       stateOverrides: { nodes, expanded: [nodeKey(parent), nodeKey(child)] },
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folder only"));
     await waitFor(async () =>
       expect(
         await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
@@ -348,7 +349,7 @@ describe("group tree item", () => {
         expanded: [nodeKey(top)],
       },
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folder only"));
     await waitFor(async () =>
       expect(await retrieveChildGroupKeys(client, root)).toEqual([inner.key]),
     );
@@ -374,7 +375,7 @@ describe("group tree item", () => {
       parentID: group.resourceID(parent.key),
       stateOverrides: { nodes, expanded: [nodeKey(parent), nodeKey(child)] },
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folder only"));
     await waitFor(async () =>
       expect(
         (await retrieveChildGroupKeys(client, group.resourceID(parent.key))).sort(),
@@ -406,7 +407,7 @@ describe("group tree item", () => {
       parentID: group.resourceID(parent.key),
       stateOverrides: { nodes, expanded: [nodeKey(parent)] },
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folder only"));
     await waitFor(
       async () =>
         expect(
@@ -432,7 +433,7 @@ describe("group tree item", () => {
       parentID: group.resourceID(parent.key),
       stateOverrides: { nodes, expanded: [nodeKey(child)] },
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folder only"));
     await waitFor(async () =>
       expect(
         await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
@@ -457,7 +458,7 @@ describe("group tree item", () => {
       selected: [group.resourceID(parent.key)],
       stateOverrides: { nodes, expanded: [nodeKey(parent)] },
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folder only"));
     await waitFor(async () =>
       expect((await client.groups.retrieve({ key: child.key })).parent).toBeUndefined(),
     );
@@ -482,7 +483,7 @@ describe("group tree item", () => {
       selected: [group.resourceID(child.key)],
       parentID: group.resourceID(parent.key),
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folder only"));
     await waitFor(async () =>
       expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
     );
@@ -508,7 +509,7 @@ describe("group tree item", () => {
       selected: [group.resourceID(holder.key), group.resourceID(other.key)],
       parentID: group.resourceID(parent.key),
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folders only"));
     await waitFor(async () =>
       expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
     );
@@ -532,7 +533,7 @@ describe("group tree item", () => {
     });
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(screen.getByText("Delete")).toBeTruthy();
-    expect(screen.queryByText("Ungroup")).toBeNull();
+    expect(screen.queryByText("Delete folder only")).toBeNull();
   });
 });
 
@@ -581,13 +582,13 @@ describe("a group and its child selected in flat search results", () => {
 
   it("should offer to group and ungroup the selection", async () => {
     await openMenu();
-    expect(await screen.findByText("Group selection")).toBeTruthy();
-    expect(screen.getByText("Ungroup")).toBeTruthy();
+    expect(await screen.findByText("Move to new folder")).toBeTruthy();
+    expect(screen.getByText("Delete folders only")).toBeTruthy();
   });
 
   it("should move the group alone into a new group", async () => {
     const { root, outer, inner } = await openMenu();
-    fireEvent.click(await screen.findByText("Group selection"));
+    fireEvent.click(await screen.findByText("Move to new folder"));
     const editable = await awaitTextEditingElement();
     const name = uniqueName("grp");
     await act(async () => {
@@ -607,7 +608,7 @@ describe("a group and its child selected in flat search results", () => {
 
   it("should move what is left of the group to its parent", async () => {
     const { root, sibling } = await openMenu();
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folders only"));
     await waitFor(async () =>
       expect(await childKeysOf(root.key)).toEqual([sibling.key]),
     );
@@ -623,7 +624,7 @@ describe("permission to write the group", () => {
       resources: [groupResource(g)],
     });
     expect(await screen.findByText("Copy as JSON")).toBeTruthy();
-    expect(screen.queryByText("New group")).toBeNull();
+    expect(screen.queryByText("Create folder")).toBeNull();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
   });
@@ -645,7 +646,7 @@ describe("ungrouping under a rack", () => {
       parentID: null,
     });
     expect(await screen.findByText("Reload Console")).toBeTruthy();
-    expect(screen.queryByText("Ungroup")).toBeNull();
+    expect(screen.queryByText(/^Delete folder/)).toBeNull();
   });
 
   it("should move the typed records of the group back to the rack", async () => {
@@ -669,7 +670,7 @@ describe("ungrouping under a rack", () => {
       rootID: Device.SCOPE_RESOURCE_ID,
       parentID: rack.resourceID(r.key),
     });
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(await screen.findByText("Delete folder only"));
     await waitFor(async () =>
       expect(
         (await client.ni.chassis.retrieve({ key: chassis.key })).group,

@@ -45,10 +45,6 @@ class _DispatchRequest(BaseModel):
     actions: list[actions_gen.Action]
 
 
-class _DispatchResponse(BaseModel):
-    actions: list[actions_gen.Action] | None = None
-
-
 class Client:
     """Creates, retrieves, dispatches to, and deletes OPC UA servers."""
 
@@ -99,7 +95,7 @@ class Client:
             server.
         """
         req = _DispatchRequest(key=key, actions=normalize(actions))
-        self._client.send("/opcua/server/dispatch", req, _DispatchResponse)
+        self._client.send("/opcua/server/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes servers with their statuses. Deleting a missing server succeeds.

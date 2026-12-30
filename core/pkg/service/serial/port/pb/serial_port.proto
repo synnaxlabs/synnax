@@ -70,7 +70,7 @@ message StatusDetails {
 
 // Port is a serial port that a rack's Driver opens.
 message Port {
-  reserved 7, 8, 11;
+  reserved 9;
   // key uniquely identifies the port.
   string key = 1;
   // handle names the port in files, links, and scripts. It is unique among the devices
@@ -85,9 +85,9 @@ message Port {
   // line is the framing and speed of the characters on the port.
   Line line = 6;
   // status is the current status of the port.
-  optional .service.status.pb.Status status = 9;
+  optional .service.status.pb.Status status = 7;
   // group is the group the port sits in, if any.
-  optional string group = 10;
+  optional string group = 8;
 }
 message WhereList {
   repeated Where values = 1;

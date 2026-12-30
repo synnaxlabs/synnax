@@ -12,7 +12,6 @@
 #pragma once
 
 #include <string>
-#include <vector>
 // GCC 13 reports a false maybe-uninitialized warning in <regex>.
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
@@ -23,8 +22,8 @@
 #pragma GCC diagnostic pop
 #endif
 #include <cstdint>
+#include <vector>
 
-#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/logix/controller/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/json.gen.h"
@@ -34,38 +33,6 @@
 #include "x/cpp/net/json.gen.h"
 
 namespace synnax::logix::controller {
-
-inline Read Read::parse(x::json::Parser parser) {
-    return Read{
-        .key = parser.field<std::string>("key"),
-        .tag = parser.required_field<std::string>("tag"),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-    };
-}
-
-inline x::json::json Read::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["tag"] = this->tag;
-    j["channel"] = this->channel;
-    return j;
-}
-
-inline Write Write::parse(x::json::Parser parser) {
-    return Write{
-        .key = parser.field<std::string>("key"),
-        .tag = parser.required_field<std::string>("tag"),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-    };
-}
-
-inline x::json::json Write::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["tag"] = this->tag;
-    j["channel"] = this->channel;
-    return j;
-}
 
 inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
     return StatusDetails{
@@ -91,8 +58,6 @@ inline Controller Controller::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .address = parser.field<::x::net::Address>("address"),
         .path = parser.field<std::string>("path", "1,0"),
-        .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
-        .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
         .status = parser.field<std::optional<Status>>("status"),
     };
     static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
@@ -112,22 +77,6 @@ inline Controller Controller::parse(x::json::Parser parser) {
         );
     if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
         parser.field_err("handle", "must be at most 63 characters long");
-    if (!parser.field_has_err("reads"))
-        x::json::check_unique(
-            parser,
-            "reads",
-            "channel",
-            result.reads,
-            [](const auto &item) { return item.channel; }
-        );
-    if (!parser.field_has_err("writes"))
-        x::json::check_unique(
-            parser,
-            "writes",
-            "channel",
-            result.writes,
-            [](const auto &item) { return item.channel; }
-        );
     return result;
 }
 
@@ -139,8 +88,6 @@ inline x::json::json Controller::to_json() const {
     j["name"] = this->name;
     j["address"] = this->address.to_json();
     j["path"] = this->path;
-    j["reads"] = x::json::to_array(this->reads);
-    j["writes"] = x::json::to_array(this->writes);
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }

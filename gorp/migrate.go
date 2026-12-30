@@ -88,18 +88,11 @@ func Migrate(ctx context.Context, cfg MigrateConfig) (err error) {
 	return tx.Commit(ctx)
 }
 
-// IsMigrating reports whether tx is the transaction of Migrate. A hook that rebuilds
-// what
-// a caller of Migrate rebuilds afterwards can skip its work there.
+// IsMigrating reports whether tx is the transaction of Migrate. A hook can skip there the
+// work that the caller of Migrate does once after it.
 func IsMigrating(tx Tx) bool {
 	state := tx.txIdentity()
 	return state != nil && state.migrating
-}
-
-// Applied returns true when s records the migration with key as applied in namespace.
-func Applied(s Snapshot, namespace, key string) (bool, error) {
-	applied, err := readAppliedMigrations(s, namespace)
-	return err == nil && applied.Contains(key), err
 }
 
 // MovedMigration returns m for a namespace other than from, the namespace that ran m

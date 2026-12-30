@@ -355,7 +355,7 @@ type Bus struct {
 	// Only read tasks that send no requests can use the bus.
 	ListenOnly bool `protobuf:"varint,8,opt,name=listen_only,json=listenOnly,proto3" json:"listen_only,omitempty"`
 	// status is the current status of the bus.
-	Status        *pb.Status `protobuf:"bytes,11,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status        *pb.Status `protobuf:"bytes,9,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1085,7 +1085,7 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"_tx_errorsB\f\n" +
 	"\n" +
 	"_rx_errorsB\v\n" +
-	"\t_bus_load\"\xd2\x02\n" +
+	"\t_bus_load\"\xc6\x02\n" +
 	"\x03Bus\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
 	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
@@ -1096,11 +1096,10 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"\x02fd\x18\a \x01(\v2\x16.service.can_bus.pb.FDH\x00R\x02fd\x88\x01\x01\x12\x1f\n" +
 	"\vlisten_only\x18\b \x01(\bR\n" +
 	"listenOnly\x126\n" +
-	"\x06status\x18\v \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\x05\n" +
+	"\x06status\x18\t \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\x05\n" +
 	"\x03_fdB\t\n" +
-	"\a_statusJ\x04\b\t\x10\n" +
-	"J\x04\b\n" +
-	"\x10\vJ\x04\b\f\x10\r\">\n" +
+	"\a_statusJ\x04\b\n" +
+	"\x10\v\">\n" +
 	"\tWhereList\x121\n" +
 	"\x06values\x18\x01 \x03(\v2\x19.service.can_bus.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

@@ -54,8 +54,6 @@ const CATEGORIES: Record<Exclude<Field, Content>, Key> = {
   fillColor: "style",
   level: "style",
   weight: "style",
-  align: "style",
-  location: "style",
   sparkline: "style",
   precision: "telemetry",
   notation: "telemetry",

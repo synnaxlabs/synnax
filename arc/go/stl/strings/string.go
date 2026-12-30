@@ -202,7 +202,6 @@ func NewHost(
 	memory api.Memory,
 ) (*Host, error) {
 	h := &Host{strings: ps, memory: memory}
-	s := ps
 	if rt == nil {
 		return h, nil
 	}
@@ -216,21 +215,21 @@ func NewHost(
 			if !ok {
 				return 0
 			}
-			return s.Create(string(data))
+			return ps.Create(string(data))
 		}).Export("from_literal")
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, h1, h2 uint32) uint32 {
-			s1, ok1 := s.Get(h1)
-			s2, ok2 := s.Get(h2)
+			s1, ok1 := ps.Get(h1)
+			s2, ok2 := ps.Get(h2)
 			if !ok1 || !ok2 {
 				return 0
 			}
-			return s.Create(s1 + s2)
+			return ps.Create(s1 + s2)
 		}).Export("concat")
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, h1, h2 uint32) uint32 {
-			s1, ok1 := s.Get(h1)
-			s2, ok2 := s.Get(h2)
+			s1, ok1 := ps.Get(h1)
+			s2, ok2 := ps.Get(h2)
 			if ok1 && ok2 && s1 == s2 {
 				return 1
 			}
@@ -238,12 +237,12 @@ func NewHost(
 		}).Export("equal")
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle uint32) uint64 {
-			if str, ok := s.Get(handle); ok {
+			if str, ok := ps.Get(handle); ok {
 				return uint64(len(str))
 			}
 			return 0
 		}).Export("len")
-	builder = registerConversions(builder, s)
+	builder = registerConversions(builder, ps)
 	builder = registerFormats(builder, h)
 	if _, err := builder.Instantiate(ctx); err != nil {
 		return nil, err

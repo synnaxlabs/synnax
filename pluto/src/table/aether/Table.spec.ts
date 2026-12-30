@@ -41,9 +41,13 @@ const cellChild = (at: string, children: Record<string, MountChild>): MountChild
 const size = { width: 60, height: 30 };
 
 // A value with no text draws nothing, so each cell shows one.
-const createNumber = (source = telemTest.source<number>(1)): MountChild => ({
+const createNumber = (
+  source = telemTest.source<number>(1),
+  state: Record<string, unknown> = {},
+): MountChild => ({
   type: value.Value.TYPE,
   state: {
+    ...state,
     box: box.construct(xy.ZERO, size),
     clip: true,
     telem: telemTest.numberSourceSpec(source),
@@ -147,6 +151,67 @@ describe("aether Table", () => {
       h.setState((p) => ({ ...p, scroll: { x: 10, y: 20 } }));
       draw();
       expect(drawn()).toEqual([{ x: 120, y: 37 }]);
+    });
+  });
+
+  describe("frozen cells", () => {
+    // Column A and row 1 stay in view, after strips of 20 px.
+    const FROZEN = {
+      inset: 20,
+      offset: { x: 20, y: 20 },
+      frozen: { x: COLUMNS.A, y: ROWS["1"] },
+    };
+
+    it("draws each cell in its place before the table scrolls", () => {
+      const { draw, drawn } = mount(["A1", "B1", "A2", "B2"], FROZEN);
+      draw();
+      expect(drawn()).toEqual([
+        { x: 120, y: 70 },
+        { x: 180, y: 70 },
+        { x: 120, y: 100 },
+        { x: 180, y: 100 },
+      ]);
+    });
+
+    it("scrolls each cell only along the axis where it does not stay", () => {
+      const scroll = { x: 40, y: 10 };
+      const { draw, drawn } = mount(["A1", "B1", "A2", "B2"], { ...FROZEN, scroll });
+      draw();
+      expect(drawn()).toEqual([
+        { x: 120, y: 70 },
+        { x: 140, y: 70 },
+        { x: 120, y: 90 },
+        { x: 140, y: 90 },
+      ]);
+    });
+
+    it("cuts a cell where it scrolls under the ones that stay", () => {
+      const { recorder, draw } = mount(["B2"], {
+        ...FROZEN,
+        scroll: { x: 40, y: 10 },
+      });
+      draw();
+      const [cut] = recorder.upper2d.calls.filter(({ op }) => op === "scissor");
+      expect(box.topLeft(cut.args[0] as box.Box)).toEqual({ x: 180, y: 100 });
+    });
+
+    it("skips a cell that is under the ones that stay", () => {
+      const { draw, drawn } = mount(["A1", "A2"], {
+        ...FROZEN,
+        scroll: { x: 0, y: 270 },
+      });
+      draw();
+      expect(drawn()).toEqual([{ x: 120, y: 70 }]);
+    });
+
+    it("keeps them with the table until the table meets the strips", () => {
+      const { h, draw, drawn } = mount(["A1"], { ...FROZEN, offset: { x: 80, y: 50 } });
+      h.setState((p) => ({ ...p, scroll: { x: 25, y: 10 } }));
+      draw();
+      expect(drawn()).toEqual([{ x: 155, y: 90 }]);
+      h.setState((p) => ({ ...p, scroll: { x: 90, y: 90 } }));
+      draw();
+      expect(drawn()).toEqual([{ x: 120, y: 70 }]);
     });
   });
 
@@ -429,6 +494,60 @@ describe("aether Table", () => {
       const { draw, drawn } = eraseFirst();
       draw();
       expect(drawn()).toEqual([{ x: 160, y: 50 }]);
+    });
+  });
+
+  describe("texts", () => {
+    /** Mounts a table with one part in each cell, and gives the texts of cells. */
+    const textsOf = (parts: Record<string, MountChild>, cells: string[]) => {
+      const { component } = renderAether(table.Table, {
+        state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS) },
+        render: canvasTest.record(),
+        registry: {
+          ...table.REGISTRY,
+          ...value.REGISTRY,
+          [stringValue.StringValue.TYPE]: stringValue.StringValue,
+        },
+        children: Object.fromEntries(
+          Object.entries(parts).map(([at, part]) => [
+            at,
+            cellChild(at, { [valueKey(at)]: part }),
+          ]),
+        ),
+      });
+      return () => component.texts(cells);
+    };
+
+    it("gives the text of a number and of a channel of text", () => {
+      const parts = {
+        A1: createNumber(telemTest.source(12.5)),
+        B1: createText(telemTest.source("Armed")),
+      };
+      expect(textsOf(parts, ["A1", "B1"])()).toEqual({ A1: "12.50", B1: "Armed" });
+    });
+
+    it("gives an exponent that another program reads as a number", () => {
+      const number = createNumber(telemTest.source(12345), { notation: "scientific" });
+      const { A1 } = textsOf({ A1: number }, ["A1"])();
+      expect(Number(A1)).toBeCloseTo(12345, -2);
+    });
+
+    it("follows the last value", () => {
+      const source = telemTest.source(1);
+      const texts = textsOf({ A1: createNumber(source) }, ["A1"]);
+      expect(texts()).toEqual({ A1: "1.00" });
+      source.setValue(2);
+      expect(texts()).toEqual({ A1: "2.00" });
+    });
+
+    it("gives only the cells that it is asked for, also one out of view", () => {
+      const parts = { A1: createNumber(), C3: createNumber() };
+      expect(textsOf(parts, ["C3"])()).toEqual({ C3: "1.00" });
+    });
+
+    it("leaves out a cell that has no value yet, and one that is gone", () => {
+      const parts = { A1: createNumber(telemTest.source(NaN)) };
+      expect(textsOf(parts, ["A1", "gone"])()).toEqual({});
     });
   });
 

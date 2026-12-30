@@ -80,7 +80,7 @@ message StatusDetails {
 
 // Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
 message Bus {
-  reserved 9, 10, 12;
+  reserved 10;
   // key uniquely identifies the bus.
   string key = 1;
   // handle names the bus in files, links, and scripts. It is unique among the devices
@@ -100,7 +100,7 @@ message Bus {
   // Only read tasks that send no requests can use the bus.
   bool listen_only = 8;
   // status is the current status of the bus.
-  optional .service.status.pb.Status status = 11;
+  optional .service.status.pb.Status status = 9;
 }
 message WhereList {
   repeated Where values = 1;

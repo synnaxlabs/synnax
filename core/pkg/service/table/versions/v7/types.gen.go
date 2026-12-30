@@ -38,20 +38,6 @@ var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = v6.Key
 
-// FlexAlignment is a flex alignment for laid-out content.
-type FlexAlignment = v6.FlexAlignment
-
-const (
-	// FlexAlignmentStart aligns content to the start.
-	FlexAlignmentStart FlexAlignment = v6.FlexAlignmentStart
-	// FlexAlignmentCenter aligns content to the center.
-	FlexAlignmentCenter FlexAlignment = v6.FlexAlignmentCenter
-	// FlexAlignmentEnd aligns content to the end.
-	FlexAlignmentEnd FlexAlignment = v6.FlexAlignmentEnd
-	// FlexAlignmentStretch stretches content to fill the available space.
-	FlexAlignmentStretch FlexAlignment = v6.FlexAlignmentStretch
-)
-
 // SparklineStyle is how a sparkline draws its samples.
 type SparklineStyle string
 
@@ -290,8 +276,6 @@ type TextCellConfig struct {
 	Level text.Level `json:"level" msgpack:"level"`
 	// Weight is the font weight of the cell text.
 	Weight float64 `json:"weight" msgpack:"weight"`
-	// Align is the alignment of the cell text along the row axis.
-	Align FlexAlignment `json:"align" msgpack:"align"`
 	// TextColor is the color of the cell text, a named color or a fixed color. When
 	// absent the theme picks the color.
 	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
@@ -303,7 +287,6 @@ func (TextCellConfig) isCellConfigVariant() {}
 func (t *TextCellConfig) SetDefaults() {
 	t.Level = text.LevelH5
 	t.Weight = 400
-	t.Align = FlexAlignmentCenter
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -311,7 +294,6 @@ func (t *TextCellConfig) SetDefaults() {
 func (t TextCellConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
-	v.Ternaryf("align", !t.Align.IsValid(), "invalid align: %v", t.Align)
 	v.GreaterThanEq("weight", t.Weight, 1)
 	v.LessThanEq("weight", t.Weight, 1000)
 	if t.TextColor != nil {
@@ -325,9 +307,6 @@ type ReadoutCellConfig struct {
 	vis.ReadoutConfig
 	// Level is the typography level of the displayed content.
 	Level text.Level `json:"level" msgpack:"level"`
-	// Location is where the cell places a number beside a visible sparkline. Absent
-	// places it at the left center. A cell with no sparkline centers its content.
-	Location *spatial.LocationXY `json:"location,omitzero" msgpack:"location,omitempty"`
 	// Sparkline is the plot of recent samples that the cell draws.
 	Sparkline Sparkline `json:"sparkline" msgpack:"sparkline"`
 }
@@ -347,9 +326,6 @@ func (r ReadoutCellConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("level", !r.Level.IsValid(), "invalid level: %v", r.Level)
 	v.Exec(r.ReadoutConfig.Validate)
-	if r.Location != nil {
-		v.Exec(func() error { return validate.PathedError(r.Location.Validate(), "location") })
-	}
 	v.Exec(func() error { return validate.PathedError(r.Sparkline.Validate(), "sparkline") })
 	return v.Error()
 }
@@ -609,6 +585,10 @@ type Cell struct {
 	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// Borders are the lines on the edges of the cell.
 	Borders Borders `json:"borders" msgpack:"borders"`
+	// Align is where the cell places its content. Absent places a number beside a
+	// visible sparkline at the left center, and centers any other content. A control
+	// fills its cell, so it has no place.
+	Align *spatial.LocationXY `json:"align,omitzero" msgpack:"align,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -620,6 +600,9 @@ func (c Cell) Validate() error {
 		v.Exec(func() error { return validate.PathedError(c.FillColor.Validate(), "fill_color") })
 	}
 	v.Exec(func() error { return validate.PathedError(c.Borders.Validate(), "borders") })
+	if c.Align != nil {
+		v.Exec(func() error { return validate.PathedError(c.Align.Validate(), "align") })
+	}
 	return v.Error()
 }
 
@@ -684,6 +667,13 @@ type Table struct {
 	Name string `json:"name" msgpack:"name"`
 	// Gridlines is when the table shows the thin lines between its cells.
 	Gridlines Gridlines `json:"gridlines" msgpack:"gridlines"`
+	// FrozenRow is the key of the last row that stays in view while the other rows
+	// scroll. The rows above it stay too. Absent, or the key of no row, keeps none.
+	FrozenRow *string `json:"frozen_row,omitzero" msgpack:"frozen_row,omitempty"`
+	// FrozenColumn is the key of the last column that stays in view while the other
+	// columns scroll. The columns to the left of it stay too. Absent, or the key of no
+	// column, keeps none.
+	FrozenColumn *string `json:"frozen_column,omitzero" msgpack:"frozen_column,omitempty"`
 	// Rows are the table rows in display order, top to bottom.
 	Rows []Row `json:"rows" msgpack:"rows"`
 	// Columns are the table columns in display order, left to right.
@@ -726,6 +716,12 @@ func (t Table) Validate() error {
 	v.MaxLength("handle", t.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(t.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", t.Name)
+	if t.FrozenRow != nil {
+		v.NotEmptyString("frozen_row", *t.FrozenRow)
+	}
+	if t.FrozenColumn != nil {
+		v.NotEmptyString("frozen_column", *t.FrozenColumn)
+	}
 	for i := range t.Rows {
 		v.Exec(func() error { return validate.PathedError(t.Rows[i].Validate(), "rows", strconv.Itoa(i)) })
 	}

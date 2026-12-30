@@ -47,8 +47,8 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		// A channel delete rewrites the port outside any port write, so the service
-		// sends it as a create.
+		// The delete of a folder rewrites the port outside any port write, so the
+		// service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, p *Port) error {
 			s.state.Dispatcher().
 				Attach(tx, p.Key, NewCreateAction(CreatePayload{Port: *p}))

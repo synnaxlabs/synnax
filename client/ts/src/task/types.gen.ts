@@ -88,8 +88,9 @@ export interface Tare extends z.infer<typeof tareZ> {}
 const channelSlotZSchema = z.object({
   /**
    * path is the path of the slot in the task, in the form of the path of a set action:
-   * a segment into a list names the key of the entry. The path of a validation error
-   * names the position of the entry instead.
+   * a segment into a list names the key of the entry, or its position when the entry
+   * has no key, such as a message of an ICD. The path of a validation error always
+   * names the position.
    */
   path: z
     .string()

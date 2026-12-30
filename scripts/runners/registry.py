@@ -15,7 +15,7 @@ import json
 import threading
 from pathlib import Path
 
-from common import instance_prefix
+from common import claim, instance_prefix, matching_instances
 
 STATE_FILE = Path(__file__).with_name("registry.json")
 
@@ -38,15 +38,25 @@ class RunnerRegistry:
         with self.lock:
             return {r: set(labels) for r, labels in self.entries.items()}
 
-    def add(self, labels: dict[str, set[str]]) -> None:
+    def add(self, labels: dict[str, set[str]], *, found: dict[str, dict]) -> None:
         """Adds the runners GitHub lists and replaces their labels. Drops the other
-        names of each listed runner's instance, so a renamed instance has one entry."""
+        names of each listed runner's instance, so a renamed instance has one entry.
+        Claims the instances in found that a runner names in full."""
         with self.lock:
+            claim((*self.entries, *labels), found=found)
             listed = {p for r in labels if (p := instance_prefix(r)) is not None}
+
+            def renamed(r: str) -> bool:
+                if (prefix := instance_prefix(r)) is None:
+                    return False
+                # Another instance that matches a short name can be its own.
+                return prefix in listed or (
+                    any(p.startswith(prefix) for p in listed)
+                    and not matching_instances(r, found=found)
+                )
+
             self.entries = {
-                r: v
-                for r, v in self.entries.items()
-                if r in labels or instance_prefix(r) not in listed
+                r: v for r, v in self.entries.items() if r in labels or not renamed(r)
             } | {r: set(v) for r, v in labels.items()}
             # Replaced whole, so a stop mid-write leaves the previous file intact.
             tmp = self.path.with_suffix(".tmp")

@@ -44,9 +44,6 @@ type NoneAuth = versions.NoneAuth
 // UsernameAuth sends a user name and an optional password.
 type UsernameAuth = versions.UsernameAuth
 
-// Read binds a stream of a camera to a channel.
-type Read = versions.Read
-
 // StatusDetails identifies the camera and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 

@@ -10,7 +10,6 @@
 package state_test
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"math/rand/v2"
@@ -22,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -61,7 +61,7 @@ func keyViewOf(ch *state.Channel, records []state.Segment) keyView {
 	if ch == nil {
 		return keyView{}
 	}
-	ch = withRecords(ch, records)
+	ch = testutil.WithRecords(ch, records)
 	if ch.Len() == 0 && ch.Oldest == 0 && len(ch.Kills) == 0 {
 		return keyView{}
 	}
@@ -574,24 +574,5 @@ func liveRecords(
 			func(_ uint32, seg state.Segment) { out = append(out, seg) },
 		)).To(Succeed())
 	}
-	return out
-}
-
-// withRecords returns a copy of ch that holds its segments outside parts and records.
-func withRecords(ch *state.Channel, records []state.Segment) *state.Channel {
-	segs := make([]state.Segment, 0, ch.Len()+len(records))
-	for seg := range ch.All() {
-		if seg.Part == 0 {
-			segs = append(segs, *seg)
-		}
-	}
-	segs = append(segs, records...)
-	slices.SortFunc(
-		segs,
-		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
-	)
-	out := state.NewChannel(ch.Key, segs...)
-	out.Cuts, out.Kills = ch.Cuts, ch.Kills
-	out.Oldest, out.Newest, out.Parts = ch.Oldest, ch.Newest, ch.Parts
 	return out
 }
