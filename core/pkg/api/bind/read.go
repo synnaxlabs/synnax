@@ -122,8 +122,9 @@ func Filter[R any, E interface{ ResourceID() resource.ID }, F any](
 // holder of a Held request other than itself: as with Write, a subject needs no policy
 // for the records it holds. Else the handler returns an error that wraps
 // access.ErrDenied and names the record. retrieve leaves out the other records that the
-// subject cannot retrieve, through Filter or Snapshot.Allowed. Policies are read once,
-// from the snapshot. An error returns a zero response.
+// subject cannot retrieve, through Filter or Snapshot.Allowed. Every subject can
+// retrieve the records of ServiceConfig.Shipped. Policies are read once, from the
+// snapshot. An error returns a zero response.
 func Read[RQ, RS freighter.Payload](
 	s *Service,
 	retrieve func(context.Context, Snapshot, RQ) (RS, error),
@@ -136,10 +137,11 @@ func Read[RQ, RS freighter.Payload](
 			if err != nil {
 				return err
 			}
+			allowed := rights.Allowed(access.ActionRetrieve)
 			rs := Snapshot{
 				Snapshot: snap,
 				subject:  subject,
-				allowed:  rights.Allowed(access.ActionRetrieve),
+				allowed:  func(id resource.ID) bool { return allowed(id) || s.shipped(id) },
 				rights:   rights,
 				holders:  s.cfg.Holders,
 			}

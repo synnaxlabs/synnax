@@ -82,8 +82,9 @@ type ServiceConfig struct {
 	// [OPTIONAL]
 	Compound []string
 	// Shipped names the records that every Core holds at a fixed key and that new
-	// records use by default, such as the built-in text styles. A use of one needs
-	// nothing, so a role from before a default still makes the records that take it.
+	// records use by default, such as the built-in text styles. Every subject can
+	// retrieve and use one, so a role from before a default still makes and shows the
+	// records that take it. A change to one needs its access as normal.
 	//
 	// [OPTIONAL]
 	Shipped []resource.ID

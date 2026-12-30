@@ -26,7 +26,7 @@ import (
 )
 
 // ShippedRecords returns the built-in text styles, which new documents use by default.
-// The write binder lets every subject use them.
+// The binder lets every subject retrieve and use them.
 func ShippedRecords() []resource.ID {
 	return lo.Map(text.Builtins(), func(s text.Style, _ int) resource.ID {
 		return text.ResourceID(s.Key)
@@ -150,7 +150,8 @@ func (r RetrieveRequest) Named() []resource.ID {
 }
 
 // Retrieve returns the text styles that req selects and that the subject can retrieve,
-// with their uses when the request asks for them.
+// with their uses when the request asks for them. Every subject can retrieve the
+// built-in ones.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,

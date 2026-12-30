@@ -184,6 +184,10 @@ var _ = Describe("Create", func() {
 })
 
 var _ = Describe("Retrieve", func() {
+	keysOf := func(styles []text.Style) []text.Key {
+		return lo.Map(styles, func(s text.Style, _ int) text.Key { return s.Key })
+	}
+
 	It("Should leave out the text styles that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
@@ -194,7 +198,20 @@ var _ = Describe("Retrieve", func() {
 		res := MustSucceed(
 			retrieve(AuthedCtx(ctx, u), apitext.RetrieveRequest{}),
 		)
-		Expect(res.TextStyles).To(Equal([]text.Style{granted}))
+		Expect(keysOf(res.TextStyles)).To(
+			ConsistOf(append(keysOf(text.Builtins()), granted.Key)),
+		)
+	})
+
+	It("Should return a built-in by key to a subject with no policy on it", func(
+		ctx SpecContext,
+	) {
+		u := CreateUser(ctx, db, svc)
+		keys := keysOf(text.Builtins())
+		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitext.RetrieveRequest{
+			Where: &text.Where{Key: &filter.Set[text.Key]{In: keys}},
+		}))
+		Expect(keysOf(res.TextStyles)).To(ConsistOf(keys))
 	})
 
 	It("Should refuse a key that the subject cannot retrieve", func(ctx SpecContext) {

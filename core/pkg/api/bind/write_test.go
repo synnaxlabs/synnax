@@ -2030,8 +2030,34 @@ var _ = Describe("Shipped records", func() {
 		}
 	}
 
-	It("Should let a user who cannot retrieve one use it", func(ctx SpecContext) {
+	It("Should let a user with no policy on one use it", func(ctx SpecContext) {
 		Expect(write(ctx, u, createLog(texttestutil.Builtin("Heading")))).To(Succeed())
+	})
+
+	It("Should let a user with no policy on one retrieve it", func(ctx SpecContext) {
+		heading := text.Builtins()[1].ResourceID()
+		other := text.ResourceID(uuid.New())
+		var allowed []bool
+		MustSucceed(bind.Read(binder, func(
+			_ context.Context,
+			snap bind.Snapshot,
+			_ struct{},
+		) (struct{}, error) {
+			allowed = []bool{snap.Allowed(heading), snap.Allowed(other)}
+			return struct{}{}, snap.Enforce(heading)
+		})(AuthedCtx(ctx, u), struct{}{}))
+		Expect(allowed).To(Equal([]bool{true, false}))
+	})
+
+	It("Should require update to change one", func(ctx SpecContext) {
+		heading := text.Builtins()[1]
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).Apply(
+				ctx,
+				heading.Key,
+				text.NewSetAction(text.SetPayload{Path: []string{"size"}, Value: 20}),
+			)
+		})).To(denied(u, access.ActionUpdate, heading.ResourceID()))
 	})
 
 	It("Should require retrieve to use another record of the same type", func(

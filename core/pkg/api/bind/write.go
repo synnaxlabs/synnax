@@ -544,7 +544,7 @@ func (s *Service) linkNeeds(
 			if owned && s.ownedPlace(l) {
 				action = access.ActionRetrieve
 			}
-		} else if s.shipped(l.Target) {
+		} else if id, ok := resourceOf(l.Target); ok && s.shipped(id) {
 			return nil
 		}
 		return needs.add(action, l.Target)
@@ -565,10 +565,9 @@ func (s *Service) linkNeeds(
 	return nil
 }
 
-// shipped reports whether target is a record of ServiceConfig.Shipped.
-func (s *Service) shipped(target gorp.Target) bool {
-	id, ok := resourceOf(target)
-	return ok && slices.Contains(s.cfg.Shipped, id)
+// shipped reports whether id is a record of ServiceConfig.Shipped.
+func (s *Service) shipped(id resource.ID) bool {
+	return slices.Contains(s.cfg.Shipped, id)
 }
 
 // owned reports whether the change is to a record of an owned table that the subject
