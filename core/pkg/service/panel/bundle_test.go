@@ -300,7 +300,7 @@ var _ = Describe("DecodeBundle", func() {
 		})).To(Succeed())
 		Expect(panel.DecodeBundle(ctx, WireRoundTrip(env), nil)).Error().To(SatisfyAll(
 			MatchError(ContainSubstring(fmt.Sprintf(
-				"panel version %d", versions.Latest+1,
+				`version %d of "panel"`, versions.Latest+1,
 			))),
 			MatchError(ContainSubstring("newer than this Core supports")),
 		))

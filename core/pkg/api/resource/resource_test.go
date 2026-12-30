@@ -293,7 +293,7 @@ var _ = Describe("Calculation", func() {
 				MatchError(access.ErrDenied),
 				MatchError(errors.Wrapf(
 					access.ErrDenied,
-					"%s cannot %s a record that it cannot retrieve",
+					"subject %s cannot %s a record that it cannot retrieve",
 					u.ResourceID(),
 					access.ActionRetrieve,
 				).Error()),
