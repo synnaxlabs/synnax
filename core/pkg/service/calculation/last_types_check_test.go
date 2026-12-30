@@ -89,7 +89,7 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 					Sync:           new(true),
 					ControlSubject: control.Subject{Name: "last_types_check"},
 				}))
-				clock := w.Clocks[data.Key()]
+				clock := w.Clocks()[data.Key()]
 				Expect(w.Write(frame.NewMulti(
 					channel.Keys{clock, data.Key()},
 					[]telem.Series{telem.NewSeries(stamps), part},
@@ -284,7 +284,7 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 				Sync:           new(true),
 				ControlSubject: control.Subject{Name: "last_types_check"},
 			}))
-			clock := w.Clocks[data.Key()]
+			clock := w.Clocks()[data.Key()]
 			clocks = append(clocks, slices.Repeat([]channel.Key{clock}, n)...)
 			Expect(
 				w.Write(frame.NewMulti(channel.Keys{clock, data.Key()}, []telem.Series{

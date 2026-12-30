@@ -19,8 +19,11 @@
 #include "driver/pipeline/acquisition.h"
 
 namespace driver::pipeline {
-SynnaxWriter::SynnaxWriter(synnax::framer::Writer internal):
-    internal(std::move(internal)) {}
+SynnaxWriter::SynnaxWriter(
+    synnax::framer::Writer internal,
+    synnax::control::Client control
+):
+    internal(std::move(internal)), control(std::move(control)) {}
 
 x::errors::Error SynnaxWriter::write(const x::telem::Frame &fr) {
     return this->internal.write(fr);
@@ -31,8 +34,20 @@ x::errors::Error SynnaxWriter::set_authority(const Authorities &authorities) {
         .set_authority(authorities.keys, authorities.authorities, false);
 }
 
+std::pair<std::vector<x::control::State<synnax::channel::Key>>, x::errors::Error>
+SynnaxWriter::confirm_authority(const Authorities &authorities) {
+    if (auto err = this->internal
+                       .set_authority(authorities.keys, authorities.authorities, true))
+        return {{}, err};
+    auto [holders, err] = this->control.retrieve(authorities.keys, this->canceler);
+    // The stream still works, so the writer goes on, and the holders stay unknown.
+    if (err) LOG(WARNING) << "failed to read who holds control: " << err;
+    return {std::move(holders), x::errors::NIL};
+}
+
 x::errors::Error SynnaxWriter::commit() {
     const auto [res, err] = this->internal.commit_result();
+    this->last_unsaved = !err && res.unsaved;
     if (err) return err;
     if (!res.authorized)
         return x::errors::Error(
@@ -47,6 +62,7 @@ x::errors::Error SynnaxWriter::close() {
 }
 
 void SynnaxWriter::cancel() {
+    this->canceler->cancel();
     this->internal.cancel();
 }
 
@@ -65,7 +81,10 @@ SynnaxWriterFactory::open_writer(
 ) {
     auto [sw, err] = client->telem.open_writer(config, canceler);
     if (err) return {nullptr, err};
-    return {std::make_unique<SynnaxWriter>(std::move(sw)), x::errors::NIL};
+    return {
+        std::make_unique<SynnaxWriter>(std::move(sw), this->client->control),
+        x::errors::NIL
+    };
 }
 
 Acquisition::Acquisition(
@@ -206,12 +225,12 @@ bool Acquisition::run_once(Run &run) {
         }
         if (!fr.empty()) {
             if (auto err = run.rewrite ? writer->rewrite(fr)
-                                       : writer->write_and_clear(fr)) {
+                                       : writer->write_and_swap(fr)) {
                 LOG(ERROR) << "[acquisition] failed to write frame" << err;
                 run.rewrite = true;
                 break;
             }
-            fr.clear();
+            fr = this->source->reuse(std::move(fr));
             run.rewrite = false;
         }
         if (run.read_err) {

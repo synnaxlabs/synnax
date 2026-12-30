@@ -22,8 +22,6 @@
     "@fontsource/geist-mono": "catalog:",
     "@synnaxlabs/x": "catalog:",
     "@tanstack/react-virtual": "catalog:",
-    "compromise": "catalog:",
-    "compromise-dates": "catalog:",
     "mathjs": "catalog:",
     "pluralize": "catalog:",
     "react-icons": "catalog:",
@@ -298,6 +296,10 @@
     "./video": {
       "types": "./dist/video/index.d.ts",
       "default": "./dist/video/index.js"
+    },
+    "./window": {
+      "types": "./dist/window/index.d.ts",
+      "default": "./dist/window/index.js"
     },
     "./dist/*": "./dist/*",
     "./static/*": "./static/*"

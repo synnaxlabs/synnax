@@ -13,12 +13,15 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filename"
+	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -27,14 +30,43 @@ import (
 // [Service.RegisterExporter], and [Service.Import] and [Service.Export] route to them
 // by type. Service is safe for concurrent registration and lookup.
 type Service struct {
+	cfg       ServiceConfig
 	mu        sync.RWMutex
 	importers map[string]Importer
 	exporters map[resource.Type]Exporter
 }
 
-// NewService creates a new, empty [Service], safe for concurrent use.
-func NewService() *Service {
+// ServiceConfig is the configuration of a [Service].
+type ServiceConfig struct {
+	// Moves returns the ImportOptions.Move of the import of a file, or nil when no link
+	// of the file moves.
+	//
+	// [OPTIONAL]
+	Moves func(Envelope, ImportOptions) gorp.MoveFunc
+	// PlanMove reports whether the function that Moves returns moves a link that reads
+	// a target, and the path of the target that it moves to. The path is empty when the
+	// importer cannot retrieve a group on it. PlanMove writes nothing.
+	//
+	// [OPTIONAL]
+	PlanMove func(
+		context.Context,
+		gorp.Snapshot,
+		Envelope,
+		ImportOptions,
+		gorp.Target,
+	) (path string, moves bool, err error)
+}
+
+// NewService creates a new, empty [Service], safe for concurrent use. A later config
+// overrides an earlier one.
+func NewService(cfgs ...ServiceConfig) *Service {
+	var cfg ServiceConfig
+	for _, c := range cfgs {
+		cfg.Moves = override.Nil(cfg.Moves, c.Moves)
+		cfg.PlanMove = override.Nil(cfg.PlanMove, c.PlanMove)
+	}
 	return &Service{
+		cfg:       cfg,
 		importers: make(map[string]Importer),
 		exporters: make(map[resource.Type]Exporter),
 	}
@@ -155,10 +187,10 @@ func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
 }
 
 // Decode routes envelope to its Importer, which decodes and migrates it with no
-// transaction, and returns the Write that persists it. A nameless envelope takes the
-// extension-stripped base of file as its name. It returns a validation error scoped
-// to "type" when nothing is registered, and to "name" when the envelope is still
-// nameless after the fallback.
+// transaction, and returns the Write that persists it. It removes the whitespace at the
+// ends of the name. A nameless envelope takes the extension-stripped base of file as
+// its name. It returns a validation error scoped to "type" when nothing is registered,
+// and to "name" when the envelope is still nameless after the fallback.
 func (s *Service) Decode(
 	ctx context.Context,
 	envelope Envelope,
@@ -169,9 +201,10 @@ func (s *Service) Decode(
 		return nil, err
 	}
 	envelope.Type = typ
-	if envelope.Name == "" {
-		envelope.Name = filename.Stem(file)
-	}
+	envelope.Name = lo.CoalesceOrEmpty(
+		strings.TrimSpace(envelope.Name),
+		strings.TrimSpace(filename.Stem(file)),
+	)
 	if envelope.Name == "" {
 		return nil, newFieldError("name", "name must be a non-empty string")
 	}
@@ -184,12 +217,35 @@ func (s *Service) Decode(
 		tx gorp.Tx,
 		opts ImportOptions,
 	) (resource.ID, error) {
+		opts.Move = nil
+		if s.cfg.Moves != nil {
+			opts.Move = s.cfg.Moves(envelope, opts)
+		}
 		id, err := write(ctx, tx, opts)
 		if err != nil {
 			return resource.ID{}, errors.Wrap(err, "import envelope")
 		}
 		return id, nil
 	}, nil
+}
+
+// PlanMove reports whether the import of envelope with opts moves a link that reads
+// target, and the path that ServiceConfig.PlanMove returns. It fails as Decode fails
+// when nothing claims envelope.
+func (s *Service) PlanMove(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	envelope Envelope,
+	opts ImportOptions,
+	target gorp.Target,
+) (path string, moves bool, err error) {
+	if s.cfg.PlanMove == nil {
+		return "", false, nil
+	}
+	if _, envelope.Type, err = s.importerOf(envelope); err != nil {
+		return "", false, err
+	}
+	return s.cfg.PlanMove(ctx, snap, envelope, opts, target)
 }
 
 // Import decodes envelope as Decode does, with opts.Filename, then persists it on tx

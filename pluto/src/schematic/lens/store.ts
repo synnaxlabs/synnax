@@ -20,7 +20,10 @@ export interface Facts {
   control?: boolean;
   /** Whether the part shows a measured value. */
   reading?: boolean;
-  /** Whether that value is in a band with a color that is not normal. */
+  /**
+   * Whether that value is in a band with a color that is not normal, or names an entry
+   * that is marked abnormal.
+   */
   offNominal?: boolean;
   /** Whether the data of the part is stale, missing, or on a deleted channel. */
   lost?: boolean;
@@ -38,6 +41,13 @@ const KEEPS: Record<Key, (facts: Facts) => boolean> = {
 // rate never flickers.
 const REST = TimeSpan.seconds(1);
 
+/** Focus is the parts that stay bright over any lens. */
+export interface Focus {
+  parts: ReadonlySet<string>;
+  /** Whether a part that lost its data fades too when it is not in parts. */
+  fadesLost?: boolean;
+}
+
 /**
  * Store holds which parts of one schematic its lens keeps bright. A part with no facts
  * shows only under the lens that shows everything.
@@ -49,6 +59,7 @@ export class Store {
   // The parts that came to rest and fade when their timer ends.
   private readonly resting = new Map<string, ReturnType<typeof setTimeout>>();
   private hovered: string | null = null;
+  private focus: Focus | null = null;
   private readonly observer = new observe.Observer<void>();
 
   constructor(lens: Key) {
@@ -58,14 +69,32 @@ export class Store {
   readonly subscribe = (onChange: () => void): (() => void) =>
     this.observer.onChange(onChange);
 
-  /** @returns whether the part draws faded. The part under the pointer never does. */
+  /**
+   * @returns whether the part draws faded. The part under the pointer never does, nor
+   * does one that lost its data, unless the focus fades it.
+   */
   isFaded(key: string): boolean {
-    return this.lens !== "all" && this.hovered !== key && !this.kept.has(key);
+    if (this.hovered === key) return false;
+    const { focus } = this;
+    if (this.facts.get(key)?.lost === true && focus?.fadesLost !== true) return false;
+    if (focus != null) return !focus.parts.has(key);
+    return this.lens !== "all" && !this.kept.has(key);
   }
 
   /** @returns the keys among keys that draw faded. */
   filterFaded(keys: string[]): string[] {
-    return this.lens === "all" ? [] : keys.filter((key) => this.isFaded(key));
+    return this.lens === "all" && this.focus == null
+      ? []
+      : keys.filter((key) => this.isFaded(key));
+  }
+
+  readonly getLens = (): Key => this.lens;
+
+  /** setFocus keeps only the given parts bright, over any lens, until it gets null. */
+  setFocus(focus: Focus | null): void {
+    if (this.focus === focus) return;
+    this.focus = focus;
+    this.observer.notify();
   }
 
   /** setLens applies to every part at once, with no wait for a part at rest. */
@@ -88,7 +117,9 @@ export class Store {
   }
 
   report(key: string, facts: Facts): void {
+    const wasLost = this.facts.get(key)?.lost === true;
     this.facts.set(key, facts);
+    if (this.focus != null && wasLost !== (facts.lost === true)) this.observer.notify();
     if (KEEPS[this.lens](facts)) {
       this.wake(key);
       if (this.kept.has(key)) return;

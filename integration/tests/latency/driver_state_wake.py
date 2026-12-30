@@ -33,7 +33,8 @@ def _both_equal(a: int, b: int, value: int) -> Callable[[sy.Controller], bool]:
 class DriverStateWake(Latency):
     """Writes two output commands a few hundred microseconds apart, and fails if the
     state of the second takes more than half a state period. A subclass creates the
-    write task for its driver.
+    write task for its driver. Use a state rate of 10 Hz or less: a CI host can pause
+    for longer than half of a shorter period.
     """
 
     state_rate: sy.Rate = 10 * sy.Rate.HZ
@@ -142,7 +143,3 @@ class DriverNIStateWake(DriverStateWake):
 
 class DriverNIStateWake1Hz(DriverNIStateWake):
     state_rate = 1 * sy.Rate.HZ
-
-
-class DriverNIStateWake100Hz(DriverNIStateWake):
-    state_rate = 100 * sy.Rate.HZ

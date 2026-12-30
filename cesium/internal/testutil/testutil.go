@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/channel"
 )
 
 // EventuallyTimeout is the default timeout of Eventually in Cesium specs. Specs wait on
@@ -24,6 +24,12 @@ const EventuallyTimeout = 10 * time.Second
 
 var k atomic.Int64
 
-func GenerateChannelKey() cesium.ChannelKey {
-	return cesium.ChannelKey(k.Add(1))
+func GenerateChannelKey() channel.Key {
+	return channel.Key(k.Add(1))
+}
+
+// Version returns a state.Config.Version that gives each data type the segment format
+// version v.
+func Version(v uint16) func(dataType uint8) uint16 {
+	return func(uint8) uint16 { return v }
 }

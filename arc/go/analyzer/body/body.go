@@ -81,24 +81,14 @@ func withFlowWrite(
 
 // takesOperator reports whether the arithmetic operator op works on a value of type t.
 func takesOperator(t types.Type, op string) bool {
-	switch {
-	case t.Kind == types.KindSeries:
+	if t.Kind == types.KindSeries {
 		// A flow cannot write a series to a variable.
 		return false
-	case t.Kind == types.KindString:
-		return op == "+"
-	case t.IsFloat() || untypedFloat(t):
-		// The compiler has no modulo for a float that is not in a series.
-		return op != "%"
-	default:
-		return t.IsNumeric()
 	}
-}
-
-// untypedFloat reports whether t is the type of a literal that defaults to a float.
-func untypedFloat(t types.Type) bool {
-	return t.Kind == types.KindVariable && t.Constraint != nil &&
-		t.Constraint.Kind != types.KindIntegerConstant
+	if t.Kind == types.KindString {
+		return op == "+"
+	}
+	return t.IsNumeric()
 }
 
 // isOperand reports whether node is one operand with no operator outside it.
@@ -245,12 +235,8 @@ func desugarAnonymousDecls(ctx context.Context[parser.IProgramContext]) {
 	walk = func(enclosing *symbol.Symbol, node antlr.Tree) {
 		if fn, ok := node.(parser.IFlowNodeContext); ok {
 			if decl := parser.DeclarationOf(fn); decl != nil {
-				if synth := registerAnonymousBody(
-					ctx,
-					enclosing,
-					decl,
-					&counter,
-				); synth != nil {
+				synth := registerAnonymousBody(ctx, enclosing, decl, &counter)
+				if synth != nil {
 					walk(synth, decl)
 				}
 				return
@@ -616,8 +602,7 @@ func analyzeBody[T antlr.ParserRuleContext](
 		case sawStep:
 			ctx.Diagnostics.Add(lateDeclaration(varDecl))
 		}
-		decl := parser.DeclarationOf(item)
-		switch decl := decl.(type) {
+		switch decl := parser.DeclarationOf(item).(type) {
 		case parser.IStageDeclarationContext:
 			analyzeStage(ctx.Child(decl))
 		case parser.ISequenceDeclarationContext:

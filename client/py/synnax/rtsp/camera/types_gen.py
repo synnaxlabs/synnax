@@ -17,8 +17,8 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
+    project as project_,
     rack as rack_,
     secret,
     status as status_,
@@ -34,21 +34,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
-
-
-class Read(BaseModel):
-    """Binds a stream of a camera to a channel.
-
-    Attributes:
-        key: Uniquely identifies the binding within the camera.
-        path: Is the path of one stream of the camera, with its query, such as
-            /Streaming/Channels/101.
-        channel: Is the channel that holds the frames of the stream.
-    """
-
-    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
-    path: str = Field(min_length=1, pattern="^/[!$-~]*$")
-    channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -110,6 +95,7 @@ class Where(BaseModel):
         rack: Selects by rack.
         groups: Matches the cameras in any of the given groups.
         grouped: Matches the cameras in a group, or in no group when false.
+        projects: Matches the cameras in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -122,8 +108,9 @@ class Where(BaseModel):
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -142,6 +129,7 @@ WhereInput = TypedDict(
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -195,9 +183,9 @@ class Camera(BaseModel):
             when the transport is TLS.
         transport: Is the transport that the Core connects to the camera over.
         auth: Holds the credentials that the Core connects to the camera with.
-        reads: Bind the streams that read tasks receive to channels.
         status: Is the current connection status of the camera.
         group: Is the group the camera sits in, if any.
+        project: Is the project that holds the camera. Absent when the camera is global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -208,9 +196,9 @@ class Camera(BaseModel):
         default_factory=lambda: tls.PlaintextTransport(type="plaintext")
     )
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
-    reads: list[Read] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

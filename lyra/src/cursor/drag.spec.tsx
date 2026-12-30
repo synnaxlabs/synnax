@@ -279,6 +279,84 @@ describe("Cursor.useDrag", () => {
     });
   });
 
+  describe("onCancel", () => {
+    const pressKey = (key: string): KeyboardEvent => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(e);
+      return e;
+    };
+
+    const start = (props: Cursor.UseDragProps = {}) => {
+      const spies = { onMove: vi.fn(), onEnd: vi.fn(), onCancel: vi.fn() };
+      const c = render(<Harness {...spies} {...props} />);
+      down(c.getByTestId("target"), { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      return { ...spies, unmount: c.unmount };
+    };
+
+    it.each<[string, (unmount: () => void) => void]>([
+      ["Escape", () => pressKey("Escape")],
+      ["a lost pointer", () => cancel({ x: 50, y: 0 })],
+      ["an unmount", (unmount) => unmount()],
+    ])("should replace onEnd on %s, and end the drag", async (_, act) => {
+      const { onMove, onEnd, onCancel, unmount } = start();
+      act(unmount);
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      move({ x: 80, y: 0 });
+      up({ x: 80, y: 0 });
+      await scheduler.nextFrame();
+      // The move queued before the cancel is dropped too.
+      expect(onMove).not.toHaveBeenCalled();
+      expect(onEnd).not.toHaveBeenCalled();
+      expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it("should keep the capture after Escape, so the click stays on the element", () => {
+      const el = renderTarget({ onCancel: vi.fn() });
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      pressKey("Escape");
+      expect(el.hasPointerCapture(1)).toBe(true);
+    });
+
+    it("should keep Escape from every other listener", () => {
+      const onKey = vi.fn();
+      document.addEventListener("keydown", onKey);
+      start();
+      const e = pressKey("Escape");
+      document.removeEventListener("keydown", onKey);
+      expect(e.defaultPrevented).toBe(true);
+      expect(onKey).not.toHaveBeenCalled();
+    });
+
+    it("should leave other keys, and Escape before the drag starts, alone", () => {
+      const onCancel = vi.fn();
+      const el = renderTarget({ onCancel });
+      down(el, { x: 0, y: 0 });
+      expect(pressKey("Escape").defaultPrevented).toBe(false);
+      move({ x: 50, y: 0 });
+      expect(pressKey("a").defaultPrevented).toBe(false);
+      expect(onCancel).not.toHaveBeenCalled();
+    });
+
+    it("should not fire after the drag ends", () => {
+      const { onEnd, onCancel, unmount } = start();
+      up({ x: 50, y: 0 });
+      expect(pressKey("Escape").defaultPrevented).toBe(false);
+      unmount();
+      expect(onEnd).toHaveBeenCalledTimes(1);
+      expect(onCancel).not.toHaveBeenCalled();
+    });
+
+    it("should leave Escape and an unmount alone when it is absent", () => {
+      const { onEnd, unmount } = start({ onCancel: undefined });
+      expect(pressKey("Escape").defaultPrevented).toBe(false);
+      unmount();
+      up({ x: 50, y: 0 });
+      expect(onEnd).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("preventDefault", () => {
     it("should leave the press's default action alone by default", () => {
       const el = renderTarget({});
@@ -349,6 +427,57 @@ describe("Cursor.useDrag", () => {
       move({ x: 50, y: 0 });
       cancel({ x: 50, y: 0 });
       expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it("should tell the scope once when Escape cancels a drag", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const el = renderInScope({ onCancel: vi.fn() }, scope);
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      up({ x: 50, y: 0 });
+      expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    describe("when a callback throws", () => {
+      const fail = () =>
+        vi.fn(() => {
+          throw new Error("no longer cached");
+        });
+      const onError = vi.fn((e: ErrorEvent) => e.preventDefault());
+
+      beforeEach(() => {
+        onError.mockClear();
+        window.addEventListener("error", onError);
+      });
+
+      afterEach(() => window.removeEventListener("error", onError));
+
+      it("should end the drag on pointer up after the last move throws", async () => {
+        const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+        const onMove = fail();
+        const onEnd = vi.fn();
+        const el = renderInScope({ onMove, onEnd }, scope);
+        down(el, { x: 0, y: 0 });
+        move({ x: 50, y: 0 });
+        up({ x: 50, y: 0 });
+        move({ x: 80, y: 0 });
+        await scheduler.nextFrame();
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(onMove).toHaveBeenCalledTimes(1);
+        expect(onEnd).toHaveBeenCalledTimes(1);
+        expect(scope.onEnd).toHaveBeenCalledTimes(1);
+      });
+
+      it("should tell the scope that the drag ended after onCancel throws", () => {
+        const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+        const el = renderInScope({ onCancel: fail() }, scope);
+        down(el, { x: 0, y: 0 });
+        move({ x: 50, y: 0 });
+        fireEvent.keyDown(document.body, { key: "Escape" });
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(scope.onEnd).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("should tell the scope nothing about a click", () => {

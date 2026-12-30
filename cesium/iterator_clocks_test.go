@@ -37,12 +37,13 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 		types           map[cesium.ChannelKey]telem.DataType
 		index, newClock cesium.ChannelKey
 	)
-	BeforeEach(func(ctx SpecContext) {
+	openDB := func(ctx context.Context, chunkSize int64) {
+		GinkgoHelper()
 		gate = newReadGateFS(xfs.NewMem())
 		db = mustOpenDBOnFS(
 			ctx,
 			gate,
-			cesium.WithChunkSize(2),
+			cesium.WithChunkSize(chunkSize),
 			cesium.WithClockKeys((&clockLease{}).take),
 		)
 		data, beside, index = GenerateChannelKey(), GenerateChannelKey(),
@@ -55,7 +56,8 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			beside: telem.Int64T,
 			index:  telem.TimestampT,
 		}
-	})
+	}
+	BeforeEach(func(ctx SpecContext) { openDB(ctx, 2) })
 	openCfg := func(
 		ctx context.Context,
 		start telem.TimeStamp,
@@ -86,8 +88,8 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			Channels: slices.Concat([]cesium.ChannelKey{clock}, keys),
 		})
 	}
-	// commit commits a sample of each of keys at each of stamps under the clock of w,
-	// or under no clock when w has TimeOf. Each value is its second.
+	// commit commits a sample of each of keys at each of stamps under clock, a clock of
+	// w. Each value is its second.
 	commit := func(
 		ctx context.Context,
 		w *cesium.Writer,
@@ -101,10 +103,8 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			values[i] = int64(at)
 		}
 		series := slices.Repeat([]telem.Series{telem.NewSeries(values)}, len(keys))
-		if clock != 0 {
-			keys = slices.Concat([]cesium.ChannelKey{clock}, keys)
-			series = slices.Insert(series, 0, telem.NewSeriesSecondsTSV(stamps...))
-		}
+		keys = slices.Concat([]cesium.ChannelKey{clock}, keys)
+		series = slices.Insert(series, 0, telem.NewSeriesSecondsTSV(stamps...))
 		mustWrite(ctx, w, telem.MultiFrame(keys, series))
 		mustCommit(ctx, w)
 	}
@@ -122,6 +122,8 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			more func(),
 		),
 		) {
+			// The step must hold every sample of its state in one chunk.
+			openDB(ctx, 100)
 			iter, other, more := arrange(ctx)
 			Expect(iter.SeekGE(ctx, 30*telem.SecondTS)).To(BeTrue())
 			gate.arm(strconv.FormatUint(uint64(other), 10) + "/")
@@ -154,10 +156,10 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 					return source.SyncClock(ctx, index)
 				},
 			})
-			commit(ctx, w, 0, at(30, 31), data)
+			commit(ctx, w, w.Clocks()[0], at(30, 31), data)
 			return iter, index, func() {
 				commit(ctx, source, index, at(32, 33), beside)
-				commit(ctx, w, 0, at(32, 33), data)
+				commit(ctx, w, w.Clocks()[0], at(32, 33), data)
 			}
 		}),
 		Entry("when a writer on another picked clock takes it over", func(

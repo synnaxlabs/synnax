@@ -70,7 +70,9 @@ const FULL: Group[] = [
     "valves",
     "Valves",
     Icon.Valve,
-    Object.keys(Valves.BUILTINS).filter((name) => !Object.hasOwn(Valves.ALIASES, name)),
+    Object.keys(Valves.DEFINITIONS).filter(
+      (name) => !Object.hasOwn(Valves.ALIASES, name),
+    ),
   ),
   createGroup("pumps", "Pumps and compressors", Icon.Pump, [
     "cavity_pump",
@@ -209,10 +211,10 @@ const FULL: Group[] = [
     "control",
     "Control hardware",
     Icon.Device,
-    Object.keys(Controls.BUILTINS),
+    Object.keys(Controls.DEFINITIONS),
   ),
   createGroup("power", "Power", Icon.Bolt, [
-    ...Object.keys(Power.BUILTINS),
+    ...Object.keys(Power.DEFINITIONS),
     "electric_machine",
   ]),
   createGroup("propulsion", "Propulsion", Icon.Rocket, [

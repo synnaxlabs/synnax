@@ -243,7 +243,9 @@ index field's `unbound.name`, or else the generated `_time` name, under the same
 rule. On HTTP and MQTT the device stores the source's index. On HTTP and MQTT, a new
 variable-density channel (string, JSON, or bytes) stays virtual, as today. On Kafka it
 takes the index, as today. `onConfigure` then saves the field as bound. An adapter keeps
-the atomic Phase 12 near 400 lines, and Phase 14 deletes it.
+the atomic Phase 12 near 400 lines, and Phase 14 deletes it. _(Amended by
+[RFC 0120](0120-channel-storage-and-time.md) §4.9 item 3: the Core makes the channels of
+a task at its deploy, and no device stores a channel.)_
 
 ## 6 Field types
 

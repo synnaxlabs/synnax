@@ -36,14 +36,15 @@ describe("MQTT broker queries", async () => {
   });
 
   it("should rename the broker and keep its other fields", async () => {
+    const name = uniqueName("Plant");
     const broker = await createTypedBroker(client, rack.key);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => MQTT.Broker.useRename(), { wrapper });
     await act(async () => {
-      await result.current.updateAsync({ key: broker.key, name: "Plant" });
+      await result.current.updateAsync({ key: broker.key, name });
     });
     const got = await client.mqtt.brokers.retrieve({ key: broker.key });
-    expect(got.name).toBe("Plant");
+    expect(got.name).toBe(name);
     expect(got.address).toEqual(broker.address);
     expect(got.transport).toEqual(broker.transport);
   });
@@ -61,13 +62,14 @@ describe("MQTT broker queries", async () => {
   });
 
   it("should edit a broker that a create stored before its response was lost", async () => {
+    const name = uniqueName("Recovered");
     const broker = await createTypedBroker(client, rack.key);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(
       () =>
         MQTT.Broker.useForm({
           query: null,
-          initialValues: { ...broker, auth: { type: "none" }, name: "Recovered" },
+          initialValues: { ...broker, auth: { type: "none" }, name },
         }),
       { wrapper },
     );
@@ -75,7 +77,7 @@ describe("MQTT broker queries", async () => {
       expect(await result.current.saveAsync()).toBe(true);
     });
     const got = await client.mqtt.brokers.retrieve({ key: broker.key });
-    expect(got.name).toBe("Recovered");
+    expect(got.name).toBe(name);
     expect(got.address).toEqual(broker.address);
   });
 

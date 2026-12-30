@@ -353,7 +353,7 @@ class TestCheck:
         api = FakeAPI([[raw(5)]], compare={f"{FORK}...{OLD}": "behind"}, main=[lagging])
         assert run(api) == (
             1,
-            f"No CodeQL analysis of {SHA} or its base after 3600 s for {GO} on "
+            f"No CodeQL analysis of {SHA} or its base after 5400 s for {GO} on "
             f"{MAIN}. Run the check again when the analyses finish.\n",
         )
 
@@ -366,7 +366,7 @@ class TestCheck:
         assert status == 1
         assert clock.now == TIMEOUT
         message = (
-            f"No CodeQL analysis of {SHA} or its base after 3600 s for {GO} on "
+            f"No CodeQL analysis of {SHA} or its base after 5400 s for {GO} on "
             f"{PULL}. Run the check again when the analyses finish."
         )
         assert text == f"{message}\n"

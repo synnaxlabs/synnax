@@ -37,26 +37,27 @@ client.ni.devices.create(
             alias="Dev2",
             model="USB-6000",
         ),
-    ]
+    ],
+    rename_if_taken=True,
 )
 
-ports_by_serial: list[tuple[int, labjack.device.Ports]] = [
-    (440010001, labjack.device.T4Ports()),
-    (470010001, labjack.device.T7Ports()),
-    (480010001, labjack.device.T8Ports()),
+models_by_serial: list[tuple[int, labjack.device.Model]] = [
+    (440010001, labjack.device.MODEL_T4),
+    (470010001, labjack.device.MODEL_T7),
+    (480010001, labjack.device.MODEL_T8),
 ]
 client.labjack.devices.create(
     [
         labjack.device.Device(
             rack=rack_key,
-            name=f"LabJack {ports.model.upper()}",
+            name=f"LabJack {model.upper()}",
             serial=serial,
             connection="LJM_ctUSB",
-            model=ports.model,
-            ports=ports,
+            model=model,
         )
-        for serial, ports in ports_by_serial
-    ]
+        for serial, model in models_by_serial
+    ],
+    rename_if_taken=True,
 )
 
 # A cDAQ chassis shows in the Console's resource tree with its modules under it.
@@ -66,7 +67,8 @@ chassis = client.ni.chassis.create(
         name="cDAQ-9178 (Sim)",
         resource_name=str(uuid4()),
         model="cDAQ-9178",
-    )
+    ),
+    rename_if_taken=True,
 )
 print(f"Created chassis: {chassis.name} (key={chassis.key})")
 
@@ -83,7 +85,8 @@ for model, alias in [
             alias=alias,
             model=model,
             chassis=chassis.key,
-        )
+        ),
+        rename_if_taken=True,
     )
     print(f"  Created module: {mod.name}")
 
@@ -94,6 +97,7 @@ standalone = client.ni.devices.create(
         resource_name=str(uuid4()),
         alias="Dev3",
         model="USB-6289",
-    )
+    ),
+    rename_if_taken=True,
 )
 print(f"  Created standalone: {standalone.name}")

@@ -13,6 +13,7 @@ package bus
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 )
@@ -35,12 +36,6 @@ const (
 
 // FD configures the CAN FD data phase of a bus.
 type FD = versions.FD
-
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels = versions.ReadChannels
-
-// WriteChannel holds the command channel that a deploy made for one bound field.
-type WriteChannel = versions.WriteChannel
 
 // StatusDetails identifies the bus and rack of a status, and holds the health of the
 // bus.
@@ -101,4 +96,6 @@ type Where struct {
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Projects matches the buses in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

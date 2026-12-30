@@ -22,8 +22,7 @@
     "@babel/plugin-transform-react-jsx": "catalog:",
     "@rolldown/plugin-babel": "catalog:",
     "@synnaxlabs/eslint-config": "catalog:",
-    "babel-plugin-react-compiler": "catalog:",
-    "rolldown": "catalog:"
+    "babel-plugin-react-compiler": "catalog:"
   },
   "devDependencies": {
     "@synnaxlabs/tsconfig": "catalog:",

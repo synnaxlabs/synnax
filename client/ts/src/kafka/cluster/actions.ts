@@ -18,7 +18,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/kafka/cluster/actions.gen";
-import { authZ, type Cluster, readZ, transportZ } from "@/kafka/cluster/types.gen";
+import { authZ, type Cluster, transportZ } from "@/kafka/cluster/types.gen";
 import { rack } from "@/rack";
 
 const documentZ = z.object({
@@ -27,8 +27,8 @@ const documentZ = z.object({
   brokers: net.addressZ.array(),
   transport: transportZ,
   auth: authZ,
-  reads: readZ.array(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Cluster>, action: patch.Action): HandlerResult =>

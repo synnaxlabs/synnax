@@ -11,6 +11,7 @@ package icd
 
 import (
 	"encoding/json/jsontext"
+	"maps"
 	"strconv"
 
 	xjson "github.com/synnaxlabs/x/json"
@@ -102,6 +103,17 @@ func (c *JSONClaims) Claim(
 		return taken, strconv.FormatFloat(f, 'g', -1, 64), true
 	}
 	return 0, "", false
+}
+
+// clone returns a copy of c that a claim does not share.
+func (c *JSONClaims) clone() *JSONClaims {
+	return &JSONClaims{
+		strings:  maps.Clone(c.strings),
+		booleans: maps.Clone(c.booleans),
+		integers: maps.Clone(c.integers),
+		floats:   maps.Clone(c.floats),
+		rounded:  maps.Clone(c.rounded),
+	}
 }
 
 // claimInteger is claim for an integer rule, which also meets a float rule that it

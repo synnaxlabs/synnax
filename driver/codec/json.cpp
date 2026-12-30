@@ -898,7 +898,7 @@ x::errors::Error JSONEncoder::encode(
             auto &f = this->fields[*s.binding];
             const auto &sample = samples[*s.binding];
             if (!f.sample.empty() && !sample.empty() &&
-                f.bytes(sample, 0) == f.sample) {
+                sample.data_type() == f.sample_type && f.bytes(sample, 0) == f.sample) {
                 out += f.text;
                 return x::errors::NIL;
             }
@@ -923,6 +923,7 @@ x::errors::Error JSONEncoder::check(
     if (auto err = f.append(s, i, this->text))
         return err.wrap("message " + this->name + ": field " + f.name);
     f.sample.assign(f.bytes(s, i));
+    f.sample_type = s.data_type();
     f.text.assign(this->text);
     return x::errors::NIL;
 }

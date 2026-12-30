@@ -66,7 +66,7 @@ protected:
         const auto rack = ASSERT_NIL_P(client->racks.create("ni_factory"));
         auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .name = "my_device",
+            .name = make_unique_name("my_device"),
             .resource_name = x::uuid::create().to_string(),
             .alias = "dev1",
             .model = "PXI-6255",
@@ -98,7 +98,6 @@ protected:
                      {"sensitivity", 0},
                      {"current_excit_source", "Internal"},
                      {"current_excit_val", 0},
-                     {"custom_scale", {{"type", "none"}}},
                      {"units", "g"},
                      {"sensitivity_units", "mVoltsPerG"},
                      {"device", dev.key.to_string()},

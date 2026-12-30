@@ -81,13 +81,14 @@ interface Score {
   matched: number;
 }
 
-const score = (tokens: string[], words: string[]): Score => {
+const score = (tokens: string[], words: string[], typos: boolean = true): Score => {
   let total = 0;
   let matched = 0;
   for (const word of words) {
     const runes = Array.from(word);
     let best = 0;
     for (const token of tokens) best = Math.max(best, weight(word, runes, token));
+    if (!typos && best === FUZZY_WEIGHT) best = 0;
     if (best > 0) {
       total += best;
       matched++;
@@ -95,6 +96,16 @@ const score = (tokens: string[], words: string[]): Score => {
   }
   return { score: total, matched };
 };
+
+const equal = (a: string[], b: string[]): boolean =>
+  a.length === b.length && a.every((token, i) => token === b[i]);
+
+interface Entry {
+  /** The words of each text. */
+  texts: string[][];
+  /** The unique words of all texts. */
+  tokens: string[];
+}
 
 /**
  * A full-text index of entries keyed by K. It splits text into lowercase words at
@@ -104,11 +115,12 @@ const score = (tokens: string[], words: string[]): Score => {
  * x/testdata/search/vectors.json pins both.
  */
 export class Index<K> {
-  private readonly entries = new Map<K, string[]>();
+  private readonly entries = new Map<K, Entry>();
 
   /** Indexes key under the words of every text, replacing any text it had. */
   set(key: K, ...text: string[]): void {
-    this.entries.set(key, unique.unique(text.flatMap(tokenize)));
+    const texts = text.map(tokenize);
+    this.entries.set(key, { texts, tokens: unique.unique(texts.flat()) });
   }
 
   /** Removes key from the index. */
@@ -117,35 +129,61 @@ export class Index<K> {
   }
 
   /**
-   * Returns the keys that match every word of term, closest match first. When no key
-   * matches every word, returns the keys that match any word. Reads only the first 64
-   * words of term, and returns at most limit keys, or every key when limit is 0.
+   * Returns the keys that match every word of term, closest match first. A key with a
+   * text that has the words of term and no others ranks above every other key. When no
+   * key matches every word, returns the keys that match any word. Reads only the first
+   * 64 words of term, and returns at most limit keys, or every key when limit is 0.
    */
   search(term: string, limit: number = 0): K[] {
     const words = queryWords(term);
     if (words.length === 0) return [];
-    const matches: Array<{ key: K; tokens: number; order: number } & Score> = [];
+    const matches: Array<
+      { key: K; exact: number; tokens: number; order: number } & Score
+    > = [];
     let order = 0;
-    for (const [key, tokens] of this.entries) {
+    for (const [key, { texts, tokens }] of this.entries) {
       const s = score(tokens, words);
-      if (s.matched > 0) matches.push({ key, tokens: tokens.length, order, ...s });
+      if (s.matched > 0) {
+        const exact = texts.some((text) => equal(text, words)) ? 1 : 0;
+        matches.push({ key, exact, tokens: tokens.length, order, ...s });
+      }
       order++;
     }
     const complete = matches.filter(({ matched }) => matched === words.length);
     const kept = complete.length > 0 ? complete : matches;
-    kept.sort((a, b) => b.score - a.score || a.tokens - b.tokens || a.order - b.order);
+    kept.sort(
+      (a, b) =>
+        b.exact - a.exact ||
+        b.score - a.score ||
+        a.tokens - b.tokens ||
+        a.order - b.order,
+    );
     const keys = kept.map(({ key }) => key);
     return limit > 0 ? keys.slice(0, limit) : keys;
   }
+}
+
+/** Returns true if term has no words, such as a space or a dot. It matches any text. */
+export const isBlank = (term: string): boolean => queryWords(term).length === 0;
+
+export interface MatchOptions {
+  /** Whether a word also matches within one edit. Defaults to true. */
+  typos?: boolean;
 }
 
 /**
  * Returns true if every word of term matches a word of text by the rules of
  * {@link Index}, or if term has no words.
  */
-export const matches = (text: string, term: string): boolean => {
+export const matches = (
+  text: string,
+  term: string,
+  { typos = true }: MatchOptions = {},
+): boolean => {
   const words = queryWords(term);
-  return words.length === 0 || score(tokenize(text), words).matched === words.length;
+  return (
+    words.length === 0 || score(tokenize(text), words, typos).matched === words.length
+  );
 };
 
 /** A word of a text, and how much of its start a term matches. */

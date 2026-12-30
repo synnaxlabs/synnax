@@ -29,6 +29,7 @@ const documentZ = z.object({
   transport: transportZ,
   apiKey: zod.nullToUndefined(secret.keyZ),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Environment>, action: patch.Action): HandlerResult =>

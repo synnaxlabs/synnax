@@ -9,6 +9,11 @@
 
 #pragma once
 
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/lib/lib.h"
 #include "x/cpp/os/os.h"
 
@@ -60,71 +65,41 @@ class API {
     std::unique_ptr<x::lib::Shared> lib;
     FunctionPointers func_ptrs{};
 
-public:
-    explicit API(std::unique_ptr<x::lib::Shared> lib_): lib(std::move(lib_)) {
-        memset(&func_ptrs, 0, sizeof(func_ptrs));
-        func_ptrs.eStreamRead = reinterpret_cast<decltype(&LJM_eStreamRead)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eStreamRead"))
-        );
-        func_ptrs.eStreamStop = reinterpret_cast<decltype(&LJM_eStreamStop)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eStreamStop"))
-        );
-        func_ptrs.eWriteAddress = reinterpret_cast<decltype(&LJM_eWriteAddress)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eWriteAddress"))
-        );
-        func_ptrs.eWriteAddresses = reinterpret_cast<decltype(&LJM_eWriteAddresses)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eWriteAddresses"))
-        );
-        func_ptrs.eWriteName = reinterpret_cast<decltype(&LJM_eWriteName)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eWriteName"))
-        );
-        func_ptrs.NamesToAddresses = reinterpret_cast<decltype(&LJM_NamesToAddresses)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_NamesToAddresses"))
-        );
-        func_ptrs.ErrorToString = reinterpret_cast<decltype(&LJM_ErrorToString)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_ErrorToString"))
-        );
-        func_ptrs.eWriteNames = reinterpret_cast<decltype(&LJM_eWriteNames)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eWriteNames"))
-        );
-        func_ptrs.eWriteName = reinterpret_cast<decltype(&LJM_eWriteName)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eWriteName"))
-        );
-        func_ptrs.ListAll = reinterpret_cast<decltype(&LJM_ListAll)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_ListAll"))
-        );
-        func_ptrs.Open = reinterpret_cast<decltype(&LJM_Open)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_Open"))
-        );
-        func_ptrs.Close = reinterpret_cast<decltype(&LJM_Close)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_Close"))
-        );
-        func_ptrs.eReadNames = reinterpret_cast<decltype(&LJM_eReadNames)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eReadNames"))
-        );
-        func_ptrs.eReadName = reinterpret_cast<decltype(&LJM_eReadName)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eReadName"))
-        );
-        func_ptrs.eStreamStart = reinterpret_cast<decltype(&LJM_eStreamStart)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_eStreamStart"))
-        );
-        func_ptrs.TCVoltsToTemp = reinterpret_cast<decltype(&LJM_TCVoltsToTemp)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_TCVoltsToTemp"))
-        );
-        func_ptrs
-            .ReadLibraryConfigS = reinterpret_cast<decltype(&LJM_ReadLibraryConfigS)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_ReadLibraryConfigS"))
-        );
-        func_ptrs
-            .WriteLibraryConfigS = reinterpret_cast<decltype(&LJM_WriteLibraryConfigS)>(
-            const_cast<void *>(lib->get_func_ptr("LJM_WriteLibraryConfigS"))
-        );
-    }
+    API(std::unique_ptr<x::lib::Shared> lib, const FunctionPointers &func_ptrs):
+        lib(std::move(lib)), func_ptrs(func_ptrs) {}
 
-    static std::pair<std::shared_ptr<API>, x::errors::Error> load() {
-        auto lib = std::make_unique<x::lib::Shared>(LJM_LIBRARY_NAME);
+public:
+    /// @brief loads the LJM library.
+    /// @returns x::lib::LOAD_ERROR when the library does not load, or when it lacks a
+    /// function that the Driver calls.
+    static std::pair<std::shared_ptr<API>, x::errors::Error>
+    load(const std::string &library = LJM_LIBRARY_NAME) {
+        auto lib = std::make_unique<x::lib::Shared>(library);
         if (!lib->load()) return {nullptr, LOAD_ERROR};
-        return {std::make_shared<API>(std::move(lib)), x::errors::NIL};
+        FunctionPointers f{};
+        std::string missing;
+        const auto require = [&](auto &fn, const char *name) {
+            if (!x::lib::resolve(*lib, fn, name) && missing.empty()) missing = name;
+        };
+        require(f.eStreamRead, "LJM_eStreamRead");
+        require(f.eStreamStop, "LJM_eStreamStop");
+        require(f.eWriteAddress, "LJM_eWriteAddress");
+        require(f.eWriteAddresses, "LJM_eWriteAddresses");
+        require(f.eWriteName, "LJM_eWriteName");
+        require(f.NamesToAddresses, "LJM_NamesToAddresses");
+        require(f.ErrorToString, "LJM_ErrorToString");
+        require(f.eWriteNames, "LJM_eWriteNames");
+        require(f.ListAll, "LJM_ListAll");
+        require(f.Open, "LJM_Open");
+        require(f.Close, "LJM_Close");
+        require(f.eReadNames, "LJM_eReadNames");
+        require(f.eReadName, "LJM_eReadName");
+        require(f.eStreamStart, "LJM_eStreamStart");
+        require(f.TCVoltsToTemp, "LJM_TCVoltsToTemp");
+        require(f.ReadLibraryConfigS, "LJM_ReadLibraryConfigS");
+        require(f.WriteLibraryConfigS, "LJM_WriteLibraryConfigS");
+        if (!missing.empty()) return {nullptr, errors::old_lib(LIBRARY_INFO, missing)};
+        return {std::shared_ptr<API>(new API(std::move(lib), f)), x::errors::NIL};
     }
 
     [[nodiscard]] LJM_ERROR_RETURN e_stream_read(

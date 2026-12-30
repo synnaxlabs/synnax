@@ -28,6 +28,7 @@ message StatusDetails {
 
 // Master is an EtherCAT master: one network interface and the bus behind it.
 message Master {
+  reserved 9;
   // key uniquely identifies the master.
   string key = 1;
   // rack is the key of the rack the master runs on.
@@ -79,6 +80,7 @@ message GroupKeyList {
 
 // Where is a filter that selects EtherCAT masters.
 message Where {
+  reserved 10;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

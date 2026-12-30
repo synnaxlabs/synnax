@@ -50,6 +50,8 @@ var (
 		channel("e", 6, types.U8()),
 		channel("label", 7, types.String()),
 		channel("p", 8, types.WithUnit(types.F64(), psi)),
+		channel("open", 9, types.Bool()),
+		channel("shut", 10, types.Bool()),
 	}
 )
 
@@ -143,6 +145,20 @@ x -> f()
 func f() {
     a = 1
     p = 6.9psi
+}
+x -> f()
+`, []ir.TimeGroup{group(1, 8)}),
+		Entry("a number with no unit in a channel with one", `
+func f() {
+    a = 1
+    p = 7
+}
+x -> f()
+`, []ir.TimeGroup{group(1, 8)}),
+		Entry("a product with no unit in a channel with one", `
+func f() {
+    a = 1
+    p = 2 * 3
 }
 x -> f()
 `, []ir.TimeGroup{group(1, 8)}),
@@ -324,9 +340,9 @@ x -> f()
 x -> m.w()
 `),
 		Entry("rule 5: a conditional edge", `
-v := x * 2.0
-v -> a
-v => b
+v := x > 2.0
+v -> open
+v => shut
 `),
 		Entry("rule 5: sinks in two scopes", `
 v := x * 2.0

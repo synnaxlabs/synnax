@@ -19,6 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -96,6 +98,23 @@ var _ = Describe("Detach", func() {
 				HaveField("Field", ts),
 			))
 			Expect(items[1]).To(Equal(item{name: "b"}))
+		})
+
+		It("Should drop a disabled binding of a field that is gone", func(
+			ctx SpecContext,
+		) {
+			withFields(ts, state)
+			store(ctx)
+			rm := reading(ts)
+			rm.DisabledBindings = []icd.ReadBinding{
+				{Field: temp, Channel: 2}, {Field: state, Channel: 3},
+			}
+			items := []item{{reads: []icd.ReadMessage{rm}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].reads[0].DisabledBindings).To(HaveExactElements(
+				HaveField("Field", state),
+			))
+			Expect(items[0].reads[0].Bindings).To(HaveLen(1))
 		})
 
 		It("Should report no change when of skips every item", func(ctx SpecContext) {
@@ -186,7 +205,7 @@ var _ = Describe("Detach", func() {
 	})
 })
 
-var _ = Describe("CheckBound", func() {
+var _ = Describe("CheckStart and CheckUnits", func() {
 	var (
 		ic       icd.ICD
 		resolver read.Resolver
@@ -230,7 +249,7 @@ var _ = Describe("CheckBound", func() {
 
 	DescribeTable("Should pass reads that a task can start with",
 		func(ctx SpecContext, rs func() []read.Read) {
-			Expect(resolver.CheckBound(ctx, db, rs())).To(Succeed())
+			Expect(resolver.CheckStart(ctx, db, rs())).To(Succeed())
 		},
 		Entry("each message binds a field", func() []read.Read {
 			return reads(bound(ic.Messages[0]))
@@ -248,7 +267,7 @@ var _ = Describe("CheckBound", func() {
 	DescribeTable("Should return an error at the path of the first message that binds "+
 		"no fields, which names the message",
 		func(ctx SpecContext, m func() icd.Message, expected string) {
-			Expect(resolver.CheckBound(ctx, db, reads(
+			Expect(resolver.CheckStart(ctx, db, reads(
 				bound(ic.Messages[0]),
 				icd.ReadMessage{Message: m().Key},
 				icd.ReadMessage{Message: ic.Messages[0].Key},
@@ -263,4 +282,56 @@ var _ = Describe("CheckBound", func() {
 			return ic.Messages[1]
 		}, `message "Empty" has no fields`),
 	)
+
+	Describe("A field read through a scale", func() {
+		var oven icd.Message
+		BeforeEach(func(ctx SpecContext) {
+			oven = message("Oven", "temp")
+			oven.Payload = icd.Payload{Variant: icd.JSONPayload{
+				Fields: []icd.JSONField{{Variant: icd.FloatJSONField{
+					JSONBaseField: icd.JSONBaseField{
+						Key: uuid.New(), Name: "temp", Scale: 1, Units: "V",
+					},
+				}}},
+			}}
+			ic = icd.ICD{
+				Key: uuid.New(), Name: "Oven", Messages: []icd.Message{oven},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+		})
+		// readOf returns a read of the field through a scale that takes unit.
+		readOf := func(ctx context.Context, unit string) []read.Read {
+			GinkgoHelper()
+			key := MustSucceed(scaletestutil.Create(ctx, db, scales, unit))
+			rm := bound(oven)
+			rm.Bindings[0].Field = oven.Payload.FieldBases()[0].Key
+			rm.Bindings[0].Scale = &key
+			return reads(rm)
+		}
+
+		It("Should pass when the scale takes the unit of the field", func(
+			ctx SpecContext,
+		) {
+			Expect(resolver.CheckUnits(ctx, db, readOf(ctx, "V"))).To(Succeed())
+		})
+
+		It("Should return an error that names the field when the scale takes another",
+			func(ctx SpecContext) {
+				Expect(resolver.CheckUnits(ctx, db, readOf(ctx, "K"))).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix(
+						`field temp of message "Oven" is in V, but its scale`,
+					)),
+				))
+			},
+		)
+
+		It("Should let a task start whose scale takes another unit", func(
+			ctx SpecContext,
+		) {
+			Expect(resolver.CheckStart(ctx, db, readOf(ctx, "K"))).To(Succeed())
+		})
+	})
 })

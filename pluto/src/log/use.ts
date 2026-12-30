@@ -10,13 +10,7 @@
 import type { log as clientLog } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import {
-  box,
-  type color as xcolor,
-  type optional,
-  TimeSpan,
-  type xy,
-} from "@synnaxlabs/x";
+import { box, type color, type optional, TimeSpan, type xy } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
 import type { z } from "zod";
 
@@ -84,7 +78,7 @@ export interface UseReturn {
 
 export const use = ({
   aetherKey,
-  font,
+  look,
   visible = true,
   channelNamesHidden = false,
   timestampsHidden = false,
@@ -92,7 +86,6 @@ export const use = ({
   timeZone = "local",
   channels: rawChannels,
   search,
-  color,
   telem,
   hold,
   onHold,
@@ -112,15 +105,14 @@ export const use = ({
     for (const ch of retrievedChannels) types[String(ch.key)] = String(ch.dataType);
   const channelDataTypes = types;
   const resolve = Color.useResolve();
-  const channelColors: Record<string, xcolor.Color> = {};
+  const channelColors: Record<string, color.Color> = {};
   for (const e of channels) {
     const c = resolve(e.color);
     if (c != null) channelColors[String(e.channel)] = c;
   }
 
   const memoProps = useMemoDeepEqual({
-    font,
-    color,
+    look,
     telem,
     visible,
     channelNamesHidden,

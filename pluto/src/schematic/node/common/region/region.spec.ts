@@ -15,13 +15,13 @@ import { describe, expect, it } from "vitest";
 import { Region } from "@/schematic/node/common/region";
 
 describe("Region.extract", () => {
+  /** createSVG returns a drawing of content in which every shape has a name. */
   const createSVG = (content: string): SVGElement => {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(
-      `<svg xmlns="http://www.w3.org/2000/svg">${content}</svg>`,
-      "image/svg+xml",
+    const svg = Region.parseSVG(
+      Region.nameAll(`<svg xmlns="http://www.w3.org/2000/svg">${content}</svg>`),
     );
-    return doc.documentElement as unknown as SVGElement;
+    assertDefined(svg);
+    return svg;
   };
 
   it("should extract regions from elements with identical colors", () => {
@@ -40,17 +40,17 @@ describe("Region.extract", () => {
         color.equals(r.strokeColor, "#ff0000") && color.equals(r.fillColor, "#00ff00"),
     );
     expect(redGreenRegion).toBeDefined();
-    expect(redGreenRegion?.selectors).toHaveLength(2);
-    expect(redGreenRegion?.selectors).toContain("rect:nth-of-type(1)");
-    expect(redGreenRegion?.selectors).toContain("circle:nth-of-type(1)");
+    expect(redGreenRegion?.selectors).toEqual([
+      '[data-region-id="region-1"]',
+      '[data-region-id="region-2"]',
+    ]);
 
     const blueYellowRegion = regions.find(
       (r) =>
         color.equals(r.strokeColor, "#0000ff") && color.equals(r.fillColor, "#ffff00"),
     );
     expect(blueYellowRegion).toBeDefined();
-    expect(blueYellowRegion?.selectors).toHaveLength(1);
-    expect(blueYellowRegion?.selectors).toContain("path:nth-of-type(1)");
+    expect(blueYellowRegion?.selectors).toEqual(['[data-region-id="region-3"]']);
   });
 
   it("should name the regions Part 1, Part 2, and so on", () => {
@@ -100,10 +100,10 @@ describe("Region.extract", () => {
     expect(regions[0].selectors).toContain("#circle1");
   });
 
-  it("should escape IDs and class names that are not CSS identifiers", () => {
+  it("should escape IDs that are not CSS identifiers", () => {
     const content =
       '<rect id="1" stroke="#ff0000" fill="#00ff00" />' +
-      '<rect class="a.b" stroke="#0000ff" fill="#00ff00" />';
+      '<rect id="a.b" stroke="#0000ff" fill="#00ff00" />';
     const regions = Region.extract(createSVG(content));
     const markup = `<svg xmlns="http://www.w3.org/2000/svg">${content}</svg>`;
     expect(regions).toHaveLength(2);
@@ -121,40 +121,20 @@ describe("Region.extract", () => {
     );
   });
 
-  it("should use class names when available", () => {
-    const svg = createSVG(`
-      <rect class="red-rect primary" style="stroke: #ff0000; fill: #00ff00" />
-      <circle class="red-circle" style="stroke: #ff0000; fill: #00ff00" />
-    `);
-
-    const regions = Region.extract(svg);
-
-    expect(regions).toHaveLength(1);
-    expect(regions[0].selectors).toContain(".red-rect.primary");
-    expect(regions[0].selectors).toContain(".red-circle");
-  });
-
-  it("should generate nth-of-type selectors for elements without IDs or classes", () => {
-    const svg = createSVG(`
-      <rect style="stroke: #ff0000; fill: #00ff00" />
-      <rect style="stroke: #ff0000; fill: #00ff00" />
-      <circle style="stroke: #ff0000; fill: #00ff00" />
-    `);
-
-    const regions = Region.extract(svg);
-
-    expect(regions).toHaveLength(1);
-    expect(regions[0].selectors).toContain("rect:nth-of-type(1)");
-    expect(regions[0].selectors).toContain("rect:nth-of-type(2)");
-    expect(regions[0].selectors).toContain("circle:nth-of-type(1)");
+  it("should throw for a shape with no name", () => {
+    const svg = Region.parseTrusted(
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect class="seat" /></svg>',
+    );
+    assertDefined(svg);
+    expect(() => Region.extract(svg)).toThrow("the rect has no name");
   });
 
   it("should handle nested elements", () => {
     const svg = createSVG(`
       <g>
-        <rect style="stroke: #ff0000; fill: #00ff00" />
+        <rect id="outer" style="stroke: #ff0000; fill: #00ff00" />
         <g>
-          <circle style="stroke: #ff0000; fill: #00ff00" />
+          <circle id="inner" style="stroke: #ff0000; fill: #00ff00" />
         </g>
       </g>
     `);
@@ -162,9 +142,7 @@ describe("Region.extract", () => {
     const regions = Region.extract(svg);
 
     expect(regions).toHaveLength(1);
-    expect(regions[0].selectors).toHaveLength(2);
-    expect(regions[0].selectors[0]).toContain("rect");
-    expect(regions[0].selectors[1]).toContain("circle");
+    expect(regions[0].selectors).toEqual(["#outer", "#inner"]);
   });
 
   it("should handle direct attributes as fallback to styles", () => {
@@ -284,7 +262,6 @@ describe("Region.extract", () => {
 
     const redGreenRegion = regions.find((r) => color.equals(r.strokeColor, "#ff0000"));
     expect(redGreenRegion?.selectors).toHaveLength(3);
-    expect(redGreenRegion?.selectors).toContain(".shape");
     expect(redGreenRegion?.selectors).toContain("#path1");
 
     const blueYellowRegion = regions.find((r) =>
@@ -569,8 +546,8 @@ describe("Region.normalizeElement", () => {
       Region.normalizeElement(svg, readResolver);
       const nested = svg.querySelector("svg")!;
       expect(nested.hasAttribute("data-region-id")).toBe(false);
-      const rect = nested.querySelector("rect")! as SVGElement;
-      expect(Region.selector(rect)).toMatch(/^\[data-region-id="region-.+"\]$/);
+      const rect = nested.querySelector("rect")!;
+      expect(rect.getAttribute("data-region-id")).toMatch(/^region-.+$/);
     });
 
     it("should skip a region-N that a shape already takes", () => {
@@ -762,15 +739,15 @@ describe("Region.parseSVG", () => {
   });
 });
 
-describe("Region.selector", () => {
-  it("should match the selector that extract stores for the element", () => {
+describe("Region.extract selectors", () => {
+  it("should match an element whose id starts with a digit", () => {
     const doc = new DOMParser().parseFromString(
       '<svg xmlns="http://www.w3.org/2000/svg"><rect id="1" stroke="#f00" /></svg>',
       "image/svg+xml",
     );
     const svg = doc.documentElement as unknown as SVGElement;
-    const rect = svg.querySelector("rect") as SVGElement;
-    expect(Region.extract(svg)[0].selectors).toEqual([Region.selector(rect)]);
+    const [selector] = Region.extract(svg)[0].selectors;
+    expect(svg.querySelector(selector)).toBe(svg.querySelector("rect"));
   });
 });
 

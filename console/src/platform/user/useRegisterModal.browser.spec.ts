@@ -60,6 +60,15 @@ describe("User.useRegisterModal", () => {
     );
   });
 
+  it("should mark only the name and the role as required", async () => {
+    await openModal(User.useRegisterModal);
+    await screen.findByText("Username");
+    const marked = screen
+      .getAllByText("*")
+      .map((mark) => mark.closest("label")?.textContent);
+    expect(marked).toEqual(["Name *", "Role *"]);
+  });
+
   it("should reject a username with no password", async () => {
     const client = createTestClient();
     await openModal(User.useRegisterModal, { client });
@@ -75,11 +84,22 @@ describe("User.useRegisterModal", () => {
     const client = createTestClient();
     await openModal(User.useRegisterModal, { client });
     fireEvent.change(await screen.findByLabelText(/^Password/), {
-      target: { value: "seldon" },
+      target: { value: "synnax-password" },
     });
     fireEvent.click(findButton("Register"));
     await screen.findByText("Username is required");
     expect(screen.queryByText("Password is required")).toBeNull();
+  });
+
+  it("should show the password rule, then the limit that a password breaks", async () => {
+    const client = createTestClient();
+    await openModal(User.useRegisterModal, { client });
+    await screen.findByText("Use 15 to 256 characters");
+    fireEvent.change(await screen.findByLabelText(/^Password/), {
+      target: { value: "short" },
+    });
+    fireEvent.click(findButton("Register"));
+    await screen.findByText("Password must be at least 15 characters long");
   });
 
   it("should show a bad username on its field and never show the password", async () => {
@@ -94,14 +114,14 @@ describe("User.useRegisterModal", () => {
       target: { value: "bad name" },
     });
     fireEvent.change(screen.getByLabelText(/^Password/), {
-      target: { value: "made-up-value" },
+      target: { value: "made-up-password" },
     });
     fireEvent.click(await screen.findByText("Select role"));
     const [roleItem] = await screen.findAllByText(role.name);
     fireEvent.click(roleItem);
     fireEvent.click(findButton("Register"));
     await screen.findByText(/^Username must not contain spaces/);
-    expect(document.body.textContent).not.toContain("made-up-value");
+    expect(document.body.textContent).not.toContain("made-up-password");
     const users = await client.users.retrieve({});
     expect(users.filter((u) => u.name === name)).toHaveLength(0);
   });
@@ -147,7 +167,7 @@ describe("User.useRegisterModal", () => {
       target: { value: username },
     });
     fireEvent.change(screen.getByLabelText(/^Password/), {
-      target: { value: "password123" },
+      target: { value: "synnax-password" },
     });
     fireEvent.click(await screen.findByText("Select role"));
     const [roleItem] = await screen.findAllByText(role.name);

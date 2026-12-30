@@ -20,13 +20,17 @@ import (
 func (rc *ReadConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
-		return patch.Value(&rc.StartConfig.KeyedConfig.Key, c.Next())
+		return patch.Value(&rc.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
 	case "auto_start":
-		return patch.Value(&rc.StartConfig.AutoStart, c.Next())
+		return patch.Value(&rc.PersistConfig.StartConfig.AutoStart, c.Next())
+	case "data_saving_disabled":
+		return patch.Value(&rc.PersistConfig.DataSavingDisabled, c.Next())
 	case "device":
 		return patch.OptionalValue(&rc.Device, c.Next())
 	case "path":
 		return patch.Value(&rc.Path, c.Next())
+	case "channel":
+		return patch.Value(&rc.Channel, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -34,7 +38,8 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (rc *ReadConfig) HashContent(h *content.Hash) {
-	h.Bool(rc.StartConfig.AutoStart)
+	h.Bool(rc.PersistConfig.StartConfig.AutoStart)
+	h.Bool(rc.PersistConfig.DataSavingDisabled)
 	if rc.Device == nil {
 		h.Bool(false)
 	} else {
@@ -42,6 +47,7 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 		h.Bytes((*rc.Device)[:])
 	}
 	h.String(rc.Path)
+	h.Uint(uint64(rc.Channel))
 }
 
 // Patch applies the path action at c, which is not done, to the value.

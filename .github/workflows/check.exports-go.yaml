@@ -8,8 +8,9 @@
 # included in the file licenses/APL.txt.
 
 # Reports every exported Go identifier that no other package uses, in every Go module
-# for three GOOS values. CI fails a change only on the findings it adds, for Linux and
-# Windows.
+# for three GOOS values. CI fails a change only on the findings it adds. It fails when
+# the caller of an entry in .github/exports-go/ is no open branch or pull request of
+# this repository, because that caller never lands and the entry hides its identifiers.
 
 name: Check - Go exports
 
@@ -20,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   check:
@@ -69,6 +71,38 @@ jobs:
           # Status 1 means findings, which are report-only until they are fixed. Any
           # other failure, such as a package that fails to load, fails the job.
           [ "$status" -le 1 ]
+
+      - name: Check that each pending caller is open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          failed=0
+          for file in .github/exports-go/*.json; do
+            while read -r caller; do
+              if [[ $caller == https://* ]]; then
+                open=$(gh pr view "$caller" --json state --jq '.state == "OPEN"')
+              else
+                rc=0
+                git ls-remote --exit-code --heads origin "refs/heads/$caller" \
+                  >/dev/null || rc=$?
+                case $rc in
+                  # A branch with no pull request yet is open, and one whose pull
+                  # requests all closed or merged is not.
+                  0) open=$(gh pr list --head "$caller" --state all --json state \
+                    --jq 'length == 0 or any(.state == "OPEN")') ;;
+                  2) open=false ;;
+                  *) exit "$rc" ;;
+                esac
+              fi
+              if [ "$open" != true ]; then
+                echo "::error file=$file::Caller $caller is no open branch or pull" \
+                  "request. Unexport or delete its identifiers, then delete the file."
+                failed=1
+              fi
+            done < <(jq -r '.[].caller' "$file" | sort -u)
+          done
+          exit "$failed"
 
   relay-failure:
     name: Relay the failure

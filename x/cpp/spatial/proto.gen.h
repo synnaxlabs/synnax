@@ -68,6 +68,22 @@ inline std::pair<XY, x::errors::Error> XY::from_proto(const ::x::spatial::pb::XY
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::x::spatial::pb::Endpoints, x::errors::Error>
+Endpoints::to_proto() const {
+    ::x::spatial::pb::Endpoints pb;
+    pb.set_lower(this->lower);
+    pb.set_upper(this->upper);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Endpoints, x::errors::Error>
+Endpoints::from_proto(const ::x::spatial::pb::Endpoints &pb) {
+    Endpoints cpp;
+    cpp.lower = pb.lower();
+    cpp.upper = pb.upper();
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::x::spatial::pb::ClosedBounds, x::errors::Error>
 ClosedBounds::to_proto() const {
     ::x::spatial::pb::ClosedBounds pb;

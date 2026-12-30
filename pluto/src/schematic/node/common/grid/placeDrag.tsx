@@ -14,7 +14,6 @@ import {
   type PointerEvent,
   type ReactElement,
   type RefObject,
-  useEffect,
   useRef,
   useState,
 } from "react";
@@ -111,6 +110,8 @@ interface Drawn {
 
 interface Drag {
   itemKey: string;
+  /** sides are the items as the places arrange them, the held one included. */
+  sides: Places.Sides;
   zoom: number;
   /** origin is where the item sat when the drag started. */
   origin: box.Box;
@@ -141,6 +142,8 @@ export interface UsePlaceDragReturn<I extends Places.Placeable> {
   hints?: HintsProps;
   /** held is the key of the item that a person drags. */
   held?: string;
+  /** offset is how far a held item that is on no side sits from its place. */
+  offset: xy.XY;
   startDrag: (e: PointerEvent<HTMLElement>, itemKey: string) => void;
 }
 
@@ -182,14 +185,6 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   const [preview, setPreview] = useState<schematic.Places | null>(null);
   const pressed = useRef("");
   const drag = useRef<Drag | null>(null);
-  useEffect(
-    () => () => {
-      drag.current?.listeners.abort();
-      // The release still comes after the node goes, and must store nothing.
-      drag.current = null;
-    },
-    [],
-  );
 
   // Boxes are in the pixels of the node, which the zoom of the canvas scales.
   const measure = (): { zoom: number; boxOf: (el: Element) => box.Box } => {
@@ -227,8 +222,16 @@ export const usePlaceDrag = <I extends Places.Placeable>({
     setPreview(null);
   };
 
-  const placesOf = ({ itemKey }: Drag, side: Places.Side): schematic.Places =>
+  const placesOf = ({ itemKey, sides }: Drag, side: Places.Side): schematic.Places =>
     Places.drop(places, frame, sides, itemKey, side);
+
+  // A floating item is on no side, so it takes a place as an item that does not float.
+  const sidesWith = (itemKey: string): Places.Sides<I> => {
+    const settled = items.map((i) =>
+      i.itemKey === itemKey ? { ...i, floating: false } : i,
+    );
+    return Places.arrange(settled, places, frame, allowCenter);
+  };
 
   const start = Cursor.useDrag({
     onStart: (loc, _, e) => {
@@ -255,12 +258,14 @@ export const usePlaceDrag = <I extends Places.Placeable>({
         },
       );
       const listeners = new AbortController();
+      const all = sidesWith(itemKey);
       const d: Drag = {
         itemKey,
+        sides: all,
         zoom,
         origin: boxOf(el),
         spots: Places.spots(
-          sides,
+          all,
           itemKey,
           { box: drawing, foot },
           sizes,
@@ -273,13 +278,6 @@ export const usePlaceDrag = <I extends Places.Placeable>({
       };
       drag.current = d;
       const handleKey = (ke: KeyboardEvent): void => {
-        if (ke.key === "Escape") {
-          // Escape ends the drag only, and the selection stays.
-          ke.stopPropagation();
-          ke.preventDefault();
-          finish();
-          return;
-        }
         if (d.free === isFree(ke)) return;
         d.free = isFree(ke);
         update(d);
@@ -295,9 +293,10 @@ export const usePlaceDrag = <I extends Places.Placeable>({
       d.free = isFree(e);
       update(d);
     },
-    onEnd: (_, e) => {
+    onCancel: finish,
+    onEnd: () => {
       const d = drag.current;
-      if (d?.target == null || e.type === "pointercancel") return finish();
+      if (d?.target == null) return finish();
       let next = placesOf(d, d.target.side);
       if (d.free) {
         const offset = xy.scale(box.signedDims(d.pointer), 1 / d.zoom);
@@ -330,5 +329,11 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   let shown = sides;
   if (preview != null) shown = Places.arrange(items, preview, frame, allowCenter);
   else if (drawn != null) shown = shift(sides, drawn.itemKey, drawn.offset);
-  return { sides: shown, hints: drawn?.hints, held: drawn?.itemKey, startDrag };
+  return {
+    sides: shown,
+    hints: drawn?.hints,
+    held: drawn?.itemKey,
+    offset: drawn?.offset ?? xy.ZERO,
+    startDrag,
+  };
 };

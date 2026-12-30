@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Explorer } from "@/feature/channel/explorer";
+import { Overview } from "@/feature/channel/overview";
 import type { Panel } from "@/platform/panel";
 
 export * from "@/feature/channel/commands";
@@ -20,4 +21,4 @@ export * from "@/feature/channel/Toolbar";
 export * from "@/feature/channel/tree";
 export * from "@/platform/channel/external";
 
-export const TABS: Panel.Tabs = Explorer.TABS;
+export const TABS: Panel.Tabs = { ...Explorer.TABS, ...Overview.TABS };

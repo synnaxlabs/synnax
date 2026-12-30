@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -89,6 +90,32 @@ var _ = Describe("Strided iteration", func() {
 		series := read(ctx, str, 2)
 		Expect(series).To(HaveLen(1))
 		Expect(series[0].Unmarshal[string]()).To(Equal([]string{"a", "", "ghi"}))
+	})
+
+	It("Should refuse samples that need the ones before them", func(
+		ctx SpecContext,
+	) {
+		stamps := seconds(telem.SecondTS, 3)
+		clock.write(stamps, telem.NewSeries(stamps))
+		video := newData(3, telem.VideoT, clock)
+		frames := telem.Series{
+			DataType: telem.VideoT,
+			Data:     telem.NewSeriesV("a", "b", "c").Data,
+		}
+		video.write(stamps, frames)
+		Expect(read(ctx, video, 1)).To(HaveExactElements(
+			HaveField("Data", frames.Data),
+		))
+		i := MustSucceed(video.OpenIterator(unary.IteratorConfig{
+			Bounds:    telem.TimeRangeMax,
+			Reduction: telem.Reduction{Variant: telem.StrideReduction{Factor: 2}},
+		}))
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		Expect(i.Next(ctx, 1e6*telem.Second)).To(BeFalse())
+		Expect(i.Close()).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("a stride cannot read video samples")),
+		))
 	})
 
 	It("Should stop at a length prefix that claims more than the range holds", func(

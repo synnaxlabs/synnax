@@ -10,8 +10,11 @@
 from examples.opcua import OPCUATLSAuthSim, OPCUATLSSim
 
 import synnax as sy
-from framework.utils import create_channel
-from tests.driver.opcua_task import OPCUASecuredWriteTaskCase, OPCUAWriteTaskCase
+from tests.driver.opcua_task import (
+    OPCUASecuredWriteTaskCase,
+    OPCUAWriteTaskCase,
+    write_channels,
+)
 
 
 class OPCUAWriteFloat(OPCUAWriteTaskCase):
@@ -19,17 +22,7 @@ class OPCUAWriteFloat(OPCUAWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.WriteChannel]:
-        return [
-            sy.opcua.WriteChannel(
-                cmd_channel=create_channel(
-                    client,
-                    name=f"opcua_cmd_{i}",
-                    data_type=sy.DataType.FLOAT32,
-                ).key,
-                node_id=f"NS=2;I={18 + i}",
-            )
-            for i in range(3)
-        ]
+        return write_channels(client, "opcua_cmd")
 
 
 class OPCUATLSWriteFloat(OPCUASecuredWriteTaskCase):
@@ -38,17 +31,7 @@ class OPCUATLSWriteFloat(OPCUASecuredWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.WriteChannel]:
-        return [
-            sy.opcua.WriteChannel(
-                cmd_channel=create_channel(
-                    client,
-                    name=f"opcua_encrypted_cmd_{i}",
-                    data_type=sy.DataType.FLOAT32,
-                ).key,
-                node_id=f"NS=2;I={18 + i}",
-            )
-            for i in range(3)
-        ]
+        return write_channels(client, "opcua_encrypted_cmd")
 
 
 class OPCUATLSAuthWriteFloat(OPCUASecuredWriteTaskCase):
@@ -57,14 +40,4 @@ class OPCUATLSAuthWriteFloat(OPCUASecuredWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.WriteChannel]:
-        return [
-            sy.opcua.WriteChannel(
-                cmd_channel=create_channel(
-                    client,
-                    name=f"enc_userpass_cmd_{i}",
-                    data_type=sy.DataType.FLOAT32,
-                ).key,
-                node_id=f"NS=2;I={18 + i}",
-            )
-            for i in range(3)
-        ]
+        return write_channels(client, "enc_userpass_cmd")

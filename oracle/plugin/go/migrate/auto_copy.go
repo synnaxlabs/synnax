@@ -402,12 +402,16 @@ func (c *collector) collect(types []resolution.Type) fileData {
 	return fileData{Package: c.pkg, Imports: imps, Funcs: c.funcs}
 }
 
+// bodyNames are the names the template declares in a function body: the context
+// parameter, the error, and the variables of its loops and closures.
+var bodyNames = []string{"ctx", "err", "i", "k", "v", "nv"}
+
 // renameShadowingVars renames each preamble variable that takes the name of an
-// imported package, since the variable would shadow the package its own call reads.
-// The new name appends "Val" until it matches no import and no other variable of the
-// function.
+// imported package or a name the template declares, since the variable would shadow
+// the name or the name would shadow it. The new name appends "Val" until it matches no
+// such name and no other variable of the function.
 func (c *collector) renameShadowingVars() {
-	aliases := make(set.Set[string], len(c.imports))
+	aliases := set.New(bodyNames...)
 	for _, imp := range c.imports {
 		alias := imp.Alias
 		if alias == "" {
@@ -827,17 +831,15 @@ func (c *collector) structFuncFromForms(
 			continue
 		}
 		name := naming.GetFieldName(oldField)
-		// A type moving to another resource copies when its shape holds, and
-		// otherwise needs a hand-written step that the build requires.
-		if c.declarationMismatch(oldField.Type, newField.Type) &&
-			c.movedResource(oldField.Type, newField.Type) {
-			if oldField.Optional == newField.Optional &&
-				c.sameShape(oldField.Type, newField.Type) {
-				c.addMovedField(&fn, oldField.Type, newField.Type, recv+"."+name, name,
-					oldField.Optional)
-			} else {
-				c.addHandField(&fn, goName, recv+"."+name, name)
-			}
+		if c.addMoved(
+			&fn, oldField.Type, newField.Type, recv+"."+name, name,
+			oldField.Optional, newField.Optional,
+		) {
+			continue
+		}
+		if oldField.Optional == newField.Optional &&
+			c.aliasesPrimitive(oldField.Type, newField.Type) {
+			fn.Fields = append(fn.Fields, field{Name: name, Value: recv + "." + name})
 			continue
 		}
 		if !oldField.Optional && !newField.Optional &&
@@ -865,10 +867,10 @@ func (c *collector) structFuncFromForms(
 func (c *collector) addParents(
 	fn *funcData, recv string, oldSF, newSF resolution.StructForm,
 ) []resolution.TypeRef {
-	newExtends := make(set.Set[string], len(newSF.Extends))
+	newExtends := make(map[string]resolution.TypeRef, len(newSF.Extends))
 	for _, ext := range newSF.Extends {
 		if newParent, ok := ext.Resolve(c.newTable); ok {
-			newExtends.Add(naming.GetGoName(newParent))
+			newExtends[naming.GetGoName(newParent)] = ext
 		}
 	}
 	var copied []resolution.TypeRef
@@ -878,10 +880,14 @@ func (c *collector) addParents(
 			continue
 		}
 		name := naming.GetGoName(oldParent)
-		if !newExtends.Contains(name) {
+		newExt, ok := newExtends[name]
+		if !ok {
 			continue
 		}
-		c.addField(fn, ext, recv+"."+name, name, false)
+		accessor := recv + "." + name
+		if !c.addMoved(fn, ext, newExt, accessor, name, false, false) {
+			c.addField(fn, ext, accessor, name, false)
+		}
 		copied = append(copied, ext)
 	}
 	return copied
@@ -920,7 +926,8 @@ func (c *collector) unionFunc(
 		newForm := variantForm(newUF, nv, c.newTable)
 		vf := c.structFuncFromForms(variantName, "", "", "variant", oldForm, newForm)
 		fn.dropped = fn.dropped || c.dropsField(vf.Fields, oldForm, newForm) ||
-			(!ov.Inline && c.declarationMismatch(ov.Type, nv.Type))
+			(!ov.Inline && c.declarationMismatch(ov.Type, nv.Type) &&
+				!c.movedResource(ov.Type, nv.Type))
 		fn.UsesCtx = fn.UsesCtx || vf.UsesCtx
 		fn.Cases = append(fn.Cases, unionCase{
 			OldType:   oldPrefix + variantName,
@@ -989,6 +996,17 @@ func (c *collector) unionMismatch(oldRef, newRef resolution.TypeRef) bool {
 		}
 	}
 	return false
+}
+
+// aliasesPrimitive reports whether one of a field's old and new types is a primitive
+// and the other is an alias of it, so the two are the same type in Go.
+func (c *collector) aliasesPrimitive(oldRef, newRef resolution.TypeRef) bool {
+	if resolution.IsPrimitive(oldRef.Name) == resolution.IsPrimitive(newRef.Name) {
+		return false
+	}
+	oldType, _, oldOk := resolution.Dealias(oldRef, c.oldTable)
+	newType, _, newOk := resolution.Dealias(newRef, c.newTable)
+	return oldOk && newOk && oldType.Name == newType.Name
 }
 
 // declarationMismatch reports whether a field's old and new types name different
@@ -1135,6 +1153,26 @@ func sameEnumValues(a, b resolution.EnumForm) bool {
 		if old, ok := values[v.Name]; !ok || old != v.Value {
 			return false
 		}
+	}
+	return true
+}
+
+// addMoved adds to fn a field or parent whose type moved to another resource: a copy
+// when the shape holds, else a hand-written step that the build requires. It reports
+// false when the type did not move.
+func (c *collector) addMoved(
+	fn *funcData,
+	oldRef, newRef resolution.TypeRef,
+	accessor, goName string,
+	oldOptional, newOptional bool,
+) bool {
+	if !c.declarationMismatch(oldRef, newRef) || !c.movedResource(oldRef, newRef) {
+		return false
+	}
+	if oldOptional == newOptional && c.sameShape(oldRef, newRef) {
+		c.addMovedField(fn, oldRef, newRef, accessor, goName, oldOptional)
+	} else {
+		c.addHandField(fn, fn.GoName, accessor, goName)
 	}
 	return true
 }

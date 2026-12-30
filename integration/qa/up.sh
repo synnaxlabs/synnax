@@ -78,10 +78,10 @@ QA_DIR=$QA_DIR QA_PORT=$QA_PORT integration/qa/core.sh
 
 cd integration
 if [ "$(uname)" = Linux ]; then
-    uv run playwright install --with-deps chromium
-else
-    uv run playwright install chromium
+    ../.github/scripts/apt_install.sh --playwright \
+        uv run playwright install-deps chromium
 fi
+uv run playwright install chromium
 chromium=$(uv run python -c "from playwright.sync_api import sync_playwright as p
 with p() as pw: print(pw.chromium.executable_path)")
 flags=(--headless=new --remote-debugging-port="$QA_CDP_PORT"

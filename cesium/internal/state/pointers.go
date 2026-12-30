@@ -12,6 +12,7 @@ package state
 import (
 	"iter"
 	"slices"
+	"sort"
 
 	"github.com/synnaxlabs/x/telem"
 )
@@ -61,6 +62,19 @@ func (l Pointers) At(i int) Pointer {
 // Last returns the last pointer of l, and false when l holds none.
 func (l Pointers) Last() (Pointer, bool) { return l.last, l.some }
 
+// TimeRange returns the range from the first to the last sample of l in time, or the
+// zero range when l holds no pointer. The stream order of l need not be its time order.
+func (l Pointers) TimeRange() telem.TimeRange {
+	if !l.some {
+		return telem.TimeRange{}
+	}
+	first, last := l.last.First, l.last.Last
+	for _, p := range l.head {
+		first, last = min(first, p.First), max(last, p.Last)
+	}
+	return telem.TimeRange{Start: first, End: last + 1}
+}
+
 // All returns each index of l with its pointer, in stream order.
 func (l Pointers) All() iter.Seq2[int, Pointer] {
 	return func(yield func(int, Pointer) bool) {
@@ -99,6 +113,18 @@ func (l Pointers) Next(from telem.TimeStamp) (Pointer, bool) {
 		}
 	}
 	return next, found
+}
+
+// Joined returns p, a pointer of l, after the pointers of l that lead to it in time
+// with no sample gone between two of them.
+func (l Pointers) Joined(p Pointer) []Pointer {
+	joined := []Pointer{p}
+	i := sort.Search(l.Len(), func(i int) bool { return l.At(i).Offset >= p.Offset })
+	for i--; i >= 0 && joined[len(joined)-1].joins(l.At(i)); i-- {
+		joined = append(joined, l.At(i))
+	}
+	slices.Reverse(joined)
+	return joined
 }
 
 func (l Pointers) equal(other Pointers) bool {
@@ -149,4 +175,12 @@ func (l Pointers) Size() telem.Size {
 		size += telem.Size(p.Length)
 	}
 	return size
+}
+
+// End returns the stream offset after the last sample of l, or zero with no pointer.
+func (l Pointers) End() int64 {
+	if !l.some {
+		return 0
+	}
+	return int64(l.last.Offset) + int64(l.last.Length)
 }

@@ -347,16 +347,6 @@ func (f Frame[K]) Extend(frames ...Frame[K]) Frame[K] {
 	return f
 }
 
-// ShallowCopy returns a shallow copy of the frame, i.e., the keys and series slices
-// are copied, but the series themselves are not.
-func (f Frame[K]) ShallowCopy() Frame[K] {
-	keys := make([]K, len(f.keys))
-	copy(keys, f.keys)
-	series := make([]Series, len(f.series))
-	copy(series, f.series)
-	return Frame[K]{keys: keys, series: series, mask: f.mask}
-}
-
 // KeepKeys filters the frame to only include the keys in the given set, returning a
 // shallow copy of the filtered frame.
 func (f Frame[K]) KeepKeys(keys set.Set[K]) Frame[K] {

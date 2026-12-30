@@ -98,7 +98,7 @@ export const TOOLBAR: Nav.Toolbar = {
   key: "arc",
   icon: <Icon.Arc />,
   content: <Content />,
-  keys: ["A"],
+  keys: ["Alt+A"],
   tooltip: "Arcs",
   name: "Arcs",
   sizeBounds: { lower: 225, upper: 400 },

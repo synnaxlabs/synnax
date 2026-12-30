@@ -40,15 +40,18 @@ func rangeView(name string) view.View {
 func channelView(name string) view.View {
 	return view.View{
 		Variant: view.ChannelView{
-			Base:   view.Base{Key: uuid.New(), Name: name},
-			Layout: view.ChannelLayoutTree,
+			Base:     view.Base{Key: uuid.New(), Name: name},
+			Grouping: view.ChannelGroupingFolder,
 		},
 	}
 }
 
 func statusView(name string) view.View {
 	return view.View{
-		Variant: view.StatusView{Base: view.Base{Key: uuid.New(), Name: name}},
+		Variant: view.StatusView{
+			Base: view.Base{Key: uuid.New(), Name: name},
+			Sort: view.StatusSortNewest,
+		},
 	}
 }
 
@@ -96,6 +99,7 @@ var _ = Describe("View", func() {
 								In: []status.Variant{"bogus"},
 							}},
 						}},
+						Sort: view.StatusSortNewest,
 					}}
 					Expect(w.Create(ctx, &s)).To(MatchError(ContainSubstring(
 						`where.or.0.variant.in.0: invalid variant "bogus"`,
@@ -139,7 +143,7 @@ var _ = Describe("View", func() {
 							Name:    &filter.String{Contains: new("pt")},
 							Virtual: new(false),
 						},
-						Layout: view.ChannelLayoutList,
+						Grouping: view.ChannelGroupingDevice,
 					}}
 					Expect(w.Create(ctx, &s)).To(Succeed())
 					var retrieved view.View
@@ -163,7 +167,7 @@ var _ = Describe("View", func() {
 						Where: &channel.Where{
 							Name: &filter.String{Regex: new("(")},
 						},
-						Layout: view.ChannelLayoutTree,
+						Grouping: view.ChannelGroupingFolder,
 					},
 					"where.name.regex: error parsing regexp: missing closing )",
 				),
@@ -173,14 +177,14 @@ var _ = Describe("View", func() {
 						Where: &channel.Where{Or: []channel.Where{
 							{Key: &filter.Set[channel.Key]{}},
 						}},
-						Layout: view.ChannelLayoutTree,
+						Grouping: view.ChannelGroupingFolder,
 					},
 					"where.or.0.key: no operator set",
 				),
 				Entry(
-					"with an invalid layout",
-					view.ChannelView{Layout: "grid"},
-					"layout: invalid layout: grid",
+					"with an invalid grouping",
+					view.ChannelView{Grouping: "grid"},
+					"grouping: invalid grouping: grid",
 				),
 			)
 			It("Should reject a view with no name", func(ctx SpecContext) {
@@ -189,11 +193,21 @@ var _ = Describe("View", func() {
 					w.Create(ctx, &s),
 				).To(MatchError(ContainSubstring("name: required")))
 			})
+			It("Should reject a status view with an invalid sort", func(
+				ctx SpecContext,
+			) {
+				s := view.View{Variant: view.StatusView{
+					Base: view.Base{Name: "Bogus"}, Sort: "random",
+				}}
+				Expect(w.Create(ctx, &s)).
+					To(MatchError(ContainSubstring("sort: invalid sort: random")))
+			})
 			It("Should refuse a view whose key exists", func(ctx SpecContext) {
 				stored := rangeView("Test View")
 				Expect(w.Create(ctx, &stored)).To(Succeed())
 				again := view.View{Variant: view.StatusView{
 					Base: view.Base{Key: stored.GorpKey(), Name: "Updated Name"},
+					Sort: view.StatusSortNewest,
 				}}
 				Expect(w.Create(ctx, &again)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -236,6 +250,7 @@ var _ = Describe("View", func() {
 						Where: &status.Where{Variant: &filter.Set[status.Variant]{
 							In: []status.Variant{status.VariantSuccess},
 						}},
+						Sort: view.StatusSortName,
 					}}
 					Expect(w.Create(ctx, &s)).To(Succeed())
 					Expect(w.Rename(ctx, s.GorpKey(), "After")).To(Succeed())

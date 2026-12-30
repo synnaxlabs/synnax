@@ -23,7 +23,7 @@ TEST(RateTests, testPeriod) {
 }
 
 /// @brief it should initialize a rate from a frequency.
-TEST(RateTests, testContructor) {
+TEST(RateTests, testConstructor) {
     const auto r = Rate(5);
     ASSERT_EQ(r.hz(), 5);
 }

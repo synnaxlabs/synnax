@@ -100,6 +100,14 @@ var _ = Describe("Encryption key", func() {
 			Expect(keys).To(HaveEach(Equal(saved)))
 			Expect(os.ReadDir(filepath.Dir(path))).To(HaveLen(1))
 		})
+		It("Should read a file with a byte order mark", func() {
+			key := secret.NewEncryptionKey()
+			text := "\ufeff" + base64.StdEncoding.EncodeToString(key[:])
+			Expect(os.WriteFile(path, []byte(text), xfs.UserRW)).To(Succeed())
+			Expect(
+				secret.LoadEncryptionKey(alamos.Instrumentation{}, path),
+			).To(Equal(key))
+		})
 		It("Should reject a file that holds an invalid key", func() {
 			Expect(os.WriteFile(path, []byte("short"), xfs.UserRW)).To(Succeed())
 			Expect(
@@ -149,9 +157,7 @@ var _ = Describe("OpenCipher", func() {
 		MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
 		Expect(secret.OpenCipher(ctx, db, secret.NewEncryptionKey(), "sy_a_data_key")).
 			Error().
-			To(MatchError(ContainSubstring(
-				"the secrets key does not match the key that encrypted",
-			)))
+			To(MatchError(secret.ErrKeyMismatch))
 	})
 })
 
@@ -174,9 +180,7 @@ var _ = Describe("CheckEncryptionKey", func() {
 	) {
 		secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
 		Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
-			To(MatchError(ContainSubstring(
-				"the secrets key does not match the key that encrypted",
-			)))
+			To(MatchError(secret.ErrKeyMismatch))
 		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
 	})
 })
