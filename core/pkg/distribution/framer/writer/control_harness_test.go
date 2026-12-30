@@ -370,17 +370,21 @@ func (db *testDB) setUnit(key channel.Key, unit uint16) {
 	db.stored[key] = ch
 }
 
-// addUnit gives the stored channel with key an entry for a unit with text.
+// addUnit gives the channel with key an entry for a unit with text.
 func (db *testDB) addUnit(key channel.Key, unit uint16, text string) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	ch := db.stored[key]
+	records := db.stored
+	if _, ok := db.virtual[key]; ok {
+		records = db.virtual
+	}
+	ch := records[key]
 	ch.Units = maps.Clone(ch.Units)
 	if ch.Units == nil {
 		ch.Units = make(map[uint16]string)
 	}
 	ch.Units[unit] = text
-	db.stored[key] = ch
+	records[key] = ch
 }
 
 // Resolve implements channel.Resolver.
