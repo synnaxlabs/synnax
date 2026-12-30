@@ -15,6 +15,7 @@ import { type PropsWithChildren, type ReactElement, useSyncExternalStore } from 
 
 import { CSS } from "@/css";
 import { Frozen } from "@/table/frozen";
+import { Merge } from "@/table/merge";
 import { rectOf, type Sizes, totalOf } from "@/table/sizing";
 import type { ScrollSource } from "@/table/surface";
 
@@ -65,25 +66,30 @@ const Scrolling = ({
 
 export interface CellsProps {
   /** The cells that change, by their place in the table. */
-  cells: (xy.XY & { labels: Label[] })[];
+  cells: (xy.XY & { key: string; labels: Label[] })[];
+  merges: Merge.Merges;
   sizes: Sizes;
   at: At;
 }
 
 /** Draws cells as they will be, over the table as it is. */
-export const Cells = ({ cells, sizes, at }: CellsProps): ReactElement => {
+export const Cells = ({ cells, merges, sizes, at }: CellsProps): ReactElement => {
   const { offset, inset, frozen } = at;
   const style = { ...totalOf(sizes), left: offset.x + inset, top: offset.y + inset };
   return (
     <div className={CSS.B("table-preview")} style={style}>
       {Frozen.partsOf(frozen).map((stays) => {
         const drawn = cells
-          .filter((cell) => deep.equal(Frozen.staysOf(frozen, cell), stays))
-          .map(({ x, y, labels }) => (
+          .filter(
+            (cell) =>
+              !Merge.isCovered(merges, cell.key) &&
+              deep.equal(Frozen.staysOf(frozen, cell), stays),
+          )
+          .map(({ x, y, key, labels }) => (
             <div
-              key={`${x}-${y}`}
+              key={key}
               className={CSS.BE("table-preview", "cell")}
-              style={rectOf(sizes, { x, y })}
+              style={rectOf(sizes, { x, y }, merges.get(key)?.end)}
             >
               {labels.map(({ text, empty = false }, i) => (
                 <Text.Text
