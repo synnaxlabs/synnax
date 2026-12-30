@@ -154,6 +154,16 @@ describe("MovePicker.use", () => {
     expect(rowNames()).toEqual([other.name, destination.name, "New panel"]);
   });
 
+  it("should pin New panel under a divider below the panels", async () => {
+    const { destination } = await createHarness();
+    await screen.findByText(destination.name);
+    const list = screen.getByRole("listbox");
+    const item = screen.getByText("New panel").closest<HTMLElement>('[role="option"]');
+    expect(list.contains(item)).toBe(false);
+    expect(item?.previousElementSibling?.classList).toContain("lyra-divider");
+    expect(item?.previousElementSibling?.previousElementSibling).toBe(list);
+  });
+
   it("should draw each panel's icon in its color", async () => {
     const { destination } = await createHarness();
     const row = (await screen.findByText(destination.name)).closest(
