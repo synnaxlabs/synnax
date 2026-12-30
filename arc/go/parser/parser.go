@@ -51,6 +51,10 @@ type Config struct {
 	// as a v0.62 Core with channel name validation off did. Only the upgrade of the
 	// text of such a Core sets it.
 	AllowDashedNames bool
+	// FreeLines reads a line end as a space, as a v0.62 Core did: an item continues on
+	// the next line where it can, and items can share a line. Only the upgrade of the
+	// text of such a Core sets it.
+	FreeLines bool
 }
 
 // ConfigOf returns the effective config from a variadic list: the last entry, or the
@@ -260,10 +264,9 @@ func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
 	}
 }
 
-// parseWithContext executes the parsing with proper error handling.
-// It sets up the lexer, parser, and error listener, then invokes the provided
-// parse function to generate the appropriate parse tree node.
-func parseWithContext[T any](
+// parseWithContext parses source with parseFn and checks its lines, unless cfg reads a
+// line end as a space.
+func parseWithContext[T antlr.Tree](
 	source string,
 	cfg Config,
 	position Position,
@@ -271,10 +274,49 @@ func parseWithContext[T any](
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
 	var zeroT T
+	result, stream, diag := parseSource(source, cfg, position, bodyStart, parseFn)
+	if stream == nil || cfg.FreeLines {
+		return result, diag
+	}
+	var (
+		runes = []rune(source)
+		found []violation
+	)
+	if diag == nil {
+		found = checkLayout(result, runes, stream.GetAllTokens(), position != nil)
+	}
+	// A line that starts with '-' or '[' can be meant to continue the line above. The
+	// parse with free lines tells, and gives the edits that join the two.
+	if (diag != nil || len(found) > 0) && hasLineEnd(stream.GetAllTokens()) {
+		cfg.FreeLines = true
+		free, tokens, freeDiag := parseSource(source, cfg, position, bodyStart, parseFn)
+		if freeDiag == nil {
+			found = joined(found, checkLayout(
+				free, runes, tokens.GetAllTokens(), position != nil,
+			))
+		}
+	}
+	if len(found) > 0 {
+		return zeroT, layoutDiagnostics(found, runes, position)
+	}
+	return result, diag
+}
+
+// parseSource sets up the lexer, the parser, and the error listener, and then invokes
+// parseFn to generate the parse tree node. It returns no stream when it does not reach
+// the parse.
+func parseSource[T any](
+	source string,
+	cfg Config,
+	position Position,
+	bodyStart int,
+	parseFn func(*ArcParser) T,
+) (T, *antlr.CommonTokenStream, *diagnostics.Diagnostics) {
+	var zeroT T
 	diag := &diagnostics.Diagnostics{}
 	if len(source) > maxSourceSize {
 		diag.Add(sizeDiagnostic(source))
-		return zeroT, diag
+		return zeroT, nil, diag
 	}
 	var (
 		lexer              = newLexer(source, cfg, bodyStart)
@@ -294,15 +336,17 @@ func parseWithContext[T any](
 	stream := antlr.NewCommonTokenStream(tokens, 0)
 	stream.Fill()
 	if exceeded := checkNesting(stream); exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+		return zeroT, nil, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
 	all := stream.GetAllTokens()
 	if gaps := append(parenGaps(all), braceGaps(all)...); len(gaps) > 0 {
-		return zeroT, &gaps
+		return zeroT, nil, &gaps
 	}
 	markCallParens(stream.GetAllTokens())
 	MarkStructBraces(stream.GetAllTokens())
-	breaks := markWriteBreaks(stream.GetAllTokens())
+	if !cfg.FreeLines {
+		markLineEnds(stream.GetAllTokens())
+	}
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -310,7 +354,7 @@ func parseWithContext[T any](
 		result, exceeded = parseExact(stream, limit, errLis, parseFn)
 	}
 	if exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+		return zeroT, nil, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
 	// Only the program rule ends at EOF, so the parse of any other rule can stop before
 	// the end of source.
@@ -325,14 +369,9 @@ func parseWithContext[T any](
 		)
 	}
 	if !diag.Ok() {
-		return zeroT, diag
+		return zeroT, stream, diag
 	}
-	if tree, ok := any(result).(antlr.Tree); ok && breaks {
-		if split := splitValues(tree); len(split) > 0 {
-			return zeroT, &split
-		}
-	}
-	return result, nil
+	return result, stream, nil
 }
 
 // parseExact parses stream with SLL prediction. SLL prediction is much faster than LL,
