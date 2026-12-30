@@ -81,7 +81,8 @@ var _ = Describe("Units", func() {
 			[]access.Action{a},
 			objects...,
 		))
-	} // createUser makes a user who can read the text styles, as each built-in role can.
+	}
+	// createUser makes a user who can read the text styles, as each built-in role can.
 	createUser := func(ctx SpecContext) user.User {
 		GinkgoHelper()
 		u := MustSucceed(rbactestutil.CreateUser(
