@@ -391,7 +391,7 @@ class TestPowerShell:
             f"    $log = New-Item (Join-Path $env:TEMP 'setup.log') -Value 'why'\n"
             # The clock of the file system can be behind Get-Date.
             f"    $log.LastWriteTime = (Get-Date).AddMinutes(1)\n"
-            f"    [pscustomobject]@{{ ExitCode = {code} }}\n}}\n"
+            f"    [PSCustomObject]@{{ ExitCode = {code} }}\n}}\n"
             f"{block}\nInstall-Program 'setup.exe' '/quiet'",
             TEMP=str(tmp_path),
         )
