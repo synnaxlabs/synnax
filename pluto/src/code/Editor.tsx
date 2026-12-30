@@ -14,6 +14,7 @@ import { resource } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -652,6 +653,7 @@ const EditorInternal = ({
   });
   useImperativeHandle(ref, () => handle, [handle]);
   const dropProps = useDropChannels(editorRef);
+  const { status } = Input.useItemStatus({}, rest.bordered);
 
   const createMenuAction = (key: string) => () => {
     const editor = editorRef.current;
@@ -735,7 +737,11 @@ const EditorInternal = ({
       background={background}
       {...rest}
       {...dropProps}
-      className={CSS.cls(className, CSS.B("editor"))}
+      className={CSS.cls(
+        className,
+        CSS.B("editor"),
+        status != null && CSS.BM("editor", status),
+      )}
     >
       <Shortcut.Area active={hasFocus}>
         <Blur />

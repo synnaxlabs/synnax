@@ -12,7 +12,7 @@ import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { treatment } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { deep, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -541,8 +541,13 @@ describe("Certificate.Field", () => {
       "placeholder",
       "None",
     );
+    const border = (label: string): string =>
+      computed(getPEMInput(label).closest(".console-pem-input")!, "border-top-color");
+    expect(border("Certificate")).toBe(border("Private key"));
     fireEvent.click(findButton("Create"));
     await screen.findByText("Certificate is required");
+    expect(border("Certificate")).toBe(resolve("var(--pluto-error-z)"));
+    expect(border("Private key")).not.toBe(border("Certificate"));
     expect(onChange).not.toHaveBeenCalled();
   });
 

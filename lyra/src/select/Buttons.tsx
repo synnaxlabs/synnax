@@ -93,7 +93,7 @@ export const Buttons = <K extends record.Key = record.Key>({
     moveX,
   } as FrameProps<K, record.Keyed<K>>;
   const isEmpty = value == null || (Array.isArray(value) && value.length === 0);
-  const itemStatus = Input.useItemStatus({});
+  const itemStatus = Input.useItemStatus({}, variant === "outlined" && !preview);
   const ctx = {
     disabled,
     preview,

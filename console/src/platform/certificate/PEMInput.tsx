@@ -42,6 +42,7 @@ export const PEMInput = ({
   ...rest
 }: PEMInputProps): ReactElement => {
   const handleError = Status.useErrorHandler();
+  const { status } = Input.useItemStatus({}, true);
   const handleDrop = (entries: FileSystemEntry[]): void =>
     handleError(async () => {
       const [entry] = entries;
@@ -62,6 +63,7 @@ export const PEMInput = ({
       align="stretch"
       justify="start"
       className={CSS.B("pem-input")}
+      borderColor={status == null ? 6 : `var(--pluto-${status}-z)`}
       onDrop={handleDrop}
     >
       <Input.Text

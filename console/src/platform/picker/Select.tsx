@@ -97,7 +97,7 @@ const Trigger = <E extends Entry>({
   allowNone,
   renderEndContent,
 }: TriggerProps<E>): ReactElement => {
-  const itemStatus = Input.useItemStatus({});
+  const itemStatus = Input.useItemStatus({}, preview !== true);
   const clear = Base.useTriggerClear<string>({
     clearable: allowNone && result.variant !== "disabled",
     preview,

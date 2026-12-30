@@ -237,13 +237,16 @@ export const Editor = <V,>({
     if (check?.(value) == null) commit(value);
   };
 
-  const itemStatus = useItemStatus({
-    status,
-    tooltip,
-    hideTooltip,
-    "aria-invalid": rest["aria-invalid"],
-    "aria-describedby": rest["aria-describedby"],
-  });
+  const itemStatus = useItemStatus(
+    {
+      status,
+      tooltip,
+      hideTooltip,
+      "aria-invalid": rest["aria-invalid"],
+      "aria-describedby": rest["aria-describedby"],
+    },
+    variant === "outlined" && rest.preview !== true,
+  );
 
   const action = actions?.find((a) => a.key === draft?.hoveredAction);
   const actionValue = action?.value();

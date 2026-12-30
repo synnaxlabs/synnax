@@ -51,7 +51,7 @@
 .pluto-editor {
     height: 100%;
     padding: 2rem 1px;
-    border-color: var(--pluto-gray-l6);
+    border-color: var(--pluto-editor-status-color, var(--pluto-gray-l6));
     -webkit-user-select: text;
     user-select: text;
 
@@ -59,9 +59,24 @@
     after blur. Focus thickens the border to a full 1px, so the padding gives back the
     difference from the theme border width to keep the text from shifting. */
     &.lyra--bordered:has(.monaco-editor.focused) {
-        border-color: var(--pluto-primary-z);
+        border-color: var(--pluto-editor-status-color, var(--pluto-primary-z));
         border-width: 1px;
         padding: calc(2rem - 1px + var(--pluto-border-width)) var(--pluto-border-width);
+    }
+
+    &.pluto-editor--error {
+        --pluto-editor-status-color: var(--pluto-error-z);
+    }
+
+    &.pluto-editor--warning {
+        --pluto-editor-status-color: var(--pluto-warning-z);
+    }
+
+    /* A status keeps its color on the border, and the ring inside it shows the focus. */
+    &.lyra--bordered:is(.pluto-editor--error, .pluto-editor--warning):has(
+            .monaco-editor.focused
+        ) {
+        box-shadow: inset 0 0 0 1px var(--pluto-primary-z);
     }
 }
 

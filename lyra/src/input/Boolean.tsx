@@ -82,13 +82,16 @@ export const Boolean = ({
   });
   const combinedRef = useCombinedRefs(ref, inputRef);
   const ariaLabelledBy = useLabelledBy(rest);
-  const itemStatus = useItemStatus({
-    status,
-    tooltip,
-    hideTooltip,
-    "aria-invalid": rest["aria-invalid"],
-    "aria-describedby": rest["aria-describedby"],
-  });
+  const itemStatus = useItemStatus(
+    {
+      status,
+      tooltip,
+      hideTooltip,
+      "aria-invalid": rest["aria-invalid"],
+      "aria-describedby": rest["aria-describedby"],
+    },
+    variant === "outlined" && preview !== true,
+  );
   return (
     <Button.Button
       el="label"
