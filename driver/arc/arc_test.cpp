@@ -4973,7 +4973,8 @@ TEST_F(ArcExit, KeepsStreamerErrorAfterExit) {
         writers,
         x::errors::Error(x::errors::VALIDATION, "stream lost")
     );
-    // The answer to the start and the error race, and each writes one status.
+    // The answer to the start and the error race, and each writes one status. A program
+    // with no stage sends no status about its scopes, which could delay the error.
     ASSERT_EVENTUALLY_TRUE([&] {
         bool answered = false;
         bool failed = false;
