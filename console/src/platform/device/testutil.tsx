@@ -23,7 +23,7 @@ import {
   type RenderResult,
   waitFor,
 } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
+import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "react";
 import { expect } from "vitest";
 import * as z from "zod";
 
@@ -321,7 +321,10 @@ export const renderListener = async (
   let loaded = false;
   const Listener = (): null => {
     useListen();
-    loaded = useFound() != null;
+    const ready = useFound() != null;
+    useEffect(() => {
+      loaded = ready;
+    }, [ready]);
     return null;
   };
   let latest: Status.NotificationSpec[] = [];
