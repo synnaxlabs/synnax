@@ -9,14 +9,14 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Telem } from "@synnaxlabs/lyra/telem";
 import { color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 export interface HaulPreviewProps {
   range: ranger.Payload;
+  /** The current time. A start in another year shows its year. */
+  now: TimeStamp;
   /**
    * The color of the range, resolved by the caller: the preview renders outside the
    * Synnax provider.
@@ -32,10 +32,10 @@ export interface HaulPreviewProps {
  */
 export const HaulPreview = ({
   range,
+  now,
   color: rangeColor,
   count,
 }: HaulPreviewProps): ReactElement => {
-  const now = useNow(Telem.Text.nextMidnight);
   const tr = new TimeRange(range.timeRange).makeValid();
   const facts: string[] = [];
   if (tr.start.equals(TimeStamp.MAX)) facts.push("Planned");

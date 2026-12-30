@@ -12,12 +12,12 @@ import "@/ranger/Select.css";
 import type { ranger } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import type { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as Base } from "@synnaxlabs/lyra/select";
+import { Tag } from "@synnaxlabs/lyra/tag";
 import { Telem } from "@synnaxlabs/lyra/telem";
-import { primitive } from "@synnaxlabs/x";
+import { primitive, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Color } from "@/color";
@@ -64,7 +64,9 @@ export const Select = ({
   const resolve = Color.useResolve();
   const renderHaulPreview = (entry: unknown): ReactNode => {
     const range = entry as ranger.Payload;
-    return <HaulPreview range={range} color={resolve(range.color)} />;
+    return (
+      <HaulPreview range={range} now={TimeStamp.now()} color={resolve(range.color)} />
+    );
   };
   return (
     <Base.Single<ranger.Key, ranger.Payload | undefined>
@@ -93,6 +95,8 @@ export const Select = ({
 };
 
 const DIALOG_PROPS: Dialog.DialogProps = { style: { width: 800 } };
+
+const LABELS: Tag.TagsProps["noun"] = { one: "label", other: "labels" };
 
 interface ListItemProps extends List.ItemProps<ranger.Key> {
   showParent?: boolean;
@@ -126,9 +130,14 @@ const ListItem = ({
         overflow="clip"
       />
       {showLabels && item.labels.length > 0 && (
-        <Flex.Box x wrap justify="end" className={CSS.BE("range", "labels")}>
+        <Tag.Tags
+          variant="text"
+          noun={LABELS}
+          propagateClick
+          className={CSS.BE("range", "labels")}
+        >
           <Label.Tags keys={item.labels} />
-        </Flex.Box>
+        </Tag.Tags>
       )}
       <Telem.Text.TimeRange level="tiny" shrink={0}>
         {timeRange}

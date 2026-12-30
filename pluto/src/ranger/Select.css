@@ -9,19 +9,8 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The labels take only the space that the name leaves. A label that does not fit wraps
-   onto a second line, out of view. The empty box keeps the first line for itself, and
-   the left margin takes back its gap. The padding shows the shadow of the labels. */
+/* The labels fold into a count, then go, before the name of the range truncates. */
 .pluto-range__labels {
-    flex: 1 1 0;
-    min-width: 0;
-    height: calc(var(--pluto-height-small) + 1rem);
-    margin: 0 -1rem -1rem -1.5rem;
-    padding: 0 1rem 1rem 0;
-    overflow: hidden;
-
-    &::before {
-        content: "";
-        height: 100%;
-    }
+    flex-shrink: 1000;
+    margin-left: auto;
 }

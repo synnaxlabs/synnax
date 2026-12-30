@@ -9,11 +9,12 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
+import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { Locator } from "vitest/browser";
+import { type Locator, page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Ranger } from "@/ranger";
@@ -85,9 +86,9 @@ describe("Ranger.Select", () => {
       .toBe("rgb(18, 52, 86)");
   });
 
-  it("should cut the name, and leave labels out, before it cuts the time", async () => {
+  it("should fold the labels, then cut the name, and never cut the time", async () => {
     const labels = await client.labels.create(
-      ["a", "b"].map((name) => ({
+      ["nominal", "cryogenic"].map((name) => ({
         name: `${name}-${id.create()}`,
         color: { type: "fixed" as const, value: "#3774D0" },
       })),
@@ -98,31 +99,47 @@ describe("Ranger.Select", () => {
       timeRange: { start, end: start.add(TimeSpan.days(2)) },
     });
     await client.ranges.editLabels(rng.key, { added: labels.map(({ key }) => key) });
+    const { innerWidth, innerHeight } = window;
     onTestFinished(async () => {
+      await page.viewport(innerWidth, innerHeight);
       await client.ranges.delete(rng.key);
       await client.labels.delete(labels.map(({ key }) => key));
     });
-    const Picker = ({ width }: { width: number }): ReactElement => (
-      <div style={{ width }}>
-        <Ranger.Select value={rng.key} onChange={vi.fn()} full="x" />
-      </div>
+    const Wrapper = wrapper;
+    await page.viewport(1000, 600);
+    const c = await renderThemed(
+      <Wrapper>
+        <Ranger.Select value={rng.key} onChange={vi.fn()} />
+      </Wrapper>,
     );
-    const c = await render(<Picker width={320} />, { wrapper });
     await c.getByRole("button", { name: new RegExp(rng.name) }).click();
     await c.getByPlaceholder("Search ranges...").fill(rng.name);
     const option = c.getByRole("option", { name: new RegExp(rng.name) });
-    const [name, time, label] = [
-      option.getByText(rng.name),
-      option.getByText(/^Dec 30, 2020 18:00:00/),
-      option.getByText(labels[0].name),
-    ];
-    await expect.element(label).toBeInTheDocument();
+    const name = option.getByText(rng.name);
+    const time = option.getByText(/^Dec 30, 2020 18:00:00/);
     const boxOf = (l: Locator): DOMRect => l.element().getBoundingClientRect();
-    const cut = (l: Locator): boolean =>
-      l.element().scrollWidth > l.element().clientWidth;
-    expect(boxOf(time).right).toBeLessThanOrEqual(boxOf(option).right);
-    expect(cut(time)).toBe(false);
+    const shown = (): number =>
+      labels.filter((l) => option.getByText(l.name).element().checkVisibility()).length;
+    const settled = async (labelsShown: number): Promise<void> => {
+      await expect.poll(shown).toBe(labelsShown);
+      expect(boxOf(name).right).toBeLessThan(boxOf(time).left);
+      expect(boxOf(time).right).toBeLessThan(boxOf(option).right);
+    };
+
+    await expect.element(option.getByText(labels[1].name)).toBeInTheDocument();
+    await settled(2);
+    const [fullName, fullTime] = [boxOf(name), boxOf(time)];
+
+    await page.viewport(620, 600);
+    await settled(0);
+    expect(boxOf(name).width).toBeCloseTo(fullName.width);
+    expect(boxOf(time).width).toBeCloseTo(fullTime.width);
+
+    await page.viewport(420, 600);
+    await expect.poll(() => boxOf(name).width).toBeLessThan(fullName.width - 1);
+    await settled(0);
     expect(boxOf(name).width).toBeGreaterThan(0);
-    expect(boxOf(label).top).toBeGreaterThan(boxOf(name).bottom);
+    expect(boxOf(time).width).toBeCloseTo(fullTime.width);
+    expect(boxOf(time).height).toBeCloseTo(fullTime.height);
   });
 });
