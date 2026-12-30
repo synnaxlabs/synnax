@@ -167,11 +167,18 @@ const MenuViews = ({
       window.removeEventListener("keyup", handleKeyUp);
     };
   }, [viewing]);
-  const handleContextMenu = (e: MouseEvent<HTMLDivElement>): void => {
-    if (viewing || !(e.target instanceof Element)) return;
+  const onMenuOption = (e: MouseEvent<HTMLDivElement>): boolean => {
+    if (viewing || !(e.target instanceof Element)) return false;
     const option = e.target.closest<HTMLElement>(`.${CONTEXT_TARGET}`);
-    if (option != null && e.currentTarget.contains(option) && opens(option))
-      contextMenu.open(e);
+    return option != null && e.currentTarget.contains(option) && opens(option);
+  };
+  const handleContextMenu = (e: MouseEvent<HTMLDivElement>): void => {
+    if (onMenuOption(e)) contextMenu.open(e);
+  };
+  // The press would move the focus from the search to the views, and the closed menu
+  // gives the focus back to where it was.
+  const handleMouseDown = (e: MouseEvent<HTMLDivElement>): void => {
+    if ((e.button === 2 || e.ctrlKey) && onMenuOption(e)) e.preventDefault();
   };
   // Inside the views, so that a menu item can open a view in place of the options.
   return (
@@ -181,6 +188,7 @@ const MenuViews = ({
         setLocalViewing(next);
         setViewing(next);
       }}
+      onMouseDown={handleMouseDown}
       onContextMenu={handleContextMenu}
     >
       <Menu.ContextMenu

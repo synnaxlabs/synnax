@@ -696,13 +696,19 @@ const entryMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => (
   </Menu.Menu>
 );
 
-type MenuSingleProps = Pick<
+interface MenuSingleProps extends Pick<
   Select.SingleProps<string, MenuEntry>,
   "hasMenu" | "closeOnMenuItem"
->;
+> {
+  searchable?: boolean;
+}
 
-const MenuSingle = ({ hasMenu, closeOnMenuItem }: MenuSingleProps): ReactElement => {
-  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+const MenuSingle = ({
+  hasMenu,
+  closeOnMenuItem,
+  searchable = false,
+}: MenuSingleProps): ReactElement => {
+  const { data, getItem, search } = List.useStaticData<string, MenuEntry>({
     data: MENU_ENTRIES,
   });
   const [value, setValue] = useState<string>();
@@ -715,6 +721,7 @@ const MenuSingle = ({ hasMenu, closeOnMenuItem }: MenuSingleProps): ReactElement
         onChange={setValue}
         resourceName="Entry"
         initialHover={1}
+        onSearch={searchable ? search : undefined}
         hasMenu={hasMenu}
         closeOnMenuItem={closeOnMenuItem}
         menu={entryMenu}
@@ -1894,6 +1901,20 @@ describe("Select", () => {
       await expect
         .element(page.getByRole("menuitem", { name: "menu for 2" }))
         .toBeVisible();
+    });
+
+    it("should keep the focus in the search after a right click and Escape", async () => {
+      await openMenuSingle({ searchable: true });
+      const search = page.getByRole("textbox");
+      await expect.element(search).toHaveFocus();
+      await userEvent.click(page.getByRole("option", { name: "Second" }), {
+        button: "right",
+      });
+      const item = page.getByRole("menuitem", { name: "menu for 2" });
+      await expect.element(item).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(item).not.toBeInTheDocument();
+      await expect.element(search).toHaveFocus();
     });
 
     it("should leave an option that hasMenu refuses to the platform", async () => {
