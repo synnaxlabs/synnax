@@ -126,7 +126,7 @@ func (r *progressRegistry) onHistoryChange(
 	c framer.HistoryChange,
 ) {
 	end := telem.TimeStampMax
-	if c.Kind != framer.HistoryAdded {
+	if c.Kind == framer.HistoryDeleted {
 		end = r.cfg.Channel.End(c.Key)
 	}
 	r.mu.RLock()
