@@ -156,7 +156,7 @@ export interface LoadOptions {
   refresh?: TimeSpan | Pause;
   /** Loads again when it changes. The answer stays current until the next one comes. */
   version?: string;
-  /** Loads again when it changes, as a refresh does: a load that fails keeps the value. */
+  /** Loads again when it changes. As in a refresh, a failed load keeps the value. */
   revision?: string;
 }
 
