@@ -93,10 +93,8 @@ The issuer is the
 [address of your Okta organization](https://developer.okta.com/docs/concepts/auth-servers/),
 such as `https://your-org.okta.com`.
 
-Okta compares the port of a loopback address, and
-[does not accept any port](https://devforum.okta.com/t/loopback-interface-redirection-ephemeral-ports-wildcard-ports-in-localhost-redirect-uri/22197).
-Thus people cannot log in through Okta from the desktop Console. They can use the
-browser Console, or a password.
+Login through Okta from the desktop Console is not confirmed, because Okta may not
+accept any port on `127.0.0.1`, so use the browser Console or a password.
 
 ### Google
 
