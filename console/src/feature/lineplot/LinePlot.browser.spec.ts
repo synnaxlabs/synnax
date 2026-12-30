@@ -65,7 +65,7 @@ describe("LinePlot legend", () => {
     await screen.findByText(range.name);
     await screen.findByText(data.name);
     fireEvent.click(getBySelector(document, ".pluto-legend .lyra-color-swatch"));
-    // The picker of a line with an automatic color opens on the library.
+    // A new line takes a series color, so its picker opens on the library.
     fireEvent.click(await screen.findByText("Custom"));
     fireEvent.change(await screen.findByLabelText("Hex"), {
       target: { value: "00ff00" },
@@ -76,6 +76,11 @@ describe("LinePlot legend", () => {
         { type: "fixed", value: color.construct("#00ff00") },
       ]);
       expect(ranges).toEqual(before.ranges);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }));
+    await waitFor(async () => {
+      const { lines } = await client.linePlots.retrieve({ key });
+      expect(lines[0].color?.type).toBe("named");
     });
   });
 
