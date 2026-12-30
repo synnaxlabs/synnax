@@ -263,7 +263,7 @@ describe("queries", () => {
       });
       expect(result.current.variant).toEqual("error");
       expect(result.current.status.description).toContain(
-        "cannot label a resource of type label",
+        "Cannot label a resource of type label",
       );
     });
   });
