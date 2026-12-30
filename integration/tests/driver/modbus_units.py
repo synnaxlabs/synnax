@@ -156,7 +156,8 @@ class ModbusUnits(SimulatorCase):
         rejected = self.create_task(2, addresses=(50,))
         message = run_and_expect_rejection(self.client, rejected)
         expected = (
-            f"Failed to read data: Channel {self.channel_name(2, 50)} (holding registers 50): "
+            f"Failed to read data: Channel {self.channel_name(2, 50)} "
+            "(holding registers 50): "
             "Illegal data address"
         )
         assert message == expected, f"Rejection should be {expected!r}, got {message!r}"
