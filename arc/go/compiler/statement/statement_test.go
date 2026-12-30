@@ -28,7 +28,6 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
-	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -1795,7 +1794,7 @@ var _ = Describe("Statement Compiler", func() {
 					analyzer.AnalyzeBlock(aCtx)
 					ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 					Expect(statement.CompileBlock(ctx.Child(block))).Error().
-						To(MatchError(query.ErrNotFound))
+						To(MatchError(ContainSubstring("undefined symbol: missing")))
 				},
 				Entry("for a channel field", "tank{pt = missing, limit = 1.5}"),
 				Entry("for a value field", "tank{pt = sensor, limit = missing}"),
