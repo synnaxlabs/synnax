@@ -87,6 +87,7 @@ const Content = ({
       <Modal.Body empty>
         <Select.Frame<panel.Key> data={data} allowNone onChange={handleChange}>
           <Select.List
+            aria-label="Panels"
             className={CSS.BE("panel-move-picker", "list")}
             animateHeight={false}
           >
