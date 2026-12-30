@@ -1305,10 +1305,14 @@ TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
 /// @brief it should pass on every series of a frame that has no clock.
 TEST(RuntimeSeriesTest, ReadsEachSeriesWithNoClock) {
     std::vector<x::telem::Frame> frames;
+    std::uint64_t alignment = 0;
     for (const auto &values: {std::vector{1.0, 2.0, 3.0, 4.0}, std::vector{5.0}}) {
         x::telem::Frame frame(values.size());
-        for (const auto v: values)
-            frame.emplace(1, x::telem::Series(v));
+        for (const auto v: values) {
+            x::telem::Series series(v);
+            series.alignment = x::telem::Alignment(alignment++);
+            frame.emplace(1, std::move(series));
+        }
         frames.push_back(std::move(frame));
     }
     std::vector<double> copied;
