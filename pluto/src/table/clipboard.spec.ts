@@ -9,14 +9,19 @@
 
 import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
 import { color, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { ClipboardEvent, PropsWithChildren } from "react";
+import { type ClipboardEvent, createElement, type PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Table } from "@/table";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  renderHookSuspended,
+  stubPasteRefused,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -184,6 +189,53 @@ describe("table clipboard", () => {
       act(() => result.current.clipboard.onCopy(ev));
       expect(ev.defaultPrevented).toBe(false);
       expect(ev._data[MIME]).toBeUndefined();
+    });
+  });
+
+  describe("a menu paste in another table", () => {
+    // Copies cells of one table, puts text on the clipboard, and pastes in another.
+    const pasteInAnother = async (
+      copied: string[],
+      { text, into }: { text?: string; into: string },
+    ) => {
+      const Base = wrapper;
+      const { Provider } = clipboard;
+      wrapper = ({ children }) =>
+        createElement(Base, null, createElement(Provider, null, children));
+      const [from, to] = [await createTable(), await createTable()];
+      await loadTable(from.key);
+      await loadTable(to.key);
+      const container = { current: document.createElement("div") };
+      const { result } = renderHook(
+        () => ({
+          from: Table.useClipboard({ key: from.key, selected: copied }),
+          to: Table.useClipboard({ key: to.key, selected: [into], container }),
+          pasted: Table.use({ key: to.key }),
+        }),
+        { wrapper },
+      );
+      container.current.addEventListener("paste", (e) =>
+        result.current.to.onPaste(e as unknown as ClipboardEvent<HTMLElement>),
+      );
+      act(() => result.current.from.onCopy(makeClipboardEvent()));
+      stubPasteRefused(text);
+      await act(async () => result.current.to.paste());
+      return () => configOf(result.current.pasted, into);
+    };
+
+    it("brings the live cell while the clipboard holds its text", async () => {
+      const pasted = await pasteInAnother(["a"], { text: "", into: "e" });
+      await waitFor(() => expect(pasted()).toMatchObject(valueCfg("A")));
+    });
+
+    it("brings the text that something else copied after it", async () => {
+      const pasted = await pasteInAnother(["d"], { text: "PT-101", into: "e" });
+      await waitFor(() => expect(pasted()).toMatchObject(textCfg("PT-101")));
+    });
+
+    it("brings the last copy when the page cannot read the clipboard", async () => {
+      const pasted = await pasteInAnother(["d"], { into: "e" });
+      await waitFor(() => expect(pasted()).toMatchObject(textCfg("D")));
     });
   });
 
