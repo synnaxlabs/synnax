@@ -1837,7 +1837,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Expect(markers).To(BeZero())
 			}
 			Expect(w.Close()).To(Succeed())
-			// After a close of the inlet, the throttle would first send the frames it
+			// After a close of the inlet, each stage first sends the responses it
 			// holds.
 			cancel()
 			Eventually(outlet.Outlet()).Should(BeClosed())
