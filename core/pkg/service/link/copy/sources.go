@@ -19,9 +19,11 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/reduce"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // madeHere returns true for a channel that was made on the Core with cluster key core,
@@ -37,6 +39,32 @@ type copied struct {
 	channel.Channel
 	path  channel.Path
 	every uint32
+	// aggregation is what the copy holds for each group of every samples.
+	aggregation telem.Aggregation
+}
+
+// isReduced reports whether the copy holds other values than samples of c.
+func (c copied) isReduced() bool { return c.aggregation != telem.AggregationDecimate }
+
+// aggregationOf returns what a copy of samples of type dt holds for each group of them,
+// and why it is not what source asks for. The first sample of each group then stands
+// for the group.
+func aggregationOf(
+	source Source,
+	dt telem.DataType,
+) (aggregation telem.Aggregation, whyNot string) {
+	const first = telem.AggregationDecimate
+	switch {
+	case source.Every == 1:
+		return first, ""
+	case source.Aggregation == first || reduce.Supports(source.Aggregation, dt):
+		return source.Aggregation, ""
+	case source.Aggregation == telem.AggregationAverage:
+		return first, " has no average, since its data type is " + string(dt) + "."
+	default:
+		return first, " has no minimum and maximum, since its data type is " +
+			string(dt) + "."
+	}
 }
 
 // itemID returns the ID of the record that item names, or the zero ID for nil, which is
@@ -139,20 +167,21 @@ const takeOut = "Take what cannot be copied out of the task."
 
 // resolve returns what sources name. The Source nearest to a channel applies to it. A
 // Source of one channel, or of the metrics of this Core, refuses what cannot be copied,
-// and a wider one leaves such channels out.
+// and a wider one leaves such channels out. A wider one also copies the first sample of
+// each group of a channel that has no average or no extremes.
 func (c FactoryConfig) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	sources []Source,
 ) (found, error) {
 	byItem := make(map[resource.ID]Source, len(sources)+1)
-	for _, s := range sources {
-		byItem[itemID(s.Item)] = s
-	}
 	var (
 		f       found
 		metrics = group.ResourceID(c.MetricsFolder())
 	)
+	for _, s := range sources {
+		byItem[itemID(s.Item)] = s
+	}
 	// Each Core has metrics of the same names, so they would clash on the other one.
 	if s, named := byItem[metrics]; named && !s.Excluded {
 		f.refused = append(f.refused, "The metrics of this Core stay on this Core.")
@@ -172,13 +201,19 @@ func (c FactoryConfig) resolve(
 			continue
 		}
 		named := lo.HasKey(byItem, ch.ResourceID())
-		switch why := c.whyNot(ch, paths[i]); {
+		aggregation, whyFirst := aggregationOf(source, ch.DataType)
+		why := c.whyNot(ch, paths[i])
+		if why == "" && named {
+			why = whyFirst
+		}
+		switch {
 		case why != "" && (named || c.isInMetrics(paths[i])):
 			f.refused = append(f.refused, ch.Name+why)
 		case why == "" && (named || !c.Channel.IsBuiltin(ch.Key())):
-			f.here = append(
-				f.here, copied{Channel: ch, path: paths[i], every: source.Every},
-			)
+			f.here = append(f.here, copied{
+				Channel: ch, path: paths[i], every: source.Every,
+				aggregation: aggregation,
+			})
 		}
 	}
 	f.stored = set.New(channel.KeysFromChannels(stored)...)

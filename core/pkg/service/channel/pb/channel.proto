@@ -47,6 +47,9 @@ message Channel {
   // origin is the channel on another Core that this channel is a copy of. Absent for a
   // channel that was made on this Core. Only a create sets it.
   optional Origin origin = 8;
+  // reduced is true for a copy that holds, or once held, averages, minimums, or
+  // maximums of the samples of its origin.
+  bool reduced = 9;
 }
 
 // CommandStatePair is the pair of channels that writes to one port.

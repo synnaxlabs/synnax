@@ -156,13 +156,15 @@ func (q *queue) wait(ctx context.Context, deleting <-chan struct{}) error {
 // backlog is how many frames the relay may hold until the queue takes them.
 const backlog = 64
 
-// openStreamer pushes each live frame of the channels to frames until ctx ends. It
-// returns once the streamer is open.
-func (e *Engine) openStreamer(ctx signal.Context, frames *queue) error {
+// openStreamer pushes each live frame of keys to frames until ctx ends. It returns once
+// the streamer is open.
+func (e *Engine) openStreamer(
+	ctx signal.Context, keys channel.Keys, frames *queue,
+) error {
 	s, err := e.cfg.Framer.NewStreamer(
 		ctx,
 		framer.StreamerConfig{
-			Keys: e.keys, SendOpenAck: true, CommittedOnly: true, Backlog: backlog,
+			Keys: keys, SendOpenAck: true, CommittedOnly: true, Backlog: backlog,
 		},
 	)
 	if err != nil {

@@ -349,3 +349,30 @@ func (t TimeZone) IsValid() bool {
 		return false
 	}
 }
+
+// Aggregation selects what stands for each group of samples in a limited read or in a
+// copy. min_max keeps the lowest and highest sample of each group in the order they
+// occurred, average keeps the mean of each group, and decimate keeps the first sample
+// of each group.
+type Aggregation string
+
+const (
+	// AggregationMinMax keeps the lowest and highest sample of each group in the order
+	// they occurred.
+	AggregationMinMax Aggregation = "min_max"
+	// AggregationAverage keeps the mean of each group.
+	AggregationAverage Aggregation = "average"
+	// AggregationDecimate keeps the first sample of each group.
+	AggregationDecimate Aggregation = "decimate"
+)
+
+// IsValid reports whether a is one of the defined Aggregation
+// values.
+func (a Aggregation) IsValid() bool {
+	switch a {
+	case AggregationMinMax, AggregationAverage, AggregationDecimate:
+		return true
+	default:
+		return false
+	}
+}

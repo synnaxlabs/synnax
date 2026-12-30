@@ -283,6 +283,8 @@ class Payload(BaseModel):
         project: Is the project that holds the channel. Absent when global.
         origin: Is the channel on another Core that this channel is a copy of. Absent
             for a channel that was made on this Core. Only a create sets it.
+        reduced: Is true for a copy that holds, or once held, averages, minimums, or
+            maximums of the samples of its origin. Nothing takes it back.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -299,6 +301,7 @@ class Payload(BaseModel):
     calculated: bool = False
     project: project_.Key | None = None
     origin: Origin | None = None
+    reduced: bool = False
 
     @_override
     def __hash__(self) -> int:
@@ -318,12 +321,15 @@ class New(Payload):
             the caller can retrieve every folder on it.
         origin: Is the channel on another Core that this channel is a copy of. Absent
             for a channel that was made on this Core. Only a create sets it.
+        reduced: Is true for a copy that holds, or once held, averages, minimums, or
+            maximums of the samples of its origin. Nothing takes it back.
     """
 
     uses: list[Use] | None = Field(default=None, exclude=True)
     builtin: bool = Field(default=False, exclude=True)
     path: str | None = Field(default=None, exclude=True)
     origin: Origin | None = Field(default=None, exclude=True)
+    reduced: bool = Field(default=False, exclude=True)
 
     @_override
     def __hash__(self) -> int:

@@ -168,6 +168,22 @@ const (
 	NumericDataTypeUint8 NumericDataType = versions.NumericDataTypeUint8
 )
 
+// Aggregation selects what stands for each group of samples in a limited read or in a
+// copy. min_max keeps the lowest and highest sample of each group in the order they
+// occurred, average keeps the mean of each group, and decimate keeps the first sample
+// of each group.
+type Aggregation = versions.Aggregation
+
+const (
+	// AggregationMinMax keeps the lowest and highest sample of each group in the order
+	// they occurred.
+	AggregationMinMax Aggregation = versions.AggregationMinMax
+	// AggregationAverage keeps the mean of each group.
+	AggregationAverage Aggregation = versions.AggregationAverage
+	// AggregationDecimate keeps the first sample of each group.
+	AggregationDecimate Aggregation = versions.AggregationDecimate
+)
+
 // TimestampFormat is the rendered form of a timestamp displayed alongside a sample.
 type TimestampFormat = versions.TimestampFormat
 
@@ -263,33 +279,6 @@ const (
 func (v VideoCodec) IsValid() bool {
 	switch v {
 	case VideoCodecH264, VideoCodecH265:
-		return true
-	default:
-		return false
-	}
-}
-
-// Aggregation selects how a limited read collapses each group of samples into points.
-// min_max keeps the lowest and highest sample of each group in the order they occurred,
-// average keeps the mean of each group, and decimate keeps the first sample of each
-// group.
-type Aggregation string
-
-const (
-	// AggregationMinMax keeps the lowest and highest sample of each group in the order
-	// they occurred.
-	AggregationMinMax Aggregation = "min_max"
-	// AggregationAverage keeps the mean of each group.
-	AggregationAverage Aggregation = "average"
-	// AggregationDecimate keeps the first sample of each group.
-	AggregationDecimate Aggregation = "decimate"
-)
-
-// IsValid reports whether a is one of the defined Aggregation
-// values.
-func (a Aggregation) IsValid() bool {
-	switch a {
-	case AggregationMinMax, AggregationAverage, AggregationDecimate:
 		return true
 	default:
 		return false

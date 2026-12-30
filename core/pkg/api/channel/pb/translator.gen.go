@@ -39,6 +39,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Builtin:     r.Builtin,
 		Description: r.Description,
 		Calculated:  r.Calculated,
+		Reduced:     r.Reduced,
 		Leaseholder: uint32(r.Leaseholder),
 		Concurrency: concurrencyVal,
 	}
@@ -93,6 +94,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Builtin = pb.Builtin
 	r.Description = pb.Description
 	r.Calculated = pb.Calculated
+	r.Reduced = pb.Reduced
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
 		if err != nil {

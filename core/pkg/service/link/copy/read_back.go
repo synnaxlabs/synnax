@@ -113,9 +113,15 @@ func (t *copyTask) readBack(
 	brk *breaker.Breaker,
 ) {
 	for {
-		refused, err := t.tryReadBack(ctx, there, to, tr)
+		refused, reduced, err := t.tryReadBack(ctx, there, to, tr)
 		if err == nil {
 			text := "The samples of this copy are back."
+			if reduced > 0 {
+				text += fmt.Sprintf(
+					" This leaves out %s whose copy holds, or once held, averages, "+
+						"minimums, or maximums.", count(reduced, "channel"),
+				)
+			}
 			if n := len(refused.Channels); n > 0 {
 				text = fmt.Sprintf(
 					"Samples of %s are not back, since this Core refused them: %s. "+
@@ -144,24 +150,29 @@ func (t *copyTask) nameErr(ctx context.Context, err error) string {
 	return t.factoryCfg.Channel.NameErrors(ctx, err, nil).Error()
 }
 
-// tryReadBack brings back the samples in tr, until an error.
+// tryReadBack brings back the samples in tr, until an error. reduced is how many copies
+// it leaves out, since they hold other values than samples.
 func (t *copyTask) tryReadBack(
 	ctx context.Context,
 	there *there,
 	to target,
 	tr telem.TimeRange,
-) (readback.Refused, error) {
+) (refused readback.Refused, reduced int, err error) {
 	held, err := to.held(ctx, there)
 	if err != nil {
-		return readback.Refused{}, err
+		return readback.Refused{}, 0, err
 	}
 	copies := make(map[channel.Key]readback.Copy, len(to.here))
 	for _, c := range to.here {
-		if there, ok := held[c.Key()]; ok {
+		switch there, ok := held[c.Key()]; {
+		case !ok:
+		case there.Reduced:
+			reduced++
+		default:
 			copies[c.Key()] = readback.Copy{Key: there.Key, DataType: there.DataType}
 		}
 	}
-	return readback.Run(ctx, readback.Config{
+	refused, err = readback.Run(ctx, readback.Config{
 		Remote: there,
 		CheckRemote: func(ctx context.Context) error {
 			return to.check(ctx, there)
@@ -183,4 +194,5 @@ func (t *copyTask) tryReadBack(
 			to.progress.sayBack(ctx, text)
 		},
 	})
+	return refused, reduced, err
 }

@@ -192,6 +192,22 @@ var _ = Describe("Writer", func() {
 		Entry("for a late span", framer.WriterModePersistOnly),
 	)
 
+	It("Should begin a domain there after a break", func(ctx SpecContext) {
+		cfg.Mode = framer.WriterModePersistOnly
+		w := open(ctx, 10)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 4, 2, here, 12))).To(Succeed())
+		w.Break()
+		Expect(w.Write(ctx, frame(clock, 4, 3, here, 16))).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 4, 4, here, 17))).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		for _, key := range copies {
+			Expect(other.Held(ctx, key)).To(Equal([]telem.TimeRange{
+				seconds(10, 12), seconds(16, 17),
+			}))
+		}
+	})
+
 	It("Should end more domains in one write than a link has room for answers", func(
 		ctx SpecContext,
 	) {

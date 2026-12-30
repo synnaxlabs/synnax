@@ -162,6 +162,22 @@ const (
 	NumericDataTypeUint8 NumericDataType = v0.NumericDataTypeUint8
 )
 
+// Aggregation selects what stands for each group of samples in a limited read or in a
+// copy. min_max keeps the lowest and highest sample of each group in the order they
+// occurred, average keeps the mean of each group, and decimate keeps the first sample
+// of each group.
+type Aggregation = v0.Aggregation
+
+const (
+	// AggregationMinMax keeps the lowest and highest sample of each group in the order
+	// they occurred.
+	AggregationMinMax Aggregation = v0.AggregationMinMax
+	// AggregationAverage keeps the mean of each group.
+	AggregationAverage Aggregation = v0.AggregationAverage
+	// AggregationDecimate keeps the first sample of each group.
+	AggregationDecimate Aggregation = v0.AggregationDecimate
+)
+
 // TimestampFormat is the rendered form of a timestamp displayed alongside a sample.
 type TimestampFormat = v0.TimestampFormat
 

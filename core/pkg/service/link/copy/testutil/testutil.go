@@ -153,13 +153,19 @@ func (c *Core) CreateChannels(ctx context.Context, n int) channel.Keys {
 // Stored returns the samples that c stores for key, an int64 channel.
 func (c *Core) Stored(ctx context.Context, key channel.Key) []int64 {
 	GinkgoHelper()
+	return c.StoredAs[int64](ctx, key)
+}
+
+// StoredAs returns the samples that c stores for key, a channel of T.
+func (c *Core) StoredAs[T telem.Sample](ctx context.Context, key channel.Key) []T {
+	GinkgoHelper()
 	it := MustSucceed(c.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys: channel.Keys{key}, Bounds: telem.TimeRangeMax,
 	}))
-	var values []int64
+	var values []T
 	for ok := it.SeekFirst(); ok && it.Next(framer.IteratorAutoSpan); {
 		for _, s := range it.Value().Get(key).Series {
-			values = append(values, s.Unmarshal[int64]()...)
+			values = append(values, s.Unmarshal[T]()...)
 		}
 	}
 	Expect(it.Error()).To(Succeed())

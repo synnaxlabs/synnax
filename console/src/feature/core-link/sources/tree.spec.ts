@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type group, type link } from "@synnaxlabs/client";
-import { uuid } from "@synnaxlabs/x";
+import { type Aggregation, DataType, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Sources } from "@/feature/core-link/sources";
@@ -69,10 +69,19 @@ const channelItem = (channel: channel.Key): link.copy.Item => ({
   channel,
 });
 
+/** The choice of the first sample of each group of every samples. */
+const first = (every: number): Sources.Choice => ({ every, aggregation: "decimate" });
+
 const source = (
   item: link.copy.Item | undefined,
   overrides: Partial<link.copy.Source> = {},
-): link.copy.Source => ({ item, every: 1, excluded: false, ...overrides });
+): link.copy.Source => ({
+  item,
+  every: 1,
+  aggregation: "decimate",
+  excluded: false,
+  ...overrides,
+});
 
 const lineOf = (sources: link.copy.Source[], item?: link.copy.Item): Sources.Line => {
   const line = Sources.toLines(ROOT, sources).get(Sources.keyOf(item));
@@ -146,9 +155,16 @@ describe("Sources", () => {
 
     it("should give the choice of the Core to every line", () => {
       const sources = [source(undefined, { every: 10 })];
-      expect(lineOf(sources)).toMatchObject({ choice: 10, isOwn: true, copied: 7 });
+      expect(lineOf(sources)).toMatchObject({
+        choice: first(10),
+        isOwn: true,
+        copied: 7,
+      });
       [project, folder(NOISY), channelItem(7)].forEach((item) =>
-        expect(lineOf(sources, item)).toMatchObject({ choice: 10, isOwn: false }),
+        expect(lineOf(sources, item)).toMatchObject({
+          choice: first(10),
+          isOwn: false,
+        }),
       );
     });
 
@@ -157,7 +173,10 @@ describe("Sources", () => {
         source(folder(HOTFIRE), { excluded: true }),
         source(channelItem(1), { every: 5 }),
       ];
-      expect(lineOf(sources, channelItem(1))).toMatchObject({ choice: 5, isOwn: true });
+      expect(lineOf(sources, channelItem(1))).toMatchObject({
+        choice: first(5),
+        isOwn: true,
+      });
       expect(lineOf(sources, channelItem(2)).choice).toBe("none");
     });
 
@@ -167,7 +186,7 @@ describe("Sources", () => {
         source(folder(NOISY), { excluded: true }),
       ];
       expect(lineOf(sources, channelItem(3)).choice).toBe("none");
-      expect(lineOf(sources, channelItem(1)).choice).toBe(10);
+      expect(lineOf(sources, channelItem(1)).choice).toEqual(first(10));
     });
 
     it("should take a folder before its project, and a project before the Core", () => {
@@ -176,9 +195,21 @@ describe("Sources", () => {
         source(project, { every: 100 }),
         source(folder(VIBRATION), { every: 10 }),
       ];
-      expect(lineOf(sources, channelItem(4)).choice).toBe(10);
-      expect(lineOf(sources, channelItem(5)).choice).toBe(100);
-      expect(lineOf(sources, channelItem(6)).choice).toBe(1);
+      expect(lineOf(sources, channelItem(4)).choice).toEqual(first(10));
+      expect(lineOf(sources, channelItem(5)).choice).toEqual(first(100));
+      expect(lineOf(sources, channelItem(6)).choice).toEqual(first(1));
+    });
+
+    it("should give text the first sample when its folder asks for averages", () => {
+      const text = make(9, { dataType: DataType.STRING });
+      const root = Sources.build([make(8), text], [], PROJECTS);
+      const average: Sources.Choice = { every: 10, aggregation: "average" };
+      const lines = Sources.toLines(root, [source(undefined, average)]);
+      expect(lines.get(Sources.keyOf(channelItem(8)))?.choice).toEqual(average);
+      expect(lines.get(Sources.keyOf(channelItem(9)))?.choice).toEqual(first(10));
+      expect(Sources.summarize(lines.get(Sources.CORE)!)).toEqual(
+        "2 channels with fewer samples",
+      );
     });
 
     it("should not depend on the order of the sources", () => {
@@ -204,15 +235,15 @@ describe("Sources", () => {
 
     it("should replace the choice of a line in its place", () => {
       const sources = [source(project, { excluded: true }), source(channelItem(1))];
-      expect(Sources.setChoice(sources, Sources.keyOf(project), 10)).toEqual([
+      expect(Sources.setChoice(sources, Sources.keyOf(project), first(10))).toEqual([
         source(project, { every: 10 }),
         source(channelItem(1)),
       ]);
     });
 
     it("should hold no item for the whole Core", () => {
-      const [first] = Sources.setChoice([], Sources.CORE, 1);
-      expect(first).toEqual({ every: 1, excluded: false });
+      const [made] = Sources.setChoice([], Sources.CORE, first(1));
+      expect(made).toEqual({ every: 1, aggregation: "decimate", excluded: false });
     });
 
     it("should let a line follow the one above again", () => {
@@ -220,6 +251,44 @@ describe("Sources", () => {
       expect(Sources.setChoice(sources, Sources.keyOf(channelItem(1)), null)).toEqual([
         source(undefined),
       ]);
+    });
+  });
+
+  describe("nameChoice", () => {
+    it.each<[string, Sources.Choice]>([
+      ["Do not copy", "none"],
+      ["Every sample", first(1)],
+      ["1 of 1,000", first(1000)],
+      ["Average of 10", { every: 10, aggregation: "average" }],
+      ["Min/max of 10", { every: 10, aggregation: "min_max" }],
+    ])("should say %s", (expected, choice) => {
+      expect(Sources.nameChoice(choice)).toEqual(expected);
+    });
+  });
+
+  describe("aggregationsOf", () => {
+    it.each<[string, Aggregation[], DataType | undefined]>([
+      ["what holds channels", ["decimate", "average", "min_max"], undefined],
+      ["numbers", ["decimate", "average", "min_max"], DataType.FLOAT32],
+      ["true and false", ["decimate", "min_max"], DataType.BOOLEAN],
+      ["text", ["decimate"], DataType.STRING],
+      ["UUIDs", ["decimate"], DataType.UUID],
+    ])("should give the aggregations of %s", (_, expected, dataType) => {
+      const ch = dataType == null ? undefined : make(1, { dataType });
+      expect(Sources.aggregationsOf(ch)).toEqual(expected);
+    });
+  });
+
+  describe("reductionOf", () => {
+    it.each<[number, Aggregation, Sources.Reduction]>([
+      [1, "average", { every: 1, aggregation: "decimate" }],
+      [2, "average", { every: 2, aggregation: "average" }],
+      [2, "min_max", { every: 4, aggregation: "min_max" }],
+      [5, "min_max", { every: 6, aggregation: "min_max" }],
+      [10, "min_max", { every: 10, aggregation: "min_max" }],
+      [2 ** 32 - 1, "min_max", { every: 2 ** 32 - 2, aggregation: "min_max" }],
+    ])("should take groups of %i with %s", (every, aggregation, expected) => {
+      expect(Sources.reductionOf(every, aggregation)).toEqual(expected);
     });
   });
 
@@ -244,6 +313,17 @@ describe("Sources", () => {
           source(folder(HOTFIRE), { every: 10 }),
           source(folder(VIBRATION), { excluded: true }),
           source(channelItem(3), { every: 10 }),
+        ],
+      ],
+      [
+        "7 channels as averages of 10",
+        [source(undefined, { every: 10, aggregation: "average" })],
+      ],
+      [
+        "7 channels with fewer samples",
+        [
+          source(undefined, { every: 10 }),
+          source(project, { every: 10, aggregation: "min_max" }),
         ],
       ],
       [

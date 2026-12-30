@@ -131,4 +131,50 @@ var _ = Describe("Origin", Ordered, func() {
 			Path: []string{"origin"},
 		})),
 	)
+
+	reduce := func(value bool) channel.Action {
+		return channel.NewSetAction(channel.SetPayload{
+			Path: []string{"reduced"}, Value: value,
+		})
+	}
+	apply := func(ctx context.Context, key channel.Key, act channel.Action) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.NewWriter(tx).Apply(ctx, key, act)
+			return err
+		})
+	}
+
+	It("Should note once that a copy held averages, and never take it back", func(
+		ctx SpecContext,
+	) {
+		ch := MustSucceed(create(ctx, &channel.Origin{Core: uuid.New(), Channel: 7}))
+		Expect(ch.Reduced).To(BeFalse())
+		Expect(apply(ctx, ch.Key(), reduce(true))).To(Succeed())
+		Expect(apply(ctx, ch.Key(), reduce(true))).To(Succeed())
+		Expect(apply(ctx, ch.Key(), reduce(false))).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("reduced: cannot be taken back")),
+		))
+		var stored channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(ch.Key())).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Reduced).To(BeTrue())
+	})
+
+	It("Should refuse the note for a channel that is no copy", func(ctx SpecContext) {
+		refused := SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("reduced: must be false")),
+		)
+		ch := MustSucceed(create(ctx, nil))
+		Expect(apply(ctx, ch.Key(), reduce(true))).To(refused)
+		made := channel.Channel{
+			Name: UniqueChannelName(), DataType: telem.Float32T, Reduced: true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &made)
+		})).To(refused)
+	})
 })

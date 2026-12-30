@@ -903,6 +903,7 @@ func translateChannelsForward(
 			Description: ch.Description,
 			Project:     ch.Project,
 			Origin:      ch.Origin,
+			Reduced:     ch.Reduced,
 		}
 	}
 	return translated
@@ -930,6 +931,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Description: ch.Description,
 			Project:     ch.Project,
 			Origin:      ch.Origin,
+			Reduced:     ch.Reduced,
 		}
 	}
 	return translated, nil

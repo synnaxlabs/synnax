@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
-	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
@@ -197,10 +196,12 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		Channel:         t.factoryCfg.Channel,
 		Fills:           to.progress.fills,
 		Deletes:         to.progress.deletes,
+		KeepsDeleted:    t.cfg.KeepsDeleted,
 		Positions:       to.progress.start(),
+		Start:           t.cfg.From,
 		Name:            t.task.Name,
 		Retry:           t.factoryCfg.Retry,
-		Copies: func(ctx context.Context) (map[channel.Key]writer.Copy, error) {
+		Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
 			copies, err := t.copiesOf(ctx, there, to)
 			if errors.Is(err, errChanged) {
 				cancel(err)
@@ -369,17 +370,18 @@ func (t *copyTask) copiesOf(
 	ctx context.Context,
 	there *there,
 	to target,
-) (map[channel.Key]writer.Copy, error) {
+) (map[channel.Key]engine.Copy, error) {
 	held, err := to.held(ctx, there)
 	if err != nil {
 		return nil, err
 	}
 	to.progress.findDeleted(held)
-	copies := make(map[channel.Key]writer.Copy, len(to.here))
+	copies := make(map[channel.Key]engine.Copy, len(to.here))
 	for _, c := range to.here {
 		if there, ok := held[c.Key()]; ok {
-			copies[c.Key()] = writer.Copy{
+			copies[c.Key()] = engine.Copy{
 				Key: there.Key, DataType: c.DataType, Every: c.every,
+				Aggregation: c.aggregation,
 			}
 		}
 	}

@@ -30,14 +30,18 @@ import {
   Resource,
   Synnax,
 } from "@synnaxlabs/pluto";
-import { type deep, destructor, search, state } from "@synnaxlabs/x";
+import { type Aggregation, type deep, destructor, search, state } from "@synnaxlabs/x";
 import { type MouseEvent, type ReactElement, useRef, useState } from "react";
 
 import {
+  aggregationsOf,
   type Choice,
   CORE,
+  EVERY_SAMPLE,
   keyOf,
+  MAX_EVERY,
   nameChoice,
+  reductionOf,
   setChoice,
 } from "@/feature/core-link/sources/choice";
 import {
@@ -65,7 +69,28 @@ const keepFocus = (e: MouseEvent): void => e.preventDefault();
 const FOLLOW = "follow";
 const EXCLUDED = "none";
 const OFFERED = [1, 10, 100, 1000];
-const MAX_EVERY = 2 ** 32 - 1;
+const GROUP_SIZE = "Samples per group";
+
+const AGGREGATIONS: Record<Aggregation, ReactElement> = {
+  decimate: (
+    <>
+      <Icon.Downsample />
+      First sample
+    </>
+  ),
+  average: (
+    <>
+      <Icon.Wave.Sine />
+      Average
+    </>
+  ),
+  min_max: (
+    <>
+      <Icon.Waveform />
+      Min/max
+    </>
+  ),
+};
 
 interface Choices {
   root?: Channel.Branch;
@@ -98,33 +123,46 @@ interface ChoiceSelectProps {
 }
 
 const ChoiceSelect = ({
-  line: { name, choice, isOwn, holder },
+  line: { name, channel, choice, isOwn, holder },
   onChange,
   preview,
 }: ChoiceSelectProps): ReactElement => {
   const [visible, setVisible] = useState(false);
+  const { every, aggregation: held } = choice === "none" ? EVERY_SAMPLE : choice;
+  // A choice of every sample has no groups, so what stands for one waits for a number.
+  const [waiting, setWaiting] = useState<Aggregation | null>(null);
+  const aggregation = waiting ?? held;
+  const aggregations = aggregationsOf(channel);
   // A pick closes the select, which blurs the number: the pick wins over a typed one.
   const picked = useRef(false);
   const handleVisibleChange = (arg: state.SetArg<boolean>): void => {
     const next = state.resolve(arg, visible);
     if (next) picked.current = false;
+    else setWaiting(null);
     setVisible(next);
   };
-  const value = !isOwn && holder != null ? FOLLOW : String(choice);
+  let value = choice === "none" ? EXCLUDED : String(every);
+  if (!isOwn && holder != null) value = FOLLOW;
   const handleChange = (next: string): void => {
     picked.current = true;
     if (next === FOLLOW) onChange(null);
-    else onChange(next === EXCLUDED ? next : Number(next));
+    else if (next === EXCLUDED) onChange(EXCLUDED);
+    else onChange(reductionOf(Number(next), aggregation));
+    setWaiting(null);
   };
   const handleNumber = (every: number): void => {
     if (picked.current) return;
-    onChange(every);
-    setVisible(false);
+    onChange(reductionOf(every, aggregation));
+    handleVisibleChange(false);
+  };
+  const handleAggregation = (next: Aggregation): void => {
+    if (every === 1) setWaiting(next);
+    else onChange(reductionOf(every, next));
   };
   const offered =
-    choice === "none" || OFFERED.includes(choice) || !isOwn
+    choice === "none" || OFFERED.includes(every) || !isOwn
       ? OFFERED
-      : [...OFFERED, choice].toSorted((a, b) => a - b);
+      : [...OFFERED, every].toSorted((a, b) => a - b);
   return (
     <Select.Simple<string>
       resourceName="choice"
@@ -140,23 +178,41 @@ const ChoiceSelect = ({
         CSS.BE(B, "choice"),
         value === FOLLOW && CSS.BEM(B, "choice", "followed"),
       )}
+      dialogProps={{ className: CSS.BE(B, "choices") }}
       triggerProps={{
         variant: "shadow",
         size: "small",
         "aria-label": `Samples of ${name}`,
       }}
       footer={
-        <Input.Item x label="1 of" padHelpText={false} className={CSS.BE(B, "number")}>
-          <Input.Numeric
-            size="small"
-            aria-label="1 of"
-            value={choice === "none" ? 1 : choice}
-            onChange={handleNumber}
-            bounds={{ lower: 1, upper: MAX_EVERY }}
-            integer
-            showDragHandle={false}
-          />
-        </Input.Item>
+        <Flex.Box y gap="small" className={CSS.BE(B, "more")}>
+          {aggregations.length > 1 && (
+            <Select.Buttons<Aggregation>
+              value={aggregation}
+              onChange={handleAggregation}
+              size="small"
+              role="group"
+              aria-label="What stands for each group of samples"
+            >
+              {aggregations.map((key) => (
+                <Select.Item key={key} itemKey={key} onMouseDown={keepFocus}>
+                  {AGGREGATIONS[key]}
+                </Select.Item>
+              ))}
+            </Select.Buttons>
+          )}
+          <Input.Item x grow label={GROUP_SIZE} padHelpText={false} align="center">
+            <Input.Numeric
+              size="small"
+              aria-label={GROUP_SIZE}
+              value={every}
+              onChange={handleNumber}
+              bounds={{ lower: 1, upper: MAX_EVERY }}
+              integer
+              showDragHandle={false}
+            />
+          </Input.Item>
+        </Flex.Box>
       }
     >
       {holder != null && (
@@ -168,13 +224,9 @@ const ChoiceSelect = ({
           Same as {holder}
         </Select.Item>
       )}
-      {offered.map((every) => (
-        <Select.Item
-          key={String(every)}
-          itemKey={String(every)}
-          onMouseDown={keepFocus}
-        >
-          {nameChoice(every)}
+      {offered.map((n) => (
+        <Select.Item key={String(n)} itemKey={String(n)} onMouseDown={keepFocus}>
+          {nameChoice(reductionOf(n, aggregation))}
         </Select.Item>
       ))}
       <Select.Item itemKey={EXCLUDED} onMouseDown={keepFocus}>

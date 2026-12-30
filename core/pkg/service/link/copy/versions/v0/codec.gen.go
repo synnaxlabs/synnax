@@ -205,6 +205,7 @@ func (s Source) EncodeOrc(w *orc.Writer) error {
 		w.Bool(false)
 	}
 	w.Uint32(uint32(s.Every))
+	w.String(string(s.Aggregation))
 	w.Bool(s.Excluded)
 	return nil
 }
@@ -227,6 +228,13 @@ func (s *Source) DecodeOrc(r *orc.Reader) error {
 	}
 	if s.Every, err = r.Uint32(); err != nil {
 		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		s.Aggregation = telem.Aggregation(rawV)
 	}
 	if s.Excluded, err = r.Bool(); err != nil {
 		return err

@@ -208,3 +208,25 @@ TimeZone enum {
 
     @doc value "is the time zone used when rendering timestamps."
 }
+
+Aggregation enum {
+    min_max  = "min_max" {
+        @doc value """
+            keeps the lowest and highest sample of each group in the order they
+            occurred.
+        """
+    }
+    average  = "average" {
+        @doc value "keeps the mean of each group."
+    }
+    decimate = "decimate" {
+        @doc value "keeps the first sample of each group."
+    }
+
+    @doc value """
+        selects what stands for each group of samples in a limited read or in a copy.
+        min_max keeps the lowest and highest sample of each group in the order they
+        occurred, average keeps the mean of each group, and decimate keeps the first
+        sample of each group.
+    """
+}
