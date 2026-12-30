@@ -12,6 +12,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -101,32 +102,35 @@ func (g *GRPCBranch) Key() string { return "grpc" }
 // Init implements Branch.
 func (g *GRPCBranch) Init(ctx BranchContext) {
 	g.ins = ctx.Instrumentation
-	opts := []grpc.ServerOption{
-		g.credentials(ctx),
-		grpc.WaitForHandlers(true),
-		grpc.MaxConcurrentStreams(
-			cmp.Or(g.MaxConcurrentStreams, defaultMaxConcurrentStreams),
-		),
-		grpc.MaxRecvMsgSize(cmp.Or(g.MessageSizeLimit, defaultMessageSizeLimit)),
-		grpc.KeepaliveParams(keepalive.ServerParameters{
-			Time:    cmp.Or(g.KeepaliveTime, defaultKeepaliveTime),
-			Timeout: cmp.Or(g.KeepaliveTimeout, defaultKeepaliveTimeout),
-		}),
-		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
-			MinTime: keepaliveMinTime,
-		}),
-		grpc.ChainUnaryInterceptor(
-			fgrpc.RecoveryUnaryServerInterceptor(ctx.Instrumentation, ctx.FaultGuard),
-		),
-		grpc.ChainStreamInterceptor(
-			fgrpc.RecoveryStreamServerInterceptor(ctx.Instrumentation, ctx.FaultGuard),
-		),
-	}
-	g.server = grpc.NewServer(append(
-		opts,
-		fgrpc.LimitMessages(
-			cmp.Or(g.RequestSizeLimit, defaultRequestSizeLimit),
-		)...,
+	g.server = grpc.NewServer(slices.Concat(
+		[]grpc.ServerOption{
+			g.credentials(ctx),
+			grpc.WaitForHandlers(true),
+			grpc.MaxConcurrentStreams(
+				cmp.Or(g.MaxConcurrentStreams, defaultMaxConcurrentStreams),
+			),
+			grpc.MaxRecvMsgSize(cmp.Or(g.MessageSizeLimit, defaultMessageSizeLimit)),
+			grpc.KeepaliveParams(keepalive.ServerParameters{
+				Time:    cmp.Or(g.KeepaliveTime, defaultKeepaliveTime),
+				Timeout: cmp.Or(g.KeepaliveTimeout, defaultKeepaliveTimeout),
+			}),
+			grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+				MinTime: keepaliveMinTime,
+			}),
+			grpc.ChainUnaryInterceptor(
+				fgrpc.RecoveryUnaryServerInterceptor(
+					ctx.Instrumentation,
+					ctx.FaultGuard,
+				),
+			),
+			grpc.ChainStreamInterceptor(
+				fgrpc.RecoveryStreamServerInterceptor(
+					ctx.Instrumentation,
+					ctx.FaultGuard,
+				),
+			),
+		},
+		fgrpc.LimitMessages(cmp.Or(g.RequestSizeLimit, defaultRequestSizeLimit)),
 	)...)
 	for _, t := range g.Transports {
 		t.BindTo(g.server)

@@ -163,8 +163,11 @@ var _ = Describe("LimitMessages", func() {
 			reg.RegisterService(&grpc.ServiceDesc{
 				ServiceName: "test",
 				HandlerType: (*any)(nil),
+				// Without a flag, gRPC takes the method as unary and calls no stream
+				// interceptor.
 				Streams: []grpc.StreamDesc{{
-					StreamName: "Exec",
+					StreamName:    "Exec",
+					ServerStreams: true,
 					Handler: func(_ any, stream grpc.ServerStream) error {
 						if err := stream.RecvMsg(target); err != nil {
 							return err
