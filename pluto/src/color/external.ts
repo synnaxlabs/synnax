@@ -10,6 +10,7 @@
 export * from "@/color/bind";
 export * from "@/color/Editor";
 export * from "@/color/Field";
+export * from "@/color/Input";
 export * from "@/color/library";
 export * from "@/color/Provider";
 export * from "@/color/queries";

@@ -233,10 +233,13 @@ array element or a map value also detaches: the detach drops the element or the 
 When the field is in a union variant and the field that holds the union defaults to an
 empty variant (`command Command = none`), the detach resets the union to that default
 and keeps the element. An array or map between the union and the field still drops its
-own element. The same rules hold for top-level and nested fields. A nested `map<K, Key>`
-holds one target per value, and its detach drops the entry. A walk also reaches through
-the values of a map of structs. A walk skips a `@go marshal omit` field, because no
-stored entry holds it. Drop the `@ref` of a field that only such a field reaches.
+own element. An `on_delete inline` reference sits in a union, and its detach replaces
+the union: an optional one becomes absent, and a required one takes the default of its
+field. With no default, an import that misses the target is refused. The same rules hold
+for top-level and nested fields. A nested `map<K, Key>` holds one target per value, and
+its detach drops the entry. A walk also reaches through the values of a map of structs.
+A walk skips a `@go marshal omit` field, because no stored entry holds it. Drop the
+`@ref` of a field that only such a field reaches.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
