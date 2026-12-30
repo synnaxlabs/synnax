@@ -389,6 +389,7 @@ logtext
 lookback
 lreal
 lsan
+lsappinfo
 luks
 lumpur
 lvclass
