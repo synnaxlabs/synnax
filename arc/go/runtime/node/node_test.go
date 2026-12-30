@@ -18,10 +18,12 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -201,6 +203,49 @@ var _ = Describe("Node", func() {
 					To(MatchError(expectedErr))
 				Expect(host.createCalled).To(Equal(0))
 			},
+		)
+
+		DescribeTable(
+			"Should run a node with a referenced argument",
+			func(sourceType string, runsWithNoValue bool) {
+				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{
+					{
+						Key:  "source",
+						Type: sourceType,
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.I32()},
+						},
+					},
+					{
+						Key:  "call",
+						Type: "f",
+						Inputs: types.Params{{
+							Name:  "count",
+							Type:  types.VarRef(types.I32(), "source"),
+							Value: int32(0),
+						}},
+					},
+				}}))
+				inner := &mockNode{}
+				compound := node.CompoundFactory{
+					&mockFactory{nodeType: "f", returnNode: inner},
+				}
+				n := MustSucceed(compound.Create(node.Config{
+					Node:  ir.Node{Key: "call", Type: "f"},
+					State: state.Node("call"),
+				}))
+				n.Next(node.Context{})
+				Expect(inner.nextCalled == 1).To(Equal(runsWithNoValue))
+				*state.Node("source").Output(0) = telem.NewSeriesV[int32](5)
+				before := inner.nextCalled
+				n.Next(node.Context{})
+				Expect(inner.nextCalled).To(Equal(before + 1))
+			},
+			Entry("only when a computed argument has a value", "expression", false),
+			Entry("also when a variable has no value", "variable", true),
+			Entry(
+				"also when a stateful variable has no value", "stateful_variable", true,
+			),
 		)
 
 		It("Should leave bare node types unchanged", func(ctx SpecContext) {
