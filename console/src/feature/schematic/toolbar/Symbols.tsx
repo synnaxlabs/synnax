@@ -401,7 +401,11 @@ export const Symbols = ({
             </div>
           </Menu.ContextMenu>
           {canCreateGroup && (
-            <Button.CreateListItem size="small" onClick={handleCreateGroup}>
+            <Button.CreateListItem
+              size="small"
+              className={CSS.BE("schematic", "symbols", "groups-create")}
+              onClick={handleCreateGroup}
+            >
               Create group
             </Button.CreateListItem>
           )}
