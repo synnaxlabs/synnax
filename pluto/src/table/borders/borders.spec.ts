@@ -229,6 +229,17 @@ describe("Borders", () => {
       expect(lines).toEqual([]);
       expect(Borders.restyle(rows, merges, CELLS, { width: 3 })).toEqual([]);
     });
+
+    it("should take lines from another cell only round it", () => {
+      const { rows } = createTable();
+      const box = { top: SOLID, bottom: SOLID, left: SOLID, right: SOLID };
+      const borders = new Map(CELLS.map((key) => [key, box]));
+      const actions = Borders.replace(rows, merges, borders);
+      expect(bordersOf(apply(createTable(), actions))).toEqual({
+        a1: { top: SOLID, bottom: SOLID, left: SOLID },
+        b1: { top: SOLID, bottom: SOLID, right: SOLID },
+      });
+    });
   });
 
   describe("replace", () => {

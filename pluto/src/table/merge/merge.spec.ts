@@ -509,7 +509,7 @@ describe("merged cells", () => {
         [
           setText("A1", "x"),
           setText("B1", "y"),
-          ...Merge.unmark([{ x: 1, y: 0, row: "1", cell: second }]),
+          ...Merge.unmark([{ x: 1, y: 0, row: "1", column: "B", cell: second }]),
         ],
         [["x", "y", "", ""]],
       );
@@ -745,6 +745,40 @@ describe("merged cells", () => {
       const next = edit(t, move(1, 2));
       expect(cellOf(next, "B1")?.borders.top).toEqual(thin);
       expect(cellOf(next, "C1")?.borders.top).toEqual(LINE);
+    });
+
+    // Two rows and three columns with a line on one row of the left side, on one column
+    // of the bottom side, and hidden in the other row.
+    const createBlock = (): table.Table => {
+      const t = tableOf([
+        ["f:Fuel", "f:", "f:", ""],
+        ["f:", "f:", "f:", ""],
+        ["", "", "", ""],
+      ]);
+      t.rows[0].cells[0].borders = { left: LINE };
+      t.rows[1].cells[1].borders = { left: LINE };
+      t.rows[1].cells[2].borders = { bottom: LINE };
+      return t;
+    };
+
+    it.each<[string, table.Action[]]>([
+      ["goes", [table.removeCol({ key: "A" })]],
+      ["moves in it", move(0, 1)],
+    ])("should keep a line in its row when the first column %s", (_, actions) => {
+      const next = edit(createBlock(), actions);
+      const lefts = ["B1", "B2", "A1"].map((key) => cellOf(next, key)?.borders.left);
+      expect(lefts).toEqual([LINE, undefined, undefined]);
+    });
+
+    it("should not go with a cell that moves out from a side with two", () => {
+      const next = edit(createBlock(), move(2, 3));
+      expect(cellOf(next, "C2")?.borders).toEqual({});
+    });
+
+    it("should leave the line at the edge of the table to a new first column", () => {
+      const next = edit(BOXED, insert(BOXED, "x", { index: 0, like: 0 }));
+      expect(next.rows[0].cells[0].borders.left).toEqual(LINE);
+      expect(cellOf(next, "A1")?.borders).toEqual({ top: LINE, bottom: LINE });
     });
 
     it.each<[string, number, number]>([

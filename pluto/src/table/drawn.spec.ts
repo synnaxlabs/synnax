@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { after } from "@/table/after";
 import { Borders } from "@/table/borders";
 import { useDrawn } from "@/table/drawn";
-import { formatOf } from "@/table/format";
+import { formatOf, setCellFillColor } from "@/table/format";
 import { Frozen } from "@/table/frozen";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
@@ -43,6 +43,14 @@ const PLAIN = table.tableZ.parse({
 const BOXED = after(
   PLAIN,
   Borders.set(PLAIN.rows, Merge.mergesOf(PLAIN), BLOCK, "outside", LINE),
+);
+// Only the first cell of the merged cell has the fill, as after a merge.
+const FILLED = after(
+  PLAIN,
+  setCellFillColor("1", PLAIN.rows[0].cells[0], {
+    type: "fixed",
+    value: [255, 0, 0, 1],
+  }),
 );
 
 type Moves = Partial<Record<direction.Direction, Move.Plan>>;
@@ -75,15 +83,17 @@ const strokesOf = (t: table.Table, { x, y }: Moves = {}): Borders.Strokes => {
 };
 
 describe("useDrawn", () => {
-  it.each<[string, direction.Direction, Omit<Move.Plan, "merges" | "lines">]>([
+  it.each<[string, direction.Direction, Pick<Move.Plan, "indices" | "to">]>([
     ["the first column of a merged cell in it", "x", { indices: [0], to: 1 }],
     ["the first column of a merged cell out of it", "x", { indices: [0], to: 3 }],
     ["a column into a merged cell", "x", { indices: [3], to: 1 }],
     ["the last row of a merged cell out of it", "y", { indices: [1], to: 3 }],
     ["a row that is in no merged cell", "y", { indices: [2], to: 3 }],
   ])("should draw the lines that a move leaves while it takes %s", (_, dir, move) => {
-    const plan = { ...move, ...Move.landingOf(BOXED, dir, move) };
-    const actions = Merge.settle(BOXED, Move.actionsOf(BOXED, dir, plan));
-    expect(strokesOf(BOXED, { [dir]: plan })).toEqual(strokesOf(after(BOXED, actions)));
+    for (const t of [BOXED, FILLED]) {
+      const plan = { ...move, ...Move.landingOf(t, dir, move) };
+      const actions = Merge.settle(t, Move.actionsOf(t, dir, plan));
+      expect(strokesOf(t, { [dir]: plan })).toEqual(strokesOf(after(t, actions)));
+    }
   });
 });

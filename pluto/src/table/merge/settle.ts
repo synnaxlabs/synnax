@@ -41,17 +41,14 @@ interface Kept {
 }
 
 // movedBy returns whether a move carried the row or the column of a cell.
-const movedBy = (
-  actions: table.Action[],
-  { columns }: table.Table,
-): ((place: Place) => boolean) => {
+const movedBy = (actions: table.Action[]): ((place: Place) => boolean) => {
   const keys = new Set(
     actions.flatMap((a) => {
       if (a.type === "move_row") return [a.moveRow.key];
       return a.type === "move_col" ? [a.moveCol.key] : [];
     }),
   );
-  return ({ row, x }) => keys.has(row) || keys.has(columns[x].key);
+  return ({ row, column }) => keys.has(row) || keys.has(column);
 };
 
 // stayingOf returns the cells that are still in their merged cell. When they fill no
@@ -70,17 +67,38 @@ const isAt = (side: location.Outer, { x, y }: xy.XY, { start, end }: Block): boo
     bottom: y === end.y,
   })[side];
 
-/** The line of each side of a merged cell that has the same one along all of it. */
-type Outline = [side: location.Outer, line?: table.Line][];
+/** The lines along one side of a merged cell, by the row or the column of each. */
+type Lines = ReadonlyMap<string, table.Line | undefined>;
+
+/** The lines of each side of a merged cell. */
+type Outline = [side: location.Outer, lines: Lines][];
+
+const laneOf = (side: location.Outer, { row, column }: Place): string =>
+  location.direction(side) === "x" ? row : column;
 
 const outlineOf = (places: Place[]): Outline => {
   const block = boundsOf(places);
-  return location.OUTER_LOCATIONS.flatMap((side): Outline => {
-    const [line, ...others] = places.flatMap((place) =>
-      isAt(side, place, block) ? [place.cell.borders[side]] : [],
-    );
-    return others.every((other) => deep.equal(other, line)) ? [[side, line]] : [];
+  return location.OUTER_LOCATIONS.map((side) => {
+    const at = places.filter((place) => isAt(side, place, block));
+    return [
+      side,
+      new Map(at.map((place) => [laneOf(side, place), place.cell.borders[side]])),
+    ];
   });
+};
+
+// lineAt returns the line of a cell that is now at a side. One in a new row or column
+// takes the line of the others, or keeps its own when they have more than one.
+const lineAt = (
+  side: location.Outer,
+  lines: Lines,
+  place: Place,
+): table.Line | undefined => {
+  const lane = laneOf(side, place);
+  if (lines.has(lane)) return lines.get(lane);
+  const [line, ...others] = lines.values();
+  const isSame = others.every((other) => deep.equal(other, line));
+  return isSame ? line : place.cell.borders[side];
 };
 
 // reline returns the actions that give the lines of a merged cell to the cells at its
@@ -95,9 +113,9 @@ const reline = (
   places.flatMap((place) => {
     const { row, cell } = place;
     const old = merged.cells.includes(cell.key) ? before.get(cell.key) : undefined;
-    return outline.flatMap(([side, line]) => {
+    return outline.flatMap(([side, lines]) => {
       if (block != null && isAt(side, place, block))
-        return setCellLine(row, cell, side, line);
+        return setCellLine(row, cell, side, lineAt(side, lines, place));
       return old != null && isAt(side, old, merged) ? setCellLine(row, cell, side) : [];
     });
   });
@@ -113,7 +131,7 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
   const merges = new Set(mergesOf(t).values());
   if (merges.size === 0) return { actions, cuts: false };
   const edited = after(t, actions);
-  const isMoved = movedBy(actions, edited);
+  const isMoved = movedBy(actions);
   const placesBefore = placesOf(t);
   const placesAfter = placesOf(edited);
   const kept: Kept[] = [];
@@ -177,9 +195,9 @@ const resolve = (t: table.Table, actions: table.Action[]): Outcome => {
 
 /**
  * @returns the actions of an edit, and the ones that keep each merged cell of the table
- * right after it. A new row or column inside a merged cell joins it, and the content
- * passes on when the first cell goes. A merged cell comes apart when a cell in it gets
- * content of its own.
+ * right after it. A new row or column inside a merged cell joins it, its lines stay
+ * round it, and the content passes on when the first cell goes. A merged cell comes
+ * apart when a cell in it gets content of its own.
  */
 export const settle = (t: table.Table, actions: table.Action[]): table.Action[] =>
   resolve(t, actions).actions;

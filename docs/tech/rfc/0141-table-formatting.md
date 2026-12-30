@@ -272,9 +272,9 @@ but never hide content.
 
 Rows follow the same rules. To be merged is a part of the format, as a fill is, so a
 copy of cells brings it. Each cell of the block keeps its own lines, and those inside do
-not show. When one of these edits changes which cells are at a side of the block, the
-line of that side goes to them, and a cell that leaves the block loses it. A side whose
-cells have different lines stays as it is.
+not show. When one of these edits changes which cells are at a side of the block, each
+line of that side stays in its row or column, and a cell that leaves the block loses it.
+A new row or column takes the line of a side that has only one.
 
 "Merge cells" keeps the first content of the block and asks first when more than one
 cell has content. A covered cell keeps its size and draws no content, so a merged cell

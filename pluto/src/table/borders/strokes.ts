@@ -11,7 +11,7 @@ import type { color, table } from "@synnaxlabs/client";
 import { color as xcolor, deep, type direction, xy } from "@synnaxlabs/x";
 
 import { type Edge, edges, isDrawn, isInside, lineOf } from "@/table/borders/borders";
-import type { RowFormat } from "@/table/format";
+import type { CellFormat, RowFormat } from "@/table/format";
 import type { Merge } from "@/table/merge";
 import { type Sizes, totalOf } from "@/table/sizing";
 
@@ -63,17 +63,23 @@ export interface ConstructOptions {
 export const construct = (
   rows: RowFormat[],
   { gridlines, indicators, merges }: ConstructOptions,
-): Strokes =>
-  collect(rows, (edge) => {
+): Strokes => {
+  // A merged cell shows the fill of its first cell.
+  const isCellFilled = (cell?: CellFormat): boolean => {
+    const start = merges.get(cell?.key ?? "")?.start;
+    const shown = start == null ? cell : rows[start.y]?.cells[start.x];
+    return isFilled(shown?.fillColor);
+  };
+  return collect(rows, (edge) => {
     if (isInside(merges, edge)) return INSIDE;
     const line = lineOf(edge);
     if (isDrawn(line)) return { ...line, grid: false };
     const { index, before, after } = edge;
     if (line != null || !gridlines || (indicators && index === 0)) return undefined;
-    if (isFilled(before?.cell.fillColor) || isFilled(after?.cell.fillColor))
-      return undefined;
+    if (isCellFilled(before?.cell) || isCellFilled(after?.cell)) return undefined;
     return GRIDLINE;
   });
+};
 
 /** The first column (x) and row (y) after the frozen ones, when they are hidden. */
 export type Covered = Partial<xy.XY>;

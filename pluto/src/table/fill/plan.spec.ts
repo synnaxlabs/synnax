@@ -329,6 +329,17 @@ describe("a fill of a table", () => {
       ]);
       expect([...merges.keys()]).toEqual(["a1", "b1", "a2", "b2"]);
     });
+
+    it("should come apart under a fill, and show its lines", () => {
+      const merge = "m";
+      const t = tableOf([
+        [text("Tank", { borders: { right: THICK } }), text()],
+        [text("", { merge }), text("", { merge })],
+      ]);
+      const { next, merges } = fill(t, ["a1", "b1"], 1);
+      expect(merges.size).toBe(0);
+      expect(next.rows[1].cells[0].borders).toEqual({ right: THICK });
+    });
   });
 
   describe("past the end of the table", () => {
@@ -399,6 +410,14 @@ describe("a fill of a table", () => {
       t.columns[0].size = minWidth + 50;
       t.columns[1].size = minWidth - 20;
       expect(widths(t, "x")).toEqual([minWidth + 50, minWidth]);
+    });
+
+    it("should be enough for a cell that takes a part of a merged one", () => {
+      const merge = "m";
+      const t = tableOf([[button(), text("", { merge }), text("", { merge })]]);
+      t.columns[0].size = minWidth + 50;
+      t.columns[1].size = minWidth - 20;
+      expect(widths(t, "x")).toEqual([minWidth + 50, minWidth, WIDTH]);
     });
 
     it("should stay as a person set it for the same control", () => {

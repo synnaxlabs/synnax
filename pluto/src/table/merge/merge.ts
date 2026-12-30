@@ -179,9 +179,10 @@ export const mergeableOf = (
   return wholeOf(merges, block) === block ? block : null;
 };
 
-/** A cell, and the key of the row that holds it. */
+/** A cell, and the keys of the row and the column that hold it. */
 export interface Place extends xy.XY {
   row: string;
+  column: string;
   cell: table.Cell;
 }
 
@@ -203,14 +204,16 @@ export const give = (
 ];
 
 /** @returns the places in a block, row by row from the top left. */
-export const placesIn = ({ rows }: table.Table, { start, end }: Block): Place[] =>
-  rows
-    .slice(start.y, end.y + 1)
-    .flatMap(({ key, cells }, y) =>
-      cells
-        .slice(start.x, end.x + 1)
-        .map((cell, x) => ({ x: start.x + x, y: start.y + y, row: key, cell })),
-    );
+export const placesIn = (
+  { rows, columns }: table.Table,
+  { start, end }: Block,
+): Place[] =>
+  rows.slice(start.y, end.y + 1).flatMap(({ key: row, cells }, i) =>
+    cells.slice(start.x, end.x + 1).map((cell, j) => {
+      const [x, y] = [start.x + j, start.y + i];
+      return { x, y, row, column: columns[x].key, cell };
+    }),
+  );
 
 // The cell that gives a new merged cell its content.
 const sourceOf = (places: Place[]): Place =>
@@ -280,9 +283,9 @@ export const unmerge = (t: table.Table, cells: string[]): table.Action[] => {
 };
 
 /** @returns the place of each cell of a table, by the key of the cell. */
-export const placesOf = ({ rows }: table.Table): Map<string, Place> =>
+export const placesOf = ({ rows, columns }: table.Table): Map<string, Place> =>
   new Map(
     rows.flatMap(({ key: row, cells }, y) =>
-      cells.map((cell, x) => [cell.key, { x, y, row, cell }]),
+      cells.map((cell, x) => [cell.key, { x, y, row, column: columns[x].key, cell }]),
     ),
   );
