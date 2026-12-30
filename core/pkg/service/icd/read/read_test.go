@@ -375,7 +375,7 @@ var _ = Describe("Read", func() {
 			}, icds, nil, testutil.KeepAt("reads.1.messages.0.message"))).To(MatchError(
 				"reads.1.messages.0.bindings.0.channel: field temp of message Status " +
 					"and a field of a message that the ICD Plant does not have " +
-					"(topic plant/x) both use channel value. Give each its own channel",
+					"(topic plant/x) both use channel value. Give each its own channel.",
 			))
 		})
 
