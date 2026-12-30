@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label } from "@synnaxlabs/client";
+import type { label } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -18,7 +18,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { id } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, Suspense } from "react";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Label } from "@/label";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -51,8 +51,9 @@ const setup = async () => {
   );
   const input = await screen.findByLabelText<HTMLInputElement>("Label name");
   act(() => input.focus());
-  const stored = async () => (await client.labels.retrieve(key)).name;
-  return { client, key, input, send, stored };
+  // The client that types holds unsaved edits in its cache, so a new one reads.
+  const stored = async () => (await createTestClient().labels.retrieve(key)).name;
+  return { key, input, send, stored };
 };
 
 const type = (input: HTMLInputElement, value: string) =>
@@ -63,29 +64,42 @@ describe("the name field of a label", () => {
 
   it("should keep the space of a name that the user types slowly", async () => {
     const { input, stored, send, key } = await setup();
-    type(input, "");
-    for (const letter of "Hot fire") {
+    // The Core keeps label names unique, so each name on the way needs the key.
+    const start = `Hot${id.create()}`;
+    type(input, start);
+    for (const letter of " fire") {
       type(input, input.value + letter);
       // Longer than the pause after which the form sends an edit.
       await act(async () => await new Promise((r) => setTimeout(r, KEY_GAP)));
     }
-    expect(input.value).toBe("Hot fire");
-    await waitFor(async () => expect(await stored()).toBe("Hot fire"));
-    expect(JSON.stringify(dispatchesTo(send, "/label/dispatch", key))).not.toContain(
-      '"Hot "',
-    );
+    expect(input.value).toBe(`${start} fire`);
+    await waitFor(async () => expect(await stored()).toBe(`${start} fire`));
+    const sent = JSON.stringify(dispatchesTo(send, "/label/dispatch", key));
+    expect(sent).toContain(`"${start} f"`);
+    expect(sent).not.toContain(`"${start} "`);
   });
 
-  it.each(["  Hot fire ", "\tHot fire\u00A0"])(
-    "should save a paste of %j without the spaces at its ends",
-    async (pasted) => {
-      const { input, stored } = await setup();
-      type(input, pasted);
-      expect(input.value).toBe(pasted);
-      await waitFor(async () => expect(await stored()).toBe("Hot fire"));
-      expect(input.value).toBe(pasted);
-      act(() => input.blur());
-      expect(input.value).toBe("Hot fire");
-    },
-  );
+  it.each([
+    ["spaces", "  ", " "],
+    ["a tab and a no-break space", "\t", "\u00A0"],
+  ])("should save a paste without %s at its ends", async (_, before, after) => {
+    const { input, stored } = await setup();
+    const saved = `Hot fire ${id.create()}`;
+    const pasted = `${before}${saved}${after}`;
+    type(input, pasted);
+    expect(input.value).toBe(pasted);
+    await waitFor(async () => expect(await stored()).toBe(saved));
+    expect(input.value).toBe(pasted);
+    act(() => input.blur());
+    expect(input.value).toBe(saved);
+  });
+
+  it("should not send a name of only spaces", async () => {
+    const { input, stored } = await setup();
+    const name = await stored();
+    type(input, " \t\u00A0");
+    await act(async () => await new Promise((r) => setTimeout(r, KEY_GAP)));
+    expect(screen.getAllByText("Name is required")).toHaveLength(1);
+    expect(await stored()).toBe(name);
+  });
 });
