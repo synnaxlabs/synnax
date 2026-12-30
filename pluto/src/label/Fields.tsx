@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Component } from "@synnaxlabs/lyra/component";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import "@/label/Fields.css";
+
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
+import { CSS } from "@/css";
 import { createFormPath } from "@/label/queries";
 
 export interface FieldsProps extends Pick<
@@ -26,14 +27,16 @@ export interface FieldsProps extends Pick<
  * props style the name.
  */
 export const Fields = (props: FieldsProps): ReactElement => (
-  <Flex.Box x align="start" gap="medium">
-    {/* As tall as the name, so the swatch keeps its line when an error shows under it. */}
-    <Flex.Box x align="center" size={Component.TEXT_LEVEL_SIZES[props.level ?? "p"]}>
-      <Form.Field path={createFormPath.color} showLabel={false} padHelpText={false}>
-        {(p) => <Color.Swatch aria-label="Label color" {...p} />}
-      </Form.Field>
-    </Flex.Box>
-    <Form.Field path={createFormPath.name} showLabel={false} padHelpText={false} grow>
+  <div className={CSS.B("label-fields")}>
+    <Form.Field path={createFormPath.color} showLabel={false} padHelpText={false}>
+      {(p) => <Color.Swatch aria-label="Label color" {...p} />}
+    </Form.Field>
+    <Form.Field
+      path={createFormPath.name}
+      showLabel={false}
+      padHelpText={false}
+      className={CSS.BE("label-fields", "name")}
+    >
       {(p) => (
         <Input.Text
           placeholder="Label name"
@@ -44,5 +47,5 @@ export const Fields = (props: FieldsProps): ReactElement => (
         />
       )}
     </Form.Field>
-  </Flex.Box>
+  </div>
 );
