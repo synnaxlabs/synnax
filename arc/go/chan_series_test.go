@@ -186,7 +186,8 @@ var _ = Describe("Chan series", func() {
 				func both(from chan series f64) {a f64, b u8} f64 {
 					return a * 100.0 + f64(b) * 10.0 + f64(len(from))
 				}
-				both(in, in, go) -> out`
+				func same() {v f64} f64 { return v }
+				both(in, in, go) -> same() -> out`
 
 			DescribeTable("Should run once for a batch, with its last sample",
 				func(ctx SpecContext, source string) {
@@ -268,7 +269,7 @@ var _ = Describe("Chan series", func() {
 					goKey, telem.NewSeriesV[uint8](1),
 				)
 				h.Tick(ctx, telem.Millisecond)
-				Expect(h.OutputTime("both_0", 0)).
+				Expect(h.OutputTime("same_0", 0)).
 					To(MatchSeriesData(telem.NewSeriesSecondsTSV(40)))
 			})
 

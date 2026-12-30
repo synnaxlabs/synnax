@@ -3464,11 +3464,12 @@ TEST(ChanSeriesTest, RunsOnceForTheBatchesOfTwoTriggers) {
 func both(from chan series f64) {a f64, b u8} f64 {
     return a * 100.0 + f64(b) * 10.0 + f64(len(from))
 }
-both(%in%, %in%, %go%) -> %out%)");
+func same() {v f64} f64 { return v }
+both(%in%, %in%, %go%) -> same() -> %out%)");
     p.ingest_timed("in", {10, 20, 30}, x::telem::Series(Doubles{1, 2, 3}));
     p.ingest_timed("go", {40}, x::telem::Series(std::uint8_t{8}));
     EXPECT_EQ(p.cycle(0), (Doubles{383}));
-    EXPECT_EQ(p.stamps("both_0"), (std::vector<std::int64_t>{40}));
+    EXPECT_EQ(p.stamps("same_0"), (std::vector<std::int64_t>{40}));
     EXPECT_EQ(p.cycle(1), (Doubles{310}));
     EXPECT_EQ(p.cycle(0, {4, 5}), (Doubles{512}));
 }
