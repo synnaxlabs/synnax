@@ -136,6 +136,18 @@ func exchange[RQ, RS any](
 	return responses
 }
 
+// tooManyKeys returns one key more than the decode limit of the suite allows.
+func tooManyKeys() channel.Keys {
+	return make(channel.Keys, decodeLimit/codec.SeriesOverhead+1)
+}
+
+func matchTooManyKeys() OmegaMatcher {
+	return SatisfyAll(
+		MatchError(validate.ErrValidation),
+		MatchError(ContainSubstring("channel keys are more than the limit")),
+	)
+}
+
 var _ = Describe("gRPC Framer Transport", func() {
 	Describe("New", func() {
 		It("Should bind every framer server onto the API transport", func() {
@@ -278,14 +290,11 @@ var _ = Describe("gRPC Framer Transport", func() {
 				&grpcframer.WriterRequest{
 					Command: int32(framer.WriterCommandOpen),
 					Config: &grpcframer.WriterConfig{
-						Keys: make([]uint32, decodeLimit/codec.SeriesOverhead+1),
+						Keys: tooManyKeys().Uint32(),
 					},
 				},
 			)
-			Eventually(errs).Should(Receive(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("channel keys are more than the limit")),
-			)))
+			Eventually(errs).Should(Receive(matchTooManyKeys()))
 		})
 
 		It("Should receive an open command for a missing channel", func(
@@ -631,6 +640,14 @@ var _ = Describe("gRPC Framer Transport", func() {
 			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
+		It("Should reject a request with more keys than the limit", func(
+			ctx SpecContext,
+		) {
+			_, errs := serve(transport.FrameIterator, 1)
+			exchange(MustSucceed(client.Exec(ctx)), 0, openRequest(tooManyKeys()))
+			Eventually(errs).Should(Receive(matchTooManyKeys()))
+		})
+
 		It("Should send an ack without a frame or a buffer", func(ctx SpecContext) {
 			keys := createVirtualChannel(ctx, telem.Int32T)
 			serve(transport.FrameIterator, 1, framer.IteratorResponse{
@@ -713,6 +730,23 @@ var _ = Describe("gRPC Framer Transport", func() {
 				SeriesAt(fr, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](10, 20, 30)))
 		})
+
+		DescribeTable("Should reject a request with more keys than the limit", func(
+			ctx SpecContext, earlier ...*grpcframer.StreamerRequest,
+		) {
+			_, errs := serve(transport.FrameStreamer, len(earlier)+1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				append(earlier, &grpcframer.StreamerRequest{
+					Keys: tooManyKeys().Uint32(),
+				})...,
+			)
+			Eventually(errs).Should(Receive(matchTooManyKeys()))
+		},
+			Entry("in the open request"),
+			Entry("in an update", &grpcframer.StreamerRequest{}),
+		)
 
 		It("Should send an empty frame with no buffer", func(ctx SpecContext) {
 			keys := createVirtualChannel(ctx, telem.Int64T)
