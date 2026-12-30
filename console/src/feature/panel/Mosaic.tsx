@@ -9,7 +9,7 @@
 
 import "@/feature/panel/Mosaic.css";
 
-import { NotFoundError, panel, resource } from "@synnaxlabs/client";
+import { NotFoundError, panel } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -237,12 +237,6 @@ const content = Component.renderProp(Content);
 const tabName = Component.renderProp(TabName);
 const contextMenu = Component.renderProp(TabMenuItems);
 
-const resolveDroppedTab = (raw: string): panel.NewTab | undefined => {
-  const parsed = resource.idZ.safeParse(raw);
-  if (!parsed.success) return undefined;
-  return { variant: "resource", resource: parsed.data };
-};
-
 // Same principle as the no-panel state: the watermark plus a link that opens a
 // tab in the scoped panel through the mosaic's regular create flow.
 const EmptyTabContent = ({
@@ -277,6 +271,7 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   const handleReopen = (tabKey: panel.TabKey) =>
     dispatch(Session.Panel.flashTab({ tabKey }));
   const handleFlashEnd = () => dispatch(Session.Panel.endFlash({}));
+  const resolveDroppedTab = PlatformPanel.useResolveHaulKey();
   return (
     <Panel.Mosaic
       className={CSS.B("mosaic")}
@@ -316,6 +311,8 @@ const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
   const createPanel = useCreate();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
   const openTabs = PlatformPanel.useOpenTabs();
+  const resolveDroppedTab = PlatformPanel.useResolveHaulKey();
+  const handleError = Status.useErrorHandler();
   const acceptsFiles = onFileDrop != null;
   const hasFiles = (items: Haul.Item[]): boolean =>
     Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
@@ -324,11 +321,14 @@ const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
     (canCreate && PMosaic.filterTabCreateHaulItems(items).length > 0);
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
     if (!hasFiles(items)) {
-      openTabs(
-        PMosaic.filterTabCreateHaulItems(items)
-          .map(({ key }) => resolveDroppedTab(key))
-          .filter((tab): tab is panel.NewTab => tab != null),
-      );
+      handleError(async () => {
+        const tabs = await Promise.all(
+          PMosaic.filterTabCreateHaulItems(items).map(
+            async ({ key }) => await resolveDroppedTab(key),
+          ),
+        );
+        openTabs(tabs.filter((tab): tab is panel.NewTab => tab != null));
+      }, "Failed to open tab");
       return items;
     }
     if (event == null) return [];

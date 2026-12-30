@@ -60,7 +60,13 @@ export interface MosaicProps extends Omit<
   children: Component.RenderProp<{}>;
   tabName?: Component.RenderProp<{}>;
   onCreateTab?: () => panel.NewTab | undefined;
-  resolveDroppedTab?: (key: string) => panel.NewTab | undefined;
+  /**
+   * Resolves the key of a dropped tab-create item to the tab it opens. A promise defers
+   * the open until it settles. A throw or a rejection refuses the drop and shows why.
+   */
+  resolveDroppedTab?: (
+    key: string,
+  ) => panel.NewTab | undefined | Promise<panel.NewTab | undefined>;
   /** Renders the full tab context menu. When a tab is under the cursor, the
    * render prop runs inside that tab's scope, so {@link CloseTabMenuItem} and
    * {@link SplitTabMenuItems} can be composed with caller items in any order. */
@@ -540,21 +546,25 @@ export const Mosaic = ({
     insertAndSelect({ tabs: [tab], targetLeaf: path });
   };
 
-  const handleCreate = ({ nodeKey, location, tabKeys, index }: Base.OnCreateProps) => {
-    const tabs = tabKeys
-      .map((tabKey) => resolveDroppedTab?.(tabKey))
-      .filter((tab): tab is panel.NewTab => tab != null);
-    if (tabs.length === 0) return;
-    insertAndSelect({ tabs, targetLeaf: nodeKey, location, index });
-  };
+  const insertDropped = (
+    tabKeys: string[],
+    placement: Omit<Parameters<typeof panel.insertTabs>[0], "tabs">,
+  ) =>
+    handleError(async () => {
+      const resolved = await Promise.all(
+        tabKeys.map(async (tabKey) => await resolveDroppedTab?.(tabKey)),
+      );
+      const tabs = resolved.filter((tab): tab is panel.NewTab => tab != null);
+      if (tabs.length === 0) return;
+      insertAndSelect({ tabs, ...placement });
+    }, "Failed to open tab");
 
-  const contentCreateRef = useSyncedRef<ContentCreate>((tabKey, tabKeys) => {
-    const tabs = tabKeys
-      .map((k) => resolveDroppedTab?.(k))
-      .filter((tab): tab is panel.NewTab => tab != null);
-    if (tabs.length === 0) return;
-    insertAndSelect({ tabs, targetTab: tabKey });
-  });
+  const handleCreate = ({ nodeKey, location, tabKeys, index }: Base.OnCreateProps) =>
+    insertDropped(tabKeys, { targetLeaf: nodeKey, location, index });
+
+  const contentCreateRef = useSyncedRef<ContentCreate>((tabKey, tabKeys) =>
+    insertDropped(tabKeys, { targetTab: tabKey }),
+  );
   // Reads through the ref, so the memoized portals do not render again on each render.
   const handleContentCreate: ContentCreate = (tabKey, tabKeys) =>
     contentCreateRef.current(tabKey, tabKeys);

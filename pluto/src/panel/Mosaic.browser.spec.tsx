@@ -1072,7 +1072,7 @@ describe("Panel.Mosaic", () => {
       });
 
       const [called, other] = inFocus ? [onReopen, onSelect] : [onSelect, onReopen];
-      expect(called).toHaveBeenCalledExactlyOnceWith(open.key);
+      await waitFor(() => expect(called).toHaveBeenCalledExactlyOnceWith(open.key));
       expect(other).not.toHaveBeenCalled();
     });
 
