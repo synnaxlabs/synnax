@@ -559,8 +559,8 @@ export class Client extends query.Retriever<
    * The places in the config of a stored task that hold the key of a channel, or null
    * when the config does not name its device yet. Each slot carries the name of the
    * channel that a deploy makes for it, the data type of its channel after the next
-   * deploy, and the data types that its channel can have. The path of a slot is the path
-   * of the {@link set} that changes it. The Core computes the slots. A watched answer
+   * deploy, and the data types that its channel can have. The path of a slot is the
+   * path of the {@link set} that changes it. The Core computes the slots. An answer
    * stays until the next one that has slots, and a delete of the task drops it.
    * @internal
    */
@@ -1307,7 +1307,7 @@ export class Client extends query.Retriever<
       const stops = [
         this.store.subscribe((event) => {
           const value = event.variant === "set" ? event.value : undefined;
-          // The Core gives the hash, so an edit counts once the Core has stored it.
+          // The Core gives the hash, so a config edit counts once the Core stores it.
           const isSame =
             value?.configHash === stored?.configHash &&
             value?.channelGroup === stored?.channelGroup;
