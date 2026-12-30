@@ -117,6 +117,8 @@ TYPE_GIT_REMOTE: Literal["git_remote"] = "git_remote"
 
 TYPE_RETENTION_RULE: Literal["retention_rule"] = "retention_rule"
 
+TYPE_TEXT_STYLE: Literal["text_style"] = "text_style"
+
 TYPE_ARC_FOLDER: Literal["arc_folder"] = "arc_folder"
 
 
@@ -173,5 +175,6 @@ Type = Literal[
     "scale",
     "git_remote",
     "retention_rule",
+    "text_style",
     "arc_folder",
 ]

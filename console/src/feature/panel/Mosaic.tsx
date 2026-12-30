@@ -265,7 +265,11 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   const focusedTab = Session.Panel.useSelectFocusedTab();
   const isOverlaid = Session.Panel.useSelectIsTabOverlaid(undefined, focusedTab);
   const dispatch = useDispatch();
+  const flashing = Session.Panel.useSelectFlashing();
   const handleStopOverlay = () => dispatch(Session.Panel.stopOverlaying({}));
+  const handleReopen = (tabKey: panel.TabKey) =>
+    dispatch(Session.Panel.flashTab({ tabKey }));
+  const handleFlashEnd = () => dispatch(Session.Panel.endFlash({}));
   return (
     <Panel.Mosaic
       className={CSS.B("mosaic")}
@@ -273,6 +277,9 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
       onSelect={handleSelect}
       overlaid={isOverlaid ? focusedTab : undefined}
       onStopOverlay={handleStopOverlay}
+      flashing={flashing}
+      onFlashEnd={handleFlashEnd}
+      onReopen={handleReopen}
       onCreateTab={onCreateTab}
       onFileDrop={onFileDrop}
       resolveDroppedTab={resolveDroppedTab}

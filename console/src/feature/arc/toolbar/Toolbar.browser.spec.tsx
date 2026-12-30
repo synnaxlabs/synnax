@@ -187,7 +187,7 @@ describe("arc/Toolbar", () => {
       const arcsID = await retrieveRootFolderID(client);
       await renderToolbar([clientArc.resourceID(arc.key)]);
       await openTreeRowContextMenu(arc.name);
-      const item = await screen.findByText("New folder");
+      const item = await screen.findByText("Move to new folder");
       await act(async () => {
         fireEvent.click(item);
       });
@@ -223,7 +223,7 @@ describe("arc/Toolbar", () => {
       fireEvent.click(await findTreeRow(loose.name));
       fireEvent.click(nestedRow, { ctrlKey: true });
       await openTreeRowContextMenu(nested.name);
-      const item = await screen.findByText("New folder");
+      const item = await screen.findByText("Move to new folder");
       await act(async () => {
         fireEvent.click(item);
       });
@@ -246,7 +246,7 @@ describe("arc/Toolbar", () => {
       await renderToolbar([clientArc.resourceID(arc.key)]);
       await findTreeRow(arc.name);
       await openTreeRootContextMenu();
-      const item = await screen.findByText("New folder");
+      const item = await screen.findByText("Create folder");
       await act(async () => {
         fireEvent.click(item);
       });
@@ -264,7 +264,7 @@ describe("arc/Toolbar", () => {
       const folder = await createFolder(await retrieveRootFolderID(client));
       await renderToolbar([clientArc.folder.resourceID(folder.key)]);
       await openTreeRowContextMenu(folder.name);
-      const item = await screen.findByText("New folder");
+      const item = await screen.findByText("Create folder");
       await act(async () => {
         fireEvent.click(item);
       });
@@ -278,13 +278,13 @@ describe("arc/Toolbar", () => {
       });
     });
 
-    it("opens the create modal from Create Arc, listed above New folder", async () => {
+    it("opens the create modal from Create Arc, listed above Create folder", async () => {
       const arc = await createArc();
       await renderToolbar([clientArc.resourceID(arc.key)]);
       await findTreeRow(arc.name);
       await openTreeRootContextMenu();
       const createArcItem = await screen.findByText("Create Arc");
-      const newFolderItem = await screen.findByText("New folder");
+      const newFolderItem = await screen.findByText("Create folder");
       expect(
         createArcItem.compareDocumentPosition(newFolderItem) &
           Node.DOCUMENT_POSITION_FOLLOWING,

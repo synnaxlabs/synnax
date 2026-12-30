@@ -177,6 +177,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_GIT_REMOTE, nil
 	case resource.TypeRetentionRule:
 		return Type_TYPE_RETENTION_RULE, nil
+	case resource.TypeTextStyle:
+		return Type_TYPE_TEXT_STYLE, nil
 	case resource.TypeArcFolder:
 		return Type_TYPE_ARC_FOLDER, nil
 	default:
@@ -291,6 +293,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeGitRemote, nil
 	case Type_TYPE_RETENTION_RULE:
 		return resource.TypeRetentionRule, nil
+	case Type_TYPE_TEXT_STYLE:
+		return resource.TypeTextStyle, nil
 	case Type_TYPE_ARC_FOLDER:
 		return resource.TypeArcFolder, nil
 	default:

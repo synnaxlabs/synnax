@@ -70,7 +70,8 @@ enum Type {
   TYPE_SCALE = 51;
   TYPE_GIT_REMOTE = 52;
   TYPE_RETENTION_RULE = 53;
-  TYPE_ARC_FOLDER = 54;
+  TYPE_TEXT_STYLE = 54;
+  TYPE_ARC_FOLDER = 55;
 }
 
 // ID is a unique identifier for a Resource. An example:

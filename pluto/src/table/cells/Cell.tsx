@@ -27,6 +27,10 @@ export interface CellProps extends PropsWithChildren {
   fill?: color.Color;
   /** How far the cell slides while a move previews where it lands. */
   shift: xy.XY;
+  /** Where the cell stays in view, in px from the left edge of the view. */
+  left?: number;
+  /** Where the cell stays in view, in px from the top edge of the view. */
+  top?: number;
   selected: boolean;
 }
 
@@ -45,6 +49,8 @@ export const Cell = ({
   borderRadius,
   fill,
   shift,
+  left,
+  top,
   selected,
   children,
 }: CellProps): ReactElement => {
@@ -57,6 +63,8 @@ export const Cell = ({
     width: box.width(b),
     height: box.height(b),
     transform: transform(shift),
+    left,
+    top,
   };
   return (
     <td
@@ -64,6 +72,8 @@ export const Cell = ({
       style={cellStyle}
       className={CSS.cls(
         CSS.BE("table", "cell"),
+        (left != null || top != null) && CSS.BEM("table", "cell", "frozen"),
+        left != null && top != null && CSS.BEM("table", "cell", "corner"),
         CSS.selected(selected),
         Menu.CONTEXT_TARGET,
         selected && Menu.CONTEXT_SELECTED,

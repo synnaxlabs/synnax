@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "client/cpp/certificate/json.gen.h"
-#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/opcua/server/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/secret/json.gen.h"
@@ -107,46 +106,6 @@ inline x::json::json Connection::to_json() const {
     return j;
 }
 
-inline Read Read::parse(x::json::Parser parser) {
-    Read result{
-        .key = parser.field<std::string>("key"),
-        .node = parser.required_field<std::string>("node"),
-        .field = parser.field<std::string>("field", ""),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-    };
-    if (!parser.field_has_err("node") && result.node.size() > 4096)
-        parser.field_err("node", "must be at most 4096 bytes long");
-    return result;
-}
-
-inline x::json::json Read::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["node"] = this->node;
-    j["field"] = this->field;
-    j["channel"] = this->channel;
-    return j;
-}
-
-inline Write Write::parse(x::json::Parser parser) {
-    Write result{
-        .key = parser.field<std::string>("key"),
-        .node = parser.required_field<std::string>("node"),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-    };
-    if (!parser.field_has_err("node") && result.node.size() > 4096)
-        parser.field_err("node", "must be at most 4096 bytes long");
-    return result;
-}
-
-inline x::json::json Write::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["node"] = this->node;
-    j["channel"] = this->channel;
-    return j;
-}
-
 inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
     return StatusDetails{
         .rack = parser.field<::synnax::rack::Key>("rack"),
@@ -164,41 +123,13 @@ inline x::json::json StatusDetails::to_json() const {
 }
 
 inline Server Server::parse(x::json::Parser parser) {
-    Server result{
+    return Server{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .connection = parser.field<Connection>("connection"),
-        .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
-        .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
-        .unresolved =
-            [&] {
-                std::vector<Unresolved> result;
-                if (parser.has("unresolved"))
-                    parser.iter("unresolved", [&result](x::json::Parser &p) {
-                        result.push_back(parse_unresolved(p));
-                    });
-                return result;
-            }(),
         .status = parser.field<std::optional<Status>>("status"),
     };
-    if (!parser.field_has_err("reads"))
-        x::json::check_unique(
-            parser,
-            "reads",
-            "channel",
-            result.reads,
-            [](const auto &item) { return item.channel; }
-        );
-    if (!parser.field_has_err("writes"))
-        x::json::check_unique(
-            parser,
-            "writes",
-            "channel",
-            result.writes,
-            [](const auto &item) { return item.channel; }
-        );
-    return result;
 }
 
 inline x::json::json Server::to_json() const {
@@ -207,14 +138,6 @@ inline x::json::json Server::to_json() const {
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["connection"] = this->connection.to_json();
-    j["reads"] = x::json::to_array(this->reads);
-    j["writes"] = x::json::to_array(this->writes);
-    {
-        auto arr = x::json::json::array();
-        for (const auto &item: this->unresolved)
-            arr.push_back(::synnax::opcua::server::to_json(item));
-        j["unresolved"] = arr;
-    }
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }
@@ -435,34 +358,6 @@ inline x::json::json SignAndEncryptSecurity::to_json() const {
     return j;
 }
 
-inline ReadUnresolved ReadUnresolved::parse(x::json::Parser parser) {
-    ReadUnresolved result;
-    static_cast<Read &>(result) = Read::parse(parser);
-    result.kind = parser.field<std::string>("kind");
-    return result;
-}
-
-inline x::json::json ReadUnresolved::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Read::to_json(); parent.is_object()) j.update(parent);
-    j["kind"] = this->kind;
-    return j;
-}
-
-inline WriteUnresolved WriteUnresolved::parse(x::json::Parser parser) {
-    WriteUnresolved result;
-    static_cast<Write &>(result) = Write::parse(parser);
-    result.kind = parser.field<std::string>("kind");
-    return result;
-}
-
-inline x::json::json WriteUnresolved::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Write::to_json(); parent.is_object()) j.update(parent);
-    j["kind"] = this->kind;
-    return j;
-}
-
 inline Auth parse_auth(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
     if (discriminator == "anonymous") return AnonymousAuth::parse(parser);
@@ -501,18 +396,6 @@ inline Security parse_security(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const Security &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
-}
-
-inline Unresolved parse_unresolved(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("kind");
-    if (discriminator == "read") return ReadUnresolved::parse(parser);
-    if (discriminator == "write") return WriteUnresolved::parse(parser);
-    parser.field_err("kind", "unknown Unresolved kind: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Unresolved &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

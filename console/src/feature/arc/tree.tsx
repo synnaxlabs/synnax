@@ -45,7 +45,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         hasUpdatePermission && (
           <Menu.Item itemKey="newFolder" onClick={() => createFolder(props)}>
             <Icon.Group />
-            New folder
+            Move to new folder
           </Menu.Item>
         )
       }
@@ -130,7 +130,7 @@ const FolderContextMenu: Tree.ContextMenu = (props) => {
       {isSingle && hasCreatePermission && (
         <Menu.Item itemKey="newFolder" onClick={createFolder}>
           <Icon.Group />
-          New folder
+          Create folder
         </Menu.Item>
       )}
       <Menu.Divider />
@@ -177,7 +177,7 @@ export const RootContextMenu = ({
       {canCreateFolder && (
         <Menu.Item itemKey="newFolder" onClick={createFolder}>
           <Icon.Group />
-          New folder
+          Create folder
         </Menu.Item>
       )}
       <Menu.Divider />

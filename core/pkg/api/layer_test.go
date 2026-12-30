@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
-	apiopcuaserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -339,9 +338,7 @@ var _ = Describe("Layer", func() {
 			]}}
 		]}`, s.Key)))
 		Expect(res.Responses).To(HaveLen(1))
-		Expect(
-			res.Responses[0],
-		).To(BeAssignableToTypeOf(apiopcuaserver.DispatchResponse{}))
+		Expect(res.Responses[0]).To(Equal(struct{}{}))
 		var stored opcuaserver.Server
 		Expect(svc.OPCUA.Servers.NewRetrieve().
 			Where(opcuaserver.MatchKeys(s.Key)).

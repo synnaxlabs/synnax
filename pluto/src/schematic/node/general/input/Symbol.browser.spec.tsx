@@ -73,7 +73,7 @@ describe("Input.Symbol staleness", () => {
     await expect
       .element(screen.getByTestId("reading").getByRole("img", { name: "Stale" }))
       .toBeInTheDocument();
-    vi.advanceTimersByTime(TimeSpan.seconds(10).milliseconds);
+    vi.advanceTimersByTime(TimeSpan.minutes(1).milliseconds);
     await scheduler.nextFrame();
     expect(
       screen.getByTestId("idle").getByRole("img", { name: "Stale" }).query(),
