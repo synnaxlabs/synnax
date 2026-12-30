@@ -589,7 +589,6 @@ const Internal = (): ReactElement => {
       <Menu.ContextMenu {...menuProps} menu={menuRenderProp}>
         <Base.LinePlot
           ref={linePlotRef}
-          aetherKey={key}
           editable={hasUpdatePermission}
           ranges={ranges}
           enableTooltip={enableTooltip}
