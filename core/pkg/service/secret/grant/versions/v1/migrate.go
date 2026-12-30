@@ -22,9 +22,12 @@ import (
 // no redeem can spend, because a redeem must name a task.
 var Migration = migrate.NewEntry(
 	"v63_grant_command",
-	func(ctx context.Context, old v0.Grant) (Grant, error) {
-		g, err := autoMigrateGrant(ctx, old)
-		g.Expires = old.ExpiresAt
-		return g, err
+	func(_ context.Context, old v0.Grant) (Grant, error) {
+		return Grant{
+			Key:     old.Key,
+			Subject: old.Subject,
+			Secrets: old.Secrets,
+			Expires: old.ExpiresAt,
+		}, nil
 	},
 )
