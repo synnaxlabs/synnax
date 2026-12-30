@@ -9,6 +9,10 @@
 
 #pragma once
 
+#include <cstddef>
+#include <string>
+#include <utility>
+
 #include "x/cpp/errors/errors.h"
 
 namespace x::fs {
@@ -18,22 +22,13 @@ inline const errors::Error INVALID_PATH = FS_ERROR.sub("invalid_path");
 inline const errors::Error PERMISSION_DENIED = FS_ERROR.sub("permission_denied");
 inline const errors::Error READ_ERROR = FS_ERROR.sub("read_error");
 
-/// @brief an internal method for reading the entire contents of certificate files
-/// into a string.
-inline std::pair<std::string, errors::Error> read_file(const std::string &path) {
-    std::string data;
-    // Binary mode, so Windows returns the bytes of a DER certificate unchanged.
-    FILE *f = fopen(path.c_str(), "rb");
-    if (f == nullptr) return {data, errors::Error(NOT_FOUND, "failed to open " + path)};
-    char buf[1024];
-    for (;;) {
-        const size_t n = fread(buf, 1, sizeof(buf), f);
-        if (n <= 0) break;
-        data.append(buf, n);
-    }
-    const bool failed = ferror(f) != 0;
-    fclose(f);
-    if (failed) return {"", errors::Error(READ_ERROR, "failed to read " + path)};
-    return {data, errors::NIL};
-}
+/// @brief the largest file that read_file reads.
+constexpr std::size_t MAX_READ_SIZE = std::size_t{16} << 20;
+
+/// @brief reads the whole regular file at path. It follows links, and never waits for
+/// data, as an open of a FIFO does.
+/// @returns NOT_FOUND when the file does not open, INVALID_PATH when it is not a
+/// regular file, such as a device, or READ_ERROR when it is larger than MAX_READ_SIZE
+/// or a read fails.
+std::pair<std::string, errors::Error> read_file(const std::string &path);
 }
