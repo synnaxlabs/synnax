@@ -100,22 +100,20 @@ func comments(tokens []antlr.Token) []string {
 // around a value and commas between the items of a body.
 func shape(tree antlr.Tree) string {
 	if leaf, ok := tree.(antlr.TerminalNode); ok {
-		_, inBody := leaf.GetParent().(IBodyContext)
-		kind := leaf.GetSymbol().GetTokenType()
-		if inBody && kind == ArcLexerCOMMA {
-			return ""
-		}
 		return strconv.Quote(leaf.GetText())
 	}
 	if primary, ok := tree.(IPrimaryExpressionContext); ok &&
 		primary.LPAREN() != nil && primary.Expression() != nil {
 		return shape(primary.Expression())
 	}
+	_, body := tree.(IBodyContext)
 	var parts []string
 	for _, child := range tree.GetChildren() {
-		if s := shape(child); s != "" {
-			parts = append(parts, s)
+		if leaf, ok := child.(antlr.TerminalNode); ok && body &&
+			leaf.GetSymbol().GetTokenType() == ArcLexerCOMMA {
+			continue
 		}
+		parts = append(parts, shape(child))
 	}
 	if len(parts) == 1 {
 		return parts[0]
