@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -57,6 +58,23 @@ func (c changing) Authenticate(
 		c.change(ctx)
 	}
 	return identity, err
+}
+
+// unreadable fails each read of a credential version with err, once err is set.
+type unreadable struct {
+	auth.Authenticator
+	err *error
+}
+
+func (u unreadable) Version(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	credential uuid.UUID,
+) (telem.TimeStamp, error) {
+	if *u.err != nil {
+		return 0, *u.err
+	}
+	return u.Authenticator.Version(ctx, snap, credential)
 }
 
 // hookedClock runs hook, when set, on each read of the time.
@@ -640,6 +658,14 @@ var _ = Describe("Service", func() {
 				auth.ErrSessionRevoked,
 			),
 		)
+		It("Should fail on a reason that it does not know", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			revoke(ctx, auth.EndReason("other"), session.Key)
+			Expect(svc.Authenticate(ctx, token)).Error().To(SatisfyAll(
+				MatchError(ContainSubstring(`unknown reason "other"`)),
+				Not(MatchError(auth.ErrInvalidToken)),
+			))
+		})
 		It("Should give no reason for a logout", func(ctx SpecContext) {
 			session, token := logIn(ctx)
 			Expect(endSessions(ctx, session.Key)).To(Succeed())
@@ -788,6 +814,27 @@ var _ = Describe("Service", func() {
 				Eventually(ended).Should(BeClosed())
 				Expect(svc.Authenticate(ctx, sessionToken)).Error().
 					To(MatchError(auth.ErrInvalidToken))
+			})
+		})
+		Context("With a credential that the Core fails to read", func() {
+			var err error
+			BeforeEach(func() {
+				err = nil
+				authenticators.Password = unreadable{
+					Authenticator: authenticators.Password, err: &err,
+				}
+			})
+			It("Should return the error and keep the session", func(ctx SpecContext) {
+				session, token := logIn(ctx)
+				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
+				defer release()
+				err = errors.New("disk failed")
+				Expect(svc.CheckHolds(ctx)).To(MatchError(err))
+				Expect(svc.Authenticate(ctx, token)).Error().To(MatchError(err))
+				err = nil
+				Expect(ended).ToNot(BeClosed())
+				Expect(MustSucceed(svc.Authenticate(ctx, token)).Key).
+					To(Equal(session.Key))
 			})
 		})
 		It("Should check holds when nothing is held", func(ctx SpecContext) {
