@@ -66,6 +66,18 @@ var _ = Describe("Units of channels", func() {
 				"p_psi -> f(v=p_psi) -> { hi: out_bar }", bar),
 		Entry("from a function body",
 			"func f(v f64 psi) { out_bar = v }\np_psi -> f(v=p_psi)", bar),
+		Entry("from a channel in a function body",
+			"func f(v f64 psi) { out_bar = p_psi }\np_psi -> f(v=p_psi)", bar),
+		Entry(
+			"from a name for a channel in a function body",
+			"func f(v f64 psi) {\nx := p_psi\nout_bar = x\n}\np_psi -> f(v=p_psi)",
+			bar,
+		),
+		Entry("from a channel parameter",
+			"func f(c chan f64 psi, v f64 psi) { out_bar = c }\n"+
+				"p_psi -> f(c=p_psi, v=p_psi)", bar),
+		Entry("from a channel in a calculation in a function body",
+			"func f(v f64 psi) { out_bar = p_psi * 2.0 }\np_psi -> f(v=p_psi)", 2*bar),
 		Entry("from a sequence",
 			"sequence main() {\nstage s {\np_psi -> out_bar\n}\n}\np_psi => main()",
 			bar),
