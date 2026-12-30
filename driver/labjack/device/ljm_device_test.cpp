@@ -11,7 +11,9 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -31,14 +33,28 @@ namespace driver::labjack::device {
 const auto FAKE_FAILURE = ljm::CRITICAL_ERROR.sub("FAKE_FAILURE");
 const int WORKING_HANDLE = 0;
 
+/// @brief keeps the library loaded until the process ends. On macOS, AddressSanitizer
+/// can report a false overflow in a library that loads where another one unloaded.
+/// @returns the path of the library.
+const std::string &keep_loaded(const std::string &path) {
+    static std::map<std::string, x::lib::Shared> libs;
+    const auto lib = libs.try_emplace(path, path).first;
+    lib->second.load();
+    return lib->first;
+}
+
 /// @brief returns the LJM API over the fake library.
 std::shared_ptr<ljm::API> open_fake_api() {
-    return ASSERT_NIL_P(ljm::API::load("./driver/labjack/device/libfake_ljm.so"));
+    return ASSERT_NIL_P(
+        ljm::API::load(keep_loaded("./driver/labjack/device/libfake_ljm.so"))
+    );
 }
 
 /// @brief it should refuse a library that lacks a function, and name the function.
 TEST(LJMAPITest, testRefusesOldLibrary) {
-    const auto [api, err] = ljm::API::load("./driver/labjack/device/libold_ljm.so");
+    const auto [api, err] = ljm::API::load(
+        keep_loaded("./driver/labjack/device/libold_ljm.so")
+    );
     ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
     EXPECT_THAT(err.data(), ::testing::HasSubstr("LJM_TCVoltsToTemp"));
     EXPECT_EQ(api, nullptr);
