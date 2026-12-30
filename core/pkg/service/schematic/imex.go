@@ -53,7 +53,7 @@ func (*Service) Format(string) imex.Format {
 }
 
 // Decode decodes env into a Schematic that its Write creates under opts.Parent, which
-// must be a project. A group must be in the parent project. The key on the wire is
+// must be a project. A group must be in it. Without opts.Record, the key of env is
 // discarded so every import mints a new resource. Each select and state indicator of a
 // file older than v14 gets an enumeration for its options, as at upgrade, shared with
 // equal lists of the same file. Each light of such a file with an on color gets an

@@ -49,7 +49,7 @@ func (*Service) Format(string) imex.Format {
 }
 
 // Decode decodes env into a Table that its Write creates under opts.Parent, which must
-// be a project. A group must be in the parent project. The key on the wire is discarded
+// be a project. A group must be in it. Without opts.Record, the key of env is discarded
 // so every import mints a new resource. The table clears each channel key the Core
 // never issued, and drops each named color and enumeration the Core does not hold. An
 // unknown envelope version is a path-scoped validation error.
