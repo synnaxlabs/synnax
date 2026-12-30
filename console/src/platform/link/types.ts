@@ -14,11 +14,7 @@ import { Session } from "@/session";
 
 // A link is the URL of the browser Console that a Core serves, with the resource's type
 // and key as query parameters. The page talks to the Core that serves it alone, so the
-// link names no cluster. Releases through 0.62 made desktop links instead, of the form
-// synnax://cluster/<cluster-key> for a cluster or
-// synnax://cluster/<cluster-key>/<resource-type>/<resource-key> for another resource.
-
-const PREFIX = `synnax://cluster/`;
+// link names no cluster.
 
 const TYPE_PARAM = "type";
 const KEY_PARAM = "key";
@@ -40,7 +36,7 @@ export const create = (core: Address.Core, id?: resource.ID): string => {
   return url.toString();
 };
 
-/** @returns url without the parameters of a web link. */
+/** @returns url without the parameters of a link. */
 export const strip = (url: string): string => {
   const parsed = new URL(url);
   parsed.searchParams.delete(TYPE_PARAM);
@@ -48,38 +44,23 @@ export const strip = (url: string): string => {
   return parsed.toString();
 };
 
+/** The resource that a link opens. */
 export interface Target {
-  /** The cluster a desktop link names. A web link opens on the page's Core. */
-  clusterKey?: string;
-  resource?: { type: string; key: string };
+  type: string;
+  key: string;
 }
 
 const isPresent = (part: string | null): part is string => part != null && part !== "";
 
-const parseDesktop = (url: string): Target | null => {
-  const [clusterKey, type, key, ...rest] = url.slice(PREFIX.length).split("/");
-  if (!isPresent(clusterKey) || rest.length > 0) return null;
-  if (type == null && key == null) return { clusterKey };
-  if (!isPresent(type) || !isPresent(key)) return null;
-  return { clusterKey, resource: { type, key } };
-};
-
-const parseWeb = (url: string): Target | null => {
+/** @returns the resource that url opens, or null when url is not a link to one. */
+export const parse = (url: string): Target | null => {
   if (!URL.canParse(url)) return null;
   const { searchParams } = new URL(url);
   const type = searchParams.get(TYPE_PARAM);
   const key = searchParams.get(KEY_PARAM);
   if (!isPresent(type) || !isPresent(key)) return null;
-  return { resource: { type, key } };
+  return { type, key };
 };
-
-/** @returns what a desktop or web link opens, or null when url is not a link. */
-export const parse = (url: string): Target | null =>
-  url.startsWith(PREFIX) ? parseDesktop(url) : parseWeb(url);
-
-export interface Connect {
-  (clusterKey: string): Promise<Synnax>;
-}
 
 export interface HandlerParams {
   client: Synnax;

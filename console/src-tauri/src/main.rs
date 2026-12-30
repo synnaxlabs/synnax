@@ -94,7 +94,7 @@ fn main() {
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(desktop::webkit::init());
     let builder = builder.plugin(tls_proxy::plugin(&proxy));
-    builder
+    let builder = builder
         .manage(oidc::Loopback::default())
         .manage(keychain::Lock::default())
         .plugin(prevent)
@@ -106,8 +106,10 @@ fn main() {
                 let _ = win.show();
                 let _ = win.set_focus();
             }
-        }))
-        .plugin(tauri_plugin_deep_link::init())
+        }));
+    #[cfg(feature = "desktop")]
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
+    builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
@@ -128,7 +130,7 @@ fn main() {
             // The .deb registers the app's scheme in its desktop file, but an AppImage
             // installs none, so it registers the scheme itself. A host without the
             // desktop tools only loses links to the app.
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", feature = "desktop"))]
             if std::env::var_os("APPIMAGE").is_some() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 if let Err(e) = app.deep_link().register_all() {

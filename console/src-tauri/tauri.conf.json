@@ -45,7 +45,6 @@
       "requireSignedVersion": true,
       "dangerousInsecureTransportProtocol": true
     },
-    "deep-link": { "mobile": [], "desktop": { "schemes": ["synnax"] } },
     "fs": { "scopeDroppedPaths": false }
   },
   "app": {
