@@ -11,6 +11,9 @@
 
 .console-shortcut-sheet__dialog {
     --pluto-dialog-min-width: 0;
+
+    /* The default width is too narrow for two columns and a scrollbar in the smallest
+       window. */
     --pluto-dialog-max-width: calc(100vw - 8rem);
 
     /* The dialog is as wide as its columns of 46rem. One column alone is wider, so the
@@ -74,7 +77,7 @@
 
 .console-shortcut-sheet__heading,
 .console-shortcut-sheet__entry {
-    min-height: calc(13rem / 3);
+    min-height: round(4.3333rem, 1px);
     transition: opacity 0.1s ease-in-out;
 }
 

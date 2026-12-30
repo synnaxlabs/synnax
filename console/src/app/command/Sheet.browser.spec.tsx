@@ -214,11 +214,10 @@ describe("Command.Sheet", () => {
         );
         toggleSheet();
         const frame = get(".console-shortcut-sheet__dialog");
-        // A tall dialog slides up as it opens.
+        // A tall dialog moves up one frame after it opens.
         await waitFor(() =>
           expect(frame.getBoundingClientRect().bottom).toBeLessThanOrEqual(height),
         );
-        await Promise.all(frame.getAnimations().map(({ finished }) => finished));
         const dialog = frame.getBoundingClientRect();
         expect(dialog.left).toBeGreaterThanOrEqual(0);
         expect(dialog.right).toBeLessThanOrEqual(width);
@@ -267,10 +266,11 @@ describe("Command.Sheet", () => {
       );
     });
 
+    const countColumns = (): number =>
+      new Set(sections().map((el) => el.getBoundingClientRect().left)).size;
+
     it("should add columns as the list grows, up to three", async () => {
       await setSize(1400, 860);
-      const countColumns = (): number =>
-        new Set(sections().map((el) => el.getBoundingClientRect().left)).size;
       await renderSheet(<Canvas />);
       toggleSheet();
       expect(countColumns()).toEqual(1);
@@ -286,6 +286,13 @@ describe("Command.Sheet", () => {
       toggleSheet();
       const body = get(".console-shortcut-sheet__body");
       expect(body.scrollHeight).toEqual(body.clientHeight);
+    });
+
+    it("should keep two columns beside a scrollbar in the smallest window", async () => {
+      await setSize(625, 425);
+      await renderSheet(<Schematic />);
+      toggleSheet();
+      expect(countColumns()).toEqual(2);
     });
 
     it("should scroll a long list down in a short window, never across", async () => {
