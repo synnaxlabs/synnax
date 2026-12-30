@@ -48,7 +48,7 @@ Log struct extends v5.Log {
     } {
         @doc value "is the size and weight of every line of the log."
     }
-    text_color          color.Ref? {
+    text_color          color.Ref?    {
         @doc value """
             is the color of the text, a named color or a fixed color. Absent uses the
             color of the text style, or else the text color of the theme.
