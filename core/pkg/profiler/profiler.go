@@ -39,8 +39,7 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	alamos.Instrumentation
-	// Port is the port on 127.0.0.1 that the Server binds. The operating system picks
-	// one for port 0.
+	// Port is the port on 127.0.0.1 that the Server binds.
 	//
 	// [REQUIRED]
 	Port *uint16
@@ -96,9 +95,6 @@ func Open(ctx context.Context, cfgs ...Config) (*Server, error) {
 	}, nil
 }
 
-// Address returns the host and port that the Server bound.
-func (s *Server) Address() string { return s.lis.Addr().String() }
-
 // Run serves the profiles until ctx ends, and then stops the requests in flight. It
 // returns an error when it runs a second time or after Close.
 func (s *Server) Run(ctx context.Context) error {
@@ -108,7 +104,7 @@ func (s *Server) Run(ctx context.Context) error {
 	defer s.guard.End()
 	s.cfg.L.Info(
 		"serving the profiler to programs on this computer, with no login",
-		zap.String("url", "http://"+s.Address()+"/debug/pprof/"),
+		zap.String("url", "http://"+s.lis.Addr().String()+"/debug/pprof/"),
 	)
 	s.srv.BaseContext = func(net.Listener) context.Context { return ctx }
 	stopped := make(chan error, 1)

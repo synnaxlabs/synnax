@@ -156,11 +156,9 @@ var _ = Describe("Core", func() {
 	It("Should not start when its profiler does not bind", func(ctx SpecContext) {
 		occupier := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
 		DeferCleanup(occupier.Close)
+		addr, ok := occupier.Addr().(*net.TCPAddr)
 		viper.Set(start.FlagMem, true)
-		viper.Set(
-			start.FlagProfilerPort,
-			MustBeOK(occupier.Addr().(*net.TCPAddr)).Port,
-		)
+		viper.Set(start.FlagProfilerPort, MustBeOK(addr, ok).Port)
 		Expect(newCore().Run(ctx)).To(MatchError(
 			ContainSubstring("failed to bind the port of the profiler"),
 		))
