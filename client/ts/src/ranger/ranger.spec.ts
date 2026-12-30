@@ -641,7 +641,7 @@ describe("range", () => {
       expect(ValidationError.matches(refused)).toBe(true);
       if (!PathError.matchExact(refused)) throw new Error("the error has no path");
       expect(refused.path).toEqual(["0", "key"]);
-      expect(refused.error.message).toBe("foo already exists on the range");
+      expect(refused.error.message).toBe("foo already exists");
       expect(await rng.metadata.get("foo")).toEqual("bar");
     });
 

@@ -692,6 +692,9 @@ describe("queries", () => {
       await rng.metadata.create("operator", "Ada");
       fill("operator", "Grace");
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(result.current.form.get(pair.key).status.message).toBe(
+        "Operator already exists",
+      );
       expect(await rng.metadata.get("operator")).toBe("Ada");
     });
 

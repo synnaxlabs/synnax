@@ -168,7 +168,7 @@ var _ = Describe("Metadata", Ordered, func() {
 			metadata.Pair{Range: r.Key, Key: "owner", Value: "c"},
 		)
 		Expect(err).To(BeAssignableToTypeOf(validate.PathError{}))
-		Expect(err).To(MatchError("1.key: owner already exists on the range"))
+		Expect(err).To(MatchError("1.key: owner already exists"))
 	})
 
 	It("Should name the second position of a key that a request repeats", func(
@@ -180,7 +180,7 @@ var _ = Describe("Metadata", Ordered, func() {
 			ctx,
 			metadata.Pair{Range: r.Key, Key: "owner", Value: "a"},
 			metadata.Pair{Range: r.Key, Key: "owner", Value: "b"},
-		)).To(MatchError("1.key: owner already exists on the range"))
+		)).To(MatchError("1.key: owner already exists"))
 	})
 
 	It("Should reject a pair on a range that does not exist", func(ctx SpecContext) {

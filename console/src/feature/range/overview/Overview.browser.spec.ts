@@ -289,7 +289,7 @@ describe("range/overview", () => {
       for (const center of before) expect(center).toBeCloseTo(before[0], 0);
       fireEvent.change(key, { target: { value: "operator" } });
       fireEvent.keyDown(key, { key: "Enter" });
-      const text = "Key operator already exists on the range";
+      const text = "Operator already exists";
       const help = await screen.findByText(text);
       expect(key.getAttribute("aria-invalid")).toBe("true");
       expect(key.getAttribute("aria-describedby")).toBe(help.id);

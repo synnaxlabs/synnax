@@ -59,11 +59,7 @@ func keyTaken(err error, pairs []Pair) error {
 		return err
 	}
 	return validate.PathedError(
-		validate.WithCause(
-			err,
-			"%s already exists on the range",
-			pairs[clash.Index].Key,
-		),
+		validate.WithCause(err, "%s already exists", pairs[clash.Index].Key),
 		strconv.Itoa(clash.Index),
 		"key",
 	)
