@@ -43,7 +43,7 @@ func (s *Service) newStorage(
 	gated Config,
 	leased leasedChannels,
 ) (StreamWriter, PickedClocks, error) {
-	releaseStored, err := s.claims.hold(ctx, hold{cfg.ControlSubject, cfg.Keys})
+	releaseStored, err := s.claims.hold(ctx, holdOf(cfg))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -55,6 +55,10 @@ func (s *Service) newStorage(
 		return nil, nil, err
 	}
 	cfg.DataTypes = dataTypes(cfg, channels)
+	if err = nameUnits(cfg, channels); err != nil {
+		releaseStored()
+		return nil, nil, err
+	}
 	source, err := s.timeSource(ctx, cfg.TimeOf)
 	if err != nil {
 		releaseStored()
@@ -241,14 +245,17 @@ func (s *Service) storedRecords(
 	ctx context.Context,
 	keys channel.Keys,
 ) ([]channel.Channel, error) {
-	stored, virtual, err := s.resolve(ctx, keys)
+	r, err := s.resolve(ctx, keys)
 	if err != nil {
 		return nil, err
 	}
-	if len(virtual) > 0 {
-		return nil, channel.Error{Key: virtual[0].Key(), Err: cesium.ErrChannelNotFound}
+	if len(r.virtual) > 0 {
+		return nil, channel.Error{
+			Key: r.virtual[0].Key(),
+			Err: cesium.ErrChannelNotFound,
+		}
 	}
-	return stored, nil
+	return r.stored, nil
 }
 
 // groupsOf maps each of channels to the first channel of its group. Each time group of

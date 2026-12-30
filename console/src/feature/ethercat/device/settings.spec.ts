@@ -68,7 +68,7 @@ describe("Settings", () => {
       expect(notes).toEqual([
         {
           ...EXCITATION,
-          message: "Excitation voltage changed from 12.000228 V to 12 V.",
+          message: "Excitation voltage changed from 12.000228 V to 12 V",
         },
       ]);
     });
@@ -142,7 +142,7 @@ describe("Settings", () => {
       const bipolar = Settings.set(excitation, unipolar.values, POLARITY, 1);
       expect(voltageOf(bipolar)).toBe(12);
       expect(bipolar.notes).toEqual([
-        { ...EXCITATION, message: "Excitation voltage changed from 24 V to 12 V." },
+        { ...EXCITATION, message: "Excitation voltage changed from 24 V to 12 V" },
       ]);
     });
 
@@ -151,7 +151,7 @@ describe("Settings", () => {
       const bipolar = Settings.set(excitation, unipolar.values, POLARITY, 1);
       expect(voltageOf(bipolar)).toBe(12);
       expect(bipolar.notes).toEqual([
-        { ...EXCITATION, message: "Excitation voltage changed from 13.3 V to 12 V." },
+        { ...EXCITATION, message: "Excitation voltage changed from 13.3 V to 12 V" },
       ]);
     });
 
@@ -160,7 +160,7 @@ describe("Settings", () => {
       const bipolar = Settings.set(held, [], POLARITY, 1);
       expect(voltageOf(bipolar)).toBe(12);
       expect(bipolar.notes).toEqual([
-        { ...EXCITATION, message: "Excitation voltage changed from 24 V to 12 V." },
+        { ...EXCITATION, message: "Excitation voltage changed from 24 V to 12 V" },
       ]);
     });
 
@@ -215,7 +215,23 @@ describe("Settings", () => {
       const bridge = Settings.set(fields, [], MEASUREMENT, 6).values;
       const high = Settings.set(fields, bridge, EXCITATION, 30).values;
       expect(Settings.check(channel, high)).toEqual([
-        { ...EXCITATION, message: "Excitation voltage must be from 0 to 24 V." },
+        { ...EXCITATION, message: "Excitation voltage must be from 0 to 24 V" },
+      ]);
+    });
+
+    it.each([
+      { limits: { min: 5, max: undefined }, value: 4, text: "at least 5 V" },
+      { limits: { min: undefined, max: 24 }, value: 30, text: "at most 24 V" },
+    ])("should name the only limit of a field: $text", ({ limits, value, text }) => {
+      const settings = fields.map((f) =>
+        sameAddress(f, EXCITATION) ? { ...f, ...limits } : f,
+      );
+      const values = [
+        { ...MEASUREMENT, value: 6 },
+        { ...EXCITATION, value },
+      ];
+      expect(Settings.check({ ...channel, settings }, values)).toEqual([
+        { ...EXCITATION, message: `Excitation voltage must be ${text}` },
       ]);
     });
 
