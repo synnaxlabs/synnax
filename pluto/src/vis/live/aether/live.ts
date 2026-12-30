@@ -83,12 +83,16 @@ export class Live<V extends number | string, S extends State = State> {
       () => this.requestor.current("data"),
     );
     prev?.stopListening();
-    let last: { look: number | string; deleted: boolean } | undefined;
+    let last: { look: number | string; unit?: string; deleted: boolean } | undefined;
     this.stopListening = this.source.onChange(() => {
       this.staleness.received();
-      const { data, status } = this.source.value();
-      const next = { look: look(data), deleted: status === telem.DELETED_STATUS };
-      if (Object.is(next.look, last?.look) && next.deleted === last?.deleted) {
+      const { data, unit, status } = this.source.value();
+      const next = { look: look(data), unit, deleted: status === telem.DELETED_STATUS };
+      if (
+        Object.is(next.look, last?.look) &&
+        next.unit === last?.unit &&
+        next.deleted === last?.deleted
+      ) {
         onRepeat?.(data);
         return;
       }

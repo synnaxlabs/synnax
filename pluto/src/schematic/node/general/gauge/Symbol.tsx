@@ -22,6 +22,7 @@ import { Gauge } from "@/schematic/node/general/gauge/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { Gauge as BaseGauge } from "@/vis/gauge";
+import { Readout } from "@/vis/readout";
 
 const GAUGE_DIMENSIONS: Record<text.Level, dimensions.Dimensions> = {
   h1: dimensions.construct(220),
@@ -60,10 +61,10 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
     faded,
     aetherKey: nodeKey,
     box: box.construct(position ?? xy.ZERO, dims),
-    telem: telem.streamChannelValue({ channel, rollingAverage }),
+    telem: telem.streamChannelValue({ channel, rollingAverage, units }),
     color: resolve(strokeColor),
     level,
-    units,
+    units: Readout.useUnit(channel, units).unit,
     bounds,
     precision,
     notation,

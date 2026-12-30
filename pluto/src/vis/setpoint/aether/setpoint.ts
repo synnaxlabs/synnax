@@ -53,8 +53,9 @@ export class Setpoint
   }
 
   private updateValue(): void {
-    const v = this.internal.source.value().data;
-    const next = Number.isNaN(v) ? null : v;
+    const { data, mismatched } = this.internal.source.value();
+    // A person would read a number in another unit as one in the unit of the field.
+    const next = Number.isNaN(data) || mismatched === true ? null : data;
     if (next !== this.state.value) this.setState((p) => ({ ...p, value: next }));
   }
 

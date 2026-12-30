@@ -22,11 +22,12 @@ import { Shell } from "@/schematic/node/common/shell";
 import { Scale } from "@/schematic/node/general/scale/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
+import { Readout } from "@/vis/readout";
 import { Scale as VisScale } from "@/vis/scale";
 
 export const Symbol = (props: NodeProps<schematic.ScaleNodeConfig>): ReactElement => {
   const { nodeKey, position, onConfigChange, config } = props;
-  const { dimensions: dims, orientation, channel, rollingAverage } = config;
+  const { dimensions: dims, orientation, channel, rollingAverage, units } = config;
   const dir = location.direction(orientation);
   // The configured dimensions are the bar's own. The ticks live beside it, so the
   // symbol takes the gutter on top of them.
@@ -40,7 +41,8 @@ export const Symbol = (props: NodeProps<schematic.ScaleNodeConfig>): ReactElemen
   const { stale, received } = VisScale.use({
     faded,
     ...vis,
-    telem: telem.streamChannelValue({ channel, rollingAverage }),
+    units: Readout.useUnit(channel, units).unit,
+    telem: telem.streamChannelValue({ channel, rollingAverage, units }),
     aetherKey: nodeKey,
     box: box.construct(position ?? xy.ZERO, outer),
     direction: dir,

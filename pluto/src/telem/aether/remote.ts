@@ -27,11 +27,12 @@ import {
   narrow,
   primitive,
   resolveWindow,
-  type Series,
+  Series,
   staticWindow,
   sync,
   TimeRange,
   TimeStamp,
+  unit,
   windowZ,
 } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -154,6 +155,8 @@ interface Converted<V> {
   series: Series;
   length: number;
   value: V;
+  /** The unit of the sample, empty when it has none. */
+  unit: string;
 }
 
 // The points a line draws before a read gives its own.
@@ -311,6 +314,11 @@ abstract class ChannelValue<V, P extends z.ZodType<StreamChannelValueProps>>
   /** Takes each value that listeners are about to hear of. */
   protected arrive(_value: V, _appended?: number): void {}
 
+  /** The unit of the newest sample. Undefined while there is none. */
+  protected get recordedUnit(): string | undefined {
+    return this.converted?.unit;
+  }
+
   value(): Result<V> {
     if (primitive.isZero(this.props.channel)) return success(this.empty);
     const snapshot = this.read();
@@ -354,32 +362,46 @@ abstract class ChannelValue<V, P extends z.ZodType<StreamChannelValueProps>>
     }
     const prev = this.converted;
     if (prev?.series === last && prev.length === last.length) return;
-    this.converted = { series: last, length: last.length, value: this.convert(last) };
+    this.converted = {
+      series: last,
+      length: last.length,
+      value: this.convert(last),
+      unit: unit.measures(last.dataType) ? last.unit : "",
+    };
   }
 }
 
 const channelNumberPropsZ = streamChannelValuePropsZ.extend({
   /** How many of the last samples to average. Below 2, the newest sample shows. */
   rollingAverage: z.number().default(1),
+  /**
+   * The unit to show the number in. Empty, or text that names no unit, keeps the unit
+   * of the sample.
+   */
+  units: z.string().default(""),
 });
 
 /**
  * A source of the newest sample of a channel as a number, or of the average of its last
  * samples. A boolean reads as 0 or 1, an int64 as its nearest number, and bytes as the
- * number that their text spells.
+ * number that their text spells. It converts by the unit of the samples, never by the
+ * unit on the channel, which can change before the samples do.
  */
 class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
   static readonly TYPE = "stream-channel-value";
   schema = channelNumberPropsZ;
   protected readonly empty = NaN;
 
-  // The last samples that arrived. A NaN enters like any other, so the average reports
-  // it until it leaves.
+  // The last samples that arrived, in windowUnit. A NaN enters like any other, so the
+  // average reports it until it leaves.
   private readonly window: number[] = [];
+  private windowUnit?: string;
   // The appended count of the newest sample in window.
   private counted?: number;
+  // The last answer of show, and what it was for.
+  private shown?: { recorded: string; asked: string; result: unit.Shown };
 
-  /** Takes a new average in place. */
+  /** Takes a new average or unit in place. */
   update(props: unknown): boolean {
     const next = this.parseProps(props);
     if (next.channel !== this.props.channel) return false;
@@ -390,9 +412,28 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
 
   override value(): Result<number> {
     const result = super.value();
-    if (this.props.rollingAverage < 2 || isNaN(result.data) || this.window.length === 0)
-      return result;
-    return { ...result, data: math.mean(this.window) };
+    const { recordedUnit: recorded, window } = this;
+    if (recorded == null) return result;
+    if (
+      this.props.rollingAverage > 1 &&
+      window.length > 0 &&
+      this.windowUnit === recorded &&
+      !isNaN(result.data)
+    )
+      result.data = math.mean(window);
+    const { unit, conversion, mismatched } = this.show(recorded);
+    if (conversion != null) result.data = conversion.value(result.data);
+    result.unit = unit;
+    result.converted = conversion != null;
+    result.mismatched = mismatched;
+    return result;
+  }
+
+  private show(recorded: string): unit.Shown {
+    const { units: asked } = this.props;
+    if (this.shown?.recorded !== recorded || this.shown.asked !== asked)
+      this.shown = { recorded, asked, result: unit.show(recorded, asked) };
+    return this.shown.result;
   }
 
   protected convert(series: Series): number {
@@ -405,6 +446,9 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
 
   // A rewrite of the newest sample keeps the appended count, and adds no sample.
   protected override arrive(value: number, appended?: number): void {
+    // Numbers in two units have no average.
+    if (this.recordedUnit !== this.windowUnit) this.clearWindow();
+    this.windowUnit = this.recordedUnit;
     if (appended != null) {
       if (this.counted != null && appended <= this.counted) return;
       this.counted = appended;
@@ -415,6 +459,10 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
 
   protected override clear(): void {
     super.clear();
+    this.clearWindow();
+  }
+
+  private clearWindow(): void {
     this.window.length = 0;
     this.counted = undefined;
   }
@@ -492,9 +540,42 @@ const channelPointsPropsZ = z.object({
   /** A fixed range, or a span that ends at the newest sample. */
   window: windowZ,
   aggregation: aggregationZ,
+  /** The unit to serve the points in. Empty serves them as they were recorded. */
+  units: z.string().default(""),
 });
 
 export type ChannelPointsProps = z.input<typeof channelPointsPropsZ>;
+
+// Returns the points of a snapshot in one unit. Points in a unit that does not convert
+// to it are left out, and points with no unit stay as they are.
+const inUnit = (
+  { series, time }: Pick<framer.Snapshot, "series" | "time">,
+  units: string,
+): Pick<framer.Snapshot, "series" | "time"> => {
+  const shown = series.series.map((s) => unit.show(s.unit, units));
+  if (shown.every(({ conversion, mismatched }) => conversion == null && !mismatched))
+    return { series, time };
+  const [converted, stamps]: [Series[], Series[]] = [[], []];
+  series.series.forEach((s, i) => {
+    const { conversion, mismatched, unit: to } = shown[i];
+    if (mismatched) return;
+    if (time != null) stamps.push(time.series[i]);
+    converted.push(
+      conversion == null
+        ? s
+        : new Series({
+            data: (s.data as Float64Array).map((v) => conversion.value(v)),
+            dataType: DataType.FLOAT64,
+            timeRange: s.timeRange,
+            unit: to,
+          }),
+    );
+  });
+  return {
+    series: new MultiSeries(converted),
+    time: time == null ? undefined : new MultiSeries(stamps),
+  };
+};
 
 /**
  * A series source that serves a channel across its window as about the points that
@@ -510,7 +591,7 @@ class ChannelPoints
 
   private count = DEFAULT_POINTS;
 
-  /** Takes a new window or aggregation in place. The points held serve until then. */
+  /** Takes a new window, aggregation, or unit in place. */
   update(props: unknown): boolean {
     const next = this.parseProps(props);
     if (next.channel !== this.props.channel) return false;
@@ -530,8 +611,9 @@ class ChannelPoints
     if (primitive.isZero(this.props.channel)) return success(empty);
     const snapshot = this.read();
     if (snapshot == null) return { data: empty, status: this.pending };
-    const { series, time, status, end } = snapshot;
-    const { aggregation } = this.props;
+    const { status, end } = snapshot;
+    const { aggregation, units } = this.props;
+    const { series, time } = inUnit(snapshot, units);
     return { data: [series.bounds, series], time, status, end, aggregation };
   }
 

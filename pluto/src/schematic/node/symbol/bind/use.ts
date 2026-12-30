@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
-
 import { Channel } from "@/channel";
 import type { Custom } from "@/schematic/node/common/custom";
 import {
   channels,
+  type ChannelTarget,
   commanded,
   read,
   sinks,
@@ -27,18 +26,18 @@ export interface UseProps extends Pick<
 > {
   states: Sourced[];
   /** commands are the channels that the commands of the symbol write. */
-  commands?: channel.Key[];
+  commands?: ChannelTarget[];
 }
 
 export interface UseReturn extends Pick<SymbolNode.UseReturn, "set"> {
   readings: Custom.Readings;
-  /** commanded holds the newest value on each command channel, by its key. */
+  /** commanded holds the newest value of each command target, by its key. */
   commanded: Record<string, number>;
   /** deleted is whether the Core deleted a channel that the symbol reads or writes. */
   deleted: boolean;
 }
 
-const NO_COMMANDS: channel.Key[] = [];
+const NO_COMMANDS: ChannelTarget[] = [];
 
 /** @returns what the channels bound to a symbol read, and a write to its commands. */
 export const use = ({
@@ -48,10 +47,13 @@ export const use = ({
 }: UseProps): UseReturn => {
   const { readings, set } = SymbolNode.use({
     ...rest,
-    sources: sources(channels(states)),
+    sources: sources(states),
     sinks: sinks(commands),
   });
-  const deleted = Channel.useAnyDeleted([...channels(states), ...commands]);
+  const deleted = Channel.useAnyDeleted([
+    ...channels(states),
+    ...commands.map(({ channel }) => channel),
+  ]);
   return {
     readings: read(states, readings),
     commanded: commanded(states, readings),

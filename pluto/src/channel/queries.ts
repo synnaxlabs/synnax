@@ -26,6 +26,7 @@ import {
   primitive,
   scheduler,
   TimeSpan,
+  unit,
   verbs,
 } from "@synnaxlabs/x";
 import { useEffect } from "react";
@@ -161,6 +162,11 @@ export const useResultCalculation = createResultSelector(
 export const useResultDataType = createResultSelector(
   ({ dataType }) => dataType,
   (a, b) => a.equals(b),
+);
+
+/** The unit of the numbers in the channel, empty when it has none. */
+export const useResultUnit = createResultSelector((ch) =>
+  unit.measures(ch.dataType) ? ch.unit : "",
 );
 
 /**

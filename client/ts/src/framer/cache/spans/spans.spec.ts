@@ -37,13 +37,14 @@ const range = (from: number, to: number): TimeRange =>
   new TimeRange(START.add(TimeSpan.seconds(from)), START.add(TimeSpan.seconds(to)));
 
 const valuesOf = (spans: cacheSpans.Spans): number[] =>
-  Array.from(spans.points().series.data as Float64Array);
+  spans.points().flatMap(({ series }) => Array.from(series.data as Float64Array));
 
 const secondsOf = (spans: cacheSpans.Spans): number[] =>
-  Array.from(
-    spans.points().time.data as BigInt64Array,
-    (t) => Number(t - START.valueOf()) / 1e9,
-  );
+  spans
+    .points()
+    .flatMap(({ time }) =>
+      Array.from(time.data as BigInt64Array, (t) => Number(t - START.valueOf()) / 1e9),
+    );
 
 // Ten spans of 1 s that end at the newest sample.
 const create = (props: Partial<cacheSpans.SpansProps> = {}): cacheSpans.Spans =>
