@@ -94,6 +94,8 @@ export interface ContextValue<Z extends z.ZodType = z.ZodType> {
   validate: (path?: deep.Target<unknown>) => boolean;
   validateAsync: (path?: deep.Target<unknown>) => Promise<boolean>;
   has: (path: deep.Target<unknown>) => boolean;
+  /** Makes the field show its saved value in place of {@link FieldState.draft}. */
+  clearDraft: (path: deep.Target<unknown>) => void;
   setStatus: (path: deep.Target<unknown>, status: Status.Crude) => void;
   /** Clears the status at the path, leaving the statuses at other paths. */
   clearStatus: (path: deep.Target<unknown>) => void;

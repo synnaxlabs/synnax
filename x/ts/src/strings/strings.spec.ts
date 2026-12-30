@@ -134,6 +134,21 @@ describe("trimPrefix", () => {
     expect(strings.trimPrefix("123abc", "123")).toBe("abc"));
 });
 
+describe("trimSpace", () => {
+  it.each([
+    ["  Hot fire ", "Hot fire"],
+    ["\tHot fire\r\n", "Hot fire"],
+    ["\u00A0Hot fire\u2003", "Hot fire"],
+    ["Hot fire\u0085", "Hot fire"],
+    ["\uFEFFHot fire", "\uFEFFHot fire"],
+    ["Hot  fire", "Hot  fire"],
+    [" \t\u00A0\u0085", ""],
+    ["", ""],
+  ])("should trim %j to %j", (value, expected) =>
+    expect(strings.trimSpace(value)).toBe(expected),
+  );
+});
+
 describe("escapeHTML", () => {
   it("should escape ampersands", () =>
     expect(strings.escapeHTML("a&b")).toBe("a&amp;b"));

@@ -218,6 +218,11 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
     if (hasTouched !== prevHasTouched) onHasTouchedRef.current?.(hasTouched);
   };
 
+  const clearDraft: ContextValue["clearDraft"] = (path) => {
+    ref.current.clearDraft(String(path));
+    ref.current.notify();
+  };
+
   const clearStatus: ContextValue["clearStatus"] = (path) => {
     ref.current.clearStatus(String(path));
     ref.current.notify();
@@ -304,6 +309,7 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
     insert,
     move,
     batch,
+    clearDraft,
     setStatus,
     clearStatus,
     clearStatuses,
