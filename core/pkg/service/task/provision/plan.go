@@ -171,7 +171,7 @@ func checkKeys(steps []step) error {
 			err := errors.Wrapf(
 				validate.ErrValidation,
 				"%s and %s have the same key, so neither can get a new channel. Remove "+
-					"both, add them again with the channels they had, then deploy the task",
+					"both, add them again with the channels they had, then deploy the task.",
 				entryName(other),
 				entryName(st),
 			)
@@ -210,7 +210,7 @@ func checkShared(steps []step) error {
 		err := errors.Wrapf(
 			validate.ErrValidation,
 			"%s and %s both use channel %s. Give each its own channel, or switch one "+
-				"off, then deploy the task",
+				"off, then deploy the task.",
 			other.Entry,
 			s.Entry,
 			st.channel.Name,
@@ -248,7 +248,7 @@ func checkTypes(steps []step) error {
 		errs = append(errs, slotError(errors.Wrapf(
 			validate.ErrValidation,
 			"channel %s holds %s, but %s needs %s. Pick another channel or New channel, "+
-				"then deploy the task",
+				"then deploy the task.",
 			st.channel.Name,
 			st.channel.DataType,
 			st.slot.Entry,

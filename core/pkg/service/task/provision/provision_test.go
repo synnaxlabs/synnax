@@ -863,7 +863,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring(
 						"channel "+ch.Name+" holds "+string(ch.DataType)+", but "+
 							reason+". Pick another channel or New channel, then "+
-							"deploy the task",
+							"deploy the task.",
 					)),
 				))
 				Expect(retrieveChannel(ctx, ch.Key())).To(Equal(ch))

@@ -1574,7 +1574,7 @@ var _ = Describe("Edge task", func() {
 					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel temp_cmd does not exist. " +
-							"Create it, then set its key"
+							"Create it, then set its key."
 				},
 			),
 			Entry("a command channel of a type that the tag does not fit",

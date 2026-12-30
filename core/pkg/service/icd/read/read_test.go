@@ -348,7 +348,7 @@ var _ = Describe("Read", func() {
 				}, icds, nil, testutil.KeepAt("reads.0."))).To(MatchError(
 					"reads.1.messages.0.bindings.0.channel: " + name +
 						" and field temp of message Status both use channel value. " +
-						"Give each its own channel",
+						"Give each its own channel.",
 				))
 			},
 			Entry("from its message", icd.ReadMessage{
@@ -431,7 +431,7 @@ var _ = Describe("Read", func() {
 				MatchError(
 					"reads.0.messages.0.bindings.1.channel: field ts of message "+
 						"Status and field sent of message Status both use channel time. "+
-						"Give each its own channel",
+						"Give each its own channel.",
 				),
 			))
 		})
@@ -536,7 +536,7 @@ var _ = Describe("Read", func() {
 					saving(bind(temp, valueKey), valueKey),
 					"field temp of message Status and raw readings of field temp of "+
 						"message Status both use channel value. Give each its own "+
-						"channel",
+						"channel.",
 				),
 			)
 
@@ -550,7 +550,7 @@ var _ = Describe("Read", func() {
 				)))).To(MatchError(
 					"reads.0.messages.0.bindings.1.channel: raw readings of field temp " +
 						"of message Status and field ticks of message Status both use " +
-						"channel level. Give each its own channel",
+						"channel level. Give each its own channel.",
 				))
 			})
 
@@ -561,7 +561,7 @@ var _ = Describe("Read", func() {
 					status, bind(temp, valueKey), bind(temp, valueKey),
 				)))).To(MatchError(
 					"reads.0.messages.0.bindings.1.channel: Two entries for field temp " +
-						"of message Status use channel value. Give each its own channel",
+						"of message Status use channel value. Give each its own channel.",
 				))
 			})
 
@@ -577,7 +577,7 @@ var _ = Describe("Read", func() {
 				}, both, nil, nil)).To(MatchError(
 					"reads.1.messages.0.bindings.0.channel: field temp of message " +
 						"Status of ICD Plant and field temp of message Status of ICD " +
-						"Pump both use channel value. Give each its own channel",
+						"Pump both use channel value. Give each its own channel.",
 				))
 			})
 
@@ -856,7 +856,7 @@ var _ = Describe("Read", func() {
 					ctx, readAt(0, plant.Key, rm), readAt(1, plant.Key, rm),
 				)).To(MatchError(
 					"reads.1.messages.0.bindings.0.channel: Two entries for field temp " +
-						"of message Status use channel value. Give each its own channel",
+						"of message Status use channel value. Give each its own channel.",
 				))
 			})
 		})
@@ -940,7 +940,7 @@ var _ = Describe("Read", func() {
 				Expect(c.Tag(tagAt("a", valueKey), takes)).To(Succeed())
 				Expect(c.Tag(tagAt("b", valueKey), takes)).To(MatchError(
 					"b.channel: tag a and tag b both use channel value. Give each its " +
-						"own channel",
+						"own channel.",
 				))
 			})
 
@@ -951,7 +951,7 @@ var _ = Describe("Read", func() {
 				Expect(c.Tag(tagAt("a", 99), takes)).To(Succeed())
 				Expect(c.Tag(tagAt("b", 99), takes)).To(MatchError(
 					"b.channel: tag a and tag b both use a channel that does not " +
-						"exist. Give each its own channel",
+						"exist. Give each its own channel.",
 				))
 			})
 
@@ -1008,7 +1008,7 @@ var _ = Describe("Read", func() {
 				),
 				Entry("Should not be the channel of the tag", valueKey, valueKey,
 					"a.raw.channel: tag a and raw readings of tag a both use channel "+
-						"value. Give each its own channel",
+						"value. Give each its own channel.",
 				),
 				Entry("Should be virtual when the channel of the tag is",
 					liveKey, valueKey,
@@ -1024,7 +1024,7 @@ var _ = Describe("Read", func() {
 				c := MustSucceed(checker(ctx, rd))
 				Expect(c.Tag(tagAt("tag", valueKey), takes)).To(MatchError(
 					"tag.channel: field temp of message Status and tag tag both use " +
-						"channel value. Give each its own channel",
+						"channel value. Give each its own channel.",
 				))
 			})
 		})
