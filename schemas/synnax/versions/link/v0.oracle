@@ -58,18 +58,18 @@ Route union on type {
 }
 
 State enum {
-    disconnected = "disconnected" {
+    disconnected  = "disconnected" {
         @doc value "is a link that cannot reach the other Core or was refused by it."
     }
-    connected    = "connected" {
+    connected     = "connected" {
         @doc value "is a link that is up."
     }
-    shut_down    = "shut_down" {
+    shut_down     = "shut_down" {
         @doc value """
             is a link whose other Core said that it shuts down, and has not come back.
         """
     }
-    connecting   = "connecting" {
+    connecting    = "connecting" {
         @doc value """
             is a link that this Core opens and has not tried yet since it started, or
             since the route or the secret of the link is new.
