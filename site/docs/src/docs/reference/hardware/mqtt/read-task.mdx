@@ -590,11 +590,15 @@ with, and its task tab shows **Redeploy**. To read with the new format,
 [redeploy the task](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task).
 In Python and TypeScript, call `task.start()` again.
 
-An edit can give a field a type that its channel cannot hold. **Redeploy** in the task
-tab keeps the channel and changes its data type. In code, configure the task again.
-Until then, a start fails with **Failed to configure task**. In Python, `task.start()`
-raises that error. In TypeScript, `task.start()` does not wait for the result, so read
-the error from the status of the task. See [troubleshooting](#troubleshooting).
+An edit can give a field a type that its channel cannot hold. When the field and its
+channel both hold numbers, **Redeploy** in the task tab keeps the channel and changes
+its data type. Any other change, such as a number that becomes text, makes **Redeploy**
+fail. Set the **Channel** of the field to another channel or to **Create channel**, then
+redeploy. In code, configure the task again, with another channel or none for such a
+field. Until then, a start fails with **Failed to configure task**. In Python,
+`task.start()` raises that error. In TypeScript, `task.start()` does not wait for the
+result, so read the error from the status of the task. See
+[troubleshooting](#troubleshooting).
 
 <Divider.Divider x />
 
@@ -731,8 +735,9 @@ or an **Offset** needs a float channel.
 <Problem.Fix>
 
 Change the **Type** of the field, or read it into a channel of a data type that fits.
-See [types](/reference/hardware/icds/reference#types). After an edit of the type,
-**Redeploy** in the Console keeps the channel and changes its data type.
+See [types](/reference/hardware/icds/reference#types). When the field and its channel
+both hold numbers, **Redeploy** in the Console keeps the channel and changes its data
+type.
 
 </Problem.Fix>
 </Problem.Item>

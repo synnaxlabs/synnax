@@ -142,7 +142,7 @@ var _ = Describe("Secrets key reset", func() {
 			Where(user.MatchRootUser(true)).
 			Entry(&rootUser).
 			Exec(ctx, n.DB)).To(Succeed())
-		h := MustSucceed(l.Password.Hash(alice.Password))
+		h := MustSucceed(l.Password.Hash(ctx, alice.Password))
 		rk := rack.Rack{
 			Name:         "Plant rack",
 			Integrations: []rack.Integration{broker.Integration},

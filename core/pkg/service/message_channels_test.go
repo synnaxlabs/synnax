@@ -666,7 +666,9 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			})).To(MatchError(And(
 				HavePrefix("config.targets.0.message.bindings.0.channel: "),
 				ContainSubstring("holds int64, but field level of message Set"),
-				ContainSubstring("needs float64. Pick another channel or Create channel"),
+				ContainSubstring(
+					"needs float64. Pick another channel or Create channel",
+				),
 			)))
 			Expect(retrieve(ctx, held.Key())).To(Equal(held))
 		},
