@@ -823,8 +823,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				return svc.NewWriter(tx).SyncKinds(ctx, key)
 			})
 		},
-		// No writer with units and no API call runs before the schematics and tables
-		// are open.
+		// No writer with units, no heal, and no API call runs before the schematics and
+		// tables are open.
 		FirstUnits: func(
 			ctx context.Context,
 			tx gorp.Tx,
