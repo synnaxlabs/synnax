@@ -23,6 +23,18 @@ const load = async (): Promise<typeof Runtime> => {
   return (await import("@/session/runtime")).Runtime;
 };
 
+describe("Runtime.PROGRAM_NAME", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [false, "Synnax Console"],
+    [true, "Synnax Desktop"],
+  ])("should follow the program, with DESKTOP %s", async (desktop, name) => {
+    vi.stubGlobal("DESKTOP", desktop);
+    expect((await load()).PROGRAM_NAME).toBe(name);
+  });
+});
+
 describe("Runtime.CORE_SELECTABLE", () => {
   afterEach(() => {
     tauri.value = false;
@@ -43,18 +55,6 @@ describe("Runtime.CORE_SELECTABLE", () => {
     vi.stubGlobal("IS_DEV", false);
     tauri.value = true;
     expect((await load()).CORE_SELECTABLE).toBe(true);
-  });
-});
-
-describe("Runtime.PROGRAM_NAME", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it.each([
-    [false, "Synnax Console"],
-    [true, "Synnax Desktop"],
-  ])("should follow the program, with DESKTOP %s", async (desktop, name) => {
-    vi.stubGlobal("DESKTOP", desktop);
-    expect((await load()).PROGRAM_NAME).toBe(name);
   });
 });
 
