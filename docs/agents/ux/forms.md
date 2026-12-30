@@ -89,6 +89,8 @@ keeps the select.
   validation message teaches a strict format ("Must be host:port, for example
   localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
   their placeholders.
+- The description of a status, such as a notification, keeps its period, also after one
+  sentence. See `../status.md`.
 - Fields that belong together share a row: host and port, username and password, the
   timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
   `Form.Sections`. Its first label stays in the label column, and its later fields line
