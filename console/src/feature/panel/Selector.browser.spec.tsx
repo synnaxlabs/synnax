@@ -713,9 +713,10 @@ describe("Panel.Selector", () => {
       const draft = await createProjectPanel(proj.key, { name: "draft", owner });
       const other = await createProjectPanel(proj.key, { name: "other", owner });
       await renderStrip([draft, other], proj.key, { width: 140 });
-      hover(screen.getByText(draft.name));
+      const text = screen.getByText(draft.name);
+      hover(text);
       expect(await screen.findByRole("tooltip")).toBeTruthy();
-      fireEvent.contextMenu(screen.getByText(draft.name));
+      fireEvent.contextMenu(text);
       fireEvent.click(await screen.findByText("Rename"));
       const field = await awaitTextEditingElement();
       await act(async () => commitTextEdit(field, other.name));
