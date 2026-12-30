@@ -27,7 +27,7 @@ versions=(5.8.3 5.9.3 6.0.3 7.0.2 7.1.2)
 
 if [ "${1:-}" = --window ]; then
     # The window of a minor starts at its first stable release.
-    curl -fsS https://registry.npmjs.org/typescript | node -e '
+    curl -fsS --retry 5 https://registry.npmjs.org/typescript | node -e '
 const time = JSON.parse(require("fs").readFileSync(0)).time;
 const start = new Date();
 start.setUTCFullYear(start.getUTCFullYear() - 2);
