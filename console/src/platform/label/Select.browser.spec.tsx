@@ -127,7 +127,7 @@ describe("Label.Select", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     const { rerender } = render(renderField([createdBefore.key]), { wrapper });
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
-    fireEvent.click(await screen.findByText("New label"));
+    fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
     fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },
@@ -156,7 +156,7 @@ describe("Label.Select", () => {
     );
     // A trigger that holds labels opens through its add button.
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
-    fireEvent.click(await screen.findByText("New label"));
+    fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
     fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },

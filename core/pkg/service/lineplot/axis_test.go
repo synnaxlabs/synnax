@@ -17,15 +17,19 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Axis actions", func() {
-	var plot lineplot.LinePlot
+	var (
+		plot  lineplot.LinePlot
+		large = texttestutil.Fixed(27, 600)
+		red   = fixed("#ff0000")
+	)
 	BeforeEach(func() { plot = defaults.Fill(lineplot.LinePlot{Name: "axes"}) })
 
 	It("Should set the label layout of the x1 axis", func() {
@@ -37,14 +41,20 @@ var _ = Describe("Axis actions", func() {
 					LabelDirection: spatial.DirectionY,
 				},
 			),
-			lineplot.NewSetAxisLabelLevelAction(lineplot.SetAxisLabelLevelPayload{
+			lineplot.NewSetAxisLabelStyleAction(lineplot.SetAxisLabelStylePayload{
 				Key:        lineplot.AxisKeyX1,
-				LabelLevel: text.LevelH2,
+				LabelStyle: large,
+			}),
+			lineplot.NewSetAxisLabelColorAction(lineplot.SetAxisLabelColorPayload{
+				Key:        lineplot.AxisKeyX1,
+				LabelColor: red,
 			}),
 		))
 		Expect(res.Axes.X1.LabelDirection).To(Equal(spatial.DirectionY))
-		Expect(res.Axes.X1.LabelLevel).To(Equal(text.LevelH2))
-		Expect(res.Axes.Y1.LabelLevel).To(Equal(plot.Axes.Y1.LabelLevel))
+		Expect(res.Axes.X1.LabelStyle).To(Equal(large))
+		Expect(res.Axes.X1.LabelColor).To(Equal(red))
+		Expect(res.Axes.Y1.LabelStyle).To(Equal(plot.Axes.Y1.LabelStyle))
+		Expect(res.Axes.Y1.LabelColor).To(BeNil())
 	})
 
 	It("Should set the label layout of a y axis", func() {
@@ -62,14 +72,19 @@ var _ = Describe("Axis actions", func() {
 					LabelDirection: spatial.DirectionY,
 				},
 			),
-			lineplot.NewSetAxisLabelLevelAction(lineplot.SetAxisLabelLevelPayload{
+			lineplot.NewSetAxisLabelStyleAction(lineplot.SetAxisLabelStylePayload{
 				Key:        lineplot.AxisKeyY4,
-				LabelLevel: text.LevelH2,
+				LabelStyle: large,
+			}),
+			lineplot.NewSetAxisLabelColorAction(lineplot.SetAxisLabelColorPayload{
+				Key:        lineplot.AxisKeyY4,
+				LabelColor: red,
 			}),
 		))
 		Expect(res.Axes.Y2.LabelDirection).To(Equal(spatial.DirectionY))
 		Expect(res.Axes.Y3.LabelDirection).To(Equal(spatial.DirectionY))
-		Expect(res.Axes.Y4.LabelLevel).To(Equal(text.LevelH2))
+		Expect(res.Axes.Y4.LabelStyle).To(Equal(large))
+		Expect(res.Axes.Y4.LabelColor).To(Equal(red))
 	})
 
 	unknown := lineplot.AxisKey("x2")
@@ -86,8 +101,11 @@ var _ = Describe("Axis actions", func() {
 		Entry("on a label direction", lineplot.NewSetAxisLabelDirectionAction(
 			lineplot.SetAxisLabelDirectionPayload{Key: unknown},
 		)),
-		Entry("on a label level", lineplot.NewSetAxisLabelLevelAction(
-			lineplot.SetAxisLabelLevelPayload{Key: unknown},
+		Entry("on a label style", lineplot.NewSetAxisLabelStyleAction(
+			lineplot.SetAxisLabelStylePayload{Key: unknown},
+		)),
+		Entry("on a label color", lineplot.NewSetAxisLabelColorAction(
+			lineplot.SetAxisLabelColorPayload{Key: unknown},
 		)),
 		Entry("on bounds", lineplot.NewSetAxisBoundsAction(
 			lineplot.SetAxisBoundsPayload{Key: unknown},

@@ -48,9 +48,7 @@ var _ = Describe("Actions", Ordered, func() {
 	create := func(ctx context.Context, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
 		ch.Name = UniqueChannelName()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch
 	}
 	apply := func(ctx context.Context, key channel.Key, acts ...channel.Action) (
@@ -226,6 +224,19 @@ var _ = Describe("Actions", Ordered, func() {
 		Expect(frames[len(frames)-1].Actions).To(Equal([]channel.Action{
 			set("group", &g.Key),
 		}))
+	})
+
+	It("Should apply only the payload that the type of an action names", func(
+		ctx SpecContext,
+	) {
+		ch := create(ctx, stored)
+		act := set("description", "Tank outlet")
+		act.Rename = &channel.RenamePayload{Name: UniqueChannelName()}
+		Expect(apply(ctx, ch.Key(), act)).To(BeEmpty())
+		Expect(retrieve(ctx, ch.Key())).To(SatisfyAll(
+			HaveField("Name", ch.Name),
+			HaveField("Description", "Tank outlet"),
+		))
 	})
 
 	DescribeTable("Should refuse a path outside the editable fields", func(

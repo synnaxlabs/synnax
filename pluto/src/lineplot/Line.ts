@@ -9,7 +9,6 @@
 
 import type { channel, lineplot } from "@synnaxlabs/client";
 import { useUniqueKey } from "@synnaxlabs/lyra/hooks";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { useEffect } from "react";
 
 import { useContext } from "@/lineplot/Frame";
@@ -57,7 +56,7 @@ export const Line = ({
     ...(lost.y === loss && yChannel != null ? [yChannel] : []),
   ];
   const missing = Problem.useMissing(lostBy("missing"));
-  const report = useMemoDeepEqual<Problem.Report>({
+  Problem.useReport(cKey, {
     name: label,
     stale: lostBy("stale"),
     missing,
@@ -66,6 +65,5 @@ export const Line = ({
     deleted: lost.x === "deleted" || lost.y === "deleted",
     group: problemGroup,
   });
-  Problem.useReport(cKey, Problem.isShown(report) || report.deleted ? report : null);
   return null;
 };

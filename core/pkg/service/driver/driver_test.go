@@ -3773,7 +3773,9 @@ var _ = Describe("Driver", func() {
 						context.Context,
 						task.Task,
 					) (driver.Task, error) {
-						return nil, errors.New("device is not connected")
+						return nil, errors.Wrap(
+							validate.ErrValidation, "device is not connected",
+						)
 					},
 				}
 				openDriver(ctx, factory)
@@ -3892,7 +3894,9 @@ var _ = Describe("Driver", func() {
 					return &mockTask{
 						key: t.Key,
 						execFunc: func(context.Context, task.Command) error {
-							return errors.New("execution failed")
+							return errors.Wrap(
+								validate.ErrValidation, "execution failed",
+							)
 						},
 					}, nil
 				},

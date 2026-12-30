@@ -258,10 +258,11 @@ var _ = Describe("Packing on the pointer log", func() {
 				DataType: dt, Data: make([]byte, 3*block*int(dt.Density())),
 			}
 			write(ctx, 0, 1<<16, samples)
-			seal(ctx, far, dt)
-			encoded(1)
+			write(ctx, far, 1<<16, samples)
+			seal(ctx, 2*far, dt)
+			encoded(2)
 			closeDB(ctx)
-			Expect(counted.creates.Load()).To(BeEquivalentTo(2))
+			Expect(counted.creates.Load()).To(BeEquivalentTo(3))
 		},
 		Entry("UUIDs", telem.UUIDT),
 	)
@@ -431,9 +432,8 @@ var _ = Describe("Packing on the pointer log", func() {
 				write(ctx, 0, 1<<16, values)
 				seal(ctx, far, telem.Float64T)
 				encoded(1)
-				Eventually(files(data)).Should(HaveLen(2))
+				Eventually(largest).Should(BeNumerically("<", 20*65_540/2))
 				packed := largest()
-				Expect(packed).To(BeNumerically("<", 20*65_540/2))
 				off(ctx)
 				expectSamples(ctx, 0, 20*block, values.Data)
 				deleteRange(ctx, 0, 10*block, data)
@@ -555,7 +555,7 @@ var _ = Describe("Check: a crash at each disk call of a pack", func() {
 		im := &rewriteImages{disk: disk}
 		w := &waitDB{
 			disk:  disk,
-			fs:    &rewriteFS{FS: disk, im: im},
+			fs:    im.watch(),
 			clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 			rate:  1,
 		}

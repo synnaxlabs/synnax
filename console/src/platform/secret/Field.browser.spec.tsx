@@ -10,6 +10,8 @@
 import { type rack, secret, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Input } from "@synnaxlabs/lyra/input";
+import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -138,7 +140,7 @@ const open = async (shown: string): Promise<void> => {
 
 const openCreate = async (shown: string): Promise<void> => {
   await open(shown);
-  fireEvent.click(await screen.findByText("New secret"));
+  fireEvent.click(await screen.findByText("Create secret"));
 };
 
 describe("Secret.Field", () => {
@@ -149,6 +151,39 @@ describe("Secret.Field", () => {
     const option = await findOption("secret", s.name);
     within(option).getByText(Validity.describeSecret(s));
   });
+
+  it.each(["error", "warning"] as const)(
+    "shows its %s status on its border, not on its icon or its name",
+    async (status) => {
+      const s = await createSecret(client, created);
+      const { wrapper } = await createConsoleWrapper({ client });
+      const colorsWith = async (shown?: "error" | "warning"): Promise<string[]> => {
+        render(
+          <Input.Item showLabel={false} showHelpText={false} status={shown}>
+            <Secret.Select
+              value={s.key}
+              onChange={() => {}}
+              defaultName=""
+              rack={0}
+              allowNone={false}
+            />
+          </Input.Item>,
+          { wrapper },
+        );
+        const trigger = await findDialogTriggerByText(s.name);
+        if (shown != null)
+          expect(computed(trigger, "border-top-color")).toBe(
+            resolve(`var(--pluto-${shown}-z)`),
+          );
+        const all = [trigger, ...trigger.querySelectorAll("*")];
+        const colors = all.map((el) => computed(el, "color"));
+        cleanup();
+        return colors;
+      };
+      const plain = await colorsWith();
+      expect(await colorsWith(status)).toEqual(plain);
+    },
+  );
 
   it("shows no prompt to pick a secret in preview", async () => {
     await renderField("", { mode: "preview" });
@@ -218,7 +253,7 @@ describe("Secret.Field", () => {
   it("marks No secret under the create option while it holds no secret", async () => {
     await renderField("", { allowNone: true });
     await open("No secret");
-    const create = await screen.findByRole("option", { name: "New secret" });
+    const create = await screen.findByRole("option", { name: "Create secret" });
     const none = screen.getByRole("option", { name: "No secret" });
     expect(none.getAttribute("aria-selected")).toBe("true");
     expect(
@@ -229,7 +264,7 @@ describe("Secret.Field", () => {
   it("offers no No secret option when it does not allow none", async () => {
     await renderField();
     await open("Select a secret");
-    await screen.findByRole("option", { name: "New secret" });
+    await screen.findByRole("option", { name: "Create secret" });
     expect(screen.queryByRole("option", { name: "No secret" })).toBeNull();
   });
 
@@ -316,7 +351,7 @@ describe("Secret.Field", () => {
     await renderField("", { as: reader });
     await open("Select a secret");
     await findOption("secret", s.name);
-    expect(screen.queryByText("New secret")).toBeNull();
+    expect(screen.queryByText("Create secret")).toBeNull();
   });
 
   it("creates the secret on save and selects it", async () => {

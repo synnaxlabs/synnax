@@ -38,9 +38,6 @@ type NoneAuth = v0.NoneAuth
 // UsernameAuth sends a user name and an optional password.
 type UsernameAuth = v0.UsernameAuth
 
-// Read binds a stream of a camera to a channel.
-type Read = v0.Read
-
 // StatusDetails identifies the camera and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails
 

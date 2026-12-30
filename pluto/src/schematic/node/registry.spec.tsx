@@ -385,7 +385,7 @@ describe("Schematic.Node.createConfig", () => {
     const config = Node.createConfig({ variant: "readout" });
     expect(config.variant).toBe("readout");
     expect(config.inlineSize).toBeUndefined();
-    expect(config.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
+    expect(config.stalenessTimeout).toBe(TimeSpan.seconds(30).nanoseconds);
   });
 
   it("should give a label no text of its own, so that it draws the name", () => {
@@ -624,7 +624,7 @@ describe("Schematic.Node.changeConfig", () => {
       variant: "readout",
     });
     expect(changed.inlineSize).toBeUndefined();
-    expect(changed.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
+    expect(changed.stalenessTimeout).toBe(TimeSpan.seconds(30).nanoseconds);
   });
 
   it("should take the spec of the new symbol node and keep its bindings", () => {

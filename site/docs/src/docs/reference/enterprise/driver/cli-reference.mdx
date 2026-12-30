@@ -188,6 +188,11 @@ or `false`.
   of its round trip time. A plain number is in nanoseconds.
 </Field.Item>
 
+<Field.Item name="--max-retries" default="3">
+  The most times that the Driver sends a request again when it does not reach the Core.
+  The Driver sends again only a request that the Core lists as safe to send again.
+</Field.Item>
+
 <Field.Item name="--op-timeout" default="60">
   The time, or number of seconds, that one step of a task operation, such as a start,
   can run before the task status warns "Still working after" that time. The operation
