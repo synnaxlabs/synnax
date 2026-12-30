@@ -77,7 +77,7 @@ const errorMessage = (status: connection.Status): string | undefined => {
   if (status.variant !== "error" || status.details.reason !== "auth") return undefined;
   const { error } = status.details;
   if (error == null || MissingCredentialsError.matches(error)) return undefined;
-  if (InvalidCredentialsError.matches(error)) return "Incorrect username or password";
+  if (InvalidCredentialsError.matches(error)) return "Incorrect username or password.";
   if (
     InvalidTokenError.matches(error) ||
     ExpiredTokenError.matches(error) ||

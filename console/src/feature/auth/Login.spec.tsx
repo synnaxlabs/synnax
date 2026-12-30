@@ -622,7 +622,7 @@ describe("Auth login", () => {
     const note = () => getBySelector(document.body, ERROR);
     await vi.waitFor(() => expect(served).toBeGreaterThanOrEqual(2));
     await expectAlways(() => {
-      expect(note().textContent).toBe("Incorrect username or password");
+      expect(note().textContent).toBe("Incorrect username or password.");
       expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
     });
   });
@@ -1122,7 +1122,7 @@ describe("Auth login", () => {
     [
       "a wrong password",
       new InvalidCredentialsError("invalid credentials"),
-      "Incorrect username or password",
+      "Incorrect username or password.",
     ],
     [
       "an ended session",
@@ -1183,7 +1183,7 @@ describe("Auth login", () => {
     });
     const note = () => getBySelector(document.body, ERROR);
     await screen.findByLabelText(USERNAME_LABEL);
-    expect(note().textContent).toBe("Incorrect username or password");
+    expect(note().textContent).toBe("Incorrect username or password.");
     fireEvent.click(getBySelector(document.body, BACK));
     fireEvent.click(await screen.findByText(BETA.name));
     await screen.findByDisplayValue("grace");
@@ -1206,7 +1206,7 @@ describe("Auth login", () => {
     });
     const note = () => getBySelector(document.body, ERROR);
     await screen.findByLabelText(USERNAME_LABEL);
-    expect(note().textContent).toBe("Incorrect username or password");
+    expect(note().textContent).toBe("Incorrect username or password.");
     fireEvent.click(getBySelector(document.body, BACK));
     fireEvent.click(await screen.findByText(ALPHA.name));
     await screen.findByDisplayValue("ada");

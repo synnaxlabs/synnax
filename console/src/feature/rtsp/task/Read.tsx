@@ -64,7 +64,7 @@ const Content = ({ device: camera }: ContentProps): ReactElement => {
           helpText={
             savingDisabled
               ? undefined
-              : "Saving 10 Mbit/s of video fills about 108 GB a day"
+              : "Saving 10 Mbit/s of video fills about 108 GB a day."
           }
         >
           <Task.ChannelName channel={bound ?? 0} defaultName={planned ?? name} />
