@@ -9,8 +9,9 @@
 
 //! Restarts the program on macOS without a second Dock icon. Tauri opens the new
 //! process while the old one still runs, and the Dock gives a second instance its own
-//! icon. Remove this module once Tauri waits for the exit:
-//! <https://github.com/tauri-apps/tauri/issues/16449>.
+//! icon. The Dock follows the list of running programs that macOS keeps, and an old
+//! process can stay on it for about 0.1 seconds after its exit. Remove this module once
+//! Tauri waits for both: <https://github.com/tauri-apps/tauri/issues/16449>.
 
 use std::ffi::OsString;
 use std::io;
@@ -20,14 +21,22 @@ use std::process::{self, Child, Command, Stdio};
 
 use tauri::{AppHandle, Manager, RESTART_EXIT_CODE, RunEvent, Runtime};
 
-const OPEN: &str = "/usr/bin/open";
+/// The system tools that the script calls.
+struct Tools<'a> {
+    lsappinfo: &'a Path,
+    open: &'a Path,
+}
 
-/// Waits up to 10 seconds for the process `$1` to exit, then opens the bundle `$3` with
-/// `$2`. When that fails, it starts the executable `$4`.
-const SCRIPT: &str = r#"pid=$1 open=$2 bundle=$3 exe=$4
-shift 4
+/// Waits about 10 seconds at most for the process `$1` to exit and for `$2` to stop
+/// listing it, then opens the bundle `$4` with `$3`. When that fails, it starts the
+/// executable `$5`.
+const SCRIPT: &str = r#"pid=$1 lsappinfo=$2 open=$3 bundle=$4 exe=$5
+shift 5
+running() {
+  kill -0 "$pid" 2>/dev/null || [ -n "$("$lsappinfo" find "pid=$pid" 2>/dev/null)" ]
+}
 i=0
-while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+while running && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
 "$open" -n -g "$bundle" --args "$@" || exec "$exe" "$@""#;
 
 /// Takes over the restarts of the program from Tauri.
@@ -61,7 +70,11 @@ fn restart<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     let args = env.args_os.get(1..).unwrap_or_default();
-    match spawn(Path::new(OPEN), process::id(), bundle, &exe, args) {
+    let tools = Tools {
+        lsappinfo: Path::new("/usr/bin/lsappinfo"),
+        open: Path::new("/usr/bin/open"),
+    };
+    match spawn(&tools, process::id(), bundle, &exe, args) {
         Ok(_) => {
             app.cleanup_before_exit();
             process::exit(0);
@@ -76,12 +89,18 @@ fn bundle(exe: &Path) -> Option<&Path> {
     dir.ancestors().nth(2)
 }
 
-/// Starts a process that outlives this one and opens the bundle once `pid` exits.
-fn spawn(open: &Path, pid: u32, bundle: &Path, exe: &Path, args: &[OsString]) -> io::Result<Child> {
+/// Starts a process that outlives this one and opens the bundle once `pid` is gone.
+fn spawn(
+    tools: &Tools,
+    pid: u32,
+    bundle: &Path,
+    exe: &Path,
+    args: &[OsString],
+) -> io::Result<Child> {
     Command::new("/bin/sh")
         .args(["-c", SCRIPT, "sh"])
         .arg(pid.to_string())
-        .args([open, bundle, exe])
+        .args([tools.lsappinfo, tools.open, bundle, exe])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -97,6 +116,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    /// Stands in for a `lsappinfo` that lists no process.
+    const UNLISTED: &str = "/usr/bin/true";
 
     /// Writes an executable shell script.
     fn script(path: PathBuf, body: &str) -> PathBuf {
@@ -124,7 +146,11 @@ mod tests {
         );
         let args = ["synnax://a b".into(), "--flag".into()];
         let bundle = Path::new("/Applications/Synnax Desktop.app");
-        let mut waiter = spawn(&open, pid, bundle, Path::new("/unused"), &args).unwrap();
+        let tools = Tools {
+            lsappinfo: Path::new(UNLISTED),
+            open: &open,
+        };
+        let mut waiter = spawn(&tools, pid, bundle, Path::new("/unused"), &args).unwrap();
         // Several polls of the waiter pass while the old process still runs.
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert!(!out.exists());
@@ -138,6 +164,38 @@ mod tests {
     }
 
     #[test]
+    fn opens_the_bundle_only_after_macos_stops_listing_the_old_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let (listed, out) = (dir.path().join("listed"), dir.path().join("out"));
+        fs::write(&listed, "").unwrap();
+        let mut old = Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = old.id();
+        old.wait().unwrap();
+        let lsappinfo = script(
+            dir.path().join("lsappinfo"),
+            &format!(
+                "[ \"$*\" = 'find pid={pid}' ] && [ -e '{}' ] && echo 'ASN:0x0-0x1:'",
+                listed.display()
+            ),
+        );
+        let open = script(
+            dir.path().join("open"),
+            &format!("echo opened > '{}'", out.display()),
+        );
+        let tools = Tools {
+            lsappinfo: &lsappinfo,
+            open: &open,
+        };
+        let mut waiter = spawn(&tools, pid, dir.path(), Path::new("/unused"), &[]).unwrap();
+        // Several polls of the waiter pass while macOS still lists the old process.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!out.exists());
+        fs::remove_file(listed).unwrap();
+        assert!(waiter.wait().unwrap().success());
+        assert_eq!(fs::read_to_string(out).unwrap(), "opened\n");
+    }
+
+    #[test]
     fn starts_the_executable_when_the_bundle_does_not_open() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("out");
@@ -148,9 +206,12 @@ mod tests {
         let mut old = Command::new("/usr/bin/true").spawn().unwrap();
         let pid = old.id();
         old.wait().unwrap();
-        let open = Path::new("/usr/bin/false");
+        let tools = Tools {
+            lsappinfo: Path::new(UNLISTED),
+            open: Path::new("/usr/bin/false"),
+        };
         let args = ["a b".into()];
-        let mut waiter = spawn(open, pid, dir.path(), &exe, &args).unwrap();
+        let mut waiter = spawn(&tools, pid, dir.path(), &exe, &args).unwrap();
         assert!(waiter.wait().unwrap().success());
         assert_eq!(fs::read_to_string(out).unwrap(), "a b\n");
     }
