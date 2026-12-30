@@ -32,7 +32,7 @@ const PauseCommand = Command.create({
   icon: <Icon.Pause />,
   keys: ["H"],
   job: "View",
-  requires: "Open a video",
+  requires: "Open a video that has a channel",
 });
 
 const StepBackCommand = Command.create({

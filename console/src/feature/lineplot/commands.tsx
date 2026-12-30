@@ -34,7 +34,7 @@ const HoldCommand = Command.create({
   icon: <Icon.Pause />,
   keys: ["H"],
   job: "View",
-  requires: "Open a line plot",
+  requires: "Open a line plot that you can edit",
 });
 
 const FirstPointCommand = Command.create({

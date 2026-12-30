@@ -43,7 +43,7 @@ const EditTextCommand = Command.create({
   useVisible: Command.useHidden,
   keys: ["Enter", "F2"],
   job: "Edit",
-  requires: CELL,
+  requires: "Edit a table and select one text cell",
 });
 
 const ClearSelectionCommand = Command.create({

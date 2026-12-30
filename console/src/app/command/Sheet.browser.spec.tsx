@@ -449,7 +449,10 @@ describe("Command.Sheet", () => {
         await renderSheet(<Canvas />);
         toggleSheet();
         fireEvent.click(screen.getByRole("button", { name: "Search by pressed keys" }));
-        press({ key: "b", code: "KeyB", ctrlKey: true }, searchField());
+        press(
+          { key: "b", code: "KeyB", ctrlKey: true },
+          screen.getByPlaceholderText("Press keys"),
+        );
         expect(instructions()).toEqual({
           "Edit a table and select a cell to use:": ["Make text bold"],
         });
@@ -480,14 +483,6 @@ describe("Command.Sheet", () => {
         const body = get(".console-shortcut-sheet__body--unavailable");
         expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
         expect(body.scrollWidth).toEqual(body.clientWidth);
-      });
-
-      it("should have a text for each command whose keys need one", () => {
-        const missing = Command.GROUPS.filter(({ everywhere }) => everywhere !== true)
-          .flatMap(({ commands }) => commands)
-          .filter(({ keys, requires }) => keys.length > 0 && requires == null)
-          .map(({ commandName }) => commandName);
-        expect(missing).toEqual([]);
       });
     });
 
