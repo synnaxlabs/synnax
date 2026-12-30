@@ -211,19 +211,20 @@ Select a different port for one of the channels, or disable one of them.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={'"MIO0" is not a digital output of a T8'}>
+<Problem.Item
+  message={"POWER_LED changes the device itself. Select an output port."}
+>
 <Problem.Cause>
 
-The port is not one that the model of the device can write to. An analog channel takes
-`DAC0` or `DAC1`. A digital channel takes the lines `DIO4` to `DIO19` on a T4, `DIO0` to
-`DIO22` on a T7, and `DIO0` to `DIO19` on a T8, or their `FIO`, `EIO`, `CIO`, and `MIO`
-names.
+The port of a channel is a register that changes the device and not an output, such as a
+power, network, flash, stream, or watchdog setting. A write task does not write these
+registers, except `LUA_RUN` and `WATCHDOG_STRICT_CLEAR`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Select a port of the model. A task from an earlier release keeps the port that it has,
-but a new task cannot use it.
+Select an output port, or disable the channel. Change the settings of the device in
+Kipling, the LabJack configuration software.
 
 </Problem.Fix>
 </Problem.Item>
