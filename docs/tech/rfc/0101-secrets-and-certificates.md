@@ -138,9 +138,51 @@ At first start, the Core writes a random secrets key to `<data>/secrets.key` wit
 `--secrets-key-file` reads it from another path, and `SYNNAX_SECRETS_KEY` passes it as
 base64. A memory-mode Core keeps a key in memory. The Core refuses to start when the
 secrets key cannot decrypt the data key, so a wrong key fails once instead of in every
-task. Every node of a cluster needs the same key, so a node that joins starts with the
-first node's key through `--secrets-key-file` or `SYNNAX_SECRETS_KEY`. A joining node
-that makes its own key refuses to start.
+task.
+
+The password hashes have a data key of their own, stored in the same way (RFC 0133), so
+a new secrets key must encrypt both data keys again.
+
+#### 3.2.0 Rotation
+
+**Proposed, not built.** SY-8676 builds it after the owner approves this section.
+
+- **Command**: `synnax secrets-key rotate` runs while the Core is stopped, and holds the
+  lock of the data folder. No running Core then holds the old key in memory.
+- **Crash in the middle**: The command writes the new key to `secrets.key.new`, encrypts
+  both data keys again in one transaction, and renames the new file over `secrets.key`.
+  Before the transaction commits, only the old key opens the data, and after it, only
+  the new one. When both files exist, the next start or the next rotation keeps the one
+  that opens the data and deletes the other. So no crash leaves a Core that cannot
+  start.
+- **Nodes**: One Core has one data folder and one secrets key, so there is one rotation.
+  Cores do not form a cluster, and linked Cores each have their own key.
+- **Retiring the old key**: The rename removes the old key only after the new key opens
+  both data keys. When a setting gives the key, the Core cannot change it. The command
+  then reads the new key from a file that the operator names, and the operator changes
+  the setting. The old key opens the data until the command commits, so the operator
+  keeps both keys until the Core starts.
+- **Backup from before the rotation**: It opens only with the old key. A backup of the
+  whole data folder holds that key by default. When the key is in another place, the
+  operator keeps the old key with the backup. The backups that updates make in
+  `backups/` hold metadata without the key, so an undo of an update from before the
+  rotation needs the old key too. The command says so before it starts.
+- **Create requests**: The Core hashes each keyed create, and seals the token of a new
+  API key for a replay, under keys that it derives from the secrets key. It keeps these
+  records for 14 days by default (RFC 0122). The new key cannot open or compare them, so
+  the transaction deletes them. The trade is real: a create that a client sends again
+  across the rotation runs a second time. Without the delete, it would fail until its
+  record expires.
+- **After a leak**: A rotation does not protect what the old key already opened. Someone
+  with the old key and an old copy of the data can read each secret in that copy. So the
+  operator rotates the key, moves it out of the data folder with `--secrets-key-file`,
+  changes each secret at its equipment, resets the passwords, and deletes or locks away
+  the old backups.
+
+**Open**: That person also has the old data key, which this rotation keeps. With a newer
+copy of the data, they could read the new values too. The recommendation is that the
+command also makes new data keys, and encrypts each secret and password hash again in
+the same transaction. There are few of them, and the crash recovery stays the same.
 
 ### 3.3 Who reads a secret
 
