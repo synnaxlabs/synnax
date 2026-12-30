@@ -175,6 +175,29 @@ var _ = Describe("Units", func() {
 			"export ox := tank{pt = au_named}", "ox.pt"),
 	)
 
+	It("Should read a channel that a module gives a name in the unit of the importer",
+		func(ctx SpecContext) {
+			ch := late(ctx, "au_named")
+			module := create(
+				ctx, arc.TypeModule, "au_names", "export limit := au_named",
+			)
+			used(ctx, module, ch.Key())
+			label(ctx, &ch, "psi")
+			wasm := func(name, raw string) []byte {
+				GinkgoHelper()
+				key := create(ctx, arc.TypeAutomation, name, raw)
+				return MustSucceed(svc.CompileProgram(ctx, key)).Program.WASM
+			}
+			const imported = "import au_names\n\nau_names.limit > "
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.AdoptUnits(ctx, tx, first(ch), nil)
+			})).To(Succeed())
+			Expect(wasm("au_importer_bar", imported+"50bar -> au_out")).
+				To(Equal(wasm("au_own_bar", "au_named > 50bar -> au_out")))
+			Expect(wasm("au_importer_psi", imported+"50psi -> au_out")).
+				To(Equal(wasm("au_own_psi", "au_named > 50psi -> au_out")))
+		})
+
 	Describe("AdoptUnits", func() {
 		var (
 			key arc.Key
@@ -306,6 +329,7 @@ var _ = Describe("Units", func() {
 		settled := func(ctx SpecContext, t arc.Type, raw string) []channel.UnitUse {
 			GinkgoHelper()
 			ch := late(ctx, "au_first")
+			create(ctx, arc.TypeModule, "au_naming", "export limit := au_first")
 			key := create(ctx, t, "au_settled", raw)
 			used(ctx, key, ch.Key())
 			label(ctx, &ch, "psi")
@@ -327,8 +351,8 @@ var _ = Describe("Units", func() {
 				"au_first > 50psi -> au_out"),
 			Entry("in a function of a module", arc.TypeModule,
 				"export func hot() bool { return au_first > 50 }"),
-			Entry("in a value that a module does not export", arc.TypeModule,
-				"limit := au_first"),
+			Entry("in a name that a module gives a channel", arc.TypeModule,
+				"export limit := au_first"),
 		)
 		DescribeTable("Should keep ignoring a unit that changes a number",
 			func(ctx SpecContext, t arc.Type, raw string) {
@@ -344,8 +368,8 @@ var _ = Describe("Units", func() {
 				"export func hot() bool { return au_first > 50bar }"),
 			Entry("where a module does not compile with the unit", arc.TypeModule,
 				"export func hot() bool { return au_first > 50K }"),
-			Entry("in a channel that a module exports", arc.TypeModule,
-				"export limit := au_first"),
+			Entry("in the name that a module gives a channel", arc.TypeAutomation,
+				"import au_naming\n\nau_naming.limit > 50bar -> au_out"),
 		)
 	})
 

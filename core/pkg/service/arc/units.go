@@ -17,10 +17,8 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/graph"
-	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
@@ -105,8 +103,7 @@ func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) erro
 		if err != nil {
 			return err
 		}
-		b.settled = len(unitChanges(before.found, after.found)) == 0 &&
-			sameExports(before.symbols, after.symbols)
+		b.settled = len(unitChanges(before, after)) == 0
 	}
 	return nil
 }
@@ -121,49 +118,42 @@ func sameProgram(a, b arc.Program) (bool, error) {
 	return hashA == hashB, err
 }
 
-// unitAnalysis is an analysis of an Arc that reports each conversion between units.
-type unitAnalysis struct {
-	symbols *symbol.Symbol
-	found   diagnostics.Diagnostics
-}
-
-// analyzeUnits analyzes the source of a as if base were its base. It reads through snap
-// and records each lookup in lookups.
+// analyzeUnits returns the diagnostics of the source of a as if base were its base,
+// with
+// each conversion between units. It reads through snap and records each lookup in
+// lookups.
 func (s *Service) analyzeUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
 	a Arc,
 	base Base,
-) (unitAnalysis, error) {
+) (diagnostics.Diagnostics, error) {
 	root, _, err := s.checkedRoot(
 		ctx, snap, lookups, base, symbol.WithConversionsReported(),
 	)
 	if err != nil {
-		return unitAnalysis{}, err
+		return nil, err
 	}
-	var (
-		analysis ir.IR
-		found    *diagnostics.Diagnostics
-	)
+	var found *diagnostics.Diagnostics
 	switch src := a.Base().Source.Variant.(type) {
 	case TextSource:
 		parsed, diag := arctext.Parse(src.Text.Materialize())
 		if diag != nil && !diag.Ok() {
-			return unitAnalysis{found: *diag}, nil
+			return *diag, nil
 		}
 		if a.Type() == TypeModule {
-			analysis, found = arctext.AnalyzeModule(ctx, parsed, root)
+			_, found = arctext.AnalyzeModule(ctx, parsed, root)
 		} else {
-			analysis, found = arctext.Analyze(ctx, parsed, root)
+			_, found = arctext.Analyze(ctx, parsed, root)
 		}
 	case GraphSource:
-		analysis, found = graph.Analyze(ctx, src.Graph, root)
+		_, found = graph.Analyze(ctx, src.Graph, root)
 	}
 	if found == nil {
-		found = &diagnostics.Diagnostics{}
+		return nil, nil
 	}
-	return unitAnalysis{symbols: analysis.Symbols, found: *found}, nil
+	return *found, nil
 }
 
 // unitChanges returns each error and each conversion between units of after that before
@@ -176,17 +166,5 @@ func unitChanges(before, after diagnostics.Diagnostics) []diagnostics.Diagnostic
 			slices.ContainsFunc(before, func(b diagnostics.Diagnostic) bool {
 				return b.Code == d.Code && b.Range == d.Range && b.Message == d.Message
 			})
-	})
-}
-
-// sameExports returns whether an importer sees the same types in two analyses of one
-// module.
-func sameExports(a, b *symbol.Symbol) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return slices.EqualFunc(a.Children(), b.Children(), func(a, b *symbol.Symbol) bool {
-		return !a.Exported && !b.Exported ||
-			a.Name == b.Name && types.Equal(a.Type, b.Type)
 	})
 }

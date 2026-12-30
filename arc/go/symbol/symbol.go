@@ -386,9 +386,11 @@ type Symbol struct {
 	// folder that its programs do not write. Set on the root only.
 	channelNamesHidden bool
 	// conversionsReported makes the analysis of the root report each unit conversion.
-	// Set
-	// on the root only.
+	// Set on the root only.
 	conversionsReported bool
+	// importedNames holds the result of importedName, by its argument. Set on the root
+	// only.
+	importedNames map[*Symbol]*Symbol
 }
 
 // RootOption configures a root built by NewRoot.
@@ -983,6 +985,9 @@ func (s *Symbol) resolvePath(
 		if module != nil && !opts.suppressUsage {
 			module.Used = true
 		}
+		if module != nil && holder == "" {
+			return s.importedName(ctx, member)
+		}
 		return member, nil
 	case channel != nil:
 		return channel, nil
@@ -990,6 +995,40 @@ func (s *Symbol) resolvePath(
 		return nil, memberErr
 	}
 	return nil, s.undefinedPathError(ctx, n, module)
+}
+
+// importedName returns member, a member of an imported module. When member is a name
+// for a channel, it has the type that the resolver of s gives the channel, since a
+// module and
+// a program that imports it can read one channel in two units.
+func (s *Symbol) importedName(ctx context.Context, member *Symbol) (*Symbol, error) {
+	if member.Type.Kind != types.KindChan || member.SourceID == nil {
+		return member, nil
+	}
+	root := s.Root()
+	if name, ok := root.importedNames[member]; ok {
+		return name, nil
+	}
+	channel, err := s.findChannel(
+		ctx,
+		channelLookup{key: uint32(*member.SourceID), byKey: true},
+		resolveOpts{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	name := member
+	if channel != nil && !types.Equal(channel.Type, member.Type) {
+		own := *member
+		own.Type = channel.Type
+		own.Type.ChanDirection = member.Type.ChanDirection
+		name = &own
+	}
+	if root.importedNames == nil {
+		root.importedNames = make(map[*Symbol]*Symbol)
+	}
+	root.importedNames[member] = name
+	return name, nil
 }
 
 // undefinedPathError returns the error for the dotted name n, which names no symbol and
