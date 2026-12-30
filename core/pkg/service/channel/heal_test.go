@@ -314,6 +314,7 @@ var _ = Describe("Heal", func() {
 					first map[channel.Key]string,
 					keep func(gorp.Target) bool,
 				) error {
+					GinkgoHelper()
 					seen = append(seen, first)
 					var using []healHolder
 					if err := gorp.BindValues(displays.NewRetrieve(), &using).
@@ -344,10 +345,12 @@ var _ = Describe("Heal", func() {
 					Virtual:  true,
 					Units:    has,
 				}
-				err := db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &ch)
-				})
-				return ch, err
+				}); err != nil {
+					return channel.Channel{}, err
+				}
+				return ch, nil
 			}
 			// deleteHeld returns a deleted channel with units, and the display that
 			// holds it.
@@ -413,8 +416,8 @@ var _ = Describe("Heal", func() {
 				) error {
 					return errors.New("hook failed")
 				}
-				_, err := createWith(ctx, dead.Name, g, units{0: "psi"})
-				Expect(err).To(MatchError("hook failed"))
+				Expect(createWith(ctx, dead.Name, g, units{0: "psi"})).Error().
+					To(MatchError("hook failed"))
 				Expect(held(ctx, display)).To(Equal(dead.Key()))
 				Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 			})

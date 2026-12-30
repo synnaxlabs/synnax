@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Units", func() {
@@ -51,10 +52,9 @@ var _ = Describe("Units", func() {
 	DescribeTable(
 		"AdoptUnits for one channel",
 		func(ctx SpecContext, typed, unit, expected string) {
-			sets, err := vis.AdoptUnits(
+			sets := MustSucceed(vis.AdoptUnits(
 				ctx, nil, text(typed, state), units{state: unit}, nil,
-			)
-			Expect(err).ToNot(HaveOccurred())
+			))
 			if expected == "" {
 				Expect(sets).To(BeEmpty())
 				return
@@ -89,10 +89,9 @@ var _ = Describe("Units", func() {
 
 	DescribeTable("AdoptUnits for a control",
 		func(ctx SpecContext, typed string, first, others units, expected string) {
-			sets, err := vis.AdoptUnits(
+			sets := MustSucceed(vis.AdoptUnits(
 				ctx, nil, text(typed, command, state), first, held(others),
-			)
-			Expect(err).ToNot(HaveOccurred())
+			))
 			if expected == "" {
 				Expect(sets).To(BeEmpty())
 				return
@@ -140,9 +139,9 @@ var _ = Describe("Units", func() {
 				Channels: channel.Keys{1},
 			},
 		}
-		sets, err := vis.AdoptUnits(ctx, nil, texts, units{1: "psi"}, nil)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(sets).To(HaveExactElements(
+		Expect(vis.AdoptUnits(
+			ctx, nil, texts, units{1: "psi"}, nil,
+		)).To(HaveExactElements(
 			patch.Set{Path: []string{"a"}, Value: "psi"},
 			patch.Set{Path: []string{"d"}, Value: "psi"},
 		))
@@ -152,10 +151,9 @@ var _ = Describe("Units", func() {
 		ctx SpecContext,
 	) {
 		texts := append(text("bar", command, state), text("bar", state)...)
-		sets, err := vis.AdoptAllUnits(
+		sets := MustSucceed(vis.AdoptAllUnits(
 			ctx, nil, texts, held(units{command: "psi", state: "kPa"}),
-		)
-		Expect(err).ToNot(HaveOccurred())
+		))
 		Expect(sets).To(HaveLen(2))
 		Expect(sets[0].Value).To(Equal("psi"))
 		Expect(sets[1].Value).To(Equal("kPa"))

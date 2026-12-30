@@ -516,9 +516,9 @@ var _ = Describe("Unit", func() {
 		set := func(text string) channel.Action {
 			return channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text})
 		}
-		label := func(key channel.UnitKey, text string) channel.Action {
+		label := func(text string) channel.Action {
 			return channel.NewLabelUnitAction(
-				channel.LabelUnitPayload{Key: key, Unit: text},
+				channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: text},
 			)
 		}
 
@@ -530,7 +530,7 @@ var _ = Describe("Unit", func() {
 
 		It("Should call the hook for a label", func(ctx SpecContext) {
 			key := create(ctx, nil)
-			Expect(apply(ctx, key, label(channel.UnlabeledUnit, "psi"))).To(Succeed())
+			Expect(apply(ctx, key, label("psi"))).To(Succeed())
 			Expect(seen).To(Equal([]texts{{key: "psi"}}))
 		})
 
@@ -546,12 +546,12 @@ var _ = Describe("Unit", func() {
 			ctx SpecContext,
 		) {
 			key := create(ctx, nil)
-			Expect(apply(ctx, key, label(channel.UnlabeledUnit, "psi"))).To(Succeed())
+			Expect(apply(ctx, key, label("psi"))).To(Succeed())
 			seen = nil
 			By("Correcting the label")
-			Expect(apply(ctx, key, label(channel.UnlabeledUnit, "bar"))).To(Succeed())
+			Expect(apply(ctx, key, label("bar"))).To(Succeed())
 			By("Taking the unit away and giving another one")
-			Expect(apply(ctx, key, label(channel.UnlabeledUnit, ""))).To(Succeed())
+			Expect(apply(ctx, key, label(""))).To(Succeed())
 			Expect(apply(ctx, key, set("kPa"))).To(Succeed())
 			By("Adding the unit of a writer")
 			Expect(add(ctx, texts{key: "bar"})).To(Succeed())

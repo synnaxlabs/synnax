@@ -17,6 +17,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
 func TestVis(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Service Vis Suite", SuiteConfig())

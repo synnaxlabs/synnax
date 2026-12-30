@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package vis holds what the visualizations share: the configs that they store, and how
+// a unit beside a number follows the channel of the number.
 package vis
 
 import (

@@ -159,13 +159,17 @@ var _ = Describe("Units on screens", func() {
 				Apply(ctx, key, set("psi")); err != nil {
 				return err
 			}
-			derived := make(map[string]bool)
-			for _, c := range gorp.ChangesOf(tx) {
-				derived[c.Record.Table] = c.Derived
+			change := func(table string, derived bool) OmegaMatcher {
+				return SatisfyAll(
+					HaveField("Record.Table", table),
+					HaveField("Derived", derived),
+				)
 			}
-			Expect(derived).To(Equal(map[string]bool{
-				"channel": false, "schematic": true, "table": true,
-			}))
+			Expect(gorp.ChangesOf(tx)).To(HaveExactElements(
+				change("channel", false),
+				change("schematic", true),
+				change("table", true),
+			))
 			return nil
 		})).To(Succeed())
 	})
