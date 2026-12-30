@@ -106,13 +106,7 @@ var _ = Describe("Connect", func() {
 
 			By("Letting it in once the first connection ends")
 			Expect(first.Close()).To(Succeed())
-			Eventually(func() error {
-				c, err := dial(ctx, token)
-				if err != nil {
-					return err
-				}
-				return c.Close()
-			}).Should(Succeed())
+			Expect(MustSucceed(dial(ctx, token)).Close()).To(Succeed())
 		})
 
 	It("Should keep the session of a quiet link active", func(ctx SpecContext) {
