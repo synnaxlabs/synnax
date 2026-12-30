@@ -109,7 +109,7 @@ type UndefinedSymbolError struct {
 // Error implements the error interface.
 func (e *UndefinedSymbolError) Error() string {
 	if e.channel {
-		return e.Name + " does not exist"
+		return "channel " + e.Name + " does not exist"
 	}
 	return "undefined symbol: " + e.Name
 }

@@ -321,7 +321,7 @@ var _ = Describe("Paths", func() {
 		DescribeTable("Should report a path that names no stage or sequence",
 			func(ctx SpecContext, tail string) {
 				Expect(resolve(ctx, parser.Name{Head: "a", Tail: tail})).Error().
-					To(MatchError("a." + tail + " does not exist"))
+					To(MatchError("channel a." + tail + " does not exist"))
 			},
 			Entry("a missing member", "nope"),
 			Entry("a variable of the body", "count"),
@@ -659,7 +659,7 @@ var _ = Describe("Paths", func() {
 		DescribeTable("Should fail when no channel is at its path",
 			func(ctx SpecContext, path string) {
 				_, err := resolve(ctx, quoted(path))
-				Expect(err).To(MatchError(path + " does not exist"))
+				Expect(err).To(MatchError("channel " + path + " does not exist"))
 				Expect(diagnostics.Error(err, nil).Code).
 					To(Equal(codes.ChannelUndefined.Code))
 			},

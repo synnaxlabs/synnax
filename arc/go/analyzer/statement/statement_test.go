@@ -3547,7 +3547,7 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			Expect(d.Message).To(ContainSubstring(message))
 		},
 		Entry("a name that does not exist", "a := run()\nb := a.nope",
-			codes.ChannelUndefined, "a.nope does not exist"),
+			codes.ChannelUndefined, "channel a.nope does not exist"),
 		Entry("a stage that is also a channel", "a := run()\nb := a.close",
 			codes.PathClash, "a.close (variable a)"),
 	)

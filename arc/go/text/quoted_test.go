@@ -174,7 +174,7 @@ x := 1.0
 		Entry("the target of a transition to a stage",
 			"sequence main {\n\tstage a {\n\t\t'trig' => 'b'\n\t}\n"+
 				"\tstage b {}\n}",
-			"b does not exist"),
+			"channel b does not exist"),
 		Entry("the parameter of a routing table",
 			"func g(v f64) f64 {\n\treturn v\n}\n{x: 'v'} -> g()",
 			"must be a parameter name (identifier)"),
@@ -187,6 +187,6 @@ func f() {
 }
 'trig' -> 'f'
 `)
-		Expect(diagnostics.String()).To(ContainSubstring("f does not exist"))
+		Expect(diagnostics.String()).To(ContainSubstring("channel f does not exist"))
 	})
 })
