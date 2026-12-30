@@ -233,6 +233,9 @@ var _ = Describe("Engine", func() {
 				case svcframer.HistoryDeleted:
 					deletes.Add(c.Key, c.TimeRange, source.Channel.End(c.Key))
 				case svcframer.HistoryLost, svcframer.HistoryExpired:
+					if end := source.Channel.End(c.Key); end < c.TimeRange.End {
+						deletes.AddKept(c.Key, c.TimeRange, end)
+					}
 				default:
 				}
 			},
@@ -1985,6 +1988,22 @@ var _ = Describe("Engine", func() {
 			remove(ctx, keys, 11, 12)
 			arrive(ctx,
 				point{9, 9}, point{10, 10}, point{14, 15}, point{26, 26}, point{30, 31},
+			)
+		})
+
+		It("Should send what an import stores after the newest samples went here", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 18)...)
+			store(ctx, svcframer.WriterModePersistStream, ticks(30, 34)...)
+			start(ctx)
+			arrive(ctx, point{10, 11}, point{14, 15}, point{30, 31})
+			Expect(from.Framer.ExpireTimeRange(ctx, keys, at(30).Range(at(40)))).
+				To(Succeed())
+			store(ctx, svcframer.WriterModePersistOnly, ticks(22, 26)...)
+			arrive(ctx,
+				point{10, 11}, point{14, 15}, point{22, 23}, point{30, 31},
 			)
 		})
 

@@ -157,9 +157,9 @@ func (r *registry) all() []*progress {
 }
 
 // onHistoryChange adds a change of stored data to the progress of each other Core. A
-// writer waits for it, so it does no I/O, except that a delete can read the newest part
-// of the channel. A loss of samples stays here: the other Core then has the only good
-// ones.
+// writer waits for it, so it does no I/O, except that it can read the newest part of a
+// channel that has fewer samples now. The other Core keeps what this one lost, and what
+// a retention rule deleted.
 func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 	switch c.Kind {
 	case framer.HistoryAdded:
@@ -177,6 +177,16 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 			p.kept.Add(c.Key, c.TimeRange, end)
 		}
 	case framer.HistoryLost, framer.HistoryExpired:
+		end := r.cfg.Channel.End(c.Key)
+		if end >= c.TimeRange.End {
+			// Storage still reports each older sample as late.
+			return
+		}
+		for _, p := range r.all() {
+			if p.deletes.AddKept(c.Key, c.TimeRange, end) {
+				p.unsaved.Store(true)
+			}
+		}
 	default:
 	}
 }
@@ -670,8 +680,12 @@ func (p *progress) save(ctx context.Context) {
 	p.goBackLocked(ends)
 	p.memory.Positions = toPositions(p.positions)
 	p.memory.Fills = toSpans(p.fills.All())
-	p.memory.Deletes = lo.Map(
-		deletes, func(d engine.Delete, _ int) Span { return Span(d) },
+	p.memory.Deletes = lo.FilterMap(
+		deletes,
+		func(d engine.Delete, _ int) (Span, bool) {
+			// The positions hold all that a kept one changes.
+			return Span{Channels: d.Channels, TimeRange: d.TimeRange}, !d.Kept
+		},
 	)
 	p.memory.Deleted = slices.Sorted(maps.Keys(p.deleted))
 	p.memory.Lost = slices.Sorted(maps.Keys(p.lost))

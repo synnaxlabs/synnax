@@ -224,7 +224,7 @@ func (s *liveSender) makeDeletes(
 		)
 		for _, key := range d.Channels {
 			positions[key] = s.back(key, positions[key])
-			if s.cfg.KeepsDeleted {
+			if s.cfg.KeepsDeleted || d.Kept {
 				continue
 			}
 			there = append(there, s.copies[key].Key)
