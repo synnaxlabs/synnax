@@ -225,7 +225,10 @@ func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 		ClusterKey:      cfg.ClusterKey,
 		Retry:           cfg.Retry,
 	}); err != nil {
-		return nil, err
+		return nil, errors.Combine(err, f.progress.close())
+	}
+	if err = f.ranges.Unread(); err != nil && f.progress.unread == nil {
+		f.progress.unread = unreadError(err)
 	}
 	f.disconnects = []observe.Disconnect{
 		cfg.Framer.OnHistoryChange(f.progress.onHistoryChange),
@@ -274,7 +277,7 @@ func (f *Factory) Close() error {
 		}
 		// The ctx of Run has ended, and the changes must still be saved.
 		f.progress.save(context.Background())
-		err = errors.Combine(err, f.ranges.Close())
+		err = errors.Combine(err, errors.Combine(f.ranges.Close(), f.progress.close()))
 	}
 	return err
 }
@@ -355,6 +358,9 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	}
 	if err = p.validate(); err != nil {
 		return Plan{}, err
+	}
+	if f.progress.unread != nil {
+		return Plan{}, f.progress.unread
 	}
 	unknown := p.here
 	if known, ok := f.progress.find(id.ClusterKey); ok {

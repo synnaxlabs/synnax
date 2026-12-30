@@ -43,7 +43,7 @@ import (
 
 const arrival = 20 * time.Second
 
-// statusKey is the key of the status that holds the progress to a Core.
+// statusKey is the key of the status with the progress to a Core.
 func statusKey(there uuid.UUID) status.Key {
 	return "link_copy_ranges:" + there.String()
 }
@@ -251,23 +251,34 @@ func pairsOf(
 	)
 }
 
-func (b *bench) progress(ctx context.Context) (status.Status[ranges.Details], error) {
-	var s status.Status[ranges.Details]
-	err := b.here.Status.NewRetrieve[ranges.Details]().
-		Where(status.MatchKeys[ranges.Details](statusKey(b.there.ClusterKey))).
+// memory returns what the Core stores of its ranges on the other one.
+func (b *bench) memory(ctx context.Context) (ranges.Memory, error) {
+	var m ranges.Memory
+	err := gorp.NewRetrieve[uuid.UUID, *ranges.Memory]().
+		Where(gorp.MatchKeys[uuid.UUID, *ranges.Memory](b.there.ClusterKey)).
+		Entry(&m).
+		Exec(ctx, b.here.DB)
+	return m, err
+}
+
+// progress returns the status with the progress.
+func (b *bench) progress(ctx context.Context) (status.Status[any], error) {
+	var s status.Status[any]
+	err := b.here.Status.NewRetrieve[any]().
+		Where(status.MatchKeys[any](statusKey(b.there.ClusterKey))).
 		Entry(&s).
 		Exec(ctx, b.here.DB)
 	return s, err
 }
 
-// settled waits until the status says that no range waits.
+// settled waits until no range waits.
 func (b *bench) settled(ctx context.Context) {
 	GinkgoHelper()
-	Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).Should(SatisfyAll(
-		HaveField("Details.Task", b.task.Key),
-		HaveField("Details.Walked", HaveValue(Equal(uuid.Max()))),
-		HaveField("Details.Added", BeEmpty()),
-		HaveField("Details.Changed", BeEmpty()),
+	Eventually(b.memory).WithArguments(ctx).WithTimeout(arrival).Should(SatisfyAll(
+		HaveField("Task", b.task.Key),
+		HaveField("Walked", HaveValue(Equal(uuid.Max()))),
+		HaveField("Added", BeEmpty()),
+		HaveField("Changed", BeEmpty()),
 	))
 }
 
@@ -613,12 +624,12 @@ var _ = Describe("Ranges", func() {
 				edit(ctx, b.here, r.Key, "name", fmt.Sprintf("Edit %d", i))
 				edit(ctx, b.here, made.Key, "name", fmt.Sprintf("Name %d", i))
 			}
-			Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
+			Eventually(b.memory).WithArguments(ctx).WithTimeout(arrival).
 				Should(SatisfyAll(
-					HaveField("Details.Added", Equal([]ranger.Key{made.Key})),
-					HaveField("Details.Changed", Equal([]ranger.Key{r.Key})),
-					HaveField("Variant", status.VariantInfo),
+					HaveField("Added", Equal([]ranger.Key{made.Key})),
+					HaveField("Changed", Equal([]ranger.Key{r.Key})),
 				))
+			Expect(b.progress(ctx)).To(HaveField("Variant", status.VariantInfo))
 			b.proxy.Restore()
 			b.settled(ctx)
 			Expect(MustSucceed(find(ctx, b.there, r.Key)).Name).To(Equal("Edit 199"))
@@ -661,7 +672,7 @@ var _ = Describe("Ranges", func() {
 			Eventually(count).WithTimeout(arrival).Should(BeNumerically(">", 0))
 			stop()
 			b.open(ctx)
-			walked := MustSucceed(b.progress(ctx)).Details.Walked
+			walked := MustSucceed(b.memory(ctx)).Walked
 			Expect(walked).ToNot(BeNil())
 			Expect(*walked).ToNot(Equal(uuid.Max()))
 			Expect(MustSucceed(count())).To(BeNumerically("<", len(many)))
@@ -722,7 +733,7 @@ var _ = Describe("Ranges", func() {
 			deleteRange(ctx, b.there, added.Key)
 			b.proxy.SetRoundTrip(0)
 			b.settled(ctx)
-			Expect(MustSucceed(b.progress(ctx)).Details.Sent).To(BeEmpty())
+			Expect(MustSucceed(b.memory(ctx)).Sent).To(BeEmpty())
 			// The other Core deletes the child with its parent.
 			for _, key := range []ranger.Key{parent.Key, child.Key, added.Key} {
 				Expect(find(ctx, b.there, key)).
@@ -750,7 +761,7 @@ var _ = Describe("Ranges", func() {
 			b.settled(ctx)
 			stop()
 			b.open(ctx)
-			Expect(MustSucceed(b.progress(ctx)).Details.Sent).
+			Expect(MustSucceed(b.memory(ctx)).Sent).
 				To(Equal([]ranger.Key{parent.Key}))
 			older := createRange(ctx, b.here, ranger.Range{
 				Name: "Older", TimeRange: seconds(5, 15), Parent: &parent.Key,
@@ -763,8 +774,8 @@ var _ = Describe("Ranges", func() {
 					Error().To(MatchError(query.ErrNotFound))
 			}
 			deleteRange(ctx, b.here, parent.Key)
-			Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
-				Should(HaveField("Details.Sent", BeEmpty()))
+			Eventually(b.memory).WithArguments(ctx).WithTimeout(arrival).
+				Should(HaveField("Sent", BeEmpty()))
 		})
 		It("Should not bring back a deleted parent that an earlier task sent", func(
 			ctx SpecContext,
@@ -838,8 +849,10 @@ var _ = Describe("Ranges", func() {
 				HaveField("Message", "Progress of the ranges to Lab"),
 				HaveField("Description", "The other Core has every range."),
 				HaveField("Variant", status.VariantInfo),
-				HaveField("Details.Task", b.task.Key),
-				HaveField("Details.Link", b.link),
+			))
+			Expect(b.memory(ctx)).To(SatisfyAll(
+				HaveField("Task", b.task.Key),
+				HaveField("Link", b.link),
 			))
 		})
 		It("Should end with its task, and hold no change after", func(ctx SpecContext) {
@@ -890,8 +903,8 @@ var _ = Describe("Ranges", func() {
 			b.held(ctx, late.Key)
 			b.settled(ctx)
 			Expect(find(ctx, b.there, kept.Key)).To(HaveField("Name", "Renamed"))
-			Expect(b.progress(ctx)).
-				To(HaveField("Details.Store", b.there.Core.StoreKey()))
+			Expect(b.memory(ctx)).
+				To(HaveField("Store", b.there.Core.StoreKey()))
 		})
 		It("Should change a parent from before the start on a rebuilt Core", func(
 			ctx SpecContext,
@@ -928,10 +941,10 @@ var _ = Describe("Ranges", func() {
 			b.start(ctx, 0)
 			b.held(ctx, r.Key)
 			b.settled(ctx)
-			Expect(b.progress(ctx)).To(HaveField("Details.Task", b.task.Key))
+			Expect(b.memory(ctx)).To(HaveField("Task", b.task.Key))
 		})
 		It(
-			"Should start again when a person deleted its status",
+			"Should go on when a person deleted its status",
 			func(ctx SpecContext) {
 				stop()
 				inTx(ctx, b.here, func(tx gorp.Tx) error {
@@ -939,9 +952,24 @@ var _ = Describe("Ranges", func() {
 						Delete(ctx, statusKey(b.there.ClusterKey))
 				})
 				b.start(ctx, 0)
-				b.held(ctx, r.Key)
+				next := createRange(ctx, b.here, ranger.Range{Name: "Next"})
+				b.held(ctx, next.Key)
+				b.settled(ctx)
+				Expect(find(ctx, b.there, r.Key)).
+					Error().To(MatchError(query.ErrNotFound))
+				Expect(b.progress(ctx)).To(HaveField("Name", b.task.Name))
 			},
 		)
+		It("Should say why it cannot read its progress", func(ctx SpecContext) {
+			Expect(b.registry.Unread()).To(Succeed())
+			stop()
+			b.close()
+			testutil.Corrupt[uuid.UUID, *ranges.Memory](ctx, b.here.DB)
+			b.open(ctx)
+			Expect(b.registry.Unread()).To(MatchError(ContainSubstring(
+				"all codecs failed to decode",
+			)))
+		})
 		It("Should end when its task copies to another Core", func(ctx SpecContext) {
 			stop()
 			b.startTo(ctx, remote.Identity{ClusterKey: uuid.New()}, 0)
@@ -966,8 +994,8 @@ var _ = Describe("Ranges", func() {
 			for i := range made {
 				made[i] = createRange(ctx, b.here, ranger.Range{Name: "Many"}).Key
 			}
-			Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
-				Should(HaveField("Details.Added", ConsistOf(made)))
+			Eventually(b.memory).WithArguments(ctx).WithTimeout(arrival).
+				Should(HaveField("Added", ConsistOf(made)))
 			Expect(saves.Load()).To(SatisfyAll(
 				BeNumerically(">", 0),
 				BeNumerically("<=", 2+int64(time.Since(began)/time.Second)),
@@ -999,8 +1027,9 @@ var _ = Describe("Ranges", func() {
 					HaveField("Description", ContainSubstring(
 						"The other Core refused No start: ",
 					)),
-					HaveField("Details.Added", Equal([]ranger.Key{bad.Key})),
 				))
+			Expect(b.memory(ctx)).
+				To(HaveField("Added", Equal([]ranger.Key{bad.Key})))
 			Expect(b.registry.Refused(b.there.ClusterKey)).To(Equal(1))
 			Expect(b.registry.Refused(uuid.New())).To(BeZero())
 			edit(ctx, b.here, bad.Key, "time_range", seconds(5, 20))
@@ -1096,9 +1125,11 @@ var _ = Describe("Ranges", func() {
 					HaveField("Description", ContainSubstring(
 						"The other Core refused Huge: it is larger than 4 MiB",
 					)),
-					HaveField("Details.Added", BeEmpty()),
-					HaveField("Details.Changed", Equal([]ranger.Key{huge.Key})),
 				))
+			Expect(b.memory(ctx)).To(SatisfyAll(
+				HaveField("Added", BeEmpty()),
+				HaveField("Changed", Equal([]ranger.Key{huge.Key})),
+			))
 			for _, r := range big {
 				Expect(pairsOf(ctx, b.there, r.Key)).
 					To(HaveKeyWithValue("log", HaveLen(1<<20)))

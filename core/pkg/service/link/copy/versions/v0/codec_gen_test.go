@@ -99,6 +99,96 @@ var _ = Describe("Codec", func() {
 			Entry("channel variant", v0.Item{Variant: v0.ChannelItem{Channel: channel.Key(2)}}),
 		)
 	})
+	Describe("Memory", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Memory) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Memory
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Memory{
+				Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Task:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Store:     "test_4",
+				Start:     telem.TimeStamp(6),
+				Positions: []v0.Position{{Sent: telem.TimeStamp(8), Channels: []channel.Key{channel.Key(9)}}},
+				Projects: []v0.ProjectPair{
+					{
+						Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+						There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+					},
+				},
+				Fills: []v0.Span{
+					{
+						Channels:  []channel.Key{channel.Key(14)},
+						TimeRange: telem.TimeRange{Start: telem.TimeStamp(16), End: telem.TimeStamp(17)},
+					},
+				},
+				Deleted: []channel.Key{channel.Key(18)},
+				Lost:    []channel.Key{channel.Key(19)},
+				Deletes: []v0.Span{
+					{
+						Channels:  []channel.Key{channel.Key(21)},
+						TimeRange: telem.TimeRange{Start: telem.TimeStamp(23), End: telem.TimeStamp(24)},
+					},
+				},
+				ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(26), End: telem.TimeStamp(27)}),
+			}),
+			Entry("zero values", v0.Memory{
+				Core:      uuid.Nil(),
+				Task:      uuid.Nil(),
+				Link:      uuid.Nil(),
+				Store:     "",
+				Start:     telem.TimeStamp(0),
+				Positions: []v0.Position{},
+				Projects:  []v0.ProjectPair{},
+				Fills:     []v0.Span{},
+				Deleted:   []channel.Key{},
+				Lost:      []channel.Key{},
+				Deletes:   []v0.Span{},
+				ReadBack:  nil,
+			}),
+			Entry("empty collections", v0.Memory{
+				Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Task:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Store:     "test_4",
+				Start:     telem.TimeStamp(6),
+				Positions: []v0.Position{},
+				Projects:  []v0.ProjectPair{},
+				Fills:     []v0.Span{},
+				Deleted:   []channel.Key{},
+				Lost:      []channel.Key{},
+				Deletes:   []v0.Span{},
+				ReadBack:  new(telem.TimeRange{Start: telem.TimeStamp(14), End: telem.TimeStamp(15)}),
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Memory]()).To(Equal("link_copy_memory"))
+			Expect(types.Name[*v0.Memory]()).To(Equal("link_copy_memory"))
+		})
+	})
+	Describe("Position", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Position) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Position
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Position{Sent: telem.TimeStamp(2), Channels: []channel.Key{channel.Key(3)}}),
+			Entry("zero values", v0.Position{Sent: telem.TimeStamp(0), Channels: []channel.Key{}}),
+			Entry("empty collections", v0.Position{Sent: telem.TimeStamp(2), Channels: []channel.Key{}}),
+		)
+	})
 	Describe("ProjectPair", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.ProjectPair) {
@@ -139,6 +229,31 @@ var _ = Describe("Codec", func() {
 				Every:       0,
 				Aggregation: telem.Aggregation(""),
 				Excluded:    false,
+			}),
+		)
+	})
+	Describe("Span", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Span) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Span
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Span{
+				Channels:  []channel.Key{channel.Key(2)},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+			}),
+			Entry("zero values", v0.Span{
+				Channels:  []channel.Key{},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
+			}),
+			Entry("empty collections", v0.Span{
+				Channels:  []channel.Key{},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
 			}),
 		)
 	})
@@ -198,6 +313,68 @@ func BenchmarkEncodeDecodeItem(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeMemory(b *testing.B) {
+	seed := v0.Memory{
+		Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Task:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+		Store:     "test_4",
+		Start:     telem.TimeStamp(6),
+		Positions: []v0.Position{{Sent: telem.TimeStamp(8), Channels: []channel.Key{channel.Key(9)}}},
+		Projects: []v0.ProjectPair{
+			{
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+				There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+			},
+		},
+		Fills: []v0.Span{
+			{
+				Channels:  []channel.Key{channel.Key(14)},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(16), End: telem.TimeStamp(17)},
+			},
+		},
+		Deleted: []channel.Key{channel.Key(18)},
+		Lost:    []channel.Key{channel.Key(19)},
+		Deletes: []v0.Span{
+			{
+				Channels:  []channel.Key{channel.Key(21)},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(23), End: telem.TimeStamp(24)},
+			},
+		},
+		ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(26), End: telem.TimeStamp(27)}),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Memory
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodePosition(b *testing.B) {
+	seed := v0.Position{Sent: telem.TimeStamp(2), Channels: []channel.Key{channel.Key(3)}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Position
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeProjectPair(b *testing.B) {
 	seed := v0.ProjectPair{
 		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
@@ -233,6 +410,26 @@ func BenchmarkEncodeDecodeSource(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Source
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeSpan(b *testing.B) {
+	seed := v0.Span{
+		Channels:  []channel.Key{channel.Key(2)},
+		TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Span
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -370,6 +567,154 @@ func FuzzDecodeItem(f *testing.F) {
 	})
 }
 
+func FuzzDecodeMemory(f *testing.F) {
+	{
+		seed := v0.Memory{
+			Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Task:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Store:     "test_4",
+			Start:     telem.TimeStamp(6),
+			Positions: []v0.Position{{Sent: telem.TimeStamp(8), Channels: []channel.Key{channel.Key(9)}}},
+			Projects: []v0.ProjectPair{
+				{
+					Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+					There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+				},
+			},
+			Fills: []v0.Span{
+				{
+					Channels:  []channel.Key{channel.Key(14)},
+					TimeRange: telem.TimeRange{Start: telem.TimeStamp(16), End: telem.TimeStamp(17)},
+				},
+			},
+			Deleted: []channel.Key{channel.Key(18)},
+			Lost:    []channel.Key{channel.Key(19)},
+			Deletes: []v0.Span{
+				{
+					Channels:  []channel.Key{channel.Key(21)},
+					TimeRange: telem.TimeRange{Start: telem.TimeStamp(23), End: telem.TimeStamp(24)},
+				},
+			},
+			ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(26), End: telem.TimeStamp(27)}),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Memory{
+			Core:      uuid.Nil(),
+			Task:      uuid.Nil(),
+			Link:      uuid.Nil(),
+			Store:     "",
+			Start:     telem.TimeStamp(0),
+			Positions: []v0.Position{},
+			Projects:  []v0.ProjectPair{},
+			Fills:     []v0.Span{},
+			Deleted:   []channel.Key{},
+			Lost:      []channel.Key{},
+			Deletes:   []v0.Span{},
+			ReadBack:  nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Memory{
+			Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Task:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Store:     "test_4",
+			Start:     telem.TimeStamp(6),
+			Positions: []v0.Position{},
+			Projects:  []v0.ProjectPair{},
+			Fills:     []v0.Span{},
+			Deleted:   []channel.Key{},
+			Lost:      []channel.Key{},
+			Deletes:   []v0.Span{},
+			ReadBack:  new(telem.TimeRange{Start: telem.TimeStamp(14), End: telem.TimeStamp(15)}),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Memory
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Memory
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodePosition(f *testing.F) {
+	{
+		seed := v0.Position{Sent: telem.TimeStamp(2), Channels: []channel.Key{channel.Key(3)}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Position{Sent: telem.TimeStamp(0), Channels: []channel.Key{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Position{Sent: telem.TimeStamp(2), Channels: []channel.Key{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Position
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Position
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeProjectPair(f *testing.F) {
 	{
 		seed := v0.ProjectPair{
@@ -451,6 +796,62 @@ func FuzzDecodeSource(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Source
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeSpan(f *testing.F) {
+	{
+		seed := v0.Span{
+			Channels:  []channel.Key{channel.Key(2)},
+			TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Span{
+			Channels:  []channel.Key{},
+			TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Span{
+			Channels:  []channel.Key{},
+			TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Span
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Span
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

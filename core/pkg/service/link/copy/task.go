@@ -69,6 +69,16 @@ func refuse(description string) error {
 	}}
 }
 
+// unreadError is the failure of each copy while this Core cannot read, because of err,
+// what it knows of the other Cores.
+func unreadError(err error) error {
+	return driver.Failure{
+		Message: "Cannot read the progress of the copy",
+		Description: "This Core cannot read what it knows of the other Core, so the " +
+			"task copies nothing. The log of this Core has details. " + err.Error(),
+	}
+}
+
 // takenError refuses a second task that copies to the Core with the name there.
 func takenError(there, first string) error {
 	return refuse(first + " already copies to " + there + ". Add the channels to " +
@@ -529,8 +539,8 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 				"itself when you make one.")
 	case deleted > 0:
 		warn(countWere(deleted, "channel")+" deleted on "+to.name,
-			"The task does not copy them. To copy them again, stop the task, delete "+
-				"its status \""+progressMessage(to.name)+"\", and start the task.")
+			"The task does not copy them. To copy them again, delete the task and "+
+				"make it again.")
 	case refused > 0:
 		warn(count(refused, "range")+" left out",
 			"See the status \""+ranges.Message(to.name)+"\".")

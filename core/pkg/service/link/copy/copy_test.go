@@ -226,12 +226,12 @@ func (s *sender) deleteTask(ctx context.Context, t task.Task) {
 	})).To(Succeed())
 }
 
-// progressKey returns the stored key of the progress of the copy to to.
+// progressKey returns the key of the status with the progress of the copy to to.
 func progressKey(to testutil.Core) status.Key {
 	return "link_copy:" + to.ClusterKey.String()
 }
 
-// progressTo returns the status that holds the progress of the copy to to.
+// progressTo returns the status with the progress of the copy to to.
 func (s *sender) progressTo(
 	ctx context.Context,
 	to testutil.Core,
@@ -242,6 +242,19 @@ func (s *sender) progressTo(
 		Entry(&stat).
 		Exec(ctx, s.DB)
 	return stat, err
+}
+
+// memoryOf returns what s stores of its copy to to.
+func (s *sender) memoryOf(
+	ctx context.Context,
+	to testutil.Core,
+) (linkcopy.Memory, error) {
+	var m linkcopy.Memory
+	err := gorp.NewRetrieve[uuid.UUID, *linkcopy.Memory]().
+		Where(gorp.MatchKeys[uuid.UUID, *linkcopy.Memory](to.ClusterKey)).
+		Entry(&m).
+		Exec(ctx, s.DB)
+	return m, err
 }
 
 // start starts t and returns the function that stops it.
@@ -420,8 +433,8 @@ var _ = Describe("Copy", func() {
 			WithTimeout(10 * time.Second).
 			Should(HaveField("Message", "1 channel was deleted on Lab"))
 		stop()
-		Expect(here.progressTo(ctx, other)).
-			To(HaveField("Details.Store", other.Core.StoreKey()))
+		Expect(here.memoryOf(ctx, other)).
+			To(HaveField("Store", other.Core.StoreKey()))
 	})
 
 	It("Should hold back what a rebuilt Core lost when a cut ends the start", func(
@@ -861,7 +874,7 @@ var _ = Describe("Copy", func() {
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", "1 channel was deleted on Core B"),
 					HaveField("Description", ContainSubstring(
-						`delete its status "Progress of the copy to Core B"`,
+						"delete the task and make it again",
 					)),
 				))
 		})
@@ -886,27 +899,41 @@ var _ = Describe("Copy", func() {
 			here.arrive(ctx, other, keys[1:], 1, 2, 5)
 			Eventually(here.progressTo).WithArguments(ctx, other).
 				WithTimeout(10 * time.Second).
-				Should(SatisfyAll(
-					HaveField("Details.Deleted", BeEmpty()),
-					HaveField("Description", "The other Core has a copy of 1 channel."),
+				Should(HaveField(
+					"Description", "The other Core has a copy of 1 channel.",
 				))
+			Expect(here.memoryOf(ctx, other)).To(HaveField("Deleted", BeEmpty()))
 			Eventually(here.statusOf).WithArguments(ctx, t).
 				WithTimeout(10 * time.Second).
 				Should(HaveField("Variant", status.VariantSuccess))
 		})
 
-		It("Should come back with all its samples once the progress is deleted", func(
+		It("Should come back with all its samples in a task that is made again", func(
+			ctx SpecContext,
+		) {
+			stop()
+			here.deleteTask(ctx, t)
+			stop = here.start(ctx, here.newTask(ctx, "Copy", everything()))
+			here.arrive(ctx, other, keys, 1, 2)
+			here.store(ctx, keys, 5)
+			here.arrive(ctx, other, keys, 1, 2, 5)
+		})
+
+		It("Should stay deleted when a person deletes the status", func(
 			ctx SpecContext,
 		) {
 			stop()
 			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return here.Status.NewWriter(tx).
-					Delete(ctx, progressKey(other))
+				return here.Status.NewWriter(tx).Delete(ctx, progressKey(other))
 			})).To(Succeed())
-			stop = here.start(ctx, t)
-			here.arrive(ctx, other, keys, 1, 2)
 			here.store(ctx, keys, 5)
-			here.arrive(ctx, other, keys, 1, 2, 5)
+			stop = here.start(ctx, t)
+			here.arrive(ctx, other, keys[1:], 1, 2, 5)
+			Expect(here.copyOf(ctx, other, keys[0])).Error().
+				To(MatchError(query.ErrNotFound))
+			Expect(here.progressTo(ctx, other)).To(HaveField("Description",
+				ContainSubstring("delete the task and make it again"),
+			))
 		})
 	})
 
@@ -1091,9 +1118,9 @@ var _ = Describe("Copy", func() {
 		here.setTask(ctx, t)
 		here.store(ctx, keys, 3)
 		here.reopen(ctx)
-		Eventually(here.progressTo).WithArguments(ctx, other).
+		Eventually(here.memoryOf).WithArguments(ctx, other).
 			WithTimeout(10 * time.Second).
-			Should(HaveField("Details.Fills", ConsistOf(
+			Should(HaveField("Fills", ConsistOf(
 				HaveField("Channels", ConsistOf(keys[0], keys[1])),
 			)))
 		t.Config = encode(everything())
@@ -1102,31 +1129,28 @@ var _ = Describe("Copy", func() {
 		here.arrive(ctx, other, keys, 1, 3, 5)
 	})
 
-	It("Should go on after a restart beside statuses that hold no progress", func(
-		ctx SpecContext,
-	) {
+	It("Should copy nothing while it cannot read its progress", func(ctx SpecContext) {
 		keys := here.channels(ctx, nil, "p_01")
 		here.store(ctx, keys, 1)
-		here.store(ctx, keys, 5)
 		t := here.newTask(ctx, "Copy", everything())
 		stop := here.start(ctx, t)
-		here.arrive(ctx, other, keys, 1, 5)
+		here.arrive(ctx, other, keys, 1)
 		stop()
-		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return here.Status.NewWriter(tx).SetMany(ctx, &[]status.Status[any]{
-				{Key: "link_copy:x", Variant: status.VariantInfo, Time: telem.Now()},
-				{
-					Key:     "link_copy:" + uuid.New().String(),
-					Variant: status.VariantInfo,
-					Time:    telem.Now(),
-					Details: map[string]any{"positions": "none"},
-				},
-			})
-		})).To(Succeed())
+		here.close()
+		testutil.Corrupt[uuid.UUID, *linkcopy.Memory](ctx, here.DB)
 		here.reopen(ctx)
-		here.store(ctx, keys, 3)
+		here.store(ctx, keys, 5)
 		DeferCleanup(here.start(ctx, t))
-		here.arrive(ctx, other, keys, 1, 3, 5)
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Cannot read the progress of the copy"),
+			))
+		here.arrive(ctx, other, keys, 1)
+
+		By("Still deleting tasks")
+		here.deleteTask(ctx, here.newTask(ctx, "Other", everything()))
 	})
 
 	DescribeTable("Should end the progress with its task",
@@ -1140,8 +1164,7 @@ var _ = Describe("Copy", func() {
 			stop()
 			// The first task still owes this sample, between two that it copied.
 			here.store(ctx, keys, 3)
-			Expect(here.progressTo(ctx, other)).
-				To(HaveField("Details.Task", first.Key))
+			Expect(here.memoryOf(ctx, other)).To(HaveField("Task", first.Key))
 			if restarts {
 				here.close()
 			}
@@ -1153,6 +1176,8 @@ var _ = Describe("Copy", func() {
 				_, err := here.progressTo(ctx, other)
 				return err
 			}).WithTimeout(10 * time.Second).Should(MatchError(query.ErrNotFound))
+			Expect(here.memoryOf(ctx, other)).
+				Error().To(MatchError(query.ErrNotFound))
 			DeferCleanup(here.start(ctx, here.newTask(ctx, "Second", everything())))
 			here.arrive(ctx, other, keys, 1, 3, 5)
 		},
@@ -1171,9 +1196,9 @@ var _ = Describe("Copy", func() {
 		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
 		here.arrive(ctx, other, keys, 1, 5)
 		here.store(ctx, keys, 3)
-		Eventually(here.progressTo).WithArguments(ctx, other).
+		Eventually(here.memoryOf).WithArguments(ctx, other).
 			WithTimeout(10 * time.Second).
-			Should(HaveField("Details.Positions", Not(BeEmpty())))
+			Should(HaveField("Positions", Not(BeEmpty())))
 	})
 
 	It("Should save the progress as soon as the copy starts", func(ctx SpecContext) {

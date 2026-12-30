@@ -37,8 +37,11 @@ import (
 	"go.uber.org/zap"
 )
 
-// progressKeyPrefix starts the key of the progress status of every other Core.
-const progressKeyPrefix = "link_copy:"
+// memoryTableName names the table that holds what this Core knows of each other Core.
+// It
+// has no reference to the task, as the store refuses to delete any task while it cannot
+// read a record with one.
+const memoryTableName = "link_copy_memory"
 
 // changeSaveInterval is how often the factory saves new deletes and late data. A crash
 // loses those since the last save.
@@ -48,66 +51,50 @@ const changeSaveInterval = time.Second
 // Spans that it joins cost a question to the other Core, never a sample sent twice.
 const maxFills = 10_000
 
-// progressKey returns the key of the progress status of the copy to the Core with
-// cluster key there. Deleting the status while the task is stopped makes the task copy
-// everything again that the other Core does not hold, also the channels that a person
-// deleted there.
-func progressKey(there uuid.UUID) status.Key {
-	return progressKeyPrefix + there.String()
-}
+// progressKey returns the key of the status that says how far the copy to the Core with
+// cluster key there is.
+func progressKey(there uuid.UUID) status.Key { return "link_copy:" + there.String() }
 
 // registry holds the progress of the copy to each other Core, whether or not its task
 // works, and adds each change of stored data to it. It is safe for concurrent use.
 type registry struct {
-	cfg FactoryConfig
-	mu  sync.RWMutex
+	cfg      FactoryConfig
+	memories *gorp.Table[uuid.UUID, *Memory]
+	// unread is why the saved progress could not be read. No task then copies, so that
+	// none sends again what a person deleted on another Core.
+	unread error
+	mu     sync.RWMutex
 	// byCore holds the progress of each other Core by its cluster key.
 	byCore map[uuid.UUID]*progress
 }
 
-// openRegistry returns a registry with each saved progress. It logs one that it cannot
-// read, as a client can write any status, and the copy then starts over.
+// openRegistry returns a registry with each saved progress. When it cannot read them,
+// only the copies fail. The caller must close the registry.
 func openRegistry(ctx context.Context, cfg FactoryConfig) (*registry, error) {
-	r := &registry{cfg: cfg, byCore: make(map[uuid.UUID]*progress)}
-	var saved []status.Status[any]
-	if err := cfg.Status.NewRetrieve[any]().
-		WherePrefix(progressKeyPrefix).
-		Entries(&saved).
-		Exec(ctx, cfg.DB); err != nil {
+	memories, err := gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *Memory]{
+		DB:              cfg.DB,
+		Name:            memoryTableName,
+		Instrumentation: cfg.Instrumentation,
+	})
+	if err != nil {
 		return nil, err
 	}
-	for _, s := range saved {
-		if err := r.load(ctx, s.Key); err != nil {
-			cfg.L.Warn(
-				"failed to read the progress of a copy",
-				zap.String("key", s.Key),
-				zap.Error(err),
-			)
-		}
+	r := &registry{
+		cfg: cfg, memories: memories, byCore: make(map[uuid.UUID]*progress),
+	}
+	var saved []*Memory
+	if err = memories.NewRetrieve().Entries(&saved).Exec(ctx, cfg.DB); err != nil {
+		r.unread = unreadError(err)
+		return r, nil
+	}
+	for _, m := range saved {
+		r.at(m.Core).load(*m)
 	}
 	return r, nil
 }
 
-// load adds the progress that the status with key holds.
-func (r *registry) load(ctx context.Context, key status.Key) error {
-	there, err := uuid.Parse(key[len(progressKeyPrefix):])
-	if err != nil {
-		return err
-	}
-	var s status.Status[Details]
-	if err = r.cfg.Status.NewRetrieve[Details]().
-		Where(status.MatchKeys[Details](key)).
-		Entry(&s).
-		Exec(ctx, r.cfg.DB); err != nil {
-		return err
-	}
-	p := newProgress(r.cfg, there)
-	p.load(s)
-	// The first save ends the progress when its task is gone.
-	p.unsaved.Store(true)
-	r.byCore[there] = p
-	return nil
-}
+// close closes the registry. Nothing may save a progress after it.
+func (r *registry) close() error { return r.memories.Close() }
 
 // at returns the progress of the copy to the Core with cluster key there.
 func (r *registry) at(there uuid.UUID) *progress {
@@ -115,7 +102,7 @@ func (r *registry) at(there uuid.UUID) *progress {
 	defer r.mu.Unlock()
 	p, ok := r.byCore[there]
 	if !ok {
-		p = newProgress(r.cfg, there)
+		p = newProgress(r.cfg, r.memories, there)
 		r.byCore[there] = p
 	}
 	return p
@@ -139,6 +126,9 @@ func (r *registry) claim(
 	cfg Config,
 	name string,
 ) (*progress, error) {
+	if r.unread != nil {
+		return nil, r.unread
+	}
 	p := r.at(there)
 	if err := p.claim(ctx, t, cfg, name); err != nil {
 		return nil, err
@@ -238,10 +228,10 @@ func (r *registry) save(ctx context.Context) {
 // and the listener for changes share. It ends with its task: another task asks the
 // other Core what it holds, and copies the rest. It is safe for concurrent use.
 type progress struct {
-	cfg     FactoryConfig
-	there   uuid.UUID
-	fills   *late.Fills
-	deletes *engine.Deletes
+	cfg      FactoryConfig
+	memories *gorp.Table[uuid.UUID, *Memory]
+	fills    *late.Fills
+	deletes  *engine.Deletes
 	// kept holds the deletes here since a person asked for a read-back, while the other
 	// Core keeps what is deleted here. It makes none of them, and no save holds them.
 	kept *engine.Deletes
@@ -249,11 +239,12 @@ type progress struct {
 	unsaved atomic.Bool
 	// mu is taken before a transaction or a snapshot of the DB, never inside one.
 	mu sync.Mutex
-	// stored is true once a status holds the progress.
-	stored bool
-	// status holds the text, the task, the start, the store, and the pairs of projects.
-	// The other fields hold the rest.
-	status    status.Status[Details]
+	// taskName and name are the names of the task and of the other Core. They are empty
+	// until the task reaches it.
+	taskName, name string
+	// memory holds the task, the start, the store, and the pairs of projects. The other
+	// fields hold the rest.
+	memory    Memory
 	positions map[channel.Key]telem.TimeStamp
 	// deleted holds the channels here whose copy a person deleted there.
 	deleted set.Set[channel.Key]
@@ -276,10 +267,15 @@ type progress struct {
 	back string
 }
 
-func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
+func newProgress(
+	cfg FactoryConfig,
+	memories *gorp.Table[uuid.UUID, *Memory],
+	there uuid.UUID,
+) *progress {
 	return &progress{
 		cfg:       cfg,
-		there:     there,
+		memories:  memories,
+		memory:    Memory{Core: there},
 		fills:     late.NewFills(maxFills),
 		deletes:   engine.NewDeletes(),
 		kept:      engine.NewDeletes(),
@@ -292,28 +288,30 @@ func newProgress(cfg FactoryConfig, there uuid.UUID) *progress {
 }
 
 // load replaces the progress with the saved one.
-func (p *progress) load(s status.Status[Details]) {
-	p.status, p.stored = s, true
-	for _, pos := range s.Details.Positions {
+func (p *progress) load(m Memory) {
+	p.memory = m
+	for _, pos := range m.Positions {
 		for _, key := range pos.Channels {
 			p.positions[key] = pos.Sent
 		}
 	}
-	p.deleted = set.New(s.Details.Deleted...)
-	p.lost = set.New(s.Details.Lost...)
+	p.deleted = set.New(m.Deleted...)
+	p.lost = set.New(m.Lost...)
 	p.trackLocked()
 	var fills []late.Fill
-	for _, span := range s.Details.Fills {
+	for _, span := range m.Fills {
 		for _, key := range span.Channels {
 			fills = append(fills, late.Fill{Channel: key, TimeRange: span.TimeRange})
 		}
 	}
-	p.fills.Start(s.Details.Start, fills...)
-	for _, d := range s.Details.Deletes {
+	p.fills.Start(m.Start, fills...)
+	for _, d := range m.Deletes {
 		for _, key := range d.Channels {
 			p.deletes.Add(key, d.TimeRange, telem.TimeStampMax)
 		}
 	}
+	// The first save ends the progress when its task is gone.
+	p.unsaved.Store(true)
 }
 
 // trackLocked makes the late data and the deletes hold the channels of the progress.
@@ -322,15 +320,15 @@ func (p *progress) trackLocked() {
 	keys := channel.Keys(slices.Collect(maps.Keys(p.positions)))
 	p.fills.Track(keys)
 	p.deletes.Track(keys)
-	if !p.keepsDeleted || p.status.Details.ReadBack == nil {
+	if !p.keepsDeleted || p.memory.ReadBack == nil {
 		keys = nil
 	}
 	p.kept.Track(keys)
 }
 
 // claim makes t, which copies the samples from from on, the task of the progress. It
-// starts again from nothing when a person deleted the status, and when the progress is
-// that of another task. It returns an error when that task still copies to the Core.
+// starts again from nothing when the progress is that of another task. It returns an
+// error when that task still copies to the Core.
 func (p *progress) claim(
 	ctx context.Context,
 	t task.Task,
@@ -339,10 +337,7 @@ func (p *progress) claim(
 ) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.checkStoredLocked(ctx); err != nil {
-		return err
-	}
-	if first := p.status.Details.Task; first != (task.Key{}) && first != t.Key {
+	if first := p.memory.Task; first != (task.Key{}) && first != t.Key {
 		other, _, copies, err := p.taskLocked(ctx, p.cfg.DB)
 		if err != nil {
 			return err
@@ -352,11 +347,10 @@ func (p *progress) claim(
 		}
 		p.forgetLocked()
 	}
-	start := p.status.Details.Start
-	p.status.Key, p.status.Variant = progressKey(p.there), status.VariantInfo
-	p.status.Name, p.status.Message = t.Name, progressMessage(name)
-	p.status.Details.Task, p.status.Details.Link = t.Key, cfg.Link
-	p.status.Details.Start = cfg.From
+	start := p.memory.Start
+	p.taskName, p.name = t.Name, name
+	p.memory.Task, p.memory.Link = t.Key, cfg.Link
+	p.memory.Start = cfg.From
 	if p.keepsDeleted && !cfg.KeepsDeleted {
 		// The copies also keep what this Core deleted until now.
 		p.goBackLocked(p.deletes.Ends())
@@ -377,30 +371,15 @@ func (p *progress) claim(
 func (p *progress) goBackLocked(ends map[channel.Key]telem.TimeStamp) {
 	for key, end := range ends {
 		if sent, ok := p.positions[key]; ok {
-			p.positions[key] = max(min(sent, end), p.status.Details.Start)
+			p.positions[key] = max(min(sent, end), p.memory.Start)
 		}
 	}
 }
 
-// checkStoredLocked forgets the progress when a person deleted its status. p.mu must be
-// held.
-func (p *progress) checkStoredLocked(ctx context.Context) error {
-	if !p.stored {
-		return nil
-	}
-	held, err := p.isHeld(ctx, p.cfg.DB)
-	if err != nil || held {
-		return err
-	}
-	p.forgetLocked()
-	return nil
-}
-
 // forgetLocked makes the progress hold nothing but its task. p.mu must be held.
 func (p *progress) forgetLocked() {
-	p.stored = false
-	p.status.Details = Details{
-		Task: p.status.Details.Task, Link: p.status.Details.Link,
+	p.memory = Memory{
+		Core: p.memory.Core, Task: p.memory.Task, Link: p.memory.Link,
 	}
 	clear(p.positions)
 	clear(p.deleted)
@@ -419,7 +398,7 @@ func (p *progress) askBack(tr telem.TimeRange) {
 
 // askLocked does what askBack does. p.mu must be held.
 func (p *progress) askLocked(tr *telem.TimeRange) {
-	p.status.Details.ReadBack, p.back = tr, ""
+	p.memory.ReadBack, p.back = tr, ""
 	// A person who asks again also wants what was deleted before.
 	p.kept.Track(nil)
 	p.trackLocked()
@@ -431,7 +410,7 @@ func (p *progress) askLocked(tr *telem.TimeRange) {
 func (p *progress) stopBack(key task.Key) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.status.Details.Task != key || p.status.Details.ReadBack == nil {
+	if p.memory.Task != key || p.memory.ReadBack == nil {
 		return false
 	}
 	p.askLocked(nil)
@@ -454,7 +433,7 @@ func (p *progress) backAsked(onAsk func()) *telem.TimeRange {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.onAsk = onAsk
-	return p.status.Details.ReadBack
+	return p.memory.ReadBack
 }
 
 // sayBack makes text say how the read-back of ctx goes, unless a person asked for
@@ -474,7 +453,7 @@ func (p *progress) endBack(ctx context.Context, text string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if ctx.Err() == nil {
-		p.status.Details.ReadBack, p.back = nil, text
+		p.memory.ReadBack, p.back = nil, text
 		p.trackLocked()
 		p.unsaved.Store(true)
 	}
@@ -487,7 +466,7 @@ func (p *progress) taskLocked(
 	snap gorp.Snapshot,
 ) (t task.Task, cfg Config, copies bool, err error) {
 	if err = p.cfg.Task.NewRetrieve().
-		Where(task.MatchKeys(p.status.Details.Task)).
+		Where(task.MatchKeys(p.memory.Task)).
 		Entry(&t).
 		Exec(ctx, snap); err != nil {
 		return task.Task{}, Config{}, false, errors.Skip(err, query.ErrNotFound)
@@ -497,23 +476,23 @@ func (p *progress) taskLocked(
 			err, "failed to read the config of %s", t.Name,
 		)
 	}
-	return t, cfg, cfg.Link == p.status.Details.Link, nil
+	return t, cfg, cfg.Link == p.memory.Link, nil
 }
 
 // release ends the progress when it is that of the task with key.
 func (p *progress) release(ctx context.Context, key task.Key) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.status.Details.Task != key {
+	if p.memory.Task != key {
 		return nil
 	}
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return p.cfg.Status.NewWriter(tx).Delete(ctx, progressKey(p.there))
+		return p.deleteLocked(ctx, tx)
 	}); err != nil {
 		return err
 	}
 	p.forgetLocked()
-	p.status.Details.Task = task.Key{}
+	p.memory.Task = task.Key{}
 	return nil
 }
 
@@ -539,7 +518,7 @@ func (p *progress) know(
 			continue
 		}
 		if p.isLostLocked(key, held) {
-			p.positions[key] = p.status.Details.Start
+			p.positions[key] = p.memory.Start
 			p.deleted.Remove(key)
 			p.lost.Add(key)
 			p.unsaved.Store(true)
@@ -548,8 +527,8 @@ func (p *progress) know(
 			p.left.Add(key)
 		}
 	}
-	p.status.Details.Projects = fromPairs(p.pairsLocked(held))
-	p.status.Details.Store = held.store
+	p.memory.Projects = fromPairs(p.pairsLocked(held))
+	p.memory.Store = held.store
 	p.trackLocked()
 	return p.unknownLocked(here, held)
 }
@@ -558,15 +537,15 @@ func (p *progress) know(
 // the channel with key, and maybe its copy, when it was rebuilt. A copy that a person
 // deleted there before is not lost. p.mu must be held.
 func (p *progress) isLostLocked(key channel.Key, held holdings) bool {
-	return p.lost.Contains(key) || p.status.Details.Store != held.store &&
+	return p.lost.Contains(key) || p.memory.Store != held.store &&
 		(!p.deleted.Contains(key) || lo.HasKey(held.copies, key))
 }
 
 // pairsLocked returns the project on the other Core, which holds held, of each project
 // here that has one, without those that it lost when it was rebuilt. p.mu must be held.
 func (p *progress) pairsLocked(held holdings) map[project.Key]project.Key {
-	pairs := toPairs(p.status.Details.Projects)
-	if p.status.Details.Store != held.store {
+	pairs := toPairs(p.memory.Projects)
+	if p.memory.Store != held.store {
 		maps.DeleteFunc(pairs, func(_, there project.Key) bool {
 			return !lo.HasKey(held.layout.projects, there)
 		})
@@ -595,8 +574,7 @@ func fromPairs(pairs map[project.Key]project.Key) []ProjectPair {
 
 // next returns the pairs of projects, and the channels of here that the progress does
 // not hold, as the next start of a task that uses the link with key finds them. The
-// other Core holds held. A start forgets a progress whose status is gone, and that of
-// a task that copies no more.
+// other Core holds held. A start forgets the progress of a task that copies no more.
 func (p *progress) next(
 	ctx context.Context,
 	key link.Key,
@@ -605,15 +583,11 @@ func (p *progress) next(
 ) (map[project.Key]project.Key, []copied, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	saved, err := p.isHeld(ctx, p.cfg.DB)
-	if err != nil {
-		return nil, nil, err
-	}
 	_, cfg, works, err := p.taskLocked(ctx, p.cfg.DB)
 	if err != nil {
 		return nil, nil, err
 	}
-	if p.stored && !saved || !works && cfg.Link != key {
+	if !works && cfg.Link != key {
 		return nil, here, nil
 	}
 	return p.pairsLocked(held), p.unknownLocked(here, held), nil
@@ -631,7 +605,7 @@ func (p *progress) unknownLocked(here []copied, held holdings) []copied {
 func (p *progress) pairs() map[project.Key]project.Key {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return toPairs(p.status.Details.Projects)
+	return toPairs(p.memory.Projects)
 }
 
 // begin makes the progress that of a start which made what the other Core lacked. pairs
@@ -641,9 +615,9 @@ func (p *progress) pairs() map[project.Key]project.Key {
 func (p *progress) begin(pairs map[project.Key]project.Key, added []copied) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.status.Details.Projects = fromPairs(pairs)
+	p.memory.Projects = fromPairs(pairs)
 	for _, c := range added {
-		p.positions[c.Key()] = p.status.Details.Start
+		p.positions[c.Key()] = p.memory.Start
 		p.lost.Remove(c.Key())
 	}
 	p.trackLocked()
@@ -681,19 +655,8 @@ func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
 	}
 }
 
-// isHeld reports whether snap holds the status of the progress.
-func (p *progress) isHeld(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-	var stored []status.Status[Details]
-	err := p.cfg.Status.NewRetrieve[Details]().
-		Where(status.MatchKeys[Details](progressKey(p.there))).
-		SkipMissingKeys().
-		Entries(&stored).
-		Exec(ctx, snap)
-	return len(stored) > 0, err
-}
-
-// save saves the progress, or ends it when its task is gone. It makes a status only for
-// a task that works, as a person can delete the status of a stopped one.
+// save saves the progress and says in its status how far it is, or ends both when the
+// task is gone.
 func (p *progress) save(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -712,48 +675,79 @@ func (p *progress) save(ctx context.Context) {
 		maps.Copy(p.positions, state.Positions)
 	}
 	p.goBackLocked(ends)
-	p.status.Details.Positions = toPositions(p.positions)
-	p.status.Details.Fills = toSpans(p.fills.All())
-	p.status.Details.Deletes = lo.Map(
+	p.memory.Positions = toPositions(p.positions)
+	p.memory.Fills = toSpans(p.fills.All())
+	p.memory.Deletes = lo.Map(
 		deletes, func(d engine.Delete, _ int) Span { return Span(d) },
 	)
-	p.status.Details.Deleted = slices.Sorted(maps.Keys(p.deleted))
-	p.status.Details.Lost = slices.Sorted(maps.Keys(p.lost))
-	p.status.Description = p.describeLocked()
-	p.status.Time = telem.Now()
+	p.memory.Deleted = slices.Sorted(maps.Keys(p.deleted))
+	p.memory.Lost = slices.Sorted(maps.Keys(p.lost))
 	ended := false
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		exists, err := p.cfg.Task.NewRetrieve().
-			Where(task.MatchKeys(p.status.Details.Task)).
+			Where(task.MatchKeys(p.memory.Task)).
 			Exists(ctx, tx)
 		if err != nil {
 			return err
 		}
 		if !exists {
 			ended = true
-			return p.cfg.Status.NewWriter(tx).Delete(ctx, progressKey(p.there))
+			return p.deleteLocked(ctx, tx)
 		}
-		if p.engine == nil {
-			held, err := p.isHeld(ctx, tx)
-			if err != nil || !held {
-				return err
-			}
+		if err = p.memories.NewCreate().Entry(&p.memory).Exec(ctx, tx); err != nil {
+			return err
 		}
-		return p.cfg.Status.NewWriter(tx).Set(ctx, &p.status)
+		if p.name == "" {
+			return nil
+		}
+		stat := p.statusLocked()
+		return p.cfg.Status.NewWriter(tx).Set(ctx, &stat)
 	}); err != nil {
 		p.unsaved.Store(true)
 		p.cfg.L.Error(
 			"failed to save the progress of a copy",
-			zap.String("key", p.status.Key),
+			zap.Stringer("core", p.memory.Core),
 			zap.Error(err),
 		)
 		return
 	}
 	if ended {
 		p.forgetLocked()
-		return
 	}
-	p.stored = true
+}
+
+// deleteLocked deletes the saved progress and its status. p.mu must be held.
+func (p *progress) deleteLocked(ctx context.Context, tx gorp.Tx) error {
+	if err := p.memories.NewDelete().
+		Where(gorp.MatchKeys[uuid.UUID, *Memory](p.memory.Core)).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	return p.cfg.Status.NewWriter(tx).Delete(ctx, progressKey(p.memory.Core))
+}
+
+// statusLocked returns the status that tells a person how far the copy is. p.mu must be
+// held.
+func (p *progress) statusLocked() status.Status[Details] {
+	details := Details{
+		Task:     p.memory.Task,
+		Link:     p.memory.Link,
+		Projects: p.memory.Projects,
+		ReadBack: p.memory.ReadBack,
+	}
+	// The positions are in time order, and one at the start has nothing sent.
+	if last, ok := lo.Last(p.memory.Positions); ok && last.Sent > p.memory.Start {
+		details.Newest = &last.Sent
+	}
+	return status.Status[Details]{
+		Key:         progressKey(p.memory.Core),
+		Name:        p.taskName,
+		Variant:     status.VariantInfo,
+		Message:     progressMessage(p.name),
+		Description: p.describeLocked(),
+		Time:        telem.Now(),
+		Details:     details,
+	}
 }
 
 // describeLocked says how much the other Core still misses. p.mu must be held.
@@ -768,7 +762,7 @@ func (p *progress) describeLocked() string {
 		// ever is set by a span from before every sample, whose length means nothing.
 		ever bool
 	)
-	for _, span := range p.status.Details.Fills {
+	for _, span := range p.memory.Fills {
 		for _, key := range span.Channels {
 			if p.copiesLocked(key) {
 				owed[key] += span.TimeRange.Span()
@@ -795,8 +789,8 @@ func (p *progress) describeLocked() string {
 	}
 	if n := len(p.deleted); n > 0 {
 		text += fmt.Sprintf(
-			" %s deleted on the other Core and not copied. To copy them again, stop "+
-				"the task, delete this status, and start the task.",
+			" %s deleted on the other Core and not copied. To copy them again, "+
+				"delete the task and make it again.",
 			countWere(n, "channel"),
 		)
 	}
@@ -819,7 +813,7 @@ func (p *progress) deletedThere() int {
 	return len(p.deleted)
 }
 
-// toPositions joins the channels of positions that got equally far, so that the status
+// toPositions joins the channels of positions that got equally far, so that the memory
 // of many channels stays small.
 func toPositions(positions map[channel.Key]telem.TimeStamp) []Position {
 	bySent := make(map[telem.TimeStamp]channel.Keys)
@@ -858,7 +852,7 @@ func toSpans(fills []late.Fill) []Span {
 	return spans
 }
 
-// progressMessage returns the message by which a person finds the status that holds the
+// progressMessage returns the message by which a person finds the status with the
 // progress of the copy to the Core with the given name.
 func progressMessage(there string) string { return "Progress of the copy to " + there }
 
