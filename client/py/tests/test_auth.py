@@ -334,6 +334,36 @@ class TestAuthRevocation:
         assert client.send("/channel/retrieve", Empty(), Empty) == Empty()
         assert len(login.requests) == 2
 
+    def test_lost_password_change_logs_in_again(self) -> None:
+        """Should try a password whose change got no answer after the Core ended the
+        session for a password change.
+        """
+        auth, login = _rejecting_auth(2)
+        login.response_errors = [None, sy.AuthError("wrong password"), None]
+        auth._on_unanswered("other", None)
+        client, _ = _failing_first(auth, sy.PasswordChanged("changed"))
+        assert client.send("/channel/retrieve", Empty(), Empty) == Empty()
+        assert len(login.requests) == 3
+
+    @pytest.mark.parametrize(
+        ("err", "logins"),
+        [(sy.PasswordChanged("changed"), 3), (sy.SessionRevoked("ended"), 1)],
+    )
+    def test_lost_password_change_tries_once(
+        self, err: sy.AuthError, logins: int
+    ) -> None:
+        """Should raise why the session ended, and not log in on each request, when no
+        password works or a person ended the session.
+        """
+        auth, login = _rejecting_auth(5)
+        login.response_errors = [None, *[sy.AuthError("wrong password")] * 4]
+        auth._on_unanswered("other", None)
+        client, _ = _failing_first(auth, err)
+        for _ in range(2):
+            with pytest.raises(type(err)):
+                client.send("/channel/retrieve", Empty(), Empty)
+        assert len(login.requests) == logins
+
     def test_ended_stream_asks_why(self) -> None:
         """Should ask with the same token why a stream ended."""
         auth, login = _rejecting_auth(2)

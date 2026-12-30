@@ -73,6 +73,11 @@ inline const x::errors::Error ERR_ACCESS_DENIED = ERR.sub("access_denied");
 /// @brief the Core runs too many password checks at once to check another. The
 /// credentials are not rejected, so the caller can try again later.
 inline const x::errors::Error ERR_BUSY = ERR.sub("busy");
+/// @returns whether err refuses the client and not one request, so the Core decided
+/// nothing about the request and accepts it once the client can log in.
+inline bool refuses_login(const x::errors::Error &err) {
+    return err.matches(ERR) && !err.matches(ERR_ACCESS_DENIED);
+}
 /// @brief errors after which a request logs in again and retries.
 const std::vector RETRY_ON_ERRORS = {ERR_INVALID_TOKEN, ERR_EXPIRED_TOKEN};
 /// @brief the most times a request logs in again after a token error.

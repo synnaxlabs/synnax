@@ -303,8 +303,26 @@ class Client:
             if self.authenticated:
                 return
             if self._revocation is not None:
-                raise self._revocation.with_traceback(None)
+                if not self._recover():
+                    raise self._revocation.with_traceback(None)
+                return
             self.authenticate()
+
+    def _recover(self) -> bool:
+        """Logs in with a password whose change got no answer, when the Core ended the
+        session for a password change. Tries once, and reports whether it logged in.
+        """
+        if not isinstance(self._revocation, PasswordChanged) or not self._unanswered:
+            return False
+        try:
+            self.authenticate()
+        except Busy:
+            raise
+        except AuthError:
+            # A change still in flight proves the old password, so the Core refuses it.
+            self._unanswered.clear()
+            return False
+        return True
 
     def _prepare(self, ctx: Context) -> bool:
         """Attaches a logout's token. Reports whether the request needs a session."""
