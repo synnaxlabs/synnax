@@ -108,6 +108,8 @@ var _ = Describe("Casts", func() {
 			"(raw * 2)[1]"),
 		Entry("an expression of literals", "series f64([1, 2] * 2)",
 			"(([1, 2] * 2) * f64(1))"),
+		Entry("an expression of literals with a unit", "series f64 ms([1s, 2s] / 2)",
+			"(([1s, 2s] / 2) / f64 s(1) * f64 ms(1))", "s>ms"),
 	)
 
 	DescribeTable("Should keep and warn about a cast that no text replaces",

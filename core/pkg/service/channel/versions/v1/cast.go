@@ -12,6 +12,7 @@ package v1
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/expression"
@@ -188,12 +189,13 @@ func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
 		}
 		return edits, w.warning(cast)
 	}
+	untyped := onlyLiterals(cast.AST.Expression())
 	if !series || cast.Source.Kind != types.KindSeries ||
-		(from.Kind != to.Kind && from.Kind != types.KindVariable) {
+		(from.Kind != to.Kind && !untyped) {
 		start, end := w.span(cast.AST)
 		return nil, w.at(start, Cast{Text: string(w.runes[start:end])})
 	}
-	edits := w.scale(cast, from, to)
+	edits := w.scale(cast, untyped)
 	if !drops(from.Unit, to.Unit) {
 		return edits, nil
 	}
@@ -203,6 +205,17 @@ func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
 // drops reports whether a value in from loses its unit on the way to to.
 func drops(from, to *types.Unit) bool {
 	return from != nil && (to == nil || !from.Equal(*to))
+}
+
+// onlyLiterals reports whether each value in expr is a literal.
+func onlyLiterals(expr antlr.Tree) bool {
+	if primary, ok := expr.(parser.IPrimaryExpressionContext); ok &&
+		primary.Literal() == nil && primary.LPAREN() == nil {
+		return false
+	}
+	return !slices.ContainsFunc(expr.GetChildren(), func(child antlr.Tree) bool {
+		return !onlyLiterals(child)
+	})
 }
 
 func unitless(t types.Type) string { return types.WithUnit(t, nil).String() }
@@ -236,12 +249,15 @@ func (w castWriter) elements(
 }
 
 // scale returns the edits that write the cast of a series as an operation with a 1 in
-// each unit. It takes away the unit from and gives the unit to to the same numbers. The
-// types from and to have one kind, or from is the type of literals with no type yet.
-func (w castWriter) scale(cast expression.Cast, from, to types.Type) []text.Edit {
+// each unit. It takes away the unit of the series and gives the unit of the target to
+// the same numbers. The two have one number type, unless the operand is untyped: a
+// v0.62
+// Core gave its literals the type of the target.
+func (w castWriter) scale(cast expression.Cast, untyped bool) []text.Edit {
+	from, to := cast.Source.Unwrap(), cast.Target.Unwrap()
 	one := func(u *types.Unit) string {
 		switch {
-		case from.Kind == types.KindVariable:
+		case untyped:
 			return types.WithUnit(to, u).String() + "(1)"
 		case to.IsFloat():
 			return "1.0" + u.Name
@@ -256,7 +272,7 @@ func (w castWriter) scale(cast expression.Cast, from, to types.Type) []text.Edit
 	if to.Unit != nil && (from.Unit == nil || !from.Unit.Equal(*to.Unit)) {
 		after += " * " + one(to.Unit)
 	}
-	if after == "" && from.Kind == types.KindVariable {
+	if after == "" && untyped {
 		after = " * " + one(nil)
 	}
 	var open, shut string
