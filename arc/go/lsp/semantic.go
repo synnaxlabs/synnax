@@ -420,8 +420,7 @@ func classifyTokenAt(
 }
 
 // classifyMemberAt returns the semantic type of name.Tail, a member of name.Head, by
-// its
-// symbol kind. It returns nil unless name.Head resolves to a struct or an imported
+// its symbol kind. It returns nil unless name.Head resolves to a struct or an imported
 // module that has this member, so the highlight matches the analyzer's "undefined" view
 // rather than implying a valid reference.
 func classifyMemberAt(
