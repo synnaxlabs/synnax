@@ -2074,6 +2074,42 @@ var _ = Describe("Channel", func() {
 		})
 
 		Describe("Data Writing", func() {
+			It("Should write no element of a cycle when one does not convert", func(
+				ctx SpecContext,
+			) {
+				state := newState([]channels.Digest{{Key: 100, DataType: telem.Int32T}})
+				host := MustSucceed(channels.NewHost(ctx, nil, state, nil))
+				sink := MustSucceed(host.Create(rnode.Config{
+					Node: ir.Node{
+						Type: "write",
+						Inputs: types.Params{
+							{
+								Name: ir.DefaultInputParam,
+								Type: types.Series(types.F64()),
+							},
+							{Name: "channel", Type: types.U32(), Value: uint32(100)},
+						},
+					},
+					State: progState.Node("sink"),
+				}))
+				upstream := progState.Node("upstream")
+				*upstream.Output(0) = telem.NewSeriesV(
+					telem.NewSeriesV(1.0, 2.0).Data, telem.NewSeriesV(1e20).Data,
+				)
+				*upstream.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2)
+				upstream.MarkFresh(0)
+				var reported error
+				sink.Next(rnode.Context{
+					Context:       ctx,
+					ReserveStamps: testutil.ReserveStamps(0),
+					MarkChanged:   func(int) { Fail("a failed write must not emit") },
+					ReportError:   func(err error) { reported = err },
+				})
+				Expect(reported).To(MatchError(ContainSubstring("out of range")))
+				fr, _, _ := state.Flush(telem.Frame[uint32]{}, 1)
+				Expect(fr.Empty()).To(BeTrue())
+			})
+
 			It(
 				"Should write each element of a series 1 ns apart",
 				func(ctx SpecContext) {

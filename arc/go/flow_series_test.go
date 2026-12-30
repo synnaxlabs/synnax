@@ -139,12 +139,25 @@ var _ = Describe("Series in a flow", func() {
 			x -> names() -> out`,
 			"func names output type series str does not match channel out value "+
 				"type f64"),
+		Entry("a channel of another number type", `
+			func small() {v f64} series f32 { return [f32(v)] }
+			x -> small() -> out`,
+			"func small output type series f32 does not match channel out value "+
+				"type f64"),
 		Entry("a variable", `
+			sequence main() {
+				held f64 := 0.0
+				x -> pair() -> held
+			}
+			x > 0.0 => main()`,
+			"func pair output type series f64 does not match channel held"),
+		Entry("a variable with no type", `
 			sequence main() {
 				held := 0.0
 				x -> pair() -> held
 			}
-			x > 0.0 => main()`, "series f64"),
+			x > 0.0 => main()`,
+			"func pair output type series f64 does not match channel held"),
 		Entry("the end of a step", `
 			sequence main() {
 				x -> pair()
@@ -160,29 +173,15 @@ var _ = Describe("Series in a flow", func() {
 			x > 0.0 => main()`, "a step cannot end with a series f64"),
 	)
 
-	It("Should write the numbers of a series to a channel of another type", func(
-		ctx SpecContext,
-	) {
+	It("Should write the numbers of a series to a channel", func(ctx SpecContext) {
 		h := newFlowHarness(
-			ctx, prelude+`x -> pair() -> out`, telem.Float64T, telem.Float32T,
+			ctx, prelude+`x -> pair() -> out`, telem.Float64T, telem.Float64T,
 		)
 		defer h.Close(ctx)
 		h.Step(ctx, 100, telem.NewSeriesV(1.0, 2.0))
 		fr, changed := h.Flush()
 		Expect(changed).To(BeTrue())
-		Expect(readAll[float32](fr, 200)).To(Equal([]float32{1, 1.5, 2, 2.5}))
-	})
-
-	It("Should write no element of a cycle when one does not convert", func(
-		ctx SpecContext,
-	) {
-		h := newFlowHarness(
-			ctx, prelude+`x -> pair() -> out`, telem.Float64T, telem.Int32T,
-		)
-		defer h.Close(ctx)
-		h.Step(ctx, 100, telem.NewSeriesV(1.0, 1e20))
-		_, changed := h.Flush()
-		Expect(changed).To(BeFalse())
+		Expect(readAll[float64](fr, 200)).To(Equal([]float64{1, 1.5, 2, 2.5}))
 	})
 
 	It("Should run a flow that ends with a series", func(ctx SpecContext) {

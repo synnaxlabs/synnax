@@ -672,7 +672,8 @@ func checkFlowSink(
 		return
 	}
 	// A write of a series to a channel writes each of its elements.
-	if srcType.Kind == types.KindSeries && !sym.IsValueVariable() {
+	if srcType.Kind == types.KindSeries && !sym.IsValueVariable() &&
+		chanValueType.Kind != types.KindSeries {
 		srcType = srcType.Unwrap()
 	}
 	// A literal takes the type of the variable it is written to.
@@ -683,13 +684,16 @@ func checkFlowSink(
 	if converts {
 		check = atypes.CheckConverted
 	}
-	if err := check(
+	err := check(
 		ctx.Constraints,
 		expected,
 		actual,
 		ctx.AST,
 		"flow to channel sink",
-	); err != nil {
+	)
+	// The type of an untyped variable is a constraint, and a constraint takes a series.
+	isSeries := srcType.Kind == types.KindSeries
+	if err != nil || isSeries != (chanValueType.Kind == types.KindSeries) {
 		ctx.Diagnostics.Add(
 			codes.TypeMismatch.Atf(
 				ctx.AST,
