@@ -88,6 +88,23 @@ func report(t tank) {
 		),
 	)
 
+	DescribeTable("Should reject a computed field of a top-level struct in a function",
+		func(ctx SpecContext, body string) {
+			aCtx := analyze(
+				ctx,
+				"tank_b := tank{pt = a_pt, out = a_out, limit = 2 * 3}\n"+
+					"func main() {\n    "+body+"\n}",
+			)
+			Expect(aCtx.Diagnostics.Errors()).To(HaveLen(1), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics.Errors()[0].Message).To(ContainSubstring(
+				"cannot read 'tank_b.limit': " +
+					"its initializer is not a compile-time constant",
+			))
+		},
+		Entry("a read of the field", "x := tank_b.limit"),
+		Entry("a call that takes the struct", "report(tank_b)"),
+	)
+
 	DescribeTable("Should report",
 		func(ctx SpecContext, body, want string) {
 			Expect(analyze(ctx, "func main() {\n    "+body+"\n}").Diagnostics.String()).
