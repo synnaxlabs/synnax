@@ -36,6 +36,7 @@ const (
 type CreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Masters       []*pb.Master           `protobuf:"bytes,1,rep,name=masters,proto3" json:"masters,omitempty"`
+	RenameIfTaken bool                   `protobuf:"varint,2,opt,name=rename_if_taken,json=renameIfTaken,proto3" json:"rename_if_taken,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -75,6 +76,13 @@ func (x *CreateRequest) GetMasters() []*pb.Master {
 		return x.Masters
 	}
 	return nil
+}
+
+func (x *CreateRequest) GetRenameIfTaken() bool {
+	if x != nil {
+		return x.RenameIfTaken
+	}
+	return false
 }
 
 type CreateResponse struct {
@@ -232,9 +240,10 @@ var File_core_pkg_transport_grpc_ethercat_master_master_proto protoreflect.FileD
 
 const file_core_pkg_transport_grpc_ethercat_master_master_proto_rawDesc = "" +
 	"\n" +
-	"4core/pkg/transport/grpc/ethercat/master/master.proto\x12\x14grpc.ethercat_master\x1a5core/pkg/api/ethercat/master/pb/ethercat_master.proto\x1a9core/pkg/service/ethercat/master/pb/ethercat_master.proto\x1a\x1bgoogle/protobuf/empty.proto\"M\n" +
+	"4core/pkg/transport/grpc/ethercat/master/master.proto\x12\x14grpc.ethercat_master\x1a5core/pkg/api/ethercat/master/pb/ethercat_master.proto\x1a9core/pkg/service/ethercat/master/pb/ethercat_master.proto\x1a\x1bgoogle/protobuf/empty.proto\"u\n" +
 	"\rCreateRequest\x12<\n" +
-	"\amasters\x18\x01 \x03(\v2\".service.ethercat_master.pb.MasterR\amasters\"N\n" +
+	"\amasters\x18\x01 \x03(\v2\".service.ethercat_master.pb.MasterR\amasters\x12&\n" +
+	"\x0frename_if_taken\x18\x02 \x01(\bR\rrenameIfTaken\"N\n" +
 	"\x0eCreateResponse\x12<\n" +
 	"\amasters\x18\x01 \x03(\v2\".service.ethercat_master.pb.MasterR\amasters\"`\n" +
 	"\x0fDispatchRequest\x12\x10\n" +

@@ -604,6 +604,24 @@ describe("Schematic editing", () => {
       );
     });
 
+    it("should start no box selection on an ⌥-drag from a port in use", async () => {
+      const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      const from = port("b", "1");
+      const to = port("c", "1");
+      const keys = { altKey: true };
+      fireEvent.keyDown(document, { key: "Alt", code: "AltLeft" });
+      await step("pointerdown", from, 1, keys);
+      // The first move is too short for the pen to take.
+      await step("pointermove", xy.translate(from, { x: 2, y: 2 }), 1, keys);
+      await glide(from, to, 1, keys);
+      await step("pointerup", to, 0, keys);
+      fireEvent.keyUp(document, { key: "Alt", code: "AltLeft" });
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>c:1"]),
+      );
+      expect(document.querySelector(".react-flow__selection")).toBeNull();
+    });
+
     it("should move the end of a selected pipe from its grip", async () => {
       const s = await renderSchematic(
         MOVED,

@@ -35,6 +35,7 @@ type Writer struct {
 	certs      *certificate.Service
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Camera]
+	named      group.NamedTable[Key, *Camera]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -45,10 +46,17 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a camera whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // prepare validates c and refuses a rack that does not run RTSP and a client
 // certificate with no private key.
 func (w Writer) prepare(ctx context.Context, c Camera) error {
-	if err := validateFields(c); err != nil {
+	if err := c.Validate(); err != nil {
 		return err
 	}
 	if err := hardware.CheckRack(
@@ -84,11 +92,11 @@ func (w Writer) setStatus(ctx context.Context, c Camera) error {
 }
 
 // Create stores c and writes its pending status. A camera with a nil key gets a new
-// one. It returns a validation error when a camera is stored under the key of c, when c
-// is invalid or binds one path twice, or when c names a rack that does not run RTSP, a
-// missing client certificate or one with no private key, or a file certificate or
-// secret of another rack. After the transaction commits, Create broadcasts a create
-// action that carries the stored camera.
+// one. It returns a validation error when a camera is stored under the key of c, when
+// its name is taken, when c is invalid or binds one path twice, or when c names a rack
+// that does not run RTSP, a missing client certificate or one with no private key, or a
+// file certificate or secret of another rack. After the transaction commits, Create
+// broadcasts a create action that carries the stored camera.
 func (w Writer) Create(ctx context.Context, c *Camera) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -99,7 +107,7 @@ func (w Writer) Create(ctx context.Context, c *Camera) error {
 	if err := w.checkGroup(ctx, *c); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *c); err != nil {
@@ -114,8 +122,8 @@ func (w Writer) Create(ctx context.Context, c *Camera) error {
 // action edits only its path of the camera that the transaction reads, so edits to
 // other paths that committed before it survive. An empty action list does nothing.
 // Apply returns an error wrapping validate.ErrValidation when an action is a create or
-// the result is invalid, and an error wrapping query.ErrNotFound when no camera is
-// stored under key.
+// the result is invalid or has a taken name, and an error wrapping query.ErrNotFound
+// when no camera is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
@@ -162,7 +170,7 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

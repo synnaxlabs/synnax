@@ -145,16 +145,17 @@ class TestRackClient:
     def test_delete_rack_attached(self, client: sy.Synnax) -> None:
         """Should raise a validation error if devices are attached to the rack"""
         rack = client.racks.create(name="test")
+        name = f"PLC {uuid4()}"
         client.tcp.servers.create(
             sy.tcp.server.Server(
                 rack=rack.key,
-                name="test",
+                name=name,
                 address=net.Endpoint(host="10.0.0.2", port=502),
             )
         )
         with pytest.raises(
             sy.ValidationError,
-            match=r"^cannot delete rack test because .* test uses it as its rack$",
+            match=rf"^cannot delete rack test because .* {name} uses it as its rack$",
         ):
             client.racks.delete([rack.key])
 

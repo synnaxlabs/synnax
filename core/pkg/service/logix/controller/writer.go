@@ -11,13 +11,10 @@ package controller
 
 import (
 	"context"
-	"strconv"
-	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -25,37 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/validate"
 )
-
-// validateController checks c against its schema. It also checks that each binding is
-// keyed by its channel, and that one channel at most commands each tag. The controller
-// ignores the case of a tag name, so two tags that differ only in case are one tag.
-func validateController(c Controller) error {
-	if err := c.Validate(); err != nil {
-		return err
-	}
-	v := validate.New()
-	for i, r := range c.Reads {
-		checkKey(v, "reads."+strconv.Itoa(i), r.Key, r.Channel)
-	}
-	tags := set.New[string]()
-	for i, w := range c.Writes {
-		path := "writes." + strconv.Itoa(i)
-		checkKey(v, path, w.Key, w.Channel)
-		tag := strings.ToLower(w.Tag)
-		v.Ternaryf(path+".tag", tags.Contains(tag), "duplicates the write to %s", w.Tag)
-		tags.Add(tag)
-	}
-	return v.Error()
-}
-
-// checkKey refuses a binding whose key is not its channel key, so that patch actions
-// address each binding by its channel.
-func checkKey(v *validate.Validator, path, key string, ch channel.Key) {
-	v.Ternary(path+".key", key != ch.String(), "must be the channel key")
-}
 
 // Writer creates, updates, and deletes Logix controllers in the transaction given to
 // Service.NewWriter.
@@ -65,6 +32,7 @@ type Writer struct {
 	statuses   *status.Service
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Controller]
+	named      group.NamedTable[Key, *Controller]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -75,9 +43,16 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a controller whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // prepare validates c and refuses a rack that does not run Logix.
 func (w Writer) prepare(ctx context.Context, c Controller) error {
-	if err := validateController(c); err != nil {
+	if err := c.Validate(); err != nil {
 		return err
 	}
 	return hardware.CheckRack(ctx, w.tx, w.racks, c.Rack, rack.IntegrationLogix)
@@ -101,9 +76,9 @@ func (w Writer) setStatus(ctx context.Context, c Controller) error {
 
 // Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A controller with a nil key gets a new one. It returns
-// a validation error when c is invalid or when its rack does not exist or does not run
-// Logix. After the transaction commits, Create broadcasts a create action that carries
-// the stored controller.
+// a validation error when c is invalid, when its name is taken, or when its rack does
+// not exist or does not run Logix. After the transaction commits, Create broadcasts a
+// create action that carries the stored controller.
 func (w Writer) Create(ctx context.Context, c *Controller) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -114,7 +89,7 @@ func (w Writer) Create(ctx context.Context, c *Controller) error {
 	if err := w.checkGroup(ctx, *c); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *c); err != nil {
@@ -129,8 +104,8 @@ func (w Writer) Create(ctx context.Context, c *Controller) error {
 // action edits only its path of the controller that the transaction reads, so edits to
 // other paths that committed before it survive. An empty action list does nothing.
 // Apply returns an error wrapping validate.ErrValidation when an action is a create or
-// the result is invalid, and an error wrapping query.ErrNotFound when no controller is
-// stored under key.
+// the result is invalid or has a taken name, and an error wrapping query.ErrNotFound
+// when no controller is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
@@ -177,7 +152,7 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

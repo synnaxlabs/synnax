@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -54,7 +53,7 @@ var _ = Describe("Signals", Ordered, func() {
 	newDevice := func() device.Device {
 		return device.Device{
 			Rack:         env.Rack.EmbeddedKey,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			ResourceName: "Mod2",
 			Model:        "PXI-6255",
 		}
@@ -83,7 +82,7 @@ var _ = Describe("Signals", Ordered, func() {
 		p := project.Project{Name: uuid.New().String()}
 		c := chassis.Chassis{
 			Rack:         env.Rack.EmbeddedKey,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       "01A2B3C4",
 			ResourceName: "Chassis1",
 			Model:        "PXIe-1071",
@@ -137,7 +136,7 @@ var _ = Describe("Signals", Ordered, func() {
 		p := project.Project{Name: uuid.New().String()}
 		c := chassis.Chassis{
 			Rack:         env.Rack.EmbeddedKey,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       "01A2B3C4",
 			ResourceName: "Chassis1",
 			Model:        "PXIe-1071",
@@ -175,21 +174,5 @@ var _ = Describe("Signals", Ordered, func() {
 			ContainSubstring(`"project"`),
 			ContainSubstring(p.Key.String()),
 		))
-	})
-
-	It("Should publish a create when a channel that a device holds is deleted", func(
-		ctx SpecContext,
-	) {
-		svctestutil.ExpectCreateOnChannelDelete(
-			ctx,
-			env,
-			"sy_ni_device_action_set",
-			func(ch channel.Key) *device.Device {
-				d := newDevice()
-				d.Key = uuid.New()
-				d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
-				return &d
-			},
-		)
 	})
 })

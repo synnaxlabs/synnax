@@ -68,21 +68,26 @@ func (t Type) IsValid() bool {
 	}
 }
 
-// ChannelLayout is how a channel view shows its channels.
-type ChannelLayout string
+// ChannelGrouping is how a channel view groups its channels.
+type ChannelGrouping string
 
 const (
-	// ChannelLayoutTree shows each channel under the group it sits in.
-	ChannelLayoutTree ChannelLayout = "tree"
-	// ChannelLayoutList shows the channels in one flat list.
-	ChannelLayoutList ChannelLayout = "list"
+	// ChannelGroupingFolder puts each channel under the group it sits in.
+	ChannelGroupingFolder ChannelGrouping = "folder"
+	// ChannelGroupingDevice puts each channel under the device that feeds it or that it
+	// drives.
+	ChannelGroupingDevice ChannelGrouping = "device"
+	// ChannelGroupingTask puts each channel under the task that writes it or reads it.
+	ChannelGroupingTask ChannelGrouping = "task"
+	// ChannelGroupingNone shows the channels with no groups.
+	ChannelGroupingNone ChannelGrouping = "none"
 )
 
-// IsValid reports whether c is one of the defined ChannelLayout
+// IsValid reports whether c is one of the defined ChannelGrouping
 // values.
-func (c ChannelLayout) IsValid() bool {
+func (c ChannelGrouping) IsValid() bool {
 	switch c {
-	case ChannelLayoutTree, ChannelLayoutList:
+	case ChannelGroupingFolder, ChannelGroupingDevice, ChannelGroupingTask, ChannelGroupingNone:
 		return true
 	default:
 		return false
@@ -194,23 +199,26 @@ type ChannelView struct {
 	Base
 	// Where selects the channels the view shows. An absent where shows all.
 	Where *channel.Where `json:"where,omitzero" msgpack:"where,omitempty"`
-	// Layout is how the view lays out the channels.
-	Layout ChannelLayout `json:"layout" msgpack:"layout"`
+	// Grouping is how the view groups the channels.
+	Grouping ChannelGrouping `json:"grouping" msgpack:"grouping"`
 }
 
 func (ChannelView) isViewVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *ChannelView) SetDefaults() {
-	c.Layout = ChannelLayoutTree
+	c.Grouping = ChannelGroupingFolder
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ChannelView) Validate() error {
 	v := validate.New()
-	v.Ternaryf("layout", !c.Layout.IsValid(), "invalid layout: %v", c.Layout)
+	v.Ternaryf("grouping", !c.Grouping.IsValid(), "invalid grouping: %v", c.Grouping)
 	v.Exec(c.Base.Validate)
+	if c.Where != nil {
+		v.Exec(func() error { return validate.PathedError(c.Where.Validate(), "where") })
+	}
 	return v.Error()
 }
 

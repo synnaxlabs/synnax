@@ -105,7 +105,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		return environment.Environment{
 			Rack:      rackSvc.EmbeddedKey,
-			Name:      "Sift Production",
+			Name:      "Sift Production " + uuid.New().String(),
 			Address:   net.Address{Host: "api.siftstack.com"},
 			Transport: tlsTransport(nil, nil),
 			APIKey:    new(createSecret(ctx)),
@@ -376,7 +376,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, e.Key).APIKey).To(BeNil())
 			st := MustSucceed(retrieveStatus(ctx, e.Key))
 			Expect(st.Variant).To(Equal(status.VariantError))
-			Expect(st.Name).To(Equal("Sift Production"))
+			Expect(st.Name).To(Equal(e.Name))
 			Expect(st.Message).To(Equal("API key not set"))
 			Expect(st.Description).
 				To(Equal("Set an API key on this environment to connect to Sift."))

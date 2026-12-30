@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,9 +21,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // expectClaimAfterClose expects a delete claim on key to fail while w holds it, and to
@@ -43,7 +46,7 @@ func expectClaimAfterClose(db *testDB, w *writer.Writer, key cesium.ChannelKey) 
 	release()
 }
 
-var _ = Describe("Delete claim", func() {
+var _ = Describe("Claim", func() {
 	var (
 		db   *testDB
 		key  cesium.ChannelKey
@@ -93,6 +96,50 @@ var _ = Describe("Delete claim", func() {
 		Expect(w.Close()).To(Succeed())
 		release := MustSucceed(db.svc.ClaimDelete(keys))
 		release()
+	})
+
+	Describe("For a change of the unit", func() {
+		refusal := func(name string) OmegaMatcher {
+			return SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot change the unit while "+strconv.Quote(name)+
+						" has the channel open: stop it, change the unit, then "+
+						"start it again",
+				)),
+			)
+		}
+
+		It("Should name a writer that has the channel open", func(ctx SpecContext) {
+			cfg.ControlSubject = control.Subject{Key: "task-1", Name: "PT Read"}
+			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("PT Read"))
+			Expect(w.Close()).To(Succeed())
+			release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+			release()
+		})
+
+		It("Should name the writer that is left when another one closes", func(
+			ctx SpecContext,
+		) {
+			cfg.ControlSubject = control.Subject{Key: "first", Name: "First"}
+			first := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			cfg.ControlSubject = control.Subject{Key: "second", Name: "Second"}
+			second := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(first.Close()).To(Succeed())
+			Expect(db.svc.ClaimUnit(keys[0])).Error().To(refusal("Second"))
+			Expect(second.Close()).To(Succeed())
+		})
+
+		It("Should make a writer that opens wait for the claim", func(
+			ctx SpecContext,
+		) {
+			release := MustSucceed(db.svc.ClaimUnit(keys[0]))
+			opened := openAsync(ctx)
+			Consistently(opened).ShouldNot(Receive())
+			release()
+			Expect(receive(ctx, opened)).To(Succeed())
+		})
 	})
 
 	It("Should open a writer once the claim it waits on releases", func(
@@ -164,6 +211,20 @@ var _ = Describe("Delete claim on a stored channel", func() {
 		}
 	})
 
+	// openAsync opens a writer of cfg in the background and returns the channel that
+	// receives the error of the open, closing the writer when the open succeeds.
+	openAsync := func(ctx context.Context) <-chan error {
+		opened := make(chan error, 1)
+		go func() {
+			w, err := db.svc.Open(context.WithoutCancel(ctx), cfg)
+			if err == nil {
+				err = w.Close()
+			}
+			opened <- err
+		}()
+		return opened
+	}
+
 	It("Should refuse a claim on a stored channel that a writer holds", func(
 		ctx SpecContext,
 	) {
@@ -176,14 +237,7 @@ var _ = Describe("Delete claim on a stored channel", func() {
 			"removed the channel",
 		func(ctx SpecContext) {
 			release := MustSucceed(db.svc.ClaimDelete(keys))
-			opened := make(chan error, 1)
-			go func() {
-				w, err := db.svc.Open(context.WithoutCancel(ctx), cfg)
-				if err == nil {
-					err = w.Close()
-				}
-				opened <- err
-			}()
+			opened := openAsync(ctx)
 			Consistently(opened).ShouldNot(Receive())
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			db.dropRecord(key)
@@ -192,6 +246,29 @@ var _ = Describe("Delete claim on a stored channel", func() {
 				ctx,
 				opened,
 			).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
+		},
+	)
+
+	It(
+		"Should fail as not found, and hold no channel, when a delete removes the "+
+			"time_of source while the open waits",
+		func(ctx SpecContext) {
+			source := db.createStored(ctx, telem.Int64T)
+			cfg.TimeOf = channel.Key(source)
+			release := MustSucceed(db.svc.ClaimDelete(keys))
+			opened := openAsync(ctx)
+			Consistently(opened).ShouldNot(Receive())
+			Expect(db.Delete([]cesium.ChannelKey{source})).To(Succeed())
+			db.dropRecord(source)
+			release()
+			var err error
+			Eventually(ctx, opened).Should(Receive(&err))
+			Expect(err).To(MatchError(cesium.ErrChannelNotFound))
+			Expect(
+				MustBeOK(errors.AsType[channel.Error](err)).Key,
+			).To(Equal(cfg.TimeOf))
+			release = MustSucceed(db.svc.ClaimDelete(keys))
+			release()
 		},
 	)
 })

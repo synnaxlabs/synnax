@@ -345,7 +345,7 @@ describe("Tank.spec.Node supports", () => {
     const tank = renderTank({ supports: "skirt", heads: "dished", dimensions: TALL });
     const outline = tank.querySelector(".pluto-tank__tint")?.getAttribute("d");
     const mask = tank.querySelector("mask path[fill='black']")?.getAttribute("d");
-    expect(outline).toBeDefined();
+    expect(outline).toMatch(/^M/);
     expect(mask?.startsWith(outline ?? "-")).toBe(true);
   });
 });

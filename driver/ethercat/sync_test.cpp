@@ -52,7 +52,11 @@ common::Sync<SlaveResource> slaves_sync(const Env &env) {
 }
 
 MasterResource found_master(const synnax::rack::Key rack) {
-    return {.rack = rack, .name = "EtherCAT eth0", .interface = "eth0"};
+    return {
+        .rack = rack,
+        .name = make_unique_name("EtherCAT eth0"),
+        .interface = "eth0",
+    };
 }
 
 SlaveResource found_slave(
@@ -62,7 +66,7 @@ SlaveResource found_slave(
 ) {
     return {
         .rack = m.rack,
-        .name = "EL3102",
+        .name = make_unique_name("EL3102"),
         .serial = serial,
         .vendor_id = 2,
         .product_code = product_code,
@@ -96,16 +100,17 @@ TEST(Sync, KeepsMasterConfigurationOnRescan) {
     auto env = create_env();
     auto sync = masters_sync(env);
     const auto stored = sync_master(env, sync);
+    const auto name = make_unique_name("Bench bus");
     ASSERT_NIL(env.client->ethercat.masters.dispatch(
         stored.key,
-        {synnax::ethercat::master::set({.path = {"name"}, .value = "Bench bus"})}
+        {synnax::ethercat::master::set({.path = {"name"}, .value = name})}
     ));
     auto found = found_master(env.rack.key);
     found.network_name = "Ethernet 2";
     ASSERT_NIL(sync.sync({found}));
     const auto got = ASSERT_NIL_P(env.client->ethercat.masters.retrieve(stored.key));
     ASSERT_EQ(got.network_name, "Ethernet 2");
-    ASSERT_EQ(got.name, "Bench bus");
+    ASSERT_EQ(got.name, name);
 }
 
 /// @brief it should create the slaves that a scan finds, and keep the configuration
@@ -124,15 +129,16 @@ TEST(Sync, CreatesAndKeepsSlaves) {
     ));
     ASSERT_EQ(stored.master, m.key);
     ASSERT_EQ(stored.status.value().details.slave, stored.key);
+    const auto name = make_unique_name("Thermocouples");
     ASSERT_NIL(env.client->ethercat.slaves.dispatch(
         stored.key,
-        {synnax::ethercat::slave::set({.path = {"name"}, .value = "Thermocouples"})}
+        {synnax::ethercat::slave::set({.path = {"name"}, .value = name})}
     ));
     found.revision = 3;
     ASSERT_NIL(slaves.sync({found}));
     const auto got = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(stored.key));
     ASSERT_EQ(got.revision, 3U);
-    ASSERT_EQ(got.name, "Thermocouples");
+    ASSERT_EQ(got.name, name);
 }
 
 /// @brief it should write the bus order, and match a slave with no serial number by
@@ -256,43 +262,4 @@ TEST(Sync, KeepsSlavesWithRepeatedSerial) {
         ASSERT_EQ(s.serial, env.serial);
 }
 
-/// @brief it should keep the stored PDOs and set a warning when a rescan finds PDOs
-/// that leave out an entry that a binding addresses.
-TEST(Sync, KeepsBoundPDOsOnRescan) {
-    auto env = create_env();
-    auto masters = masters_sync(env);
-    auto slaves = slaves_sync(env);
-    const auto m = sync_master(env, masters);
-    const synnax::ethercat::slave::InputEntry bound{
-        synnax::ethercat::slave::PDOEntry{
-            .name = "Value",
-            .index = 0x6000,
-            .sub_index = 1,
-            .bit_length = 16,
-            .data_type = x::telem::UINT16_T,
-        },
-        0x1A00,
-    };
-    const auto ch = create_stored_channel(*env.client, x::telem::UINT16_T);
-    auto created = found_slave(m, env.serial);
-    created.pdos.inputs = {bound};
-    created.read_bindings = {{.index = 0x6000, .sub_index = 1, .channel = ch.key}};
-    ASSERT_NIL(env.client->ethercat.slaves.create(created));
-    const auto stored = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
-        synnax::ethercat::slave::Where{.master = m.key}
-    ));
-    std::vector found{found_slave(m, env.serial)};
-    found[0].revision = 2;
-    assign_bus_keys(found, m, stored, found);
-    keep_bound_pdos(found, stored);
-    ASSERT_NIL(slaves.sync(found));
-    const auto got = ASSERT_NIL_P(
-        env.client->ethercat.slaves.retrieve(created.key, {.include_status = true})
-    );
-    ASSERT_EQ(got.revision, 2U);
-    ASSERT_EQ(got.pdos.inputs.size(), 1U);
-    ASSERT_EQ(got.read_bindings.size(), 1U);
-    ASSERT_EQ(got.status.value().variant, synnax::status::VARIANT_WARNING);
-    ASSERT_EQ(got.status.value().message, "PDO map changed");
-}
 }

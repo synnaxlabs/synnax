@@ -49,8 +49,6 @@ interface BandItemProps {
   path: deep.Path<color.Band[]>;
   bar: BarProps;
   duplicate: boolean;
-  /** Whether a person can mark the band as normal. */
-  markable: boolean;
   onRemove: (key: string) => void;
 }
 
@@ -60,7 +58,6 @@ const BandItem = ({
   path,
   bar,
   duplicate,
-  markable,
   onRemove,
 }: BandItemProps): ReactElement => {
   const bandPath = path[itemKey];
@@ -88,21 +85,19 @@ const BandItem = ({
         }}
       />
       <Flex.Box x gap="small" className={CSS.BE("redline-form", "actions")}>
-        {markable && (
-          <Form.Field path={bandPath.normal} showLabel={false} showHelpText={false}>
-            {({ value, onChange }) => (
-              <Button.Toggle
-                value={value}
-                onChange={onChange}
-                size="small"
-                tooltip="Values in this band are normal"
-                aria-label="Normal"
-              >
-                <Icon.Check />
-              </Button.Toggle>
-            )}
-          </Form.Field>
-        )}
+        <Form.Field path={bandPath.normal} showLabel={false} showHelpText={false}>
+          {({ value, onChange }) => (
+            <Button.Toggle
+              value={value}
+              onChange={onChange}
+              size="small"
+              tooltip="Values in this band are normal"
+              aria-label="Normal"
+            >
+              <Icon.Check />
+            </Button.Toggle>
+          )}
+        </Form.Field>
         <Form.Field path={bandPath.flashing} showLabel={false} showHelpText={false}>
           {({ value, onChange }) => (
             <Button.Toggle
@@ -110,6 +105,7 @@ const BandItem = ({
               onChange={onChange}
               size="small"
               tooltip="Flash while the value is in this band"
+              aria-label="Flash"
             >
               <Icon.Bolt />
             </Button.Toggle>
@@ -152,8 +148,6 @@ const TransitionField = ({ path, mixed }: TransitionFieldProps): ReactElement =>
 export interface RedlineSectionsProps {
   /** The path of the redline. */
   path: deep.Path<color.Scale>;
-  /** Whether a person can mark a band as normal. */
-  markable?: boolean;
   /** Whether the transition differs across the values that the form edits. */
   smoothMixed?: boolean;
   /** Shown in the header of the band section. */
@@ -168,7 +162,6 @@ export interface RedlineSectionsProps {
  */
 export const RedlineSections = ({
   path,
-  markable = false,
   smoothMixed = false,
   bandsActions,
   optionsActions,
@@ -237,7 +230,6 @@ export const RedlineSections = ({
                       itemKey={itemKey}
                       index={index}
                       path={path.bands}
-                      markable={markable}
                       onRemove={remove}
                       {...item}
                     />
@@ -265,10 +257,7 @@ export const RedlineSections = ({
   );
 };
 
-export interface RedlineFormProps extends Pick<
-  RedlineSectionsProps,
-  "path" | "markable"
-> {}
+export interface RedlineFormProps extends Pick<RedlineSectionsProps, "path"> {}
 
 /** Edits a redline in its own `Form.Sections`. See {@link RedlineSections}. */
 export const RedlineForm = (props: RedlineFormProps): ReactElement => (

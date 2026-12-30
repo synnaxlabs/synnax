@@ -127,7 +127,7 @@ var _ = Describe("ExportGroup", func() {
 		createSymbol(ctx, g, "Inlet")
 		createSymbol(ctx, g, "Outlet")
 		Expect(filenames(exportFiles(ctx, g.Key))).
-			To(ConsistOf("Inlet.json", "Outlet.json", "manifest.json"))
+			To(ConsistOf("inlet.json", "outlet.json", "manifest.json"))
 	})
 	It("Should stamp the manifest with the group's name", func(ctx SpecContext) {
 		g := createRoot(ctx, "Valves")
@@ -140,7 +140,7 @@ var _ = Describe("ExportGroup", func() {
 		g := createRoot(ctx, "Valves")
 		sym := createSymbol(ctx, g, "Inlet")
 		env := MustSucceed(svc.Export(ctx, db, symbol.ResourceID(sym.Key)))
-		Expect(exportFiles(ctx, g.Key)["Inlet.json"]).
+		Expect(exportFiles(ctx, g.Key)["inlet.json"]).
 			To(MatchJSON(MustSucceed(xjson.Codec.Encode(env))))
 	})
 	It("Should report every exported symbol as a member", func(ctx SpecContext) {
@@ -173,7 +173,7 @@ var _ = Describe("ExportGroup", func() {
 	It("Should push a symbol off a Windows device name", func(ctx SpecContext) {
 		g := createRoot(ctx, "Valves")
 		createSymbol(ctx, g, "NUL")
-		Expect(exportFiles(ctx, g.Key)).To(HaveKey("_NUL.json"))
+		Expect(exportFiles(ctx, g.Key)).To(HaveKey("_nul.json"))
 	})
 	It("Should shorten a name a filename cannot hold whole", func(ctx SpecContext) {
 		g := createRoot(ctx, "Valves")
@@ -190,7 +190,7 @@ var _ = Describe("ExportGroup", func() {
 		createGroup(ctx, "Nested", new(g.ResourceID()))
 		sym := createSymbol(ctx, g, "Ball Valve")
 		files, members := MustSucceed2(svc.ExportGroup(ctx, db, g.Key, xjson.Codec))
-		Expect(filenames(files)).To(ConsistOf("manifest.json", "Ball Valve.json"))
+		Expect(filenames(files)).To(ConsistOf("manifest.json", "ball valve.json"))
 		Expect(members).To(ConsistOf(symbol.ResourceID(sym.Key)))
 	})
 	DescribeTable("Should suffix the second of two symbols taking one filename",
@@ -206,7 +206,7 @@ var _ = Describe("ExportGroup", func() {
 			strings.Repeat("a", 300)+"one", strings.Repeat("a", 300)+"two",
 			strings.Repeat("a", 250)+".json", strings.Repeat("a", 246)+" (1).json"),
 		Entry("differing only in case", "Inlet", "inlet",
-			"Inlet.json", "inlet (1).json"),
+			"inlet.json", "inlet (1).json"),
 		Entry("sanitized to the same name", "in/let", `in\let`,
 			"in_let.json", "in_let (1).json"),
 		Entry("sanitized to nothing", "...", "   ", "_.json", "_ (1).json"),
@@ -219,7 +219,7 @@ var _ = Describe("ExportGroup", func() {
 			Expect(filenames(files)).To(ConsistOf("manifest.json", file))
 		},
 		Entry("manifest", "manifest", "manifest (1).json"),
-		Entry("MANIFEST", "MANIFEST", "MANIFEST (1).json"),
+		Entry("MANIFEST", "MANIFEST", "manifest (1).json"),
 	)
 	It("Should return the encoder's error when a symbol fails to encode", func(
 		ctx SpecContext,
@@ -284,6 +284,10 @@ var _ = Describe("ImportGroup", func() {
 		Expect(g.Name).To(Equal("Valves"))
 		Expect(g.Scope).To(Equal(resource.TypeSchematicSymbol))
 		Expect(g.Parent).To(BeNil())
+	})
+	It("Should remove the whitespace at the ends of the name", func(ctx SpecContext) {
+		g := importGroup(ctx, zip.Files{"manifest.json": manifest(" Valves ")})
+		Expect(g.Name).To(Equal("Valves"))
 	})
 	It("Should import every member into the created group", func(ctx SpecContext) {
 		g := importGroup(ctx, zip.Files{
@@ -484,6 +488,10 @@ var _ = Describe("ImportGroup", func() {
 		Entry("a nameless manifest",
 			zip.Files{"manifest.json": []byte(
 				`{"version":2,"type":"symbol_group","name":""}`,
+			)}, "manifest.json names no group"),
+		Entry("a manifest with a blank name",
+			zip.Files{"manifest.json": []byte(
+				`{"version":2,"type":"symbol_group","name":" "}`,
 			)}, "manifest.json names no group"),
 	)
 	DescribeTable("Should name the manifest in a decode error",

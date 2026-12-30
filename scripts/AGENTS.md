@@ -34,6 +34,9 @@ easy to get wrong by hand.
 - `python3 scripts/check_client_includes_cpp.py` reports C++ files in `driver` and
   `arc/cpp` that include `client/cpp/synnax.h` but do not use the `Synnax` client.
   Include the client modules the file uses instead. The C++ test job runs it.
+- `python3 scripts/check_test_briefs_cpp.py [paths...]` reports C++ tests with no
+  `/// @brief it should ...` comment above their `TEST` or `TEST_F`. No CI job runs it
+  until the existing tests have briefs.
 
 Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo script.
 
@@ -105,6 +108,10 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
   relative), then `git add --intent-to-add` so new generated files show up in
   `git diff`. Verifies generated Go output is checked in and current; not a fix-up.
 
+- `python3 scripts/common_passwords.py` writes the list of common passwords that the
+  Core refuses, `core/pkg/service/auth/password/common.txt`. It downloads about 150 MB
+  from pinned commits.
+
 ## Agents
 
 - `dispatch_agent_task.sh [--dry-run] [--agent claude|codex] SY-####` — sends an
@@ -129,9 +136,9 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 ## Bazel
 
 - `run_bazel.sh <bazel arguments...>` — runs Bazel, and recovers once from an external
-  repo that a repo contents cache deletion left unloadable, or from a link against
-  archives a dependency bump made stale. Only the Windows CI steps use it, because those
-  runners hold one output base for weeks.
+  repo that a repo contents cache deletion left unloadable, or from an external link or
+  compile against outputs of another dependency version. Only the Windows CI steps use
+  it, because those runners hold one output base for weeks.
 
 ## Coding agents
 

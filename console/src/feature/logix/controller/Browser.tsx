@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { logix, Synnax as Client } from "@synnaxlabs/client";
+import type { logix } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Tree } from "@synnaxlabs/lyra/tree";
@@ -89,7 +89,7 @@ export interface BrowserProps {
 export const Browser = ({ controller }: BrowserProps): ReactElement => (
   <Device.Browser<TagNode>
     name={controller.name}
-    browse={async (client: Client, parent) => await browse(client, controller, parent)}
+    browse={async (client, parent) => await browse(client, controller, parent)}
     failureMessage="Failed to browse tags"
     noun="tag"
     truncatedDescription="The list stops at a limit. To use a tag that is not shown, add a channel and type the tag."

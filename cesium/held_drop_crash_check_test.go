@@ -38,16 +38,6 @@ var _ = Describe("Check: a crash while a call of a read holds a deleted key", fu
 		}
 		return keys
 	}
-	writeIdx := func(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
-		GinkgoHelper()
-		Expect(commitOn(
-			ctx, db, breakIdx, s*telem.SecondTS, breakTypes,
-			telem.MultiFrame(
-				[]cesium.ChannelKey{breakIdx},
-				[]telem.Series{telem.NewSeriesSecondsTSV(s)},
-			),
-		)).To(Succeed())
-	}
 	open := func(ctx context.Context, disk xfs.FS, opts ...cesium.Option) *cesium.DB {
 		GinkgoHelper()
 		return openDBOnFS(ctx, disk, append([]cesium.Option{
@@ -83,8 +73,8 @@ var _ = Describe("Check: a crash while a call of a read holds a deleted key", fu
 			if covered {
 				// Two commits of the index make the log cover the record of the
 				// Delete, and every write reaches the disk.
-				writeIdx(ctx, db, 20)
-				writeIdx(ctx, db, 21)
+				breakWriteIdx(ctx, db, 20)
+				breakWriteIdx(ctx, db, 21)
 				disk.Writeback()
 			}
 			Expect(

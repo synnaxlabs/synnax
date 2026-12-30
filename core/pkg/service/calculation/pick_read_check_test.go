@@ -104,21 +104,17 @@ var _ = Describe("Pick read failure checks", func() {
 		ins, observed := ObservedInstrumentation(zapcore.WarnLevel)
 		logs = observed
 		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:              node.DB,
-			Channel:         channels,
-			Framer:          node.Framer,
-			ErrorHandler:    errorHandler,
-			Instrumentation: ins,
+			DB:      node.DB,
+			Channel: channels,
 		}))
-		upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
+		upgrade = openPickUpgrade(ctx, node, channels, statuses, svc)
+		upgrade.Instrumentation, upgrade.errorHandler = ins, errorHandler
 	})
 
 	start := 10 * telem.SecondTS
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	// stored creates a channel whose index holds 17 stamps, span apart.

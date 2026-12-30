@@ -15,6 +15,7 @@ import { Task } from "@/platform/task";
 const CreateAlertCommand = Task.createCommand({
   key: "pagerduty_create_alert_task",
   name: "Create PagerDuty alert task",
+  aliases: ["alarm", "notification"],
   icon: <Icon.Logo.PagerDuty />,
   useOnSelect: useCreateAlert,
 });

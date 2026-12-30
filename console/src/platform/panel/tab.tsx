@@ -40,8 +40,13 @@ export interface Content extends FC<record.Empty> {}
 
 export interface RestoreParams {
   client: Synnax;
-  project: project.Key;
   resource: resource.ID;
+}
+
+export interface RetrieveProjectParams {
+  client: Synnax;
+  /** The key of the resource that the tab shows. */
+  key: string;
 }
 
 export interface ResourceGuardProps {
@@ -85,6 +90,11 @@ export interface Tab {
    */
   restore?: (params: RestoreParams) => Promise<void>;
   /**
+   * Retrieves the project that holds the tab's resource, or undefined when the
+   * resource is global. Absent for types that no project holds.
+   */
+  retrieveProject?: (params: RetrieveProjectParams) => Promise<project.Key | undefined>;
+  /**
    * Renders the fallback in place of children while the tab's resource is deleted.
    * Absent for view tabs, which address no resource of their own.
    */
@@ -98,10 +108,13 @@ export interface Tab {
 
 export interface Tabs extends Record<string, Tab> {}
 
-/** A lazy component that specs can load before it first renders. */
+/** A lazy component whose module can load before it first renders. */
 export interface LazyComponent<
   P extends object = record.Empty,
+  C extends FC<P> = FC<P>,
 > extends LazyExoticComponent<FC<P>> {
+  /** Loads the component. The module loads only once. */
+  load: () => Promise<C>;
   /** Loads the module ahead of the first render. The module loads only once. */
   preload: () => Promise<void>;
 }
@@ -111,18 +124,23 @@ export interface LazyComponent<
  * keeping that module out of the startup bundle. Tabs render it inside a Suspense
  * boundary.
  */
-export const lazyComponent = <K extends string, P extends object = record.Empty>(
-  load: () => Promise<Record<K, FC<P>>>,
+export const lazyComponent = <
+  K extends string,
+  P extends object = record.Empty,
+  C extends FC<P> = FC<P>,
+>(
+  load: () => Promise<Record<K, C & FC<P>>>,
   name: K,
-): LazyComponent<P> => {
-  let loaded: Promise<FC<P>> | undefined;
-  const loadComponent = async (): Promise<FC<P>> => {
+): LazyComponent<P, C> => {
+  let loaded: Promise<C> | undefined;
+  const loadComponent = async (): Promise<C> => {
     loaded ??= load().then((module) => module[name]);
     return await loaded;
   };
   return Object.assign(
-    lazy(async () => ({ default: await loadComponent() })),
+    lazy<FC<P>>(async () => ({ default: await loadComponent() })),
     {
+      load: loadComponent,
       preload: async () => {
         await loadComponent();
       },
@@ -144,6 +162,14 @@ export const useTab = (): Tab => {
   const renderer = useRendererContext()[type];
   if (renderer == null) throw new NotFoundError(`no renderer for tab type ${type}`);
   return renderer;
+};
+
+/** Returns a function giving {@link Tab.retrieveProject} registered for a type. */
+export const useGetRetrieveProject = (): ((
+  type: resource.Type,
+) => Tab["retrieveProject"]) => {
+  const tabs = useRendererContext();
+  return (type) => tabs[type]?.retrieveProject;
 };
 
 /** Returns a function giving the {@link Tab.iconKey} registered for a tab's type. */

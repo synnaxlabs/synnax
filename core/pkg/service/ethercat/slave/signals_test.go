@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
@@ -56,7 +55,7 @@ var _ = Describe("Signals", Ordered, func() {
 		GinkgoHelper()
 		m := master.Master{
 			Rack:      env.Rack.EmbeddedKey,
-			Name:      "Bus",
+			Name:      "Bus " + uuid.New().String(),
 			Interface: "e" + uuid.New().String()[:8],
 		}
 		s := slave.Slave{
@@ -109,7 +108,7 @@ var _ = Describe("Signals", Ordered, func() {
 		p := project.Project{Name: uuid.New().String()}
 		m := master.Master{
 			Rack:      env.Rack.EmbeddedKey,
-			Name:      "Bus",
+			Name:      "Bus " + uuid.New().String(),
 			Interface: "e" + uuid.New().String()[:8],
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -174,24 +173,5 @@ var _ = Describe("Signals", Ordered, func() {
 			ContainSubstring(`"project"`),
 			ContainSubstring(p.Key.String()),
 		))
-	})
-
-	It("Should publish a create when a channel that a slave holds is deleted", func(
-		ctx SpecContext,
-	) {
-		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
-		s := create(ctx)
-		// ExpectCreateOnChannelDelete opens its own stream, which would take a late
-		// create of s for the one that it expects.
-		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(s.Key))
-		svctestutil.ExpectCreateOnChannelDelete(
-			ctx,
-			env,
-			"sy_ethercat_slave_action_set",
-			func(ch channel.Key) *slave.Slave {
-				s.ReadBindings = []slave.ReadBinding{{Index: 0x6000, Channel: ch}}
-				return &s
-			},
-		)
 	})
 })

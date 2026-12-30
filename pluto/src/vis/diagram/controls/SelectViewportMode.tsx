@@ -12,7 +12,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Viewport as BaseViewport } from "@/viewport";
+import { Viewport } from "@/viewport";
 import { useContext } from "@/vis/diagram/Context";
 
 export const SelectViewportMode = (): ReactElement => {
@@ -26,7 +26,7 @@ export const SelectViewportMode = (): ReactElement => {
       <Select.Item
         itemKey="pan"
         size="small"
-        tooltip={<BaseViewport.TooltipText mode="pan" gestures={gestures.pan} />}
+        tooltip={<Viewport.TooltipText mode="pan" gestures={gestures.pan} />}
         tooltipLocation={location.BOTTOM_LEFT}
       >
         <Icon.Pan />
@@ -34,7 +34,7 @@ export const SelectViewportMode = (): ReactElement => {
       <Select.Item
         itemKey="select"
         size="small"
-        tooltip={<BaseViewport.TooltipText mode="select" gestures={gestures.select} />}
+        tooltip={<Viewport.TooltipText mode="select" gestures={gestures.select} />}
         tooltipLocation={location.BOTTOM_LEFT}
       >
         <Icon.Selection />

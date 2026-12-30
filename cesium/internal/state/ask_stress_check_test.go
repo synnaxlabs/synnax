@@ -12,12 +12,10 @@ package state_test
 import (
 	"context"
 	"runtime"
-	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -181,59 +179,12 @@ var _ = Describe("Check: calls that wait for a delete", func() {
 var _ = Describe("Check: a load, then a delete claim, then a load", func() {
 	var (
 		s       *state.State
-		record  state.Segment
 		loads   int
 		between func()
 	)
 	BeforeEach(func() {
 		loads, between = 0, nil
-		a := &appended{}
-		cfg := config(a)
-		cfg.Preload = func(
-			pre []state.Preload,
-			needs state.Needs,
-		) ([]state.Preload, error) {
-			loads++
-			pre = pre[:0]
-			for _, key := range needs.Keys {
-				ch := s.Channel(key)
-				p := state.Preload{Key: key, Parts: ch.Parts, Kills: ch.Kills}
-				if key == 6 && len(ch.Kills) == 0 {
-					p.Segments = []state.Segment{record}
-				}
-				// No key has key 6 as its clock, so the load has no users of it.
-				if slices.Contains(needs.Users, key) {
-					Expect(key).To(Equal(uint32(6)))
-					p.UserParts = s.Parts()
-				}
-				pre = append(pre, p)
-			}
-			if f := between; f != nil {
-				between = nil
-				f()
-			}
-			return pre, nil
-		}
-		s = MustSucceed(state.Open(cfg, sample()))
-		Expect(s.Replay(10, []log.Record{
-			&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
-		})).To(Succeed())
-		a.s, a.seq = s, 10
-		run(s)
-		MustSucceed(s.Snapshot())
-		record = segments(s.Channel(6))[0]
-		Expect(s.Parted(
-			5,
-			[]state.Tag{{Part: 7, Segment: record}},
-			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7, Size: 12}},
-			[]state.Part{{ID: 7}},
-			nil,
-			func(uint64) {},
-		)).To(Succeed())
-		MustSucceed(s.Snapshot())
-		// The state no longer holds the segment, so only a load can give the record.
-		Expect(s.Channel(6).Oldest).To(Equal(uint64(7)))
-		Expect(segments(s.Channel(6))).To(BeEmpty())
+		s = openParted(&loads, &between)
 	})
 	It("Should wait for the delete, then load again and claim", func(
 		ctx SpecContext,

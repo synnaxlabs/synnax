@@ -197,7 +197,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			clockC channel.Keys
 		)
 		BeforeEach(func(ctx SpecContext) {
-			db = openTestDB(ctx, fs.NewMem())
+			db = mustOpenDBOnFS(ctx, fs.NewMem())
 			clockA = createGroup(ctx, db, 2)
 			clockB = createGroup(ctx, db, 2)
 			clockC = createGroup(ctx, db, 130)

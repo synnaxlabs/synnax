@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -92,16 +93,6 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// DropDangling removes from d each channel that does not exist in tx. It reports
-// whether it removed one.
-func (s *Service) DropDangling(
-	ctx context.Context,
-	tx gorp.Tx,
-	d *Device,
-) (bool, error) {
-	return s.table.DropDangling(ctx, tx, d)
-}
-
 // FollowChassis moves each device in the chassis with key into the project proj in tx.
 // Give it to the OnProjectSet of the chassis service. It returns a validation error
 // when the chassis is in another project.
@@ -136,12 +127,22 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
 
 // Idempotency returns the idempotency index of NI devices.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
+// NumberDuplicateNames gives a free name to each stored device whose name another
+// device holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
 
 // NewRetrieve opens a query over the stored devices.
 func (s *Service) NewRetrieve() Retrieve {

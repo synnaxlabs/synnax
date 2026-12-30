@@ -18,12 +18,11 @@ import { Flux, Task } from "@synnaxlabs/pluto";
 import { array, strings, TimeSpan, unique, verbs } from "@synnaxlabs/x";
 
 import { findClash, retrieveHolders } from "@/feature/ethercat/device/identifier";
-import { canReplace } from "@/feature/ethercat/device/replace";
 import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
 import { useRetrieveMultiple } from "@/feature/ethercat/slave/queries";
 import { READ_TYPE, SCAN_TYPE, slavesOf, WRITE_TYPE } from "@/feature/ethercat/types";
 import { Analytics } from "@/platform/analytics";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { identifierZ } from "@/platform/device/types";
 
 export interface ToggleEnabledParams {
@@ -200,9 +199,7 @@ export const { useUpdate: useSetStandalone } = Flux.createUpdate<
     }
     // The scan task writes each slave and its status at a scan. It also scans every
     // 5 s, so a failed scan command only delays them.
-    await scanTask
-      .executeCommand({ type: PlatformDevice.SCAN_COMMAND })
-      .catch(() => undefined);
+    await scanTask.executeCommand({ type: Device.SCAN_COMMAND }).catch(() => undefined);
     if (tasks.length === 0) return { ...data, answer: res };
     const description = `${res.description} Start your tasks again.`.trimStart();
     return { ...data, answer: { ...res, description } };
@@ -241,102 +238,6 @@ export const { useUpdate: useDisableFilter } = Flux.createUpdate<
     });
     if (res.variant === "error") throw status.toError(res);
     return res;
-  },
-});
-
-export interface ReplaceParams {
-  /** The disconnected slave that keeps its key, name, settings, and tasks. */
-  old: ethercat.slave.Key;
-  /** The new slave whose module the old slave takes. The replace deletes it. */
-  slave: ethercat.slave.Key;
-}
-
-export interface ReplaceResult {
-  /** The old slave as the replace found it. */
-  old: ethercat.slave.Slave;
-  /** The EtherCAT tasks that the replace stopped. They stay stopped. */
-  stopped: task.Task[];
-}
-
-const REPLACE: verbs.Verbs = {
-  present: "replace",
-  past: "replaced",
-  participle: "replacing",
-};
-
-/**
- * Gives the old slave the serial number, master, and slot of the new slave, so the next
- * scan finds the module as the old slave. Then deletes the new slave. Stops each
- * EtherCAT task that runs on the bus first, and leaves the tasks stopped.
- * @throws {Error} if the new slave can no longer replace the old slave, a task fails to
- * stop, or a write fails. The slaves then stay as they are, and the stopped tasks start
- * again.
- * @throws {Error} if the delete of the new slave fails. The error tells the user to
- * delete the new slave and start the stopped tasks.
- */
-export const { useUpdate: useReplace } = Flux.createUpdate<
-  ReplaceParams,
-  ReplaceResult
->({
-  name: "EtherCAT module",
-  verbs: REPLACE,
-  update: async ({ client, data }) => {
-    const [old, slave] = await Promise.all(
-      [data.old, data.slave].map(
-        async (key) =>
-          await client.ethercat.slaves.retrieve({ key, includeStatus: true }),
-      ),
-    );
-    if (!canReplace(old, slave))
-      throw new Error(`${slave.name} can no longer take the place of ${old.name}.`);
-    const stopped = await stopTasksOnMaster(client, old.rack, old.master);
-    const master = await client.ethercat.masters.retrieve({ key: slave.master });
-    // A scan between the writes and the delete would make the new slave again if the
-    // delete went first.
-    let moved = false;
-    try {
-      await client.ethercat.slaves.dispatch(old.key, [
-        ethercat.slave.set({ path: ["serial"], value: slave.serial }),
-        ethercat.slave.set({ path: ["master"], value: slave.master }),
-        // The switch was of the old module.
-        ethercat.slave.remove({ path: [], key: "switched_at" }),
-      ]);
-      try {
-        await client.ethercat.masters.dispatch(
-          master.key,
-          ethercat.master.set({
-            path: ["slaves"],
-            value: master.slaves.map((k) => (k === slave.key ? old.key : k)),
-          }),
-        );
-        moved = true;
-      } finally {
-        // Put the old slave back, so a failed move changes neither slave.
-        if (!moved)
-          await client.ethercat.slaves.dispatch(old.key, [
-            ethercat.slave.set({ path: ["serial"], value: old.serial }),
-            ethercat.slave.set({ path: ["master"], value: old.master }),
-            ...(old.switchedAt == null
-              ? []
-              : [
-                  ethercat.slave.set({
-                    path: ["switched_at"],
-                    value: old.switchedAt,
-                  }),
-                ]),
-          ]);
-      }
-    } finally {
-      if (!moved) await startTasks(stopped);
-    }
-    await client.ethercat.slaves.delete(slave.key).catch((e: unknown) => {
-      const then = stopped.length === 0 ? "" : " Then start your tasks again.";
-      throw new Error(
-        `Failed to delete ${slave.name} after the move. Delete it yourself.${then}`,
-        { cause: e },
-      );
-    });
-    return { old, stopped };
   },
 });
 

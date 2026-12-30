@@ -40,6 +40,8 @@ const TAB = {
     const corpse = query.requireCorpse(client.arcs.watch(resource.key).getCached());
     await client.arcs.create(corpse);
   },
+  retrieveProject: async ({ client, key }) =>
+    (await client.arcs.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Arc.useTombstone }),
 } satisfies Panel.Tab;

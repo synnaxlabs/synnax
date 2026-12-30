@@ -34,6 +34,7 @@ import type { z } from "zod";
 import { Category } from "@/feature/table/category";
 import { Cells } from "@/feature/table/Cells";
 import {
+  AlignField,
   BordersSection,
   colorRefs,
   FillField,
@@ -60,7 +61,9 @@ const Internal = (): ReactElement => {
   const name = Table.useName();
   const { editing } = useView();
   const selectedCellKeys = Session.Table.useSelectSelectedCellKeys();
-  const cellsByKey = Table.useCells({ cellKeys: selectedCellKeys });
+  const cellsByKey = Table.useCells({
+    cellKeys: Table.Merge.useShown({ cellKeys: selectedCellKeys }),
+  });
   const liveCellCount = cellsByKey.size;
   const singleSelectedKey =
     liveCellCount === 1 ? (cellsByKey.keys().next().value ?? null) : null;
@@ -138,6 +141,7 @@ const Internal = (): ReactElement => {
                 <CellForm
                   key={`${singleSelectedKey}:${variant}`}
                   cellKey={singleSelectedKey}
+                  selected={selectedCellKeys}
                 />
               ) : (
                 <MultiCellForm cellKeys={selectedCellKeys} />
@@ -182,9 +186,11 @@ const usePropertiesTab = (): Properties.SelectionProps => {
 
 interface CellFormProps {
   cellKey: string;
+  /** The keys of the cell, and of the cells that it is merged with. */
+  selected: string[];
 }
 
-const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
+const CellForm = ({ cellKey, selected }: CellFormProps): ReactElement => {
   const tabProps = usePropertiesTab();
   const { form } = Table.useCellForm({ cellKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
@@ -198,8 +204,9 @@ const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
         {...tabProps}
         fill={resolve(format?.fillColor)}
         fillField={<FillField cellKeys={cellKeys} />}
-        bordersSection={<BordersSection cellKeys={cellKeys} />}
-        sizeSection={<SizeSection cellKeys={cellKeys} />}
+        alignField={<AlignField cellKeys={cellKeys} />}
+        bordersSection={<BordersSection cellKeys={selected} />}
+        sizeSection={<SizeSection cellKeys={selected} />}
       />
     </Form.Form>
   );
@@ -231,7 +238,9 @@ interface MultiCellFormProps {
 }
 
 const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
-  const cellsByKey = Table.useCells({ cellKeys });
+  const merges = Table.Merge.use();
+  const shown = Table.Merge.shownOf(merges, cellKeys);
+  const cellsByKey = Table.useCells({ cellKeys: shown });
   const tabProps = usePropertiesTab();
   const dispatch = Table.useSingleDispatch();
   const setChanged = Table.useSetChanged();
@@ -261,7 +270,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     MultiEdit.colorRefs(key, cell, COLOR_FIELDS),
   );
   const handleColors = (refs: MultiEdit.ColorRef[], value: clientColor.Ref): void => {
-    const actions = setColors(formats, cellKeys, refs, value);
+    const actions = setColors(formats, merges, cellKeys, refs, value);
     MultiEdit.selection({
       configs: cellsByKey,
       fields: Category.FIELDS,
@@ -313,7 +322,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
                 onChange={(c) => selection.set("textColor", c)}
               />
             )}
-            <FillField cellKeys={cellKeys} />
+            <FillField cellKeys={shown} />
             {selection.has("fillColor") && (
               <MultiEdit.ColorField
                 label="Control"
@@ -324,7 +333,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
               />
             )}
             <MultiEdit.SelectionColors
-              refs={[...configRefs, ...colorRefs(formats, cellKeys)]}
+              refs={[...configRefs, ...colorRefs(formats, merges, cellKeys)]}
               onChange={handleColors}
             />
           </MultiEdit.ColorsSection>
@@ -350,14 +359,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
                   />
                 </Input.Item>
               )}
-              {selection.has("align") && (
-                <Input.Item label="Alignment" padHelpText={false}>
-                  <Select.Flex.Alignment
-                    value={MultiEdit.common(selection.values("align"))}
-                    onChange={(align: Flex.Alignment) => selection.set("align", align)}
-                  />
-                </Input.Item>
-              )}
+              <AlignField cellKeys={shown} />
             </Form.Section>
           )}
         </Form.Sections>

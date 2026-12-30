@@ -14,7 +14,6 @@
 #include <functional>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -23,6 +22,8 @@
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/claims.h"
+#include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
 #include "driver/ni/channel/channels.h"
@@ -68,6 +69,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     const bool counter;
     /// @brief the configurations for each channel in the task.
     std::vector<std::unique_ptr<channel::Input>> channels;
+    /// @brief the input of each of channels, by position.
+    std::vector<common::Input> inputs;
     /// @brief the amount of sample skew needed to trigger a warning that the Synnax
     /// cannot keep up with the amount of clock skew.
     size_t skew_warn_on_count;
@@ -79,6 +82,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         software_timed(other.software_timed),
         counter(other.counter),
         channels(std::move(other.channels)),
+        inputs(std::move(other.inputs)),
         skew_warn_on_count(other.skew_warn_on_count) {}
 
     ReadTaskConfig(const ReadTaskConfig &) = delete;
@@ -101,18 +105,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         counter(task_type == "ni_counter_read"),
         channels(cfg.map<std::unique_ptr<channel::Input>>(
             "channels",
-            [&task_type, keys = std::set<synnax::channel::Key>()](
-                x::json::Parser &ch_cfg
-            ) mutable -> std::pair<std::unique_ptr<channel::Input>, bool> {
+            [&task_type](x::json::Parser &ch_cfg)
+                -> std::pair<std::unique_ptr<channel::Input>, bool> {
                 auto ch = channel::parse_input(ch_cfg, task_type);
                 if (ch == nullptr) return {nullptr, false};
-                if (ch->enabled && !keys.insert(ch->synnax_key).second) {
-                    ch_cfg.field_err(
-                        "channel",
-                        "another channel in the task reads into it"
-                    );
-                    return {nullptr, false};
-                }
                 return {std::move(ch), ch->enabled};
             }
         )),
@@ -153,11 +149,29 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             dev_keys.push_back(ch->dev_key);
         const auto aliases = retrieve_aliases(client, cfg, dev_keys);
         if (aliases.empty()) return;
+        common::ChannelClaims claims;
+        this->inputs.reserve(this->channels.size());
         for (std::size_t i = 0; i < this->channels.size(); i++) {
             auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
-            ch->bind_remote_info(remote_ch, aliases[i]);
+            ch->dev_loc = aliases[i];
+            claims.claim(
+                client->channels,
+                cfg,
+                ch->path + ".channel",
+                ch->synnax_key,
+                ch->location()
+            );
+            this->inputs.push_back(ch->input);
+            this->inputs.back().ch = remote_ch;
         }
+        if (!cfg.ok()) return;
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            ))
+            cfg.field_err("channels", scale_err.data());
     }
 
     static std::pair<ReadTaskConfig, x::errors::Error> parse(
@@ -167,14 +181,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     ) {
         auto parser = x::json::Parser(task.config);
         return {ReadTaskConfig(client, parser, task.type, timing_cfg), parser.error()};
-    }
-
-    [[nodiscard]] std::vector<synnax::channel::Channel> sy_channels() const {
-        std::vector<synnax::channel::Channel> chs;
-        chs.reserve(this->channels.size());
-        for (const auto &ch: this->channels)
-            chs.push_back(ch->ch);
-        return chs;
     }
 
     /// @brief returns the positions of the channels of each DAQmx task the task runs
@@ -226,7 +232,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// channel, so the stored channels share one time group.
     [[nodiscard]] synnax::framer::WriterConfig writer() const {
         return common::one_group_writer_config(
-            this->sy_channels(),
+            common::channels_of(this->inputs),
             common::data_saving_writer_mode(this->data_saving_disabled)
         );
     }
@@ -344,8 +350,8 @@ private:
     /// determine whether we've just recovered from an error state.
     x::errors::Error curr_read_err = x::errors::NIL;
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
-        return this->cfg.sy_channels();
+    [[nodiscard]] std::vector<common::Input> inputs() const override {
+        return this->cfg.inputs;
     }
 
     void set_hw(std::unique_ptr<Hardware> hw) {
@@ -405,7 +411,7 @@ private:
         }
         const auto n_channels = this->cfg.channels.size();
         const auto n_samples = this->cfg.samples_per_chan;
-        common::initialize_frame(fr, this->cfg.channels, this->groups, n_samples);
+        common::initialize_frame(fr, this->cfg.inputs, this->groups, n_samples);
 
         auto start = this->sample_clock->wait(breaker);
         const auto hw_res = this->hw_reader->read(n_samples, this->buf);

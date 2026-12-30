@@ -49,6 +49,8 @@ type TracingConfig struct {
 	// Filter is a function that is called to determine if a span should be created for
 	// the given key and environment. If the filter returns false, the span will not be
 	// created.
+	//
+	// [OPTIONAL] - Defaults to a filter at EnvironmentBench.
 	Filter EnvironmentFilter
 }
 

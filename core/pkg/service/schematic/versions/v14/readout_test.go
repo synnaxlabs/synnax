@@ -29,17 +29,31 @@ var _ = Describe("Readouts", func() {
 		return MustBeOK(asReadout(out))
 	}
 
-	DescribeTable("Should give a state indicator the text level of its size",
-		func(ctx SpecContext, size v13.ComponentSize, level text.Level) {
-			Expect(lift(ctx, v13.StateIndicatorNodeConfig{Size: size}).Level).
-				To(Equal(level))
+	DescribeTable("Should give a state indicator the text of its size",
+		func(ctx SpecContext, size v13.ComponentSize, px, weight int) {
+			Expect(lift(ctx, v13.StateIndicatorNodeConfig{Size: size}).TextStyle).
+				To(Equal(fixedText(px, weight)))
 		},
-		Entry("tiny", v13.ComponentSizeTiny, text.LevelSmall),
-		Entry("small", v13.ComponentSizeSmall, text.LevelH5),
-		Entry("medium", v13.ComponentSizeMedium, text.LevelH4),
-		Entry("large", v13.ComponentSizeLarge, text.LevelH3),
-		Entry("huge", v13.ComponentSizeHuge, text.LevelH2),
-		Entry("none", v13.ComponentSize(""), text.LevelH4),
+		Entry("tiny", v13.ComponentSizeTiny, 12, 400),
+		Entry("small", v13.ComponentSizeSmall, 14, 450),
+		Entry("medium", v13.ComponentSizeMedium, 16, 500),
+		Entry("large", v13.ComponentSizeLarge, 21, 500),
+		Entry("huge", v13.ComponentSizeHuge, 27, 500),
+		Entry("none", v13.ComponentSize(""), 16, 500),
+	)
+
+	DescribeTable("Should draw a value and a string display at weight 400",
+		func(ctx SpecContext, level text.Level, px int) {
+			want := fixedText(px, 400)
+			Expect(lift(ctx, v13.ValueNodeConfig{Level: level}).TextStyle).
+				To(Equal(want))
+			Expect(lift(ctx, v13.StringDisplayNodeConfig{Level: level}).TextStyle).
+				To(Equal(want))
+		},
+		Entry("h2", text.LevelH2, 27),
+		Entry("h5", text.LevelH5, 14),
+		Entry("small", text.LevelSmall, 12),
+		Entry("a level that is not valid", text.Level("h9"), 13),
 	)
 
 	DescribeTable(
@@ -106,12 +120,16 @@ var _ = Describe("Readouts", func() {
 			want := defaults.Fill(v14.ReadoutNodeConfig{})
 			want.InlineSize = new(uint16(98))
 			want.Places = unplaced
-			Expect(lift(ctx, old)).To(Equal(want))
+			got := lift(ctx, old)
+			want.TextStyle, want.Label.TextStyle = got.TextStyle, got.Label.TextStyle
+			Expect(got).To(Equal(want))
 		}
 		want := defaults.Fill(v14.ReadoutNodeConfig{})
 		want.Places = unplaced
 		want.Redline.Bands = []color.Band{}
-		Expect(lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))).To(Equal(want))
+		got := lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))
+		want.TextStyle, want.Label.TextStyle = got.TextStyle, got.Label.TextStyle
+		Expect(got).To(Equal(want))
 	})
 
 	It("Should drop the fill of a value with bands", func(ctx SpecContext) {

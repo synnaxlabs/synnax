@@ -32,7 +32,9 @@ import (
 
 // ServiceConfig is the configuration for opening a video service.
 type ServiceConfig struct {
-	// Instrumentation for logging, tracing, and metrics.
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB is the database that the video service will store video views in.
 	//

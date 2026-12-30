@@ -9,7 +9,7 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access as PAccess, Errors } from "@synnaxlabs/pluto";
+import { Access, Errors } from "@synnaxlabs/pluto";
 import type { ComponentType, PropsWithChildren, ReactElement, ReactNode } from "react";
 
 export interface PermissionsFallbackProps extends Errors.FallbackProps {
@@ -27,7 +27,7 @@ export interface PermissionsBoundaryProps extends PropsWithChildren {
 // Every guarded surface reads a denial from an empty policy set, so the workspace
 // cannot render before the policies land.
 const AwaitPermissions = ({ children }: PropsWithChildren): ReactNode => {
-  PAccess.useEnsurePermissions({});
+  Access.useEnsurePermissions({});
   return children;
 };
 
@@ -49,7 +49,7 @@ export const PermissionsBoundary = ({
   FallbackComponent = DefaultFallback,
   children,
 }: PermissionsBoundaryProps): ReactElement => {
-  const invalidate = PAccess.useInvalidatePermissions();
+  const invalidate = Access.useInvalidatePermissions();
   const Fallback = (props: Errors.FallbackProps): ReactElement => {
     const retry = (): void => {
       invalidate({});

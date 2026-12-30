@@ -80,7 +80,7 @@ struct Harness {
         ASSERT_NIL(this->client->racks.create(rack));
         synnax::ni::device::Device dev;
         dev.rack = rack.key;
-        dev.name = "digital write check device";
+        dev.name = make_unique_name("digital write check device");
         dev.resource_name = "Dev1";
         dev.alias = "Dev1";
         dev.model = "NI 9472";
@@ -116,7 +116,9 @@ struct Harness {
                     x::errors::Error> {
                 return {std::make_unique<RecordingWriter>(rec), x::errors::NIL};
             },
-            nullptr
+            nullptr,
+            this->task,
+            common::OutputClaims()
         );
         auto reads = std::make_shared<std::vector<x::telem::Frame>>();
         reads->emplace_back(cmd.key, std::move(command));

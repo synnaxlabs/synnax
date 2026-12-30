@@ -71,20 +71,29 @@ type ChannelView = versions.ChannelView
 // Base carries the fields shared by every view variant.
 type Base = versions.Base
 
-// ChannelLayout is how a channel view shows its channels.
-type ChannelLayout = versions.ChannelLayout
+// ChannelGrouping is how a channel view groups its channels.
+type ChannelGrouping = versions.ChannelGrouping
 
 const (
-	// ChannelLayoutTree shows each channel under the group it sits in.
-	ChannelLayoutTree ChannelLayout = versions.ChannelLayoutTree
-	// ChannelLayoutList shows the channels in one flat list.
-	ChannelLayoutList ChannelLayout = versions.ChannelLayoutList
+	// ChannelGroupingFolder puts each channel under the group it sits in.
+	ChannelGroupingFolder ChannelGrouping = versions.ChannelGroupingFolder
+	// ChannelGroupingDevice puts each channel under the device that feeds it or that it
+	// drives.
+	ChannelGroupingDevice ChannelGrouping = versions.ChannelGroupingDevice
+	// ChannelGroupingTask puts each channel under the task that writes it or reads it.
+	ChannelGroupingTask ChannelGrouping = versions.ChannelGroupingTask
+	// ChannelGroupingNone shows the channels with no groups.
+	ChannelGroupingNone ChannelGrouping = versions.ChannelGroupingNone
 )
 
 // StatusSort is the order of the statuses in a status view.
 type StatusSort = versions.StatusSort
 
 const (
+	// StatusSortSeverity puts the most severe variant first: error, warning, loading,
+	// info, success, then disabled. Statuses with the same variant are in order of
+	// name.
+	StatusSortSeverity StatusSort = versions.StatusSortSeverity
 	// StatusSortNewest puts the status with the latest time first.
 	StatusSortNewest StatusSort = versions.StatusSortNewest
 	// StatusSortOldest puts the status with the earliest time first.

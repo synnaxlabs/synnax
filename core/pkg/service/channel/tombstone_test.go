@@ -55,6 +55,8 @@ var _ = Describe("Tombstone", Ordered, func() {
 		holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *displayHolder]{
 			DB:   db,
 			Name: "display_holder",
+			// The specs hold channels of several projects.
+			LinksAnyOwner: true,
 			References: []gorp.Reference[string, *displayHolder]{
 				gorp.NewKeyReference(
 					gorp.KeyReferenceConfig[string, *displayHolder, channel.Key]{
@@ -73,11 +75,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 
 	createFolder := func(ctx SpecContext) group.Group {
 		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
+		return CreateFolder(ctx, db, groupSvc, UniqueChannelName())
 	}
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
@@ -85,9 +83,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			ch.Name = UniqueChannelName()
 		}
 		ch.DataType, ch.Virtual = telem.Float32T, true
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch
 	}
 	hold := func(ctx SpecContext, k channel.Key) {
@@ -557,11 +553,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
-			var renamed channel.Channel
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(user.Key())).
-				Entry(&renamed).
-				Exec(ctx, db)).To(Succeed())
+			renamed := retrieveChannel(ctx, svc, db, user.Key())
 			Expect(renamed.Name).To(Equal(name + "_3"))
 			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
@@ -581,11 +573,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Declare(ctx, &builtin)
 				})).To(Succeed())
-				var renamed channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchKeys(user.Key())).
-					Entry(&renamed).
-					Exec(ctx, db)).To(Succeed())
+				renamed := retrieveChannel(ctx, svc, db, user.Key())
 				Expect(renamed.Name).To(Equal(name + "_2"))
 			},
 		)

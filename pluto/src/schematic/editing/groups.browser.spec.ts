@@ -10,7 +10,7 @@
 import { schematic } from "@synnaxlabs/client";
 import { color, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
@@ -24,9 +24,11 @@ import {
   focusCanvas,
   frame,
   glide,
+  isOpened,
   junction,
   type NewNode,
   nodesOf,
+  opened,
   pipe,
   pixels,
   pointsOf,
@@ -844,12 +846,71 @@ describe("Schematic editing", () => {
   });
 
   describe("layers", () => {
-    it("should draw the lines on their own layer in WebKit alone", async () => {
+    const LAYER = window.CSS.supports("font: -apple-system-body")
+      ? "transform"
+      : "auto";
+    // No engine but WebKit on a Mac has the layers, so each entry also holds whether
+    // the schematic had opened.
+    const OPENING = [
+      [false, "auto"],
+      [true, LAYER],
+    ];
+
+    const linesOf = (): Element | null => document.querySelector(`.${CSS.B("lines")}`);
+
+    /**
+     * opening returns the first and the last layer of the lines while run draws them,
+     * up to when the schematic has opened.
+     */
+    const opening = async (run: () => unknown): Promise<unknown[]> => {
+      const seen: [opened: boolean, layer: string][] = [];
+      const watch = new MutationObserver(() => {
+        const lines = linesOf();
+        if (lines != null) seen.push([isOpened(), getComputedStyle(lines).willChange]);
+      });
+      watch.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributeFilter: ["class"],
+      });
+      onTestFinished(() => watch.disconnect());
+      await run();
+      await opened();
+      await frame();
+      return [seen.at(0), seen.at(-1)];
+    };
+
+    const open = async (): Promise<Rendered> =>
       await renderSchematic([valve("a", { x: 100, y: 100 })]);
-      const webkit = window.CSS.supports("font: -apple-system-body");
-      expect(getComputedStyle(query(`.${CSS.B("lines")}`)).willChange).toBe(
-        webkit ? "transform" : "auto",
-      );
+
+    const hide = async (s: Rendered): Promise<void> => {
+      s.toggleVisible();
+      await waitFor(() => expect(linesOf()).toBeNull());
+    };
+
+    it("should open with no layers, then give the lines one in WebKit alone", async () => {
+      expect(await opening(open)).toEqual(OPENING);
+    });
+
+    it("should open again when its tab shows again", async () => {
+      const s = await open();
+      await hide(s);
+      expect(await opening(() => s.toggleVisible())).toEqual(OPENING);
+    });
+
+    it("should open when its content gets a size after its tab shows", async () => {
+      const s = await open();
+      await hide(s);
+      const content = document.querySelector<HTMLElement>(
+        `.${CSS.BE("diagram", "container")}`,
+      )!;
+      content.style.display = "none";
+      await frame();
+      s.toggleVisible();
+      // More frames than a schematic takes to open.
+      for (let i = 0; i < 20; i++) await frame();
+      expect(linesOf()).toBeNull();
+      expect(await opening(() => (content.style.display = ""))).toEqual(OPENING);
     });
 
     /** fan is a red symbol with a part that turns, or none that moves. */

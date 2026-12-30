@@ -15,8 +15,10 @@ By hand only; agent.py on the runner acts on <runner>_gh_cmd.
 """
 
 import argparse
+from collections.abc import Collection
 
 from aws import AWS
+from registry import known_runners
 
 LINUX = ["systemctl stop github-runner.service"]
 # Stopping the task alone leaves Runner.Listener up.
@@ -26,8 +28,8 @@ WINDOWS = [
 ]
 
 
-def run(runner: str, *, aws: AWS) -> str:
-    iid, info = aws.instance(runner)
+def run(runner: str, *, aws: AWS, known: Collection[str]) -> str:
+    iid, info = aws.instance(runner, known=known)
     if not info["running"]:
         return f"{iid} is {info['state']}, nothing to disable"
     result = aws.run(iid, info=info, linux=LINUX, windows=WINDOWS)
@@ -37,7 +39,7 @@ def run(runner: str, *, aws: AWS) -> str:
 def main() -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     p.add_argument("runner", help="runner name, e.g. windows-build-bot-i-0f44")
-    print(run(p.parse_args().runner, aws=AWS()))
+    print(run(p.parse_args().runner, aws=AWS(), known=known_runners()))
 
 
 if __name__ == "__main__":

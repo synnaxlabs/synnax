@@ -82,10 +82,7 @@ const removeShortSegments = (segments: Segment[]): Segment[] => {
     }
     return false;
   });
-  if (ok !== -1) {
-    next.splice(ok, 1);
-    return next;
-  }
+  if (ok !== -1) next.splice(ok, 1);
   return next;
 };
 
@@ -155,27 +152,6 @@ const removeSameOrientationSegments = (segments: Segment[]): Segment[] => {
   return next;
 };
 
-const findIndexBackwards = (
-  segments: Segment[],
-  cb: (seg: Segment, i: number) => boolean,
-): number => {
-  for (let i = segments.length - 1; i >= 0; i--) if (cb(segments[i], i)) return i;
-  return -1;
-};
-
-const findNonTargetIdx = (
-  segments: Segment[],
-  cb: (seg: Segment, i: number) => boolean,
-  reverse = false,
-  ...exclude: number[]
-): number => {
-  const internalCB = (seg: Segment, i: number): boolean =>
-    !exclude.includes(i) && cb(seg, i);
-  return reverse
-    ? findIndexBackwards(segments, internalCB)
-    : segments.findIndex(internalCB);
-};
-
 /** EdgePath is the part of an edge that a move of its symbols reads. */
 interface EdgePath {
   key: string;
@@ -200,24 +176,15 @@ export const carry = (
     const targetDelta = deltas.get(target.node) ?? xy.ZERO;
     if (xy.equals(sourceDelta, targetDelta, 0.001)) continue;
     if (!xy.equals(sourceDelta, xy.ZERO))
-      segments = moveSourceNode({ delta: sourceDelta, segments });
+      segments = compressSegments(moveNodeInternal(sourceDelta, segments, false));
     if (!xy.equals(targetDelta, xy.ZERO))
-      segments = moveTargetNode({ delta: xy.scale(targetDelta, -1), segments });
+      segments = compressSegments(
+        moveNodeInternal(xy.scale(targetDelta, -1), segments, true),
+      );
     updates.push({ key, segments });
   }
   return updates;
 };
-
-interface MoveNodeProps {
-  delta: xy.XY;
-  segments: Segment[];
-}
-
-const moveSourceNode = ({ delta, segments }: MoveNodeProps): Segment[] =>
-  compressSegments(moveNodeInternal(delta, segments, false));
-
-const moveTargetNode = ({ delta, segments }: MoveNodeProps): Segment[] =>
-  compressSegments(moveNodeInternal(delta, segments, true));
 
 const moveNodeInternal = (
   delta: xy.XY,
@@ -272,8 +239,11 @@ const moveNodeInDirection = (
   }
 
   const oppositeStumpIdx = reverse ? 0 : segments.length - 1;
-  const isX = (seg: Segment): boolean => seg.direction === dir;
-  const idxToAdjust = findNonTargetIdx(segments, isX, reverse, stumpIdx);
+  const adjustable = (seg: Segment, i: number): boolean =>
+    i !== stumpIdx && seg.direction === dir;
+  const idxToAdjust = reverse
+    ? segments.findLastIndex(adjustable)
+    : segments.findIndex(adjustable);
   if (idxToAdjust === oppositeStumpIdx) {
     const oppositeStump = segments[oppositeStumpIdx];
     if (canAdjustStump(dir, oppositeStump, delta)) {

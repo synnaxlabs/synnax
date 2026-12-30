@@ -17,7 +17,6 @@ import (
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 var _ = Describe("Create with a taken name", func() {
@@ -27,10 +26,7 @@ var _ = Describe("Create with a taken name", func() {
 		renameIfTaken bool,
 	) (string, error) {
 		u := apitestutil.CreateUser(ctx, db, svc)
-		apitestutil.Grant(
-			ctx, db, svc, u, access.AllActions,
-			resource.ID{Type: resource.TypeICD},
-		)
+		apitestutil.Grant(ctx, db, svc, u, access.AllActions, icdType)
 		res, err := create(apitestutil.AuthedCtx(ctx, u), apiicd.CreateRequest{
 			ICDs:          []icd.ICD{{Name: name}},
 			RenameIfTaken: renameIfTaken,
