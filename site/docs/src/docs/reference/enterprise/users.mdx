@@ -307,6 +307,11 @@ that loses the response can rotate again. The returned token is the only copy of
 secret, so save it where the old key was stored. The key that `sy login` saves does not
 change, so run `sy login` again.
 
+When a key expires, the Core ends its sessions and closes their streams, also during a
+test. The Python client can
+[renew its key](/reference/client/connect#renew-an-api-key-before-it-expires) before
+that.
+
 <Divider.Divider x />
 
 ## Manage users from code
