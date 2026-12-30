@@ -53,8 +53,7 @@ func adoptUnits(
 	return nil
 }
 
-// newArcListMigration returns the migration that stores the channels that each Arc
-// uses.
+// newArcListMigration returns the migration that stores the channels of each Arc.
 // AdoptUnits finds an Arc by them, and a Driver can give a channel its first unit as
 // soon as the Core opens. The migration runs after each one that changes a stored Arc.
 func newArcListMigration(arcs *arc.Service) gorp.Migration {
