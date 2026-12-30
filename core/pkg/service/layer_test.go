@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -1471,7 +1472,7 @@ var _ = Describe("Layer", func() {
 		})).To(Succeed())
 		Expect(l.Auth.LogIn(ctx, auth.Proof{
 			Variant: auth.PasswordProof{Credentials: creds},
-		})).Error().To(MatchError(ContainSubstring("the user is disabled")))
+		})).Error().To(HaveWireType("sy.auth.user_disabled"))
 	})
 	Describe("Generated root password", func() {
 		var (

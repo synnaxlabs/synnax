@@ -27,6 +27,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
@@ -645,7 +646,7 @@ var _ = Describe("Service", func() {
 				setDisabled(ctx, true)
 				for _, p := range []auth.Proof{proof, keyProof} {
 					Expect(authSvc.LogIn(ctx, p)).Error().
-						To(MatchError(ContainSubstring("the user is disabled")))
+						To(HaveWireType("sy.auth.user_disabled"))
 				}
 				setDisabled(ctx, false)
 				for _, p := range []auth.Proof{proof, keyProof} {
