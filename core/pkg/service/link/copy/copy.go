@@ -218,6 +218,7 @@ func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Task:            cfg.Task,
+		Link:            cfg.Link,
 		Range:           cfg.Range,
 		Pair:            cfg.Pair,
 		Label:           cfg.Label,

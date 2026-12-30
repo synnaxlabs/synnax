@@ -63,7 +63,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Status stores the progress to each other Core.
+	// Status shows the progress to each other Core.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -71,6 +71,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Task *task.Service
+	// Link holds the names of the other Cores.
+	//
+	// [REQUIRED]
+	Link *link.Service
 	// Range holds the ranges to copy.
 	//
 	// [REQUIRED]
@@ -114,6 +118,7 @@ func (c Config) Override(other Config) Config {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Task = override.Nil(c.Task, other.Task)
+	c.Link = override.Nil(c.Link, other.Link)
 	c.Range = override.Nil(c.Range, other.Range)
 	c.Pair = override.Nil(c.Pair, other.Pair)
 	c.Label = override.Nil(c.Label, other.Label)
@@ -129,6 +134,7 @@ func (c Config) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("task", c.Task)
+	v.NotNil("link", c.Link)
 	v.NotNil("range", c.Range)
 	v.NotNil("pair", c.Pair)
 	v.NotNil("label", c.Label)
@@ -204,8 +210,6 @@ type Target struct {
 	Core *remote.Core
 	// Identity is that of the other Core.
 	Identity remote.Identity
-	// Name is the name of the other Core.
-	Name string
 	// Task is the task that copies.
 	Task task.Task
 	// Link is the link to the other Core.

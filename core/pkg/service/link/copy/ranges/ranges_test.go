@@ -65,6 +65,7 @@ func (b *bench) config() ranges.Config {
 		DB:         b.here.DB,
 		Status:     b.here.Status,
 		Task:       b.here.Task,
+		Link:       b.here.Link,
 		Range:      b.here.Ranger,
 		Pair:       b.here.RangeMetadata,
 		Label:      b.here.Label,
@@ -124,8 +125,8 @@ func (b *bench) startTo(
 	core := remote.NewCore(b.here.Link, b.link)
 	// The ctx of a spec ends before its cleanups, and a task outlives neither.
 	end := b.registry.Start(context.WithoutCancel(ctx), ranges.Target{
-		Core: core, Identity: id, Name: "Lab", Task: b.task, Link: b.link,
-		From: from, OnChange: func() { b.changed <- struct{}{} },
+		Core: core, Identity: id, Task: b.task, Link: b.link, From: from,
+		OnChange: func() { b.changed <- struct{}{} },
 	})
 	stop = sync.OnceFunc(func() {
 		end()
@@ -955,7 +956,11 @@ var _ = Describe("Ranges", func() {
 				b.settled(ctx)
 				Expect(find(ctx, b.there, r.Key)).
 					Error().To(MatchError(query.ErrNotFound))
-				Expect(b.progress(ctx)).To(HaveField("Name", b.task.Name))
+				Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).
+					Should(SatisfyAll(
+						HaveField("Name", b.task.Name),
+						HaveField("Message", ranges.Message("Lab")),
+					))
 			},
 		)
 		It("Should say why it cannot read its progress", func(ctx SpecContext) {
@@ -1168,6 +1173,7 @@ var _ = Describe("Config", func() {
 		Entry("a DB", func(c *ranges.Config) { c.DB = nil }, "db"),
 		Entry("a Status", func(c *ranges.Config) { c.Status = nil }, "status"),
 		Entry("a Task", func(c *ranges.Config) { c.Task = nil }, "task"),
+		Entry("a Link", func(c *ranges.Config) { c.Link = nil }, "link"),
 		Entry("a Range", func(c *ranges.Config) { c.Range = nil }, "range"),
 		Entry("a Pair", func(c *ranges.Config) { c.Pair = nil }, "pair"),
 		Entry("a Label", func(c *ranges.Config) { c.Label = nil }, "label"),

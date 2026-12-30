@@ -269,8 +269,8 @@ func (t *copyTask) copyRanges(
 	onChange func(),
 ) (stop func()) {
 	return t.ranges.Start(ctx, ranges.Target{
-		Core: there.Core, Identity: to.id, Name: to.name, Task: t.task,
-		Link: t.cfg.Link, From: t.cfg.From, OnChange: onChange,
+		Core: there.Core, Identity: to.id, Task: t.task, Link: t.cfg.Link,
+		From: t.cfg.From, OnChange: onChange,
 	})
 }
 

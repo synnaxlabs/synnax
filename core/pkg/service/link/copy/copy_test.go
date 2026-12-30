@@ -59,8 +59,6 @@ func serveSender(ctx context.Context, name string) *sender {
 		Core: testutil.Serve(ctx, name), saveInterval: 50 * telem.Millisecond,
 	}
 	StartRun(s.beat)
-	// One factory at a time can hold the progress of a Core.
-	Expect(s.LinkCopyFactory.Close()).To(Succeed())
 	s.reopen(ctx)
 	return s
 }
@@ -103,6 +101,9 @@ func (s *sender) reopen(ctx context.Context) {
 	GinkgoHelper()
 	if s.close != nil {
 		s.close()
+	} else {
+		// One factory at a time can hold the progress of a Core.
+		Expect(s.LinkCopyFactory.Close()).To(Succeed())
 	}
 	s.factory = MustSucceed(linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
 		DB:         s.DB,
@@ -1143,9 +1144,14 @@ var _ = Describe("Copy", func() {
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
 				HaveField("Variant", status.VariantError),
-				HaveField("Message", "Cannot read the progress of the copy"),
-				HaveField("Description", ContainSubstring("retention rules can delete "+
-					"samples here that are not copied yet")),
+				HaveField("Message", "Failed to run task"),
+				HaveField("Description", SatisfyAll(
+					ContainSubstring("cannot read what it knows of the other Core"),
+					ContainSubstring(
+						"retention rules can delete samples here that are "+
+							"not copied yet",
+					),
+				)),
 			))
 		here.arrive(ctx, other, keys, 1)
 
@@ -1229,6 +1235,26 @@ var _ = Describe("Copy", func() {
 			WithTimeout(10 * time.Second).
 			Should(HaveField("Description", "The other Core has a copy of 1 channel. "+
 				"Older samples are counted when the task starts."))
+	})
+
+	It("Should show the time of the newest copied sample once there is one", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Description", "The other Core has a copy of 1 channel."),
+				HaveField("Details.Newest", BeNil()),
+			))
+		here.store(ctx, keys, 5)
+		here.arrive(ctx, other, keys, 5)
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(10 * time.Second).
+			Should(HaveField("Details.Newest",
+				HaveValue(BeNumerically(">=", 5*telem.SecondTS)),
+			))
 	})
 
 	Describe("A link that is not connected", func() {

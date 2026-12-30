@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
@@ -72,9 +73,6 @@ type progress struct {
 	doubted set.Set[ranger.Key]
 	// refused holds the ranges that wait for a change here or for the next start.
 	refused map[ranger.Key]refusal
-	// taskName and name are the names of the task and of the other Core. They are empty
-	// until the task reaches it.
-	taskName, name string
 	// problem is why the last pass failed.
 	problem string
 	// stored is true while the table holds the progress.
@@ -240,7 +238,7 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	clear(p.doubted)
 	p.task, p.link, p.store = t.Task.Key, t.Link, t.Identity.StoreKey
 	p.start = t.From
-	p.taskName, p.name, p.problem = t.Task.Name, t.Name, ""
+	p.problem = ""
 	p.markLocked()
 	return nil
 }
@@ -468,7 +466,7 @@ func (p *progress) save(ctx context.Context) {
 		p.mu.Unlock()
 		return
 	}
-	stored, named, m, s := p.stored, p.name != "", p.memoryLocked(), p.statusLocked()
+	stored, m, s := p.stored, p.memoryLocked(), p.statusLocked()
 	p.unsaved = false
 	p.mu.Unlock()
 	// The lists have no bound, so no commit waits for the sorts. Their order means
@@ -480,26 +478,10 @@ func (p *progress) save(ctx context.Context) {
 			return bytes.Compare(a[:], b[:])
 		})
 	}
-	keep := m.Task != (task.Key{})
+	keep := false
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		if keep {
-			if keep, err = p.cfg.Task.NewRetrieve().
-				Where(task.MatchKeys(m.Task)).
-				Exists(ctx, tx); err != nil {
-				return err
-			}
-		}
-		if keep {
-			if err = p.memories.NewCreate().Entry(&m).Exec(ctx, tx); err != nil {
-				return err
-			}
-			if !named {
-				return nil
-			}
-			return p.cfg.Status.NewWriter(tx).Set(ctx, &s)
-		}
-		if !stored {
-			return nil
+		if keep, err = p.store(ctx, tx, m, s); err != nil || keep || !stored {
+			return err
 		}
 		if err = p.memories.NewDelete().
 			Where(gorp.MatchKeys[uuid.UUID, *Memory](p.there)).
@@ -524,6 +506,39 @@ func (p *progress) save(ctx context.Context) {
 	if !keep && p.task == m.Task {
 		p.forgetLocked()
 	}
+}
+
+// store stores m, and s with the names of its task and of the other Core. It stores
+// nothing and returns false when the task is gone.
+func (p *progress) store(
+	ctx context.Context,
+	tx gorp.Tx,
+	m Memory,
+	s status.Status[any],
+) (bool, error) {
+	if m.Task == (task.Key{}) {
+		return false, nil
+	}
+	var t task.Task
+	if err := p.cfg.Task.NewRetrieve().
+		Where(task.MatchKeys(m.Task)).
+		Entry(&t).
+		Exec(ctx, tx); err != nil {
+		return false, errors.Skip(err, query.ErrNotFound)
+	}
+	if err := p.memories.NewCreate().Entry(&m).Exec(ctx, tx); err != nil {
+		return false, err
+	}
+	var l link.Link
+	if err := p.cfg.Link.NewRetrieve().
+		Where(link.MatchKeys(m.Link)).
+		Entry(&l).
+		Exec(ctx, tx); err != nil {
+		// Without its link, the copy waits for the next start of the task.
+		return true, errors.Skip(err, query.ErrNotFound)
+	}
+	s.Name, s.Message = t.Name, Message(l.Name)
+	return true, p.cfg.Status.NewWriter(tx).Set(ctx, &s)
 }
 
 const messagePrefix = "Progress of the ranges to "
@@ -558,15 +573,13 @@ func (p *progress) owedLocked() (added, changed set.Set[ranger.Key]) {
 	return added, changed
 }
 
-// statusLocked returns the status that tells a person how far the ranges are. p.mu must
-// be held.
+// statusLocked returns the status that tells a person how far the ranges are, without
+// the names of the task and of the other Core. p.mu must be held.
 func (p *progress) statusLocked() status.Status[any] {
 	added, changed := p.owedLocked()
 	s := status.Status[any]{
 		Key:         statusKey(p.there),
-		Name:        p.taskName,
 		Variant:     status.VariantInfo,
-		Message:     Message(p.name),
 		Description: p.describeLocked(len(added), len(changed)),
 		Time:        telem.Now(),
 	}

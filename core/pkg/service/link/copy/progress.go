@@ -240,9 +240,6 @@ type progress struct {
 	unsaved atomic.Bool
 	// mu is taken before a transaction or a snapshot of the DB, never inside one.
 	mu sync.Mutex
-	// taskName and name are the names of the task and of the other Core. They are empty
-	// until the task reaches it.
-	taskName, name string
 	// memory holds the task, the start, the store, and the pairs of projects. The other
 	// fields hold the rest.
 	memory    Memory
@@ -349,7 +346,6 @@ func (p *progress) claim(
 		p.forgetLocked()
 	}
 	start := p.memory.Start
-	p.taskName, p.name = t.Name, name
 	p.memory.Task, p.memory.Link = t.Key, cfg.Link
 	p.memory.Start = cfg.From
 	if p.keepsDeleted && !cfg.KeepsDeleted {
@@ -685,23 +681,30 @@ func (p *progress) save(ctx context.Context) {
 	p.memory.Lost = slices.Sorted(maps.Keys(p.lost))
 	ended := false
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		exists, err := p.cfg.Task.NewRetrieve().
+		var t task.Task
+		err := p.cfg.Task.NewRetrieve().
 			Where(task.MatchKeys(p.memory.Task)).
-			Exists(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if !exists {
+			Entry(&t).
+			Exec(ctx, tx)
+		if errors.Is(err, query.ErrNotFound) {
 			ended = true
 			return p.deleteLocked(ctx, tx)
+		}
+		if err != nil {
+			return err
 		}
 		if err = p.memories.NewCreate().Entry(&p.memory).Exec(ctx, tx); err != nil {
 			return err
 		}
-		if p.name == "" {
-			return nil
+		var l link.Link
+		if err = p.cfg.Link.NewRetrieve().
+			Where(link.MatchKeys(p.memory.Link)).
+			Entry(&l).
+			Exec(ctx, tx); err != nil {
+			// Without its link, the copy waits for the next start of the task.
+			return errors.Skip(err, query.ErrNotFound)
 		}
-		stat := p.statusLocked()
+		stat := p.statusLocked(t.Name, l.Name)
 		return p.cfg.Status.NewWriter(tx).Set(ctx, &stat)
 	}); err != nil {
 		p.unsaved.Store(true)
@@ -727,9 +730,9 @@ func (p *progress) deleteLocked(ctx context.Context, tx gorp.Tx) error {
 	return p.cfg.Status.NewWriter(tx).Delete(ctx, progressKey(p.memory.Core))
 }
 
-// statusLocked returns the status that tells a person how far the copy is. p.mu must be
-// held.
-func (p *progress) statusLocked() status.Status[Details] {
+// statusLocked returns the status that tells a person how far the copy of the task with
+// the name taskName to the Core with the name there is. p.mu must be held.
+func (p *progress) statusLocked(taskName, there string) status.Status[Details] {
 	details := Details{
 		Task:     p.memory.Task,
 		Link:     p.memory.Link,
@@ -742,9 +745,9 @@ func (p *progress) statusLocked() status.Status[Details] {
 	}
 	return status.Status[Details]{
 		Key:         progressKey(p.memory.Core),
-		Name:        p.taskName,
+		Name:        taskName,
 		Variant:     status.VariantInfo,
-		Message:     progressMessage(p.name),
+		Message:     progressMessage(there),
 		Description: p.describeLocked(),
 		Time:        telem.Now(),
 		Details:     details,
