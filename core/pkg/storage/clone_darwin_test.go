@@ -33,12 +33,12 @@ var _ = Describe("Clone", func() {
 	})
 
 	It("Should copy the data for its user only", func(ctx SpecContext) {
-		saved := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
-		WriteSynced(ctx, from, saved)
+		WriteSynced(ctx, from, []telem.TimeStamp{1, 2})
 		Expect(storage.Clone(from, to)).To(Succeed())
 		Expect(MustSucceed(os.Stat(to)).Mode().Perm()).To(Equal(fs.FileMode(0o700)))
 		Expect(os.RemoveAll(from)).To(Succeed())
-		Expect(Stamps(ctx, to)).To(Equal(saved))
+		Expect(Stamps(ctx, to)).
+			To(Equal([]telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}))
 	})
 
 	It("Should follow a link to the data", func() {
