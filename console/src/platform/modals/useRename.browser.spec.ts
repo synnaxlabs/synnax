@@ -63,6 +63,7 @@ describe("Rename", () => {
     const handle = await openRename({ initialValue: "bad name", validate });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await screen.findByText("Name cannot have spaces");
+    expect(getInput()).toHaveAccessibleDescription("Name cannot have spaces");
     expect(getInput().value).toEqual("bad name");
     fireEvent.change(getInput(), { target: { value: "good_name" } });
     await waitFor(() =>
@@ -101,9 +102,17 @@ describe("Rename", () => {
     await expect(handle.result()).resolves.toEqual("x");
   });
 
-  it("should render a custom title and label", async () => {
+  it("should render a custom title and name the field with no visible label", async () => {
     await openRename({ title: "Rename Range", label: "Range name" });
-    await waitFor(() => expect(screen.getByText("Rename Range")).toBeTruthy());
-    expect(screen.getByText("Range name")).toBeTruthy();
+    await screen.findByText("Rename Range");
+    const input = screen.getByRole("textbox", { name: "Range name" });
+    expect(input).toHaveAttribute("placeholder", "Range name");
+    expect(input).toBeRequired();
+    expect(screen.queryByText("Range name")).toBeNull();
+  });
+
+  it("should not mark the field as required when empty values are allowed", async () => {
+    await openRename({ allowEmpty: true });
+    expect(await screen.findByRole("textbox")).not.toBeRequired();
   });
 });

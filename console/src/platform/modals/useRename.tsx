@@ -31,6 +31,8 @@ export interface RenameParams {
   action?: string;
   allowEmpty?: boolean;
   initialValue?: string;
+  /** Names the field: its placeholder, and its name for a screen reader. Defaults to
+   * "Name". */
   label?: string;
   title?: string;
   icon?: Icon.ReactElement;
@@ -68,8 +70,6 @@ const Rename = ({
       <Modal.Header icon={icon}>{title}</Modal.Header>
       <Modal.Body>
         <Input.Item
-          label={label}
-          required={!allowEmpty}
           helpText={error}
           status={error != null ? "error" : "success"}
           padHelpText
@@ -77,6 +77,8 @@ const Rename = ({
           <Input.Text
             autoFocus
             placeholder={label}
+            aria-label={label}
+            aria-required={!allowEmpty}
             level="h2"
             variant="text"
             value={name}
