@@ -57,10 +57,8 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to the system clock.
 	Clock xtime.Clock
-	// Counters is the length of each table that the Throttle keeps: the failures and
-	// the
-	// places of usernames, and those of networks. Two names that hash to one entry
-	// share it.
+	// Counters is the length of each table that the Throttle keeps, for usernames and
+	// for networks. Two names that hash to one entry share it.
 	//
 	// [OPTIONAL] - Defaults to 8192, which takes 1 MiB in total.
 	Counters int
