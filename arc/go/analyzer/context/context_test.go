@@ -173,8 +173,6 @@ var _ = Describe("Context", func() {
 				Name: "t.pt",
 				Kind: symbol.KindVariable,
 				Type: types.Chan(types.F32()),
-				// The field aliases a channel.
-				SourceID: new(100),
 			}))
 			limit = MustSucceed(scope.Add(specCtx, symbol.Symbol{
 				Name: "t.limit", Kind: symbol.KindVariable, Type: types.F32(),
@@ -195,19 +193,6 @@ var _ = Describe("Context", func() {
 			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
 				"cannot assign to 't.limit': a value field can only be read",
 			))
-		})
-
-		It("Should reject a value field that reads a channel", func(
-			specCtx SpecContext,
-		) {
-			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
-			seq := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "s", Kind: symbol.KindSequence,
-			}))
-			_, limit := declare(specCtx, seq)
-			limit.Type = types.ReadChan(types.F32())
-			Expect(ctx.RejectValueField(limit, "t.limit")).To(BeTrue())
-			Expect(*ctx.Diagnostics).To(HaveLen(1))
 		})
 
 		It("Should reject a value field at the top level as a top-level variable", func(

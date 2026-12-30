@@ -327,7 +327,8 @@ var _ = Describe("Arguments", func() {
 			Entry(
 				"a channel for a value field",
 				"fill(tank{log = a_log, pt = a_pt, limit = b_pt}, 2)",
-				"field 'limit' of struct 'tank' cannot be a channel",
+				"field 'limit' of struct 'tank' has the type f32, which cannot follow a "+
+					"channel",
 			),
 			Entry(
 				"a value of a struct that does not exist",

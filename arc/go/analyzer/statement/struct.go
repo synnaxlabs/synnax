@@ -91,7 +91,8 @@ func declareField(
 		return
 	}
 	if sym.Parent != sym.Root() {
-		inferValueKind(fieldCtx, sym, expr)
+		// A post-pass rejects a value that follows a channel.
+		bindValue(fieldCtx, sym, expr)
 		return
 	}
 	ctx.Diagnostics.Add(codes.StructValue.Atf(
