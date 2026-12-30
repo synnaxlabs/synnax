@@ -63,6 +63,12 @@ func DecodeImExEnvelope(
 	a = v5.BodyVariableArc(a)
 	// A file written before the rule can declare a variable below another line.
 	a = v5.HoistArc(a)
+	// An older file can break a line anywhere. In a newer file, a line end has a
+	// meaning
+	// that this rewrite would lose.
+	if env.Version < v5.Version {
+		a = v5.LineArc(a)
+	}
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.
