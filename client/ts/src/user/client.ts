@@ -228,6 +228,19 @@ export class Client extends query.Retriever<
   }
 
   /**
+   * Disables or enables the user. A disabled user cannot log in with any method, and
+   * the Core ends their sessions and open streams. Their credentials stay, and work
+   * again once the user is enabled.
+   * @throws {ValidationError} if the user is a root user.
+   * @throws {NotFoundError} if the user does not exist.
+   * @throws {AccessDeniedError} if the caller cannot update the user, or cannot delete
+   * the user when this ends a session.
+   */
+  async setDisabled(key: Key, disabled: boolean): Promise<void> {
+    await this.dispatch(key, set({ path: ["disabled"], value: disabled }));
+  }
+
+  /**
    * Applies the actions to the cached user until the Core echoes them, and sends them
    * to the Core to apply in one transaction. Actions hold the snake_case form that the
    * Core stores. A refused send drops the actions from the cached user.

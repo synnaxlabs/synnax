@@ -358,6 +358,12 @@ user. To change a username, call `client.users.change_username(key, username)` i
 or `client.users.changeUsername(key, username)` in TypeScript. To delete users, call
 `client.users.delete` with their keys.
 
+To stop a user from logging in without deleting them, call
+`client.users.set_disabled(key, True)` in Python or
+`client.users.setDisabled(key, true)` in TypeScript. The Core ends the user's sessions
+and open streams, and refuses each login. Their password, API keys, and provider links
+stay, and work again when you call it with false. You cannot disable the root user.
+
 Set the password of another user, or your own with your current password:
 
 <Client.Tabs unavailable={{ console: 'See "Set a password" for the Console steps.' }}>

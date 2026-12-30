@@ -21,40 +21,44 @@ func (CreatePayload) Handle(User) (User, error) {
 	return User{}, actions.CoreOnlyError("a user create")
 }
 
-// Handle applies the set to the user's name or role.
+// Handle applies the set to the user's name, role, or disabled flag.
 func (p SetPayload) Handle(u User) (User, error) {
 	return edit(u, patch.Set(p))
 }
 
-// Handle applies the remove to the user's name or role.
+// Handle applies the remove to the user's name, role, or disabled flag.
 func (p RemovePayload) Handle(u User) (User, error) {
 	return edit(u, patch.Remove(p))
 }
 
-// Handle applies the insert to the user's name or role.
+// Handle applies the insert to the user's name, role, or disabled flag.
 func (p InsertPayload) Handle(u User) (User, error) {
 	return edit(u, patch.Insert(p))
 }
 
-// Handle applies the move to the user's name or role.
+// Handle applies the move to the user's name, role, or disabled flag.
 func (p MovePayload) Handle(u User) (User, error) {
 	return edit(u, patch.Move(p))
 }
 
 // document is the part of a user that path actions edit.
 type document struct {
-	Name string   `json:"name"`
-	Role role.Key `json:"role"`
+	Name     string   `json:"name"`
+	Role     role.Key `json:"role"`
+	Disabled bool     `json:"disabled"`
 }
 
 // edit applies a path action to a copy of the user's document. An action outside the
 // document, such as a path to root_user, is rejected.
 func edit(u User, a patch.Action) (User, error) {
-	d, err := patch.Edit(document{Name: u.Name, Role: u.Role}, a)
+	d, err := patch.Edit(
+		document{Name: u.Name, Role: u.Role, Disabled: u.Disabled},
+		a,
+	)
 	if err != nil {
 		return User{}, err
 	}
-	u.Name, u.Role = d.Name, d.Role
+	u.Name, u.Role, u.Disabled = d.Name, d.Role, d.Disabled
 	return u, nil
 }
 

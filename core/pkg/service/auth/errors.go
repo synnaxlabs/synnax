@@ -21,6 +21,8 @@ var (
 	// ErrInvalidCredentials is returned when the supplied credentials do not
 	// match a registered entity.
 	ErrInvalidCredentials = errors.Wrap(ErrAuth, "invalid credentials")
+	// ErrUserDisabled is returned when a right proof belongs to a disabled user.
+	ErrUserDisabled = errors.Wrap(ErrAuth, "the user is disabled")
 	// ErrMissingCredentials is returned when a request carries no token or cookie.
 	ErrMissingCredentials = errors.Wrap(ErrAuth, "missing credentials")
 	// ErrRepeatedUsername is returned when a username is already taken.
@@ -46,6 +48,7 @@ var (
 const (
 	errorType              = "sy.auth"
 	invalidCredentialsType = errorType + ".invalid-credentials"
+	userDisabledType       = errorType + ".user_disabled"
 	missingCredentialsType = errorType + ".missing_credentials"
 	invalidTokenType       = errorType + ".invalid_token"
 	sessionEndedType       = errorType + ".session_ended"
@@ -83,6 +86,12 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 	if errors.CheapIs(err, ErrInvalidCredentials) {
 		return errors.Payload{
 			Type: invalidCredentialsType,
+			Data: err.Error(),
+		}, true
+	}
+	if errors.CheapIs(err, ErrUserDisabled) {
+		return errors.Payload{
+			Type: userDisabledType,
 			Data: err.Error(),
 		}, true
 	}
@@ -129,6 +138,8 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 	switch p.Type {
 	case invalidCredentialsType:
 		return wrap(ErrInvalidCredentials, p.Data), true
+	case userDisabledType:
+		return wrap(ErrUserDisabled, p.Data), true
 	case missingCredentialsType:
 		return wrap(ErrMissingCredentials, p.Data), true
 	case invalidTokenType:

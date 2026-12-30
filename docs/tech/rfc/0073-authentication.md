@@ -270,7 +270,11 @@ A session ends in two ways:
 
 1. **Revocation**: Logout deletes one session, and an administrator can delete any.
    Deleting a credential deletes its sessions. Deleting a subject deletes its
-   credentials. Changing a password ends that password's other sessions.
+   credentials. Changing a password ends that password's other sessions. An
+   administrator can also disable a user, which ends the user's sessions and refuses
+   each login with `sy.auth.user_disabled`. The credentials stay, and work again when
+   the user is enabled. A caller learns that a user is disabled only after a right
+   proof. The root user cannot be disabled.
 2. **Idle timeout**: No activity for 7 days, by default. Any request or open stream
    counts, and a client with nothing to send calls a renew endpoint. A node tracks
    activity in memory and writes `last_active` only when the stored value is older than
@@ -286,7 +290,7 @@ someone uses it, a person disabled at the provider keeps access until their sess
 revoked or goes idle, and the
 [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html) limits of 24 hours at
 AAL2 and 12 at AAL3 are not met. A laptop left open is protected by its operating system
-lock, and offboarding must delete the Synnax user.
+lock, and offboarding must disable or delete the Synnax user.
 
 ### 4.5 Streams
 
@@ -311,7 +315,8 @@ The root user is the one user whose password the Core start settings own.
 - It is a normal user record with `root_user` set, and can hold an API key or a provider
   link like anyone else.
 - At every start the Core resets its password to the settings, as today
-  (`core/pkg/service/user/root.go:50`). The API refuses to change or delete it.
+  (`core/pkg/service/user/root.go:50`). The API refuses to change, disable, or delete
+  it.
 - It exists for first access and recovery: anyone who can restart the Core can get in.
   It keeps the Owner role and cannot be deleted.
 

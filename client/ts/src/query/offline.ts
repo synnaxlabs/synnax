@@ -15,11 +15,13 @@ import {
   isConnectionError,
   MissingCredentialsError,
   SessionEndedError,
+  UserDisabledError,
 } from "@/errors";
 
 const SESSION_LOST = [
   MissingCredentialsError,
   InvalidCredentialsError,
+  UserDisabledError,
   InvalidTokenError,
   ExpiredTokenError,
   SessionEndedError,
