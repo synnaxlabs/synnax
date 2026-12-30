@@ -337,6 +337,68 @@ class TestPowerShell:
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == file
 
+    def check_image(self, tmp_path: Path, check: str) -> str:
+        block = section(IMAGE_TEST, r"^function Test-Image.*?^\}")
+        result = powershell(
+            tmp_path,
+            f"$ErrorActionPreference = 'Stop'\n$failures = @()\n{block}\n"
+            f"Test-Image 'Tool' {{ {check} }}\n\"failures: $failures\"",
+        )
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    @pytest.mark.parametrize(
+        ("check", "reason"),
+        [
+            ("sh -c 'echo why; echo more; exit 3'", "exit code 3"),
+            ("'why'; 'more'; throw 'stopped'", "stopped"),
+        ],
+    )
+    def test_should_show_the_output_of_a_failed_image_check(
+        self, tmp_path: Path, check: str, reason: str
+    ) -> None:
+        assert self.check_image(tmp_path, check).splitlines() == [
+            "    why",
+            "    more",
+            f"FAILED: Tool, {reason}",
+            "failures: Tool",
+        ]
+
+    def test_should_fail_an_image_check_with_no_output(self, tmp_path: Path) -> None:
+        assert self.check_image(tmp_path, "").splitlines() == [
+            "FAILED: Tool, no result",
+            "failures: Tool",
+        ]
+
+    def test_should_pass_an_image_check(self, tmp_path: Path) -> None:
+        assert self.check_image(tmp_path, "sh -c 'echo 1.0'").splitlines() == [
+            "    1.0",
+            "ok: Tool",
+            "failures: ",
+        ]
+
+    @pytest.mark.parametrize(("code", "passed"), [(0, True), (3010, True), (5, False)])
+    def test_should_show_the_log_of_a_failed_image_installer(
+        self, tmp_path: Path, code: int, passed: bool
+    ) -> None:
+        block = section(IMAGE, r"^function Install-Program.*?^\}")
+        result = powershell(
+            tmp_path,
+            f"$ErrorActionPreference = 'Stop'\n"
+            # Linux keeps only the low byte of an exit code.
+            f"function Start-Process($File, $ArgumentList, [switch]$Wait, "
+            f"[switch]$PassThru) {{\n"
+            f"    $log = New-Item (Join-Path $env:TEMP 'setup.log') -Value 'why'\n"
+            # The clock of the file system can be behind Get-Date.
+            f"    $log.LastWriteTime = (Get-Date).AddMinutes(1)\n"
+            f"    [pscustomobject]@{{ ExitCode = {code} }}\n}}\n"
+            f"{block}\nInstall-Program 'setup.exe' '/quiet'",
+            TEMP=str(tmp_path),
+        )
+        assert (result.returncode == 0) == passed, result.stderr
+        assert ("why" in result.stdout.splitlines()) != passed
+        assert ("setup.exe failed with 5" in result.stderr) != passed
+
     def download_core(
         self, tmp_path: Path, version: str, sha256: str | None = None
     ) -> tuple[subprocess.CompletedProcess[str], bool]:

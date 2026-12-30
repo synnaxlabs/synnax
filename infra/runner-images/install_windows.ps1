@@ -46,7 +46,8 @@ New-Item -ItemType Directory -Force -Path $Downloads, $Tools, $Runner | Out-Null
 # Downloads $Url, and fails unless its SHA-256 is $Sha256. Returns the file.
 function Get-Download($Url, $Sha256) {
     $file = Join-Path $Downloads (Split-Path $Url -Leaf)
-    Invoke-WebRequest $Url -OutFile $file -UseBasicParsing
+    try { Invoke-WebRequest $Url -OutFile $file -UseBasicParsing }
+    catch { throw "The download of $Url failed: $_" }
     $hash = (Get-FileHash $file -Algorithm SHA256).Hash
     if ($hash -ne $Sha256) { throw "The SHA-256 of $Url is $hash" }
     $file
@@ -59,10 +60,20 @@ function Get-GitFile($Version) {
     "Git-$short-64-bit.exe"
 }
 
+# Runs an installer. When it fails, prints the end of each log it wrote, because the
+# machine is gone after a failed build.
 function Install-Program($File, [string[]]$Arguments) {
+    $start = Get-Date
     $code = (Start-Process $File -ArgumentList $Arguments -Wait -PassThru).ExitCode
     # 3010 asks for a reboot, which is the next step of the image build.
-    if ($code -notin 0, 3010) { throw "$File failed with $code" }
+    if ($code -in 0, 3010) { return }
+    Get-ChildItem $env:TEMP -Filter '*.log' -File -Recurse -ErrorAction Continue |
+        Where-Object LastWriteTime -GE $start | Sort-Object LastWriteTime |
+        Select-Object -Last 5 | ForEach-Object {
+            Write-Output "--- $($_.FullName)"
+            Get-Content $_.FullName -Tail 50 -ErrorAction Continue
+        }
+    throw "$File failed with $code"
 }
 
 $GitHub = 'https://github.com'
@@ -73,7 +84,7 @@ Install-Program $vs '--quiet', '--wait', '--norestart', '--nocache', `
 
 $gitUrl = "$GitHub/git-for-windows/git/releases/download/v$GitVersion"
 $git = Get-Download "$gitUrl/$(Get-GitFile $GitVersion)" $GitSha256
-Install-Program $git '/VerySilent', '/NoRestart', '/SP-'
+Install-Program $git '/VerySilent', '/NoRestart', '/SP-', "/LOG=$env:TEMP\git.log"
 foreach ($setting in @('core.longPaths', 'true'), @('safe.directory', '*')) {
     & "$env:ProgramFiles\Git\cmd\git.exe" config --system $setting[0] $setting[1]
     if ($LASTEXITCODE -ne 0) { throw "git config $setting failed" }
@@ -81,7 +92,8 @@ foreach ($setting in @('core.longPaths', 'true'), @('safe.directory', '*')) {
 
 $ghUrl = "$GitHub/cli/cli/releases/download/v$GhVersion"
 $gh = Get-Download "$ghUrl/gh_${GhVersion}_windows_amd64.msi" $GhSha256
-Install-Program 'msiexec.exe' '/i', $gh, '/quiet', '/norestart'
+Install-Program 'msiexec.exe' '/i', $gh, '/quiet', '/norestart', `
+    '/log', "$env:TEMP\gh.log"
 
 $pythonUrl = "https://www.python.org/ftp/python/$PythonVersion"
 $python = Get-Download "$pythonUrl/python-$PythonVersion-amd64.exe" $PythonSha256
@@ -114,7 +126,9 @@ $desktop = "$policies\Windows NT\Terminal Services"
 # An update that installs by itself reboots the machine under a job. A new image brings
 # the updates.
 $updates = "$policies\Windows\WindowsUpdate\AU"
-New-Item -Force -Path $desktop, $updates | Out-Null
+foreach ($key in $desktop, $updates) {
+    if (-not (Test-Path $key)) { New-Item -Force -Path $key | Out-Null }
+}
 Set-ItemProperty $desktop -Name 'fDenyTSConnections' -Value 1 -Type DWord
 Set-ItemProperty $updates -Name 'NoAutoUpdate' -Value 1 -Type DWord
 Set-Service 'TermService' -StartupType Disabled

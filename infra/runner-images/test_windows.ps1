@@ -15,53 +15,68 @@
 $ErrorActionPreference = 'Stop'
 $failures = @()
 
-# Notes a failure when $Check throws, returns nothing, or ends with an exit code.
+# Prints the output of $Check. Notes a failure when it throws, returns nothing, or ends
+# with an exit code.
 function Test-Image($Name, [scriptblock]$Check) {
     $global:LASTEXITCODE = 0
+    $lines = 0
     try {
-        $out = & $Check
+        # Prints each line at once, so a check that throws later still shows it.
+        & $Check | ForEach-Object { $lines++; Write-Output "    $_" }
         if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
-        if (-not $out) { throw 'no result' }
-        Write-Output "ok: $Name, $(@($out)[0])"
+        if ($lines -eq 0) { throw 'no result' }
+        Write-Output "ok: $Name"
     } catch {
         Write-Output "FAILED: $Name, $_"
         $script:failures += $Name
     }
 }
 
-Test-Image 'Git' { git --version }
-Test-Image 'Git LFS' { git lfs version }
-Test-Image 'bash' { bash --version }
-Test-Image 'GitHub CLI' { gh --version }
-Test-Image 'Python' { python --version }
-Test-Image 'zstd' { zstd --version }
-# Bazelisk reports its download on stderr, which PowerShell can take for an error.
-Test-Image 'Bazel' { cmd /c 'bazel --version 2> nul' }
-Test-Image 'GitHub runner' { C:\actions-runner\bin\Runner.Listener.exe --version }
+# cmd joins stderr to the output. PowerShell can take a line on stderr for an error.
+Test-Image 'Git' { cmd /c 'git --version 2>&1' }
+Test-Image 'Git LFS' { cmd /c 'git lfs version 2>&1' }
+Test-Image 'bash' { cmd /c 'bash --version 2>&1' }
+Test-Image 'GitHub CLI' { cmd /c 'gh --version 2>&1' }
+Test-Image 'Python' { cmd /c 'python --version 2>&1' }
+Test-Image 'zstd' { cmd /c 'zstd --version 2>&1' }
+Test-Image 'Bazel' { cmd /c 'bazel --version 2>&1' }
+Test-Image 'GitHub runner' {
+    cmd /c 'C:\actions-runner\bin\Runner.Listener.exe --version 2>&1'
+}
 
 Test-Image 'MSVC 14.44 and the Windows SDK' {
-    $dir = New-Item -ItemType Directory -Force -Path (Join-Path $env:TEMP 'msvc')
-    Set-Content (Join-Path $dir 'main.cpp') -Encoding ASCII -Value @'
+    $dir = Join-Path $env:TEMP 'msvc'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Set-Location $dir
+    Set-Content 'main.cpp' -Encoding ASCII -Value @'
 #include <print>
 #include <windows.h>
 static_assert(_MSC_VER == 1944);
 int main() { std::println("compiled, process {}", GetCurrentProcessId()); }
 '@
     $vs = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'
-    Set-Content (Join-Path $dir 'build.cmd') -Encoding ASCII -Value @"
-@call "$vs\VC\Auxiliary\Build\vcvars64.bat" > nul || exit /b 1
-@cd /d "$dir" || exit /b 1
-@cl /nologo /std:c++latest /EHsc /MT main.cpp > cl.log 2>&1 || (type cl.log & exit /b 1)
+    Set-Content 'build.cmd' -Encoding ASCII -Value @"
+@call "$vs\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+@cl /nologo /std:c++latest /EHsc /MT main.cpp || exit /b 1
 @main.exe
 "@
-    cmd /c (Join-Path $dir 'build.cmd')
+    cmd /c '.\build.cmd 2>&1'
 }
 
-Test-Image 'SSM agent' { Get-Service AmazonSSMAgent | Where-Object Status -EQ Running }
+Test-Image 'SSM agent' {
+    $status = (Get-Service AmazonSSMAgent).Status
+    if ($status -ne 'Running') { throw "the service is $status" }
+    "$status"
+}
+
 Test-Image 'no SSH, Remote Desktop, or WinRM' {
     $open = Get-NetTCPConnection -State Listen |
         Where-Object LocalPort -In 22, 3389, 5985, 5986
     if ($open) { throw "listens on $($open.LocalPort -join ', ')" }
+    # A service that is not disabled can start after this check.
+    $on = Get-Service sshd, TermService, WinRM -ErrorAction Ignore |
+        Where-Object StartType -NE Disabled
+    if ($on) { throw "not disabled: $($on.Name -join ', ')" }
     'closed'
 }
 
