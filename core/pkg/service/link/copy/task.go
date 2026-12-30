@@ -230,18 +230,23 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	end()
 	err = errors.Combine(err, reports.Wait())
 	if errors.Is(err, engine.ErrRefused) {
-		return driver.Failure{
-			Message: "Cannot copy",
-			Description: to.name + " refused samples, but it holds no others at " +
-				"their time. This is a fault in Synnax. The samples stay on this " +
-				"Core. Start the task again to send them, and report the fault if " +
-				"it comes back.",
-		}
+		return refusedBy(to.name)
 	}
 	if errors.Is(context.Cause(ctx), errChanged) {
 		return errChanged
 	}
 	return err
+}
+
+// refusedBy returns the failure of a copy whose samples the Core with name refused with
+// no cause that the copy can find.
+func refusedBy(name string) error {
+	return driver.Failure{
+		Message: "Cannot copy",
+		Description: name + " refused samples, but it holds no others at their time. " +
+			"This is a fault in Synnax. The samples stay on this Core. Start the task " +
+			"again to send them, and report the fault if it comes back.",
+	}
 }
 
 // copyRanges copies the ranges of this Core until the caller calls stop. It calls
