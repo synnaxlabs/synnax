@@ -109,6 +109,24 @@ var _ = Describe("Faults of an iterator", func() {
 		Entry("PrevChunks, then Close", "memFS", prevChunks, false),
 	)
 
+	DescribeTable("Should return the error of a seek whose index lookup fails",
+		func(ctx SpecContext, seek func(*cesium.Iterator, context.Context) bool) {
+			i := open(ctx, "memFS", 100, data)
+			// The ends lie between two samples, so a seek looks them up.
+			i.SetBounds(
+				(11500 * telem.MillisecondTS).Range(12500 * telem.MillisecondTS),
+			)
+			fail()
+			Expect(seek(i, ctx)).To(BeFalse())
+			Expect(i.Error()).To(MatchError(ErrFault))
+			heal()
+			Expect(seek(i, ctx)).To(BeTrue())
+			Expect(i.Close()).To(Succeed())
+		},
+		Entry("SeekFirst", (*cesium.Iterator).SeekFirst),
+		Entry("SeekLast", (*cesium.Iterator).SeekLast),
+	)
+
 	DescribeTable("Should fail a chunked read whose index lookup fails after its "+
 		"first chunk with an error of the channel that looked it up",
 		func(ctx SpecContext, keys ...cesium.ChannelKey) {

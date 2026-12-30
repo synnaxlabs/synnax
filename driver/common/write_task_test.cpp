@@ -2040,14 +2040,19 @@ const x::breaker::Config LICENSE_BREAKER{
     .scale = 1,
 };
 
-/// @brief expects ctx to show a wait for a license, then a later status that clears
-/// it. A status that answers no command goes out at most once per second.
-void expect_license_wait_shown_then_cleared(driver::task::MockContext &ctx) {
+/// @brief expects ctx to show a wait for a license, ends refusing, then expects a later
+/// status that clears the wait. A status that answers no command goes out at most once
+/// per second.
+void expect_license_wait_shown_then_cleared(
+    driver::task::MockContext &ctx,
+    std::atomic<bool> &refusing
+) {
     const auto shows = [&] {
         const auto statuses = ctx.snapshot();
         return !statuses.empty() && statuses.back().message == "Waiting for a license";
     };
     ASSERT_SOON_EQ([&] { return has_message(ctx, "Waiting for a license"); }, true);
+    refusing = false;
     ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
         shows(),
         std::chrono::seconds(5),
@@ -2067,8 +2072,8 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
         false
     );
     auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    // Enough failed opens that the wait outlasts the status flusher.
-    writer_factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
+    writer_factory->refusal = synnax::errors::LICENSE_MISSING;
+    writer_factory->refusing = true;
     auto streamer_factory = pipeline::testutil::simple_streamer_factory(
         std::vector<synnax::channel::Key>{1},
         std::make_shared<std::vector<x::telem::Frame>>()
@@ -2086,7 +2091,9 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
     x::defer::defer stop([&] { write_task.stop("stop", true); });
-    ASSERT_NO_FATAL_FAILURE(expect_license_wait_shown_then_cleared(*ctx));
+    ASSERT_NO_FATAL_FAILURE(
+        expect_license_wait_shown_then_cleared(*ctx, writer_factory->refusing)
+    );
 }
 
 /// @brief it should show a license warning while its command streamer reopens into a
@@ -2105,12 +2112,7 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
     const auto lost = std::make_shared<std::vector<x::telem::Frame>>();
     lost->emplace_back();
     auto streamer_factory = std::make_shared<pipeline::testutil::StreamerFactory>(
-        // Enough failed reopens that the wait outlasts the status flusher.
-        [] {
-            std::vector<x::errors::Error> errs(301, synnax::errors::LICENSE_MISSING);
-            errs[0] = x::errors::NIL;
-            return errs;
-        }(),
+        std::vector{x::errors::NIL},
         std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
             std::vector<pipeline::testutil::StreamerConfig>{
                 {lost,
@@ -2121,15 +2123,11 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
                 {std::make_shared<std::vector<x::telem::Frame>>(),
                  nullptr,
                  x::errors::NIL},
-                {std::make_shared<std::vector<x::telem::Frame>>(),
-                 nullptr,
-                 x::errors::NIL},
-                {std::make_shared<std::vector<x::telem::Frame>>(),
-                 nullptr,
-                 x::errors::NIL},
             }
         )
     );
+    streamer_factory->refusal = synnax::errors::LICENSE_MISSING;
+    streamer_factory->refusing = true;
     const synnax::task::Task task{.key = x::uuid::create()};
     auto ctx = std::make_shared<task::MockContext>(nullptr);
     WriteTask write_task(
@@ -2142,7 +2140,9 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
     x::defer::defer stop([&] { write_task.stop("stop", true); });
-    ASSERT_NO_FATAL_FAILURE(expect_license_wait_shown_then_cleared(*ctx));
+    ASSERT_NO_FATAL_FAILURE(
+        expect_license_wait_shown_then_cleared(*ctx, streamer_factory->refusing)
+    );
 }
 
 /// @brief it should keep the Core warning of a task with no state channels while its
