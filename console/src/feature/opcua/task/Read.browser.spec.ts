@@ -500,9 +500,10 @@ describe("Read", () => {
     expect(rows).toHaveLength(2);
     const line = await screen.findByText(
       `${first.nodeName}: This node ID has already been used elsewhere in the ` +
-        "configuration (1 more warning)",
+        "configuration",
       { ignore: "[hidden]" },
     );
+    expect(screen.getByText("(1 more warning)")).toBeTruthy();
     expect(
       within(rows[0])
         .getByText(new RegExp(first.nodeId))
