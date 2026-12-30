@@ -18,10 +18,11 @@ import {
 import {
   createTestClient,
   createTestClientWithPolicy,
+  failRequests,
 } from "@synnaxlabs/client/testutil";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import type { Channel as PChannel } from "@synnaxlabs/pluto";
+import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -76,7 +77,9 @@ const createStand = async (): Promise<Stand> => {
 };
 
 interface HarnessProps {
-  of: channel.Channel[];
+  of?: channel.Channel[];
+  /** What to choose from in place of a set list of channels. */
+  query?: PChannel.ListQuery;
   initial?: channel.Channel[];
   sized?: boolean;
   preview?: boolean;
@@ -87,14 +90,15 @@ const keysOf = (channels: channel.Channel[]): channel.Key[] =>
 
 /** Shows the chooser with the keys of its choice, in order, below it. */
 const Harness = ({
-  of,
+  of = [],
+  query: given,
   initial = [],
   sized = false,
   preview,
 }: HarnessProps): ReactElement => {
-  const [query] = useState<PChannel.ListQuery>(() => ({
-    where: { key: { in: keysOf(of) } },
-  }));
+  const [query] = useState<PChannel.ListQuery>(
+    () => given ?? { where: { key: { in: keysOf(of) } } },
+  );
   const [value, setValue] = useState(() => keysOf(initial));
   const choices = Channel.useChoices(query);
   const sizes = Channel.useSizes();
@@ -339,6 +343,36 @@ describe("Channel.Chooser", () => {
     await findCheck("Select 3 matches");
     fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
     expect(await findCheck("Select All channels")).toBeTruthy();
+  });
+
+  describe("with a cached list that nobody watched for a while", () => {
+    it("should list a channel that is newer than the cached list", async () => {
+      const { key, name, channels } = await createFolder("valve", 2);
+      const viewer = createTestClient();
+      const query = { where: { groups: [key] } };
+      await PChannel.retrieveList(viewer, query);
+      const late = await client.channels.create({
+        name: uniqueName("late"),
+        dataType: DataType.FLOAT64,
+        group: key,
+      });
+      await renderChooser({ query }, viewer);
+      // The first tree holds it, since a dialog takes its first choice from that tree.
+      fireEvent.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
+      await expectChosen([...channels, late]);
+    });
+
+    it("should say why it cannot list the channels when the Core refuses the read", async () => {
+      const { key } = await createFolder("valve", 2);
+      const viewer = createTestClient();
+      const query = { where: { groups: [key] } };
+      await PChannel.retrieveList(viewer, query);
+      failRequests(viewer, "/channel/retrieve", new Error("the disk is gone"));
+      const { wrapper } = await createConsoleWrapper({ client: viewer });
+      await renderSuspended(<Harness query={query} />, { wrapper });
+      expect(await screen.findByText("Failed to retrieve channels")).toBeTruthy();
+      expect(screen.queryByRole("tree", { name: "Channels" })).toBeNull();
+    });
   });
 
   it("should not say that a channel has no data when the user cannot read it", async () => {

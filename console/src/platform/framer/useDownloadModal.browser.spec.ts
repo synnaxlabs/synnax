@@ -36,7 +36,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, mocks);
 });
 
-import { searchChooser } from "@/platform/channel/testutil";
+import { cacheFolders, searchChooser } from "@/platform/channel/testutil";
 import { Framer } from "@/platform/framer";
 import {
   chooseTime,
@@ -574,6 +574,19 @@ describe("useDownloadModal", () => {
       });
       await open({ channels: [ch.key] }, { client: reader });
       await findSurface();
+      expect(await downloadSamples()).toEqual(ALL);
+    });
+
+    it("should start with a folder that is newer than the cached folders", async () => {
+      const viewer = createTestClient();
+      await cacheFolders(viewer);
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await createTestSavedData(client, { group: folder.key });
+      await open({ folders: [folder.key] }, { client: viewer });
+      expect(await screen.findByText("1 selected")).toBeTruthy();
       expect(await downloadSamples()).toEqual(ALL);
     });
 
