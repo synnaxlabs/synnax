@@ -121,10 +121,16 @@ share it, and neither side knows who dialed.
 - **One connection for each user and direction**: A link over which both Cores call has
   two. A new one waits up to 2 s for the old one to end. A second Core with the same key
   is refused.
-- **Releases**: Two Cores on different minor releases do not connect, and the status
-  names both releases. Three things then still work: which Core this is, which release
-  it has, and an update request with its login (Phase 20). Open: whether a request to
-  update a Driver, and a read of its state, cross too.
+- **Releases**: Between two minor releases, a link comes up but passes only an update.
+  Its state is `other_release`, and the status names both releases. The Core that sends
+  a call refuses each one that is not on a fixed list: the connectivity check, the login
+  with its renewal and its logout, a read of the state of the installation, and an
+  update with its resume and its cancel (Phase 20). No call goes on over a second link.
+  The login asks only for the rights that the list needs. The first release that has
+  links holds this list, because the older of two Cores needs it too. A later release
+  can add a field to a call of the list, but never removes one, renames one, or changes
+  its type. Open: whether a request to update a Driver, and a read of its state, cross
+  too.
 
 ### 3.3 The pass-through
 
@@ -143,8 +149,8 @@ holds no type of Core A.
 - A path can name up to 8 links, and each Core on the way narrows the session by its own
   role.
 - A call that never left Core B fails with `sy.link.down`, or with `sy.link.release`
-  when the releases do not work together. A call that Core A may have acted on fails
-  with `freighter.interrupted`. The Console never says that such a command failed.
+  when the other Core has another minor release. A call that Core A may have acted on
+  fails with `freighter.interrupted`. The Console never says that such a command failed.
 - In TypeScript and Python, `client.links.open(...)` returns an ordinary client of the
   other Core.
 
@@ -280,7 +286,7 @@ built-in roles get new policies for links, which the Core creates at its start.
 
 ## 5 Limits
 
-- Two connected Cores run the same minor release.
+- Between two Cores of different minor releases, only an update works.
 - The slowest line is 2 Mbit/s, and 3 Mbit/s when both Cores call each other. A
   satellite line, with a round trip of about 600 ms, leaves little room under 1 s.
 - While the disk of a Core is full, its new samples reach only the copy.

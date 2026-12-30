@@ -658,7 +658,8 @@ func beDown(reason string) OmegaMatcher {
 	)
 }
 
-// passOnlyUpdate matches the status of a link that is up to the Core with the given name,
+// passOnlyUpdate matches the status of a link that is up to the Core with the given
+// name,
 // which runs another minor release.
 func passOnlyUpdate(name, release string) OmegaMatcher {
 	return SatisfyAll(
