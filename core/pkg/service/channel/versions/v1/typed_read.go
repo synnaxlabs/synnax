@@ -28,7 +28,7 @@ func UntypeChannelReads(src Source, a Analysis) []text.Edit {
 	}
 	var edits []text.Edit
 	for _, d := range *a.Diagnostics {
-		if d.Code != codes.TypedChannelRead.Code || len(d.Fixes) == 0 {
+		if d.Code != codes.LiveValue.Code || len(d.Fixes) == 0 {
 			continue
 		}
 		for _, e := range d.Fixes[0].Edits {

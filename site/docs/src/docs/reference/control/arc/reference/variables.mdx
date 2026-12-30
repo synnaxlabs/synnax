@@ -35,10 +35,9 @@ variable holds depends on its value:
 
 Outside a function, a variable with a type does not follow a channel, so
 `kpa f32 := tank_pt * 6.895` fails with
-`variable with a type reads a channel: 'kpa' has the type f32, which cannot follow a channel`.
-Remove the type. To give the value a different unit, cast it:
-`kpa := f32 kPa(tank_pt * 1psi)`. In a function, the variable takes the latest value one
-time, and it can have a type.
+`invalid live value: 'kpa' has the type f32, which cannot follow a channel`. Remove the
+type. To give the value a different unit, cast it: `kpa := f32 kPa(tank_pt * 1psi)`. In
+a function, the variable takes the latest value one time, and it can have a type.
 
 A literal written to a channel alias, such as `1 -> vlv`, takes the type of the channel,
 as a write to the channel name, such as `1 -> press_vlv_cmd`, does. It needs no cast.

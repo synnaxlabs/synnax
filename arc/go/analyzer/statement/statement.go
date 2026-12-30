@@ -386,7 +386,7 @@ func rejectTypedChannelRead[T antlr.ParserRuleContext](
 		return
 	}
 	expr := decl.Expression()
-	d := codes.TypedChannelRead.Atf(
+	d := codes.LiveValue.Atf(
 		decl, "'%s' has the type %s, which cannot follow a channel", sym.Name, sym.Type,
 	).WithNote("a variable with no type follows the channel")
 	removeType := protocol.TextEdit{Range: protocol.Range{

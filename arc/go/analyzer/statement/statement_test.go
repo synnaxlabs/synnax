@@ -3951,7 +3951,7 @@ var _ = Describe("A variable with a type that reads a channel", func() {
 					source := start + before + end + twice
 					d := analyze(ctx, source)
 					Expect(d).To(HaveLen(1), d.String())
-					Expect(d[0].Code).To(Equal(codes.TypedChannelRead.Code))
+					Expect(d[0].Code).To(Equal(codes.LiveValue.Code))
 					Expect(d[0].Message).To(MatchRegexp(
 						`'x' has the type .*, which cannot follow a channel$`,
 					))

@@ -411,15 +411,15 @@ func b() {
 
 tank_a := tank{pt = tank_pt}`,
 	}
-	// TypedChannelRead is a variable with a type whose value reads a channel, outside a
-	// function.
-	TypedChannelRead = diagnostics.Kind{
+	// LiveValue is a value that follows a channel in a variable that holds a plain
+	// value, outside a function.
+	LiveValue = diagnostics.Kind{
 		Code:     "E3013",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "variable with a type reads a channel",
-		Problem: "Outside a function, a variable has a type and its value reads a " +
-			"channel. A type such as `f32` is for a value that does not change by " +
-			"itself. A variable with no type follows the channel.",
+		Message:  "invalid live value",
+		Problem: "Outside a function, a variable with a type such as `f32` gets a " +
+			"value that reads a channel. An `f32` does not change by itself. A " +
+			"variable with no type follows the channel.",
 		Example: `sequence main() {
     limit f64 := sensor * 2
 }`,
@@ -896,7 +896,7 @@ var All = []diagnostics.Kind{
 	AssignmentTarget,
 	CircularCall,
 	StructValue,
-	TypedChannelRead,
+	LiveValue,
 	OutputNeverAssigned,
 	ImportFailed,
 	ImportOrder,
