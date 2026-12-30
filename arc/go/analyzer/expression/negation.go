@@ -31,7 +31,6 @@ func CheckSeriesNegations[T antlr.ParserRuleContext](ctx context.Context[T]) {
 		if !ok || negation.MINUS() == nil {
 			continue
 		}
-		typ = typ.UnwrapChan()
 		if typ.Kind != types.KindSeries || !typ.Unwrap().IsUnsignedInteger() {
 			continue
 		}

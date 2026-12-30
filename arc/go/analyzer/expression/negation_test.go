@@ -85,9 +85,19 @@ var _ = Describe("Negation of an unsigned series", func() {
 			"series u8",
 			"i16",
 		),
-		Entry("a channel in a function",
-			"func f() i64 {\nreturn len(-samples)\n}", "2:11", "series u8", "i16"),
-		Entry("a flow", "len(-samples) -> out", "1:4", "series u8", "i16"),
+	)
+
+	DescribeTable("Should reject a series channel one time",
+		func(bCtx SpecContext, source, position string) {
+			diags := analyze(bCtx, source)
+			Expect(diags).To(HaveLen(1), diags.String())
+			Expect(diags.String()).To(HavePrefix(
+				position + " error [E2004]: invalid operand: " +
+					"operator - not supported for type chan series u8",
+			))
+		},
+		Entry("in a function", "func f() i64 {\nreturn len(-samples)\n}", "2:11"),
+		Entry("in a flow", "len(-samples) -> out", "1:4"),
 	)
 
 	DescribeTable("Should accept another operand",
