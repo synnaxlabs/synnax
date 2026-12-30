@@ -31,7 +31,7 @@ describe("serverZ", () => {
     expect(server.connection.auth).toEqual({ type: "anonymous" });
     expect(server.connection.security).toEqual({ mode: "none" });
     expect(server.connection.clientTimeout).toEqual(TimeSpan.seconds(5).nanoseconds);
-    expect(server.connection.readNodeTimeout).toBeUndefined();
+    expect(server.connection.readNodeTimeout).toEqual(TimeSpan.seconds(20).nanoseconds);
   });
 
   it("should default a secured connection to trust on first use", () => {

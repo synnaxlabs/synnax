@@ -9,7 +9,7 @@
 
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
-import { Profiler } from "react";
+import { cloneElement, Profiler } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -102,6 +102,66 @@ describe("Input", () => {
     const { input } = await renderInput({ disabled: true });
     expect(getComputedStyle(input, "::placeholder").color).toBe(
       resolve("var(--pluto-text-disabled)"),
+    );
+  });
+
+  describe.each(["error", "warning"] as const)("%s status", (status) => {
+    const VALUE = { value: "12", endContent: "Hz" };
+
+    it.each([
+      ["a text input", <Input.Text key="text" value="12" onChange={() => {}} />],
+      ["a textarea", <Input.Text key="area" area value="12" onChange={() => {}} />],
+      [
+        "a numeric input",
+        <Input.Numeric key="numeric" value={12} onChange={() => {}} />,
+      ],
+    ])("should show on the border of %s, not on its value", async (_, control) => {
+      const { getByRole } = await renderThemed(
+        <>
+          {control}
+          {cloneElement(control, { key: "marked", status })}
+        </>,
+      );
+      const [plain, marked] = getByRole("textbox").elements();
+      const border = (input: Element): string =>
+        computed(input.closest(`.${CSS.B("input")}`)!, "border-top-color");
+      expect(computed(marked, "color")).toBe(computed(plain, "color"));
+      expect(border(marked)).toBe(resolve(`var(--pluto-${status}-z)`));
+      expect(border(marked)).not.toBe(border(plain));
+    });
+
+    it("should keep the value and the border while hovered and focused", async () => {
+      const { input, box } = await renderInput({ ...VALUE, status });
+      const text = resolve("var(--pluto-text-color)");
+      await userEvent.hover(box);
+      expect(computed(input, "color")).toBe(text);
+      expect(computed(box, "border-top-color")).toBe(
+        resolve(`var(--pluto-${status}-p1)`),
+      );
+      await userEvent.click(input);
+      expect(computed(input, "color")).toBe(text);
+      expect(computed(box, "border-top-color")).toBe(
+        resolve(`var(--pluto-${status}-z)`),
+      );
+    });
+
+    it("should keep the color of the unit", async () => {
+      const { box } = await renderInput({ ...VALUE, status });
+      const unit = box.querySelector(`.${CSS.BE("input", "end-content")}`)!;
+      expect(computed(unit, "color")).toBe(resolve("var(--pluto-gray-l9)"));
+    });
+
+    it("should dim the value of a disabled input", async () => {
+      const { input } = await renderInput({ ...VALUE, status, disabled: true });
+      expect(computed(input, "color")).toBe(resolve("var(--pluto-text-disabled)"));
+    });
+
+    it.each(["shadow", "text"] as const)(
+      "should color the value of a %s input, which has no border",
+      async (variant) => {
+        const { input } = await renderInput({ ...VALUE, status, variant });
+        expect(computed(input, "color")).not.toBe(resolve("var(--pluto-text-color)"));
+      },
     );
   });
 
