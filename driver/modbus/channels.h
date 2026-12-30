@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "client/cpp/modbus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/data_type.h"
@@ -179,6 +180,8 @@ struct Output {
     synnax::channel::Key channel;
     /// @brief the name of the command channel, for errors. Bound at configure.
     std::string name;
+    /// @brief the unit of the command channel. Bound at configure.
+    synnax::framer::Unit unit;
 
     explicit Output(const ::synnax::modbus::BaseWriteChannel &cfg):
         address(cfg.address), channel(cfg.channel) {}

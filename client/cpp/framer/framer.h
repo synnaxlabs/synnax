@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -299,6 +300,21 @@ public:
     decode(const std::uint8_t *data, std::size_t size);
 };
 
+/// @brief a unit that a channel has or had.
+struct Unit {
+    /// @brief the key of the unit in the units of its channel. A corrected label
+    /// changes the text of a unit and keeps its key. The Core reads only the key.
+    channel::UnitKey key = 0;
+    /// @brief the text of the unit when the caller read it, such as "psi". Empty when
+    /// it has none.
+    std::string text;
+
+    bool operator==(const Unit &) const = default;
+};
+
+/// @brief the unit of each channel, by the key of the channel.
+using Units = std::unordered_map<channel::Key, Unit>;
+
 /// @brief configuration for opening a new streamer.
 class StreamerConfig {
 public:
@@ -315,6 +331,15 @@ public:
     /// an empty frame. The stream continues, and the missed changes never arrive. The
     /// Core reports misses only to a streamer opened with this set.
     std::function<void()> on_missed;
+    /// @brief the unit to get the samples of each channel in. A channel with no entry
+    /// takes the unit it has when the streamer opens. Samples that do not convert come
+    /// back as they are, with the key of their own unit.
+    Units units;
+
+    /// @brief replaces the channels to stream. A channel that stays keeps its unit when
+    /// units does not name it.
+    void
+    set_channels(const std::vector<channel::Key> &channels, const Units &units = {});
 
 private:
     /// @brief binds the configuration fields to it's protobuf representation.
@@ -351,10 +376,12 @@ public:
     /// keeps its previous channels. For any other error, the streamer has failed and
     /// must be closed.
     /// @param channels - the channels to stream.
+    /// @param units - the unit to get the samples of each channel in. A channel with no
+    /// entry keeps the unit that it had, and a new one takes the unit it has now.
     /// @note set_channels is not safe to call concurrently with itself or with close(),
     /// but it is safe to call concurrently with read().
     [[nodiscard]] x::errors::Error
-    set_channels(const std::vector<channel::Key> &channels);
+    set_channels(const std::vector<channel::Key> &channels, const Units &units = {});
 
     /// @brief closes the streamer and releases any resources associated with it. If
     /// any errors occurred during the stream, they will be returned. A streamer
@@ -598,6 +625,10 @@ struct WriterConfig {
     /// @brief the data type that the writer writes for each channel, by key. A channel
     /// with no entry takes the type it has when the writer opens.
     std::unordered_map<channel::Key, x::telem::DataType> data_types;
+
+    /// @brief the unit of the samples that the writer writes to each channel. A channel
+    /// with no entry takes the unit it has when the writer opens.
+    Units units;
 
     /// @brief when set, a write whose time does not fit no longer fails the writer: a
     /// time that is not after the last sample that the writer stored in the clock, or

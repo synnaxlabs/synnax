@@ -703,7 +703,10 @@ public:
         std::lock_guard lock(this->queue->mu);
         this->queue->closed = true;
     }
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 };

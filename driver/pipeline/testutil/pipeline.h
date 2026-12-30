@@ -61,20 +61,30 @@ struct Clock {
     void reset() const { this->offset->store(0); }
 };
 
-/// @brief the channels of each set_channels() call on a mock Streamer.
+/// @brief the channels and units of each set_channels() call on a mock Streamer.
 class ChannelSets {
     std::mutex mu;
     std::vector<std::vector<synnax::channel::Key>> calls;
+    std::vector<synnax::framer::Units> unit_calls;
 
 public:
-    void push(const std::vector<synnax::channel::Key> &channels) {
+    void push(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units
+    ) {
         std::lock_guard lock(this->mu);
         this->calls.push_back(channels);
+        this->unit_calls.push_back(units);
     }
 
     std::vector<std::vector<synnax::channel::Key>> snapshot() {
         std::lock_guard lock(this->mu);
         return this->calls;
+    }
+
+    std::vector<synnax::framer::Units> units() {
+        std::lock_guard lock(this->mu);
+        return this->unit_calls;
     }
 };
 
@@ -143,10 +153,12 @@ public:
         this->config.read_errors->push_back(freighter::STREAM_CLOSED);
     }
 
-    x::errors::Error
-    set_channels(const std::vector<synnax::channel::Key> &channels) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units
+    ) override {
         if (this->config.channel_sets != nullptr)
-            this->config.channel_sets->push(channels);
+            this->config.channel_sets->push(channels, units);
         return this->config.set_channels_err;
     }
 
@@ -582,7 +594,10 @@ public:
 
     void close_send() override { this->backlog->close(); }
 
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 };

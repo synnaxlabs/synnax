@@ -211,7 +211,9 @@ var _ = Describe("Units", func() {
 				ctx SpecContext,
 			) {
 				first := framer.WriterConfig{
-					UnitKeys: map[channel.Key]uint16{ch.Key(): channel.UnlabeledUnit},
+					UnitKeys: map[channel.Key]uint16{
+						ch.Key(): uint16(channel.UnlabeledUnit),
+					},
 				}
 				writeWith(ctx, 1, 1, first)
 				apply(ctx, label(channel.UnlabeledUnit, "bar"))

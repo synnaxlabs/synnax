@@ -19,6 +19,7 @@
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/ethercat/slave/types.gen.h"
 #include "client/cpp/ethercat/types.gen.h"
+#include "client/cpp/framer/framer.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/common/input.h"
@@ -76,6 +77,8 @@ struct Output {
     synnax::channel::Key command_key = 0;
     /// @brief the name of the command channel, set by the owning task.
     std::string command_name;
+    /// @brief the unit of the command channel, set by the owning task.
+    synnax::framer::Unit command_unit;
     /// @brief the key of the Synnax channel to write state feedback to.
     synnax::channel::Key state_key = 0;
     /// @brief the state channel, set by the owning task when state_key is set.

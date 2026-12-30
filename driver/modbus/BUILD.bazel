@@ -33,6 +33,7 @@ cc_library(
     deps = [
         ":names",
         "//client/cpp/channel",
+        "//client/cpp/framer",
         "//client/cpp/modbus",
         "//client/cpp/task",
         "//driver/common",
