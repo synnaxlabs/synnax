@@ -8,8 +8,9 @@
 # included in the file licenses/APL.txt.
 
 # Runs the hitl suite against the real hardware of synnax-server-1. Its runner group
-# admits only this workflow from main, so code from a fork or a branch never reaches the
-# station. It runs apart from the nightly run, whose build uses the same artifact names.
+# admits only this workflow and check.stations.yaml, both from main, so code from a fork
+# or a branch never reaches the station. It runs apart from the nightly run, whose build
+# uses the same artifact names.
 
 name: Test - HITL
 
