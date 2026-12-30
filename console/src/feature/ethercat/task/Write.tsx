@@ -119,7 +119,6 @@ const Form: FC = () => {
         detailsTitle={detailsTitle}
         createChannel={createWriteChannel}
         contextMenuItems={contextMenuItems}
-        resolve={null}
       />
       <ChannelUsage path={path.config.channels} />
     </Flex.Box>

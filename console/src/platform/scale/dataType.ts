@@ -11,7 +11,7 @@ import type { scale } from "@synnaxlabs/client";
 import { payload } from "@synnaxlabs/x";
 
 /** @returns whether a channel of the data type can hold scaled values. */
-export const holdsScaled = (dataType: string): boolean =>
+const holdsScaled = (dataType: string): boolean =>
   payload.isNumber(payload.kindOf(dataType));
 
 /** The fields of a task input that decide its scaling. */

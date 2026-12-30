@@ -25,8 +25,8 @@ const nameOf = ({ origin }: auth.Session): string =>
 const createdOf = ({ origin }: auth.Session): bigint => origin?.created.valueOf() ?? 0n;
 
 const describe = ({ created, address }: auth.Origin): string => {
-  const opened = `Opened ${created.toString("dateTime", "local")}`;
-  return address === "" ? opened : `${address}, ${opened}`;
+  const time = created.toString("dateTime", "local");
+  return address === "" ? `Opened ${time}` : `${address}, opened ${time}`;
 };
 
 interface RowProps {
