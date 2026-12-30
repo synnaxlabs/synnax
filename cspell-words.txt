@@ -4,6 +4,7 @@ acontext
 acst
 actiongraph
 actool
+adaptert
 addf
 addopts
 advapi
@@ -183,6 +184,7 @@ chst
 cigps
 CISA
 ckpt
+clis
 clks
 closability
 closables
@@ -587,6 +589,7 @@ lvlib
 lvproj
 macroend
 maintidx
+makeflags
 manaus
 manchesterunited
 mapbox

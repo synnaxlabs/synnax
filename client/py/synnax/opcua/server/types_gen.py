@@ -18,7 +18,6 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from synnax import (
     certificate as certificate_,
-    channel as channel_,
     group as group_,
     project as project_,
     rack as rack_,
@@ -58,39 +57,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
-
-
-class Read(BaseModel):
-    """Binds a node, or a member of its structure value, to a channel.
-
-    Attributes:
-        key: Is the channel key as a string, which keys the binding in the list.
-        node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
-            the identifier alone in namespace 0.
-        field: Is the path to a member of the node's structure value. Names join with
-            '.', and '&' escapes the next character. Empty binds the whole value.
-        channel: Is the channel that holds the samples of the node.
-    """
-
-    key: str
-    node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
-    field: str = ""
-    channel: channel_.Key = Field(gt=0, le=4294967295)
-
-
-class Write(BaseModel):
-    """Binds a node to the channel that commands it.
-
-    Attributes:
-        key: Is the channel key as a string, which keys the binding in the list.
-        node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
-            the identifier alone in namespace 0.
-        channel: Is the channel that commands the node.
-    """
-
-    key: str
-    node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
-    channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -240,27 +206,6 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class ReadUnresolved(Read):
-    """Is a read binding."""
-
-    kind: Literal["read"] = "read"
-
-
-class WriteUnresolved(Write):
-    """Is a write binding."""
-
-    kind: Literal["write"] = "write"
-
-
-# Is a binding whose node ID names its namespace by index, as
-# ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI
-# when it connects to the server.
-Unresolved = Annotated[
-    ReadUnresolved | WriteUnresolved,
-    Field(discriminator="kind"),
-]
-
-
 class SecuredChannel(BaseModel):
     """Holds the settings of a signed or encrypted connection.
 
@@ -367,9 +312,6 @@ class Server(BaseModel):
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         connection: Holds the settings that the Driver connects with.
-        reads: Bind the nodes that read tasks sample to channels.
-        writes: Bind the nodes that write tasks command to channels.
-        unresolved: Hold the bindings that wait for the scan task to resolve them.
         status: Is the current connection status of the server.
         group: Is the group the server sits in, if any.
         project: Is the project that holds the server. Absent when the server is global.
@@ -379,13 +321,6 @@ class Server(BaseModel):
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     connection: Connection
-    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    unresolved: list[Unresolved] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
     project: project_.Key | None = None

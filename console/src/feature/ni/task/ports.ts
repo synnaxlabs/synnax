@@ -11,7 +11,7 @@ import { channel, type ni } from "@synnaxlabs/client";
 import { array, primitive } from "@synnaxlabs/x";
 
 import type { Device } from "@/feature/ni/device";
-import { getAIChannelSuffix } from "@/feature/ni/task/getAIChannelDeviceKey";
+import { getAIChannelSuffix } from "@/feature/ni/task/getAIChannelSuffix";
 import {
   type AIChannel,
   AO_CHANNEL_TYPE_NAMES,

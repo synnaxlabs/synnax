@@ -81,7 +81,7 @@ const deploy = async (
 };
 
 describe("Read with typed servers", () => {
-  it("should bind the channels on the server and keep them on reconfigure", async () => {
+  it("should create channels and keep them on reconfigure", async () => {
     const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
     const server = await createServer(rack.key, "opc.tcp://localhost:4840");
     const channels = [createReadChannel(), createReadChannel()];
@@ -90,23 +90,8 @@ describe("Read with typed servers", () => {
     expect(first.rack).toBe(rack.key);
     const keys = first.config.channels.map(({ channel }) => channel);
     keys.forEach((key) => expect(key).not.toBe(0));
-    const { reads } = await client.opcua.servers.retrieve({ key: server.key });
-    expect(reads).toEqual(
-      expect.arrayContaining(
-        channels.map(({ nodeId }, i) => ({
-          key: String(keys[i]),
-          node: nodeId,
-          field: "",
-          channel: keys[i],
-        })),
-      ),
-    );
-    expect(reads).toHaveLength(2);
-
     const second = await deploy(draft.key, channels[0]);
     expect(second.config.channels.map(({ channel }) => channel)).toEqual(keys);
-    const after = await client.opcua.servers.retrieve({ key: server.key });
-    expect(after.reads).toEqual(reads);
   });
 
   it("should search a dropped folder of the stored server by its key", async () => {
