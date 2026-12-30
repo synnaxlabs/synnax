@@ -21,6 +21,20 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// Misfit is what a deploy does with a channel whose data type its slot does not list.
+type Misfit uint8
+
+const (
+	// MisfitChange sets the channel to the data type of the slot when both are numbers,
+	// and refuses any other channel.
+	MisfitChange Misfit = iota
+	// MisfitRefuse refuses the channel, as for a command, and never changes one.
+	MisfitRefuse
+	// MisfitKeep keeps the channel, also one that holds no numbers, because the task
+	// starts with it.
+	MisfitKeep
+)
+
 // Slot is a place in a config that holds the key of a channel, with what a deploy needs
 // to make that channel.
 type Slot struct {
@@ -42,21 +56,16 @@ type Slot struct {
 	// Position is Path with the position of each list entry in place of its key, as the
 	// path of a validation error has it.
 	Position []string
-	// Accepts holds the data types that a channel of the slot may have. A deploy sets a
-	// channel with another type to DataType when both are numbers, and refuses any
-	// other channel.
+	// Accepts holds the data types that a channel of the slot may have. Misfit says
+	// what
+	// a deploy does with a channel of another type.
 	Accepts []telem.DataType
 	// Converts is whether a channel of any number type works in the slot, because the
 	// Driver converts its samples. A deploy then keeps a virtual channel of a number
-	// type that Accepts lacks, and still sets a stored one to DataType.
+	// type that Accepts lacks. Misfit still holds for a stored one.
 	Converts bool
-	// AnyKind is whether the task starts with a channel of any kind in the slot, also
-	// one that holds no numbers. A deploy then keeps the data type of each channel,
-	// and refuses none for it.
-	AnyKind bool
-	// KeepsType is whether a deploy never changes the data type of the channel in the
-	// slot, and refuses each type that Accepts lacks, as for a command.
-	KeepsType bool
+	// Misfit is what a deploy does with a channel of a data type that Accepts lacks.
+	Misfit Misfit
 	// Channel is the key in the slot, or zero when it holds none yet.
 	Channel channel.Key
 	// Virtual is whether a channel made for the slot streams its samples and stores

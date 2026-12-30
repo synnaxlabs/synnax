@@ -272,7 +272,7 @@ func (s *Service) writeSlots(
 		}
 		// The Driver skips a command that it cannot convert, and casts a state to the
 		// type of its channel.
-		cmd.AnyKind, state.AnyKind = true, true
+		cmd.Misfit, state.Misfit = config.MisfitKeep, config.MisfitKeep
 		slots = append(slots, cmd, state)
 	}
 	return slots, nil

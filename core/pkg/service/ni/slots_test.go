@@ -185,7 +185,7 @@ var _ = Describe("Slots", func() {
 			for _, s := range found {
 				Expect(s.DataType).To(Equal(telem.Float64T))
 				Expect(s.Accepts).To(Equal(config.AnalogTypes()))
-				Expect(s.AnyKind).To(BeTrue())
+				Expect(s.Misfit).To(Equal(config.MisfitKeep))
 			}
 		},
 	)
@@ -221,7 +221,7 @@ var _ = Describe("Slots", func() {
 			Expect(found[1].DataType).To(Equal(dataType))
 			for _, s := range found {
 				Expect(s.Converts).To(BeTrue())
-				Expect(s.AnyKind).To(BeTrue())
+				Expect(s.Misfit).To(Equal(config.MisfitKeep))
 			}
 		},
 		Entry("analog", func() config.Store { return svc.AnalogWrite },

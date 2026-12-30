@@ -95,16 +95,16 @@ func (w SlotWrite) slots(msg icd.Message) []config.Slot {
 		}
 		at := []string{"bindings", strconv.Itoa(j), "channel"}
 		slots = append(slots, config.Slot{
-			Name:      w.Prefix + "_" + channel.EscapeName(f.name) + "_cmd",
-			Path:      slices.Concat(w.Keys, at),
-			Position:  slices.Concat(w.Path, at),
-			Channel:   bound.Channel,
-			DataType:  dataType,
-			Accepts:   accepts,
-			KeepsType: true,
-			Virtual:   dataType.IsVariable(),
-			Entry:     entry,
-			Disabled:  w.Disabled,
+			Name:     w.Prefix + "_" + channel.EscapeName(f.name) + "_cmd",
+			Path:     slices.Concat(w.Keys, at),
+			Position: slices.Concat(w.Path, at),
+			Channel:  bound.Channel,
+			DataType: dataType,
+			Accepts:  accepts,
+			Misfit:   config.MisfitRefuse,
+			Virtual:  dataType.IsVariable(),
+			Entry:    entry,
+			Disabled: w.Disabled,
 			Set: func(key channel.Key) ([]string, any) {
 				bound.Channel = key
 				bindings[j].Variant = bound

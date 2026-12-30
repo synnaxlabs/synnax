@@ -148,7 +148,7 @@ func (s *Service) writeSlots(
 			out.Name += "_cmd"
 		}
 		// The Driver skips a command that it cannot convert.
-		out.AnyKind = true
+		out.Misfit = config.MisfitKeep
 		slots = append(slots, out)
 	}
 	return slots, nil

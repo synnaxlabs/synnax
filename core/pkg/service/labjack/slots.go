@@ -151,7 +151,7 @@ func (s *Service) writeSlots(
 				Disabled: base.Disabled,
 			}, digital), name, dev, suffix)
 			// The Driver skips a command that it cannot convert.
-			s.AnyKind = true
+			s.Misfit = config.MisfitKeep
 			if digital {
 				s.Accepts = config.SwitchTypes()
 			}

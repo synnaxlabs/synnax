@@ -225,7 +225,7 @@ func checkShared(steps []step) error {
 
 // fits reports whether the slot of st takes its channel as it is.
 func fits(st step) bool {
-	return st.slot.AnyKind ||
+	return st.slot.Misfit == config.MisfitKeep ||
 		slices.Contains(st.slot.Accepts, st.channel.DataType) ||
 		st.slot.Converts && st.channel.Virtual && bothNumbers(st)
 }
@@ -278,7 +278,8 @@ func (p planner) settle(
 ) error {
 	if ch, ok := p.stored[st.slot.Channel]; ok {
 		st.channel = ch
-		if !st.slot.Disabled && !st.slot.KeepsType && !fits(*st) && bothNumbers(*st) {
+		changes := st.slot.Misfit == config.MisfitChange && !st.slot.Disabled
+		if changes && !fits(*st) && bothNumbers(*st) {
 			st.channel.DataType, st.change = st.slot.DataType, changeType
 			// A later slot of the same channel starts from the new type.
 			p.stored[st.slot.Channel] = st.channel

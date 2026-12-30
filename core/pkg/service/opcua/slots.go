@@ -171,7 +171,7 @@ func writeSlots(channels *channel.Service) config.SlotsFunc[*WriteConfig] {
 				channel.EscapeName(ch.NodeName)+"_cmd",
 			)
 			// The Driver skips a command that it cannot convert.
-			slots[i].AnyKind = true
+			slots[i].Misfit = config.MisfitKeep
 			slots[i].Exclusive = true
 		}
 		return slots, nil

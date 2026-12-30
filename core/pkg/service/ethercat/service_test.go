@@ -929,7 +929,7 @@ var _ = Describe("Service", func() {
 					DataType:     telem.Int16T,
 					Accepts:      config.AnalogTypes(),
 					Converts:     true,
-					AnyKind:      true,
+					Misfit:       config.MisfitKeep,
 					Path:         []string{"channels", "a", field},
 					Position:     []string{"channels", "0", field},
 					NamePosition: []string{"channels", "0", field + "_name"},
