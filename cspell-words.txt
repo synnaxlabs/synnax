@@ -583,6 +583,7 @@ localsubnet
 logix
 logixcontroller
 logixcontrollerversions
+logr
 logtext
 logversions
 logv

@@ -261,6 +261,7 @@ func (b *bench) settled(ctx context.Context) {
 	Eventually(b.progress).WithArguments(ctx).WithTimeout(arrival).Should(SatisfyAll(
 		HaveField("Details.Task", b.task.Key),
 		HaveField("Details.Walked", HaveValue(Equal(uuid.Max()))),
+		HaveField("Details.Ahead", BeEmpty()),
 		HaveField("Details.Added", BeEmpty()),
 		HaveField("Details.Changed", BeEmpty()),
 	))
@@ -664,6 +665,63 @@ var _ = Describe("Ranges", func() {
 			b.start(ctx, 0)
 			b.settled(ctx)
 			Expect(count()).To(Equal(len(many)))
+		})
+		It("Should not bring back what a person deleted there ahead of it", func(
+			ctx SpecContext,
+		) {
+			// One part of the walk holds 500 ranges, and these keys come after them.
+			parent := ranger.Range{
+				Key:       uuid.MustParse("ffffffff-ffff-4fff-bfff-fffffffffff1"),
+				Name:      "Parent",
+				TimeRange: seconds(10, 20),
+			}
+			child := ranger.Range{
+				Key:       uuid.MustParse("00000000-0000-4000-8000-000000000001"),
+				Name:      "Child",
+				TimeRange: seconds(10, 20),
+				Parent:    &parent.Key,
+			}
+			many := make([]ranger.Range, 499)
+			for i := range many {
+				many[i] = ranger.Range{
+					Name: fmt.Sprintf("Range %d", i), TimeRange: seconds(10, 20),
+				}
+			}
+			many = append([]ranger.Range{parent, child}, many...)
+			inTx(ctx, b.here, func(tx gorp.Tx) error {
+				return b.here.Ranger.NewWriter(tx).CreateMany(ctx, &many)
+			})
+			setPair(ctx, b.here, metadata.Pair{
+				Range: parent.Key, Key: "part", Value: "A1",
+			})
+			// The metadata of a range goes one round trip after it, so the pass goes on
+			// while the person deletes the range.
+			b.proxy.SetRoundTrip(500 * time.Millisecond)
+			b.start(ctx, 0)
+			b.held(ctx, parent.Key)
+			added := ranger.Range{
+				Key:       uuid.MustParse("ffffffff-ffff-4fff-bfff-fffffffffff2"),
+				Name:      "New",
+				TimeRange: seconds(10, 20),
+			}
+			inTx(ctx, b.here, func(tx gorp.Tx) error {
+				if err := b.here.Ranger.NewWriter(tx).Create(ctx, &added); err != nil {
+					return err
+				}
+				return b.here.RangeMetadata.NewWriter(tx).Create(ctx, metadata.Pair{
+					Range: added.Key, Key: "part", Value: "A1",
+				})
+			})
+			deleteRange(ctx, b.there, parent.Key)
+			b.held(ctx, added.Key)
+			deleteRange(ctx, b.there, added.Key)
+			b.proxy.SetRoundTrip(0)
+			b.settled(ctx)
+			// The other Core deletes the child with its parent.
+			for _, key := range []ranger.Key{parent.Key, child.Key, added.Key} {
+				Expect(find(ctx, b.there, key)).
+					Error().To(MatchError(query.ErrNotFound))
+			}
 		})
 		It("Should send the older ranges when the start moves back", func(
 			ctx SpecContext,

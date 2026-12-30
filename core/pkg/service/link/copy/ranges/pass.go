@@ -483,9 +483,12 @@ func (s *pass) valuesThere(
 	res, err := s.to.Core.Send[pairRetrieveRequest, pairs](
 		ctx, pairRetrievePath, pairRetrieveRequest{Ranges: keys},
 	)
+	if err != nil {
+		return nil, err
+	}
 	return lo.SliceToMap(res.Pairs, func(p metadata.Pair) (string, string) {
 		return p.GorpKey(), p.Value
-	}), err
+	}), nil
 }
 
 // updatePart updates the ranges of part. held holds their pairs here.

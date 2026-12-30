@@ -33,6 +33,13 @@ Details struct {
             walk. The highest key means that the walk ended.
         """
     }
+    ahead   ranger.Key[]    {
+        @doc value """
+            are the ranges after walked that the other Core has got already, because new
+            ranges and parents do not wait for the walk. The walk passes over them, so
+            one that a person deletes there stays deleted.
+        """
+    }
     added   ranger.Key[]    {
         @doc value "are the ranges that the other Core has not got yet."
     }

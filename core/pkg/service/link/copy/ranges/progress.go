@@ -60,6 +60,7 @@ type progress struct {
 	link           link.Key
 	start          telem.TimeStamp
 	walked         *ranger.Key
+	ahead          set.Set[ranger.Key]
 	added, changed set.Set[ranger.Key]
 	// sending is taken out of added and changed until its pass ends.
 	sending *batch
@@ -92,7 +93,8 @@ func newProgress(cfg Config, there uuid.UUID, saves chan struct{}) *progress {
 func (p *progress) load(s status.Status[Details]) {
 	d := s.Details
 	p.task, p.link, p.start, p.walked = d.Task, d.Link, d.Start, d.Walked
-	p.added, p.changed = set.New(d.Added...), set.New(d.Changed...)
+	p.ahead, p.added = set.New(d.Ahead...), set.New(d.Added...)
+	p.changed = set.New(d.Changed...)
 	p.taskName, p.name = s.Name, strings.TrimPrefix(s.Message, messagePrefix)
 	p.stored = true
 	// The first save ends the progress when its task is gone.
@@ -102,7 +104,8 @@ func (p *progress) load(s status.Status[Details]) {
 // forgetLocked makes the progress hold nothing. p.mu must be held.
 func (p *progress) forgetLocked() {
 	p.task, p.link, p.start, p.walked = task.Key{}, link.Key{}, 0, nil
-	p.added, p.changed = make(set.Set[ranger.Key]), make(set.Set[ranger.Key])
+	p.ahead, p.added = make(set.Set[ranger.Key]), make(set.Set[ranger.Key])
+	p.changed = make(set.Set[ranger.Key])
 	p.doubted, p.refused = make(set.Set[ranger.Key]), make(map[ranger.Key]refusal)
 	p.sending, p.problem = nil, ""
 }
@@ -334,8 +337,16 @@ func (p *progress) take() *batch {
 func (p *progress) hold(b *batch, keys ...ranger.Key) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.sending != b {
+		return
+	}
 	b.added.Remove(keys...)
 	b.changed.Add(keys...)
+	for _, key := range keys {
+		if p.walked == nil || isAfter(key, *p.walked) {
+			p.ahead.Add(key)
+		}
+	}
 }
 
 // settle ends the pass that sent b. What it did not send waits again.
@@ -377,7 +388,8 @@ func (p *progress) settle(b *batch, refused map[ranger.Key]refusal, sent bool) {
 func (p *progress) isUnsent(b *batch, r ranger.Range) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if _, isRefused := p.refused[r.Key]; isRefused || p.sending != b {
+	if _, isRefused := p.refused[r.Key]; isRefused || p.sending != b ||
+		p.ahead.Contains(r.Key) {
 		return false
 	}
 	if !b.added.Contains(r.Key) && !p.added.Contains(r.Key) && p.walked != nil &&
@@ -418,12 +430,18 @@ func (p *progress) walk(ctx context.Context) (more bool, err error) {
 		return false, nil
 	}
 	for _, r := range found {
-		if r.Origin == nil && r.TimeRange.End.After(p.start) {
+		if r.Origin == nil && r.TimeRange.End.After(p.start) &&
+			!p.ahead.Contains(r.Key) {
 			p.added.Add(r.Key)
 			p.changed.Remove(r.Key)
 		}
 	}
 	p.walked = &last
+	for key := range p.ahead {
+		if !isAfter(key, last) {
+			p.ahead.Remove(key)
+		}
+	}
 	p.markLocked()
 	return true, nil
 }
@@ -453,7 +471,8 @@ func (p *progress) save(ctx context.Context) {
 	stored, working, s := p.stored, p.working, p.statusLocked()
 	p.unsaved = false
 	p.mu.Unlock()
-	// Both lists have no bound, so no commit waits for the sorts.
+	// The lists have no bound, so no commit waits for the sorts.
+	slices.SortFunc(s.Details.Ahead, compareKeys)
 	slices.SortFunc(s.Details.Added, compareKeys)
 	slices.SortFunc(s.Details.Changed, compareKeys)
 	keep := s.Details.Task != (task.Key{})
@@ -518,7 +537,7 @@ func (p *progress) statusLocked() status.Status[Details] {
 		Time:        telem.Now(),
 		Details: Details{
 			Task: p.task, Link: p.link, Start: p.start, Walked: p.walked,
-			Added: added.Slice(), Changed: changed.Slice(),
+			Ahead: p.ahead.Slice(), Added: added.Slice(), Changed: changed.Slice(),
 		},
 	}
 	if p.problem != "" || len(p.refused) > 0 {
