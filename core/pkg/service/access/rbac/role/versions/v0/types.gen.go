@@ -11,15 +11,7 @@
 
 package v0
 
-import (
-	"regexp"
-	"uuid"
-
-	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
-	"github.com/synnaxlabs/x/validate"
-)
-
-var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+import "uuid"
 
 // Key is a unique identifier for a role, represented as a UUID.
 type Key = uuid.UUID
@@ -31,21 +23,10 @@ type Role struct {
 	// Key is the unique identifier for this role.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the role (e.g., 'Administrator', 'Engineer').
-	Name resource.Name `json:"name" msgpack:"name"`
+	Name string `json:"name" msgpack:"name"`
 	// Description is an optional description explaining what permissions the role
 	// provides.
 	Description string `json:"description" msgpack:"description"`
 	// Internal is true if this is a built-in system role that cannot be deleted.
 	Internal bool `json:"internal" msgpack:"internal"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Role) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("name", r.Name)
-	if r.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(r.Name)), "Name must contain text and must not start or end with a space")
-	}
-	return v.Error()
 }

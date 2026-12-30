@@ -36,6 +36,7 @@ import {
   awaitEditableForm,
   awaitTare,
   clickListButton,
+  commitFieldInput,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -45,7 +46,12 @@ import {
   type RenderTaskFormTabOptions,
   reportTaskRunning,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, findIconButton, getLabeledInput } from "@/testutil";
+import {
+  expectFieldStatus,
+  findDialogTriggerByText,
+  findIconButton,
+  getLabeledInput,
+} from "@/testutil";
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.
@@ -324,6 +330,14 @@ describe("Read", () => {
     await renderRead();
     await screen.findByText("No device selected");
     expect(screen.queryByText("No endpoints")).toBeNull();
+  });
+
+  it("should show the error of the rate under it", async () => {
+    await renderWithServer();
+    commitFieldInput(getLabeledInput("Rate"), "0");
+    await expectFieldStatus("Rate", "error", "Must be greater than 0");
+    commitFieldInput(getLabeledInput("Rate"), "10001");
+    await expectFieldStatus("Rate", "error", "Must be at most 10000");
   });
 
   it("should name the ICD of each endpoint that reads one in the redeploy tooltip", async () => {

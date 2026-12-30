@@ -1116,7 +1116,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker " + missing.String() + " does not exist: validation error",
+				"broker: broker " + missing.String() + " does not exist",
 			))
 		})
 
@@ -1129,7 +1129,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker " + other.Name + " is on another rack: validation error",
+				"broker: broker " + other.Name + " is on another rack",
 			))
 		})
 	})
@@ -1494,7 +1494,7 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal("topics: must be non-empty: validation error"))
+			).To(Equal("topics: must be non-empty"))
 		})
 
 		It("Should reject a sample that repeats a topic", func(ctx SpecContext) {
@@ -1509,7 +1509,7 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal(`topics: must not repeat "plant/temp": validation error`))
+			).To(Equal(`topics: must not repeat "plant/temp"`))
 		})
 	})
 

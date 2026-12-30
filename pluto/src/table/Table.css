@@ -93,7 +93,7 @@
 
     & .pluto-table-frame__move-source {
         position: sticky;
-        z-index: 11;
+        z-index: 14;
         grid-area: 1 / 1;
         place-self: start;
         box-sizing: border-box;
@@ -163,10 +163,10 @@
     .pluto-table__resizer {
         position: sticky;
         background: var(--pluto-gray-l2);
-        z-index: 8;
+        z-index: 11;
 
         &.pluto-table__resizer--frozen {
-            z-index: 9;
+            z-index: 12;
         }
 
         & .pluto-table__label {
@@ -231,7 +231,7 @@
 
         & button {
             border: none;
-            z-index: 10;
+            z-index: 13;
             background: none;
             position: absolute;
             box-sizing: border-box;
@@ -248,17 +248,12 @@
 
     .pluto-table__cell {
         box-sizing: border-box;
-        z-index: 0;
+        z-index: var(--pluto-table-level, 0);
         position: relative;
         padding: 0;
 
         &.pluto-table__cell--frozen {
             position: sticky;
-            z-index: 3;
-        }
-
-        &.pluto-table__cell--corner {
-            z-index: 6;
         }
 
         & > .pluto-table__cell--content {
@@ -277,6 +272,42 @@
             }
         }
 
+        /* The content of a merged cell is one box over all of its cells. Each of them
+           paints its own part of the fill, so the lines round it stay in front. */
+        &.pluto-table__cell--merged {
+            z-index: calc(var(--pluto-table-level, 0) + 1);
+
+            & > .pluto-table__cell--content {
+                position: absolute;
+                top: var(--pluto-table-merged-top);
+                left: var(--pluto-table-merged-left);
+                width: var(--pluto-table-merged-width);
+                height: var(--pluto-table-merged-height);
+                clip-path: var(--pluto-table-merged-clip);
+                border-radius: var(--pluto-table-merged-radius);
+            }
+        }
+
+        /* The line that shows that cells go on under the frozen ones. */
+        &.pluto-table__cell--short-x > .pluto-table__cell--content::after,
+        &.pluto-table__cell--short-y > .pluto-table__cell--content::before {
+            content: "";
+            position: absolute;
+            right: 0;
+            bottom: 0;
+            background: var(--pluto-gray-l8);
+        }
+
+        &.pluto-table__cell--short-x > .pluto-table__cell--content::after {
+            top: 0;
+            width: 2px;
+        }
+
+        &.pluto-table__cell--short-y > .pluto-table__cell--content::before {
+            left: 0;
+            height: 2px;
+        }
+
         &.lyra--selected {
             background-image: linear-gradient(
                 var(--pluto-primary-z-10),
@@ -290,7 +321,7 @@
             position: sticky;
             top: 0;
             left: 0;
-            z-index: 10;
+            z-index: 13;
             width: var(--pluto-table-indicator-size);
             height: var(--pluto-table-indicator-size);
             max-width: var(--pluto-table-indicator-size);

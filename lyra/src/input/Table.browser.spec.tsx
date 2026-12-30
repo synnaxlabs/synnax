@@ -445,6 +445,27 @@ describe("Input.Table", () => {
     });
   });
 
+  describe.each(["error", "warning"] as const)("cell with a %s status", (variant) => {
+    it("should show on the frame of the cell, not on its value", async () => {
+      const { getByRole } = await renderThemed(
+        <Input.Table
+          value={[[1, 2]]}
+          onChange={() => {}}
+          cellStatus={({ x }) => (x === 1 ? { variant, message: "Bad" } : undefined)}
+        >
+          <Input.TableColumn name="Raw" type="number" />
+          <Input.TableColumn name="Scaled" type="number" />
+        </Input.Table>,
+      );
+      const [plain, marked] = getByRole("textbox").elements();
+      const frame = marked.closest(`.${CSS.B("input")}`)!;
+      expect(computed(marked, "color")).toBe(computed(plain, "color"));
+      expect(computed(frame, "outline-color")).toBe(
+        resolve(`var(--pluto-${variant}-z)`, "outline-color"),
+      );
+    });
+  });
+
   describe.each(GUTTERS)("focus ring %s a gutter", (_, rowLabel) => {
     it("should keep the ring of the add button inside the scroll box", async () => {
       const { scroll, table } = await renderInScroller(rowLabel);

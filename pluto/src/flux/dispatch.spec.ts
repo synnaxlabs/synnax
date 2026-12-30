@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, query, schematic, TooLargeError } from "@synnaxlabs/client";
+import {
+  actions,
+  query,
+  ReversalTooLargeError,
+  schematic,
+  TooLargeError,
+} from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -273,11 +279,14 @@ describe("Flux.createDispatch", () => {
 
     describe("a change that is too large to send", () => {
       const move = schematic.setNodePosition({ key: "n1", position: { x: 4, y: 4 } });
-      const refuse = async () => {
-        throw new TooLargeError("5349087 bytes");
-      };
 
-      const renderRefused = (tooLarge?: { message: string; description: string }) => {
+      const renderRefused = (
+        tooLarge?: { message: string; description: string },
+        error: Error = new TooLargeError("5349087 bytes"),
+      ) => {
+        const refuse = async () => {
+          throw error;
+        };
         const { domain } = createHarness(async () => {});
         const refused = { ...domain, dispatch: refuse, undo: refuse, redo: refuse };
         const td = Flux.createDispatch<
@@ -323,20 +332,54 @@ describe("Flux.createDispatch", () => {
         );
       });
 
-      it.each(["undo", "redo"] as const)("names a refused %s", async (side) => {
-        const { result } = renderRefused();
-        act(() =>
-          side === "undo" ? result.current.undo.undo() : result.current.redo.redo(),
+      const reversal = (droppedOthers: boolean, othersLeft: boolean) =>
+        new ReversalTooLargeError(
+          new TooLargeError("5349087 bytes"),
+          droppedOthers,
+          othersLeft,
         );
-        await waitFor(() =>
-          expect(result.current.statuses).toContainEqual(
-            expect.objectContaining({
-              message: `Failed to ${side} change`,
-              description: `The change is too large to ${side} in one step.`,
-            }),
-          ),
-        );
-      });
+      const large = (side: string) =>
+        `The change is too large to ${side}, so the document stays as it is.`;
+      const older = "Older changes to the same parts can no longer be undone.";
+      const later = "Later changes to the same parts can no longer be redone.";
+      const others = (side: string) => `You can still ${side} other changes.`;
+
+      it.each([
+        ["undo", "nothing left", reversal(false, false), [large("undo")]],
+        ["undo", "others left", reversal(false, true), [large("undo"), others("undo")]],
+        ["undo", "older ones dropped", reversal(true, false), [large("undo"), older]],
+        [
+          "undo",
+          "older ones dropped and others left",
+          reversal(true, true),
+          [large("undo"), older, others("undo")],
+        ],
+        ["redo", "nothing left", reversal(false, false), [large("redo")]],
+        ["redo", "others left", reversal(false, true), [large("redo"), others("redo")]],
+        ["redo", "later ones dropped", reversal(true, false), [large("redo"), later]],
+        [
+          "undo",
+          "other edits in the request",
+          new TooLargeError("5349087 bytes"),
+          ["The change is too large to undo with your other edits. Try again."],
+        ],
+      ] as const)(
+        "describes a refused %s with %s",
+        async (side, _, error, sentences) => {
+          const { result } = renderRefused(undefined, error);
+          act(() =>
+            side === "undo" ? result.current.undo.undo() : result.current.redo.redo(),
+          );
+          await waitFor(() =>
+            expect(result.current.statuses).toContainEqual(
+              expect.objectContaining({
+                message: `Failed to ${side} change`,
+                description: sentences.join(" "),
+              }),
+            ),
+          );
+        },
+      );
     });
 
     it("dispatch (sync) fires the action without awaiting", async () => {

@@ -467,7 +467,13 @@ describe("table clipboard", () => {
       const { retrieve } = result.current;
       await client.tables.dispatch(retrieve?.key ?? "", [
         ...Table.setFillColor(retrieve?.rows ?? [], ["e"], RED),
-        ...Table.Borders.set(retrieve?.rows ?? [], ["b"], "bottom", THICK),
+        ...Table.Borders.set(
+          retrieve?.rows ?? [],
+          Table.Merge.NONE,
+          ["b"],
+          "bottom",
+          THICK,
+        ),
       ]);
       await waitFor(() =>
         expect(cellOf(result.current.retrieve, "b")?.borders.bottom).toEqual(THICK),
@@ -536,8 +542,8 @@ describe("table clipboard", () => {
       const { key = "", rows = [] } = result.current.retrieve ?? {};
       const all = rows.flatMap(({ cells }) => cells.map(({ key }) => key));
       await client.tables.dispatch(key, [
-        ...Table.Borders.set(rows, all, "outside", SOLID),
-        ...Table.Borders.set(rows, ["i"], "left", SOLID),
+        ...Table.Borders.set(rows, Table.Merge.NONE, all, "outside", SOLID),
+        ...Table.Borders.set(rows, Table.Merge.NONE, ["i"], "left", SOLID),
       ]);
       const lines = () => cellOf(result.current.retrieve, "i")?.borders;
       await waitFor(() => expect(lines()?.left).toEqual(SOLID));
@@ -582,7 +588,7 @@ describe("table clipboard", () => {
         table.resizeRow({ key: rows[2].key, size: 50 }),
         table.resizeCol({ key: columns[2].key, size: 120 }),
         ...Table.setFillColor(rows, ["h", "i"], RED),
-        ...Table.Borders.set(rows, all, "outside", LINE),
+        ...Table.Borders.set(rows, Table.Merge.NONE, all, "outside", LINE),
       ]);
       await waitFor(() =>
         expect(
