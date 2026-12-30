@@ -745,6 +745,11 @@ Codec::decode(const uint8_t *data, const size_t size) {
             const std::uint32_t len = flags.equal_lens ? shared_len : r.u32();
             const auto n = x::telem::Series::byte_count(dt, len);
             auto s = x::telem::Series::from_bytes(dt, len, {r.bytes(n), n});
+            if (dt.is_variable() && s.byte_size() != n)
+                throw Invalid{
+                    "remote sent a " + dt.name() + " series for channel " +
+                    std::to_string(key) + " with a sample that passes its end"
+                };
             s.time_range = ref_tr;
             s.alignment = ref_alignment;
             s.clock = clock;

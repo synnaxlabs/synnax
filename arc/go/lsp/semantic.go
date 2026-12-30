@@ -390,13 +390,11 @@ func classifyTokenAt(
 	// qualified name (e.g., "set_authority" in "control.set_authority").
 	if prevTokenType == parser.ArcLexerDOT &&
 		(antlrType == parser.ArcLexerIDENTIFIER || antlrType == parser.ArcLexerFOR) {
-		return classifyMemberAt(
-			ctx,
-			parser.Name{Head: qualifier, Tail: t.GetText()},
-			line1,
-			col0,
-			docIR.Symbols,
-		)
+		if docIR.Symbols == nil || qualifier == "" {
+			return nil
+		}
+		name := parser.Name{Head: qualifier, Tail: t.GetText()}
+		return classifyMember(ctx, symbol.ScopeAt(docIR.Symbols, line1, col0), name)
 	}
 	// IDENTIFIER followed by DOT is a qualifier; if it names an imported
 	// module (directly or via alias), color it as a namespace so callers can
@@ -419,20 +417,14 @@ func classifyTokenAt(
 	return mapLexerTokenType(antlrType)
 }
 
-// classifyMemberAt returns the semantic type of name.Tail, a member of name.Head, by
-// its symbol kind. It returns nil unless name.Head resolves to a struct or an imported
-// module that has this member, so the highlight matches the analyzer's "undefined" view
-// rather than implying a valid reference.
-func classifyMemberAt(
+// classifyMember returns the semantic type of the tail of name in scope: a field of a
+// struct variable or a member of an imported module. An unimported or unknown head
+// yields nil, so the highlight matches the "undefined" view of the analyzer.
+func classifyMember(
 	ctx context.Context,
+	scope *symbol.Symbol,
 	name parser.Name,
-	line1, col0 int,
-	rootScope *symbol.Symbol,
 ) *uint32 {
-	if rootScope == nil || name.Head == "" {
-		return nil
-	}
-	scope := symbol.ScopeAt(rootScope, line1, col0)
 	if field := structMember(ctx, scope, name); field != nil {
 		if tokenType := classifyVarKind(field); tokenType != nil {
 			return tokenType
