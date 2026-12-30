@@ -70,7 +70,8 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
-	// PingTimeout bounds a connection test or health check ping.
+	// PingTimeout bounds a connection test or health check ping, and the retries of a
+	// request that keeps a read task in its consumer group.
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
 	PingTimeout telem.TimeSpan

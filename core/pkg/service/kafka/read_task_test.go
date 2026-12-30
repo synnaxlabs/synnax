@@ -1916,6 +1916,39 @@ var _ = Describe("Read task", func() {
 		Entry("failed write", failWrite),
 	)
 
+	It("Should report a lost connection while the group has no coordinator",
+		func(ctx SpecContext) {
+			data := createChannel(ctx, telem.Float64T)
+			dev := createCluster(ctx, clusterProperties())
+			topic := newTopic()
+			dt, t := configure(ctx, kafka.ReadConfig{
+				Device: new(dev.Key),
+				Topics: oneTopic(topic, stampedRecords(ctx, data)),
+			})
+			start(ctx, dt, t)
+			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
+			expectStored(ctx, data.Key(), 1)
+			fault := cluster.Fault(kfake.Fault{
+				Keys:  []kmsg.Key{kmsg.Heartbeat, kmsg.JoinGroup},
+				Group: "kafka-" + t.Key.String(),
+				Err:   kerr.CoordinatorNotAvailable,
+				Count: -1,
+			})
+			DeferCleanup(fault.Remove)
+			Eventually(func() string { return taskStatus(ctx, t).Message }).
+				WithTimeout(15 * time.Second).
+				Should(Equal("Lost connection to cluster"))
+			stat := taskStatus(ctx, t)
+			Expect(stat.Variant).To(Equal(status.VariantWarning))
+			Expect(stat.Details.Running).To(BeTrue())
+			fault.Remove()
+			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2.0})
+			Expect(floats(expectStored(ctx, data.Key(), 2))).To(Equal([]float64{1, 2}))
+			Eventually(func() string { return taskStatus(ctx, t).Message }).
+				Should(Equal("Started task"))
+		},
+	)
+
 	It("Should resume consuming without duplicates when the cluster comes back",
 		func(ctx SpecContext) {
 			broker := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))

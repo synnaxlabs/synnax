@@ -384,6 +384,10 @@ func (t *readTask) consumeAndFill(ctx context.Context) (err error) {
 	return t.consume(ctx)
 }
 
+// defaultRetryTimeout is the limit that franz-go sets on the retries of a request that
+// does not keep a consumer in its group.
+const defaultRetryTimeout = 30 * time.Second
+
 // consumerOpts returns the client options of the consumer.
 func (t *readTask) consumerOpts() []kgo.Opt {
 	return []kgo.Opt{
@@ -393,6 +397,7 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 		kgo.AutoCommitMarks(),
 		kgo.FetchMaxWait(t.factoryCfg.FetchMaxWait.Duration()),
 		kgo.MetadataMinAge(t.factoryCfg.MetadataMinAge.Duration()),
+		kgo.RetryTimeoutFn(t.retryTimeout),
 		kgo.OnPartitionsAssigned(
 			func(context.Context, *kgo.Client, map[string][]int32) {
 				t.reassigned.Store(true)
@@ -406,6 +411,18 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 				return nil
 			},
 		),
+	}
+}
+
+// retryTimeout returns how long the client retries a failed request with the given key.
+// A poll reports a lost cluster only once the client stops the retries of a request
+// that keeps the task in its consumer group, which takes 45 s by default.
+func (t *readTask) retryTimeout(key int16) time.Duration {
+	switch kmsg.Key(key) {
+	case kmsg.JoinGroup, kmsg.SyncGroup, kmsg.Heartbeat:
+		return t.factoryCfg.PingTimeout.Duration()
+	default:
+		return defaultRetryTimeout
 	}
 }
 
