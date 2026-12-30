@@ -312,6 +312,19 @@ func segments(fs fs.FS, key cesium.ChannelKey) []string {
 	return names
 }
 
+// segmentNames returns the names of the segment files of key in fs. A missing
+// directory has none.
+func segmentNames(fs fs.FS, key cesium.ChannelKey) []string {
+	GinkgoHelper()
+	var names []string
+	for _, info := range MustSucceed(listDir(fs, channelKeyToPath(key))) {
+		if strings.HasSuffix(info.Name(), ".seg") {
+			names = append(names, info.Name())
+		}
+	}
+	return names
+}
+
 // segmentSync matches a sync of a segment file.
 func segmentSync(c *fstestutil.Call) bool {
 	return c.Op == fstestutil.OpSync && strings.HasSuffix(c.Path, ".seg")
