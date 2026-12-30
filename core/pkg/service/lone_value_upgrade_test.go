@@ -39,9 +39,9 @@ var _ = Describe("Lone value upgrade", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
 		var warnings []status.Status[any]
-		Expect(l.Status.NewRetrieve().
+		Expect(l.Status.NewRetrieve[any]().
 			Where(status.MatchVariants[any](status.VariantWarning)).
-			Entries(&warnings).Exec(ctx, nil)).To(Succeed())
+			Entries(&warnings).Exec(ctx, n.DB)).To(Succeed())
 		Expect(warnings).To(ContainElement(And(
 			HaveField("Message", "Kept a line that Arc no longer accepts"),
 			HaveField("Description", And(
