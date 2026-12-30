@@ -30,8 +30,7 @@ import { value } from "@/vis/value/aether";
 // one it shows. A column cannot grow, so it is wider than what a schematic starts from.
 const WIDE_RANGE: bounds.Bounds = { lower: 0, upper: 9999 };
 // The room beside the content of each type, in multiples of the base size.
-const TEXT_ROOM = 3;
-const NAME_ROOM = 2;
+const TEXT_ROOM = 2 * Cell.SIDE;
 const BUTTON_ROOM = 15;
 const UNITS_GAP = 1;
 // The decimals of a readout that sets none.
@@ -138,7 +137,7 @@ const readoutWidth = (
     const widths = names.map((e) =>
       measure(Options.optionName(e), { ...digits, weight }),
     );
-    return Math.max(...widths) + NAME_ROOM * sizes.base;
+    return Math.max(...widths) + TEXT_ROOM * sizes.base;
   }
   // The next text can have any length, so the column never gets narrower.
   if (textChannels.has(config.channel)) return current;

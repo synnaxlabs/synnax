@@ -160,6 +160,7 @@ markers = [
     "color: mark test as a color test",
     "enumeration: mark test as an enumeration test",
     "scale: mark test as a scale test",
+    "text: mark test as a text style test",
     "calculation: mark test as a calculation test",
     "control: mark test as a control test",
     "core: the test needs a running Core",

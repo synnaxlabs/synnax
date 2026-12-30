@@ -359,9 +359,9 @@ type Port struct {
 	// line is the framing and speed of the characters on the port.
 	Line *Line `protobuf:"bytes,5,opt,name=line,proto3" json:"line,omitempty"`
 	// status is the current status of the port.
-	Status *pb.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,6,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the port sits in, if any.
-	Group         *string `protobuf:"bytes,9,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,7,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -856,18 +856,17 @@ const file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\tR\x04port\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x80\x02\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xf4\x01\n" +
 	"\x04Port\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
 	"\x04path\x18\x04 \x01(\tR\x04path\x120\n" +
 	"\x04line\x18\x05 \x01(\v2\x1c.service.serial_port.pb.LineR\x04line\x126\n" +
-	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\t \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\x06status\x18\x06 \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\a \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\n" +
-	"\x10\v\"B\n" +
+	"\x06_groupJ\x04\b\b\x10\t\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.serial_port.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

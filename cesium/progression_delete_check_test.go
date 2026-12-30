@@ -13,8 +13,6 @@ import (
 	"math/rand/v2"
 	"path"
 	"strconv"
-	"strings"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,38 +21,10 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// tryFS holds the first Remove of a segment file in the directory held, which is the
-// end of an encode try that did not fit. It closes tried, then waits for resume. dir is
-// the path of the FS from the root.
-type tryFS struct {
-	xfs.FS
-	dir, held     string
-	once          *sync.Once
-	tried, resume chan struct{}
-}
-
-func (f tryFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS, f.dir = sub, path.Join(f.dir, name)
-	return f, nil
-}
-
-func (f tryFS) Remove(name string) error {
-	if strings.HasSuffix(name, ".seg") && path.Dir(path.Join(f.dir, name)) == f.held {
-		f.once.Do(func() {
-			close(f.tried)
-			<-f.resume
-		})
-	}
-	return f.FS.Remove(name)
-}
 
 var _ = Describe("A delete during an encode try", func() {
 	It("Should encode a clock whose irregular stamps it removed", func(
@@ -64,23 +34,18 @@ var _ = Describe("A delete during an encode try", func() {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		dir := strconv.FormatUint(uint64(idx), 10)
-		mem := xfs.NewMem()
-		fs := tryFS{
-			FS:     mem,
-			held:   dir,
-			once:   &sync.Once{},
-			tried:  make(chan struct{}),
-			resume: make(chan struct{}),
-		}
-		resume := sync.OnceFunc(func() { close(fs.resume) })
+		mem := fstestutil.Intercept(xfs.NewMem())
 		db := MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(mem),
 			cesium.WithGCConfig(rewrite.GCConfig{Rate: 1 << 30}),
 		))
 		StartRun(db.Run)
-		DeferCleanup(resume)
+		// The first remove of a segment of idx ends an encode try that did not fit.
+		tried := mem.Hold(func(c *fstestutil.Call) bool {
+			return segmentRemove(c) && path.Dir(c.Path) == dir
+		})
 		types := testutil.Types(
 			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
@@ -107,19 +72,12 @@ var _ = Describe("A delete during an encode try", func() {
 		write(stamps)
 		// A sample past the span bound seals the segments of stamps.
 		write([]telem.TimeStamp{x + (1<<22)*telem.SecondTS})
-		Eventually(fs.tried).Should(BeClosed())
+		Eventually(tried.Held).Should(BeClosed())
 		dead := stamps[0].Range(stamps[irregular])
 		Expect(db.DeleteTimeRange(ctx, keys, nil, dead)).To(Succeed())
-		resume()
+		tried.Release()
 		// Version 2 gives these stamps one block and its trailer, and version 1 three.
-		Eventually(func() []int64 {
-			var sizes []int64
-			for _, e := range MustSucceed(mem.List(dir)) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					sizes = append(sizes, e.Size())
-				}
-			}
-			return sizes
-		}).Should(ConsistOf(int64(65_540), int64(8)))
+		Eventually(segmentSizes).WithArguments(mem, idx).
+			Should(ConsistOf(int64(65_540), int64(8)))
 	})
 })

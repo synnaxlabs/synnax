@@ -49,15 +49,11 @@ export interface ListAndDetailsChannelItemProps<
   channel?: channel.Key;
   /** The name deploying the task gives the channel, shown while it has none. */
   defaultName?: string;
-  /** Ends the name in the form, as deploying the task ends it. */
-  suffix?: string;
   stateChannel?: channel.Key;
   /** The name deploying the task gives the state channel. */
   stateDefaultName?: string;
   /** Deploying the task does not create the channels, because they are disabled. */
   skipped?: boolean;
-  /** Deploying the task binds an existing channel with the default name. */
-  reused?: boolean;
   /** Marks the channel with a warning, which its details explain. */
   warned?: boolean;
   path: deep.Target<ItemChannel>;
@@ -86,12 +82,10 @@ export const ListAndDetailsChannelItem = <K extends string>({
   tareable = false,
   channel,
   defaultName,
-  suffix,
   icon,
   stateChannel,
   stateDefaultName,
   skipped,
-  reused,
   warned = false,
   nameDirection = "x",
   ...rest
@@ -160,9 +154,7 @@ export const ListAndDetailsChannelItem = <K extends string>({
             {...channelNameProps}
             channel={channel}
             defaultName={defaultName}
-            suffix={suffix}
             skipped={skipped}
-            reused={reused}
             namePath={item.name}
             id={getChannelNameID(itemKey)}
           />

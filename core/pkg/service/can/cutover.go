@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -34,23 +33,14 @@ type legacyFD struct {
 	DataBitrate uint32 `json:"data_bitrate"`
 }
 
-// legacyRead is a frozen copy of the channels that a deploy made for one message of a
-// legacy CAN device. The bus does not keep the index channel of the message, which each
-// channel record holds.
-type legacyRead struct {
-	Channels map[string]channel.Key `json:"channels"`
-}
-
 // legacyProperties is a frozen copy of the properties of a CAN device in the legacy
 // device table. The fields hold the defaults of the Console before they decode.
 type legacyProperties struct {
-	Backend    string                 `json:"backend"`
-	Port       string                 `json:"port"`
-	Bitrate    uint32                 `json:"bitrate"`
-	FD         *legacyFD              `json:"fd"`
-	ListenOnly bool                   `json:"listen_only"`
-	Read       map[string]legacyRead  `json:"read"`
-	Write      map[string]channel.Key `json:"write"`
+	Backend    string    `json:"backend"`
+	Port       string    `json:"port"`
+	Bitrate    uint32    `json:"bitrate"`
+	FD         *legacyFD `json:"fd"`
+	ListenOnly bool      `json:"listen_only"`
 }
 
 func newLegacyProperties() legacyProperties {
@@ -58,10 +48,9 @@ func newLegacyProperties() legacyProperties {
 }
 
 // legacyMigration moves each CAN device of the legacy device table into the bus table
-// under the same key, so the task configs that name the device name the bus. Each
-// moved device keeps its status and the channels that deploys made. A device whose key
-// is not a UUID, whose properties do not decode, or whose bus is invalid is dropped.
-// Every CAN device leaves the legacy table.
+// under the same key, so the task configs that name the device name the bus. Each moved
+// device keeps its status. A device whose key is not a UUID, whose properties do not
+// decode, or whose bus is invalid is dropped. Every CAN device leaves the legacy table.
 func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 	return migrate.New(
 		"v63_can_typed_buses",
@@ -115,17 +104,6 @@ func moveDevice(
 		return device.Drop(ctx, tx, ins, cfg.Status, d, err.Error())
 	}
 	next := newBus(key, d, p)
-	dropped, err := buses.DropDangling(ctx, tx, &next)
-	if err != nil {
-		return err
-	}
-	if dropped {
-		ins.L.Warn(
-			"dropped channels that no longer exist from a CAN bus",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
-	}
 	if err = buses.NewWriter(tx).
 		WithRenameIfTaken(true).
 		Create(ctx, &next); err != nil {
@@ -168,18 +146,6 @@ func newBus(key canbus.Key, d device.Device, p legacyProperties) canbus.Bus {
 	}
 	if p.FD != nil {
 		next.Fd = &canbus.FD{DataBitrate: cmp.Or(p.FD.DataBitrate, defaultDataBitrate)}
-	}
-	if len(p.Read) > 0 {
-		next.Reads = make(map[string]canbus.ReadChannels, len(p.Read))
-		for k, r := range p.Read {
-			next.Reads[k] = canbus.ReadChannels{Channels: r.Channels}
-		}
-	}
-	if len(p.Write) > 0 {
-		next.Writes = make(map[string]canbus.WriteChannel, len(p.Write))
-		for k, ch := range p.Write {
-			next.Writes[k] = canbus.WriteChannel{Channel: ch}
-		}
 	}
 	return next
 }
