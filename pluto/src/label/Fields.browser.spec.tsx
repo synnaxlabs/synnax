@@ -47,8 +47,8 @@ describe("Label.Fields", () => {
         validate();
       });
       const help = screen.getByText("Name is required").getBoundingClientRect();
-      expect(rect("Label color")).toEqual(color);
-      expect(rect("Label name")).toEqual(name);
+      expect(rect("Label color").toJSON()).toEqual(color.toJSON());
+      expect(rect("Label name").toJSON()).toEqual(name.toJSON());
       expect(help.top).toBeGreaterThanOrEqual(name.bottom);
       expect(help.left).toBeGreaterThanOrEqual(name.left);
     },
