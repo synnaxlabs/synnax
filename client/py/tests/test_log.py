@@ -280,7 +280,7 @@ class TestClient:
             lg.key,
             [
                 log.set_timestamp_precision(
-                    log.SetTimestampPrecisionPayload(timestamp_precision=3)
+                    log.SetTimestampPrecisionPayload(timestamp_precision=6)
                 ),
                 log.set_channel_names_hidden(
                     log.SetChannelNamesHiddenPayload(channel_names_hidden=True)
@@ -292,7 +292,7 @@ class TestClient:
             ],
         )
         res = client.logs.retrieve(key=lg.key)
-        assert res.timestamp_precision == 3
+        assert res.timestamp_precision == 6
         assert res.channel_names_hidden
         assert res.timestamps_hidden
         assert res.time_zone == "UTC"

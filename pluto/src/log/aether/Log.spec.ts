@@ -542,7 +542,7 @@ describe("log/aether/Log", () => {
         visible: true,
       });
       expect(parsed.channelNamesHidden).toBe(false);
-      expect(parsed.timestampPrecision).toBe(0);
+      expect(parsed.timestampPrecision).toBe(3);
       expect(parsed.channelNames).toEqual({});
       expect(parsed.channels).toEqual([]);
     });
