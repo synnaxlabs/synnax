@@ -3275,4 +3275,14 @@ var _ = Describe("EmitScalarArithmetic", func() {
 		Entry("in a wider type", "/", types.I64(), types.I32(),
 			OpI64DivS, OpI32WrapI64),
 	)
+
+	DescribeTable("should return the error of an unknown operator",
+		func(bCtx SpecContext, calc types.Type) {
+			Expect(expression.EmitScalarArithmetic(
+				NewContext(bCtx), "?", calc, types.I32(),
+			)).To(MatchError(ContainSubstring("?")))
+		},
+		Entry("in one type", types.I32()),
+		Entry("in a wider type", types.I64()),
+	)
 })
