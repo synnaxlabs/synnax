@@ -142,7 +142,7 @@ describe("Input", () => {
       expect(computed(input, "color")).toBe(text);
       expect(computed(box, "border-top-color")).toBe(resolve("var(--pluto-primary-z)"));
       await userEvent.unhover(box);
-      act(() => input.blur());
+      act(() => (input as HTMLInputElement).blur());
       expect(computed(box, "border-top-color")).toBe(
         resolve(`var(--pluto-${status}-z)`),
       );
