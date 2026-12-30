@@ -50,9 +50,17 @@ func (*Service) Format(string) imex.Format {
 	}
 }
 
+// file is a channel as a file holds it: with the text of its unit, in place of the
+// entry of Units that it names.
+type file struct {
+	Channel
+	Unit string `json:"unit"`
+}
+
 // Export retrieves the channel identified by id from snap and serializes it, stamping
-// versions.Latest. The file leaves out the group and the project. Export returns
-// query.ErrNotFound if no channel has id.Key.
+// versions.Latest. The file leaves out the group, the project, and the units that the
+// channel has had, which only its stored samples need. Export returns query.ErrNotFound
+// if no channel has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -72,7 +80,9 @@ func (s *Service) Export(
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: c.Name,
 	}
-	if err := env.Encode(c, "group", "project"); err != nil {
+	if err := env.Encode(
+		file{Channel: c, Unit: c.UnitText()}, "group", "project", "units",
+	); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -86,6 +96,9 @@ func (s *Service) Export(
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	c, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
+		return nil, err
+	}
+	if c, err = LabelUnit(c, UnlabeledUnit, c.UnitText()); err != nil {
 		return nil, err
 	}
 	return func(
@@ -115,8 +128,8 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}, nil
 }
 
-// update writes the name, the place, the description, and the data type of next to the
-// stored channel id, and returns its key. It sends only what differs.
+// update writes the name, the place, the description, the unit, and the data type of
+// next to the stored channel id, and returns its key. It sends only what differs.
 func (w Writer) update(
 	ctx context.Context,
 	id resource.ID,
@@ -154,8 +167,8 @@ func (w Writer) update(
 	return key, nil
 }
 
-// changes returns the actions that give prev the name, the place, and the description
-// of next.
+// changes returns the actions that give prev the name, the place, the description, and
+// the unit of next.
 func changes(prev, next Channel) []Action {
 	var acts []Action
 	if normalizeName(next.Name) != prev.Name {
@@ -176,6 +189,9 @@ func changes(prev, next Channel) []Action {
 		acts = append(acts, newSetAction(patch.Set{
 			Path: []string{"description"}, Value: next.Description,
 		}))
+	}
+	if text := next.UnitText(); text != prev.UnitText() {
+		acts = append(acts, NewSetUnitAction(SetUnitPayload{Unit: text}))
 	}
 	return acts
 }
