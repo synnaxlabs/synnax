@@ -1386,10 +1386,6 @@ var _ = Describe("Service", func() {
 				}
 			}
 			off := entry{"disabled": true}
-			gone := createChannel(ctx, channel.Channel{})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Delete(ctx, gone.Key(), false)
-			})).To(Succeed())
 			t := readTask(
 				createDevice(ctx, id),
 				analog("new", "AIN0"),
@@ -1398,7 +1394,6 @@ var _ = Describe("Service", func() {
 				analog("refused", "AIN3", hold(telem.StringT)),
 				analog("off, held", "AIN4", hold(telem.Int16T), off),
 				analog("off", "AIN5", off),
-				analog("deleted", "AIN6", entry{"channel": gone.Key()}),
 			)
 			store(ctx, &t)
 			Expect(answers(ctx, t)).To(Equal([]answer{
@@ -1408,7 +1403,6 @@ var _ = Describe("Service", func() {
 				{"", telem.StringT},
 				{"", telem.Int16T},
 				{id + "_AIN5", ""},
-				{id + "_AIN6", telem.Float32T},
 			}))
 		})
 

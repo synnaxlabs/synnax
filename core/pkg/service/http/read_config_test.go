@@ -264,6 +264,20 @@ var _ = Describe("Read config", func() {
 		},
 	)
 
+	It("Should name a new channel after the server, the path, and the field", func(
+		ctx SpecContext,
+	) {
+		f := createFormat(ctx)
+		srv := uuid.New()
+		createServer(ctx, svc, openRacks(ctx).EmbeddedKey, srv)
+		cfg := readConfigOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+		cfg["device"] = srv
+		key := MustSucceed(tasks.Create(ctx, svc.Read, cfg))
+		Expect(svc.Read.Slots(ctx, db, key)).To(HaveExactElements(HaveField(
+			"Name", channel.EscapeName("Weather API "+srv.String())+"_values_temp",
+		)))
+	})
+
 	It("Should save an endpoint that reads its ICD", func(ctx SpecContext) {
 		f := createFormat(ctx)
 		key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(

@@ -295,23 +295,17 @@ var _ = Describe("Slots", func() {
 	})
 
 	It("Should name a disabled entry when its device is there", func(ctx SpecContext) {
-		gone := createDevice(ctx, "Dev2", new("gone"))
 		key := MustSucceed(tasks.Create(ctx, svc.DigitalRead, msgpack.EncodedJSON{
 			"channels": []map[string]any{
 				{"key": "a", "disabled": true},
-				{"key": "b", "disabled": true, "device": gone.Key.String()},
 				{
-					"key": "c", "disabled": true, "device": stand.Key.String(),
+					"key": "b", "disabled": true, "device": stand.Key.String(),
 					"line": 3,
 				},
 			},
 		}))
-		Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Devices.NewWriter(tx).Delete(ctx, gone.Key)
-		})).To(Succeed())
 		found := MustSucceed(svc.DigitalRead.Slots(ctx, env.DB, key))
 		Expect(found).To(HaveExactElements(
-			HaveField("Name", BeEmpty()),
 			HaveField("Name", BeEmpty()),
 			HaveField("Name", "stand_di_0_3"),
 		))

@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -107,7 +106,7 @@ func (e slotEntry) checkReady() error {
 
 // slot returns the slot of the channel key held in field of e. A deploy calls its
 // channel name, or when name is empty, what defaultName returns for the slave. The slot
-// is unnamed when the slave then has no identifier, or when a disabled entry has none.
+// is unnamed when the slave then has no identifier.
 func (r slotSlaves) slot(
 	ctx context.Context,
 	e slotEntry,
@@ -124,10 +123,6 @@ func (r slotSlaves) slot(
 		return s, nil
 	}
 	sl, err := r.retrieve(ctx, *e.slave)
-	// A deploy makes nothing for a disabled entry, so its slave can be missing.
-	if e.disabled && errors.Is(err, query.ErrNotFound) {
-		return s, nil
-	}
 	if err != nil {
 		return config.Slot{}, err
 	}

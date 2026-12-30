@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -74,8 +73,7 @@ type entry struct {
 
 // slot returns the slot of the channel key ch in field of e. A deploy calls its channel
 // name, or when name is empty, the identifier of the device, the port, and suffix. The
-// slot is unnamed when the device then has no identifier, or when a disabled entry has
-// no device.
+// slot is unnamed when the device then has no identifier.
 func (d slotDevices) slot(
 	ctx context.Context,
 	e entry,
@@ -92,10 +90,6 @@ func (d slotDevices) slot(
 		return s, nil
 	}
 	dev, err := d.retrieve(ctx, *e.device)
-	// A deploy makes nothing for a disabled entry, so its device can be missing.
-	if e.disabled && errors.Is(err, query.ErrNotFound) {
-		return s, nil
-	}
 	if err != nil {
 		return config.Slot{}, err
 	}

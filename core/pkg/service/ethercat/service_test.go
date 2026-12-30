@@ -972,26 +972,19 @@ var _ = Describe("Service", func() {
 				ch["key"] = "a"
 				off := entryAt("b", "slave", 0x6000)
 				off["disabled"] = true
-				missing := entryAt("c", "el1008", 0x6000)
-				missing["disabled"] = true
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-					"channels": []any{ch, off, missing, entryAt("d", "slave", 0x6000)},
+					"channels": []any{ch, off, entryAt("c", "slave", 0x6000)},
 				}))
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Slaves.NewWriter(tx).
-						Delete(ctx, device.TypedKey("el1008"))
-				})).To(Succeed())
 				found := MustSucceed(svc.Read.Slots(ctx, db, key))
-				Expect(found).To(HaveLen(4))
+				Expect(found).To(HaveLen(3))
 				Expect(found[0].Name).To(BeEmpty())
 				Expect(found[0].NotReady).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))
 				Expect(found[1].Name).ToNot(BeEmpty())
-				Expect(found[2].Name).To(BeEmpty())
-				Expect(found[3].Name).To(Equal(found[1].Name))
-				Expect(found[3].NotReady).ToNot(HaveOccurred())
+				Expect(found[2].Name).To(Equal(found[1].Name))
+				Expect(found[2].NotReady).ToNot(HaveOccurred())
 			},
 			Entry("no slave", map[string]any{"type": "entry"},
 				"channels.0.device: choose a slave"),
