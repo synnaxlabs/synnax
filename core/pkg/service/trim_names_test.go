@@ -26,13 +26,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pagerdutyv1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	statusversions "github.com/synnaxlabs/synnax/pkg/service/status/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 // weatherReadConfig returns an HTTP read config with one field and no channel.
@@ -110,7 +114,7 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 	})
 
 	DescribeTable(
-		"Should copy the corrected name of a device to its typed device",
+		"Should copy the corrected name of a device to its typed device and its status",
 		func(
 			ctx SpecContext, name, expected string,
 		) {
@@ -125,6 +129,21 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 					"backend": "socketcan", "port": "can1", "bitrate": 250000,
 				},
 			})
+			markChainApplied(
+				ctx, n.DB, types.Name[status.Status[any]](), statusversions.Migrations,
+			)
+			Expect(gorp.WrapWriter[status.Key, *status.Status[any]](n.DB).Set(
+				ctx,
+				&status.Status[any]{
+					Key:     "legacy",
+					Owner:   new(device.Device{Key: key.String()}.ResourceID()),
+					Name:    name,
+					Variant: status.VariantSuccess,
+					Message: "Bus connected",
+					Details: msgpack.EncodedJSON{"connected": true},
+					Time:    telem.Now(),
+				},
+			)).To(Succeed())
 			forgetApplied(ctx, n.DB, "Device", "v63_trim_names")
 			l := MustOpenContext(layer.Open(ctx, n))
 			var b bus.Bus
@@ -133,6 +152,17 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 				Entry(&b).
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(b.Name).To(Equal(expected))
+			var carried status.Status[any]
+			Expect(l.Status.NewRetrieve[any]().
+				Where(status.MatchOwners[any](b.ResourceID())).
+				Entry(&carried).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(carried.Name).To(Equal(expected))
+			Expect(carried.Message).To(Equal("Bus connected"))
+			var all []status.Status[any]
+			Expect(l.Status.NewRetrieve[any]().Entries(&all).Exec(ctx, n.DB)).
+				To(Succeed())
+			Expect(all).ToNot(ContainElement(HaveField("Name", name)))
 		},
 		Entry("with only spaces", "  ", "Device 1a2b3c4d"),
 		Entry("with a space at the end", "Engine bus ", "Engine bus"),
