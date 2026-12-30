@@ -144,6 +144,16 @@ var _ = Describe("Username", func() {
 		Entry("equal and refused by the rule", "al ice", "al ice", true),
 		Entry("another case and refused by the rule", "al ice", "AL ICE", false),
 	)
+	DescribeTable(
+		"FoldUsername",
+		func(name, key string) {
+			Expect(password.FoldUsername(name)).To(Equal(key))
+		},
+		Entry("another case", "ALICE", "alice"),
+		Entry("full-width letters", "\uff21lice", "alice"),
+		Entry("a decomposed accent", "Rene\u0301", "ren\u00e9"),
+		Entry("empty for a name the rule refuses", "al ice", ""),
+	)
 	Describe("Find", func() {
 		It("Should find a password by its exact username", func(ctx SpecContext) {
 			alice := subject()
