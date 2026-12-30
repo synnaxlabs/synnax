@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/unsafe"
 )
 
@@ -123,6 +124,32 @@ type Channel struct {
 	// Unit is the key of the unit of new samples. Storage keeps it with the samples and
 	// never reads its meaning.
 	Unit uint16
+	// Units holds the text of each unit that the samples of the channel have, by its
+	// key. It is nil for a channel that never had a unit, and no caller may change it.
+	Units map[uint16]string
+}
+
+// FindUnit returns the key of the unit that text names: the unit of new samples when
+// that has the text, and otherwise the highest key that does. It returns false when the
+// channel never had the unit.
+func (c Channel) FindUnit(text string) (uint16, bool) {
+	text = unit.Normalize(text)
+	if text == "" {
+		return 0, false
+	}
+	if c.Units[c.Unit] == text {
+		return c.Unit, true
+	}
+	var (
+		found uint16
+		ok    bool
+	)
+	for key, other := range c.Units {
+		if other == text && key >= found {
+			found, ok = key, true
+		}
+	}
+	return found, ok
 }
 
 // Key returns the key for the Channel.

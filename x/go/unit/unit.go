@@ -56,6 +56,15 @@ func Find(text string) (Unit, bool) {
 	return u, true
 }
 
+// Normalize returns the symbol of the unit that text names, or else text with no space
+// around it, so two texts of one unit compare equal.
+func Normalize(text string) string {
+	if u, ok := Find(text); ok {
+		return u.Symbol
+	}
+	return strings.TrimSpace(text)
+}
+
 // Differ reports whether a and b name two units in which one number means two things.
 // It returns false when either names no unit that Synnax knows, and when a loose use of
 // either can mean the other, such as lb and lbf.

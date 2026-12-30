@@ -100,6 +100,26 @@ var _ = Describe("Conversion", func() {
 		Expect(convert(value, "hPa", "mbar")).To(Equal(value))
 	})
 
+	DescribeTable("Measures",
+		func(dt telem.DataType, expected bool) {
+			Expect(unit.Measures(dt)).To(Equal(expected))
+		},
+		Entry("float32", telem.Float32T, true),
+		Entry("float64", telem.Float64T, true),
+		Entry("int8", telem.Int8T, true),
+		Entry("int16", telem.Int16T, true),
+		Entry("int32", telem.Int32T, true),
+		Entry("int64", telem.Int64T, true),
+		Entry("uint8", telem.Uint8T, true),
+		Entry("uint16", telem.Uint16T, true),
+		Entry("uint32", telem.Uint32T, true),
+		Entry("uint64", telem.Uint64T, true),
+		Entry("boolean", telem.BooleanT, false),
+		Entry("timestamp", telem.TimestampT, false),
+		Entry("string", telem.StringT, false),
+		Entry("no type", telem.UnknownT, false),
+	)
+
 	Describe("Series", func() {
 		DescribeTable(
 			"Should keep the fractions of each number type",

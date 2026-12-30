@@ -282,6 +282,16 @@ var _ = Describe("Unit", func() {
 		)
 	})
 
+	DescribeTable(
+		"Normalize",
+		func(text, expected string) { Expect(unit.Normalize(text)).To(Equal(expected)) },
+		Entry("a symbol", "psi", "psi"),
+		Entry("another way to write a unit", " PSI ", "psi"),
+		Entry("a unit that it does not know", " Clicks ", "Clicks"),
+		Entry("a text that could name two units", "Mbar", "Mbar"),
+		Entry("no text", " ", ""),
+	)
+
 	Describe("Differ", func() {
 		DescribeTable("Should give the shared answer in both orders",
 			func(a, b string, expected bool) {

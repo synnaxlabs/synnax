@@ -60,6 +60,11 @@ type Series struct {
 // damaged storage. No unit has this key.
 const UnknownUnit uint16 = math.MaxUint16
 
+// NamedUnit is the Series.Unit of samples that the Core converted into a unit that
+// their channel never had, because the reader named it by text. No unit has this key,
+// and storage never holds it.
+const NamedUnit uint16 = math.MaxUint16 - 1
+
 // Multiple returns the number of alignment steps between consecutive samples.
 func (s Series) Multiple() uint32 { return max(s.AlignmentMultiple, 1) }
 

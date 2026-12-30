@@ -1,0 +1,339 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+// Package units gives a reader the samples of each channel in one unit. Every series
+// holds the key of the unit that it was recorded in, and a Reader converts the ones
+// whose unit is not the reader's.
+package units
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// Selection names the unit that a reader gets each channel in. A channel that it does
+// not name comes in the unit that the channel has when the reader opens.
+type Selection struct {
+	// Stored gives each sample in the unit that it was recorded in.
+	Stored bool `json:"stored"`
+	// Texts holds the unit of a channel as text, such as psi.
+	Texts map[channel.Key]string `json:"texts"`
+	// Keys holds the unit of a channel as its key in channel.Channel.Units. A reader
+	// that opens again names the keys that it got, so a new unit or a new label of the
+	// channel does not change its numbers.
+	Keys map[channel.Key]uint16 `json:"keys"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation when s names a unit with
+// no text, or names two units for one channel.
+func (s Selection) Validate() error {
+	v := validate.New()
+	for _, key := range slices.Sorted(maps.Keys(s.Texts)) {
+		field := "texts." + strconv.FormatUint(uint64(key), 10)
+		v.NotEmptyString(field, unit.Normalize(s.Texts[key]))
+		_, both := s.Keys[key]
+		v.Ternary(field, both, "a channel cannot have a unit by text and by key")
+	}
+	return v.Error()
+}
+
+// names reports whether s names the unit of key.
+func (s Selection) names(key channel.Key) bool {
+	if _, ok := s.Texts[key]; ok {
+		return true
+	}
+	_, ok := s.Keys[key]
+	return ok
+}
+
+// Reader converts the samples of each channel into one unit. The unit of a channel is
+// fixed when the reader gets the channel, until a Selection names another one. It is
+// not safe for concurrent use.
+type Reader struct {
+	resolver channel.Resolver
+	// channels holds each channel of the reader, with nil for one that had no unit.
+	channels map[channel.Key]*source
+	// keys holds the unit of each channel in a unit other than key 0.
+	keys   map[channel.Key]uint16
+	stored bool
+}
+
+// NewReader returns a Reader with no channels. It asks resolver for the units that a
+// channel gets later.
+func NewReader(resolver channel.Resolver) *Reader {
+	return &Reader{
+		resolver: resolver,
+		channels: make(map[channel.Key]*source),
+		keys:     make(map[channel.Key]uint16),
+	}
+}
+
+// Set gives the reader channels, each in the unit that s names. It returns an error
+// wrapping validate.ErrValidation when s is not valid, or names a key that a channel
+// does not have.
+func (r *Reader) Set(s Selection, channels map[channel.Key]channel.Channel) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	r.stored = s.Stored
+	if s.Stored {
+		clear(r.channels)
+		clear(r.keys)
+		return nil
+	}
+	for key, ch := range channels {
+		if err := r.set(s, key, ch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
+	src := &source{units: ch.Units, key: ch.Unit, text: ch.Units[ch.Unit]}
+	if text, ok := s.Texts[key]; ok {
+		src.text = unit.Normalize(text)
+		if src.key, ok = ch.FindUnit(text); !ok {
+			src.key = telem.NamedUnit
+		}
+	} else if named, ok := s.Keys[key]; ok {
+		if _, has := ch.Units[named]; !has && named != 0 {
+			return validate.PathedError(
+				validate.Errorf("channel %q has no unit %d", ch.Name, named),
+				"keys."+strconv.FormatUint(uint64(key), 10),
+			)
+		}
+		src.key, src.text = named, ch.Units[named]
+	}
+	delete(r.keys, key)
+	if src.key != 0 {
+		r.keys[key] = src.key
+	}
+	if src.key == 0 && len(src.units) == 0 {
+		src = nil
+	}
+	r.channels[key] = src
+	return nil
+}
+
+// Update changes the channels of the reader to keys. A channel that it had keeps its
+// unit when s does not name one. It returns the errors of Set and of the resolver.
+func (r *Reader) Update(ctx context.Context, s Selection, keys channel.Keys) error {
+	changed := make(channel.Keys, 0, len(keys))
+	kept := make(map[channel.Key]*source, len(keys))
+	if !s.Stored {
+		for _, key := range keys {
+			src, ok := r.channels[key]
+			if ok {
+				kept[key] = src
+			}
+			if !ok || s.names(key) {
+				changed = append(changed, key)
+			}
+		}
+	}
+	r.channels = kept
+	maps.DeleteFunc(r.keys, func(key channel.Key, _ uint16) bool {
+		_, ok := kept[key]
+		return !ok
+	})
+	var channels map[channel.Key]channel.Channel
+	if len(changed) > 0 {
+		var err error
+		if channels, err = r.resolver.Resolve(ctx, changed); err != nil {
+			return err
+		}
+	}
+	return r.Set(s, channels)
+}
+
+// Selection returns a Selection that gives another reader the same numbers.
+func (r *Reader) Selection() Selection {
+	s := Selection{
+		Stored: r.stored,
+		Texts:  make(map[channel.Key]string),
+		Keys:   make(map[channel.Key]uint16, len(r.channels)),
+	}
+	for key, src := range r.channels {
+		switch {
+		case src == nil:
+			s.Keys[key] = 0
+		case src.key == telem.NamedUnit:
+			s.Texts[key] = src.text
+		default:
+			s.Keys[key] = src.key
+		}
+	}
+	return s
+}
+
+// Keys returns the unit that the reader gets each channel in, without the channels in
+// key 0. A unit that a channel never had is telem.NamedUnit.
+func (r *Reader) Keys() map[channel.Key]uint16 { return maps.Clone(r.keys) }
+
+// Convert returns fr with each series in the unit of the reader, and that unit in its
+// Unit. A series that does not convert, such as one in volts for a reader in psi,
+// comes back as it is, with its own unit. So does one with no unit, or for a reader
+// with none. Convert does not change fr, whose series other readers can hold.
+func (r *Reader) Convert(ctx context.Context, fr frame.Frame) (frame.Frame, error) {
+	if !r.differs(fr) {
+		return fr, nil
+	}
+	fr = frame.Alloc(fr.Count()).Extend(fr)
+	for i, key := range fr.RawKeys() {
+		s := fr.RawSeriesAt(i)
+		if s.Unit == r.keys[key] {
+			continue
+		}
+		s, err := r.convert(ctx, key, s)
+		if err != nil {
+			return frame.Frame{}, err
+		}
+		fr.SetRawSeriesAt(i, s)
+	}
+	return fr, nil
+}
+
+// differs reports whether a series of fr is in another unit than the reader's.
+func (r *Reader) differs(fr frame.Frame) bool {
+	if r.stored {
+		return false
+	}
+	series := fr.RawSeries()
+	for i, key := range fr.RawKeys() {
+		// Most readers have no channel in a unit other than key 0, and pay one compare.
+		if series[i].Unit == 0 && len(r.keys) == 0 {
+			continue
+		}
+		if series[i].Unit != r.keys[key] && !fr.ShouldExcludeRaw(i) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Reader) convert(
+	ctx context.Context,
+	key channel.Key,
+	s telem.Series,
+) (telem.Series, error) {
+	if !unit.Measures(s.DataType) {
+		s.Unit = r.keys[key]
+		return s, nil
+	}
+	src := r.channels[key]
+	if src == nil {
+		src = &source{}
+		r.channels[key] = src
+	}
+	st, ok := src.steps[s.Unit]
+	if !ok {
+		if !src.has(s.Unit) {
+			channels, err := r.resolver.Resolve(ctx, channel.Keys{key})
+			if err != nil {
+				return telem.Series{}, err
+			}
+			src.add(channels[key].Units)
+		}
+		st = src.newStep(s.Unit)
+		if src.steps == nil {
+			src.steps = make(map[uint16]step)
+		}
+		src.steps[s.Unit] = st
+	}
+	if st.converts {
+		s = st.conversion.Series(s)
+	}
+	if st.same {
+		s.Unit = src.key
+	}
+	return s, nil
+}
+
+// source is a channel of a Reader.
+type source struct {
+	// units holds the text of each unit, as it was when the reader got the channel or
+	// when a series brought the unit. A later label changes none of them.
+	units map[uint16]string
+	// text and key are the unit of the reader.
+	text string
+	key  uint16
+	// steps holds what to do with a series, by its unit.
+	steps map[uint16]step
+}
+
+// step turns a series in one unit into the unit of the reader.
+type step struct {
+	conversion unit.Conversion
+	converts   bool
+	// same is true when the series ends in the unit of the reader.
+	same bool
+}
+
+// has reports whether the source knows all that it can know of the unit with key.
+func (s *source) has(key uint16) bool {
+	_, ok := s.units[key]
+	return ok || key == 0 || key == telem.UnknownUnit
+}
+
+// add adds the units that the source does not have.
+func (s *source) add(units map[uint16]string) {
+	// s.units is the map of a record, which others read.
+	merged := make(map[uint16]string, len(units))
+	for key, text := range units {
+		// Samples with key 0 can come before a label of it.
+		if key != 0 {
+			merged[key] = text
+		}
+	}
+	maps.Copy(merged, s.units)
+	s.units = merged
+}
+
+func (s *source) newStep(from uint16) step {
+	text := s.units[from]
+	if from == telem.UnknownUnit {
+		text = s.only()
+	}
+	if text == "" || s.text == "" {
+		return step{}
+	}
+	if text == s.text {
+		return step{same: true}
+	}
+	u, ok := unit.Find(text)
+	if !ok {
+		return step{}
+	}
+	to, ok := unit.Find(s.text)
+	if !ok {
+		return step{}
+	}
+	c, ok := unit.NewConversion(u, to)
+	return step{conversion: c, converts: ok, same: ok}
+}
+
+// only returns the unit of every sample of the channel, or empty text when there can be
+// two.
+func (s *source) only() string {
+	text := s.units[0]
+	for _, other := range s.units {
+		if other != text {
+			return ""
+		}
+	}
+	return text
+}

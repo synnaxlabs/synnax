@@ -85,7 +85,7 @@ var _ = Describe("Unit", func() {
 
 		It("Should refuse a unit when no entry is left", func() {
 			ch := number
-			ch.Units = units{math.MaxUint16 - 1: "psi"}
+			ch.Units = units{math.MaxUint16 - 2: "psi"}
 			Expect(set(ch, "bar")).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(`channel "pt_1" has had too many units`)),

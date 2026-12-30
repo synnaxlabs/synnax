@@ -50,10 +50,26 @@ func (c Conversion) Value(v float64) float64 {
 	return (v-c.from)*c.up/c.down + c.to
 }
 
+// Measures reports whether samples of dt can have a unit. Every number type can. Text,
+// a
+// boolean, and a timestamp measure nothing.
+func Measures(dt telem.DataType) bool {
+	switch dt {
+	case telem.Float32T, telem.Float64T, telem.Int8T, telem.Int16T, telem.Int32T,
+		telem.Int64T, telem.Uint8T, telem.Uint16T, telem.Uint32T, telem.Uint64T:
+		return true
+	case telem.BooleanT, telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
+		telem.JSONT, telem.VideoT:
+		fallthrough
+	default:
+		return false
+	}
+}
+
 // Series returns s with its samples in the new unit, in a new buffer. A float32 series
 // stays float32, and any other number type becomes float64, so no fraction is lost. A
-// series of a type that measures nothing, such as text, a boolean, or a timestamp,
-// comes back as it is. It does not change s.Unit.
+// series of a type that Measures refuses comes back as it is. It does not change
+// s.Unit.
 func (c Conversion) Series(s telem.Series) telem.Series {
 	switch s.DataType {
 	case telem.Float32T:
