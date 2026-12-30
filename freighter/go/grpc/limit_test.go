@@ -28,12 +28,12 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// smallRequest is a request with a limit of 16 bytes.
+// smallRequest is a request with a limit of 256 bytes.
 type smallRequest struct{ *v1.Request }
 
 var _ fgrpc.SmallMessage = smallRequest{}
 
-func (smallRequest) MessageSizeLimit() int { return 16 }
+func (smallRequest) MessageSizeLimit() int { return 256 }
 
 // bulkRequest is a request whose message string is its bulk field.
 type bulkRequest struct{ *v1.Request }
@@ -56,8 +56,8 @@ var _ = Describe("LimitMessages", func() {
 		}, options()...)
 		return MustSucceed(pool.Acquire(addr))
 	}
-	// request returns an encoded request of size bytes, whose string has a header of 3
-	// bytes.
+	// request returns an encoded request of size bytes. The size must be from 131 to
+	// 16386, where the header of the string has 3 bytes.
 	request := func(size int) []byte {
 		b := protowire.AppendTag(nil, 2, protowire.BytesType)
 		return protowire.AppendString(b, strings.Repeat("a", size-3))
@@ -181,9 +181,9 @@ var _ = Describe("LimitMessages", func() {
 		Expect(status.Code(err)).To(Equal(code))
 	},
 		Entry("a small message at its limit",
-			smallRequest{new(v1.Request)}, request(16), codes.OK),
+			smallRequest{new(v1.Request)}, request(256), codes.OK),
 		Entry("a small message over its limit",
-			smallRequest{new(v1.Request)}, request(17), codes.ResourceExhausted),
+			smallRequest{new(v1.Request)}, request(257), codes.ResourceExhausted),
 		Entry("a bulk field over the limit",
 			bulkRequest{new(v1.Request)}, request(2*limit), codes.OK),
 		Entry("a bulk field over the largest message",
