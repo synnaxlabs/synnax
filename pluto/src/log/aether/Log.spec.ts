@@ -1304,7 +1304,7 @@ describe("log/aether/Log", () => {
         selectionEnd: 0,
       });
       leaf.render();
-      expect(selectedText(leaf)).toMatch(/\d{2}:\d{2}:\d{2} {2}log {3}v$/);
+      expect(selectedText(leaf)).toMatch(/\d{2}:\d{2}:\d{2}\.\d{3} {2}log {3}v$/);
     });
 
     describe("timestamp channels", () => {
