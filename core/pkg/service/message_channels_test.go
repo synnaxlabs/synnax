@@ -604,9 +604,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 				return layer.ICD.NewWriter(tx).Create(ctx, &valve)
 			})).To(Succeed())
 			target.Message.Bindings[0].Variant = icd.ChannelWriteBinding{
-				WriteBaseBinding: icd.WriteBaseBinding{
-					Field: temp,
-				},
+				Field:   temp,
 				Channel: held.Key(),
 			}
 			t := task.Task{
