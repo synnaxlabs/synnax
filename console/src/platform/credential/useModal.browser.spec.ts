@@ -1107,6 +1107,41 @@ describe("useModal", () => {
       expect(left.map((s) => s.origin?.client)).toEqual(["Bench script"]);
     });
 
+    it("should show the last use that the Core stored after the opening", async () => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const {
+        user: subject,
+        username,
+        password,
+      } = await createTestUser(client, {
+        role,
+      });
+      for (const clientName of ["Bench script", "Night shift", "Old release"])
+        await createTestClient({
+          username,
+          password,
+          clientName,
+        }).auth.sessions.retrieve();
+      const id = user.resourceID(subject.key);
+      const all = await client.auth.sessions.retrieve([id]);
+      // The Core stores the next use only hours later, so the answer moves it.
+      const used = TimeStamp.now().add(TimeSpan.days(2));
+      vi.spyOn(client.auth.sessions, "retrieve").mockResolvedValue(
+        all.map((s) => {
+          if (s.origin?.client === "Bench script") return { ...s, lastActive: used };
+          if (s.origin?.client === "Old release")
+            return { ...s, origin: undefined, lastActive: used };
+          return s;
+        }),
+      );
+      await openModal(Credential.useModal, { client, params: { subject: id } });
+      const when = `${used.toString("dateTime", "local")} or later`;
+      await screen.findByText(new RegExp(`^\\S+, opened .*, last used ${when}$`));
+      expect(screen.getByText(`Last used ${when}`)).toBeTruthy();
+      expect(screen.getAllByText(/used/)).toHaveLength(2);
+    });
+
     it("should offer no log out to a caller who may not delete the user", async () => {
       await openWithSessions(
         async (id) =>

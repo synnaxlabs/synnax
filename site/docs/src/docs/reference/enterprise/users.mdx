@@ -475,6 +475,11 @@ user agent. The Core does not check it. `address` is the IP address of the conne
 Behind a proxy, each session has the address of the proxy, because the Core does not
 read headers such as `X-Forwarded-For`, which any caller can set.
 
+The last use of a session is not exact. The Core stores it about once per quarter of the
+`--session-idle-timeout`, which is every 42 hours by default. The session was in use at
+that time, and possibly later. The Console shows it when the Core stored a use after the
+opening.
+
 To create an API key, call `client.auth.api_keys.create(name, subject)` in Python or
 `client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
 the Core allows unless you pass an expiry: a lifetime, such as
