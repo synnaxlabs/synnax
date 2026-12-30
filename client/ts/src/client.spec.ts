@@ -991,6 +991,8 @@ describe("large requests", () => {
 
   it("should send a document edit as large as the Core lists", async () => {
     const client = createTestClient();
+    // The connection check brings the limits of the Core.
+    await client.connect();
     const project = await client.projects.create({ name: `Large ${id.create()}` });
     const [row, column, cell] = [id.create(), id.create(), id.create()];
     const { key } = await client.tables.create({
@@ -1018,6 +1020,7 @@ describe("large requests", () => {
 
   it("should refuse a request of the same size to another route", async () => {
     const client = createTestClient();
+    await client.connect();
     await expect(client.projects.create({ name: value })).rejects.toThrow(
       RequestTooLarge,
     );
