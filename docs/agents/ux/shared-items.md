@@ -99,3 +99,19 @@
 - The saturation and brightness plane has the tiny radius.
 - The hex and alpha inputs pack into one control, and the alpha input keeps its opacity
   icon. Hex codes are Inter, and the inputs fit the widest hex.
+
+## Text style picker
+
+- A place that draws text has one style picker with the Color field beside it, never a
+  size field and a weight field.
+- The picker has the Library and Custom tabs of the color picker, and opens on the same
+  one: Library while the text points at a style, Custom while it holds its own values.
+- A text size is a number in pixels, from 8 to 120.
+- A size or a weight set under Custom takes the text off its style, and the button then
+  reads the values, such as `19 px, Medium`. The text keeps the color that the style
+  gave it. The way back is to pick the style.
+- A color never takes the text off its style. Auto is the color of the style, else the
+  color of the theme.
+- The Library tab draws each name in its style, from the largest to the smallest, at 28
+  px at most. The size and the weight sit at the end of the line, in gray.
+- Create and edit use one view, laid out as the view of a named color.
