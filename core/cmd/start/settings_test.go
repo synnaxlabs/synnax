@@ -132,8 +132,7 @@ var _ = Describe("Setting types", func() {
 	It("Should use the default background disk rate for empty text", func() {
 		setFile(`background-disk-rate: ""`)
 		cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""))
-		Expect(cfg.Validate()).
-			ToNot(MatchError(ContainSubstring("background_disk_rate")))
+		Expect(cfg.Validate()).To(Succeed())
 	})
 
 	DescribeTable("Should accept each environment variable that viper converts",

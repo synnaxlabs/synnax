@@ -922,7 +922,7 @@ var _ = Describe("Changes", func() {
 		It("Should save nothing when one of the changes fails", func(
 			ctx SpecContext,
 		) {
-			config := installed() + "verbose: 7\n"
+			config := installed() + "verbose: yes\n"
 			write(config)
 			Expect(apply(ctx, "encryption", "on", "verbose", "on")).
 				To(MatchError(ContainSubstring("the setting verbose: ")))
