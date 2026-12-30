@@ -137,6 +137,10 @@ bool Processor::keeps_origin(ActiveTransfer &t) {
     return false;
 }
 
+int Processor::resolver_callback(void *, void *, void *data) {
+    return keeps_origin(*static_cast<ActiveTransfer *>(data)) ? 0 : 1;
+}
+
 int Processor::sockopt_callback(void *data, curl_socket_t, curlsocktype) {
     auto *t = static_cast<ActiveTransfer *>(data);
     return keeps_origin(*t) ? CURL_SOCKOPT_OK : CURL_SOCKOPT_ERROR;
@@ -228,6 +232,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     // The callback data is set after the transfer is in its final location (see
     // dispatch()) to avoid a dangling pointer from std::move.
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, write_callback);
+    curl_easy_setopt(handle, CURLOPT_RESOLVER_START_FUNCTION, resolver_callback);
     curl_easy_setopt(handle, CURLOPT_SOCKOPTFUNCTION, sockopt_callback);
     curl_easy_setopt(handle, CURLOPT_PREREQFUNCTION, prereq_callback);
     t.handle = handle;
@@ -303,6 +308,7 @@ bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     // Set the callback data after emplace so it points to the transfer at its final
     // address in the map.
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &it->second.response_body);
+    curl_easy_setopt(handle, CURLOPT_RESOLVER_START_DATA, &it->second);
     curl_easy_setopt(handle, CURLOPT_SOCKOPTDATA, &it->second);
     curl_easy_setopt(handle, CURLOPT_PREREQDATA, &it->second);
     curl_multi_add_handle(this->multi, handle);

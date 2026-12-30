@@ -118,8 +118,13 @@ private:
     /// @returns whether the transfer stays on the origin of the request.
     static bool keeps_origin(ActiveTransfer &t);
 
+    /// @brief curl callback before a host name is looked up. Ends the transfer on a
+    /// redirect to another origin before the lookup.
+    static int resolver_callback(void *, void *, void *data);
+
     /// @brief curl callback between the creation of a socket and its connection. Ends
-    /// the transfer on a redirect to another origin before it connects.
+    /// the transfer on a redirect to another origin that needs no lookup, such as an IP
+    /// address or a name that curl has in its cache.
     static int sockopt_callback(void *data, curl_socket_t, curlsocktype);
 
     /// @brief curl callback before each request is sent. Ends the transfer on a
