@@ -400,8 +400,8 @@ const cachedCalculatedFormValues = (
 
 /**
  * Creates the calculation of values.
- * @throws the Core's error. A refusal that names no field throws without its path, which
- * holds only the place of the calculation in the request.
+ * @throws the Core's error. A refusal that names no field throws without its path, as
+ * that holds only the place of the calculation in the request.
  */
 const createCalculation = async (
   client: Client,
