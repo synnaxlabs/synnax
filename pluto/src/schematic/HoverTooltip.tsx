@@ -20,17 +20,12 @@ import { Problem } from "@/vis/problem";
 
 const CONTROL_ICON_SELECTOR = `.${Control.ICON_CLASS}`;
 
-type ConfigTooltipProps = Pick<Tooltip.PanelProps, "anchor" | "config" | "header">;
+type ConfigTooltipProps = Omit<Tooltip.PanelProps, "stateChannels" | "commandChannels">;
 
-const ConfigTooltip = ({
-  anchor,
-  config,
-  header,
-}: ConfigTooltipProps): ReactElement => (
+const ConfigTooltip = ({ config, ...rest }: ConfigTooltipProps): ReactElement => (
   <Tooltip.Panel
-    anchor={anchor}
+    {...rest}
     config={config}
-    header={header}
     stateChannels={Node.channelsOf(config)}
     commandChannels={Node.useCommandChannels(config)}
   />
@@ -58,6 +53,7 @@ const SymbolTooltip = ({
       anchor={anchor}
       config={config}
       header={reasons.length > 0 ? <Flex.Box y>{reasons}</Flex.Box> : null}
+      deletedExplained={causes.some(({ kind }) => kind === "deleted")}
     />
   );
 };
