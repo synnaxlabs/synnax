@@ -156,8 +156,10 @@ other.
   them under a title. A move that would cut a merged cell lands at the nearest place
   that cuts none, and the drag shows it there. When columns with a gap between them
   leave no such place, the move lands where it was asked to.
-- The lines round a merged cell stay round it when a column or a row in it moves, goes,
-  or comes.
+- The lines round a merged cell belong to it. They stay round it when a column or a row
+  in it moves, goes, or comes, and the drag shows them there. A cell that moves out
+  takes none of them, and shows again only a line that the merged cell hid. A side with
+  no line stays open. A side with more than one line keeps the line of each cell.
 - Content is never hidden. When a covered cell gets content, the cells show on their own
   again.
 - A merged cell is one stop for the arrows, Tab, and Enter. It is one cell in a count, a

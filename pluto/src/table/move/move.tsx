@@ -35,12 +35,14 @@ export interface Plan {
   indices: number[];
   /** Where the moved ones start once they land, counted among the rest. */
   to: number;
-  /** The merged cells once the moved ones land, when the move changes any. */
+  /** The merged cells once the moved ones land, in a table that has any. */
   merges?: Merge.Merges;
+  /** The lines of each cell once the moved ones land, in a table with merged cells. */
+  lines?: ReadonlyMap<string, table.Cell["borders"]>;
 }
 
-/** Where a move lands, and the merged cells after it. */
-export interface Landing extends Pick<Plan, "to" | "merges"> {}
+/** Where a move lands, and the merged cells and the lines after it. */
+export interface Landing extends Omit<Plan, "indices"> {}
 
 /** A move, and how far it slides each row or column to show where it lands. */
 export interface Preview extends Plan {
@@ -86,10 +88,10 @@ const indicesOf = (items: Sized[], keys: string[]): number[] =>
   items.flatMap((item, i) => (keys.includes(item.key) ? [i] : []));
 
 // resolve returns where the held items sit in items, or null when none are left.
-const resolve = (items: Sized[], { keys, to, merges }: Held): Plan | null => {
+const resolve = (items: Sized[], { keys, to, ...landing }: Held): Plan | null => {
   const indices = indicesOf(items, keys);
   if (indices.length === 0) return null;
-  return { indices, to: Math.min(to, items.length - indices.length), merges };
+  return { ...landing, indices, to: Math.min(to, items.length - indices.length) };
 };
 
 // placeAt returns where the moved items go when their leading edge sits at pos: the
@@ -284,8 +286,11 @@ export const landingOf = (
   const cuts = (to: number): boolean =>
     Merge.cuts(t, actionsOf(t, dir, { ...move, to }));
   const to = places.find((to) => !cuts(to)) ?? move.to;
-  const actions = Merge.settle(t, actionsOf(t, dir, { ...move, to }));
-  return { to, merges: Merge.mergesOf(after(t, actions)) };
+  const next = after(t, Merge.settle(t, actionsOf(t, dir, { ...move, to })));
+  const lines = new Map(
+    next.rows.flatMap(({ cells }) => cells.map(({ key, borders }) => [key, borders])),
+  );
+  return { to, merges: Merge.mergesOf(next), lines };
 };
 
 export interface OverlayProps {

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { type direction, xy } from "@synnaxlabs/x";
+import { type direction, location, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
@@ -647,13 +647,23 @@ describe("merged cells", () => {
       Borders.set(PLAIN.rows, Merge.mergesOf(PLAIN), TITLE, "outside", LINE),
     );
 
-    // Which groups of lines the merged cell of the first row draws.
-    const drawnBy = (t: table.Table): Record<string, boolean | undefined> => {
+    // Applies an edit as a dispatch does, and checks that one undo takes it all back.
+    const edit = (t: table.Table, actions: table.Action[]): table.Table => {
+      const encoded = Merge.settle(t, actions).map((action) => table.encode(t, action));
+      const { next, inverse } = table.reduceAll(t, encoded);
+      expect(table.reduceAll(next, inverse).next).toEqual(t);
+      return next;
+    };
+
+    // Which sides of the merged cell of the first row have a line, and if any edge has.
+    const drawnBy = (t: table.Table) => {
       const merges = Merge.mergesOf(t);
       const [merged] = merges.values();
       const { has, lines } = Borders.summarize(t.rows, merges, merged.cells);
-      return { box: has("outside"), any: lines.length > 0 };
+      const sides = location.OUTER_LOCATIONS.filter((side) => has(side));
+      return { sides, any: lines.length > 0 };
     };
+    const BOX = { sides: [...location.OUTER_LOCATIONS], any: true };
 
     const move = (from: number, to: number): table.Action[] =>
       Move.actionsOf(PLAIN, "x", { indices: [from], to });
@@ -679,37 +689,79 @@ describe("merged cells", () => {
         ["Fuel 4x1", "<", "<", "<", "", ""],
       ],
     ])("should stay round it when %s", (_, actions, expected) => {
-      const { next } = table.reduceAll(BOXED, Merge.settle(BOXED, actions));
+      const next = edit(BOXED, actions);
       expect(draw(next)[0]).toEqual(expected);
-      expect(drawnBy(next)).toEqual({ box: true, any: true });
+      expect(drawnBy(next)).toEqual(BOX);
     });
 
     it("should stay round the one cell that is left", () => {
-      const next = table.reduceAll(
-        BOXED,
-        Merge.settle(BOXED, [
-          table.removeCol({ key: "A" }),
-          table.removeCol({ key: "B" }),
-        ]),
-      ).next;
+      const next = edit(BOXED, [
+        table.removeCol({ key: "A" }),
+        table.removeCol({ key: "B" }),
+      ]);
       const { has } = Borders.summarize(next.rows, Merge.mergesOf(next), ["C1"]);
       expect(has("outside")).toBe(true);
+    });
+
+    it.each<[string, number]>([
+      ["A1", 0],
+      ["B1", 1],
+      ["C1", 2],
+    ])("should not go with %s when it moves out", (key, from) => {
+      expect(cellOf(edit(BOXED, move(from, 4)), key)?.borders).toEqual({});
+    });
+
+    it("should leave none inside it, for a later unmerge or a move out", () => {
+      const next = edit(BOXED, move(0, 1));
+      const { left, right } = cellOf(next, "A1")?.borders ?? {};
+      expect([left, right]).toEqual([undefined, undefined]);
+      const out = edit(next, Move.actionsOf(next, "x", { indices: [1], to: 4 }));
+      expect(cellOf(out, "A1")?.borders).toEqual({});
+    });
+
+    it("should show a line that it hid on a cell that moves out", () => {
+      const t = structuredClone(PLAIN);
+      t.rows[0].cells[1].borders = { left: LINE };
+      expect(cellOf(edit(t, move(1, 4)), "B1")?.borders).toEqual({ left: LINE });
     });
 
     it("should not show a line from inside it", () => {
       const t = structuredClone(PLAIN);
       t.rows[0].cells[1].borders = { left: LINE };
-      const { next } = table.reduceAll(t, Merge.settle(t, move(0, 1)));
-      expect(drawnBy(next)).toEqual({ box: false, any: false });
+      expect(drawnBy(edit(t, move(0, 1)))).toEqual({ sides: [], any: false });
+    });
+
+    it("should leave the side open that has none", () => {
+      const t = structuredClone(BOXED);
+      for (const { borders } of t.rows[0].cells) delete borders.bottom;
+      const next = edit(t, insert(t, "x", { index: 1, like: 0 }));
+      expect(drawnBy(next).sides).toEqual(BOX.sides.filter((s) => s !== "bottom"));
     });
 
     it("should keep its own line on each cell of a side that has two", () => {
       const t = structuredClone(BOXED);
       const thin: table.Line = { ...LINE, width: 1 };
       t.rows[0].cells[1].borders.top = thin;
-      const { next } = table.reduceAll(t, Merge.settle(t, move(1, 2)));
+      const next = edit(t, move(1, 2));
       expect(cellOf(next, "B1")?.borders.top).toEqual(thin);
       expect(cellOf(next, "C1")?.borders.top).toEqual(LINE);
+    });
+
+    it.each<[string, number, number]>([
+      ["thicker", 5, 5],
+      ["thinner", 1, 3],
+    ])("should show one line beside a cell with a %s one", (_, width, shown) => {
+      const t = structuredClone(BOXED);
+      t.rows[0].cells[3].borders.left = { ...LINE, width };
+      const next = edit(t, move(0, 2));
+      expect(next.rows[0].cells[3].borders.left?.width).toBe(width);
+      const merges = Merge.mergesOf(next);
+      const options = { gridlines: true, indicators: true, merges };
+      const drawn = Borders.construct(next.rows, options).y[3][0];
+      expect(drawn).toEqual({ ...LINE, width: shown, grid: false });
+      const { lines } = Borders.summarize(next.rows, merges, TITLE);
+      const widths = lines.filter(({ edge }) => edge === "y-3-0");
+      expect(widths.map(({ line }) => line.width)).toEqual([shown]);
     });
   });
 
