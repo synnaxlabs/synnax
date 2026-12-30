@@ -19,7 +19,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -57,22 +56,6 @@ func oldPathsOf(fs xfs.FS) ([]string, error) {
 	}
 	slices.Sort(olds)
 	return olds, nil
-}
-
-// noRenameFS refuses each rename of a file of an old compaction, as Windows does while
-// a reader holds the file.
-type noRenameFS struct{ xfs.FS }
-
-func (f noRenameFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	return noRenameFS{FS: sub}, err
-}
-
-func (f noRenameFS) Rename(oldPath, newPath string) error {
-	if strings.HasSuffix(oldPath, ".domain_temp") {
-		return errors.New("injected fault of a rename")
-	}
-	return f.FS.Rename(oldPath, newPath)
 }
 
 var _ = Describe("Copies of old data files", func() {
@@ -640,18 +623,9 @@ var _ = Describe("Copies of old data files", func() {
 		It("Should try a file again once a deleted one leaves the disk", func(
 			ctx SpecContext,
 		) {
-			gate := &removeGateFS{
-				FS:      disk,
-				refuse:  &atomic.Pointer[string]{},
-				hold:    &atomic.Pointer[string]{},
-				held:    make(chan struct{}, 1),
-				release: make(chan struct{}),
-			}
-			dir := "2"
-			gate.hold.Store(&dir)
-			db, _ := openConverted(ctx, gate, options(free)...)
-			release := sync.OnceFunc(func() { close(gate.release) })
-			DeferCleanup(release)
+			calls := fstestutil.Intercept(disk)
+			db, _ := openConverted(ctx, calls, options(free)...)
+			held := calls.Hold(removesIn(oldData))
 			Eventually(asked.Load).Should(BeNumerically(">=", 1))
 			before := asked.Load()
 			Expect(db.DeleteTimeRange(
@@ -660,12 +634,12 @@ var _ = Describe("Copies of old data files", func() {
 				nil,
 				stamp(0).Range(stamp(oldSamples)),
 			)).To(Succeed())
-			Eventually(gate.held).Should(Receive())
+			Eventually(held.Held).Should(BeClosed())
 			// The pass that the delete asks for ends before the file goes.
 			Eventually(asked.Load).Should(BeNumerically(">", before))
 			Consistently(olds).Should(Equal([]string{"1/1.domain", "2/1.domain"}))
 			room.Store(math.MaxInt64)
-			release()
+			held.Release()
 			Eventually(olds).Should(BeEmpty())
 			Expect(errs.sent()).To(BeEmpty())
 		})
@@ -757,7 +731,14 @@ var _ = Describe("Copies of old data files", func() {
 		write(oldSamples)
 		held := check(ctx, 1)
 		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
-		db, _ := openConverted(ctx, noRenameFS{FS: disk}, options(roomy)...)
+		// Windows refuses the rename of a file that a reader holds.
+		calls := fstestutil.Intercept(disk)
+		failEach(
+			calls,
+			at(".domain_temp", fstestutil.OpRename),
+			errors.New("injected fault of a rename"),
+		)
+		db, _ := openConverted(ctx, calls, options(roomy)...)
 		Eventually(disk.Exists).WithArguments("2/1.domain_temp").Should(BeFalse())
 		Eventually(olds).Should(BeEmpty())
 		Expect(segments(disk, oldData)).To(HaveLen(1))
@@ -774,6 +755,9 @@ var _ = Describe("Copies of old data files", func() {
 			on := fstestutil.Intercept(disk)
 			gate := on.Hold(nth(1, readsOf("2/1.domain")))
 			db, _ := openConverted(ctx, on, options(roomy)...)
+			// Hold came before the open, so its own cleanup runs after the close of the
+			// DB.
+			DeferCleanup(gate.Release)
 			Eventually(gate.Held).Should(BeClosed())
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -803,7 +787,7 @@ var _ = Describe("Copies of old data files", func() {
 			im.expect([]float64{0})
 			_, closeDB := openConverted(
 				ctx,
-				&rewriteFS{FS: disk, im: im},
+				im.watch(),
 				options(roomy)...,
 			)
 			Eventually(olds).Should(BeEmpty())

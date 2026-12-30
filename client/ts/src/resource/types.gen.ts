@@ -72,6 +72,3 @@ type TypeZSchema = typeof typeZSchema;
 export interface TypeZ extends TypeZSchema {}
 export const typeZ: TypeZ = typeZSchema;
 export type Type = z.infer<typeof typeZ>;
-
-export const nameZ = z.string();
-export type Name = z.infer<typeof nameZ>;

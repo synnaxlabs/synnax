@@ -100,10 +100,11 @@ var _ = Describe("Factory key algorithms", func() {
 			Expect(f.CreateNodePair()).To(Succeed())
 			ca, _ := MustSucceed2(f.Loader.LoadCAPair())
 			node, _ := MustSucceed2(f.Loader.LoadNodePair())
+			Expect(ca.SignatureAlgorithm).To(Equal(expectedSigAlgo))
 			Expect(node.SignatureAlgorithm).To(Equal(expectedSigAlgo))
 			Expect(node.CheckSignatureFrom(ca)).To(Succeed())
 		},
-		Entry("RSA", cert.KeyAlgorithmRSA, x509.SHA256WithRSA),
+		Entry("RSA", cert.KeyAlgorithmRSA, x509.SHA384WithRSA),
 		Entry("ML-DSA-44", cert.KeyAlgorithmMLDSA44, x509.MLDSA44),
 		Entry("ML-DSA-65", cert.KeyAlgorithmMLDSA65, x509.MLDSA65),
 		Entry("ML-DSA-87", cert.KeyAlgorithmMLDSA87, x509.MLDSA87),

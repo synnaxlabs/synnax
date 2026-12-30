@@ -17,5 +17,6 @@ export * from "@/zod/parse";
 export * from "@/zod/schemas";
 export { sensitive } from "@/zod/sensitive";
 export * from "@/zod/toArray";
+export * from "@/zod/trimmed";
 export * from "@/zod/uniqueBy";
 export * from "@/zod/util";

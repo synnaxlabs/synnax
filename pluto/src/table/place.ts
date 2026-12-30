@@ -10,31 +10,42 @@
 import { table } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
+import { after } from "@/table/after";
 import { Borders } from "@/table/borders";
-import { setCellAlign, setCellFillColor } from "@/table/format";
+import { setCellLook, setCellMerge } from "@/table/format";
+import { Merge } from "@/table/merge";
 import { type Need, widen } from "@/table/sizing";
 
 /** What a cell takes from another one, and where that cell is. */
 export interface Copy extends xy.XY, Omit<table.Cell, "key">, Need {}
 
 /**
- * @returns the actions that write copies over cells of a table: the content and the
- * format. A column widens to what its copies need.
+ * @returns the actions that write copies over cells of a table: the content, the
+ * format, and the mark of a merged cell. A column widens to what its copies need.
  */
-export const place = (
-  { rows, columns }: Pick<table.Table, "rows" | "columns">,
-  copies: Copy[],
-): table.Action[] => {
+export const place = (t: table.Table, copies: Copy[]): table.Action[] => {
+  const { rows, columns } = t;
   const borders = new Map<string, table.Borders>();
-  const contents = copies.flatMap(({ x, y, config, fillColor, align, borders: b }) => {
-    const { key: row, cells } = rows[y];
-    const { key } = cells[x];
-    borders.set(key, b);
+  const contents = copies.flatMap((copy) => {
+    const { key: row, cells } = rows[copy.y];
+    const cell = cells[copy.x];
+    borders.set(cell.key, copy.borders);
     return [
-      table.setCell({ cell: { key, config } }),
-      ...setCellFillColor(row, cells[x], fillColor),
-      ...setCellAlign(row, cells[x], align),
+      table.setCell({ cell: { key: cell.key, config: copy.config } }),
+      ...setCellLook(row, cell, copy),
+      ...setCellMerge(row, cell, copy.merge),
     ];
   });
-  return [...contents, ...widen(columns, copies), ...Borders.replace(rows, borders)];
+  const before = Merge.mergesOf(t);
+  const isMerged = before.size > 0 || copies.some(({ merge }) => merge != null);
+  // A copy can also split a merged cell, which then hides no line.
+  const merges = isMerged ? Merge.mergesOf(after(t, contents)) : before;
+  const needs = copies.map(({ x, y, width }) =>
+    Merge.needOf(merges, columns, rows[y].cells[x].key, { x, width }),
+  );
+  return [
+    ...contents,
+    ...widen(columns, needs),
+    ...Borders.replace(rows, merges, borders),
+  ];
 };
