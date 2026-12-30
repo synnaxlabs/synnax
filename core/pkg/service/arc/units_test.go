@@ -262,8 +262,7 @@ var _ = Describe("Units", func() {
 	})
 
 	Describe("Import", func() {
-		// imported returns the units of an automation that ignores the unit of ch,
-		// after
+		// imported returns the units of an automation that ignores the unit of ch, after
 		// an export, edit of the file, and an import.
 		imported := func(
 			ctx SpecContext, ch *channel.Channel, edit func(file string) string,
@@ -284,7 +283,6 @@ var _ = Describe("Units", func() {
 			adopt(ctx, first(*ch), nil)
 			env := MustSucceed(svc.Export(ctx, db, arc.ResourceID(key)))
 			file := edit(string(MustSucceed(json.Marshal(env))))
-			GinkgoWriter.Println(file)
 			Expect(json.Unmarshal([]byte(file), &env)).To(Succeed())
 			// The import lands beside the original, where the name is taken.
 			Expect(write(ctx, func(w arc.Writer) error {

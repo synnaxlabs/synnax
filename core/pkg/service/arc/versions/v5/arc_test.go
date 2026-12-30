@@ -19,6 +19,7 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channelv3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -65,5 +66,16 @@ var _ = Describe("Arc", func() {
 				"arc-automation",
 			),
 		)
+
+		It("Should carry the units that the numbers of the Arc are in", func() {
+			with := base
+			with.Units = []channelv3.UnitUse{{Channel: 1, Unit: 65535}}
+			b := body(v5.Arc{Variant: v5.AutomationArc{Base: with}})
+			Expect(b).To(HaveKeyWithValue("units", ConsistOf(map[string]any{
+				"channel": 1.0, "unit": 65535.0,
+			})))
+			delete(b, "units")
+			Expect(b).To(Equal(body(v4.Arc{Variant: v4.AutomationArc{Base: old}})))
+		})
 	})
 })
