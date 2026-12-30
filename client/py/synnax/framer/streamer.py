@@ -193,12 +193,16 @@ class Streamer:
         the closure before raising a TimeoutError, as a number of seconds or a synnax
         TimeSpan. With no timeout, the close blocks until the server acknowledges it.
         """
-        self._stream.close_send()
-        while True:
-            try:
-                self._stream.receive(timeout=TimeSpan.to_seconds(timeout))
-            except EOF:
-                break
+        try:
+            self._stream.close_send()
+            while True:
+                try:
+                    self._stream.receive(timeout=TimeSpan.to_seconds(timeout))
+                except EOF:
+                    return
+        except BaseException:
+            self._stream.close()
+            raise
 
     def __iter__(self) -> Streamer:
         """Returns an iterator object that can be used to iterate over the frames of

@@ -811,3 +811,24 @@ class TestStreamerMissed:
         assert "fell behind" in warning.message
         if on_missed is not None:
             on_missed.assert_called_once_with()
+
+
+@pytest.mark.framer
+@pytest.mark.streamer
+@pytest.mark.asyncio
+class TestStreamerClose:
+    """Specs that need no Core."""
+
+    async def test_timeout_closes_connection(self) -> None:
+        """Should close the connection when the Core does not acknowledge the close
+        within the timeout."""
+        core = _StreamerCore(_EMPTY)
+        async with connect(core) as client:
+            s = await asyncio.to_thread(client.open_streamer, [])
+            core.stall()
+            # The Core answers the closing handshake after the close gave up.
+            asyncio.get_running_loop().call_later(1, core.resume)
+            async with asyncio.timeout(5):
+                with pytest.raises(TimeoutError):
+                    await asyncio.to_thread(s.close, timeout=0.1)
+                await core.closed.wait()
