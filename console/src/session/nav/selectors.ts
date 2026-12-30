@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Drift } from "@synnaxlabs/drift";
-import { useSelector, useStore } from "react-redux";
+import { useSelector } from "react-redux";
 
 import {
   type BottomState,
@@ -54,17 +54,3 @@ export const useSelectSection = (page: Page): string | undefined =>
 /** Returns the key of the item that the page's section should select, if any. */
 export const useSelectItem = (page: Page): string | undefined =>
   useSelector((state: StoreState) => selectWindowState(state)[page].item);
-
-/**
- * Returns a function that reads whether the page shows the section in this window, at
- * the item with the given key if any.
- */
-export const useGetShowsSection = (
-  page: Page,
-): ((section: string, item?: string) => boolean) => {
-  const store = useStore<StoreState>();
-  return (section, item) => {
-    const shown = selectWindowState(store.getState())[page];
-    return shown.section === section && shown.item === item;
-  };
-};

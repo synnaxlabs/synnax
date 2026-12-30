@@ -13,12 +13,14 @@ import {
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Settings } from "@/app/settings";
+import { Page } from "@/platform/page";
 import { Panel } from "@/platform/panel";
 import {
   createPanelWrapper,
@@ -82,23 +84,47 @@ describe("Settings.useOpen", () => {
 
   it("should flash its tab only when the page already shows the section", async () => {
     const { wrapper, store, drafts } = await setup();
+    const createSection = (key: string): Page.Section => ({
+      key,
+      name: key,
+      icon: createElement(Icon.Settings),
+      Content: () => null,
+    });
+    const sections = [
+      createSection(Settings.LICENSE_SECTION),
+      createSection(Settings.KEYBOARD_SECTION),
+    ];
+    const groups: Page.Group[] = [{ key: "all", name: "All", sections }];
+    const withPage = ({ children }: PropsWithChildren) =>
+      createElement(
+        wrapper,
+        null,
+        createElement(Page.Frame, { page: "settings", name: "Settings", groups }),
+        children,
+      );
+    // A hook per open, because the second click of a double click never flashes.
     const { result } = renderHook(
       () => ({
+        page: Settings.useOpen(),
         license: Settings.useOpen(Settings.LICENSE_SECTION),
         keyboard: Settings.useOpen(Settings.KEYBOARD_SECTION),
         keyboardAgain: Settings.useOpen(Settings.KEYBOARD_SECTION),
       }),
-      { wrapper },
+      { wrapper: withPage },
     );
     const flashing = () =>
       Session.Panel.selectActiveWindow(store.getState())?.state.flashing?.tabKey;
-    await act(async () => result.current.license());
+    await act(async () => result.current.page());
     await waitFor(async () => expect(await drafts()).toHaveLength(1));
+    const [draft] = await drafts();
+    const [{ key }] = settingsTabs(draft.root);
+    // The page shows its first section when the session holds none.
+    await act(async () => result.current.license());
+    expect(flashing()).toBe(key);
     await act(async () => result.current.keyboard());
     expect(flashing()).toBeUndefined();
     await act(async () => result.current.keyboardAgain());
-    const [draft] = await drafts();
-    expect(flashing()).toBe(settingsTabs(draft.root)[0].key);
+    expect(flashing()).toBe(key);
   });
 
   it.each<BuiltinRole>(["Viewer", "Operator"])(
