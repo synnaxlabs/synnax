@@ -904,6 +904,7 @@ var _ = Describe("Service", func() {
 						Bindings: []icd.ReadBinding{
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
+						DisabledBindings: []icd.ReadBinding{},
 					}}))
 				},
 			)
@@ -1184,6 +1185,7 @@ var _ = Describe("Service", func() {
 								},
 							}},
 						},
+						DisabledBindings: []icd.WriteBinding{},
 					}))
 				},
 			)

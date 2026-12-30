@@ -103,7 +103,7 @@ const restsOf = (line: Line, part: Strokes.Part): Strokes.Span[] => {
     if (parallel(label.angle, part.angle))
       near(
         label.at,
-        line.width / 2 + Labels.GAP + label.size + 1,
+        line.width / 2 + Labels.GAP + label.look.size + 1,
         Labels.spanOf(label) / 2 + CLEAR,
       );
   return rests;
