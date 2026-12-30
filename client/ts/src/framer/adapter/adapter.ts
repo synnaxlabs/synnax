@@ -147,9 +147,12 @@ export class ReadAdapter {
     return true;
   }
 
-  /** The units that the next request names. Undefined when no channel has had one. */
-  get units(): UnitSelection | undefined {
-    return this.readUnits.selection;
+  /**
+   * @returns the units for the next request: those of the channels that no request
+   * named yet, or undefined for none. The Core keeps the unit of any other channel.
+   */
+  takeUnits(): UnitSelection | undefined {
+    return this.readUnits.take();
   }
 
   /**
@@ -176,10 +179,10 @@ export class ReadAdapter {
   }
 
   /**
-   * Keeps the series of the requested channels, gives each its unit, and adds the time
-   * series of each of their clocks. The first lookup picks how every column is keyed. A key keys
-   * every column by key. A path keys each column by the text that names it, and a key
-   * lookup by its channel's path.
+   * Keeps the series of the requested channels, gives each its unit, and adds the
+   * time series of each of their clocks. The first lookup picks how every column is
+   * keyed. A key keys every column by key. A path keys each column by the text that
+   * names it, and a key lookup by its channel's path.
    */
   adapt(frm: Frame): Frame {
     this.readUnits.label(frm);

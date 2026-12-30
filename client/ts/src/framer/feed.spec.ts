@@ -22,7 +22,7 @@ import {
 } from "@synnaxlabs/x";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
@@ -760,6 +760,76 @@ describe("Feed", () => {
             return values.length > 0 && values.every((v) => v === 1001);
           }, POLL)
           .toBe(true);
+      } finally {
+        await writer.close();
+        sub.close();
+      }
+    });
+  });
+
+  describe("new label of a unit", () => {
+    // One bar in the first label of the channel, psi, and in its new one, kPa.
+    const PSI = 14.503774;
+    const KPA = 100;
+
+    const createPressure = async (): Promise<channel.Channel> =>
+      await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        unit: "psi",
+      });
+
+    const relabel = async (key: channel.Key): Promise<void> =>
+      await client.channels.dispatch(
+        key,
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "kPa" }),
+      );
+
+    /** The value and unit of the last sample. */
+    const last = (sub: framer.Subscription, key: channel.Key): [number?, string?] => {
+      const series = sub.value(key).series.series.at(-1);
+      if (series == null) return [];
+      return [Number(Number(series.at(-1)).toFixed(6)), series.unit];
+    };
+
+    it("should read the history in the new unit", async () => {
+      const { key } = await createPressure();
+      const start = TimeStamp.seconds(1000);
+      await client.write(start, { time: [start], [key]: [1] }, { unit: "bar" });
+      const window = staticWindow(start.spanRange(TimeSpan.seconds(10)));
+      const sub = feed.subscribe(raw([key], window));
+      try {
+        await expect.poll(() => last(sub, key), POLL).toEqual([PSI, "psi"]);
+        await relabel(key);
+        await expect.poll(() => last(sub, key), POLL).toEqual([KPA, "kPa"]);
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should stream in the new unit", async () => {
+      const { key } = await createPressure();
+      const sub = feed.subscribe(raw([key], dynamicWindow(TimeSpan.minutes(1))));
+      const next = createClock();
+      const writer = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: key,
+        unit: "bar",
+      });
+      let written = 0;
+      const write = async (): Promise<[number?, string?]> => {
+        await writer.write({ time: [next()], [key]: [1] });
+        written++;
+        return last(sub, key);
+      };
+      try {
+        await expect.poll(write, POLL).toEqual([PSI, "psi"]);
+        await relabel(key);
+        await expect.poll(write, POLL).toEqual([KPA, "kPa"]);
+        // No sample is lost, and none keeps the old unit.
+        await expect
+          .poll(() => valuesOf(sub, key), POLL)
+          .toEqual(Array.from({ length: written }, () => KPA));
       } finally {
         await writer.close();
         sub.close();

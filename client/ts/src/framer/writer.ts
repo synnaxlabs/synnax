@@ -25,7 +25,6 @@ import {
   type ChannelRetriever,
   type CrudeSamples,
   inProject,
-  type UnitParams,
   unitParamsZ,
   WriteAdapter,
 } from "@/framer/adapter";

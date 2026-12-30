@@ -146,7 +146,7 @@ export class Iterator {
       chunkSize: cfg.chunkSize,
       contiguous: true,
       reduction: cfg.reduction,
-      units: adapter.units,
+      units: adapter.takeUnits(),
     });
     return iter;
   }

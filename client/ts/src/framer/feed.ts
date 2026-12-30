@@ -18,7 +18,7 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { UnexpectedError } from "@/errors";
+import { NotFoundError, UnexpectedError } from "@/errors";
 import { join } from "@/framer/cache/join";
 import { reader } from "@/framer/cache/reader";
 import { store } from "@/framer/cache/store";
@@ -303,9 +303,10 @@ export class Feed {
         s
           .toStrings()
           .flatMap((str) => binary.JSON_CODEC.decodeString(str, historyChangeZ.array()))
-          .forEach(({ key, timeRange }) =>
-            this.joiner.wake(this.joins.invalidate(key, timeRange)),
-          ),
+          .forEach(({ key, timeRange }) => {
+            if (timeRange.equals(TimeRange.MAX)) void this.renewUnit(key);
+            else this.joiner.wake(this.joins.invalidate(key, timeRange));
+          }),
       );
     });
     if (!this.late) return;
@@ -319,6 +320,21 @@ export class Feed {
         error: e,
       });
     }
+  }
+
+  // Reads and streams the channel in the unit that it has now. The change of its whole
+  // history can arrive before the change of its record, so the record is read first, or
+  // the next reads ask for the old unit.
+  private async renewUnit(key: channel.Key): Promise<void> {
+    try {
+      await this.props.retrieveChannels([key], { refresh: true });
+      this.streamer.renewUnit(key);
+    } catch (e) {
+      // The streamer reads the record again until it has it, except for a channel that
+      // was deleted.
+      if (!NotFoundError.matches(e)) this.streamer.renewUnit(key);
+    }
+    if (!this.closed) this.joiner.wake(this.joins.invalidate(key));
   }
 
   // Returns the key of the channel that carries the history changes. A failed lookup

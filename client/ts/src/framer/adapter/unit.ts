@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { unit as xunit } from "@synnaxlabs/x";
+import { errors, unit as xunit } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
@@ -117,8 +117,7 @@ export const unitsOfWrite = async (
 interface ChannelUnit {
   // The units that the channel has had, as text.
   texts: Record<channel.UnitKey, string>;
-  // The key that the reader names. Undefined when the caller chose the unit as text.
-  key?: channel.UnitKey;
+  // The unit that the reader gets the samples in, or empty text for none.
   text: string;
 }
 
@@ -130,6 +129,9 @@ export class ReadUnits {
   private readonly retrieveChannels: ChannelRetriever;
   private readonly chosen?: KeyedUnits;
   private readonly channels = new Map<channel.Key, ChannelUnit>();
+  // The unit of each channel that no request named yet: its text, or the key of a unit
+  // that has none.
+  private readonly unsent = new Map<channel.Key, string | channel.UnitKey>();
 
   private constructor(retrieveChannels: ChannelRetriever, chosen?: KeyedUnits) {
     this.retrieveChannels = retrieveChannels;
@@ -169,28 +171,29 @@ export class ReadUnits {
       if (!keys.has(key)) this.channels.delete(key);
     for (const { key, units, unitKey, unit } of payloads) {
       if (this.channels.has(key)) continue;
-      const text = this.chosen instanceof Map ? this.chosen.get(key) : this.chosen;
-      this.channels.set(
-        key,
-        text == null || text === STORED
-          ? { texts: units ?? {}, key: unitKey, text: unit }
-          : { texts: units ?? {}, text },
-      );
+      const chosen = this.chosen instanceof Map ? this.chosen.get(key) : this.chosen;
+      const text = chosen == null || chosen === STORED ? unit : chosen;
+      this.channels.set(key, { texts: units ?? {}, text });
+      if (text !== "") this.unsent.set(key, text);
+      else if (Object.keys(units ?? {}).length > 0) this.unsent.set(key, unitKey);
     }
   }
 
-  /** The units that a request names. Undefined when no channel has had a unit. */
-  get selection(): UnitSelection | undefined {
+  /**
+   * @returns the units for the next request: those of the channels that no request
+   * named yet, or undefined for none. The Core keeps the unit of any other channel,
+   * also when its label changes.
+   */
+  take(): UnitSelection | undefined {
     if (this.chosen === STORED) return { stored: true, texts: {}, keys: {} };
+    if (this.unsent.size === 0) return undefined;
     const selection: UnitSelection = { stored: false, texts: {}, keys: {} };
-    let empty = true;
-    this.channels.forEach(({ texts, key: unitKey, text }, key) => {
-      if (unitKey == null) selection.texts[key] = text;
-      else if (Object.keys(texts).length > 0) selection.keys[key] = unitKey;
-      else return;
-      empty = false;
+    this.unsent.forEach((unit, key) => {
+      if (typeof unit === "string") selection.texts[key] = unit;
+      else selection.keys[key] = unit;
     });
-    return empty ? undefined : selection;
+    this.unsent.clear();
+    return selection;
   }
 
   /**
@@ -225,7 +228,7 @@ export class ReadUnits {
     } catch (err) {
       // The samples of a channel that was deleted since can still arrive.
       if (NotFoundError.matches(err)) return undefined;
-      throw err;
+      throw errors.fromUnknown(err);
     }
   }
 

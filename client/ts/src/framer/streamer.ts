@@ -212,7 +212,7 @@ export const createStreamOpener =
       throttleRate: cfg.throttleRate,
       excludeGroups: cfg.excludeGroups,
       missedRequested: onMissed != null,
-      units: adapter.units,
+      units: adapter.takeUnits(),
     });
     try {
       await stream.receive();
@@ -336,7 +336,7 @@ class BaseStreamer implements Streamer {
       throttleRate: this.throttleRate,
       excludeGroups: this.excludeGroups,
       ackRequested: waitForAck,
-      units: this.adapter.units,
+      units: this.adapter.takeUnits(),
     });
     if (!waitForAck) return await sent;
     // Queued before send can wait, so a read that fails meanwhile rejects it.

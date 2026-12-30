@@ -194,7 +194,7 @@ export class Reader {
   }
 
   private async download(
-    { keys, units }: ReadAdapter,
+    adapter: ReadAdapter,
     tr: CrudeTimeRange | CrudeTimeRange[],
     encoding: FileOptions["encoding"],
     opts: ReadOptions,
@@ -203,13 +203,13 @@ export class Reader {
     return await this.file.download(
       READ_ENDPOINT,
       {
-        keys: Array.from(keys),
+        keys: Array.from(adapter.keys),
         ...shape,
         timeRanges: array.toArray(tr).map((t) => new TimeRange(t)),
         reduction: opts.reduction,
         latest: opts.latest,
         earliest: opts.earliest,
-        units,
+        units: adapter.takeUnits(),
       },
       reqZ,
       { encoding },
