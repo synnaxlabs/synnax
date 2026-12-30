@@ -140,11 +140,12 @@ projects/stand_3/panels/operations.json
   stays in the Core. These are a rack, a field that the Driver or the Core writes, such
   as a task's `config_hash` (`schemas/synnax/task.oracle:97`), and a link to a record
   outside the tree, such as the ranges of a line plot
-  (`schemas/synnax/lineplot.oracle:254`) or the status of a PagerDuty alert
-  (`schemas/synnax/pagerduty.oracle:23`). Export leaves a marked field out, and apply
+  (`schemas/synnax/lineplot.oracle:254`). Export leaves a marked field out, and apply
   keeps the record's value, so it never shows as a change or a conflict. The plan lists
-  each marked link that a new record starts without. Wiring is never marked, even where
-  a deploy wrote it, as on a CAN bus (`schemas/synnax/can_bus.oracle:184-195`). The mark
+  each marked link that a new record starts without. The status of a PagerDuty alert
+  (`schemas/synnax/pagerduty.oracle:23`) is not marked: a file holds its key until the
+  handle work settles how a file names a status. Wiring is never marked, even where a
+  deploy wrote it, as on a CAN bus (`schemas/synnax/can_bus.oracle:184-195`). The mark
   is NEW. Its nearest analog is `@go wire omit`, which keeps a secret's value off the
   wire.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a

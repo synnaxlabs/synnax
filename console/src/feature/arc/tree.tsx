@@ -45,7 +45,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         hasUpdatePermission && (
           <Menu.Item itemKey="newDirectory" onClick={() => createDirectory(props)}>
             <Icon.Group />
-            Create directory
+            Move to new folder
           </Menu.Item>
         )
       }
@@ -101,7 +101,7 @@ const useRenameDirectory = Tree.createUseRename({
 });
 
 const useDeleteDirectory = Tree.createUseDelete({
-  type: "Directory",
+  type: "Folder",
   icon: "Group",
   useUpdate: Arc.Directory.useDelete,
   convertKey: String,
@@ -131,7 +131,7 @@ const DirectoryContextMenu: Tree.ContextMenu = (props) => {
       {isSingle && hasCreatePermission && (
         <Menu.Item itemKey="newDirectory" onClick={createDirectory}>
           <Icon.Group />
-          Create directory
+          Create folder
         </Menu.Item>
       )}
       <Menu.Divider />
@@ -178,7 +178,7 @@ export const RootContextMenu = ({
       {canCreateDirectory && (
         <Menu.Item itemKey="newDirectory" onClick={createDirectory}>
           <Icon.Group />
-          Create directory
+          Create folder
         </Menu.Item>
       )}
       <Menu.Divider />
@@ -191,7 +191,7 @@ const ENTRY_TYPES = new Set<resource.Type>(["arc", "arc_directory"]);
 
 const DirectoryItem = Tree.createItem({
   icon: <Icon.Group />,
-  typeName: "Directory",
+  typeName: "Folder",
   folder: true,
   children: ({ client, id }) => [
     Tree.createSource(
@@ -203,7 +203,9 @@ const DirectoryItem = Tree.createItem({
   ],
   canDrop: ({ moved }) => moved.every(({ id }) => ENTRY_TYPES.has(id.type)),
   drop: async ({ client, destination, items }) => {
-    await client.arcs.directories.move(destination.id, ...items.map(({ id }) => id));
+    await Arc.describeFailure(() =>
+      client.arcs.directories.move(destination.id, ...items.map(({ id }) => id)),
+    );
   },
   haulItems: ({ id }) => [id],
   useRename: useRenameDirectory,

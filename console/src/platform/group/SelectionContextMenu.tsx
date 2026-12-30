@@ -15,6 +15,7 @@ import pluralize from "pluralize";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { CreateFromSelectionItem } from "@/platform/group/CreateFromSelectionItem";
+import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 
@@ -45,7 +46,7 @@ const batchByType = (ids: resource.ID[], items: Tree.Items): Batch[] | null => {
 /** The menu for a tree selection of more than one resource type. */
 export const SelectionContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids },
+    selection: { ids, top },
     state,
     client,
     store,
@@ -96,6 +97,7 @@ export const SelectionContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && groupable && (
         <>
           <CreateFromSelectionItem {...props} />
+          <Impact.MoveToTierItem ids={top} />
           <Menu.Divider />
         </>
       )}

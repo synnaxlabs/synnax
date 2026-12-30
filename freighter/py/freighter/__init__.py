@@ -27,7 +27,7 @@ from freighter.exceptions import (
     Unreachable,
 )
 from freighter.file import FileTransport
-from freighter.http import REQUEST_SIZE_LIMIT, HTTPClient
+from freighter.http import REQUEST_SIZE_LIMIT, RESPONSE_SIZE_LIMIT, HTTPClient
 from freighter.keep_alive import KeepAlive
 from freighter.stream import AsyncStream, AsyncStreamClient, Stream, StreamClient
 from freighter.transport import (
@@ -54,6 +54,7 @@ __all__ = [
     "EOF",
     "EXCEPTION_PROVIDER",
     "REQUEST_SIZE_LIMIT",
+    "RESPONSE_SIZE_LIMIT",
     "URL",
     "AsyncFinalizer",
     "AsyncMiddleware",

@@ -174,7 +174,10 @@ TEST(RegisterReader, IllegalAddressNamesChannels) {
     );
     const auto [fr, err] = read_once(reader, dev);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
-    EXPECT_EQ(err.data(), "pressure (holding registers 500-501): Illegal data address");
+    EXPECT_EQ(
+        err.data(),
+        "Channel pressure (holding registers 500-501): Illegal data address"
+    );
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 1);
 }
 
