@@ -260,6 +260,7 @@ var _ = Describe("Set", func() {
 		clock := newClock()
 		svc := newService(authSvc, clock)
 		attempt := func() error {
+			GinkgoHelper()
 			hash, err := svc.PrepareSet(authed(ctx, bobToken), apipassword.SetRequest{
 				Password:        "the-new-password",
 				CurrentPassword: "wrong",

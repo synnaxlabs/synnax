@@ -206,6 +206,7 @@ var _ = Describe("Create", func() {
 			clock := newClock()
 			svc := newService(authSvc, clock)
 			attempt := func() error {
+				GinkgoHelper()
 				res, err := svc.Create(
 					requestCtx(ctx),
 					session.CreateRequest{Proof: passwordProof(username, "wrong")},
