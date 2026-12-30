@@ -518,6 +518,19 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			ToNot(HaveOccurred())
 	})
 
+	DescribeTable("Should reject a profiler port that is not a port", func(port int) {
+		viper.Set(start.FlagInsecure, true)
+		viper.Set(start.FlagProfilerPort, port)
+		Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
+			To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("--profiler-port")),
+			))
+	},
+		Entry("negative", -1),
+		Entry("above the highest port", 65536),
+	)
+
 	Describe("Auth methods", func() {
 		validateConfig := func() error {
 			GinkgoHelper()

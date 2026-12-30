@@ -96,6 +96,7 @@ var publicKeys = keys{
 		"pictures-disabled":      nil,
 		"user-creation-disabled": nil,
 	},
+	"profiler-port":         nil,
 	"reset-secrets-key":     nil,
 	"secrets-dir":           nil,
 	"secrets-key-file":      nil,
