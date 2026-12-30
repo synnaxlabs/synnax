@@ -17,14 +17,15 @@
 #include <string_view>
 #include <system_error>
 
+#include "openssl/crypto.h"
+#include "openssl/evp.h"
+#include "openssl/fipskey.h"
+
 #include "x/cpp/fs/file.h"
 #include "x/cpp/process/process.h"
 
 #include "driver/fips/fips.h"
 #include "driver/fips/module.h"
-#include "openssl/crypto.h"
-#include "openssl/evp.h"
-#include "openssl/fipskey.h"
 
 namespace driver::fips {
 namespace {

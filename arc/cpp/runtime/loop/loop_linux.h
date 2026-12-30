@@ -93,6 +93,9 @@ public:
     ):
         config(config), rt_handle(std::move(rt_handle)), api(std::move(api)) {}
 
+    Linux(const Linux &) = delete;
+    Linux &operator=(const Linux &) = delete;
+
     ~Linux() override { this->close_fds(); }
 
     WakeReason wait(

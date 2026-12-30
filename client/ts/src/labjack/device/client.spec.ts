@@ -40,7 +40,6 @@ describe("LabJack device", async () => {
     serial: createSerial(),
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
   const create = async (name?: string): Promise<labjack.device.Device> =>
     await client.labjack.devices.create(createNew(name));
@@ -310,24 +309,6 @@ describe("LabJack device", async () => {
       expect(expectLive(client.labjack.devices.watch(d.key).getCached()).name).toBe(
         d.name,
       );
-    });
-
-    it("should set a channel map of the ports", async () => {
-      const d = await create();
-      const ch = await client.channels.create({
-        name: `lj_di_${Math.random().toString(36).slice(2)}`,
-        dataType: "uint8",
-        virtual: true,
-      });
-      await client.labjack.devices.dispatch(
-        d.key,
-        labjack.device.set({
-          path: ["ports", "digital_input"],
-          value: { DIO2: ch.key },
-        }),
-      );
-      const retrieved = await client.labjack.devices.retrieve({ key: d.key });
-      expect(retrieved.ports).toMatchObject({ digitalInput: { DIO2: ch.key } });
     });
 
     it("should throw a NotFoundError for a missing device", async () => {

@@ -210,6 +210,7 @@ copyrightignore
 coredumpctl
 coverprofile
 cpath
+cppcoreguidelines
 cppjson
 cppnaming
 cppprimitives
@@ -1002,6 +1003,7 @@ taskconfig
 taskkill
 tasklegacy
 taskpb
+taskprovision
 taskreporter
 taskset
 tasktestutil
@@ -1009,6 +1011,7 @@ taskv
 taskversions
 tcpserverversions
 tcrc
+tdac
 tdms
 teardowns
 tedsai
