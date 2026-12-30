@@ -2207,6 +2207,1780 @@
         "frozen_row": null,
         "frozen_column": null
       }
+    },
+    {
+      "name": "keep the marks of merged cells when a column is added among them, whose cells have none",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "add_col",
+          "add_col": {
+            "index": 1,
+            "key": "n",
+            "size": 100,
+            "cells": {
+              "a": {
+                "key": "an",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                }
+              },
+              "b": {
+                "key": "bn",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                }
+              }
+            },
+            "cell_template": {
+              "key": "t",
+              "config": {
+                "variant": "text",
+                "value": ""
+              }
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "an",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                }
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "bn",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "n",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of the other merged cells when a column among them is removed",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "y"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of the other merged cells when the first column is removed",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "x"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the mark of the last cell of a merged cell",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "y"
+          }
+        },
+        {
+          "type": "remove_col",
+          "remove_col": {
+            "key": "z"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of merged cells when a column moves in among them",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "w",
+            "to": 1
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of merged cells when one of their columns moves out",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "move_col",
+          "move_col": {
+            "key": "x",
+            "to": 3
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              },
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              },
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          },
+          {
+            "key": "x",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of merged cells when an erase clears them",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "erase_cells",
+          "erase_cells": {
+            "cells": ["ax", "ay", "az"],
+            "template": {
+              "variant": "text",
+              "value": ""
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep the marks of merged cells when a covered cell gets content",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "set_cell",
+          "set_cell": {
+            "cell": {
+              "key": "ay",
+              "config": {
+                "variant": "text",
+                "value": "New"
+              }
+            }
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": "New"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
+    },
+    {
+      "name": "merge cells, then unmerge one of them",
+      "before": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                }
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "set",
+          "set": {
+            "path": ["rows", "b", "cells", "bx", "merge"],
+            "value": "n"
+          }
+        },
+        {
+          "type": "set",
+          "set": {
+            "path": ["rows", "b", "cells", "by", "merge"],
+            "value": "n"
+          }
+        },
+        {
+          "type": "remove",
+          "remove": {
+            "path": ["rows", "b", "cells", "by"],
+            "key": "merge"
+          }
+        }
+      ],
+      "after": {
+        "rows": [
+          {
+            "key": "a",
+            "size": 36,
+            "cells": [
+              {
+                "key": "ax",
+                "config": {
+                  "variant": "text",
+                  "value": "Fuel"
+                },
+                "merge": "m"
+              },
+              {
+                "key": "ay",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "az",
+                "config": {
+                  "variant": "text",
+                  "value": ""
+                },
+                "merge": "m"
+              },
+              {
+                "key": "aw",
+                "config": {
+                  "variant": "text",
+                  "value": "Ox"
+                }
+              }
+            ]
+          },
+          {
+            "key": "b",
+            "size": 36,
+            "cells": [
+              {
+                "key": "bx",
+                "config": {
+                  "variant": "text",
+                  "value": "1"
+                },
+                "merge": "n"
+              },
+              {
+                "key": "by",
+                "config": {
+                  "variant": "text",
+                  "value": "2"
+                }
+              },
+              {
+                "key": "bz",
+                "config": {
+                  "variant": "text",
+                  "value": "3"
+                }
+              },
+              {
+                "key": "bw",
+                "config": {
+                  "variant": "text",
+                  "value": "4"
+                }
+              }
+            ]
+          }
+        ],
+        "columns": [
+          {
+            "key": "x",
+            "size": 100
+          },
+          {
+            "key": "y",
+            "size": 100
+          },
+          {
+            "key": "z",
+            "size": 100
+          },
+          {
+            "key": "w",
+            "size": 100
+          }
+        ]
+      }
     }
   ]
 }
