@@ -2915,11 +2915,11 @@ describe("log/aether/Log", () => {
     });
 
     it("should select characters from a click to the pointer", () => {
-      const { leaf } = setup(valued("abcdef", "ghij"), NARROW, BARE);
+      const { leaf } = setup(valued("a1c3e5", "g7i9"), NARROW, BARE);
       leaf.render();
       leaf.press(at(leaf, 0, 2), false);
       leaf.drag(at(leaf, 1, 3));
-      expect(selectedText(leaf)).toBe("cdef\nghi");
+      expect(selectedText(leaf)).toBe("c3e5\ng7i");
     });
 
     it("should return to the whole line when a drag comes back to its start", () => {
@@ -2937,7 +2937,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should select whole lines in a drag from a shift-click", () => {
-      const { leaf } = setup(valued("abcdef", "ghij", "klm"), NARROW, {
+      const { leaf } = setup(valued("a1c3e5", "g7i9", "k2m"), NARROW, {
         ...BARE,
         selectionStart: 0,
         selectionEnd: 0,
@@ -2945,7 +2945,7 @@ describe("log/aether/Log", () => {
       leaf.render();
       leaf.press(at(leaf, 1, 2), true);
       leaf.drag(at(leaf, 2, 1));
-      expect(selectedText(leaf)).toBe("abcdef\nghij\nklm");
+      expect(selectedText(leaf)).toBe("a1c3e5\ng7i9\nk2m");
     });
 
     it("should select whole lines on select-all", () => {
@@ -2981,7 +2981,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should start a selection at the oldest line when its start is evicted", () => {
-      const entries = valued("abcdef", "ghijkl", "mnopqr");
+      const entries = valued("a1c3e5", "g7i9k2", "m4o6q8");
       const { leaf, source } = setup(entries, NARROW, {
         ...BARE,
         selectionStart: 0,
@@ -2997,7 +2997,7 @@ describe("log/aether/Log", () => {
         selectionEnd: 1,
         selectionEndChar: 2,
       });
-      expect(leaf.selection().lines.map(({ text }) => text)).toEqual(["ghijkl", "mn"]);
+      expect(leaf.selection().lines.map(({ text }) => text)).toEqual(["g7i9k2", "m4"]);
     });
 
     const copied = (
@@ -3048,10 +3048,10 @@ describe("log/aether/Log", () => {
         selectionEnd: 0,
         selectionEndChar: 4,
       };
-      expect(copied(["abcdef", "ghij", "klmnop"], selection)).toEqual([
-        "ef",
-        "ghij",
-        "kl",
+      expect(copied(["a1c3e5", "g7i9", "k2m4o6"], selection)).toEqual([
+        "e5",
+        "g7i9",
+        "k2",
       ]);
     });
 
@@ -3063,8 +3063,8 @@ describe("log/aether/Log", () => {
         selectionEndChar: 0,
       };
       const shown = { timestampsHidden: false, channelNamesHidden: true };
-      expect(copied(["abcdef", "ghij"], selection, shown)).toHaveLength(1);
-      expect(copied(["abcdef", "ghij"], selection)).toEqual(["cdef"]);
+      expect(copied(["a1c3e5", "g7i9"], selection, shown)).toHaveLength(1);
+      expect(copied(["a1c3e5", "g7i9"], selection)).toEqual(["c3e5"]);
     });
 
     it("should leave out a first line the selection starts past the end of", () => {
@@ -3074,7 +3074,7 @@ describe("log/aether/Log", () => {
         selectionEnd: 1,
         selectionEndChar: 2,
       };
-      expect(copied(["abc", "defg"], selection)).toEqual(["de"]);
+      expect(copied(["a1c", "3e5g"], selection)).toEqual(["3e"]);
     });
 
     it("should keep a blank line of a whole-line selection", () => {
@@ -3096,7 +3096,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should be empty while a drag holds no character", () => {
-      const { leaf } = setup(valued("abc", "defg"), NARROW, BARE);
+      const { leaf } = setup(valued("a1c", "3e5g"), NARROW, BARE);
       leaf.render();
       leaf.press(at(leaf, 0, 10), false);
       expect(leaf.state.selectionEmpty).toBe(false);
@@ -3105,11 +3105,11 @@ describe("log/aether/Log", () => {
       expect(selectedText(leaf)).toBe("");
       leaf.drag(at(leaf, 1, 2));
       expect(leaf.state.selectionEmpty).toBe(false);
-      expect(selectedText(leaf)).toBe("de");
+      expect(selectedText(leaf)).toBe("3e");
     });
 
     it("should be empty once the entries of its characters are evicted", () => {
-      const entries = valued("abc", "defg");
+      const entries = valued("a1c", "3e5g");
       const { leaf, source } = setup(entries, NARROW, {
         ...BARE,
         selectionStart: 0,
@@ -3166,7 +3166,7 @@ describe("log/aether/Log", () => {
     };
 
     it("should draw a selection box behind the selected characters", () => {
-      const boxes = boxesOf(["abcdef", "ghij", "klmnop"], {
+      const boxes = boxesOf(["a1c3e5", "g7i9", "k2m4o6"], {
         selectionStart: 0,
         selectionStartChar: 2,
         selectionEnd: 2,
