@@ -680,8 +680,6 @@ type Table struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the table.
 	Name resource.Name `json:"name" msgpack:"name"`
-	// Gridlines is when the table shows the thin lines between its cells.
-	Gridlines Gridlines `json:"gridlines" msgpack:"gridlines"`
 	// Rows are the table rows in display order, top to bottom.
 	Rows []Row `json:"rows" msgpack:"rows"`
 	// Columns are the table columns in display order, left to right.
@@ -690,6 +688,8 @@ type Table struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the table.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Gridlines is when the table shows the thin lines between its cells.
+	Gridlines Gridlines `json:"gridlines" msgpack:"gridlines"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

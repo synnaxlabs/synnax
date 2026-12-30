@@ -546,19 +546,19 @@ class Symbol(BaseModel):
     Attributes:
         key: Is the unique identifier for this symbol.
         name: Is a human-readable name for the symbol.
+        data: Is the complete symbol specification.
+        group: Is the group the symbol sits in, if any.
         project: Is the project that holds the symbol. Absent when global.
         uses: Are the schematics that use the symbol and that the caller can read,
             filled only when a retrieve request asks for them.
-        data: Is the complete symbol specification.
-        group: Is the group the symbol sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: resource.Name = Field(min_length=1)
-    project: project_.Key | None = None
-    uses: list[resource.ID] | None = None
     data: Spec
     group: group_.Key | None = None
+    project: project_.Key | None = None
+    uses: list[resource.ID] | None = None
 
     @_override
     def __hash__(self) -> int:
