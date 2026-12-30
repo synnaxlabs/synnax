@@ -7,20 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { direction } from "@synnaxlabs/x";
+import type { direction, xy } from "@synnaxlabs/x";
 
 import { Borders } from "@/table/borders";
 import type { RowFormat } from "@/table/format";
 import { Frozen } from "@/table/frozen";
+import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
 import type { Sizes } from "@/table/sizing";
+import type { ScrollSource } from "@/table/surface";
 
 export interface UseDrawnArgs extends Frozen.ConstructArgs {
   formats: RowFormat[];
+  /** The keys of the columns, in order. */
+  columns: string[];
+  merges: Merge.Merges;
   /** The rows and columns that stay in view with no move in progress. */
   frozen: Frozen.Frozen;
   /** The axes on which the table is scrolled. */
   scrolled: Record<direction.Direction, boolean>;
+  scroll: ScrollSource;
+  /** Where the table starts in its container. */
+  offset: xy.XY;
   gridlines: boolean;
   indicators: boolean;
   /** The radius of a round corner, in px. */
@@ -41,6 +49,8 @@ export interface UseDrawnReturn {
   covered: Borders.Covered;
   lefts?: Frozen.Places;
   tops?: Frozen.Places;
+  /** The cells that are part of a merged cell, for each row that has any. */
+  merged: (Merge.DrawnCells | undefined)[];
 }
 
 // The compiler caches no value across a hook, and ties values that share an object to
@@ -50,7 +60,31 @@ const useStrokes = (
   formats: RowFormat[],
   gridlines: boolean,
   indicators: boolean,
-): Borders.Strokes => Borders.construct(formats, { gridlines, indicators });
+  merges: Merge.Merges,
+): Borders.Strokes => Borders.construct(formats, { gridlines, indicators, merges });
+
+const useBottomInsets = (strokes: Borders.Strokes, kept: number): number[][] =>
+  Borders.bottomInsets(strokes, kept);
+
+const useMerged = (
+  rows: RowFormat[],
+  bottomInsets: number[][],
+  args: Omit<Merge.DrawnOfArgs, "bottomInsetOf">,
+): UseDrawnReturn["merged"] => {
+  if (args.merges.size === 0) return [];
+  const insets = new Map(
+    rows.flatMap(({ cells }, y) =>
+      cells.map(({ key }, x) => [key, bottomInsets[y][x]]),
+    ),
+  );
+  const drawn = Merge.drawnOf({
+    ...args,
+    bottomInsetOf: (cell) => insets.get(cell) ?? 0,
+  });
+  return rows.map(({ cells }) =>
+    cells.some(({ key }) => drawn.has(key)) ? drawn : undefined,
+  );
+};
 
 const useCovered = (
   scrolled: UseDrawnArgs["scrolled"],
@@ -67,11 +101,15 @@ const useCovered = (
 export const useDrawn = ({
   sizes: { x: widths, y: heights },
   formats: given,
+  columns,
+  merges,
   frozen: { count: kept },
   count,
   view,
   inset,
   scrolled,
+  scroll,
+  offset,
   gridlines,
   indicators,
   radius,
@@ -92,24 +130,41 @@ export const useDrawn = ({
     inset,
   });
   const covered = useCovered(scrolled, frozen);
-  const still = useStrokes(given, gridlines, indicators);
+  const still = useStrokes(given, gridlines, indicators, merges);
   const isMoving = movedRows != null || movedColumns != null;
+  const { merges: landed = merges, formats: after } = movedRows ?? movedColumns ?? {};
   const formats = isMoving
     ? Move.arrange(given, movedRows).map((row) => ({
         ...row,
-        cells: Move.arrange(row.cells, movedColumns),
+        cells: Move.arrange(row.cells, movedColumns).map(
+          (cell) => after?.get(cell.key) ?? cell,
+        ),
       }))
     : given;
   const strokes = isMoving
-    ? Borders.construct(formats, { gridlines, indicators })
+    ? Borders.construct(formats, { gridlines, indicators, merges: landed })
     : still;
+  // A row keeps its corners and its insets while a move slides it.
+  const corners = Borders.corners(still, { indicators, radius, covered });
+  const bottomInsets = useBottomInsets(still, kept.y);
+  const merged = useMerged(given, bottomInsets, {
+    merges,
+    landed,
+    rows: formats,
+    columns: Move.arrange(columns, movedColumns),
+    sizes,
+    frozen,
+    corners,
+    offset,
+    scroll,
+  });
   return {
     sizes,
     formats,
     strokes: Borders.showEdges(strokes, covered),
-    // A row keeps its corners and its insets while a move slides it.
-    corners: Borders.corners(still, { indicators, radius, covered }),
-    bottomInsets: Borders.bottomInsets(still, kept.y),
+    corners,
+    bottomInsets,
+    merged,
     frozen,
     covered,
     lefts: Frozen.placesOf(

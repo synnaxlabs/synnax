@@ -395,7 +395,7 @@ var _ = Describe("Service", func() {
 				for _, s := range found {
 					Expect(s.DataType).To(Equal(telem.Float64T))
 					Expect(s.Accepts).To(Equal(config.AnalogTypes()))
-					Expect(s.AnyKind).To(BeTrue())
+					Expect(s.Misfit).To(Equal(config.MisfitKeep))
 				}
 			},
 		)

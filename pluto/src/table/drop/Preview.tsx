@@ -12,6 +12,7 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { planOf, type PlanOptions } from "@/table/drop/plan";
+import { Merge } from "@/table/merge";
 import { Preview as Base } from "@/table/preview";
 import { useCurrent } from "@/table/queries";
 import { sizesOf } from "@/table/sizing";
@@ -42,7 +43,13 @@ export const Preview = ({
   });
   return (
     <Base.Cells
-      cells={cells.map(({ x, y, label }) => ({ x, y, labels: [{ text: label }] }))}
+      cells={cells.map(({ x, y, key, label }) => ({
+        x,
+        y,
+        key,
+        labels: [{ text: label }],
+      }))}
+      merges={Merge.mergesOf(grown)}
       sizes={sizes}
       at={at}
     />

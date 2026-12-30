@@ -10,7 +10,6 @@
 #pragma once
 
 #include <algorithm>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -128,26 +127,25 @@ class WriteTaskSink final : public common::Sink {
     /// @brief the arrival times of the next write.
     pipeline::ArrivalTimes times;
 
-    /// @brief claims each output of the task by its slave and address. It claims all of
-    /// them or none.
+    /// @brief claims each output of the task by its slave and address.
     x::errors::Error claim_outputs() {
-        std::vector<std::unique_ptr<common::Holders::Claim>> taken;
+        std::vector<common::OutputClaims::Output> outs;
+        outs.reserve(this->cfg.outputs.size());
         for (const auto &out: this->cfg.outputs) {
             const auto address = telem::format_index_sub_index(
                 out->entry.index,
                 out->entry.sub_index
             );
-            auto [claims, err] = this->outputs.claim(
-                this->task,
-                out->slave.value().to_string(),
-                out->slave_name,
-                {{.key = address, .name = "entry " + address}}
-            );
-            if (err) return err;
-            std::ranges::move(claims, std::back_inserter(taken));
+            outs.push_back({
+                .serial = out->slave.value().to_string(),
+                .device = out->slave_name,
+                .key = address,
+                .name = "entry " + address,
+            });
         }
+        auto [taken, err] = this->outputs.claim(this->task, outs);
         this->claims = std::move(taken);
-        return x::errors::NIL;
+        return err;
     }
 
     /// @brief finds the slaves on the bus and opens the writer of the outputs.

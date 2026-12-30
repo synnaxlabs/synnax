@@ -79,7 +79,7 @@ const blankCell = (): Cell =>
 const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
 const CONFIG_FIELD = "config";
-const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders", "align"]);
+const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders", "align", "merge"]);
 
 // A path into the rows goes into the config or format of one cell. The result targets
 // the cell.
