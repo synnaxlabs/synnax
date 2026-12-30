@@ -31,18 +31,22 @@ export const chooseTime = async (kind: string): Promise<void> => {
   fireEvent.click(await screen.findByText(kind));
 };
 
-/** Types a time into a time field, such as the one that says "Set a start time". */
+/**
+ * Types a time, or text such as "3s", into a time field, such as the one that says "Set
+ * a start time".
+ */
 export const typeTime = async (
   trigger: HTMLElement,
-  time: TimeStamp,
+  time: TimeStamp | string,
 ): Promise<void> => {
+  const value = typeof time === "string" ? time : time.toPreciseString("local");
   fireEvent.click(trigger);
   const field = await waitFor(() => {
     const { activeElement } = document;
     if (!(activeElement instanceof HTMLInputElement)) throw new Error("no time field");
     return activeElement;
   });
-  fireEvent.change(field, { target: { value: time.toPreciseString("local") } });
+  fireEvent.change(field, { target: { value } });
   fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
 };
 

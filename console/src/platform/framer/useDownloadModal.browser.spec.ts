@@ -202,9 +202,7 @@ describe("useDownloadModal", () => {
     it("should take a length of the last time that is typed", async () => {
       const { ch } = await createTestSavedData(client);
       await open({ channels: [ch.key] });
-      const field = screen.getByPlaceholderText("Other");
-      fireEvent.change(field, { target: { value: "3s" } });
-      fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
+      await typeTime(findButton("Other"), "3s");
       expect(await downloadSamples()).toEqual([8, 9, 10]);
     });
 
@@ -420,9 +418,13 @@ describe("useDownloadModal", () => {
     it("should still download when it cannot read what is saved", async () => {
       const { ch, between } = await createTestSavedData(client);
       let fails = true;
+      // The list of channels asks for the sizes of all, with no keys.
       failRequests(
         client,
-        (target) => fails && target === "/frame/disk-usage",
+        (target, req) =>
+          fails &&
+          target === "/frame/disk-usage" &&
+          (req as framer.DiskUsageRequest).keys.length > 0,
         new Error("the records are gone"),
       );
       await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
