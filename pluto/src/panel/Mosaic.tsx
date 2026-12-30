@@ -70,7 +70,7 @@ export interface MosaicProps extends Omit<
   onCreateTab?: () => panel.NewTab | undefined;
   /**
    * Resolves the key of a dropped tab-create item to the tab it opens. A promise defers
-   * the open until it settles, so the tab can wait on a document it creates.
+   * the open until it settles. A throw or a rejection refuses the drop and shows why.
    */
   resolveDroppedTab?: (
     key: string,

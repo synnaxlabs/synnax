@@ -9,7 +9,7 @@
 
 import "@/feature/panel/Mosaic.css";
 
-import { NotFoundError, panel, resource } from "@synnaxlabs/client";
+import { NotFoundError, panel } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -243,11 +243,8 @@ type ResolveDroppedTab = NonNullable<Panel.MosaicProps["resolveDroppedTab"]>;
 // A dropped key is a resource to open, or a line plot to create from dragged channels.
 const useResolveDroppedTab = (): ResolveDroppedTab => {
   const resolvePlot = LinePlot.useResolveCreateHaulKey();
-  return (raw) => {
-    const parsed = resource.idZ.safeParse(raw);
-    if (parsed.success) return { variant: "resource", resource: parsed.data };
-    return resolvePlot(raw);
-  };
+  const resolveResource = PlatformPanel.useResolveHaulKey();
+  return (key) => resolvePlot(key) ?? resolveResource(key);
 };
 
 // Same principle as the no-panel state: the watermark plus a link that opens a

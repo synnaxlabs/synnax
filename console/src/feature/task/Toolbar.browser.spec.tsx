@@ -27,6 +27,7 @@ import {
 } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
+  createPanelProject,
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
@@ -70,6 +71,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
+import { Panel } from "@/platform/panel";
 import {
   awaitCommand,
   awaitTaskResourceTab,
@@ -78,6 +80,7 @@ import {
   createTaskStatus,
 } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 import {
   awaitTextEditing,
   CaptureStatuses,
@@ -101,6 +104,7 @@ interface CreateTaskOptions {
   running?: boolean;
   type?: string;
   drifted?: boolean;
+  project?: project.Key;
 }
 
 const createdTasks: task.Key[] = [];
@@ -150,6 +154,7 @@ const createTask = async ({
   running,
   type = NI.Task.ANALOG_READ_TYPE,
   drifted,
+  project,
 }: CreateTaskOptions = {}) => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
   createdRacks.push(rack.key);
@@ -157,6 +162,7 @@ const createTask = async ({
     name: uniqueName("task"),
     type,
     config,
+    project,
   });
   createdTasks.push(t.key);
   testTasks.push(t.key);
@@ -271,7 +277,7 @@ const renderToolbar = async ({
           <Task.RegistryProvider registry={Task.REGISTRY}>
             <HaulProvider>
               {Task.TOOLBAR.content}
-              {layout && <ProbeMosaic types={["task", "arc"]} />}
+              {layout && <ProbeMosaic types={["task", "arc"]} tabs={Task.TABS} />}
             </HaulProvider>
             <Modals.Stack />
             {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
@@ -280,9 +286,9 @@ const renderToolbar = async ({
       </Analytics.Provider>
     </Synnax.TestProvider>
   );
-  const { rerender } = render(withStatus(), { wrapper });
-  // The layout suspends while it loads the selected panel.
-  if (layout) await act(async () => {});
+  // The layout suspends while it loads the selected panel, so the act that renders it
+  // must be awaited.
+  const { rerender } = await act(async () => render(withStatus(), { wrapper }));
   const setStatus = (next: connection.Status) => rerender(withStatus(next));
   return { created, store, setStatus };
 };
@@ -719,6 +725,24 @@ describe("task/Toolbar", () => {
     const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
     await userEvent.dragAndDrop(screen.getByText(t.name), leaf);
     expect(await awaitTaskResourceTab(created)).toBe(t.key);
+  });
+
+  it("refuses to open a task of another project dropped on the layout", async () => {
+    const owner = await createPanelProject(client);
+    const t = await createTask({ project: owner });
+    const onStatuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
+    const { created, store } = await renderToolbar({ layout: true, onStatuses });
+    await screen.findByText(t.name);
+    const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
+    await userEvent.dragAndDrop(screen.getByText(t.name), leaf);
+    await waitFor(() => expect(onStatuses.mock.lastCall?.[0]).toHaveLength(1));
+    expect(onStatuses.mock.lastCall?.[0][0]).toMatchObject({
+      message: "Failed to open tab",
+      description: Panel.OTHER_PROJECT,
+    });
+    expect(await tabCount(created)).toBe(0);
+    expect(Session.Panel.selectSelectedTabs(store.getState())).toEqual([]);
+    expect(Session.Project.selectSelected(store.getState())).toBe(created.project);
   });
 
   describe("start of a task that was never deployed", () => {
