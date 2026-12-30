@@ -185,10 +185,10 @@ export class TimeStamp
     const zone = timeZone === "UTC" ? "UTC" : undefined;
     const month = date.toLocaleString("default", { month: "short", timeZone: zone });
     const day = date.toLocaleString("default", { day: "numeric", timeZone: zone });
+    const text = `${month} ${day}`;
+    if (now == null) return text;
     const year = this.yearIn(timeZone);
-    if (now == null || year === new TimeStamp(now).yearIn(timeZone))
-      return `${month} ${day}`;
-    return `${month} ${day}, ${year}`;
+    return year === new TimeStamp(now).yearIn(timeZone) ? text : `${text}, ${year}`;
   }
 
   /** @returns The UTC offset for the time zone of the machine. */
@@ -481,11 +481,11 @@ export class TimeStamp
   }
 
   /**
-   * @returns the timestamp formatted per format, defaulting to ISO in UTC. When `now` is
-   * given, "date", "dateTime", and "preciseDate" show the year of a timestamp in another
-   * year than `now`.
+   * @param now - Adds the year to "date", "dateTime", and "preciseDate" when the
+   * timestamp is in another year than now.
+   * @returns the timestamp formatted per format, defaulting to ISO in UTC.
    *
-   * @example ts.toString("dateTime", "local", TimeStamp.now()) // => "Dec 9, 2025 10:00:00"
+   * @example ts.toString("dateTime", "local", now) // => "Dec 9, 2025 10:00:00"
    */
   override toString(
     format: TimestampFormat = "ISO",

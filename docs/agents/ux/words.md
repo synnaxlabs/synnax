@@ -41,8 +41,8 @@
     ahead), In progress has a start and no end, and Completed has both. Never say
     "Ongoing".
   - A time range shows the year of each date that is not in this year: "Dec 30, 2025
-    18:00:00 → Jan 2 10:00:00". Where space is short, the name of the range and its
-    labels give way, never the time.
+    18:00:00 → Jan 2 10:00:00". In a range picker that runs short, the labels give way
+    first, then the name, never the time.
   - The plot menu says "Isolate", not "Show only". It never says "this channel", and it
     says "in this range", not the range name.
   - The overview action that completes a range is "Stop", never "Complete".

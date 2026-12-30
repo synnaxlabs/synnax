@@ -33,7 +33,7 @@ const LARGEST_FIRST = compare.reverse(
 );
 
 const describeSpan = ({ start, end }: TimeRange, now: TimeStamp): string => {
-  const [first, last] = [start, end].map((t) => t.toString("date", "local", now));
+  const [first, last] = [start, end].map((t) => Telem.Text.formatDate(t, now));
   return first === last ? `on ${first}` : `from ${first} to ${last}`;
 };
 
