@@ -23,16 +23,3 @@
 :has(> .console-port-input) {
     --pluto-control-width: fit-content;
 }
-
-/* A message stays on one line and ends under the end of the input. It runs under the
-   field before the port, so it never widens the port or moves the fields below. */
-:has(> .console-port-input) ~ .lyra-input-help-text {
-    display: flex;
-    justify-content: flex-end;
-    contain: inline-size;
-    box-sizing: border-box;
-    min-width: 100%;
-    margin-left: 0;
-    padding-right: 1rem;
-    white-space: nowrap;
-}

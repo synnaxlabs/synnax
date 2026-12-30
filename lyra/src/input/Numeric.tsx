@@ -82,6 +82,12 @@ export interface NumericProps
    * when the units do not convert, a typed value with a unit reverts.
    */
   unit?: string;
+  /**
+   * Marks an input that is narrower than its messages and ends its row, such as a port.
+   * A message stays on one line and runs under the field before it, so it never widens
+   * the input.
+   */
+  short?: boolean;
 }
 
 /**
@@ -116,6 +122,7 @@ export const Numeric = ({
   emptyValue,
   onClear,
   unit,
+  short = false,
   ...rest
 }: NumericProps): ReactElement => {
   // An absent value renders empty, so the placeholder reads as the unset state.
@@ -209,7 +216,11 @@ export const Numeric = ({
       type="text"
       variant={variant}
       preview={preview}
-      className={CSS.cls(CSS.BM("input", "numeric"), className)}
+      className={CSS.cls(
+        CSS.BM("input", "numeric"),
+        short && CSS.M("short"),
+        className,
+      )}
       value={value_}
       onChange={handleChange}
       disabled={disabled}

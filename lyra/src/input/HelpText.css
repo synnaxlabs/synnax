@@ -19,3 +19,15 @@
 .lyra-input__checkbox + .lyra-input-help-text {
     margin-left: 0;
 }
+
+/* A short input ends its row. Its message ends under the end of the input, and runs under
+   the field before it. */
+.lyra-input__container:has(> .lyra-input.lyra--short) ~ .lyra-input-help-text {
+    justify-content: flex-end;
+    contain: inline-size;
+    box-sizing: border-box;
+    min-width: 100%;
+    margin-left: 0;
+    padding-right: 1rem;
+    white-space: nowrap;
+}

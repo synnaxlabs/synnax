@@ -31,7 +31,7 @@ const ANY_BOUNDS = { lower: 0, upper: BOUNDS.upper };
 
 export interface PortInputProps extends Omit<
   Input.NumericProps,
-  "bounds" | "integer" | "showDragHandle" | "emptyValue"
+  "bounds" | "integer" | "short" | "showDragHandle" | "emptyValue"
 > {
   /**
    * Whether port 0 means any port, which the operating system picks. The input then
@@ -58,6 +58,7 @@ export const PortInput = ({
     bounds={any ? ANY_BOUNDS : BOUNDS}
     emptyValue={any ? 0 : emptyValue}
     integer
+    short
     {...rest}
   />
 );
