@@ -58,6 +58,8 @@ const CONNECTED: connection.Status = {
 };
 const REASON = ".pluto-problem-reason";
 const TIMEOUT = { timeout: 5000 };
+// Keeps the one sample of a test source fresh, however slow the machine is.
+const NEVER_STALE = TimeSpan.HOUR.nanoseconds;
 const RED = color.construct("#ff0000");
 
 type CellInput = z.input<typeof table.cellConfigZ>;
@@ -235,9 +237,13 @@ const setup = async (
       await expect.poll(() => causes.length, TIMEOUT).toBe(count),
     focus: async (...keys: string[]) =>
       await rerender(view(keys.length === 0 ? null : new Set(keys))),
-    send: async (channel: channel.Key, sample: number) => {
+    /** Sends a sample from the given time, or from now. */
+    send: async (channel: channel.Key, sample: number, end?: TimeStamp) => {
       await expect.poll(() => sources.has(channel)).toBe(true);
-      await act(async () => sources.get(channel)?.setValue(sample));
+      const source = sources.get(channel);
+      assertDefined(source);
+      source.end = end;
+      await act(async () => source.setValue(sample));
     },
     fadedValues,
     read,
@@ -260,10 +266,12 @@ describe("problems of a table", () => {
     it("should show under the pointer, and only for a cell with a problem", async () => {
       const [lost, live] = [await createChannel(), await createChannel()];
       const writer = await createFailedTask(lost);
+      // The one sample of the live cell stays fresh, however slow the pointer is.
+      const stalenessTimeout = TimeSpan.HOUR.nanoseconds;
       const s = await setup(
         {
           lost: { variant: "readout", channel: lost.key },
-          live: { variant: "readout", channel: live.key },
+          live: { variant: "readout", channel: live.key, stalenessTimeout },
           name: { variant: "text", value: "Pressure" },
         },
         { values: { [live.key]: 1 } },
@@ -301,13 +309,15 @@ describe("problems of a table", () => {
 
     it("should come to a cell that loses its data under the pointer", async () => {
       const { key: channel } = await createChannel();
-      const stalenessTimeout = TimeSpan.SECOND.nanoseconds;
       const s = await setup(
-        { cell: { variant: "readout", channel, stalenessTimeout } },
+        { cell: { variant: "readout", channel, stalenessTimeout: NEVER_STALE } },
         { values: { [channel]: 1 } },
       );
       await userEvent.hover(s.cell("cell"));
       expect(reasons()).toEqual([]);
+      // This sample goes stale a moment after it arrives.
+      const almostStale = TimeSpan.HOUR.sub(TimeSpan.milliseconds(100));
+      await s.send(channel, 1, TimeStamp.now().sub(almostStale));
       await expect.poll(reasons, TIMEOUT).toHaveLength(1);
       await s.send(channel, 2);
       await expect.poll(reasons, TIMEOUT).toEqual([]);
@@ -381,7 +391,12 @@ describe("problems of a table", () => {
       ]);
       const s = await setup(
         {
-          name: { variant: "readout", channel: live.key, enumeration },
+          name: {
+            variant: "readout",
+            channel: live.key,
+            enumeration,
+            stalenessTimeout: NEVER_STALE,
+          },
           lost: { variant: "readout", channel: lost.key },
         },
         { values: { [live.key]: 1 }, size: 80 },
@@ -404,14 +419,22 @@ describe("problems of a table", () => {
         ],
         smooth: false,
       };
+      const stalenessTimeout = NEVER_STALE;
       return await setup(
         {
-          a: { variant: "readout", channel: a.key },
-          b: { variant: "readout", channel: b.key, units: "psi", redline },
+          a: { variant: "readout", channel: a.key, stalenessTimeout },
+          b: {
+            variant: "readout",
+            channel: b.key,
+            units: "psi",
+            redline,
+            stalenessTimeout,
+          },
           valve: {
             variant: "switch",
             commandChannel: command.key,
             stateChannel: c.key,
+            stalenessTimeout,
           },
           label: { variant: "text", value: "Pressure" },
         },
@@ -500,15 +523,13 @@ describe("problems of a table", () => {
         enumeration,
       },
     };
-    const read = async (explains: boolean): Promise<string[]> => {
-      const s = await setup(cells, { explains, size: 180 });
-      await rest(1500);
-      if (explains) expect(s.causes()[0].parts).toHaveLength(5);
-      return s.read.toSorted();
-    };
-    const before = await read(false);
-    expect(before.length).toBeGreaterThan(5);
-    expect(await read(true)).toEqual(before);
+    const plain = await setup(cells, { explains: false, size: 180 });
+    const explained = await setup(cells, { size: 180 });
+    // The causes name a cell only after it started its reads. The plain table mounted
+    // before, so its reads are complete too.
+    await expect.poll(() => explained.causes()[0]?.parts, TIMEOUT).toHaveLength(5);
+    expect(plain.read.length).toBeGreaterThan(5);
+    expect(explained.read.toSorted()).toEqual(plain.read.toSorted());
   });
 
   it("should say nothing about a cell out of view whose data arrives", async () => {
@@ -550,7 +571,7 @@ describe("problems of a table", () => {
         Object.fromEntries(
           channels.map(({ key }) => [
             String(key),
-            { variant: "readout", channel: key },
+            { variant: "readout", channel: key, stalenessTimeout: NEVER_STALE },
           ]),
         ),
         { viewer, values: Object.fromEntries(channels.map(({ key }) => [key, 1])) },

@@ -57,6 +57,8 @@ export const useOpenPending = (): void => {
       dispatch(Drift.setWindowMinimized({ value: false }));
       dispatch(Drift.focusWindow({}));
       openTab({ variant: "resource", resource: pending.resource });
+      // The change of project already changed the page, so the tab needs no flash.
+      dispatch(Session.Panel.endFlash({}));
     },
     [client, pending, ready, selected],
   );

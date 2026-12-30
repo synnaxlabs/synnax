@@ -10,7 +10,6 @@
 import type { channel, scale } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive } from "@synnaxlabs/x";
@@ -119,13 +118,10 @@ export const ChannelSelect = ({
       }
       filter={isOpen}
       footer={
-        <>
-          <Menu.Divider />
-          <Select.Item<channel.Key> itemKey={NEW} textValue="New channel">
-            <Icon.Add />
-            New channel
-          </Select.Item>
-        </>
+        <Select.Item<channel.Key> itemKey={NEW} textValue="New channel">
+          <Icon.Add />
+          New channel
+        </Select.Item>
       }
     />
   );

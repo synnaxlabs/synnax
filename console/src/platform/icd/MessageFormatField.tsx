@@ -11,7 +11,6 @@ import "@/platform/icd/MessageFormatField.css";
 
 import type { icd } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useInitializerRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -261,7 +260,6 @@ export const MessageFormatField = ({
           footer={
             (creates.length > 0 || onClear != null) && (
               <>
-                <Divider.Divider x />
                 {creates.map((format) => (
                   <Select.Item
                     key={format}
