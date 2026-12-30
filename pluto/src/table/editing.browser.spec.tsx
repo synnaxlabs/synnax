@@ -80,19 +80,24 @@ interface SetupOptions extends Partial<Table.TableProps> {
   a1?: Table.Cell.Config;
   /** Takes the place of the readout in b1. Its channels then hold no value. */
   b1?: Table.Cell.Config;
+  /** The value of the channel. Every readout then shows it. */
+  reading?: number;
+  count?: number;
   /** The size of the tab. A small one shows only a part of the table. */
   view?: dimensions.Dimensions;
 }
 
 const READOUT = [Table.Cell.createHaulItem("readout")];
 
-// Three rows of text, two of readouts in the last column: a1 b1, a2 b2, a3 b3.
+// Rows of a text and a readout, three by default: a1 b1, a2 b2, a3 b3.
 const setup = async ({
   start = [],
   items = READOUT,
   channel = 0,
   a1,
   b1,
+  reading,
+  count = 3,
   view = { width: 600, height: 400 },
   ...props
 }: SetupOptions = {}) => {
@@ -100,7 +105,7 @@ const setup = async ({
   const { key } = await client.tables.create({
     project: project.key,
     name: "editing",
-    rows: [1, 2, 3].map((row) => ({
+    rows: Array.from({ length: count }, (_, y) => y + 1).map((row) => ({
       key: `r${row}`,
       size: 40,
       cells: [
@@ -117,13 +122,14 @@ const setup = async ({
               : {
                   variant: "readout",
                   units: `u${row}`,
-                  channel: row === 1 ? channel : 0,
+                  channel: reading != null || row === 1 ? channel : 0,
                 },
         },
       ],
     })),
     columns: [{ size: 100 }, { size: 100 }],
   });
+  const values = reading == null ? {} : { [channel]: reading };
   const Synnax = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
@@ -133,7 +139,8 @@ const setup = async ({
       ...stateIndicator.REGISTRY,
     },
     // The other cells look their channels up in the Core.
-    telemFactories: b1 == null ? [] : [TelemTest.createChannels().factory],
+    telemFactories:
+      b1 == null && reading == null ? [] : [TelemTest.createChannels(values).factory],
     renderContext: canvasTest.record(),
   });
   const onSelectionChange = vi.fn<(cells: string[]) => void>();
@@ -469,6 +476,25 @@ describe("Table editing", () => {
       await expect.poll(async () => await weights(stored)).toEqual([600, label]);
       expect(await stored("b1")).toEqual(before);
     });
+  });
+
+  it("should copy the values of selected readouts out of view in a large table", async () => {
+    const { key: channel } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    const copied = Array.from({ length: 60 }, (_, y) => y + 1);
+    const start = copied.flatMap((row) => [`a${row}`, `b${row}`]);
+    await setup({ channel, reading: 12.5, count: 1300, start });
+    const copy = (): string[] => {
+      const clipboardData = new DataTransfer();
+      const init = { clipboardData, bubbles: true, cancelable: true };
+      cellOf("a1").dispatchEvent(new ClipboardEvent("copy", init));
+      return clipboardData.getData("text/plain").split("\n");
+    };
+    const lines = copied.map((row) => `text ${row}\t12.50`);
+    await expect.poll(copy, { timeout: 5000 }).toEqual(lines);
   });
 
   describe("in a view smaller than the table", () => {
