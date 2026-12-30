@@ -1114,6 +1114,27 @@ describe("Feed", () => {
       expect(onA).toHaveBeenCalledOnce();
     });
 
+    it("should not read a channel again when only its samples changed", async () => {
+      const core = createCore();
+      const lookup = vi.fn(core.retrieveChannels);
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const { key } = core.data[0];
+      const sub = direct.subscribe(raw([key], dynamicWindow(TimeSpan.minutes(1))));
+      const handler = vi.fn();
+      direct.onHistoryChange(key, handler);
+      try {
+        await streaming(core);
+        // An edited calculation changes its whole history, and keeps its unit.
+        core.rewrite(key, TimeRange.MAX, 1);
+        await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+        expect(lookup.mock.calls.some(([, options]) => options?.refresh === true)).toBe(
+          false,
+        );
+      } finally {
+        sub.close();
+      }
+    });
+
     it("should call the handler after a reconnect", async () => {
       const core = createCore();
       await using direct = core.openFeed(OPTIONS);

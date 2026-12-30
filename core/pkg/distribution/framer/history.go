@@ -27,6 +27,9 @@ type HistoryChange struct {
 	Key channel.Key `json:"key"`
 	// TimeRange holds every sample that the change added or removed.
 	TimeRange telem.TimeRange `json:"time_range"`
+	// UnitChanged is true when the channel got another unit, or a unit of it got
+	// another label. A reader then asks for the unit of the channel again.
+	UnitChanged bool `json:"unit_changed"`
 }
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored

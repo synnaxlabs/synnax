@@ -683,7 +683,7 @@ var _ = Describe("History", func() {
 					return err
 				})).To(Succeed())
 				Expect(next()).To(Equal(distframer.HistoryChange{
-					Key: key, TimeRange: telem.TimeRangeMax,
+					Key: key, TimeRange: telem.TimeRangeMax, UnitChanged: true,
 				}))
 			},
 			Entry(
