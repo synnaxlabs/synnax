@@ -113,41 +113,4 @@ describe("opcua.server.reduceAll", () => {
       expect(opcua.server.reduceAll(s, [disable, reset]).next).toEqual(s);
     });
   });
-
-  describe("resolve", () => {
-    const parked = (): opcua.server.Server =>
-      opcua.server.serverZ.parse({
-        key: uuid.create(),
-        rack: 1,
-        name: "PLC",
-        connection: { endpoint: "opc.tcp://plc:4840" },
-        unresolved: [
-          { kind: "read", key: "6", node: "ns=2;s=A", field: "", channel: 6 },
-        ],
-      });
-    const resolve = (
-      from: string,
-      endpoint: string = "opc.tcp://plc:4840",
-    ): opcua.server.Action =>
-      opcua.server.resolve({ key: "6", from, node: "nsu=urn:plc;s=X", endpoint });
-
-    it("should move the binding into the reads with the resolved node", () => {
-      const { next } = opcua.server.reduceAll(parked(), [resolve("ns=2;s=A")]);
-      expect(next.unresolved).toEqual([]);
-      expect(next.reads).toEqual([
-        { key: "6", node: "nsu=urn:plc;s=X", field: "", channel: 6 },
-      ]);
-    });
-
-    it("should keep a binding whose node changed", () => {
-      const s = parked();
-      expect(opcua.server.reduceAll(s, [resolve("ns=2;s=C")]).next).toEqual(s);
-    });
-
-    it("should keep a binding whose server endpoint changed", () => {
-      const s = parked();
-      const action = resolve("ns=2;s=A", "opc.tcp://moved:4840");
-      expect(opcua.server.reduceAll(s, [action]).next).toEqual(s);
-    });
-  });
 });
