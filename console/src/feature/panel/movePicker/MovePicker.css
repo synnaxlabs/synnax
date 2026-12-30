@@ -9,8 +9,9 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The list brings its own inset, so the body adds none. */
+/* The list and its divider bring their own spacing, so the body adds none. */
 .console-panel-move-picker .lyra-modal__body {
+    gap: 0;
     padding: 0;
 }
 
@@ -27,5 +28,6 @@
 
 .console-panel-move-picker__new {
     flex-shrink: 0;
+    width: auto;
     margin: 0 1rem 1rem;
 }
