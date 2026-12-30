@@ -179,6 +179,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Registry, error) {
 	}
 	r.disconnects = []observe.Disconnect{
 		cfg.Range.OnAction(r.onRange),
+		cfg.DB.Observe().OnChange(r.onCommit),
 		cfg.Pair.Actions().OnChange(r.onPair),
 		cfg.Task.Observe().OnChange(r.onTask),
 	}
@@ -321,6 +322,17 @@ func (r *Registry) onPair(
 }
 
 // onTask ends the progress of each deleted task.
+// onCommit drops the ranges that c deleted here. They stay on the other Core.
+func (r *Registry) onCommit(_ context.Context, c gorp.Commit) {
+	for ch := range r.cfg.Range.Changes(c) {
+		if ch.Kind == gorp.ChangeDelete {
+			for _, p := range r.all() {
+				p.drop(ch.Key)
+			}
+		}
+	}
+}
+
 func (r *Registry) onTask(
 	_ context.Context,
 	changes gorp.TxReader[task.Key, *task.Task],

@@ -813,6 +813,25 @@ var _ = Describe("Ranges", func() {
 			Expect(b.registry.Refused(b.there.ClusterKey)).To(BeZero())
 			Expect(b.progress(ctx)).To(HaveField("Variant", status.VariantInfo))
 		})
+		It("Should forget a refused range that a person deletes here", func(
+			ctx SpecContext,
+		) {
+			// An older release stored it.
+			bad := ranger.Range{
+				Key: uuid.New(), Name: "No start", TimeRange: seconds(0, 20),
+			}
+			Expect(gorp.NewCreate[ranger.Key, *ranger.Range]().
+				Entry(&bad).
+				Exec(ctx, b.here.DB)).To(Succeed())
+			b.start(ctx, 0)
+			Eventually(b.registry.Refused).WithArguments(b.there.ClusterKey).
+				WithTimeout(arrival).
+				Should(Equal(1))
+			deleteRange(ctx, b.here, bad.Key)
+			Expect(b.registry.Refused(b.there.ClusterKey)).To(BeZero())
+			b.settled(ctx)
+			Expect(b.progress(ctx)).To(HaveField("Variant", status.VariantInfo))
+		})
 		It("Should name five refused ranges, and count the others", func(
 			ctx SpecContext,
 		) {

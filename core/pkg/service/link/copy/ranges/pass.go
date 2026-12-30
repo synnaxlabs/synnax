@@ -130,6 +130,9 @@ func send(
 	if err := s.readHere(ctx); err != nil {
 		return nil, err
 	}
+	if len(s.here) == 0 {
+		return nil, nil
+	}
 	if err := s.readThere(ctx); err != nil {
 		return nil, err
 	}

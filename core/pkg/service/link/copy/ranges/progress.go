@@ -158,6 +158,28 @@ func (p *progress) change(key ranger.Key) {
 	poke(p.wake)
 }
 
+// drop forgets the range with key, which a person deleted here. If a pass is sending
+// it,
+// one more pass finds it gone.
+func (p *progress) drop(key ranger.Key) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	isSending := p.sending != nil &&
+		(p.sending.added.Contains(key) || p.sending.changed.Contains(key))
+	if !isSending && !p.added.Contains(key) && !p.changed.Contains(key) {
+		return
+	}
+	p.added.Remove(key)
+	p.changed.Remove(key)
+	p.doubted.Remove(key)
+	delete(p.refused, key)
+	if isSending {
+		p.changed.Add(key)
+		poke(p.wake)
+	}
+	p.markLocked()
+}
+
 // claim makes the task of t that of the progress. The progress starts again from
 // nothing when a person deleted its status, and when it is that of another task.
 func (p *progress) claim(ctx context.Context, t Target) error {
