@@ -761,7 +761,7 @@ var _ = Describe("Service", func() {
 		})
 		changePassword := func(ctx SpecContext) {
 			GinkgoHelper()
-			changed := hash(pw, "another-password")
+			changed := hash(ctx, pw, "another-password")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return pw.NewWriter(tx).SetHash(ctx, alice, changed)
 			})).To(Succeed())
