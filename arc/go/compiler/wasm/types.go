@@ -128,9 +128,8 @@ func binaryOpcode(op string, t types.Type) (Opcode, error) {
 	}
 	is64bit := t.Is64Bit()
 	if t.IsFloat() {
-		// Float modulo would need a host function call.
 		if op == "%" {
-			return 0, errors.New("float modulo not yet implemented")
+			return 0, errors.New("WASM has no float modulo")
 		}
 		return pickOpcode(is64bit, ops.f32, ops.f64), nil
 	}

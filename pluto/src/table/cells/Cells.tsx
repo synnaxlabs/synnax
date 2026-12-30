@@ -13,12 +13,13 @@ import type { table } from "@synnaxlabs/client";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, type box, color } from "@synnaxlabs/x";
+import { type border, box, color, location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { Content } from "@/table/cells/Cell";
 import { useEditable } from "@/table/cells/editable";
+import { FLEX, middleOf } from "@/table/cells/place";
 
 /** What the table gives the content of a cell, beside its config. */
 export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
@@ -31,6 +32,11 @@ export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
   borderRadius?: border.CrudeRadius;
   /** The color behind the content. */
   fill?: color.Color;
+  /**
+   * Where the content goes, or undefined for its default place. A control fills its
+   * cell instead.
+   */
+  align?: location.XY;
   /** The height that the line on the bottom edge takes from the cell. */
   bottomInset?: number;
   onChange: (config: C) => void;
@@ -43,9 +49,10 @@ export const Text = ({
   cellKey,
   onChange,
   value,
-  align,
   level,
   weight,
+  box: b,
+  align: place = location.CENTER,
   fill,
   textColor,
 }: VariantProps<table.TextCellConfig>): ReactElement => {
@@ -54,8 +61,20 @@ export const Text = ({
   const t = Theming.use();
   const text = resolve(textColor) ?? theme.textOn(t, t.colors.text, fill);
   const handleValueChange = (value: string) =>
-    onChange({ variant: "text", value, level, weight, align, textColor });
-  const editableStyle = { justifyContent: align };
+    onChange({ variant: "text", value, level, weight, textColor });
+  const { size, lineHeight } = t.typography[level];
+  const { base } = t.sizes;
+  const height = box.height(b);
+  const middle = middleOf(t, { place, height, size: size * base });
+  // The first line of text at the top, or the last one at the bottom, is level with a
+  // number there.
+  const inset = Math.min(middle, height - middle) - (lineHeight * base) / 2;
+  const editableStyle = {
+    justifyContent: FLEX[place.x],
+    alignItems: FLEX[place.y],
+    textAlign: place.x,
+    paddingBlock: place.y === "center" ? 0 : Math.max(0, inset),
+  };
   return (
     <Content kind="text">
       <BaseText.Editable

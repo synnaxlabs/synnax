@@ -17,6 +17,11 @@
   it and puts back the stored value.
 - Dialogs, drawers, and dropdown lists set `overscroll-behavior: contain`.
 - An empty state has one primary action, named as a verb and a noun ("Create channel").
+- An open that lands on the tab already in focus changes nothing, so the tab and the
+  frame of its split flash once: a primary fill and line on the tab, and a 1 px primary
+  line at 40% on the frame. A click that changes the page, such as one that brings a tab
+  to the front, never flashes, and neither does the second click of a double click.
+  Rejected: the tab alone, the frame alone, and a glow on the frame.
 
 ## Text selection
 

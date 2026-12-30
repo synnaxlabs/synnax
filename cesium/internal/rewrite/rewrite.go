@@ -42,8 +42,8 @@ const (
 	// sampled is the number of blocks that a try packs in memory first.
 	sampled = 64
 	// growth is the number of seconds in which the grown part of the limits encodes the
-	// segments that wait, and maxGrowth the most times that the limits grow.
-	growth, maxGrowth = 1024, 4
+	// segments that wait.
+	growth = 1024
 	// maxExcess is the most segments that get a Kept mark between two copies.
 	maxExcess = 1024
 )
@@ -261,10 +261,11 @@ func (c *Compactor) turn(ctx context.Context) (bool, error) {
 // encodeWaiting tries to encode each candidate of encoding once, the one that waits
 // longest first, so one that deletes keep changing holds up no other. It leaves out
 // those that have no room. It returns false when the pass ends before the last one.
+// With encoding off, it only keeps the ones that wait under their limit.
 func (c *Compactor) encodeWaiting(ctx context.Context) (bool, error) {
 	w, err := c.boundWaiting(ctx)
-	if err != nil {
-		return false, err
+	if err != nil || *c.cfg.EncodingDisabled {
+		return err == nil, err
 	}
 	defer c.setRate(0)
 	for range w.Segments {
@@ -334,8 +335,7 @@ func (c *Compactor) boundWaiting(ctx context.Context) (state.Waiting, error) {
 // encoding and have room. A Core that stores more than Rate would fall behind for good
 // without it.
 func (c *Compactor) setRate(waiting telem.Size) {
-	rate := c.cfg.Rate + max(waiting, 0)/growth
-	rate = min(rate, maxGrowth*c.cfg.Rate)
+	rate := c.cfg.Rate + min(max(waiting, 0)/growth, c.cfg.MaxRate-c.cfg.Rate)
 	c.reads.Limit.setRate(rate)
 	c.files.Limit.setRate(rate)
 }
@@ -496,10 +496,10 @@ func logPointers(ps state.Pointers) (out []log.Pointer, live int64) {
 
 // copyLive writes the live samples of cand into the new segment id, and returns the
 // Replace of cand by it, and the version of the new segment. A packed segment is packed
-// again. A candidate of encoding is first encoded. When no method shrinks it enough and
-// no rewrite frees enough of cand, copyLive returns a nil Replace. Otherwise the copy
-// is raw, padded to whole blocks. The file of a returned Replace is synced, and each
-// other file that copyLive writes is removed.
+// again. A candidate of encoding is first encoded, unless encoding is off. When no
+// method shrinks it enough and no rewrite frees enough of cand, copyLive returns a nil
+// Replace. Otherwise the copy is raw, padded to whole blocks. The file of a returned
+// Replace is synced, and each other file that copyLive writes is removed.
 func (c *Compactor) copyLive(
 	ctx context.Context,
 	cand state.Candidate,
@@ -525,7 +525,7 @@ func (c *Compactor) copyLive(
 	case cand.Segment.Version == segment.PackedVersion:
 		r, err := c.pack(ctx, cand.Key, id, segment.MaxPackedSize(live))
 		return r, segment.PackedVersion, err
-	case cand.Encodable:
+	case cand.Encodable && !*c.cfg.EncodingDisabled:
 		r, version, err := c.encodeLive(ctx, cand, id, live)
 		if err != nil || r != nil || !cand.Reclaimable {
 			return r, version, err
@@ -560,7 +560,9 @@ func (c *Compactor) encodeLive(
 			cand.Key,
 			id,
 			segment.ProgressionVersion,
-			func(w *segment.Writer) (bool, error) { return c.encode(ctx, w, live/2) },
+			func(w *segment.Writer) (bool, error) {
+				return c.encodeStamps(ctx, w, live/2)
+			},
 		)
 		if err != nil || r != nil {
 			return r, segment.ProgressionVersion, err
@@ -671,15 +673,15 @@ func (c *Compactor) write(
 	}, nil
 }
 
-// encode writes the stamps of the live pointers of the clock segment of the rewrite in
-// progress to w as version 2, in two read passes. It reports false when the result
-// would take more than limit stream bytes, or the stamps do not rise.
-func (c *Compactor) encode(
+// encodeStamps writes the stamps of the live pointers of the clock segment of the
+// rewrite in progress to w as version 2, in two read passes. It reports false when the
+// result would take more than limit stream bytes, or the stamps do not rise.
+func (c *Compactor) encodeStamps(
 	ctx context.Context,
 	w *segment.Writer,
 	limit int64,
 ) (bool, error) {
-	enc := segment.NewEncoder(w, limit)
+	enc := segment.NewProgressionEncoder(w, limit)
 	if fits, err := c.readFitting(ctx, enc); err != nil || !fits {
 		return false, err
 	}

@@ -251,7 +251,7 @@ public:
     [[nodiscard]] bool ref_sourced(size_t param_index) const;
 
     /// @brief returns the current data of an edge-fed reference input, or a null
-    /// series when the input is unedged.
+    /// series when the input has no edge.
     [[nodiscard]] Series ref_input(size_t param_index) const;
 
     /// @brief returns the named input's current value: the referenced
