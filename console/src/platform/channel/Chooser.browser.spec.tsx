@@ -31,6 +31,7 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { Channel } from "@/platform/channel";
+import { cacheFolders } from "@/platform/channel/testutil";
 import { createConsoleWrapper, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
@@ -350,7 +351,7 @@ describe("Channel.Chooser", () => {
       const { key, name, channels } = await createFolder("valve", 2);
       const viewer = createTestClient();
       const query = { where: { groups: [key] } };
-      await PChannel.retrieveList(viewer, query);
+      await Promise.all([PChannel.retrieveList(viewer, query), cacheFolders(viewer)]);
       const late = await client.channels.create({
         name: uniqueName("late"),
         dataType: DataType.FLOAT64,

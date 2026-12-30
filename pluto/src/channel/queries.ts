@@ -532,8 +532,8 @@ export const { useResult: useResultList } = Flux.createRetrieve<
 
 /**
  * Reads the channels that {@link useResultList} gives for the query. The hook can start
- * with an old answer, from when its list was last watched. After this read, its answer
- * is current.
+ * with an old answer, from when its list was last watched. This read gets such a list
+ * from the Core again.
  */
 export const retrieveList = async (
   client: Client,

@@ -65,8 +65,8 @@ const NO_PROJECTS: resource.Resource[] = [];
 /** What a {@link Chooser} chooses from: channels in the tree of their folders. */
 export interface Choices {
   /**
-   * Absent until the channels load. The first tree is current, so a caller can take its
-   * first choice from it.
+   * Absent until the channels load. The first tree is never one that an earlier chooser
+   * left behind, so a caller can take its first choice from it.
    */
   root?: Branch;
   /** Why the channels did not load. */
@@ -79,9 +79,17 @@ interface ChoicesRead extends Pick<Choices, "error"> {
   query: Channel.ListQuery;
 }
 
+const isReadOf = (
+  read: ChoicesRead | undefined,
+  client: Client | null,
+  query: Channel.ListQuery,
+): read is ChoicesRead => read?.client === client && read.query === query;
+
 /** Retrieves the channels of the query with the folders that hold them. */
 export const useChoices = (query: Channel.ListQuery): Choices => {
   const client = Synnax.use();
+  // A reconnect reads again, so a failure goes once the Core is back.
+  const { epoch } = Synnax.useConnectionStatus().details;
   const [read, setRead] = useState<ChoicesRead>();
   useAsyncEffect(
     async (signal) => {
@@ -95,9 +103,13 @@ export const useChoices = (query: Channel.ListQuery): Choices => {
       } catch (exc) {
         error = Flux.errorResult("retrieve channels", exc).status;
       }
-      if (!signal.aborted) setRead({ client, query, error });
+      if (signal.aborted) return;
+      setRead((prev) => {
+        const shown = isReadOf(prev, client, query) && prev.error == null;
+        return error != null && shown ? prev : { client, query, error };
+      });
     },
-    [client, query],
+    [client, query, epoch],
   );
   const channels = Channel.useResultList(query);
   const folders = Group.useResultList(EVERY_FOLDER);
@@ -106,7 +118,7 @@ export const useChoices = (query: Channel.ListQuery): Choices => {
   if (channels.variant === "error") return { error: channels.status };
   if (folders.variant === "error") return { error: folders.status };
   // A list that nobody watched for a while starts with an old answer.
-  if (read == null || read.client !== client || read.query !== query) return {};
+  if (!isReadOf(read, client, query)) return {};
   if (read.error != null) return { error: read.error };
   if (channels.data == null || folders.data == null) return {};
   const names = new Map(

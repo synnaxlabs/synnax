@@ -147,7 +147,7 @@ describe("useDownloadModal", () => {
       expect(
         await within(dialog).findByRole("button", { name: `Range ${range.name}` }),
       ).toBeTruthy();
-      expect(screen.getByText("Nothing selected")).toBeTruthy();
+      expect(await screen.findByText("Nothing selected")).toBeTruthy();
       expect(screen.getByText("Select channels to see their saved data")).toBeTruthy();
       expect(isEnabled()).toBe(false);
       await searchChooser(ch.name);
