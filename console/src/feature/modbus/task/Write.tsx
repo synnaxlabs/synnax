@@ -146,7 +146,6 @@ const Form: FC = () => (
       createChannel={getOpenWriteChannel}
       contextMenuItems={Task.readChannelContextMenuItem}
       listItem={listItem}
-      resolve={null}
       map={map}
       columns={COLUMNS}
       checkable

@@ -1199,8 +1199,8 @@ field of its typed device in a new schema version:
 
 **Amendments to RFC 0081:**
 
-1. **§4.1**: No typed device stores an index key. Until Phase 54 takes the port maps
-   away, a channel appears once across the port maps of a device.
+1. **§4.1**: No typed device stores an index key or, from Phase 54 of this RFC, a
+   channel.
 2. **Task configs** (RFC 0081 Phase 22): A config holds the typed device key, ports,
    hardware facts, and scales, and no clock. Until Phase 54 of this RFC the Console
    still makes data channels.

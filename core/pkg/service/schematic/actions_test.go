@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
@@ -200,7 +201,7 @@ var _ = Describe("Payload decoding", func() {
 		Expect(ok).To(BeTrue())
 		Expect(cfg.Scale).To(BeEquivalentTo(1))
 		Expect(cfg.StalenessTimeout).To(Equal(30 * telem.Second))
-		Expect(cfg.Label.Level).To(BeEquivalentTo("h5"))
+		Expect(cfg.Label.TextStyle).To(Equal(texttestutil.Builtin("Label")))
 	})
 
 	It("Should keep a zero the payload carries", func() {

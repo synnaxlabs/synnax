@@ -177,7 +177,7 @@ export const TAB_FIELDS = {
       "shape",
       "heads",
       "supports",
-      "level",
+      "textStyle",
       "size",
       "barWidth",
       "caretHidden",

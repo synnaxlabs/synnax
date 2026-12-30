@@ -36,7 +36,8 @@ type Slot struct {
 	// DataType is the data type of a channel made for the slot.
 	DataType telem.DataType
 	// Path is the path of the key in the config, in the form of the path of a set
-	// action: a segment into a list names the key of the entry.
+	// action: a segment into a list names the key of the entry, or its position when
+	// the entry has no key of its own.
 	Path []string
 	// Position is Path with the position of each list entry in place of its key, as the
 	// path of a validation error has it.
@@ -53,6 +54,9 @@ type Slot struct {
 	// one that holds no numbers. A deploy then keeps the data type of each channel,
 	// and refuses none for it.
 	AnyKind bool
+	// KeepsType is whether a deploy never changes the data type of the channel in the
+	// slot, and refuses each type that Accepts lacks, as for a command.
+	KeepsType bool
 	// Channel is the key in the slot, or zero when it holds none yet.
 	Channel channel.Key
 	// Virtual is whether a channel made for the slot streams its samples and stores
@@ -66,6 +70,12 @@ type Slot struct {
 	// enabled entry holds the same channel. The deploy then refuses it too. A command
 	// and a state may share a channel.
 	Exclusive bool
+	// Set returns the set action that puts the key of a new channel in the config: its
+	// path, and the whole value there. A slot has it when no path can name the key,
+	// since an entry on the way has no key of its own. The deploy calls Set in slot
+	// order and sets only the last value of a path, so each value must also hold the
+	// keys that earlier calls put there. It is nil for a slot that Path names.
+	Set func(channel.Key) (path []string, value any)
 	// RawOf is whether the slot saves the readings of the slot before it in the list,
 	// before the scale and the tare. The deploy then takes Name, DataType, Accepts, and
 	// Virtual from the channel of that slot, and leaves out the slot when that channel
