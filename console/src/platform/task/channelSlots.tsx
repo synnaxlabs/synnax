@@ -54,15 +54,13 @@ const POSITION = /^\d+$/;
  * @returns the message or the field of each entry that the path finds by position. An
  * edit of the list can put another entry there.
  */
-const placed = (config: unknown, path: string[]): unknown[] => {
-  const read = createReader(config);
-  return path.flatMap((name, i) => {
+const placed = (config: unknown, path: string[]): unknown[] =>
+  path.flatMap((name, i) => {
     if (!POSITION.test(name)) return [];
-    const entry = read(path.slice(0, i + 1)) as
-      { message?: string; field?: string } | undefined;
+    const at = path.slice(0, i + 1).join(deep.SEPARATOR);
+    const entry = deep.get<{ message?: string; field?: string }>({ config }, at);
     return [entry?.message ?? entry?.field];
   });
-};
 
 /** Reads a part of the last answer of the Core. Renders only when that part changes. */
 const useAnswer = <T,>(select: (answer?: task.ChannelSlots) => T): T => {
