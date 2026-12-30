@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bus, channel, DisconnectedError, icd } from "@synnaxlabs/client";
+import { bus, DisconnectedError, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -43,12 +43,7 @@ import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { messageOf, type Messages, scalesOf } from "@/platform/icd/read";
 import { Requests } from "@/platform/icd/Requests";
-import {
-  addHomeMessages,
-  createNumbered,
-  numberedName,
-  sourcePrefix,
-} from "@/platform/icd/sources";
+import { addHomeMessages, createNumbered, numberedName } from "@/platform/icd/sources";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
@@ -138,14 +133,9 @@ const EntryItem = (props: Tree.ItemRenderProps<string>) => {
 type MessageProps = Omit<MessageSectionsProps, "format">;
 
 /** @returns the props that the panels of a message of an entry share. */
-const messageProps = (
-  entry: bus.ReadEntry,
-  read: number,
-  prefix: string,
-): MessageProps => ({
+const messageProps = (entry: bus.ReadEntry, read: number): MessageProps => ({
   path: entryPath(entry.key),
   read,
-  prefix,
   sourceLabel: "Arrival time",
 });
 
@@ -238,18 +228,13 @@ const EntryDetails = ({
   );
 };
 
-interface PanesProps extends EntriesProps {
-  /** The escaped name of the device, which starts the names of new channels. */
-  prefix: string;
-}
-
 export interface EntriesProps {
   /** The device of the entries. */
   device: { name: string };
 }
 
 /** The entries as a tree, beside the details of the selected item. */
-const Panes = ({ device, prefix }: PanesProps): ReactElement => {
+const Panes = ({ device }: EntriesProps): ReactElement => {
   const client = Synnax.use();
   const ctx = Form.useContext();
   const handleError = Status.useErrorHandler();
@@ -343,7 +328,6 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
         read={current.read}
         field={current.field}
         format={format}
-        prefix={sourcePrefix(prefix, entries, entry.key)}
         scales={scalesOf(entries)}
         tareable
       />
@@ -354,7 +338,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
     details = (
       <MessageDetails
         key={selected[0]}
-        {...messageProps(entry, current.read, sourcePrefix(prefix, entries, entry.key))}
+        {...messageProps(entry, current.read)}
         format={format}
         matchTitle="Values"
         anyLabel="Any value"
@@ -370,11 +354,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
         entry={entry.key}
         made={made}
         format={format}
-        message={
-          entry.messages.length === 1
-            ? messageProps(entry, 0, sourcePrefix(prefix, entries, entry.key))
-            : undefined
-        }
+        message={entry.messages.length === 1 ? messageProps(entry, 0) : undefined}
         onAddField={() => addField(entry.key, 0)}
         onAddMessage={() => addMessage(entry.key)}
         onFormatChange={(icdKey, message) => setMessage(entry.key, icdKey, message)}
@@ -424,10 +404,9 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = Form.useFieldValue(ENTRIES);
-  const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
-      <Panes device={device} prefix={prefix} />
+      <Panes device={device} />
     </WithFormats>
   );
 };
