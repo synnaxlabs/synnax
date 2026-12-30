@@ -68,7 +68,8 @@ describe("Video toolbar", () => {
     });
     const { key } = await renderVideo(Toolbar);
     fireEvent.click(await screen.findByText("Live"));
-    await pickOption(range.name, "Search ranges...");
+    const dialog = await screen.findByRole("dialog");
+    await pickOption(range.name, "Search ranges...", dialog);
     const reader = createTestClient();
     await waitFor(async () =>
       expect((await reader.videos.retrieve(key)).range).toBe(range.key),
