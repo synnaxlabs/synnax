@@ -875,6 +875,8 @@ type parsed struct {
 	ast   antlr.ParserRuleContext
 	// diag gets what the analysis reports.
 	diag *diagnostics.Diagnostics
+	// types gets the types that the analysis finds.
+	types map[antlr.ParserRuleContext]types.Type
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -901,6 +903,8 @@ type Analysis struct {
 	Shift int
 	// Diagnostics is what the analysis reported.
 	Diagnostics *diagnostics.Diagnostics
+	// Types holds the type of each part of an expression that the analysis typed.
+	Types map[antlr.ParserRuleContext]types.Type
 }
 
 // Analyze binds the text of src as Rewrite does, with the channels that names resolves,
@@ -921,6 +925,7 @@ func (w Rewriter) Analyze(
 		AST:         p.ast,
 		Shift:       p.shift,
 		Diagnostics: p.diag,
+		Types:       p.types,
 	}, true, nil
 }
 
@@ -962,6 +967,7 @@ func (w Rewriter) parse(
 				block:   block,
 				ast:     block,
 				diag:    aCtx.Diagnostics,
+				types:   aCtx.TypeMap,
 			}, true, nil
 		}
 	case FormBody:
@@ -979,8 +985,9 @@ func (w Rewriter) parse(
 					analyzer.AnalyzeProgram(aCtx)
 					authority.Analyze(aCtx)
 				},
-				ast:  t.AST,
-				diag: aCtx.Diagnostics,
+				ast:   t.AST,
+				diag:  aCtx.Diagnostics,
+				types: aCtx.TypeMap,
 			}, true, nil
 		}
 	default:
@@ -1036,6 +1043,7 @@ func (w Rewriter) parseBody(
 		analyze: func() { analyzer.AnalyzeBlock(aCtx) },
 		ast:     block,
 		diag:    aCtx.Diagnostics,
+		types:   aCtx.TypeMap,
 	}, true, nil
 }
 

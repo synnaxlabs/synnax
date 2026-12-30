@@ -126,7 +126,7 @@ func (w *loneValueRewrite) rewrite(
 	)
 	// The "*/" of a comment or a string in the value would end the new comment.
 	if !strings.Contains(string(w.runes[start:end]), "*/") {
-		if effectless, err = hasNoEffect(ctx, w.Scope, value, stage); err != nil {
+		if effectless, err = w.hasNoEffect(ctx, value, stage); err != nil {
 			return err
 		}
 	}
@@ -258,22 +258,25 @@ func (w *loneValueRewrite) name(base string) string {
 
 // hasNoEffect reports whether the text under scope does the same without node, a part
 // of a value. It allows only what is known to be safe: literals, variables that hold
-// one number, bool, or string, and operators that cannot stop the program with them. An
-// operator on two series of different lengths stops it. In a stage, a read of a channel
-// is safe too, since it starts nothing there.
-func hasNoEffect(
+// one number, bool, or string, and operators that give no error with them. An operator
+// on two series of different lengths gives one. In a stage, a read of a channel is safe
+// too, since it starts nothing there.
+func (w *loneValueRewrite) hasNoEffect(
 	ctx context.Context,
-	scope *symbol.Symbol,
 	node antlr.Tree,
 	stage bool,
 ) (bool, error) {
 	if _, ok := node.(parser.INumericLiteralContext); ok {
 		return true, nil
 	}
+	if m, ok := node.(parser.IMultiplicativeExpressionContext); ok &&
+		len(m.AllSLASH())+len(m.AllPERCENT()) > 0 && !w.dividesFloats(m) {
+		return false, nil
+	}
 	leaf, ok := node.(antlr.TerminalNode)
 	if !ok {
 		for _, child := range node.GetChildren() {
-			if ok, err := hasNoEffect(ctx, scope, child, stage); !ok || err != nil {
+			if ok, err := w.hasNoEffect(ctx, child, stage); !ok || err != nil {
 				return false, err
 			}
 		}
@@ -283,6 +286,7 @@ func hasNoEffect(
 	switch token.GetTokenType() {
 	case parser.ArcLexerTRUE, parser.ArcLexerFALSE,
 		parser.ArcLexerPLUS, parser.ArcLexerMINUS, parser.ArcLexerSTAR,
+		parser.ArcLexerSLASH, parser.ArcLexerPERCENT,
 		parser.ArcLexerEQ, parser.ArcLexerNEQ, parser.ArcLexerLT, parser.ArcLexerGT,
 		parser.ArcLexerLEQ, parser.ArcLexerGEQ,
 		parser.ArcLexerAND, parser.ArcLexerOR, parser.ArcLexerNOT,
@@ -295,7 +299,7 @@ func hasNoEffect(
 	default:
 		return false, nil
 	}
-	at := symbol.ScopeAt(scope, token.GetLine(), token.GetColumn())
+	at := symbol.ScopeAt(w.Scope, token.GetLine(), token.GetColumn())
 	sym, err := lookup(ctx, at, token.GetText())
 	if err != nil || sym == nil {
 		return false, err
@@ -317,4 +321,14 @@ func hasNoEffect(
 	default:
 		return false, nil
 	}
+}
+
+// dividesFloats reports whether the operands of node are floats. A division or a
+// remainder by zero then gives a value, where an integer one is an error.
+func (w *loneValueRewrite) dividesFloats(
+	node parser.IMultiplicativeExpressionContext,
+) bool {
+	t := w.Types[node].Unwrap()
+	return t.IsFloat() || t.Kind == types.KindVariable && t.Constraint != nil &&
+		t.Constraint.Kind == types.KindFloatConstant
 }
