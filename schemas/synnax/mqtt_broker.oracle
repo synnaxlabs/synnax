@@ -40,9 +40,12 @@ Auth union on type {
             @validate required
         }
         password secret.Key? {
-            @doc value """
+            @doc value     """
                 is the secret that holds the password. Absent sends no password.
             """
+            @ref kind      use
+            @ref on_delete restrict
+            @ref same      rack
         }
 
         @doc value "sends a user name and an optional password."

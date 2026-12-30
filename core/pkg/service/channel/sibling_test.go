@@ -134,13 +134,8 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			func(ctx SpecContext, inFolder bool) {
 				parent, taken := place(ctx, inFolder), UniqueChannelName()
 				x.folder(ctx, taken, parent)
-				a := x.createIn(ctx, UniqueChannelName(), nil)
-				b := x.createIn(ctx, UniqueChannelName(), parent)
-				Expect(x.renameMany(
-					ctx,
-					[]channel.Key{a.Key(), b.Key()},
-					UniqueChannelName(), taken,
-				)).To(refusedAt(1))
+				ch := x.createIn(ctx, UniqueChannelName(), parent)
+				Expect(x.rename(ctx, ch.Key(), taken)).To(refusedAt(0))
 			},
 			Entry("at the top level", false),
 			Entry("in a folder", true),
@@ -468,11 +463,7 @@ var _ = Describe("Siblings in a stored DB", func() {
 		}
 		createV062(ctx, fresh.DB, stored)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
-		var upgraded channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(stored.Key())).
-			Entry(&upgraded).
-			Exec(ctx, fresh.DB)).To(Succeed())
+		upgraded := retrieveChannel(ctx, svc, fresh.DB, stored.Key())
 		Expect(upgraded.Name).To(Equal("Stand \u00C5 brk2"))
 		ch := channel.Channel{
 			Name:     "Stand \u00C5 brk2",

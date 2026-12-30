@@ -44,8 +44,8 @@ Synnax, an OPC UA server is one endpoint with its login and security settings. T
    running Driver has OPC UA enabled, the Console selects it for you.
 5. In **Login**, select **Anonymous**, **User name**, or **Certificate**. For **User
    name**, enter the user name. Under **Password**, select the secret that holds the
-   password. To add one, select **New secret** and paste it. For **Certificate**, select
-   a **User certificate** that has a private key.
+   password. To add one, select **Create secret** and paste it. For **Certificate**,
+   select a **User certificate** that has a private key.
 6. Set the [security](#security).
 7. Click **Connect**.
 
@@ -192,7 +192,7 @@ The Driver sends a certificate to the server. Select one of these:
   the servers that the Driver connects to get the same one. The dialog shows its
   thumbprint. Click <Icon.Settings /> (**Manage**) to see its expiry date.
 - **Saved certificate** -> a certificate that Synnax keeps. Use this when your site
-  issues its own certificates. Select one, or click **New certificate** to paste a
+  issues its own certificates. Select one, or click **Create certificate** to paste a
   certificate and its private key, or to name files on the Driver computer. Synnax keeps
   a pasted key as a secret. A key file must be in the secrets folder of the Driver. The
   key must not have a password, and the certificate must hold the application URI of the
@@ -242,7 +242,7 @@ connects only to a server that sends the trusted certificate.
   then click **Trust and connect**. The dialog saves the certificate with the name of
   the device, such as "Line 1 PLC server certificate", and connects again.
 - To trust a certificate that you have, set **Trust** to **Pinned certificate**. Then
-  select it in **Server certificate**, or click **New certificate** to add it.
+  select it in **Server certificate**, or click **Create certificate** to add it.
 - A device made in Python or TypeScript without a server certificate trusts the
   certificate that the server sends on the first connection. The Driver saves that
   certificate with the name of the device, or uses the one that Synnax already has, and
@@ -250,10 +250,14 @@ connects only to a server that sends the trusted certificate.
   run. Until then, the tasks of the device wait. A read task shows a warning that says
   "Waiting for the server certificate to be trusted". A write task drops each command
   and shows the same text in its warning.
-- To check a certificate that the Driver trusted automatically, right-click the device
-  in the devices toolbar and select **Edit connection**. **Trust** is **Pinned
-  certificate**, and the dialog shows the thumbprint under **Server certificate**. Make
-  sure that it is the same as the one the server shows.
+- When the Driver trusts a certificate automatically, the device shows the warning
+  "Server certificate trusted automatically" until you confirm the certificate.
+  Right-click the device in the devices toolbar and select **Edit connection**. Make
+  sure that the thumbprint under **Server certificate** is the same as the one the
+  server shows, then click **Trust and connect**.
+- Releases 0.61 and 0.62 did not record how a device came to trust its certificate, so a
+  certificate that one of them trusted automatically shows no warning. To check it,
+  compare its thumbprint in the same dialog.
 - When the server gets a new certificate, the device shows "Server certificate not
   trusted". Right-click the device in the devices toolbar, select **Edit connection**,
   and click **Connect**. Compare the new thumbprint, then click **Trust and connect**.
@@ -292,6 +296,7 @@ password as a secret, never in plain text.
 | `connection.security.client_certificate`       |                         | The key of a certificate with a private key. Unset uses the Driver one.       |
 | `connection.security.server_trust`             | `{"type": "first_use"}` | `"first_use"`, `"pinned"`, or `"validation_disabled"` (**Any certificate**).  |
 | `connection.security.server_trust.certificate` |                         | The key of the trusted certificate when the trust is `pinned`.                |
+| `connection.security.server_trust.unconfirmed` | `false`                 | True when the Driver pinned the certificate and no person confirmed it.       |
 | `connection.client_timeout`                    | 5 s                     | The wait for a reply to each request and connection attempt.                  |
 | `connection.session_timeout`                   | 20 minutes              | How long the server keeps a session that gets no requests.                    |
 | `connection.secure_channel_lifetime`           | 10 minutes              | How long the keys of the connection last before the Driver renews them.       |
@@ -457,6 +462,22 @@ The Driver could not read, make, or save its certificate.
 
 Set **Trust** back to **First certificate** or **Pinned certificate** when you finish
 troubleshooting.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Server certificate trusted automatically"}>
+<Problem.Cause>
+
+The Driver trusted the first certificate that the server sent, and no person has
+confirmed it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Compare the thumbprint in **Edit connection** with the one the server shows. If they are
+the same, click **Trust and connect**. If they are not, find out which server the device
+connects to before you use it. See [server certificate](#server-certificate).
 
 </Problem.Fix>
 </Problem.Item>

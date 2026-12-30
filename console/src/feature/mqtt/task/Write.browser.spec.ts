@@ -572,13 +572,16 @@ describe("MQTT Write form", () => {
       );
     });
 
-    it("should add nothing when the prompt holds only spaces", async () => {
+    it("should not add a topic of only spaces", async () => {
       const { ic, target } = await createFormatTarget([
         createField("setpoint", "float"),
       ]);
       const { draft } = await renderWrite([target]);
       fireEvent.change(await promptTopic(), { target: { value: "   " } });
-      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      const add = screen.getByRole("button", { name: "Add" });
+      expect(add.getAttribute("aria-disabled")).toBe("true");
+      // The prompt opens over the dialog, so its close button comes last.
+      fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
       await waitFor(() => expect(screen.queryByPlaceholderText("Topic")).toBeNull());
       expect((await client.icds.retrieve({ key: ic.key })).messages).toHaveLength(1);
       expect(await retrieveTargets(draft.key)).toHaveLength(1);
@@ -2806,7 +2809,7 @@ describe("MQTT Write form", () => {
         expect(dialog.queryByText(/^Adds to /)).toBeNull();
       });
 
-      it("should keep the add on for a held message that fits, and turn it off for New message, when the user cannot update its ICD", async () => {
+      it("should keep the add on for a held message that fits, and turn it off for Create message, when the user cannot update its ICD", async () => {
         const { ic, target } = await createFormatTarget([
           createField("setpoint", "float"),
           createField("mode", "string"),
@@ -2816,7 +2819,7 @@ describe("MQTT Write form", () => {
         });
         await findMessageSelect();
         expect(addOf(dialog).getAttribute("aria-disabled")).toBeNull();
-        await pickMessage(MESSAGE_SELECT.name, "New message");
+        await pickMessage(MESSAGE_SELECT.name, "Create message");
         await waitFor(() =>
           expect(addOf(dialog).getAttribute("aria-disabled")).toBe("true"),
         );
@@ -2826,13 +2829,13 @@ describe("MQTT Write form", () => {
         );
       });
 
-      it("should make a new message for a topic when the user picks New message", async () => {
+      it("should make a new message for a topic when the user picks Create message", async () => {
         const { ic, message, target } = await createFormatTarget([
           createField("setpoint", "float"),
           createField("mode", "string"),
         ]);
         const { dialog, draft } = await openOnPickedTopic([target], PUMP);
-        await pickMessage(MESSAGE_SELECT.name, "New message");
+        await pickMessage(MESSAGE_SELECT.name, "Create message");
         await waitFor(() =>
           expect(screen.getByRole("button", MESSAGE_SELECT).textContent).toBe(
             "New message",

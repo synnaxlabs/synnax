@@ -365,14 +365,16 @@ higher authority on the channel keeps control, so the command is dropped with a 
 
 A tag in a read task has these settings:
 
-| Field       | Default     | Notes                                  |
-| ----------- | ----------- | -------------------------------------- |
-| `group`     |             | See [identify a tag](#identify-a-tag). |
-| `edge_node` |             | See [identify a tag](#identify-a-tag). |
-| `device`    | `""`        | Empty for a tag of the edge node.      |
-| `tag`       |             | The name of the tag.                   |
-| `channel`   |             | The channel that records the value.    |
-| `data_type` | `"float64"` | The data type of the channel.          |
+| Field       | Default     | Notes                                                                                                |
+| ----------- | ----------- | ---------------------------------------------------------------------------------------------------- |
+| `group`     |             | See [identify a tag](#identify-a-tag).                                                               |
+| `edge_node` |             | See [identify a tag](#identify-a-tag).                                                               |
+| `device`    | `""`        | Empty for a tag of the edge node.                                                                    |
+| `tag`       |             | The name of the tag.                                                                                 |
+| `channel`   |             | The channel that records the value.                                                                  |
+| `data_type` | `"float64"` | The data type of the channel.                                                                        |
+| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number tag. Absent writes the value as it is. |
+| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.          |
 
 In Python, a tag to read is a `SparkplugReadEntry`, and a tag to command is a
 `SparkplugWriteTarget`. In TypeScript, each is a plain object of type `"sparkplug"`. A

@@ -7,18 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, project, ranger, type Synnax as Client } from "@synnaxlabs/client";
+import { panel, project, ranger, type Synnax } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { uuid } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type FC, type PropsWithChildren } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Panel } from "@/platform/panel";
 import {
@@ -368,6 +368,119 @@ describe("Panel.useOpenTab", () => {
     });
   });
 
+  describe("flashing the tab in focus", () => {
+    const RESOURCE_TAB = uuid.create();
+    const VIEW_TAB = uuid.create();
+
+    // Two controls that open tabs in a panel with a resource tab and a view tab.
+    const setup = async (focused: panel.TabKey) => {
+      const resource = await createRangeID();
+      const existing = await createServerPanel(client, {
+        variant: "leaf",
+        tabs: [
+          { variant: "resource", key: RESOURCE_TAB, resource },
+          { variant: "view", key: VIEW_TAB, type: "other" },
+        ],
+      });
+      const { wrapper, store } = await createPanelWrapper({
+        client,
+        panelKey: existing.key,
+      });
+      store.dispatch(
+        Session.Panel.select({ key: existing.key, windowKey: MAIN_WINDOW }),
+      );
+      store.dispatch(
+        Session.Panel.internalSelectTab({
+          windowKey: MAIN_WINDOW,
+          key: existing.key,
+          tabKey: focused,
+          otherTabKeys: [RESOURCE_TAB, VIEW_TAB],
+        }),
+      );
+      await primePanel(wrapper, existing.key);
+      const { result } = renderHook(
+        () => ({ first: Panel.useOpenTab(), second: Panel.useOpenTab() }),
+        { wrapper },
+      );
+      return {
+        store,
+        controls: result.current,
+        open: { variant: "resource", resource } satisfies panel.NewTab,
+        flashing: () =>
+          Session.Panel.selectActiveWindow(store.getState())?.state.flashing?.tabKey,
+        focus: () =>
+          Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
+      };
+    };
+
+    it("flashes the tab when the resource is already in focus", async () => {
+      const { controls, open, flashing } = await setup(RESOURCE_TAB);
+      act(() => controls.first(open));
+      expect(flashing()).toBe(RESOURCE_TAB);
+    });
+
+    it("flashes the tab that matches focus", async () => {
+      const { controls, flashing } = await setup(VIEW_TAB);
+      act(() =>
+        controls.first(
+          { variant: "view", type: "added" },
+          { focus: (tab) => tab.key === VIEW_TAB },
+        ),
+      );
+      expect(flashing()).toBe(VIEW_TAB);
+    });
+
+    it("does not flash a tab that the open brings to the front", async () => {
+      const { controls, open, flashing, focus } = await setup(VIEW_TAB);
+      act(() => controls.first(open));
+      expect(focus()).toBe(RESOURCE_TAB);
+      expect(flashing()).toBeUndefined();
+    });
+
+    it("does not flash a new tab", async () => {
+      const { controls, flashing, focus } = await setup(VIEW_TAB);
+      act(() => controls.first({ variant: "view", type: "added" }));
+      expect(focus()).not.toBe(VIEW_TAB);
+      expect(flashing()).toBeUndefined();
+    });
+
+    it("does not flash the tab in focus when its content is replaced", async () => {
+      const { controls, flashing, focus } = await setup(VIEW_TAB);
+      act(() => controls.first({ variant: "view", key: VIEW_TAB, type: "replaced" }));
+      expect(focus()).toBe(VIEW_TAB);
+      expect(flashing()).toBeUndefined();
+    });
+
+    it("does not flash a tab of a panel that the window does not show", async () => {
+      const { store, controls, open, flashing } = await setup(RESOURCE_TAB);
+      store.dispatch(
+        Session.Panel.select({ key: uuid.create(), windowKey: MAIN_WINDOW }),
+      );
+      act(() => controls.first(open));
+      expect(flashing()).toBeUndefined();
+    });
+
+    it("does not flash on the second click of a double click", async () => {
+      const { controls, open, flashing, focus } = await setup(VIEW_TAB);
+      act(() => controls.first(open));
+      act(() => controls.first(open));
+      expect(focus()).toBe(RESOURCE_TAB);
+      expect(flashing()).toBeUndefined();
+      act(() => controls.second(open));
+      expect(flashing()).toBe(RESOURCE_TAB);
+    });
+
+    it("flashes on a later click of the control that opened the tab", async () => {
+      const { controls, open, flashing } = await setup(VIEW_TAB);
+      act(() => controls.first(open));
+      const later = TimeStamp.now().add(TimeSpan.seconds(1));
+      const now = vi.spyOn(TimeStamp, "now").mockReturnValue(later);
+      onTestFinished(() => now.mockRestore());
+      act(() => controls.first(open));
+      expect(flashing()).toBe(RESOURCE_TAB);
+    });
+  });
+
   describe("creating a new panel", () => {
     it("creates a panel on the Core seeding the opened tab", async () => {
       const { wrapper, store } = await createPanelWrapper({ client });
@@ -477,7 +590,7 @@ describe("Panel.useOpenTab", () => {
       expect(selected(store)).toBe(draft.key);
     });
 
-    it("selects the draft that already holds a singleton view", async () => {
+    it("selects the draft that already holds a singleton view, with no flash", async () => {
       const { me, proj, shared, wrapper, store } = await setup();
       const viewKey = uuid.create();
       const draft = await client.panels.create({
@@ -487,12 +600,22 @@ describe("Panel.useOpenTab", () => {
         owner: me,
       });
       await primePanel(wrapper, draft.key);
+      store.dispatch(
+        Session.Panel.internalSelectTab({
+          windowKey: MAIN_WINDOW,
+          key: draft.key,
+          tabKey: viewKey,
+          otherTabKeys: [viewKey],
+        }),
+      );
       await openTab(
         wrapper,
         { variant: "view", type: "single" },
         { singleton: true, draft: DRAFT },
       );
       await waitFor(() => expect(selected(store)).toBe(draft.key));
+      const { flashing } = Session.Panel.selectActiveWindow(store.getState())!.state;
+      expect(flashing).toBeUndefined();
       const doc = await client.panels.retrieve(draft.key);
       expect(leafTabs(doc.root).map(({ key }) => key)).toEqual([viewKey]);
       expect((await client.panels.retrieve(shared.key)).root).toEqual(shared.root);
@@ -575,7 +698,7 @@ describe("Panel.useOpenTabs", () => {
 });
 
 describe("Panel.useCanOpenTab", () => {
-  const renderCan = async (as: Client, panelKey?: panel.Key) => {
+  const renderCan = async (as: Synnax, panelKey?: panel.Key) => {
     const { wrapper } = await createPanelWrapper({
       client: as,
       project: await testProject(),

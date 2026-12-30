@@ -17,6 +17,7 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/logix/controller/json.gen.h"
 #include "client/cpp/logix/types.gen.h"
+#include "client/cpp/scale/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
@@ -29,7 +30,7 @@ inline BaseChannel BaseChannel::parse(x::json::Parser parser) {
         .name = parser.field<std::string>("name", ""),
         .disabled = parser.field<bool>("disabled", false),
         .tag = parser.field<std::string>("tag", ""),
-        .data_type = parser.field<std::string>("data_type", "float32"),
+        .data_type = parser.field<std::optional<std::string>>("data_type"),
     };
 }
 
@@ -39,7 +40,7 @@ inline x::json::json BaseChannel::to_json() const {
     j["name"] = this->name;
     j["disabled"] = this->disabled;
     j["tag"] = this->tag;
-    j["data_type"] = this->data_type;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     return j;
 }
 
@@ -50,6 +51,8 @@ inline ReadChannel ReadChannel::parse(x::json::Parser parser) {
         "channel",
         ::synnax::channel::Key(0)
     );
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     return result;
 }
 
@@ -58,6 +61,8 @@ inline x::json::json ReadChannel::to_json() const {
     if (const auto parent = BaseChannel::to_json(); parent.is_object())
         j.update(parent);
     j["channel"] = this->channel;
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     return j;
 }
 

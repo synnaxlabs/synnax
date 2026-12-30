@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -28,53 +27,34 @@ var _ = Describe("Allocate", Ordered, func() {
 		n = testutil.NewNode(ctx)
 	})
 
-	It(
-		"Should assign a key above the lease of the host and create no storage channel",
+	It("Should assign a key above the lease of the host and create no storage channel",
 		func(ctx SpecContext) {
-			out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{
-				{Name: "host", DataType: telem.TimestampT},
-			}))
-			Expect(out[0].Key().Free()).To(BeFalse())
-			Expect(out[0].Key().Lease()).To(BeNumerically(">", n.Identity.HostKey))
+			key := allocate(ctx, n.Channel, stored)
+			Expect(key.Free()).To(BeFalse())
+			Expect(key.Lease()).To(BeNumerically(">", n.Identity.HostKey))
 			Expect(MustSucceed(n.Storage.TS.Keys())).ToNot(
-				ContainElement(HaveField("Key", uint32(out[0].Key()))),
+				ContainElement(HaveField("Key", uint32(key))),
 			)
+		})
+	DescribeTable("Should assign the next keys to a batch, in order",
+		func(ctx SpecContext, free bool) {
+			last := allocate(ctx, n.Channel, free)
+			Expect(last.Free()).To(Equal(free))
+			Expect(last.LocalKey()).ToNot(BeZero())
+			Expect(MustSucceed(n.Channel.Allocate(ctx, 3, free))).
+				To(Equal(channel.Keys{last + 1, last + 2, last + 3}))
+		},
+		Entry("of stored channels", stored),
+		Entry("of free channels", free),
+	)
+	It(
+		"Should take no key from the counter when asked for none",
+		func(ctx SpecContext) {
+			last := allocate(ctx, n.Channel, stored)
+			Expect(MustSucceed(n.Channel.Allocate(ctx, 0, stored))).To(BeEmpty())
+			Expect(allocate(ctx, n.Channel, stored)).To(Equal(last + 1))
 		},
 	)
-	It("Should assign sequential keys across a batch", func(ctx SpecContext) {
-		out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{
-			{Name: "batch-a", DataType: telem.TimestampT},
-			{Name: "batch-b", DataType: telem.TimestampT},
-			{Name: "batch-c", DataType: telem.TimestampT},
-		}))
-		Expect(out[1].Key()).To(Equal(out[0].Key() + 1))
-		Expect(out[2].Key()).To(Equal(out[1].Key() + 1))
-	})
-	It("Should assign a free key to a channel with FreeKey", func(ctx SpecContext) {
-		out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{free}))
-		Expect(out[0].Key().LocalKey()).ToNot(BeZero())
-		Expect(out[0].Key().Free()).To(BeTrue())
-	})
-	It("Should keep the order of a batch with free channels, and each key that a "+
-		"channel has", func(ctx SpecContext) {
-		in := []channel.Channel{
-			{RawKey: channel.FreeKey, Name: "free", Virtual: true},
-			{Name: "stored"},
-			{RawKey: 42, Name: "assigned"},
-			{RawKey: channel.FreeKey, Name: "free too", Virtual: true},
-		}
-		out := MustSucceed(n.Channel.Allocate(ctx, in))
-		Expect(out).To(HaveExactElements(
-			HaveField("Name", "free"),
-			HaveField("Name", "stored"),
-			Equal(in[2]),
-			HaveField("Name", "free too"),
-		))
-		Expect(out[0].Key().Free()).To(BeTrue())
-		Expect(out[1].Key().Free()).To(BeFalse())
-		Expect(out[3].Key()).To(Equal(out[0].Key() + 1))
-		Expect(in[1].Key()).To(BeZero())
-	})
 })
 
 var _ = Describe("Free key counter", func() {

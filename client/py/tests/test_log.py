@@ -7,13 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from synnax import log
+from synnax import log, text
 from synnax.exceptions import NotFoundError
 from x.strings import random_name
 
@@ -36,6 +36,14 @@ class TestLog:
             format="preciseDate", time_zone="local"
         )
         assert log.Log.model_validate_json(lg.model_dump_json()) == lg
+
+    def test_text_defaults(self) -> None:
+        """Should give the text the Label style and no color of its own."""
+        lg = log.Log(name="Events")
+        assert lg.text_style == text.NamedRef(
+            key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")
+        )
+        assert lg.text_color is None
 
     def test_precision_bounds(self) -> None:
         """Should reject a precision above the float64 limit."""

@@ -75,7 +75,7 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   };
   const beside: Palette.Action = {
     slot: "beside",
-    label: `New ${view}`,
+    label: `Create ${view}`,
     onClick: () => open(item, { newView: true }),
   };
   if (ch == null || !canUpdate) return [enter, beside];
@@ -194,7 +194,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated"];
+const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const actions = useActions(item);

@@ -8,11 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import Literal, override
+from typing import Literal
 
-from freighter import UnaryClient
 from synnax import task
-from synnax.opcua import bindings, server
+from synnax.opcua import server
 from synnax.opcua.types_gen import (
     ReadChannel,
     ReadConfig,
@@ -37,7 +36,10 @@ SecurityPolicy = Literal[
 
 
 class ReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
+    task.StarterStopperMixin,
+    task.TareMixin,
+    task.JSONConfigMixin[ReadConfig],
+    task.Protocol,
 ):
     """A read task for sampling data from an OPC UA server and writing the data to a
     Synnax cluster. For detailed information on configuring and operating an OPC UA
@@ -100,11 +102,6 @@ class ReadTask(
         )
         task.assign_keys(self.config.channels)
 
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        if self.config.device is not None:
-            bindings.write(client, self.config.device, reads=self.config.channels)
-
 
 class WriteTask(
     task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
@@ -140,11 +137,6 @@ class WriteTask(
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-
-    @override
-    def write_bindings(self, client: UnaryClient) -> None:
-        if self.config.device is not None:
-            bindings.write(client, self.config.device, writes=self.config.channels)
 
 
 MAKE = "opc"

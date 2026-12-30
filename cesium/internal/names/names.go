@@ -9,7 +9,7 @@
 
 // Package names makes and reads the names of the channel directories of a database and
 // of the files in them. It also reads the numbers in the names of heads, logs, and
-// parts.
+// parts, and opens an old data file under either of its names.
 package names
 
 import (

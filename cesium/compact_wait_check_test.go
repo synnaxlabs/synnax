@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -110,7 +111,7 @@ func (w *waitDB) open(ctx context.Context) {
 		cesium.WithLogFileSize(8*log.MinDeleteReserve),
 		cesium.WithFileSizeCap(1),
 		cesium.WithClock(w.clock),
-		cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.1, Rate: w.rate}),
+		cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.1, Rate: w.rate}),
 		cesium.WithErrorHandler(func(err error) {
 			w.mu.Lock()
 			w.errs = append(w.errs, err)

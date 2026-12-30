@@ -41,17 +41,6 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-const commandStatePairZSchema = z.object({
-  /** command is the channel that commands the port. */
-  command: keyZ.refine((v) => v !== 0, "Command is required"),
-  /** state is the channel that holds the state of the port. */
-  state: zod.nullToUndefined(keyZ),
-});
-type CommandStatePairZSchema = typeof commandStatePairZSchema;
-export interface CommandStatePairZ extends CommandStatePairZSchema {}
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ: CommandStatePairZ = commandStatePairZSchema;
-export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
 const pointZSchema = z.object({
   /**
    * device is the device. Absent when the task names none, or when the caller cannot
@@ -102,6 +91,7 @@ export type Where = {
   calculated?: boolean;
   used?: filter.Bool;
   projects?: project.Key[];
+  devices?: resource.ID[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -146,6 +136,12 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     used: filter.boolZ.optional(),
     /** projects matches the channels in any of the given projects. */
     projects: zod.nullToUndefined(project.keyZ.array()),
+    /**
+     * devices matches the channels that tasks read or write on any of the given
+     * devices. Tasks the caller cannot retrieve count. A device the caller cannot
+     * retrieve matches no channel.
+     */
+    devices: zod.nullToUndefined(resource.idZ.array()),
   },
   () => whereZ,
 );

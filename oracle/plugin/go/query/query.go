@@ -253,7 +253,7 @@ type filterInfo struct {
 	// Guard holds. It is set only when IsSlice.
 	Elems string
 	// IsArrayValue is true when the field is a required fixed-size array. Elems then
-	// slices a local copy, since a union's Base() returns an unaddressable value.
+	// slices a local copy, since a union's Base() returns a value with no address.
 	IsArrayValue bool
 	// Guard is the condition, joined by &&, that e holds the field. It is empty when
 	// every entry holds it.
@@ -277,6 +277,10 @@ type indexInfo struct {
 	// Textual is true for a sorted index on a string, which holds compare.TextKey of
 	// the value.
 	Textual bool
+	// Rank holds the Go constants of an enum's members in the order of a sorted index.
+	Rank []string
+	// Then is the text field that orders entries with the same member, set with Rank.
+	Then *indexInfo
 	// Space is the space of a unique index, in which no two entries hold one value.
 	Space string
 	// Optional is true when a unique index holds an optional field, whose entries
@@ -287,6 +291,14 @@ type indexInfo struct {
 // IsSorted reports whether the index is a sorted index. Used by the template
 // to decide whether to emit an OrderBy helper.
 func (i indexInfo) IsSorted() bool { return i.Kind == "sorted" }
+
+// Order describes the order of a sorted index.
+func (i indexInfo) Order() string {
+	if i.Then != nil {
+		return i.FieldName + ", then by " + i.Then.Order()
+	}
+	return i.FieldName + lo.Ternary(i.Textual, " in lower case", "")
+}
 
 // IsUnique reports whether the index refuses a value that another entry holds.
 func (i indexInfo) IsUnique() bool { return i.Kind == "unique" }
@@ -408,6 +420,19 @@ func (r retrieveInfo) HasIndexes() bool {
 
 // HasRefs reports whether the type holds any reference.
 func (r retrieveInfo) HasRefs() bool { return len(r.Refs) > 0 || len(r.NestedRefs) > 0 }
+
+// allRefs returns each reference of the type, on a top-level field or below one.
+func (r retrieveInfo) allRefs() []refInfo {
+	return slices.Concat(r.Refs, refInfos(r.NestedRefs))
+}
+
+// Inputs returns the inputs that the references read.
+func (r retrieveInfo) Inputs() []refInput { return refInputs(r.allRefs()) }
+
+// needsErrors reports whether the generated code makes a validation error.
+func (r retrieveInfo) needsErrors() bool {
+	return lo.SomeBy(r.allRefs(), refInfo.checks)
+}
 
 // idRef returns the first @ref field that holds resource IDs. A union's base fields
 // declare their references through NestedRefs, so their filters carry the field.
@@ -632,6 +657,14 @@ func addImports(
 	refRoots []referencesInfo,
 	repoRoot string,
 ) {
+	// addX adds the package name of x/go.
+	addX := func(name string) {
+		imps.AddInternal(name, gomod.ResolveImportPath(
+			"x/go/"+name,
+			repoRoot,
+			gomod.DefaultModulePrefix,
+		))
+	}
 	// Every reference has a Retarget, which takes a context.
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return !i.IndexesOnly || i.HasRefs()
@@ -646,14 +679,7 @@ func addImports(
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return lo.SomeBy(i.Indexes, func(idx indexInfo) bool { return idx.Textual })
 	}) {
-		imps.AddInternal(
-			"compare",
-			gomod.ResolveImportPath(
-				"x/go/compare",
-				repoRoot,
-				gomod.DefaultModulePrefix,
-			),
-		)
+		addX("compare")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsSlices) ||
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
@@ -671,11 +697,13 @@ func addImports(
 		lo.SomeBy(refRoots, referencesInfo.needsFmt) {
 		imps.AddExternal("fmt")
 	}
+	if lo.SomeBy(infos, retrieveInfo.needsErrors) ||
+		lo.SomeBy(refRoots, referencesInfo.needsErrors) {
+		addX("errors")
+		addX("validate")
+	}
 	if lo.SomeBy(infos, retrieveInfo.needsSet) {
-		imps.AddInternal(
-			"set",
-			gomod.ResolveImportPath("x/go/set", repoRoot, gomod.DefaultModulePrefix),
-		)
+		addX("set")
 	}
 }
 
@@ -946,6 +974,7 @@ type fieldCollector struct {
 	indexesOnly bool
 	ownTable    string
 	byField     map[string]matcher.Matcher
+	sorts       []resolution.Sort
 	nested      []nestedRef
 	filters     []filterInfo
 	indexes     []indexInfo
@@ -961,6 +990,10 @@ func (c *fieldCollector) collect(
 	keyType string,
 	entry entryForm,
 ) error {
+	var err error
+	if c.sorts, err = resolution.Sorts(fields, c.table); err != nil {
+		return errors.Wrapf(err, "%s", c.typ.QualifiedName)
+	}
 	for _, field := range fields {
 		if err := c.add(field); err != nil {
 			return err
@@ -1243,14 +1276,13 @@ func (c *fieldCollector) addIndexes(
 		)
 	}
 	if sorted {
-		if fieldIndexes, err = c.sortedIndexes(field, base); err != nil {
-			return "", false, err
-		}
+		fieldIndexes = c.sortedIndexes(field, base)
 	}
 	for _, idx := range fieldIndexes {
 		// Unexported, because the indexes struct itself is unexported.
 		idx.StructField = naming.LowerFirst(idx.GoName)
-		if idx.Access == access {
+		// A ranked index holds text after the member, so it cannot match on the field.
+		if idx.Access == access && idx.Then == nil {
 			indexField, textual = idx.StructField, idx.Textual
 		}
 		c.indexes = append(c.indexes, idx)
@@ -1300,11 +1332,10 @@ func isScalar(ref resolution.TypeRef, table *resolution.Table) bool {
 func (c *fieldCollector) sortedIndexes(
 	field resolution.Field,
 	base indexInfo,
-) ([]indexInfo, error) {
-	sorts, err := resolution.Sorts([]resolution.Field{field}, c.table)
-	if err != nil {
-		return nil, errors.Wrapf(err, "%s", c.typ.QualifiedName)
-	}
+) []indexInfo {
+	sorts := lo.Filter(c.sorts, func(sort resolution.Sort, _ int) bool {
+		return sort.Path[0].Name == field.Name
+	})
 	return lo.Map(sorts, func(sort resolution.Sort, _ int) indexInfo {
 		idx := base
 		idx.Kind, idx.Textual = "sorted", sort.Textual
@@ -1319,8 +1350,25 @@ func (c *fieldCollector) sortedIndexes(
 		if idx.Textual {
 			idx.GoType = "string"
 		}
+		if sort.Then != nil {
+			idx.GoType = "string"
+			idx.ValueGoType = c.r.ResolveTypeRef(sort.Type, c.ctx)
+			idx.Rank = lo.Map(sort.Rank, func(v resolution.EnumValue, _ int) string {
+				return idx.ValueGoType + naming.GetEnumValueName(v)
+			})
+			then := sort.Then.Leaf()
+			// The index of the field itself reports a field that a variant drops.
+			access, _ := matcher.Access(c.typ, then, c.table)
+			idx.Then = &indexInfo{
+				FieldName:   then.Name,
+				Access:      access,
+				StructField: naming.LowerFirst(naming.GetFieldName(then)),
+				ValueGoType: c.r.ResolveTypeRef(then.Type, c.ctx),
+				Textual:     true,
+			}
+		}
 		return idx
-	}), nil
+	})
 }
 
 // retrieveNestedRefs renders the references that the field loop does not declare: those
@@ -1445,6 +1493,7 @@ type templateData struct {
 var templateFuncs = template.FuncMap{
 	"formatDoc": doc.FormatGo,
 	"pluralize": pluralize.String,
+	"refParams": refParams,
 }
 
 var retrieveTemplate = template.Must(
@@ -1497,7 +1546,12 @@ type indexes struct {
 // newIndexes constructs a fresh indexes value, allocating one instance of each
 // index. Call once per Service in OpenService and store the result on the
 // Service struct.
-func newIndexes() indexes {
+{{- range $in := $ret.Inputs}}
+//
+// {{$in.Name}} stands in for the {{$in.Field}} field, which {{$ret.GoName}} does not
+// have.
+{{- end}}
+func newIndexes({{refParams $ret.Inputs}}) indexes {
 	return indexes{
 {{- range $idx := $ret.Indexes}}
 		{{$idx.StructField}}: gorp.New{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.Entry}}, {{$idx.GoType}}](
@@ -1515,6 +1569,10 @@ func newIndexes() indexes {
 {{- else}}
 			func({{$ret.Param}}) ({{$idx.GoType}}, bool) { return e.{{$idx.Access}}, true },
 {{- end}}
+{{- else if $idx.Then}}
+			func({{$ret.Param}}) string {
+				return {{$idx.StructField}}Key(e.{{$idx.Access}}, e.{{$idx.Then.Access}})
+			},
 {{- else if $idx.Textual}}
 			func({{$ret.Param}}) string { return compare.TextKey(string(e.{{$idx.Access}})) },
 {{- else}}
@@ -1602,6 +1660,16 @@ func newIndexes() indexes {
 				{{$ref.RetargetBody -}}
 				return nil
 			},
+{{- if $ref.CheckBody}}
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				{{$ret.Param}},
+				t {{$ref.TargetType}},
+			) error {
+				{{$ref.CheckBody -}}
+			},
+{{- end}}
 		}),
 {{- end}}
 {{- range $ref := $ret.NestedRefs}}
@@ -1763,23 +1831,45 @@ func (r Retrieve{{$ret.Args}}) OrderBy(o Order{{$ret.Args}}) Retrieve{{$ret.Args
 	return r
 }
 {{- range $idx := $ret.Indexes}}
+{{- with $idx.Then}}
+
+{{formatDoc (print $idx.StructField "Key") (print "returns the key that orders by " $idx.Order ". A value that is not a member comes last.")}}
+func {{$idx.StructField}}Key(value {{$idx.ValueGoType}}, {{.StructField}} {{.ValueGoType}}) string {
+	rank := "{{printf "\\x%02x" (len $idx.Rank)}}"
+	switch value {
+{{- range $i, $member := $idx.Rank}}
+	case {{$member}}:
+		rank = "{{printf "\\x%02x" $i}}"
+{{- end}}
+	}
+	return rank + compare.TextKey(string({{.StructField}}))
+}
+{{- end}}
 {{- if $idx.IsSorted}}
 
-{{formatDoc (print "OrderBy" $idx.GoName) (print "returns an Order by " $idx.FieldName (or (and $idx.Textual " in lower case") "") ", then in storage order.")}}
+{{formatDoc (print "OrderBy" $idx.GoName) (print "returns an Order by " $idx.Order ", then in storage order.")}}
 func OrderBy{{$idx.GoName}}(dir gorp.Direction) Order{{$ret.AnyArgs}} {
 	return func(r Retrieve{{$ret.AnyArgs}}) gorp.OrderQuery[{{$ret.KeyType}}, {{$ret.Entry}}] {
 		return r.indexes.{{$idx.StructField}}.Ordered(dir)
 	}
 }
 
-{{formatDoc (print "OrderBy" $idx.GoName "After") (print "returns an Order like OrderBy" $idx.GoName " that starts strictly past the position of value and key.")}}
+{{formatDoc (print "OrderBy" $idx.GoName "After") (print "returns an Order like OrderBy" $idx.GoName " that starts strictly past the position of " (or (and $idx.Then (print "value, " $idx.Then.StructField ", and key")) "value and key") ".")}}
 func OrderBy{{$idx.GoName}}After(
 	dir gorp.Direction,
 	value {{$idx.ValueGoType}},
+{{- with $idx.Then}}
+	{{.StructField}} {{.ValueGoType}},
+{{- end}}
 	key {{$ret.KeyType}},
 ) Order{{$ret.AnyArgs}} {
 	return func(r Retrieve{{$ret.AnyArgs}}) gorp.OrderQuery[{{$ret.KeyType}}, {{$ret.Entry}}] {
-{{- if $idx.Textual}}
+{{- if $idx.Then}}
+		return r.indexes.{{$idx.StructField}}.Ordered(dir).After(
+			{{$idx.StructField}}Key(value, {{$idx.Then.StructField}}),
+			key,
+		)
+{{- else if $idx.Textual}}
 		return r.indexes.{{$idx.StructField}}.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -2042,7 +2132,12 @@ func (r Retrieve) Exists(ctx context.Context, snap gorp.Snapshot) (bool, error) 
 {{end}}
 {{- range $root := .References}}
 // {{$root.FuncName}} returns the references of {{$root.GoName}}.
-func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
+{{- range $in := $root.Inputs}}
+//
+// {{$in.Name}} stands in for the {{$in.Field}} field, which {{$root.GoName}} does not
+// have.
+{{- end}}
+func {{$root.FuncName}}({{refParams $root.Inputs}}) []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 	return []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}]{
 {{- range $ref := $root.Refs}}
 		{{template "nestedReference" $ref}},
@@ -2102,6 +2197,16 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 				t {{.TargetType}},
 			) error {
 				{{.InlineBody -}}
+			},
+{{- end}}
+{{- if .CheckBody}}
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				{{.Param}},
+				t {{.TargetType}},
+			) error {
+				{{.CheckBody -}}
 			},
 {{- end}}
 		}){{end}}`),

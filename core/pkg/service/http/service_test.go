@@ -34,6 +34,7 @@ import (
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -191,6 +192,9 @@ var _ = Describe("Service", func() {
 						DB:          db,
 						ImEx:        imex.NewService(),
 						Enumeration: enumerations,
+						Scale: MustOpen(
+							scale.OpenService(ctx, scale.ServiceConfig{DB: db}),
+						),
 					})),
 					Enumeration: enumerations,
 					Status:      statusSvc,
@@ -222,6 +226,9 @@ var _ = Describe("Service", func() {
 						DB:          db,
 						ImEx:        imex.NewService(),
 						Enumeration: enumerations,
+						Scale: MustOpen(
+							scale.OpenService(ctx, scale.ServiceConfig{DB: db}),
+						),
 					})),
 					Enumeration: enumerations,
 					Status:      statuses,

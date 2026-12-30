@@ -624,7 +624,7 @@ class TestTimeSpan:
                 "1d 10m 100ms",
             ),
             (10 * sy.TimeSpan.HOUR + 10 * sy.TimeSpan.NANOSECOND, "10h 10ns"),
-            (sy.TimeSpan.ZERO, "0ns"),
+            (sy.TimeSpan.ZERO, "0s"),
         ],
     )
     def test_str(self, span: sy.TimeSpan, expected: str) -> None:
@@ -1165,23 +1165,33 @@ class TestSize:
     def test_construction(self, crude: sy.CrudeSize, expected: sy.Size) -> None:
         assert sy.Size(crude) == expected
 
+    def test_units(self) -> None:
+        """Should count in steps of 1,000, as the other clients and the Console do"""
+        size = sy.Size(2_500_000_000_000)
+        assert size == sy.Size.TB * 2 + sy.Size.GB * 500
+        assert (size.tb, size.tb_int) == (2.5, 2)
+        assert (size.gb, size.gb_int) == (2500, 2500)
+        assert size.mb == 2_500_000
+        assert size.kb == 2_500_000_000
+
     def test_model_field(self) -> None:
         """Should be a field of a model that reads and writes a number"""
 
         class Model(BaseModel):
             size: sy.Size
 
-        model = Model.model_validate_json('{"size": 1024}')
+        model = Model.model_validate_json('{"size": 1000}')
         assert model.size == sy.Size.KB
         assert type(model.size) is sy.Size
-        assert model.model_dump_json() == '{"size":1024}'
+        assert model.model_dump_json() == '{"size":1000}'
 
     @pytest.mark.parametrize(
         ("value", "expected"),
         [
-            (sy.Size.GB + sy.Size.MB * 500, "1gb 500mb"),
-            (sy.Size.GB * 0, "0b"),
-            (sy.Size(2048), "2kb"),
+            (sy.Size.GB + sy.Size.MB * 500, "1GB 500MB"),
+            (sy.Size.GB * 0, "0B"),
+            (sy.Size(2048), "2KB 48B"),
+            (sy.Size(1_002_003_004_005), "1TB 2GB 3MB 4KB 5B"),
         ],
     )
     def test_str(self, value: sy.Size, expected: str) -> None:

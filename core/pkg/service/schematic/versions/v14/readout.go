@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v3"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
@@ -46,33 +47,15 @@ func readoutNode(
 		n         ReadoutNodeConfig
 		labeled   v13.LabeledConfig
 		staleness v13.StalenessConfig
+		err       error
 	)
 	n.SetDefaults()
 	switch v := old.Variant.(type) {
 	case v13.ValueNodeConfig:
 		labeled, staleness = v.LabeledConfig, v.StalenessConfig
-		numeric, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
-			ctx, v.NumericTelemConfig,
-		)
-		if err != nil {
+		if err = setValue(ctx, &n, v); err != nil {
 			return ReadoutNodeConfig{}, false, err
 		}
-		n.NumericTelemConfig = numeric
-		n.StrokeColor = fixed(v.StrokeColor)
-		n.TextColor = fixed(v.TextColor)
-		// v13 painted the fill of a value with bands only below the lowest one, and a
-		// readout paints its fill behind every value.
-		if len(v.Redline.Bands) == 0 {
-			n.FillColor = fixed(v.FillColor)
-		}
-		redline, err := color.MigrateScale(ctx, v.Redline)
-		if err != nil {
-			return ReadoutNodeConfig{}, false, err
-		}
-		n.Redline = redline
-		n.Units = v.Units
-		n.InlineSize = valueWidth(v)
-		n.Level = v.Level
 	case v13.StringDisplayNodeConfig:
 		labeled, staleness = v.LabeledConfig, v.StalenessConfig
 		n.Channel = v.Channel
@@ -93,12 +76,39 @@ func readoutNode(
 	default:
 		return ReadoutNodeConfig{}, false, nil
 	}
-	var err error
 	if n.LabeledConfig, err = MigrateLabeledConfig(ctx, labeled); err != nil {
 		return ReadoutNodeConfig{}, false, err
 	}
-	n.StalenessTimeout = staleness.StalenessTimeout
+	n.StalenessTimeout = vis.MigrateStalenessTimeout(staleness.StalenessTimeout)
 	return n, true, nil
+}
+
+// setValue sets the telemetry, the colors, and the size of n to those of the value v.
+func setValue(
+	ctx context.Context,
+	n *ReadoutNodeConfig,
+	v v13.ValueNodeConfig,
+) (err error) {
+	if n.NumericTelemConfig, err = autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
+		ctx,
+		v.NumericTelemConfig,
+	); err != nil {
+		return err
+	}
+	if n.Redline, err = color.MigrateScale(ctx, v.Redline); err != nil {
+		return err
+	}
+	n.StrokeColor = fixed(v.StrokeColor)
+	n.TextColor = fixed(v.TextColor)
+	// v13 painted the fill of a value with bands only below the lowest one, and a
+	// readout paints its fill behind every value.
+	if len(v.Redline.Bands) == 0 {
+		n.FillColor = fixed(v.FillColor)
+	}
+	n.Units = v.Units
+	n.InlineSize = valueWidth(v)
+	n.Level = v.Level
+	return nil
 }
 
 // levels maps each size of a state indicator to the level of text it drew, whose

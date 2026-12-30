@@ -17,9 +17,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	channelv0 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	controller "github.com/synnaxlabs/synnax/pkg/service/logix/controller/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
@@ -43,14 +45,14 @@ var _ = Describe("Codec", func() {
 				Name:     "test_2",
 				Disabled: true,
 				Tag:      "test_4",
-				DataType: v0.DataType("float64"),
+				DataType: new(v0.DataType("float64")),
 			}),
 			Entry("zero values", v0.BaseChannel{
 				Key:      "",
 				Name:     "",
 				Disabled: false,
 				Tag:      "",
-				DataType: v0.DataType(""),
+				DataType: nil,
 			}),
 		)
 	})
@@ -70,16 +72,20 @@ var _ = Describe("Codec", func() {
 				Name:     "test_2",
 				Disabled: true,
 				Tag:      "test_4",
-				DataType: v0.DataType("float64"),
+				DataType: new(v0.DataType("float64")),
 				Channel:  channel.Key(7),
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Raw:      new(scale.RawReadings{Channel: channelv0.Key(10)}),
 			}),
 			Entry("zero values", v0.ReadChannel{
 				Key:      "",
 				Name:     "",
 				Disabled: false,
 				Tag:      "",
-				DataType: v0.DataType(""),
+				DataType: nil,
 				Channel:  channel.Key(0),
+				Scale:    nil,
+				Raw:      nil,
 			}),
 		)
 	})
@@ -107,11 +113,13 @@ var _ = Describe("Codec", func() {
 						Name:     "test_9",
 						Disabled: false,
 						Tag:      "test_11",
-						DataType: v0.DataType("float64"),
+						DataType: new(v0.DataType("float64")),
 						Channel:  channel.Key(14),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+						Raw:      new(scale.RawReadings{Channel: channelv0.Key(17)}),
 					},
 				},
-				NaNFillEnabled: false,
+				NaNFillEnabled: true,
 			}),
 			Entry("zero values", v0.ReadConfig{
 				Key:                uuid.Nil(),
@@ -182,7 +190,7 @@ var _ = Describe("Codec", func() {
 				Name:       "test_2",
 				Disabled:   true,
 				Tag:        "test_4",
-				DataType:   v0.DataType("float64"),
+				DataType:   new(v0.DataType("float64")),
 				CmdChannel: channel.Key(7),
 			}),
 			Entry("zero values", v0.WriteChannel{
@@ -190,7 +198,7 @@ var _ = Describe("Codec", func() {
 				Name:       "",
 				Disabled:   false,
 				Tag:        "",
-				DataType:   v0.DataType(""),
+				DataType:   nil,
 				CmdChannel: channel.Key(0),
 			}),
 		)
@@ -216,7 +224,7 @@ var _ = Describe("Codec", func() {
 						Name:       "test_6",
 						Disabled:   true,
 						Tag:        "test_8",
-						DataType:   v0.DataType("float64"),
+						DataType:   new(v0.DataType("float64")),
 						CmdChannel: channel.Key(11),
 					},
 				},
@@ -247,7 +255,7 @@ func BenchmarkEncodeDecodeBaseChannel(b *testing.B) {
 		Name:     "test_2",
 		Disabled: true,
 		Tag:      "test_4",
-		DataType: v0.DataType("float64"),
+		DataType: new(v0.DataType("float64")),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -270,8 +278,10 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		Name:     "test_2",
 		Disabled: true,
 		Tag:      "test_4",
-		DataType: v0.DataType("float64"),
+		DataType: new(v0.DataType("float64")),
 		Channel:  channel.Key(7),
+		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Raw:      new(scale.RawReadings{Channel: channelv0.Key(10)}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -302,11 +312,13 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Name:     "test_9",
 				Disabled: false,
 				Tag:      "test_11",
-				DataType: v0.DataType("float64"),
+				DataType: new(v0.DataType("float64")),
 				Channel:  channel.Key(14),
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+				Raw:      new(scale.RawReadings{Channel: channelv0.Key(17)}),
 			},
 		},
-		NaNFillEnabled: false,
+		NaNFillEnabled: true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -350,7 +362,7 @@ func BenchmarkEncodeDecodeWriteChannel(b *testing.B) {
 		Name:       "test_2",
 		Disabled:   true,
 		Tag:        "test_4",
-		DataType:   v0.DataType("float64"),
+		DataType:   new(v0.DataType("float64")),
 		CmdChannel: channel.Key(7),
 	}
 	w := orc.NewWriter(0)
@@ -379,7 +391,7 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 				Name:       "test_6",
 				Disabled:   true,
 				Tag:        "test_8",
-				DataType:   v0.DataType("float64"),
+				DataType:   new(v0.DataType("float64")),
 				CmdChannel: channel.Key(11),
 			},
 		},
@@ -406,7 +418,7 @@ func FuzzDecodeBaseChannel(f *testing.F) {
 			Name:     "test_2",
 			Disabled: true,
 			Tag:      "test_4",
-			DataType: v0.DataType("float64"),
+			DataType: new(v0.DataType("float64")),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -420,7 +432,7 @@ func FuzzDecodeBaseChannel(f *testing.F) {
 			Name:     "",
 			Disabled: false,
 			Tag:      "",
-			DataType: v0.DataType(""),
+			DataType: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -457,8 +469,10 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Name:     "test_2",
 			Disabled: true,
 			Tag:      "test_4",
-			DataType: v0.DataType("float64"),
+			DataType: new(v0.DataType("float64")),
 			Channel:  channel.Key(7),
+			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Raw:      new(scale.RawReadings{Channel: channelv0.Key(10)}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -472,8 +486,10 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Name:     "",
 			Disabled: false,
 			Tag:      "",
-			DataType: v0.DataType(""),
+			DataType: nil,
 			Channel:  channel.Key(0),
+			Scale:    nil,
+			Raw:      nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -518,11 +534,13 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Name:     "test_9",
 					Disabled: false,
 					Tag:      "test_11",
-					DataType: v0.DataType("float64"),
+					DataType: new(v0.DataType("float64")),
 					Channel:  channel.Key(14),
+					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+					Raw:      new(scale.RawReadings{Channel: channelv0.Key(17)}),
 				},
 			},
-			NaNFillEnabled: false,
+			NaNFillEnabled: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -640,7 +658,7 @@ func FuzzDecodeWriteChannel(f *testing.F) {
 			Name:       "test_2",
 			Disabled:   true,
 			Tag:        "test_4",
-			DataType:   v0.DataType("float64"),
+			DataType:   new(v0.DataType("float64")),
 			CmdChannel: channel.Key(7),
 		}
 		w := orc.NewWriter(0)
@@ -655,7 +673,7 @@ func FuzzDecodeWriteChannel(f *testing.F) {
 			Name:       "",
 			Disabled:   false,
 			Tag:        "",
-			DataType:   v0.DataType(""),
+			DataType:   nil,
 			CmdChannel: channel.Key(0),
 		}
 		w := orc.NewWriter(0)
@@ -698,7 +716,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 					Name:       "test_6",
 					Disabled:   true,
 					Tag:        "test_8",
-					DataType:   v0.DataType("float64"),
+					DataType:   new(v0.DataType("float64")),
 					CmdChannel: channel.Key(11),
 				},
 			},

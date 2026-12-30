@@ -13,6 +13,8 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 
 #include "wasmtime.hh"
 
@@ -20,6 +22,7 @@
 
 #include "arc/cpp/stl/series/state.h"
 #include "arc/cpp/stl/stl.h"
+#include "arc/cpp/stl/strings/state.h"
 
 namespace arc::stl::series {
 
@@ -29,12 +32,21 @@ inline constexpr const char *MODULE_NAME = "series";
 /// index counts from the end.
 std::optional<wasmtime::Trap> check_index(uint32_t index, size_t size);
 
+/// @brief returns a copy of the str series s with value as the sample at index. A
+/// negative index counts from the end. The caller checks the index with check_index.
+x::telem::Series
+replace_string(const x::telem::Series &s, uint32_t index, const std::string &value);
+
 class Module : public stl::Module {
     std::shared_ptr<State> series_state;
+    std::shared_ptr<strings::State> str_state;
 
 public:
-    explicit Module(std::shared_ptr<State> series_state):
-        series_state(std::move(series_state)) {}
+    Module(
+        std::shared_ptr<State> series_state,
+        std::shared_ptr<strings::State> str_state
+    ):
+        series_state(std::move(series_state)), str_state(std::move(str_state)) {}
 
     void bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) override;
 

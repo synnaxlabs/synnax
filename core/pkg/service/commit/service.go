@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package commit stores the commit that each unit last applied, or last pushed to the
-// branch that it follows. A unit is one project, or the Core-wide part.
+// branch that it follows. A unit is one project, or the Global tier.
 package commit
 
 import (
@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -85,6 +86,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 
 // Close closes the service.
 func (s *Service) Close() error { return s.table.Close() }
+
+// Observe returns an observable that notifies callers when a unit stores a commit, or
+// when a delete takes the commit of a project.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Commit]] {
+	return s.table.Observe()
+}
 
 // NewRetrieve opens a query for commits.
 func (s *Service) NewRetrieve() Retrieve {

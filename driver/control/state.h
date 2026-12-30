@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -54,8 +55,37 @@ inline x::control::Subject local_subject(const x::control::WriterSubject &subjec
     };
 }
 
-/// @brief receives a frame that the mirror lets onto the local bus.
-using Publish = std::function<void(const x::telem::Frame &)>;
+/// @returns true when more than one writer can write ch at the same time.
+inline bool shares_control(const synnax::channel::Channel &ch) {
+    return ch.is_virtual || ch.concurrency == x::control::Concurrency::Shared;
+}
+
+/// @brief the rule of the Core for a writer that does not hold a channel with shared
+/// control: it writes at the authority of the holder or above. On any other channel,
+/// only the holder writes.
+/// @param holder the authority of the holder.
+/// @param own the authority of the writer.
+inline bool
+writes_beside(const x::control::Authority holder, const x::control::Authority own) {
+    return own >= holder;
+}
+
+/// @brief receives a frame that the mirror lets onto the local bus, and when the writer
+/// wrote it. No time means now.
+using Publish = std::function<void(
+    const x::telem::Frame &,
+    std::optional<std::chrono::steady_clock::time_point>
+)>;
+
+/// @brief a raise of a writer to the authority of the holders of channels, which the
+/// Core must decide. Pass the answer of the Core to States::settle.
+struct Tied {
+    std::uint64_t id = 0;
+    /// @brief the tied channels. Empty when the raise ties with no holder.
+    std::vector<synnax::channel::Key> channels;
+    /// @brief the authority of the writer on each of the channels.
+    std::vector<x::control::Authority> authorities;
+};
 
 /// @brief what States::route did with a frame.
 struct Routed {
@@ -73,6 +103,10 @@ struct Routed {
 /// the Core's rule: the highest authority holds, and the earlier gate wins a tie. After
 /// disconnect, the local gates compete by that rule with each other and with a holder
 /// outside the Driver, which keeps a tie.
+///
+/// On a channel with shared control, a writer open on the Core also writes at the
+/// authority of the holder or above. On any other channel, only the Core knows who wins
+/// a tie, so the frames of a writer that raises its authority to a tie wait for settle.
 class States {
     using State = x::control::State<synnax::channel::Key>;
 
@@ -95,22 +129,41 @@ class States {
     /// @brief local writers that closed while the Core was connected. The Core can
     /// still name one as a holder until its transfer arrives.
     std::unordered_set<std::string> closed;
-    /// @brief the ids of local writers whose Core writer is open.
-    std::unordered_set<std::uint64_t> on_core;
+    /// @brief the ids of local writers whose Core writer is open, and the channels of
+    /// each that share control.
+    std::unordered_map<std::uint64_t, std::unordered_set<synnax::channel::Key>> on_core;
     /// @brief the gates whose on_connect ran since the last set.
-    std::unordered_set<std::string> signalled;
-    /// @brief the signalled gates that started the next gate since the last set.
+    std::unordered_set<std::string> signaled;
+    /// @brief the signaled gates that started the next gate since the last set.
     std::unordered_set<std::string> advanced;
     std::uint64_t next_order = 0;
     std::atomic<std::uint64_t> next_writer = 1;
     bool connected = true;
 
-    /// @brief a frame that waits for the mirror to be read again.
+    /// @brief a frame that waits for the mirror to be read again, or for the Core to
+    /// decide a tie.
     struct Held {
         x::telem::Frame frame;
         x::control::Subject subject;
         Publish publish;
+        std::chrono::steady_clock::time_point at;
     };
+
+    /// @brief the wait of one channel for the Core to decide a tie.
+    struct Wait {
+        std::uint64_t id = 0;
+        x::control::Authority authority = 0;
+        std::chrono::steady_clock::time_point since;
+    };
+
+    /// @brief the undecided channels of one writer, and what it wrote to them since,
+    /// oldest first.
+    struct Tie {
+        std::unordered_map<synnax::channel::Key, Wait> waits;
+        std::vector<Held> frames;
+    };
+
+    const std::function<std::chrono::steady_clock::time_point()> clock;
 
     /// @brief how route treats a frame.
     enum class Mode : uint8_t {
@@ -125,12 +178,18 @@ class States {
     /// @brief read without hold_mu on the fast path of route, and changed only under
     /// hold_mu.
     std::atomic<Mode> mode{Mode::OPEN};
-    /// @brief guards held, mirror_stale, gen, and every change of mode. It is
-    /// held while the held frames publish, so a frame that route gets meanwhile comes
-    /// after them.
+    /// @brief guards held, ties, mirror_stale, gen, and every change of mode and tied.
+    /// It is held while the held frames publish, so a frame that route gets meanwhile
+    /// comes after them. Lock it before mu.
     std::mutex hold_mu;
     /// @brief the frames that route held, in the order they came.
     std::vector<Held> held;
+    /// @brief the ties that the Core has not decided, by the key of the subject.
+    std::unordered_map<std::string, Tie> ties;
+    /// @brief true while ties has an entry. The fast path of route reads it without
+    /// hold_mu.
+    std::atomic<bool> tied = false;
+    std::uint64_t next_tie = 0;
     /// @brief true from a release until the next set, since the mirror can miss changes
     /// in that time.
     bool mirror_stale = false;
@@ -186,16 +245,20 @@ class States {
     /// @brief applies an increase of a writer open on the Core ahead of the Core's
     /// transfer, since the Core gives a channel to a writer with more authority than
     /// its holder. Requires mu.
-    void predict(const Gate &g, const synnax::channel::Key channel) {
+    /// @returns true when g ties with another holder, so the increase does not apply.
+    bool predict(const Gate &g, const synnax::channel::Key channel) {
         const auto auth = g.authorities.find(channel);
-        if (auth == g.authorities.end()) return;
+        if (auth == g.authorities.end()) return false;
         const auto it = this->core.find(channel);
-        if (it != this->core.end() && it->second.authority >= auth->second) return;
+        if (it != this->core.end() && it->second.authority >= auth->second)
+            return it->second.authority == auth->second &&
+                   it->second.subject.key != g.subject.key;
         this->core[channel] = State{
             .subject = g.subject,
             .resource = channel,
             .authority = auth->second,
         };
+        return false;
     }
 
     /// @brief gives channel by the Core's rule to the Core's holder or a local gate
@@ -278,27 +341,27 @@ class States {
             const Gate *next = nullptr;
             for (const auto &[key, g]: this->gates) {
                 if (!g.on_connect || this->on_core.contains(g.writer) ||
-                    this->signalled.contains(key))
+                    this->signaled.contains(key))
                     continue;
                 if (next == nullptr || g.order < next->order) next = &g;
             }
             if (next == nullptr) return;
-            this->signalled.insert(next->subject.key);
+            this->signaled.insert(next->subject.key);
             if (next->on_connect()) return;
             this->advanced.insert(next->subject.key);
         }
     }
 
-    /// @brief lets the signalled gate of key start the next gate, once per set.
+    /// @brief lets the signaled gate of key start the next gate, once per set.
     /// Requires mu.
     void advance_locked(const std::string &key) {
-        if (!this->connected || !this->signalled.contains(key)) return;
+        if (!this->connected || !this->signaled.contains(key)) return;
         if (this->advanced.insert(key).second) this->connect_next_locked();
     }
 
-    /// @brief true while a signalled gate has not started the next one. Requires mu.
+    /// @brief true while a signaled gate has not started the next one. Requires mu.
     [[nodiscard]] bool chain_waits_locked() const {
-        return std::ranges::any_of(this->signalled, [this](const std::string &key) {
+        return std::ranges::any_of(this->signaled, [this](const std::string &key) {
             return !this->advanced.contains(key) && this->gates.contains(key);
         });
     }
@@ -331,24 +394,168 @@ class States {
     }
 
     /// @brief sets the authority of the gate of subject on each channel: authorities[0]
-    /// on all when it holds one, else the one at the same index. Requires mu and the
+    /// on all when it holds one, else the one at the same index. A change ends the wait
+    /// of its channel, and a raise to a tie starts one. Requires hold_mu, mu, and the
     /// gate.
-    void set_authority_locked(
+    /// @returns the channels that now wait for the Core.
+    Tied set_authority_locked(
         const x::control::Subject &subject,
         const std::vector<synnax::channel::Key> &channels,
         const std::vector<x::control::Authority> &authorities
     ) {
         auto &g = this->gates.at(subject.key);
         const bool by_core = this->decided_by_core(subject.key);
+        const bool waits = this->tied;
+        Tied out;
+        std::unordered_set<synnax::channel::Key> moved;
         for (size_t i = 0; i < channels.size(); i++) {
             auto auth = x::control::AUTHORITY_ABSOLUTE;
             if (authorities.size() == 1)
                 auth = authorities[0];
             else if (i < authorities.size())
                 auth = authorities[i];
-            g.authorities[channels[i]] = auth;
-            if (by_core) this->predict(g, channels[i]);
+            const auto [it, added] = g.authorities.try_emplace(channels[i], auth);
+            const auto before = std::exchange(it->second, auth);
+            if (waits && before != auth) moved.insert(channels[i]);
+            // A writer that opens at a tie opened after the holder, so it loses. On a
+            // shared channel it writes beside the holder.
+            if (by_core && this->predict(g, channels[i]) && !added && before < auth &&
+                !this->on_core.at(g.writer).contains(channels[i])) {
+                out.channels.push_back(channels[i]);
+                out.authorities.push_back(auth);
+            }
             this->recompute(channels[i]);
+        }
+        if (waits)
+            this->end_waits_locked(
+                subject.key,
+                moved,
+                false,
+                "the writer changed its authority"
+            );
+        if (out.channels.empty()) return out;
+        out.id = ++this->next_tie;
+        const auto now = this->clock();
+        auto &tie = this->ties[subject.key];
+        for (size_t i = 0; i < out.channels.size(); i++)
+            tie.waits[out.channels[i]] = Wait{
+                .id = out.id,
+                .authority = out.authorities[i],
+                .since = now,
+            };
+        this->tied = true;
+        return out;
+    }
+
+    /// @brief ends the wait of channels in the tie of the subject with key. Publishes
+    /// what the held frames have of them, in order, or drops it and logs reason.
+    /// Channels that do not wait change nothing. Requires hold_mu, and not mu when it
+    /// publishes.
+    void end_waits_locked(
+        const std::string &key,
+        const std::unordered_set<synnax::channel::Key> &channels,
+        const bool publish,
+        const std::string &reason = ""
+    ) {
+        const auto it = this->ties.find(key);
+        if (it == this->ties.end() || channels.empty()) return;
+        auto &[waits, frames] = it->second;
+        const auto ends = [&channels](const synnax::channel::Key channel) {
+            return channels.contains(channel);
+        };
+        size_t dropped = 0;
+        for (auto &h: frames) {
+            const auto ended = h.frame.keep(ends);
+            if (ended.empty()) continue;
+            if (publish)
+                h.publish(ended, h.at);
+            else
+                dropped++;
+            h.frame = h.frame.keep([&ends](const synnax::channel::Key channel) {
+                return !ends(channel);
+            });
+        }
+        if (dropped > 0)
+            LOG(WARNING) << "[bus.writer] dropped " << dropped
+                         << " held frames from the bus for "
+                         << frames.front().subject.name << ": " << reason;
+        std::erase_if(frames, [](const Held &h) { return h.frame.empty(); });
+        std::erase_if(waits, [&ends](const auto &wait) { return ends(wait.first); });
+        if (waits.empty()) this->ties.erase(it);
+        this->tied = !this->ties.empty();
+    }
+
+    /// @brief drops the whole tie of the subject with key. Requires hold_mu.
+    void drop_tie_locked(const std::string &key, const std::string &reason) {
+        const auto it = this->ties.find(key);
+        if (it == this->ties.end()) return;
+        std::unordered_set<synnax::channel::Key> channels;
+        for (const auto &[channel, _]: it->second.waits)
+            channels.insert(channel);
+        this->end_waits_locked(key, channels, false, reason);
+    }
+
+    /// @returns true when wait took too long, so its frames must not publish.
+    [[nodiscard]] bool late(const Wait &wait) const {
+        return this->clock() - wait.since >= MAX_TIE_WAIT.chrono();
+    }
+
+    /// @brief drops what waited too long in the tie of h, and moves the channels of h
+    /// that still wait there. Requires hold_mu.
+    /// @returns the channels of h that do not wait.
+    x::telem::Frame hold_tied_locked(const Held &h) {
+        const auto &key = h.subject.key;
+        if (const auto it = this->ties.find(key); it != this->ties.end()) {
+            std::unordered_set<synnax::channel::Key> expired;
+            for (const auto &[channel, wait]: it->second.waits)
+                if (this->late(wait)) expired.insert(channel);
+            this->end_waits_locked(key, expired, false, LATE);
+        }
+        if (const auto it = this->ties.find(key);
+            it != this->ties.end() && it->second.frames.size() >= MAX_HELD)
+            this->drop_tie_locked(key, "too many frames wait for the Core");
+        const auto it = this->ties.find(key);
+        if (it == this->ties.end()) return h.frame.shallow_copy();
+        const auto &waits = it->second.waits;
+        auto waiting = h.frame.keep([&waits](const synnax::channel::Key channel) {
+            return waits.contains(channel);
+        });
+        if (!waiting.empty())
+            it->second.frames.push_back(
+                {std::move(waiting), h.subject, h.publish, h.at}
+            );
+        return h.frame.keep([&waits](const synnax::channel::Key channel) {
+            return !waits.contains(channel);
+        });
+    }
+
+    /// @brief publishes the channels of h that its subject may write, and holds the
+    /// ones that wait for the Core to decide a tie. Requires hold_mu, and not mu.
+    void publish_locked(const Held &h) {
+        auto frame = this->hold_tied_locked(h);
+        {
+            std::shared_lock lock(this->mu);
+            Access access(*this, h.subject);
+            frame = filter_locked(frame, access);
+        }
+        if (!frame.empty()) h.publish(frame, h.at);
+    }
+
+    /// @brief publishes the held frames of each tie that a transfer of update gives to
+    /// its writer. Requires hold_mu, and not mu.
+    void win_ties_locked(const x::control::Update<synnax::channel::Key> &update) {
+        for (const auto &transfer: update.transfers) {
+            if (!transfer.to.has_value()) continue;
+            const auto state = filed(*transfer.to);
+            const auto tie = this->ties.find(state.subject.key);
+            if (tie == this->ties.end()) continue;
+            const auto wait = tie->second.waits.find(state.resource);
+            // A transfer at another authority is from before the raise.
+            if (wait == tie->second.waits.end() ||
+                wait->second.authority != state.authority)
+                continue;
+            const bool late = this->late(wait->second);
+            this->end_waits_locked(tie->first, {state.resource}, !late, LATE);
         }
     }
 
@@ -380,40 +587,77 @@ class States {
     /// @brief publishes each held frame filtered against the mirror, in order, and
     /// clears them. Requires hold_mu, and not mu.
     void release_locked() {
-        for (const auto &h: this->held) {
-            x::telem::Frame filtered;
-            {
-                std::shared_lock lock(this->mu);
-                filtered = this->filter_locked(h.frame, h.subject);
-            }
-            if (!filtered.empty()) h.publish(filtered);
-        }
+        for (const auto &h: this->held)
+            this->publish_locked(h);
         this->held.clear();
     }
 
-    /// @brief returns true when subject may write every channel of frame. Requires mu.
-    [[nodiscard]] bool all_authorized_locked(
-        const x::telem::Frame &frame,
-        const x::control::Subject &subject
-    ) const {
-        for (auto [key, _]: frame) {
-            auto it = this->states.find(key);
-            if (it != this->states.end() && it->second.subject.key != subject.key)
-                return false;
+    /// @brief answers which channels one subject may write. It looks up the gate of the
+    /// subject once, at the first channel that another subject holds, so ask one Access
+    /// about every channel of a frame. Valid while mu is held.
+    class Access {
+        const States &states;
+        const x::control::Subject &subject;
+        bool resolved = false;
+        /// @brief the gate of the subject and its channels that share control, or null
+        /// when it writes beside no holder.
+        const Gate *gate = nullptr;
+        const std::unordered_set<synnax::channel::Key> *shared = nullptr;
+
+        void resolve() {
+            this->resolved = true;
+            if (!this->states.connected) return;
+            const auto g = this->states.gates.find(this->subject.key);
+            if (g == this->states.gates.end()) return;
+            const auto it = this->states.on_core.find(g->second.writer);
+            if (it == this->states.on_core.end() || it->second.empty()) return;
+            this->gate = &g->second;
+            this->shared = &it->second;
         }
+
+        /// @returns true when the subject writes beside holder.
+        [[nodiscard]] bool beside(const State &holder) {
+            if (!this->resolved) this->resolve();
+            if (this->gate == nullptr) return false;
+            const auto own = this->gate->authorities.find(holder.resource);
+            return own != this->gate->authorities.end() &&
+                   writes_beside(holder.authority, own->second) &&
+                   this->shared->contains(holder.resource);
+        }
+
+    public:
+        Access(const States &states, const x::control::Subject &subject):
+            states(states), subject(subject) {}
+
+        /// @returns true when the subject holds channel, no subject does, or the
+        /// subject writes beside the holder.
+        [[nodiscard]] bool may_write(const synnax::channel::Key channel) {
+            const auto it = this->states.states.find(channel);
+            return it == this->states.states.end() ||
+                   it->second.subject.key == this->subject.key ||
+                   this->beside(it->second);
+        }
+    };
+
+    /// @brief returns true when access allows every channel of frame. Requires mu.
+    [[nodiscard]] static bool
+    all_authorized_locked(const x::telem::Frame &frame, Access &access) {
+        for (auto [key, _]: frame)
+            if (!access.may_write(key)) return false;
         return true;
     }
 
-    /// @brief returns the channels of frame that subject may write. Requires mu.
-    [[nodiscard]] x::telem::Frame filter_locked(
-        const x::telem::Frame &frame,
-        const x::control::Subject &subject
-    ) const {
-        return frame.keep([this, &subject](const synnax::channel::Key key) {
-            const auto it = this->states.find(key);
-            return it == this->states.end() || it->second.subject.key == subject.key;
+    /// @brief returns the channels of frame that access allows. Requires mu.
+    [[nodiscard]] static x::telem::Frame
+    filter_locked(const x::telem::Frame &frame, Access &access) {
+        return frame.keep([&access](const synnax::channel::Key key) {
+            return access.may_write(key);
         });
     }
+
+    static constexpr auto CORE_LOST = "the Core was lost before it decided a tie for "
+                                      "control";
+    static constexpr auto LATE = "the Core took too long to decide a tie for control";
 
 public:
     /// @brief marks a read of the cluster's control state that began, for set.
@@ -430,7 +674,17 @@ public:
     /// for still replaces the mirror when it lands.
     static constexpr size_t MAX_HELD = 1024;
 
-    States() = default;
+    /// @brief the longest time that a frame waits for the Core to decide a tie. It is
+    /// the longest age of a command, so an old command never moves hardware. A tie also
+    /// ends when it holds MAX_HELD frames.
+    inline static const x::telem::TimeSpan MAX_TIE_WAIT = 5 * x::telem::SECOND;
+
+    /// @param clock gives the time that frames wait by.
+    explicit States(
+        std::function<std::chrono::steady_clock::time_point()> clock =
+            std::chrono::steady_clock::now
+    ):
+        clock(std::move(clock)) {}
 
     States(const States &) = delete;
     States &operator=(const States &) = delete;
@@ -450,8 +704,11 @@ public:
                 } else
                     this->log.push_back(update);
             }
-            std::unique_lock lock(this->mu);
-            this->apply_locked(update);
+            {
+                std::unique_lock lock(this->mu);
+                this->apply_locked(update);
+            }
+            this->win_ties_locked(update);
         }
         this->notify();
     }
@@ -549,7 +806,7 @@ private:
             this->predict_all_opened();
             this->recompute_all();
             // Under mu, so close_gate waits for a call that reaches a closing writer.
-            this->signalled.clear();
+            this->signaled.clear();
             this->advanced.clear();
             this->connect_next_locked();
         }
@@ -598,13 +855,14 @@ public:
     /// @brief publishes the channels of frame that subject may write. During a hold it
     /// keeps the frame instead, and before the first set it drops the frame.
     /// @returns whether the control state decided the channels of frame that subject
-    /// may write, and those channels when they are not all of them.
+    /// may write, and those channels when they are not all of them. It decides none
+    /// while subject waits for the Core to decide a tie.
     Routed route(
         const x::telem::Frame &frame,
         const x::control::Subject &subject,
         const Publish &publish
     ) {
-        if (this->mode != Mode::OPEN) {
+        if (this->mode != Mode::OPEN || this->tied) {
             std::lock_guard lock(this->hold_mu);
             if (this->mode == Mode::HOLDING && this->held.size() >= MAX_HELD) {
                 LOG(WARNING) << "[bus.writer] published " << this->held.size()
@@ -614,7 +872,9 @@ public:
                 this->mode = Mode::OPEN;
             }
             if (this->mode == Mode::HOLDING) {
-                this->held.push_back({frame.shallow_copy(), subject, publish});
+                this->held.push_back(
+                    {frame.shallow_copy(), subject, publish, this->clock()}
+                );
                 return {};
             }
             if (this->mode == Mode::CLOSED) {
@@ -623,16 +883,23 @@ public:
                     << ": the control state was never read";
                 return {};
             }
+            if (this->ties.contains(subject.key)) {
+                this->publish_locked(
+                    {frame.shallow_copy(), subject, publish, this->clock()}
+                );
+                return {};
+            }
         }
         x::telem::Frame filtered;
         {
             std::shared_lock lock(this->mu);
-            if (this->all_authorized_locked(frame, subject)) {
+            Access access(*this, subject);
+            if (all_authorized_locked(frame, access)) {
                 lock.unlock();
-                publish(frame);
+                publish(frame, std::nullopt);
                 return {.checked = true};
             }
-            filtered = this->filter_locked(frame, subject);
+            filtered = filter_locked(frame, access);
         }
         if (filtered.size() < frame.size())
             LOG_FIRST_N(WARNING, 10)
@@ -641,7 +908,7 @@ public:
                 << ": no authority. This is normal when another writer holds control.";
         // An empty frame without buffers, so this thread frees them, not the forwarder.
         if (filtered.empty()) return {.checked = true, .kept = x::telem::Frame()};
-        publish(filtered);
+        publish(filtered, std::nullopt);
         return {.checked = true, .kept = std::move(filtered)};
     }
 
@@ -662,13 +929,19 @@ public:
 
     /// @brief marks the Core as lost, so the local gates compete by the Core's rule
     /// until the next set. A holder outside the Driver stays until a gate with more
-    /// authority takes its channel. A read that began before this call is ignored.
+    /// authority takes its channel. The frames that wait for the Core to decide a tie
+    /// drop. A read that began before this call is ignored.
     void disconnect() {
         bool changed = false;
         {
             std::lock_guard hold_lock(this->hold_mu);
             // A read that began before the loss must not mark the Core connected.
             ++this->gen;
+            while (!this->ties.empty())
+                this->drop_tie_locked(
+                    std::string(this->ties.begin()->first),
+                    CORE_LOST
+                );
             std::unique_lock lock(this->mu);
             this->changed = false;
             this->connected = false;
@@ -686,13 +959,17 @@ public:
     /// authorities of its gate. While the Core is connected, the Core's holder then
     /// decides its channels, and its decreases and close wait for the Core's transfers.
     /// Safe to call before its gate opens.
-    void
-    opened_on_core(const x::control::Subject &subject, const std::uint64_t writer) {
+    /// @param shared the channels of the writer that share control.
+    void opened_on_core(
+        const x::control::Subject &subject,
+        const std::uint64_t writer,
+        std::unordered_set<synnax::channel::Key> shared = {}
+    ) {
         bool changed = false;
         {
             std::unique_lock lock(this->mu);
             this->changed = false;
-            this->on_core.insert(writer);
+            this->on_core.insert_or_assign(writer, std::move(shared));
             if (!this->owns(subject, writer)) return;
             const auto it = this->gates.find(subject.key);
             for (const auto &[channel, _]: it->second.authorities) {
@@ -713,22 +990,25 @@ public:
     }
 
     /// @brief records that the Core writer of subject closed, failed, or lost its
-    /// stream, so the writer keeps the local rule until it opens on the Core again.
+    /// stream, so the writer keeps the local rule until it opens on the Core again. Its
+    /// frames that wait for the Core to decide a tie drop.
     void
     closed_on_core(const x::control::Subject &subject, const std::uint64_t writer) {
         bool changed = false;
         {
+            std::lock_guard hold_lock(this->hold_mu);
             std::unique_lock lock(this->mu);
             this->changed = false;
             this->on_core.erase(writer);
             // A writer that a newer writer of its subject replaced decides nothing.
             if (this->gates.contains(subject.key) && !this->owns(subject, writer))
                 return;
+            this->drop_tie_locked(subject.key, CORE_LOST);
             // A writer that fails to reopen must not hold back the gates after it.
             this->advance_locked(subject.key);
             // A writer whose stream the set saw as open rejoins the reopen chain.
             if (this->connected && this->gates.contains(subject.key) &&
-                !this->signalled.contains(subject.key) && !this->chain_waits_locked())
+                !this->signaled.contains(subject.key) && !this->chain_waits_locked())
                 this->connect_next_locked();
             const auto it = this->gates.find(subject.key);
             if (it == this->gates.end()) return;
@@ -760,8 +1040,10 @@ public:
     ) {
         bool changed = false;
         {
+            std::lock_guard hold_lock(this->hold_mu);
             std::unique_lock lock(this->mu);
             this->changed = false;
+            this->drop_tie_locked(subject.key, "a new writer replaced its writer");
             auto &g = this->gates[subject.key];
             const auto replaced = std::move(g.authorities);
             g = Gate{
@@ -770,7 +1052,7 @@ public:
                 .writer = writer,
                 .on_connect = std::move(on_connect),
             };
-            this->signalled.erase(subject.key);
+            this->signaled.erase(subject.key);
             this->advanced.erase(subject.key);
             this->set_authority_locked(subject, channels, authorities);
             for (const auto &[channel, _]: replaced)
@@ -783,14 +1065,17 @@ public:
     /// @brief sets the authority of writer on channel. A higher authority than the
     /// holder's takes the channel at once. A decrease of a writer open on the connected
     /// Core waits for the Core's transfer. Opens a gate for writer when subject has
-    /// none, and does nothing when another writer owns it.
-    void set_authority(
+    /// none, and does nothing when another writer owns it. A change of authority drops
+    /// the frames that wait for an earlier tie on its channel.
+    /// @returns the channels where a raise ties with another writer, so the frames of
+    /// subject wait there until settle.
+    Tied set_authority(
         const x::control::Subject &subject,
         const std::uint64_t writer,
         const synnax::channel::Key channel,
         const x::control::Authority authority
     ) {
-        this->set_authority(
+        return this->set_authority(
             subject,
             writer,
             std::vector{channel},
@@ -800,14 +1085,16 @@ public:
 
     /// @brief sets the authority of writer on each channel, as the single channel form
     /// does: authorities[0] on all when it holds one, else the one at the same index.
-    void set_authority(
+    Tied set_authority(
         const x::control::Subject &subject,
         const std::uint64_t writer,
         const std::vector<synnax::channel::Key> &channels,
         const std::vector<x::control::Authority> &authorities
     ) {
         bool changed = false;
+        Tied out;
         {
+            std::lock_guard hold_lock(this->hold_mu);
             std::unique_lock lock(this->mu);
             this->changed = false;
             const auto [it, added] = this->gates.try_emplace(subject.key);
@@ -818,22 +1105,76 @@ public:
                     .writer = writer,
                 };
             else if (it->second.writer != writer)
-                return;
-            this->set_authority_locked(subject, channels, authorities);
+                return out;
+            out = this->set_authority_locked(subject, channels, authorities);
             changed = this->changed;
+        }
+        if (changed) this->notify();
+        return out;
+    }
+
+    /// @brief ends the wait of the tie with id by the decision of the Core: publishes
+    /// the held frames of each channel that subject holds, in order, and drops those of
+    /// each channel that another writer holds. A channel with no holder goes on
+    /// waiting. Does nothing for a channel whose wait ended.
+    /// @param holders the holders that the Core gave after it applied the raise.
+    void settle(
+        const x::control::Subject &subject,
+        const std::uint64_t id,
+        const std::vector<x::control::State<synnax::channel::Key>> &holders
+    ) {
+        bool changed = false;
+        {
+            std::lock_guard hold_lock(this->hold_mu);
+            const auto tie = this->ties.find(subject.key);
+            if (tie == this->ties.end()) return;
+            std::unordered_set<synnax::channel::Key> won, lost, expired;
+            {
+                std::unique_lock lock(this->mu);
+                this->changed = false;
+                for (const auto &[channel, wait]: tie->second.waits) {
+                    if (wait.id != id) continue;
+                    const auto holder = std::ranges::find_if(
+                        holders,
+                        [channel](const State &state) {
+                            return state.resource == channel;
+                        }
+                    );
+                    if (holder == holders.end()) continue;
+                    if (filed(*holder).subject.key != subject.key) {
+                        lost.insert(channel);
+                        continue;
+                    }
+                    (this->late(wait) ? expired : won).insert(channel);
+                    this->core[channel] = filed(*holder);
+                    this->recompute(channel);
+                }
+                changed = this->changed;
+            }
+            this->end_waits_locked(subject.key, won, true);
+            this->end_waits_locked(subject.key, expired, false, LATE);
+            this->end_waits_locked(
+                subject.key,
+                lost,
+                false,
+                "another writer with the same authority keeps control"
+            );
         }
         if (changed) this->notify();
     }
 
     /// @brief closes the gate of a local writer. Each channel it held goes to the next
     /// holder, except that a writer open on the connected Core keeps its channels until
-    /// the Core's transfers arrive. Does nothing unless writer owns the gate.
+    /// the Core's transfers arrive. The frames that wait for the Core to decide a tie
+    /// drop. Does nothing unless writer owns the gate.
     void close_gate(const x::control::Subject &subject, const std::uint64_t writer) {
         bool changed = false;
         {
+            std::lock_guard hold_lock(this->hold_mu);
             std::unique_lock lock(this->mu);
             this->changed = false;
             if (!this->owns(subject, writer)) return;
+            this->drop_tie_locked(subject.key, "the writer closed");
             const auto it = this->gates.find(subject.key);
             const auto channels = it->second.authorities;
             const bool waits = this->decided_by_core(subject.key);
@@ -854,49 +1195,46 @@ public:
         if (changed) this->notify();
     }
 
-    /// @returns the keys that subject may write: the ones that it holds, and the ones
-    /// with no authority state.
+    /// @returns the keys that subject may write: the ones that it holds or writes
+    /// beside the holder, and the ones with no authority state.
     [[nodiscard]] std::vector<synnax::channel::Key> writable(
         const x::control::Subject &subject,
         const std::vector<synnax::channel::Key> &keys
     ) const {
         std::shared_lock lock(this->mu);
+        Access access(*this, subject);
         std::vector<synnax::channel::Key> out;
-        for (const auto key: keys) {
-            const auto it = this->states.find(key);
-            if (it == this->states.end() || it->second.subject.key == subject.key)
-                out.push_back(key);
-        }
+        for (const auto key: keys)
+            if (access.may_write(key)) out.push_back(key);
         return out;
     }
 
-    /// @brief filters a frame, keeping only channels where subject holds authority or
-    /// no authority state exists (uncontrolled). Series are shallow copied (shared_ptr
-    /// refcount bump), not deep-copied.
+    /// @brief filters a frame, keeping only the channels that subject may write, as
+    /// writable gives them. Series are shallow copied (shared_ptr refcount bump), not
+    /// deep-copied.
     x::telem::Frame
     filter(const x::telem::Frame &frame, const x::control::Subject &subject) const {
         std::shared_lock lock(this->mu);
-        return this->filter_locked(frame, subject);
+        Access access(*this, subject);
+        return filter_locked(frame, access);
     }
 
-    /// @brief returns true if subject holds authority (or no state exists) for every
-    /// channel in the frame. Used as a fast path to avoid deep copying when the writer
-    /// is fully authorized.
+    /// @brief returns true if subject may write every channel in the frame. Used as a
+    /// fast path to avoid deep copying when the writer is fully authorized.
     bool all_authorized(
         const x::telem::Frame &frame,
         const x::control::Subject &subject
     ) const {
         std::shared_lock lock(this->mu);
-        return this->all_authorized_locked(frame, subject);
+        Access access(*this, subject);
+        return all_authorized_locked(frame, access);
     }
 
-    /// @brief checks if subject holds authority on a specific channel.
+    /// @brief checks if subject may write a specific channel.
     bool
     is_authorized(synnax::channel::Key key, const x::control::Subject &subject) const {
         std::shared_lock lock(this->mu);
-        auto it = this->states.find(key);
-        if (it == this->states.end()) return true;
-        return it->second.subject.key == subject.key;
+        return Access(*this, subject).may_write(key);
     }
 };
 }

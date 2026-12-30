@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { logixController } from "@/logix/controller";
+import { scale } from "@/scale";
 import { task } from "@/task";
 
 export const DATA_TYPES = [
@@ -48,10 +49,11 @@ const baseChannelZSchema = z.object({
    */
   tag: z.string().default(""),
   /**
-   * dataType is the data type of the channel that a deploy creates for the tag. A
-   * channel that exists keeps its own.
+   * dataType is the data type of the values of the entry. Absent takes the type of the
+   * channel that the entry holds, or float32 for a new channel. With a scale, a new
+   * channel is a float64.
    */
-  dataType: dataTypeZ.default("float32"),
+  dataType: zod.nullToUndefined(dataTypeZ),
 });
 type BaseChannelZSchema = typeof baseChannelZSchema;
 export interface BaseChannelZ extends BaseChannelZSchema {}
@@ -67,6 +69,8 @@ export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
 const readChannelZSchema = baseChannelZ.extend({
   channel: channel.keyZ.default(0),
+  scale: zod.nullToUndefined(scale.keyZ),
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ReadChannelZSchema = typeof readChannelZSchema;
 export interface ReadChannelZ extends ReadChannelZSchema {}

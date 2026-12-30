@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -48,7 +49,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 					db := mustOpenDBOnFS(
 						ctx,
 						fs,
-						cesium.WithGCConfig(cesium.GCConfig{
+						cesium.WithGCConfig(rewrite.GCConfig{
 							TryInterval: 10 * telem.Millisecond.Duration(),
 							Threshold:   math.SmallestNonzeroFloat32,
 						}),
@@ -56,14 +57,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 					)
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					types := testutil.Types(
-						testutil.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)
+					types := testutil.Types(withIndex(idx, a, telem.Int64T)...)
 					write := func(first, last int64) {
 						GinkgoHelper()
 						var (
@@ -89,12 +83,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 					write(10, 19)
 					bounds := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 					read := func(iter *cesium.Iterator) []int64 {
-						series := iter.Value().Get(a)
-						out := make([]int64, 0, series.Len())
-						for _, s := range series.Series {
-							out = append(out, s.Unmarshal[int64]()...)
-						}
-						return out
+						return int64s(iter.Value(), a)
 					}
 					open := func() *cesium.Iterator {
 						GinkgoHelper()

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection, type Synnax as Client } from "@synnaxlabs/client";
+import { connection, type Synnax } from "@synnaxlabs/client";
 import { semver } from "@synnaxlabs/x";
 import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
@@ -156,7 +156,7 @@ export interface CreateWrapperParams {
   /** The version that the selected Core reports, or null before a check reports. */
   coreVersion?: string | null;
   /** The client that access checks use. */
-  client?: Client | null;
+  client?: Synnax | null;
   /** The middleware that the Provider wraps each install in. */
   installMiddleware?: Version.InstallMiddleware;
   /** The host of the selected Core. */
@@ -214,7 +214,7 @@ export const createWrapper = async (
  */
 export const renderProvider = async (
   ui: ReactElement,
-  client: Client | null = null,
+  client: Synnax | null = null,
 ): Promise<(status: connection.Status) => void> => {
   const core = createCore("Local");
   const { setStatus } = await renderWithStatus(

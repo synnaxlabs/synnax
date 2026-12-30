@@ -2,9 +2,9 @@
 
 ## Code blocks
 
-- Code to copy uses the colors of the docs site: keywords `--editor-token-keyword`,
-  strings `--pluto-secondary-m1`, functions `--pluto-primary-z`, and comments
-  `--pluto-gray-l7`.
+- Code to copy in the Console colors keywords `--editor-token-keyword`, strings
+  `--pluto-secondary-m1`, functions `--pluto-primary-z`, and comments `--pluto-gray-l7`.
+  The docs site sets darker colors in `site/common/src/base.css`.
 - The copy button sits at the top right, centered on the first line. A one-line block
   centers its line in the box.
 

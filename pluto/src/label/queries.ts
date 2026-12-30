@@ -14,12 +14,12 @@ import {
   ranger,
   type resource,
   status,
-  type Synnax as Client,
+  type Synnax,
   ValidationError,
 } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color, deep, verbs } from "@synnaxlabs/x";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 
@@ -40,7 +40,7 @@ export interface EditForParams {
  * @throws {ValidationError} if the resource is not a range or a status.
  */
 export const editFor = async (
-  client: Client,
+  client: Synnax,
   { id, added, removed }: EditForParams,
 ): Promise<void> => {
   if (id.type === ranger.TYPE_RESOURCE_ID.type)
@@ -73,7 +73,9 @@ const { useEnsure } = retrieveSingle;
 /** Returns the tombstone of a deleted label, or null while it is present. */
 export const { useTombstone } = retrieveSingle;
 
-export const createFormSchema = label.labelZ.partial({ key: true });
+export const createFormSchema = label.labelZ
+  .partial({ key: true })
+  .extend({ name: z.string().trim().min(1, "Name is required") });
 
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
@@ -93,7 +95,8 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
   update: async ({ client, value, reset }) => {
-    reset(await client.labels.create(value()));
+    const values = value();
+    reset(await client.labels.create({ ...values, name: values.name.trim() }));
   },
 });
 

@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type Synnax as Client } from "@synnaxlabs/client";
-import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
+import { channel, type Synnax } from "@synnaxlabs/client";
+import { DataType, deep, primitive } from "@synnaxlabs/x";
+
+import { firstFree, numberedNames } from "@/platform/task/numberedNames";
 
 const isVariable = (dataType: string): boolean => new DataType(dataType).isVariable;
 
@@ -147,9 +149,7 @@ const createPlanner = (loaded: Loaded, misses: Misses): Planner => {
   };
   const free = (name: string): string => {
     read(name);
-    let candidate = name;
-    for (let n = 2; holdersOf(candidate).size > 0; n++) candidate = `${name}_${n}`;
-    return candidate;
+    return firstFree(name, (n) => holdersOf(n).size > 0);
   };
   return {
     retrieve: (key) => {
@@ -179,15 +179,12 @@ const createPlanner = (loaded: Loaded, misses: Misses): Planner => {
   };
 };
 
-const escapeRegex = (text: string): string =>
-  text.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&");
-
 /**
  * @returns the channels at keys that the caller can retrieve. A key that no channel
  * holds, or whose channel the caller cannot retrieve, returns no channel.
  */
 const retrieveVisible = async (
-  client: Client,
+  client: Synnax,
   keys: channel.Key[],
 ): Promise<channel.Channel[]> =>
   keys.length === 0
@@ -200,12 +197,12 @@ const retrieveVisible = async (
  * Loads what misses holds into loaded, with one read of keys, one of visible keys, and
  * one of names.
  */
-const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<void> => {
+const load = async (client: Synnax, loaded: Loaded, misses: Misses): Promise<void> => {
   const keys = [...misses.keys];
   const visible = [...misses.visible].filter((key) => !misses.keys.has(key));
   const names = [...misses.names];
-  // Also matches each numbered form, such as `_2`, that claim and move can give.
-  const regex = `^(?:${names.map(escapeRegex).join("|")})(?:_[0-9]+)?$`;
+  // The numbered forms are the names that claim and move can give.
+  const regex = numberedNames(names);
   const [channels, visibleChannels, holders] = await Promise.all([
     keys.length === 0 ? [] : client.channels.retrieve(keys),
     retrieveVisible(client, visible),
@@ -229,7 +226,7 @@ const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<voi
  * a defect of plan.
  */
 export const planChannels = async <P>(
-  client: Client,
+  client: Synnax,
   plan: (planner: Planner) => P,
   signal?: AbortSignal,
 ): Promise<P> => {
@@ -308,7 +305,7 @@ export const planReadChannels = <F extends ReadChannelField>({
  * in place.
  */
 export const applyReadChannels = async (
-  client: Client,
+  client: Synnax,
   plan: ReadChannelPlan,
   fields: ReadChannelField[],
   stored?: StoredChannels,
@@ -342,40 +339,6 @@ export const newChannelName = (
   plan: ReadChannelPlan,
   key: string,
 ): string | undefined => plan.creates.find((create) => create.key === key)?.name;
-
-/** Creates channels that are deleted again when the deploy that needs them fails. */
-export type CreateChannels = (channels: channel.New[]) => Promise<channel.Channel[]>;
-
-/**
- * Runs deploy, which creates channels with create and binds them to a device. When it
- * fails, deletes each of those channels, so that a retry can take their names again. If
- * the bindings landed before the error reached us, the delete takes the channels out of
- * the device too.
- *
- * @throws the error of deploy.
- */
-export const withNewChannels = async <T>(
-  client: Client,
-  deploy: (create: CreateChannels) => Promise<T>,
-): Promise<T> => {
-  const created: channel.Key[] = [];
-  try {
-    return await deploy(async (channels) => {
-      if (channels.length === 0) return [];
-      const made = await client.channels.create(channels);
-      created.push(...made.map(({ key }) => key));
-      return made;
-    });
-  } catch (e) {
-    if (created.length > 0)
-      await client.channels
-        .delete(created)
-        .catch((cleanup: unknown) =>
-          console.error("failed to delete the new channels", cleanup),
-        );
-    throw errors.fromUnknown(e);
-  }
-};
 
 /** What a write target needs from its command channel. */
 export interface CommandChannelSpec {
@@ -478,7 +441,7 @@ export const planCommandChannels = (
 };
 
 const configure = async (
-  client: Client,
+  client: Synnax,
   write: Record<string, channel.Key>,
   spec: CommandChannelSpec,
   kept: ReadonlySet<channel.Key>,
@@ -515,7 +478,7 @@ const configure = async (
  * @returns the command channel.
  */
 export const configureCommandChannel = async (
-  client: Client,
+  client: Synnax,
   write: Record<string, channel.Key>,
   spec: CommandChannelSpec,
 ): Promise<channel.Key> => await configure(client, write, spec, new Set());
@@ -530,7 +493,7 @@ export const configureCommandChannel = async (
  * @returns the command channel of each target.
  */
 export const configureCommandChannels = async (
-  client: Client,
+  client: Synnax,
   write: Record<string, channel.Key>,
   specs: CommandChannelSpec[],
   onConfigured?: (i: number, key: channel.Key) => void,

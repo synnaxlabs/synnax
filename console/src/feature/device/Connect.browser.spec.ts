@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -22,13 +22,13 @@ import {
 } from "@/feature/ethercat/testutil";
 import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
-import { createRunningRack } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import {
   answerNextCommand,
   createTaskStatus,
   reportTaskRunning,
 } from "@/platform/task/testutil";
+import { createStatusConsoleWrapper, UNREACHABLE_STATUS } from "@/testutil";
 
 const client = createTestClient();
 
@@ -42,7 +42,6 @@ const createLabJackDevice = async (rackKey: rack.Key) =>
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
 
 describe("Device.useConnectModal", () => {
@@ -56,6 +55,21 @@ describe("Device.useConnectModal", () => {
       const reasons = await screen.findAllByText("Driver not running");
       // LabJack lists from its typed device table, outside INTEGRATIONS.
       expect(reasons).toHaveLength(Device.INTEGRATIONS.length + 1);
+    });
+
+    it("should not call the Driver stopped while the Core is out of reach", async () => {
+      const rack = await client.racks.create({
+        name: uniqueName("rack"),
+        integrations: ["opc"],
+      });
+      await renderModalOpener(Device.useConnectModal, [{ rack: rack.key }], {
+        client,
+        createWrapper: async (args) =>
+          await createStatusConsoleWrapper({ ...args, status: UNREACHABLE_STATUS }),
+      });
+      const reasons = await screen.findAllByText("Driver status unknown");
+      expect(reasons).toHaveLength(Device.INTEGRATIONS.length + 1);
+      expect(screen.queryByText("Driver not running")).toBeNull();
     });
 
     it("should name only the integrations the scoped Driver does not run", async () => {

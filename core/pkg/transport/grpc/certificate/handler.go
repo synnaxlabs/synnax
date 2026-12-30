@@ -118,7 +118,7 @@ func (createRequestTranslator) Backward(
 ) (certificate.CreateRequest, error) {
 	inputs, err := inputsFromPB(req.Certificates)
 	if err != nil {
-		return certificate.CreateRequest{}, err
+		return certificate.CreateRequest{}, common.Invalid(err, "certificates")
 	}
 	return certificate.CreateRequest{
 		Certificates:  inputs,
@@ -143,11 +143,11 @@ func (refreshRequestTranslator) Backward(
 ) (certificate.RefreshRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return certificate.RefreshRequest{}, err
+		return certificate.RefreshRequest{}, common.Invalid(err, "key")
 	}
 	details, err := certificatepb.DetailsFromPB(req.Details)
 	if err != nil {
-		return certificate.RefreshRequest{}, err
+		return certificate.RefreshRequest{}, common.Invalid(err, "details")
 	}
 	return certificate.RefreshRequest{Key: key, Details: details}, nil
 }
@@ -158,7 +158,7 @@ func (dispatchRequestTranslator) Backward(
 ) (certificate.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return certificate.DispatchRequest{}, err
+		return certificate.DispatchRequest{}, common.Invalid(err, "key")
 	}
 	acts, err := common.DecodeActions[svccertificate.Action](req.Actions)
 	if err != nil {
@@ -179,7 +179,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return certificate.DeleteRequest{}, err
+		return certificate.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return certificate.DeleteRequest{Keys: keys}, nil
 }

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "wasmtime/wat.hh"
 
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
@@ -32,7 +33,6 @@
 #include "arc/cpp/runtime/testutil/module.h"
 #include "driver/arc/calculator.h"
 #include "driver/arc/task.h"
-#include "wasmtime/wat.hh"
 
 namespace driver::arc {
 class CalculatorTest : public ::testing::Test {

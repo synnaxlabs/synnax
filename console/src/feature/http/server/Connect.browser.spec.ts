@@ -8,13 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { http, type secret, TimeSpan } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import {
@@ -57,6 +56,11 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("api.example.com")).toBeTruthy();
     expect(screen.getByDisplayValue("8443")).toBeTruthy();
     expect(screen.getByDisplayValue("/v2")).toBeTruthy();
+  });
+
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
   });
 
   it("should create a server in the typed table", async () => {
@@ -106,7 +110,7 @@ describe("HTTP.Server.useConnectModal", () => {
     await screen.findByText("Server trust");
     fireEvent.click(getSwitchInput("Client certificate"));
     fireEvent.click(await findDialogTriggerByText("Select a certificate"));
-    fireEvent.click(await screen.findByText("New certificate"));
+    fireEvent.click(await screen.findByText("Create certificate"));
     const input = await screen.findByLabelText("Certificate name");
     expect(input).toHaveProperty("value", "HTTP server client certificate");
   });

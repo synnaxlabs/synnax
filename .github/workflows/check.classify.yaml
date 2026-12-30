@@ -44,7 +44,7 @@ jobs:
       base: ${{ steps.base.outputs.sha }}
       matrix: ${{ steps.pick.outputs.matrix }}
       same: ${{ steps.pick.outputs.same }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       # The merge commit holds the same picker as this workflow, and the head is its
       # parent, so a head older than the picker still gets compared.

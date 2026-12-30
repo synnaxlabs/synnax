@@ -41,12 +41,20 @@ const cellChild = (at: string, children: Record<string, MountChild>): MountChild
 const size = { width: 60, height: 30 };
 
 // A value with no text draws nothing, so each cell shows one.
-const createNumber = (): MountChild => ({
+const createNumber = (source = telemTest.source<number>(1)): MountChild => ({
   type: value.Value.TYPE,
   state: {
     box: box.construct(xy.ZERO, size),
     clip: true,
-    telem: telemTest.numberSourceSpec(telemTest.source<number>(1)),
+    telem: telemTest.numberSourceSpec(source),
+  },
+});
+
+const createText = (source: telemTest.TestSource<string>): MountChild => ({
+  type: stringValue.StringValue.TYPE,
+  state: {
+    box: box.construct(xy.ZERO, size),
+    telem: telemTest.stringSourceSpec(source),
   },
 });
 
@@ -142,6 +150,67 @@ describe("aether Table", () => {
     });
   });
 
+  describe("frozen cells", () => {
+    // Column A and row 1 stay in view, after strips of 20 px.
+    const FROZEN = {
+      inset: 20,
+      offset: { x: 20, y: 20 },
+      frozen: { x: COLUMNS.A, y: ROWS["1"] },
+    };
+
+    it("draws each cell in its place before the table scrolls", () => {
+      const { draw, drawn } = mount(["A1", "B1", "A2", "B2"], FROZEN);
+      draw();
+      expect(drawn()).toEqual([
+        { x: 120, y: 70 },
+        { x: 180, y: 70 },
+        { x: 120, y: 100 },
+        { x: 180, y: 100 },
+      ]);
+    });
+
+    it("scrolls each cell only along the axis where it does not stay", () => {
+      const scroll = { x: 40, y: 10 };
+      const { draw, drawn } = mount(["A1", "B1", "A2", "B2"], { ...FROZEN, scroll });
+      draw();
+      expect(drawn()).toEqual([
+        { x: 120, y: 70 },
+        { x: 140, y: 70 },
+        { x: 120, y: 90 },
+        { x: 140, y: 90 },
+      ]);
+    });
+
+    it("cuts a cell where it scrolls under the ones that stay", () => {
+      const { recorder, draw } = mount(["B2"], {
+        ...FROZEN,
+        scroll: { x: 40, y: 10 },
+      });
+      draw();
+      const [cut] = recorder.upper2d.calls.filter(({ op }) => op === "scissor");
+      expect(box.topLeft(cut.args[0] as box.Box)).toEqual({ x: 180, y: 100 });
+    });
+
+    it("skips a cell that is under the ones that stay", () => {
+      const { draw, drawn } = mount(["A1", "A2"], {
+        ...FROZEN,
+        scroll: { x: 0, y: 270 },
+      });
+      draw();
+      expect(drawn()).toEqual([{ x: 120, y: 70 }]);
+    });
+
+    it("keeps them with the table until the table meets the strips", () => {
+      const { h, draw, drawn } = mount(["A1"], { ...FROZEN, offset: { x: 80, y: 50 } });
+      h.setState((p) => ({ ...p, scroll: { x: 25, y: 10 } }));
+      draw();
+      expect(drawn()).toEqual([{ x: 155, y: 90 }]);
+      h.setState((p) => ({ ...p, scroll: { x: 90, y: 90 } }));
+      draw();
+      expect(drawn()).toEqual([{ x: 120, y: 70 }]);
+    });
+  });
+
   describe("clipping", () => {
     it("leaves the clip to the loop", () => {
       const { recorder, draw } = mount(["A1"]);
@@ -173,6 +242,29 @@ describe("aether Table", () => {
       draw();
       expect(shown).toHaveBeenCalled();
       expect(past).not.toHaveBeenCalled();
+    });
+
+    // The first read of a source starts its stream.
+    it.each([
+      ["starts the streams of a cell past the edge", true],
+      ["starts no stream of a cell past the edge while hidden", false],
+    ])("%s", (_, visible) => {
+      const number = telemTest.source<number>(1);
+      const text = telemTest.source<string>("Open");
+      const reads = [vi.spyOn(number, "value"), vi.spyOn(text, "value")];
+      const { component } = renderAether(table.Table, {
+        state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS), visible },
+        render: canvasTest.record(),
+        registry: { ...table.REGISTRY, ...value.REGISTRY, ...stringValue.REGISTRY },
+        children: {
+          A3: cellChild("A3", { number: createNumber(number), text: createText(text) }),
+        },
+      });
+      component.render();
+      expect(reads.map(({ mock }) => mock.calls.length > 0)).toEqual([
+        visible,
+        visible,
+      ]);
     });
 
     it("draws a cell that only partly overlaps the region", () => {
@@ -343,13 +435,7 @@ describe("aether Table", () => {
       registry: { ...table.REGISTRY, ...stringValue.REGISTRY },
       children: {
         A1: cellChild("A1", {
-          text: {
-            type: stringValue.StringValue.TYPE,
-            state: {
-              box: box.construct(xy.ZERO, size),
-              telem: telemTest.stringSourceSpec(telemTest.source<string>("Open")),
-            },
-          },
+          text: createText(telemTest.source<string>("Open")),
         }),
       },
     });
