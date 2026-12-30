@@ -191,14 +191,73 @@ func withIndex(index, data cesium.ChannelKey, dt telem.DataType) []testutil.Chan
 	}
 }
 
-// int64s returns the samples of key in fr.
-func int64s(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+// store writes a sample each second from first to last to keys, as storeAt does.
+func store(
+	ctx context.Context,
+	db *cesium.DB,
+	index cesium.ChannelKey,
+	first, last int64,
+	keys ...cesium.ChannelKey,
+) {
+	GinkgoHelper()
+	seconds := make([]int64, 0, last-first+1)
+	for sec := first; sec <= last; sec++ {
+		seconds = append(seconds, sec)
+	}
+	storeAt(ctx, db, index, seconds, keys...)
+}
+
+// storeAt writes a sample at each of seconds to keys, on the clock of index, in one
+// write. The value of a sample is its second.
+func storeAt(
+	ctx context.Context,
+	db *cesium.DB,
+	index cesium.ChannelKey,
+	seconds []int64,
+	keys ...cesium.ChannelKey,
+) {
+	GinkgoHelper()
+	stamps := make([]telem.TimeStamp, len(seconds))
+	for i, sec := range seconds {
+		stamps[i] = telem.TimeStamp(sec) * telem.SecondTS
+	}
+	fr := telem.UnaryFrame(index, telem.NewSeries(stamps))
+	chs := make([]testutil.Channel, 1, 1+len(keys))
+	chs[0] = testutil.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT}
+	for _, key := range keys {
+		chs = append(chs, testutil.Channel{
+			Key: key, Index: index, DataType: telem.Int64T,
+		})
+		fr = fr.Append(key, telem.NewSeries(seconds))
+	}
+	Expect(write(ctx, db, stamps[0], fr, chs...)).To(Succeed())
+}
+
+// valuesIn returns the samples of key in fr.
+func valuesIn[T telem.Sample](fr cesium.Frame, key cesium.ChannelKey) []T {
 	series := fr.Get(key)
-	out := make([]int64, 0, series.Len())
+	out := make([]T, 0, series.Len())
 	for _, s := range series.Series {
-		out = append(out, s.Unmarshal[int64]()...)
+		out = append(out, s.Unmarshal[T]()...)
 	}
 	return out
+}
+
+// int64s returns the int64 samples or the stamps of key in fr.
+func int64s(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+	return valuesIn[int64](fr, key)
+}
+
+// wholeSeconds returns the stamps of the index key in fr in seconds, and fails when one
+// is not on a whole second.
+func wholeSeconds(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+	GinkgoHelper()
+	stamps := int64s(fr, key)
+	for i, stamp := range stamps {
+		Expect(stamp%int64(telem.SecondTS)).To(BeZero(), "stamp %d", stamp)
+		stamps[i] = stamp / int64(telem.SecondTS)
+	}
+	return stamps
 }
 
 // skipping returns a filter that skips keys, or nil when keys is empty.
@@ -237,12 +296,7 @@ func readValues[T telem.Sample](
 	key cesium.ChannelKey,
 ) []T {
 	GinkgoHelper()
-	series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
-	values := make([]T, 0, len(series))
-	for _, s := range series {
-		values = append(values, s.Unmarshal[T]()...)
-	}
-	return values
+	return valuesIn[T](MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)), key)
 }
 
 // segments returns the paths of the segment files of key in fs.

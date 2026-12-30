@@ -624,6 +624,32 @@ describe("Task", async () => {
         );
       });
 
+      it("should send a start to a task that a deploy refuses", async () => {
+        const text = await client.channels.create({
+          name: `text_${id.create()}`,
+          dataType: "string",
+          virtual: true,
+        });
+        const dev = await createDevice();
+        const t = await testRack.createTask({
+          name: `task-start-refused ${id.create()}`,
+          type: "labjack_read",
+          config: {
+            device: dev.key,
+            channels: [analog("a", "AIN0", { channel: text.key })],
+          },
+        });
+        await expect(client.tasks.provision(t.key)).rejects.toThrow("holds string");
+        const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        const key = await client.tasks.executeCommand({ task: t.key, type: "start" });
+        await expect
+          .poll(async () =>
+            parseCommands((await streamer.read()).get(task.COMMAND_CHANNEL_NAME)),
+          )
+          .toContainEqual(expect.objectContaining({ key, task: t.key, type: "start" }));
+        streamer.close();
+      });
+
       it("should name the channels that the next deploy makes", async () => {
         const dev = await createDevice();
         const { key } = await testRack.createTask({
