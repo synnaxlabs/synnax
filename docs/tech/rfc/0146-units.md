@@ -208,9 +208,11 @@ below the service layer. One function takes a series and the unit of its reader.
   states its units, and `Streamer::poll` converts, also into a new buffer, since the
   readers of the bus share one. A spooled segment stores the units of its writer beside
   the data types (`driver/spool`).
-- **Cost**: Equal units cost one compare for each series. Readers that want the same
-  conversion each do it. At 0.5 ns per sample, which phase 3 must measure, 50 readers of
-  1,000 channels at 1 kHz take 3% of one core.
+- **Cost**: A frame of 1,000 channels in the unit of its reader costs 6 µs, and 1 µs
+  when no channel has a unit. A conversion costs 0.1 µs for each series and 1.4 ns for
+  each sample, and readers that want the same one each do it. So 50 readers of 1,000
+  channels at 1 kHz, with every sample in another unit, take 12% of one core in frames
+  of 100 samples.
 
 These rules hold for every reader and writer:
 
@@ -222,12 +224,14 @@ These rules hold for every reader and writer:
   label fix (§3.4): the reader keeps the numbers that it had. A reader in a unit that
   the channel never had names its text, and gets key 65534.
 - **The Console follows the channel**: When a unit or its label changes, the Core sends
-  a `HistoryChange` for the whole channel, which drops its cached samples today. The
-  feed then opens its stream of the channel again. Until the new stream answers, it
-  drops the frames of the old one, which are still in psi, and the next read of the
-  history fills that gap. After a dropped stream, the feed reads each channel again
-  before it opens the next one, so it takes a unit that changed in the outage. A unit
-  picked on a screen converts at draw time, so the cache holds each channel once.
+  a `HistoryChange` for the whole channel, which drops its cached samples today. Its
+  `unit_changed` tells it from the change of a recomputed calculation, which moves no
+  unit and must not interrupt a stream. The feed then opens its stream of the channel
+  again. Until the new stream answers, it drops the frames of the old one, which are
+  still in psi, and the next read of the history fills that gap. After a dropped stream,
+  the feed reads each channel again before it opens the next one, so it takes a unit
+  that changed in the outage. A unit picked on a screen converts at draw time, so the
+  cache holds each channel once.
 - **A writer names its unit when it opens**, or takes the channel's. It keeps that unit
   until it closes, as it keeps its data types (§3.4). A missing unit never takes the
   unit off a channel: a device can fail to give it for a moment. The Driver names it on
