@@ -338,7 +338,7 @@ describe("Input.Item", () => {
         ],
         [
           "a date input",
-          <Input.DateTime key="date" value={0} onChange={vi.fn()} />,
+          <Input.DateTime key="date" value="2026-01-01T00:00:00Z" onChange={vi.fn()} />,
           "lyra-time-editor__trigger",
         ],
         ["a select", ports(), "lyra-dialog__trigger"],

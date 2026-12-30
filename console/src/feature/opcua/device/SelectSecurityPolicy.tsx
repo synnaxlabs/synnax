@@ -44,7 +44,9 @@ export const SelectSecurityPolicy = (props: SelectSecurityPolicyProps) => (
   <Select.Simple<SecurityPolicy>
     resourceName="security policy"
     triggerProps={
-      DEPRECATED_SECURITY_POLICIES.has(props.value) ? { status: "warning" } : undefined
+      props.value != null && DEPRECATED_SECURITY_POLICIES.has(props.value)
+        ? { status: "warning" }
+        : undefined
     }
     {...props}
   >
