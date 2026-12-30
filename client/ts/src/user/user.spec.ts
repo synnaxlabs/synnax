@@ -498,6 +498,24 @@ describe("cached reads", () => {
     expect((await again.users.current.retrieve()).disabled).toBe(false);
   });
 
+  test("should deliver a remote disable to a held list of users", async () => {
+    const u = await createUser();
+    const list = client.users.watch({ where: { key: { in: [u.key] } } });
+    const off = list.onChange(vi.fn());
+    try {
+      await list.retrieve();
+      await waitForStreamLive(client.connection);
+      for (const disabled of [true, false]) {
+        await remote.users.setDisabled(u.key, disabled);
+        await expect
+          .poll(() => list.getCached()?.records.map((held) => held.disabled))
+          .toEqual([disabled]);
+      }
+    } finally {
+      off();
+    }
+  });
+
   test("should refuse to disable the root user", async () => {
     const root = await retrieveRoot();
     await expect(client.users.setDisabled(root.key, true)).rejects.toThrow(
