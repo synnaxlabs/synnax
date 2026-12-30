@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type arc, PathError, query, status, type Synnax } from "@synnaxlabs/client";
-import { strings, verbs } from "@synnaxlabs/x";
+import { type arc, query, type Synnax } from "@synnaxlabs/client";
+import { verbs } from "@synnaxlabs/x";
 
+import { describeFailure } from "@/arc/describeFailure";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 
@@ -69,25 +70,6 @@ export const { useResult: useResultAncestors } = Flux.createRetrieve<
     ),
   getCached: ({ client, query: { keys } }) => getCachedAncestry(client, keys),
 });
-
-// A batch adds the position of the failed request, which means nothing to the user.
-const withoutPosition = (e: unknown): unknown =>
-  PathError.matchExact(e) && e.path[0] === "requests" ? e.error : e;
-
-/**
- * Runs a request that changes folders. The Core starts its error text with a lowercase
- * word, so the description of a failure gets a capital. A quoted name at the start
- * keeps its case.
- */
-export const describeFailure = async <T>(request: () => Promise<T>): Promise<T> => {
-  try {
-    return await request();
-  } catch (e) {
-    const failure = status.fromException(withoutPosition(e), "");
-    const description = strings.startSentence(failure.description);
-    throw status.toError({ ...failure, description });
-  }
-};
 
 export interface CreateParams extends arc.folder.CreateParams {}
 
