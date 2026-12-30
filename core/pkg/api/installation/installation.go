@@ -257,7 +257,8 @@ func (s *Service) logUpdate(
 }
 
 // isEncrypted reports whether the connection of the client has TLS that ends at this
-// Core. Only the transport sets that, so a header of a proxy does not count.
+// Core. A call that a linked Core passes on needs TLS on each connection. No header can
+// make a call count as encrypted.
 func isEncrypted(ctx context.Context) bool {
 	return freighter.MDFromContext(ctx).Sec.TLS.Used
 }
