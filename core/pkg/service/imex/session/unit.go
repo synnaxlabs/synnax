@@ -11,6 +11,7 @@ package session
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"maps"
 	"path"
 	"slices"
@@ -323,8 +324,12 @@ func (w *unitApply) nameDefaults(recs []*unitRecord) ([]*unitRecord, error) {
 		}); err != nil {
 			return nil, r.at(err)
 		}
+		body, err := env.Decode[jsontext.Value]()
+		if err != nil {
+			return nil, r.at(err)
+		}
 		named := *r
-		if named.text, err = encode(env); err != nil {
+		if named.text, err = indent(string(body)); err != nil {
 			return nil, r.at(err)
 		}
 		if named.content, err = contentOf(named.text, named.beside); err != nil {
