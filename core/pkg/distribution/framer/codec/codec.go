@@ -181,11 +181,12 @@ type Codec struct {
 	// decodeLimit is the most bytes that one decoded frame can hold, or zero for no
 	// limit.
 	decodeLimit int64
-	// codes, kinds, and clocks hold the type codes, the override kinds, and the agreed
-	// clocks of the frame being encoded. See plan.
+	// codes, kinds, clocks, and units hold the type codes, the override kinds, and the
+	// agreed clocks and units of the frame being encoded. See plan.
 	codes  []byte
 	kinds  []byte
 	clocks []uint32
+	units  []uint16
 	// declared and all hold the declared clocks and the key list of the frame being
 	// encoded.
 	declared channel.Keys
@@ -478,10 +479,12 @@ func (c *Codec) encodeState() *state {
 }
 
 // mergeable returns true when s2 can join s1 in one series: both have the same clock,
-// data type, and alignment multiple, and s2 starts at the alignment where s1 ends. A
-// type with no density never merges, since its alignment bounds cannot be computed.
+// unit, data type, and alignment multiple, and s2 starts at the alignment where s1
+// ends. A type with no density never merges, since its alignment bounds cannot be
+// computed.
 func mergeable(s1, s2 telem.Series) bool {
 	return s1.Clock == s2.Clock &&
+		s1.Unit == s2.Unit &&
 		s1.DataType == s2.DataType &&
 		(s1.DataType.IsVariable() || s1.DataType.Density() != telem.UnknownDensity) &&
 		s1.Multiple() == s2.Multiple() &&
@@ -596,6 +599,7 @@ func mergeRun(rawIndices []int, src framer.Frame) telem.Series {
 				AlignmentMultiple: s.AlignmentMultiple,
 				TimeRange:         s.TimeRange,
 				Clock:             s.Clock,
+				Unit:              s.Unit,
 			}
 		} else {
 			if s.TimeRange.End > mergedSeries.TimeRange.End {
@@ -747,6 +751,7 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 		if position, ok := currState.index[key]; ok {
 			c.encodeSorter.insert(key, rawI, int32(position))
 			diff.clocks |= s.Clock ^ ag.clocks[position]
+			diff.units |= s.Unit ^ ag.units[position]
 			diff.types = diff.types ||
 				needsTypeOverride(ag.dataTypes[position], s.DataType)
 		} else if isOwnClock(key, s) {
@@ -1163,6 +1168,7 @@ func (c *Codec) decodeSeries(h *decodeHeader, a *agreed) (telem.Series, error) {
 	s.Alignment = h.alignment
 	s.DataType = a.dataType
 	s.Clock = a.clock
+	s.Unit = a.unit
 	dataLenOrSize := h.dataLen
 	var err error
 	if !h.fgs.equalLens {

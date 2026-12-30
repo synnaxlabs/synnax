@@ -85,7 +85,9 @@ struct WriteTaskConfig : ::synnax::ethercat::WriteConfig {
         for (auto &ch: chs)
             by_key.emplace(ch.key, std::move(ch));
         for (const auto &out: this->outputs) {
-            out->command_name = by_key.at(out->command_key).name;
+            const auto &command = by_key.at(out->command_key);
+            out->command_name = command.name;
+            out->command_unit = common::unit_of(command);
             if (out->state_key != 0) out->state = by_key.at(out->state_key);
         }
     }
@@ -105,7 +107,11 @@ struct WriteTaskConfig : ::synnax::ethercat::WriteConfig {
         outs.reserve(this->outputs.size());
         for (const auto &out: this->outputs)
             outs.push_back(
-                {out->command_key, out->state, out->entry.data_type, out->command_name}
+                {out->command_key,
+                 out->state,
+                 out->entry.data_type,
+                 out->command_name,
+                 out->command_unit}
             );
         return outs;
     }

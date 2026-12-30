@@ -30,6 +30,18 @@ service FrameStreamerService {
   rpc Exec(stream StreamerRequest) returns (stream StreamerResponse) {}
 }
 
+// UnitSelection names the unit that a reader gets each channel in. A channel that it
+// does not name comes in the unit that the channel has when the reader opens.
+message UnitSelection {
+  // stored gives each sample in the unit that it was recorded in.
+  bool stored = 1;
+  // texts holds the unit of a channel as text, by the key of the channel.
+  map<uint32, string> texts = 2;
+  // keys holds the unit of a channel as its key in the units of the channel, by the key
+  // of the channel.
+  map<uint32, uint32> keys = 3;
+}
+
 message IteratorRequest {
   int32 command = 1;
   int64 span = 2;
@@ -38,6 +50,7 @@ message IteratorRequest {
   repeated uint32 keys = 5;
   int64 chunk_size = 6;
   bool contiguous = 7;
+  UnitSelection units = 8;
 }
 
 message IteratorResponse {
@@ -47,6 +60,9 @@ message IteratorResponse {
   bool ack = 4;
   errors.PBPayload error = 5;
   bytes buffer = 6;
+  // units is, in the reply to the open request only, a selection that gives another
+  // reader the same numbers.
+  UnitSelection units = 7;
 }
 
 message WriterConfig {
@@ -77,6 +93,13 @@ message WriterConfig {
   // late.
   bool skips_late = 14;
   .x.control.pb.WriterSubject control_subject = 15;
+  // units names the unit of the samples that the writer writes to a channel, by key. A
+  // channel with no entry takes its unit at the open.
+  map<uint32, string> units = 16;
+  // unit_keys names the unit as units does, by its key in the units of the channel. A
+  // label that is corrected keeps its key, so a writer that opens again with a key
+  // writes the unit that it wrote before.
+  map<uint32, uint32> unit_keys = 17;
 }
 
 // TimeGroup is a group of channels that take one time.
@@ -140,6 +163,7 @@ message StreamerRequest {
   bool ack_requested = 6;
   bool missed_requested = 7;
   repeated uint32 untimed_keys = 8;
+  UnitSelection units = 9;
 }
 
 message StreamerResponse {
@@ -147,4 +171,6 @@ message StreamerResponse {
   bytes buffer = 2;
   bool ack = 3;
   bool missed = 4;
+  // units is, in an ack only, a selection that gives another reader the same numbers.
+  UnitSelection units = 5;
 }
