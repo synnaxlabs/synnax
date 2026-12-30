@@ -71,7 +71,7 @@ private:
 
     void create_large_file() const {
         std::ofstream file(large_file, std::ios::binary);
-        // Create a file larger than the buffer size (1024 bytes)
+        // Create a file larger than the buffer size (4096 bytes)
         for (int i = 0; i < 200; i++) {
             file
                 << "Line " << i
@@ -114,7 +114,7 @@ TEST_F(FSTest, ReadLargeFile) {
     ASSERT_FALSE(content.empty());
     ASSERT_NE(content.find("Line 0:"), std::string::npos);
     ASSERT_NE(content.find("Line 199:"), std::string::npos);
-    ASSERT_GT(content.size(), 1024);
+    ASSERT_GT(content.size(), 4096);
 }
 
 /// @brief it should return a NOT_FOUND error for a non-existent file.
@@ -206,11 +206,11 @@ TEST_F(FSTest, ReadFileWithNewlines) {
 TEST_F(FSTest, ReadFileExactBufferSize) {
     std::string exact_buffer_file = test_dir + "/exact_buffer.txt";
     std::ofstream file(exact_buffer_file, std::ios::binary);
-    std::string data(1024, 'A');
+    std::string data(4096, 'A');
     file << data;
     file.close();
     auto content = ASSERT_NIL_P(read_file(exact_buffer_file));
-    ASSERT_EQ(content.size(), 1024);
+    ASSERT_EQ(content.size(), 4096);
     ASSERT_EQ(content, data);
 }
 
@@ -218,11 +218,11 @@ TEST_F(FSTest, ReadFileExactBufferSize) {
 TEST_F(FSTest, ReadFileOneByteOverBuffer) {
     std::string over_buffer_file = test_dir + "/over_buffer.txt";
     std::ofstream file(over_buffer_file, std::ios::binary);
-    std::string data(1025, 'B');
+    std::string data(4097, 'B');
     file << data;
     file.close();
     auto content = ASSERT_NIL_P(read_file(over_buffer_file));
-    ASSERT_EQ(content.size(), 1025);
+    ASSERT_EQ(content.size(), 4097);
     ASSERT_EQ(content, data);
 }
 
