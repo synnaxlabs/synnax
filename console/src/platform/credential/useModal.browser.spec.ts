@@ -356,6 +356,7 @@ describe("useModal", () => {
     await screen.findByText(/^syk_/);
     fireEvent.click(findButton("Done"));
     const [created] = await client.auth.apiKeys.retrieve([id]);
+    expect(created.expires.equals(created.created.add(TimeSpan.days(30)))).toBe(true);
     await screen.findByText(Telem.Text.formatDate(created.expires));
   });
 
