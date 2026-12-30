@@ -18,13 +18,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/modbus/server/actions.gen";
-import {
-  connectionZ,
-  readZ,
-  requestPolicyZ,
-  type Server,
-  writeZ,
-} from "@/modbus/server/types.gen";
+import { connectionZ, requestPolicyZ, type Server } from "@/modbus/server/types.gen";
 import { rack } from "@/rack";
 
 const documentZ = z.object({
@@ -32,8 +26,6 @@ const documentZ = z.object({
   name: z.string(),
   connection: connectionZ,
   requestPolicy: requestPolicyZ,
-  reads: readZ.array(),
-  writes: writeZ.array(),
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });

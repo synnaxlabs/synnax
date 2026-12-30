@@ -30,7 +30,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 
 import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
@@ -150,6 +150,22 @@ export const createGroupItem = (
     ...params,
   });
 
+export interface SpiedGroupItems {
+  items: Tree.Items;
+  /** Called with the props of each render of the menu. */
+  menuSpy: Mock<(props: Tree.ContextMenuProps) => void>;
+}
+
+/** @returns group items whose menu shows "group service menu" and spies its props. */
+export const createSpiedGroupItems = (): SpiedGroupItems => {
+  const menuSpy = vi.fn<(props: Tree.ContextMenuProps) => void>();
+  const ContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
+    menuSpy(props);
+    return <span>group service menu</span>;
+  };
+  return { items: { group: createGroupItem({ ContextMenu }) }, menuSpy };
+};
+
 const listMembers = (client: Synnax, key: group.Key): Tree.Source[] => [
   Tree.createSource(
     client.groups,
@@ -250,7 +266,11 @@ export const retrieveChildGroupKeys = async (
 export interface CreateSelectionParams {
   ids: resource.ID[];
   rootID?: resource.ID;
-  parentID?: resource.ID;
+  parentID?: resource.ID | null;
+  /** Defaults to the parent, or to the root when the parent is null. */
+  ancestorID?: resource.ID;
+  /** Defaults to the parent and the root for each item. */
+  topAncestors?: resource.ID[][];
 }
 
 /** Builds the selection portion of {@link Tree.ContextMenuProps}. */
@@ -258,11 +278,19 @@ export const createSelection = ({
   ids,
   rootID = channel.TYPE_RESOURCE_ID,
   parentID = rootID,
+  ancestorID = parentID ?? rootID,
+  topAncestors = ids.map(() =>
+    parentID == null || resource.idsEqual(parentID, rootID)
+      ? [rootID]
+      : [parentID, rootID],
+  ),
 }: CreateSelectionParams): Tree.ContextMenuProps["selection"] => ({
   ids: array.toArray(ids),
   top: array.toArray(ids),
+  topAncestors,
   rootID,
   parentID,
+  ancestorID,
 });
 
 export interface CreateBasePropsParams {
@@ -594,7 +622,7 @@ export interface RenderTreeContextMenuOptions extends Pick<
   /** The tree root; defaults to the channel type ID. */
   rootID?: resource.ID;
   /** The tree parent of the selection; defaults to the root. */
-  parentID?: resource.ID;
+  parentID?: resource.ID | null;
   store?: TestStore;
   baseOverrides?: Partial<Tree.BaseProps>;
   stateOverrides?: StateOptions;
@@ -890,7 +918,7 @@ export const describeResourceItem = <R extends { key: string; name: string }>(
         parentID: rack.resourceID(rackKey),
         items: cfg.items,
       });
-      expect(await screen.findByText("Group selection")).toBeTruthy();
+      expect(await screen.findByText("Move to new folder")).toBeTruthy();
     });
 
     const grouping = cfg.group;

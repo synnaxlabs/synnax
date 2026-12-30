@@ -10,6 +10,7 @@
 import { modbus, status, type task, TimeSpan } from "@synnaxlabs/client";
 import {
   createListPortsReply,
+  createRunningRack,
   createSerialScanDriver,
   createTestClient,
 } from "@synnaxlabs/client/testutil";
@@ -19,7 +20,6 @@ import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { expectNarrowPort } from "@/platform/address/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
 
@@ -75,6 +75,11 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("1502")).toBeTruthy();
     expect(screen.getByDisplayValue("7")).toBeTruthy();
     expect(screen.getByText("Little-endian")).toBeTruthy();
+  });
+
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
   });
 
   it("should create a server in the typed table", async () => {

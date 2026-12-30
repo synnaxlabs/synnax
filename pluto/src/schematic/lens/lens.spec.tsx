@@ -229,6 +229,49 @@ describe("Lens", () => {
       },
     );
 
+    it.each([
+      [false, ""],
+      [true, "a"],
+    ])(
+      "should fade a lost part outside it with fadesLost %s: %j",
+      (fadesLost, faded) => {
+        const parts = new Set(["b"]);
+        const LostFocus = (): null => {
+          Lens.useFocus(parts, { fadesLost });
+          return null;
+        };
+        const r = render(
+          <Lens.Provider lens="all">
+            <Part id="a" facts={{ lost: true }} />
+            <Part id="b" facts={{}} />
+            <Lines keys={["a", "b"]} />
+            <LostFocus />
+          </Lens.Provider>,
+        );
+        expect(fadedOf(r)).toBe(faded);
+      },
+    );
+
+    it("should render only the parts that change between two of them", () => {
+      const { Counted, counts } = createRenderCounter();
+      // The parts keep their identity, so only the focus renders them again.
+      const parts = ["a", "b", "c"].map((k) => (
+        <Counted key={k} id={k}>
+          <Part id={k} facts={{}} />
+        </Counted>
+      ));
+      const focused = (...keys: string[]): ReactElement => (
+        <Lens.Provider lens="all">
+          {parts}
+          <Focus parts={new Set(keys)} />
+        </Lens.Provider>
+      );
+      const { rerender } = render(focused("a"));
+      counts.clear();
+      rerender(focused("a", "b"));
+      expect(Object.fromEntries(counts)).toEqual({ b: 1 });
+    });
+
     it("should give the lens back when it ends", () => {
       const r = render(view("active", new Set(["b"])));
       r.rerender(view("active", null));

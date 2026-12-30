@@ -40,6 +40,9 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	EnableLogging *bool
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Level is the level of the trace. Defaults to alamos.EnvironmentProd.
 	//

@@ -41,7 +41,7 @@ type entry struct {
 
 // tableAt returns the stream offset of the first entry of a version 2 segment with nRaw
 // raw stamps.
-func tableAt(nRaw uint32) int64 { return (stampSize*int64(nRaw) + 15) &^ 15 }
+func tableAt(nRaw uint32) int64 { return (StampSize*int64(nRaw) + 15) &^ 15 }
 
 // fenceCount returns the number of blocks in which one of the n entries from stream
 // offset at starts.
@@ -156,11 +156,11 @@ func (s *splitter) rawStamp(x int64) error {
 	return s.raw(x)
 }
 
-// Encoder writes a sealed clock segment as version 2, through the writer of a new
-// segment, in two passes over the same rising stamps. The first pass writes the raw
-// area. The second writes the entries, the fences, and the footer, which ends the last
-// block. An Encoder is not safe for concurrent use.
-type Encoder struct {
+// ProgressionEncoder writes a sealed clock segment as version 2, through the writer of
+// a new segment, in two passes over the same rising stamps. The first pass writes the
+// raw area. The second writes the entries, the fences, and the footer, which ends the
+// last block. A ProgressionEncoder is not safe for concurrent use.
+type ProgressionEncoder struct {
 	w      *Writer
 	limit  int64
 	split  splitter
@@ -177,25 +177,25 @@ type Encoder struct {
 	buf     []byte
 }
 
-// NewEncoder returns an encoder that writes through w, which must hold no bytes yet.
-// The encoder fits only while the result takes at most limit stream bytes.
-func NewEncoder(w *Writer, limit int64) *Encoder {
-	e := &Encoder{w: w, limit: limit, fits: true}
+// NewProgressionEncoder returns an encoder that writes through w, which must hold no
+// bytes yet. The encoder fits only while the result takes at most limit stream bytes.
+func NewProgressionEncoder(w *Writer, limit int64) *ProgressionEncoder {
+	e := &ProgressionEncoder{w: w, limit: limit, fits: true}
 	e.split.entry, e.split.raw = e.countEntry, e.rawStamp
 	return e
 }
 
-func (e *Encoder) countEntry(entry) error {
+func (e *ProgressionEncoder) countEntry(entry) error {
 	e.entries++
 	return nil
 }
 
-func (e *Encoder) rawStamp(x int64) error {
+func (e *ProgressionEncoder) rawStamp(x int64) error {
 	e.buf = binary.LittleEndian.AppendUint64(e.buf, uint64(x))
 	return e.flush(BlockSize)
 }
 
-func (e *Encoder) writeEntry(en entry) error {
+func (e *ProgressionEncoder) writeEntry(en entry) error {
 	at := tableAt(e.first.raw) + entrySize*int64(e.entries)
 	if at%BlockSize == 0 || e.entries == 0 {
 		e.fences = binary.LittleEndian.AppendUint64(e.fences, uint64(en.stamp))
@@ -209,7 +209,7 @@ func (e *Encoder) writeEntry(en entry) error {
 }
 
 // flush writes the staged bytes once at least n are staged.
-func (e *Encoder) flush(n int) error {
+func (e *ProgressionEncoder) flush(n int) error {
 	if len(e.buf) < n {
 		return nil
 	}
@@ -220,23 +220,23 @@ func (e *Encoder) flush(n int) error {
 
 // Fits reports whether the result fits: every stamp of the first pass rose, and the
 // result takes at most the limit of the encoder.
-func (e *Encoder) Fits() bool { return e.fits }
+func (e *ProgressionEncoder) Fits() bool { return e.fits }
 
 // Add adds the stamps in p, each an int64, little-endian, to the pass in progress. In
 // the first pass, the encoder stops fitting when a stamp does not rise past the one
 // before it, or when the result would pass the limit, and later calls do nothing. Add
 // returns an error when a write fails, or when the second pass gets other stamps.
-func (e *Encoder) Add(p []byte) error {
+func (e *ProgressionEncoder) Add(p []byte) error {
 	if !e.fits {
 		return nil
 	}
-	if len(p)%stampSize != 0 {
+	if len(p)%StampSize != 0 {
 		return errors.Newf(
 			"add of %d bytes, which hold no whole number of stamps",
 			len(p),
 		)
 	}
-	for i := 0; i < len(p); i += stampSize {
+	for i := 0; i < len(p); i += StampSize {
 		x := int64(binary.LittleEndian.Uint64(p[i:]))
 		if e.samples > 0 && x <= e.last {
 			if e.second {
@@ -264,7 +264,7 @@ func (e *Encoder) Add(p []byte) error {
 // Rewind ends the first pass. When the result fits, it writes the rest of the raw area
 // with its padding, and readies the encoder for the second pass. It returns whether the
 // result fits.
-func (e *Encoder) Rewind() (bool, error) {
+func (e *ProgressionEncoder) Rewind() (bool, error) {
 	if !e.fits || e.second {
 		return false, nil
 	}
@@ -276,7 +276,7 @@ func (e *Encoder) Rewind() (bool, error) {
 		return false, nil
 	}
 	if e.split.nRaw%2 != 0 {
-		e.buf = append(e.buf, zeroBlock[:stampSize]...)
+		e.buf = append(e.buf, zeroBlock[:StampSize]...)
 	}
 	if err := e.flush(1); err != nil {
 		return false, err
@@ -289,7 +289,7 @@ func (e *Encoder) Rewind() (bool, error) {
 
 // Close ends the second pass: it writes the fences, zeros, and the footer, which ends
 // the last block. It fails when the second pass did not add the stamps of the first.
-func (e *Encoder) Close() error {
+func (e *ProgressionEncoder) Close() error {
 	if !e.second {
 		return errors.New("close of an encoder before its second pass")
 	}

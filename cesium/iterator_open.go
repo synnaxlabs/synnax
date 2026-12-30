@@ -12,6 +12,7 @@ package cesium
 import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/index"
+	"github.com/synnaxlabs/cesium/internal/read"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
@@ -26,15 +27,15 @@ import (
 // commit of it. It returns ErrChannelNotFound for a channel whose delete has not
 // finished, also while a writer still holds its files.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
-	db.guard.check()
-	if db.engine.keys.closed.Load() {
+	db.guard.Check()
+	if db.engine.Keys.Closed.Load() {
 		return nil, ErrDBClosed
 	}
 	if err = validateTimed(cfg); err != nil {
 		return nil, err
 	}
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
+	db.engine.Keys.RLock()
+	defer db.engine.Keys.RUnlock()
 	var internal []*unary.Iterator
 	it := db.newIterator(cfg)
 	defer func() {
@@ -45,17 +46,17 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			err = errors.Combine(err, u.Close())
 		}
 		if it.view != nil {
-			it.view.free()
+			it.view.Free()
 		}
 	}()
 	for _, key := range cfg.Channels {
-		if err := db.engine.usable(key); err != nil {
+		if err := db.engine.Usable(key); err != nil {
 			return nil, err
 		}
 	}
 	internal = make([]*unary.Iterator, 0, len(cfg.Channels))
-	it.view = newLogView(db.reads, db.Instrumentation, len(cfg.Channels))
-	chs, _ := it.view.fill(cfg.Channels)
+	it.view = read.NewLogView(db.reads, db.opts.Instrumentation, len(cfg.Channels))
+	chs, _ := it.view.Fill(cfg.Channels)
 	for n, key := range cfg.Channels {
 		ucfg := unary.IteratorConfig{
 			Bounds:        cfg.Bounds,
@@ -68,7 +69,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		// The clock of the newest segment is the first index of the key. A key with no
 		// sample, or whose samples only parts hold, reads nothing until Iterator.take
 		// opens it, unless db.reads holds its Reads.
-		r, clock, parted := db.reads.at(key, chs[n])
+		r, clock, parted := db.reads.At(key, chs[n])
 		if r == nil {
 			it.untaken = it.untaken || parted
 			it.pending = append(it.pending, key)
@@ -96,12 +97,12 @@ func (db *DB) newIterator(cfg IteratorConfig) *Iterator {
 	it := &Iterator{
 		cache:      cache,
 		limited:    limited,
-		chunkSize:  db.chunkSize,
-		chunkBytes: telem.Int64T.Density().Size(db.chunkSize),
-		ins:        db.Instrumentation,
+		chunkSize:  db.opts.chunkSize,
+		chunkBytes: telem.Int64T.Density().Size(db.opts.chunkSize),
+		ins:        db.opts.Instrumentation,
 		guard:      db.guard,
 		db:         db,
-		deletes:    db.engine.keys.deletes.Load(),
+		deletes:    db.engine.Keys.Deletes.Load(),
 		bounds:     cfg.Bounds,
 		late: unary.IteratorConfig{
 			AutoChunkSize: cfg.AutoChunkSize,
@@ -136,15 +137,15 @@ func validateTimed(cfg IteratorConfig) error {
 }
 
 // openLog opens the iterator of key in the view of i, with clock, the clock of its
-// newest segment, and the Reads that reads.at gave key. The caller holds the lock of
+// newest segment, and the Reads that reads.At gave key. The caller holds the lock of
 // the keys.
 func (i *Iterator) openLog(
 	key, clock ChannelKey,
 	cfg unary.IteratorConfig,
 ) (*unary.Iterator, error) {
-	src, idx := i.view.join(key, clock)
+	src, idx := i.view.Join(key, clock)
 	cfg.Index = i.view
-	return i.view.shared.held(key).OpenIterator(src, idx, cfg)
+	return i.view.Shared.Held(key).OpenIterator(src, idx, cfg)
 }
 
 // take opens the iterator of each key of the read that held no sample at the open or at
@@ -159,14 +160,14 @@ func (i *Iterator) take() error {
 		err   error
 	)
 	if len(i.pending) > 0 && !i.closed && i.gone == nil &&
-		!i.db.engine.keys.closed.Load() {
+		!i.db.engine.Keys.Closed.Load() {
 		parts = make(lateParts)
 		_, err = i.takeLoaded(parts)
 	}
 	return errors.Join(parts.err(), err)
 }
 
-// lateParts holds what segmentInParts gave each pending key that only parts hold, so
+// lateParts holds what SegmentInParts gave each pending key that only parts hold, so
 // one call reads the parts of a key once.
 type lateParts map[ChannelKey]latePart
 
@@ -207,7 +208,7 @@ func (i *Iterator) takeLoaded(parts lateParts) (count uint64, err error) {
 			return count, err
 		}
 		for _, key := range unread {
-			seg, ok, err := segmentInParts(i.db.engine, key, i.bounds)
+			seg, ok, err := read.SegmentInParts(i.db.engine, key, i.bounds)
 			part := latePart{err: err}
 			if err == nil && ok {
 				part.seg = &seg
@@ -226,11 +227,11 @@ func (i *Iterator) takeOnce(
 	parts lateParts,
 ) (count uint64, unread []ChannelKey, joined bool, err error) {
 	db := i.db
-	db.engine.keys.RLock()
-	defer db.engine.keys.RUnlock()
-	chs, count := i.view.fill(i.pending)
+	db.engine.Keys.RLock()
+	defer db.engine.Keys.RUnlock()
+	chs, count := i.view.Fill(i.pending)
 	for n, key := range i.pending {
-		if _, _, parted := db.reads.at(key, chs[n]); parted {
+		if _, _, parted := db.reads.At(key, chs[n]); parted {
 			if _, read := parts[key]; !read {
 				unread = append(unread, key)
 			}
@@ -241,9 +242,9 @@ func (i *Iterator) takeOnce(
 	}
 	keep := i.pending[:0]
 	for n, key := range i.pending {
-		r, clock, parted := db.reads.at(key, chs[n])
+		r, clock, parted := db.reads.At(key, chs[n])
 		if seg := parts[key].seg; r == nil && parted && seg != nil {
-			r, clock = db.reads.ofSegment(key, *seg), seg.Clock
+			r, clock = db.reads.OfSegment(key, *seg), seg.Clock
 		}
 		if r == nil {
 			keep = append(keep, key)

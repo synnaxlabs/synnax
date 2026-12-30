@@ -30,7 +30,7 @@ import { testConnection } from "@/feature/http/server/testConnection";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
-import { HTTP as PlatformHTTP } from "@/platform/http";
+import { HTTP } from "@/platform/http";
 import { Rack } from "@/platform/rack";
 import { TLS } from "@/platform/tls";
 
@@ -106,7 +106,6 @@ const Connect = ({
               <Address.Field
                 path={formPath.address}
                 defaultPort={transportType === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-                autoFocus
               />
               <Form.TextField
                 path={formPath.basePath}
@@ -122,7 +121,7 @@ const Connect = ({
               <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Authentication">
-              <PlatformHTTP.AuthField path={formPath.auth} rack={rack} name={name} />
+              <HTTP.AuthField path={formPath.auth} rack={rack} name={name} />
             </Form.Section>
             <HealthCheckSection />
             <Form.Section title="Requests">
@@ -189,6 +188,7 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;

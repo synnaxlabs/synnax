@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { color, schematic } from "@synnaxlabs/client";
-import { box, direction, type location, xy } from "@synnaxlabs/x";
+import { box, direction, type location, map, xy } from "@synnaxlabs/x";
 
 import { connector } from "@/schematic/edge/common/connector";
+import { disjoint } from "@/schematic/edge/common/disjoint";
 import { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { fittings } from "@/schematic/edge/common/lines/fittings";
 import { joints } from "@/schematic/edge/common/lines/joints";
@@ -68,6 +69,9 @@ export interface Body {
   arms?: location.Outer[];
   /** wall is the wall of a container, which marks where a line passes through it. */
   wall?: walls.Wall;
+  /** inline is true for a symbol that a tube runs on through, such as a meter or a
+   * check valve. */
+  inline?: boolean;
 }
 
 /** solid returns whether lines keep clear of a body with the routing. */
@@ -120,9 +124,8 @@ export interface Pipe {
   /** rank sets which pipe passes over where two pipes cross: the higher rank. Pipes of
    * equal rank cross by the default rule. Defaults to 0. */
   rank?: number;
-  /** label is the text written along the pipe, and where a person placed each copy of
-   * it. Absent or blank text writes none. */
-  label?: { text: string; size: number; positions: schematic.EdgeLabelPosition[] };
+  /** label is what is written along the pipe. Absent or blank text writes none. */
+  label?: Labels.Content;
 }
 
 /** Line is a pipe laid out for drawing. */
@@ -148,6 +151,9 @@ export interface Line {
   labels: Labels.Label[];
   /** labelGroup is the key of the lines that share the line's label, if it has one. */
   labelGroup?: string;
+  /** pipeGroup is the key of the lines that join into one pipe with this one. Absent
+   * for an open arm. */
+  pipeGroup?: string;
   /** joint is what the line draws where it meets other tubular lines. Absent for a line
    * that meets none. */
   joint?: joints.Joint;
@@ -691,6 +697,33 @@ const previewJoin = (
   return { head: key, tail };
 };
 
+/** joinPipes returns the lines that make one pipe, as sets of their keys. A pipe runs
+ * on through a tee and through a part on the line. A tube also runs on through an
+ * inline symbol where exactly two tubes meet. A tube never joins a signal, and a pipe a
+ * person is still drawing joins no other. */
+const joinPipes = (
+  pipes: readonly Pipe[],
+  bodies: ReadonlyMap<string, Body>,
+): disjoint.Sets => {
+  const sets = new disjoint.Sets();
+  const tubes = new Map<string, string[]>();
+  const signals = new Map<string, string[]>();
+  for (const { key, draw, source, target, unfinished } of pipes) {
+    if (unfinished === true) continue;
+    const at = tubular(draw) ? tubes : signals;
+    for (const { node } of [source, target])
+      map.getOrInsert(at, node, () => []).push(key);
+  }
+  for (const at of [tubes, signals])
+    for (const [node, [first, ...rest]] of at) {
+      const { routing, inline } = bodies.get(node) ?? {};
+      const runsOn = routing === "center" || routing === "under";
+      const through = inline === true && at === tubes && rest.length === 1;
+      if (runsOn || through) rest.forEach((key) => sets.union(key, first));
+    }
+  return sets;
+};
+
 /**
  * layout turns pipes into drawn lines. A pipe with drawn corners keeps them. The leg
  * from a handle to its nearest corner is straight when the corner lies straight out of
@@ -963,7 +996,12 @@ export const layout = ({
     }),
     blocks,
   );
+  const joinedPipes = joinPipes(
+    resolved.map(({ pipe }) => pipe),
+    bodies,
+  );
   for (const line of lines) {
+    line.pipeGroup = joinedPipes.find(line.key);
     line.labels = placed.labels.get(line.key) ?? [];
     const group = placed.groups.get(line.key);
     if (group != null) line.labelGroup = group;

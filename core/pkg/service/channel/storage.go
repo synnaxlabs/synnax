@@ -39,7 +39,7 @@ const dropStatusPrefix = "channel_drop_failed/"
 // so it never runs in a commit hook.
 func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	statusKey := dropStatusPrefix + d.Key.String()
-	if err := deleteKeys(ctx, s.db, s.cfg.TS, d.Keys); err != nil {
+	if err := deleteKeys(ctx, s.cfg.DB, s.cfg.TS, d.Keys); err != nil {
 		s.cfg.L.Error(
 			"failed to delete the storage of deleted channels",
 			zap.Error(err),
@@ -61,7 +61,7 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 		})
 		return
 	}
-	if err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		if err := s.pendingDrops.NewDelete().
 			Where(gorp.MatchKeys[uuid.UUID, *PendingDrop](d.Key)).
 			Exec(ctx, tx); err != nil {
@@ -162,7 +162,7 @@ func recordedKeys(ctx context.Context, db *gorp.DB, keys Keys) (set.Set[Key], er
 func (s *Service) syncRecordedClocks(ctx context.Context) {
 	s.recordedMu.Lock()
 	defer s.recordedMu.Unlock()
-	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
+	if err := setRecordedClocks(ctx, s.cfg.DB, s.cfg.TS); err != nil {
 		s.cfg.L.Error("failed to read the time channels for storage", zap.Error(err))
 	}
 }
@@ -208,7 +208,7 @@ func recordsClock(c Channel) bool {
 func (s *Service) checkStorage(ctx context.Context, recorded Keys) error {
 	var pending []PendingDrop
 	if err := gorp.BindValues(s.pendingDrops.NewRetrieve(), &pending).
-		Exec(ctx, s.db); err != nil {
+		Exec(ctx, s.cfg.DB); err != nil {
 		return err
 	}
 	for _, d := range pending {
@@ -230,11 +230,11 @@ func (s *Service) checkStorage(ctx context.Context, recorded Keys) error {
 	}
 	// A failed delete raises its own status and keeps its pending drop for the next
 	// start, so the warning leaves its keys out.
-	kept, err := keptData(ctx, s.db, stored)
+	kept, err := keptData(ctx, s.cfg.DB, stored)
 	if err != nil {
 		return err
 	}
-	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.cfg.Status.NewWriter(tx)
 		if len(kept) == 0 {
 			return w.Delete(ctx, keptDataStatusKey)
@@ -269,7 +269,7 @@ func keptDataDescription(kept []cesium.StoredKey) string {
 
 // setStatus sets st, and logs a failure to set it.
 func (s *Service) setStatus(ctx context.Context, st status.Status[any]) {
-	if err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.cfg.Status.NewWriter(tx).Set(ctx, &st)
 	}); err != nil {
 		s.cfg.L.Error("failed to set a channel storage status", zap.Error(err))

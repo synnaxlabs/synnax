@@ -1,0 +1,92 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/x/spatial"
+
+@cpp output "x/cpp/curve"
+@go output  "x/go/curve"
+@pb
+@py output  "x/py/x/curve"
+@ts output  "x/ts/src/curve"
+
+Breakpoint struct {
+    raw    float64 {
+        @doc value "is the raw reading at the breakpoint."
+    }
+    scaled float64 {
+        @doc value "is the scaled value at the breakpoint."
+    }
+
+    @doc value  "is one point of a table curve."
+    @go marshal
+}
+
+Type enum {
+    linear     = "linear"
+    mapped     = "map"
+    table      = "table"
+    polynomial = "polynomial"
+
+    @doc value "selects the kind of a curve."
+}
+
+Coefficient = float64 {
+    @doc value "is a finite factor of one power of the raw reading."
+}
+
+Curve union on type Type {
+    linear {
+        slope  float64 = 1 {
+            @doc value "is the multiplier of the raw reading."
+        }
+        offset float64 = 0 {
+            @doc value "is the offset added to the product."
+        }
+
+        @doc value "turns a raw reading into a scaled value with a slope and an offset."
+    }
+    map {
+        raw    spatial.ClosedBounds = { lower = 0, upper = 1 } {
+            @doc value "is the pair of raw readings, which must differ."
+        }
+        scaled spatial.Endpoints = { lower = 0, upper = 1 } {
+            @doc value """
+                is the pair of scaled values, one for each raw reading. Its lower may be
+                above its upper, for a sensor whose value falls as its reading rises.
+            """
+        }
+
+        @doc value """
+            is the straight line through two points. The line goes on past both points.
+        """
+    }
+    table {
+        breakpoints Breakpoint[] {
+            @doc value "are the breakpoints, in increasing order of raw reading."
+        }
+
+        @doc value """
+            draws a straight line between each two breakpoints. A reading outside the
+            table gives the first or the last value.
+        """
+    }
+    polynomial {
+        coeffs Coefficient[] {
+            @doc value """
+                are the coefficients from the constant term up, so that index i holds
+                the coefficient of x^i.
+            """
+        }
+
+        @doc value "turns a raw reading into a scaled value with a polynomial."
+    }
+
+    @doc value  "turns a raw reading into a scaled value, such as volts into psi."
+    @go marshal
+}

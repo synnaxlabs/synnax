@@ -9,7 +9,7 @@
 
 import { lineplot, query } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { LinePlot as Base, Viewport } from "@synnaxlabs/pluto";
+import { LinePlot, Viewport } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/lineplot/Selectable";
 import { Panel } from "@/platform/panel";
@@ -35,27 +35,27 @@ const TAB = {
   iconKey: "line-plot",
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Name: Panel.createEditableTabName(
-    { useEnsure: Base.useEnsure, useName: Base.useName, useRename: Base.useRename },
+    {
+      useEnsure: LinePlot.useEnsure,
+      useName: LinePlot.useName,
+      useRename: LinePlot.useRename,
+    },
     <Icon.LinePlot />,
   ),
-  restore: async ({ client, project, resource }) => {
+  restore: async ({ client, resource }) => {
     const corpse = query.requireCorpse(
       client.linePlots.watch(resource.key).getCached(),
     );
-    // A restored record comes back in the project, as its group may be gone.
+    // A restored record comes back outside its group, which may be gone.
     await client.linePlots.create(
-      {
-        ...corpse,
-        project,
-        group: undefined,
-      },
+      { ...corpse, group: undefined },
       { renameIfTaken: true },
     );
   },
   retrieveProject: async ({ client, key }) =>
     (await client.linePlots.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
-  Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
+  Guard: Panel.createGuard({ useTombstone: LinePlot.useTombstone }),
   gestures: ({ state, key }) =>
     Viewport.describeGestures(
       Viewport.DEFAULT_GESTURES[Session.LinePlot.selectViewportMode({ state, key })],

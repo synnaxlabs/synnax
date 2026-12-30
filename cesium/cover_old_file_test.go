@@ -42,13 +42,14 @@ func (o *logFirst) exec(f func()) {
 			f()
 			o.steppedOnce.Do(func() { close(o.stepped) })
 		}()
-	case strings.Contains(name, "(*engine).unlinkLater."):
+	case strings.Contains(name, "(*Engine).unlinkLater."):
 		o.held.Store(true)
 		go func() {
 			<-o.ended
 			f()
 		}()
-	case strings.Contains(name, "(*engine).orphanPass."):
+	// The orphan pass is the first job that the engine waits for.
+	case strings.Contains(name, "(*Engine).ExecWait."):
 		go func() {
 			<-o.stepped
 			f()

@@ -24,7 +24,6 @@ import { UnexpectedError } from "@/errors";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
-import { reader } from "@/framer/cache/reader";
 
 export interface Props extends Partial<
   Pick<dynamic.Props, "dynamicBufferSize" | "now">
@@ -68,6 +67,15 @@ const DEFAULT_BUDGET = Size.megabytes(128);
 const DEFAULT_STALE_THRESHOLD = TimeSpan.minutes(10);
 const DEFAULT_LIVE_SAMPLES = 2 ** 17;
 
+// Samples stamped this close to a fetch may commit after it answers, so a fetch never
+// marks them as covered.
+const COMMIT_MARGIN = TimeSpan.seconds(1);
+
+// The margin of a calculated channel. A later input can still add, drop, or change an
+// output for 1.5 s, and for 1.5 s more with each calculation that the channel reads
+// through. The margin is proven for three levels of calculations.
+const CALCULATION_COMMIT_MARGIN = COMMIT_MARGIN.add(TimeSpan.milliseconds(3 * 1500));
+
 // ENTRY_OVERHEAD estimates the memory of a block apart from its samples, so that blocks
 // with no samples count against the budget too.
 const ENTRY_OVERHEAD = 256;
@@ -110,6 +118,8 @@ interface ChannelState {
   newest: number;
   // Counts the changes to the series of the channel's raw blocks.
   epoch: number;
+  // The newest end of a tile read whose span had passed when the read began.
+  tiledTo: TimeStamp;
   // The newest streamed series, kept only for a channel with no stored samples.
   streamed: Series | null;
   live: Live | null;
@@ -125,9 +135,9 @@ interface ClockState {
   readonly channels: Set<channel.Key>;
   // True once a calculated channel had a series on the clock.
   calculation: boolean;
-  // The raw tiles of a calculation clock whose blocks hold samples that the stream left
-  // and that history has not replaced.
-  readonly streamedTiles: Set<number>;
+  // The raw tiles of a calculation clock whose blocks hold samples that history can
+  // still change, and that it has not replaced.
+  readonly provisionalTiles: Set<number>;
 }
 
 /** Where the raw samples of a streamed clock start, in every channel on it. */
@@ -208,8 +218,8 @@ export class Store {
    */
   commitMargin(ch: channel.Key): TimeSpan {
     return this.channels.get(ch)?.calculated === true || channel.isCalculationClock(ch)
-      ? reader.CALCULATION_COMMIT_MARGIN
-      : reader.COMMIT_MARGIN;
+      ? CALCULATION_COMMIT_MARGIN
+      : COMMIT_MARGIN;
   }
 
   /**
@@ -433,6 +443,7 @@ export class Store {
     const state = this.channelState(p.key);
     state.name = p.name;
     state.leaseholder = p.virtual ? undefined : p.leaseholder;
+    if (!p.virtual || p.calculated) state.streamed = null;
     if (!p.calculated) return;
     state.calculated = true;
     if (state.clock != null) this.clockState(state.clock).calculation = true;
@@ -499,6 +510,39 @@ export class Store {
       else if (missed && this.truncate(block, tr.start)) this.set(key, block);
       else if (block.expire()) this.set(key, block);
     this.invalidateHandlers.forEach((h) => h(ch, tr, missed));
+  }
+
+  /**
+   * Records that a tile of the channel is read up to the time. A tile that ends after
+   * now does not count, since samples on time still land in it.
+   */
+  setTiled(ch: channel.Key, end: TimeStamp): void {
+    if (end.after(this.now())) return;
+    const state = this.channelState(ch);
+    state.tiledTo = TimeStamp.max(state.tiledTo, end);
+  }
+
+  /**
+   * @returns the time up to which tiles of the channel were read. A streamed sample
+   * before it is late: a tile can miss it.
+   */
+  tiledTo(ch: channel.Key): TimeStamp {
+    return this.channels.get(ch)?.tiledTo ?? TimeStamp.MIN;
+  }
+
+  /**
+   * Drops the cached tiles of the channel that miss late samples in the time range. A
+   * sealed tile misses none, and raw blocks take the samples from the stream.
+   */
+  outdate(ch: channel.Key, tr: TimeRange): void {
+    const outdated = [...this.entries].filter(
+      ([, { block: b }]) =>
+        b.channel === ch &&
+        !b.sealed &&
+        !(b instanceof cacheBlock.Raw) &&
+        b.range.overlapsWith(tr),
+    );
+    for (const [key] of outdated) this.delete(key);
   }
 
   // Cuts the raw block at the time, using the stamp block of each of its clocks to
@@ -638,12 +682,12 @@ export class Store {
   }
 
   /**
-   * Records a series the stream carried for the channel. A series older than the one
-   * held is dropped, so a request whose lookup settles late cannot put back an older
-   * sample.
+   * Records a series the stream carried for the channel, unless the channel is stored
+   * or calculated. A series older than the one held is dropped, so the newest stays.
    */
   recordStreamed(ch: channel.Key, s: Series): void {
     const state = this.channelState(ch);
+    if (state.leaseholder != null || state.calculated) return;
     const held = state.streamed;
     if (held == null || !s.timeRange.end.before(held.timeRange.end)) state.streamed = s;
   }
@@ -748,41 +792,57 @@ export class Store {
     block.buffer = null;
     live.block = null;
     this.set(cacheBlock.rawKey(block.channel, block.tile), block);
+    this.setProvisional(block);
+  }
+
+  /**
+   * Records that the raw block holds samples of a calculation that history can still
+   * change, so {@link yieldToHistory} drops them. A block of a stored channel, or of a
+   * calculation with no history, stays as it is.
+   */
+  setProvisional(block: cacheBlock.Raw): void {
     if (this.isHistoryless(block.channel)) return;
     for (const clock of block.clocks) {
       const state = this.clocks.get(clock);
-      if (state?.calculation === true) state.streamedTiles.add(block.tile);
+      if (state?.calculation === true) state.provisionalTiles.add(block.tile);
     }
   }
 
   /**
-   * Drops the streamed samples of the raw blocks of each calculation on the clock of
+   * Drops the provisional samples of the raw blocks of each calculation on the clock of
    * ch, and of the clock, at the tile once the stream has left each of them and the
    * commit point has passed the tile, so a read fetches them again from history. The
    * stream of a calculation brings only the stamps of its own samples, so the block of
-   * the clock can miss others. A calculation with no history keeps its samples, and so
-   * does a block that history already replaced. The blocks of stored channels stay.
-   * @param ch - The calculated channel, or its clock.
+   * the clock can miss others. A calculation with no history keeps its samples and
+   * their stamps, and so does a block that history already replaced. The blocks of
+   * stored channels stay.
+   * @param ch - A channel on the clock, or the clock.
    * @param tile - The raw tile of the blocks.
    */
   yieldToHistory(ch: channel.Key, tile: number): void {
     const clock = this.channels.get(ch)?.clock;
-    const state = clock == null ? undefined : this.clocks.get(clock);
-    if (state?.streamedTiles.has(tile) !== true) return;
-    // The reader trusts history only up to the commit point.
+    if (clock == null) return;
+    const state = this.clocks.get(clock);
+    if (state?.provisionalTiles.has(tile) !== true) return;
+    // The reader trusts a calculation's history only up to its own commit point, and ch
+    // can be an input on the same clock, whose commit point is later.
+    const committed = this.now().sub(CALCULATION_COMMIT_MARGIN);
     const { end } = grid.tileRange({ level: this.rawLevel, tile });
-    if (end.after(this.commitPoint(ch))) return;
+    if (end.after(committed)) return;
+    const own = channel.isCalculationClock(clock);
     const blocks: cacheBlock.Raw[] = [];
     for (const key of state.channels) {
       if (key !== clock && this.channels.get(key)?.calculated !== true) continue;
       const b = this.peekRaw(key, tile);
       if (b == null) continue;
-      if (b.joined || this.isHistoryless(key)) return;
-      blocks.push(b);
+      if (b.joined) return;
+      if (!this.isHistoryless(key)) blocks.push(b);
+      // Only the stream brings the stamps of its samples on the clock of a calculation,
+      // so each block on that clock stays, one of a calculation with history too.
+      else if (own) return;
     }
-    state.streamedTiles.delete(tile);
+    state.provisionalTiles.delete(tile);
     // History can number a time of an own clock anew, so no stamp of the stream stays.
-    const own = this.hasOwnClock(ch);
     for (const b of blocks) {
       if (own && b.channel === clock) b.trimStamps(b.range.end);
       if (b.expire()) this.set(cacheBlock.rawKey(b.channel, b.tile), b);
@@ -873,6 +933,7 @@ export class Store {
       historyless: false,
       newest: -Infinity,
       epoch: 0,
+      tiledTo: TimeStamp.MIN,
       streamed: null,
       live: null,
     }));
@@ -882,7 +943,7 @@ export class Store {
     return map.getOrInsert(this.clocks, clock, () => ({
       channels: new Set(),
       calculation: false,
-      streamedTiles: new Set(),
+      provisionalTiles: new Set(),
     }));
   }
 

@@ -111,7 +111,17 @@ func (r readResolver) checkReferences(
 	if _, err := check(ctx, snap, r.reads, cfg, nil, nil, nil); err != nil {
 		return err
 	}
-	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
+	return r.reads.CheckStart(ctx, snap, readsOf(cfg))
+}
+
+// checkUnits checks that each scale of cfg, read through snap, takes the unit of its
+// field.
+func (r readResolver) checkUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	return r.reads.CheckUnits(ctx, snap, readsOf(cfg))
 }
 
 // detachReferences removes from the records of cfg each binding of a field that its
@@ -199,5 +209,7 @@ func readOf(t, i int, topic string, rec ReadRecord) read.Read {
 		Name:     strings.Join(names, ": "),
 		ICD:      rec.ICD,
 		Messages: rec.Messages,
+		// The values of several records can stream to one virtual channel.
+		VirtualShared: true,
 	}
 }

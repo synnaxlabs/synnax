@@ -91,6 +91,13 @@ type CoreConfig struct {
 	noDriver             *bool
 	updateBackupDisabled *bool
 	readsChecked         *bool
+	compressionDisabled  *bool
+	// secretsKeyResetAllowed lets the start clear the secrets that a lost key
+	// encrypted.
+	secretsKeyResetAllowed bool
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	dataPath string
 	// serviceConfigPath is the config file of the Core service, or is empty for none.
@@ -112,6 +119,7 @@ type CoreConfig struct {
 	slowConsumerTimeout  time.Duration
 	streamPartSize       int
 	diskReserve          *telem.Size
+	backgroundDiskRate   *telem.Size
 	sessionIdleTimeout   time.Duration
 	idempotencyTTL       time.Duration
 	apiKeyMaxLifetime    time.Duration
@@ -176,10 +184,16 @@ func (c CoreConfig) Validate() error {
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotNil("reads_checked", c.readsChecked)
+	v.NotNil("compression_disabled", c.compressionDisabled)
 	v.Ternary(
 		"disk_reserve",
 		c.diskReserve != nil && *c.diskReserve < 0,
 		"must not be negative",
+	)
+	v.Ternary(
+		"background_disk_rate",
+		c.backgroundDiskRate != nil && *c.backgroundDiskRate <= 0,
+		"must be positive",
 	)
 	v.NotEmptySlice("auth_methods", c.authMethods)
 	for _, m := range c.authMethods {
@@ -253,7 +267,9 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.secretsKey != secret.EncryptionKey{},
 		),
 		secretsKeyFile: override.String(c.secretsKeyFile, other.secretsKeyFile),
-		secretsDir:     override.String(c.secretsDir, other.secretsDir),
+		secretsKeyResetAllowed: c.secretsKeyResetAllowed ||
+			other.secretsKeyResetAllowed,
+		secretsDir: override.String(c.secretsDir, other.secretsDir),
 		slowConsumerTimeout: override.Numeric(
 			c.slowConsumerTimeout,
 			other.slowConsumerTimeout,
@@ -275,7 +291,15 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.updateBackupDisabled,
 		),
 		readsChecked: override.Nil(c.readsChecked, other.readsChecked),
-		diskReserve:  override.Nil(c.diskReserve, other.diskReserve),
+		compressionDisabled: override.Nil(
+			c.compressionDisabled,
+			other.compressionDisabled,
+		),
+		diskReserve: override.Nil(c.diskReserve, other.diskReserve),
+		backgroundDiskRate: override.Nil(
+			c.backgroundDiskRate,
+			other.backgroundDiskRate,
+		),
 		// An explicit empty list is kept so that Validate rejects it.
 		authMethods: override.If(
 			c.authMethods,
@@ -445,34 +469,18 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if runCtx.Err() != nil {
 		return nil
 	}
-	b.secretsKey, err = b.cfg.resolveSecretsKey()
-	if err != nil || runCtx.Err() != nil {
+	if b.secretsKey, err = b.cfg.resolveSecretsKey(); err != nil ||
+		runCtx.Err() != nil {
 		return err
 	}
 	if err = b.openService(runCtx); err != nil {
 		return err
 	}
-	// The open of the service layer raised the clock counter above each stored key, so
-	// no key that the lease gives names stored data. A service takes keys once it
-	// starts.
-	b.clockLease.Bind(b.distribution.Channel)
 	serviceLife := b.service.Start(distributionLife, b.lifetimes)
 	if runCtx.Err() != nil {
 		return nil
 	}
-	b.faults.Bind(b.distribution.DB, b.service.Status)
-	// The reporter writes through the service and storage layers, so it stops before
-	// they close.
-	b.lifetimes.Go(serviceLife, "fault", b.faults.Run, nil)
-	b.lifetimes.Go(serviceLife, "clock lease", b.clockLease.Run, nil)
-	if b.cfg.Reporter != nil {
-		b.lifetimes.Go(serviceLife, "activity", func(ctx context.Context) error {
-			return b.service.Activity.Watch(ctx, b.cfg.Reporter.Activities)
-		}, nil)
-		b.lifetimes.Go(serviceLife, "setup", func(ctx context.Context) error {
-			return b.service.Setup.Watch(ctx, b.cfg.Reporter.Setup)
-		}, nil)
-	}
+	b.startReporters(serviceLife)
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
@@ -481,9 +489,15 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err != nil || runCtx.Err() != nil {
 		return err
 	}
-	// The server opens after the router runs, and the closer drains it before the
-	// lifetimes stop, so the streams end after the server drains.
-	b.lifetimes.Go(serviceLife, "router", router.Run, nil)
+	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	if !b.service.AwaitReady(runCtx, b.lifetimes) {
+		return nil
+	}
+	if err = b.listen(routerLife); err != nil || runCtx.Err() != nil {
+		return err
+	}
 	return b.serve(runCtx, c.ready)
 }
 
@@ -657,8 +671,18 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
 		ReadsChecked:         b.cfg.readsChecked,
 		DiskReserve:          b.cfg.diskReserve,
+		CompressionDisabled:  b.cfg.compressionDisabled,
+		BackgroundDiskRate:   b.cfg.backgroundDiskRate,
 		ErrorHandler:         b.faults.Handle,
 		ClearHandler:         b.faults.Clear,
+		SpaceHandler: func(telemetry telem.Size, disk storage.DiskSpace) {
+			b.cfg.Reporter.Disk(installation.Disk{
+				Telemetry: telemetry,
+				Free:      disk.Free,
+				Size:      disk.Size,
+				Reserve:   disk.Reserve,
+			})
+		},
 		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
 			keys, err := b.clockLease.Take(ctx, n)
 			return keys.Uint32(), err
@@ -711,10 +735,25 @@ func (b *boot) openService(ctx context.Context) (err error) {
 			Loopback: new(b.cfg.listeners.Loopback()),
 		},
 		SecretsKey:             b.secretsKey,
+		SecretsKeyResetAllowed: b.cfg.secretsKeyResetAllowed,
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),
 	})
-	return err
+	if errors.Is(err, secret.ErrKeyMismatch) {
+		err = errors.Wrapf(
+			err,
+			"if the secrets key is lost, start the Core with --%s",
+			FlagResetSecretsKey,
+		)
+	}
+	if err != nil {
+		return err
+	}
+	// The open of the service layer raised the clock counter above each stored key, so
+	// no key that the lease gives names stored data. A service takes keys once it
+	// starts.
+	b.clockLease.Bind(b.distribution.Channel)
+	return nil
 }
 
 // reportRootPassword prints the root password that an in-memory Core generates. It
@@ -731,17 +770,9 @@ func (b *boot) reportRootPassword(password string) error {
 	return err
 }
 
-// serve serves clients until ctx ends or a component fails. It closes ready once
-// clients can connect.
+// serve opens the Driver and closes ready, as clients can then connect. It returns
+// once ctx ends or a component fails.
 func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
-	// The framer drops a command sent before the Driver takes commands, and a change
-	// committed before the signals writer opens publishes nothing.
-	if !b.lifetimes.Await(ctx, b.service.Driver.Ready(), b.service.Signals.Ready()) {
-		return nil
-	}
-	if err := b.listen(); err != nil || ctx.Err() != nil {
-		return err
-	}
 	if err := b.openDriver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
@@ -809,6 +840,24 @@ func (b *boot) reportAuthority() {
 	if warning := authority.Warning(time.Now()); warning != "" {
 		b.cfg.L.Warn(warning)
 	}
+}
+
+// startReporters starts the tasks that report on the Core and keep its clock lease,
+// each with a lifetime in ctx. They write through the service and storage layers, so
+// they stop before those layers close.
+func (b *boot) startReporters(ctx context.Context) {
+	b.faults.Bind(b.distribution.DB, b.service.Status)
+	b.lifetimes.Go(ctx, "fault", b.faults.Run, nil)
+	b.lifetimes.Go(ctx, "clock lease", b.clockLease.Run, nil)
+	if b.cfg.Reporter == nil {
+		return
+	}
+	b.lifetimes.Go(ctx, "activity", func(ctx context.Context) error {
+		return b.service.Activity.Watch(ctx, b.cfg.Reporter.Activities)
+	}, nil)
+	b.lifetimes.Go(ctx, "setup", func(ctx context.Context) error {
+		return b.service.Setup.Watch(ctx, b.cfg.Reporter.Setup)
+	}, nil)
 }
 
 // warnRefusals logs what the next release refuses. With FIPS mode from --fips or the
@@ -907,9 +956,11 @@ func (b *boot) openAPI() (*http.Router, error) {
 	return r, nil
 }
 
-func (b *boot) listen() error {
+// listen opens the server and runs it on a child of ctx. The server is newer than the
+// router, so it stops and drains before the streams of the router end.
+func (b *boot) listen(ctx context.Context) error {
 	b.cfg.Reporter.Step(installation.StepPort)
-	rootServer, err := server.Serve(server.Config{
+	rootServer, err := server.Open(ctx, server.Config{
 		Branches:        b.branches,
 		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,
@@ -919,7 +970,7 @@ func (b *boot) listen() error {
 	if err != nil {
 		return err
 	}
-	b.closer = append(b.closer, rootServer)
+	b.lifetimes.Go(ctx, "server", rootServer.Run, rootServer.Close)
 	b.addresses = rootServer.Addresses()
 	b.advertised = b.addresses[b.cfg.listeners.AdvertiseIndex()]
 	return nil

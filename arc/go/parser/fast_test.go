@@ -265,6 +265,7 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 	stream := antlr.NewCommonTokenStream(lexer, 0)
 	stream.Fill()
 	markCallParens(stream.GetAllTokens())
+	parser.MarkStructBraces(stream.GetAllTokens())
 	sll := &syntaxErrors{}
 	p := parser.NewArcParser(stream)
 	p.RemoveErrorListeners()
@@ -278,6 +279,17 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 		p.AddErrorListener(errs)
 		p.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		tree = rule(p)
+	}
+	if next := stream.LT(1); len(errs.errs) == 0 &&
+		next.GetTokenType() != antlr.TokenEOF {
+		errs.SyntaxError(
+			nil,
+			next,
+			next.GetLine(),
+			next.GetColumn(),
+			"extraneous input '"+next.GetText()+"' expecting <EOF>",
+			nil,
+		)
 	}
 	return tree, errs.errs
 }
@@ -331,6 +343,9 @@ func expectSameAsExact(e entry, src string) {
 	tree, diag := e.parse(src)
 	// A space before a paren ends the parse before the fast parse and the exact one.
 	if diag != nil && (*diag)[0].Code == codes.ParenSpacing.Code {
+		return
+	}
+	if diag != nil && (*diag)[0].Code == codes.BraceSpacing.Code {
 		return
 	}
 	if diag != nil {

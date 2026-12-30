@@ -79,7 +79,7 @@ func (createRequestTranslator) Backward(
 ) (ranger.CreateRequest, error) {
 	ranges, err := rangerpb.RangesFromPB(r.Ranges)
 	if err != nil {
-		return ranger.CreateRequest{}, err
+		return ranger.CreateRequest{}, common.Invalid(err, "ranges")
 	}
 	return ranger.CreateRequest{Ranges: ranges}, nil
 }
@@ -150,7 +150,7 @@ func (dispatchRequestTranslator) Backward(
 ) (ranger.DispatchRequest, error) {
 	key, err := uuid.Parse(r.Key)
 	if err != nil {
-		return ranger.DispatchRequest{}, err
+		return ranger.DispatchRequest{}, common.Invalid(err, "key")
 	}
 	acts, err := common.DecodeActions[svcranger.Action](r.Actions)
 	if err != nil {

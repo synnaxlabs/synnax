@@ -115,11 +115,11 @@ public:
             out.groups->reserve(n);
         }
         for (size_t i = 0; i < n; i++) {
-            const auto key = this->channels->at(i);
+            const auto key = (*this->channels)[i];
             if (!keep(key)) continue;
             out.channels->push_back(key);
-            out.series->push_back(this->series->at(i).shallow_copy());
-            if (grouped) out.groups->push_back(this->groups->at(i));
+            out.series->push_back((*this->series)[i].shallow_copy());
+            if (grouped) out.groups->push_back((*this->groups)[i]);
         }
         if (this->times == nullptr) return out;
         out.times = std::make_unique<std::vector<GroupTime>>();

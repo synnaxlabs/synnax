@@ -23,8 +23,8 @@ const (
 	PathChannelDispatch         = "/channel/dispatch"
 	PathGroupDispatch           = "/group/dispatch"
 	PathRangeDispatch           = "/range/dispatch"
-	PathRangeKVCreate           = "/range/kv/create"
-	PathRangeKVDispatch         = "/range/kv/dispatch"
+	PathRangeMetadataCreate     = "/range/metadata/create"
+	PathRangeMetadataDispatch   = "/range/metadata/dispatch"
 	PathProjectDispatch         = "/project/dispatch"
 	PathSchematicDispatch       = "/schematic/dispatch"
 	PathSchematicSymbolDispatch = "/schematic/symbol/dispatch"
@@ -36,9 +36,16 @@ const (
 	PathLabelDispatch           = "/label/dispatch"
 	PathColorDelete             = "/color/delete"
 	PathColorDispatch           = "/color/dispatch"
+	PathRetentionRuleDispatch   = "/retention/rule/dispatch"
 	PathEnumerationCreate       = "/enumeration/create"
 	PathEnumerationDelete       = "/enumeration/delete"
 	PathEnumerationDispatch     = "/enumeration/dispatch"
+	PathScaleCreate             = "/scale/create"
+	PathScaleDelete             = "/scale/delete"
+	PathScaleDispatch           = "/scale/dispatch"
+	PathTextStyleCreate         = "/text/style/create"
+	PathTextStyleDelete         = "/text/style/delete"
+	PathTextStyleDispatch       = "/text/style/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
@@ -59,6 +66,7 @@ const (
 	PathEtherCATSlaveDispatch   = "/ethercat/slave/dispatch"
 	PathMQTTBrokerDispatch      = "/mqtt/broker/dispatch"
 	PathKafkaClusterDispatch    = "/kafka/cluster/dispatch"
+	PathGitRemoteDispatch       = "/git/remote/dispatch"
 	PathSiftEnvironmentDispatch = "/sift/environment/dispatch"
 	PathTCPServerDispatch       = "/tcp/server/dispatch"
 	PathSerialPortDispatch      = "/serial/port/dispatch"
@@ -82,8 +90,8 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
 		PathRangeDispatch:           batch.Route(l.Range.Dispatch),
-		PathRangeKVCreate:           batch.Route(l.KV.Create),
-		PathRangeKVDispatch:         batch.Route(l.KV.Dispatch),
+		PathRangeMetadataCreate:     batch.Route(l.RangeMetadata.Create),
+		PathRangeMetadataDispatch:   batch.Route(l.RangeMetadata.Dispatch),
 		PathProjectDispatch:         batch.Route(l.Project.Dispatch),
 		PathSchematicDispatch:       batch.Route(l.Schematic.Dispatch),
 		PathSchematicSymbolDispatch: batch.Route(l.Symbol.Dispatch),
@@ -95,9 +103,16 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathLabelDispatch:           batch.Route(l.Label.Dispatch),
 		PathColorDelete:             batch.Route(l.Color.Delete),
 		PathColorDispatch:           batch.Route(l.Color.Dispatch),
+		PathRetentionRuleDispatch:   batch.Route(l.Retention.Dispatch),
 		PathEnumerationCreate:       batch.Route(l.Enumeration.Create),
 		PathEnumerationDelete:       batch.Route(l.Enumeration.Delete),
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),
+		PathScaleCreate:             batch.Route(l.Scale.Create),
+		PathScaleDelete:             batch.Route(l.Scale.Delete),
+		PathScaleDispatch:           batch.Route(l.Scale.Dispatch),
+		PathTextStyleCreate:         batch.Route(l.Text.Create),
+		PathTextStyleDelete:         batch.Route(l.Text.Delete),
+		PathTextStyleDispatch:       batch.Route(l.Text.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
@@ -118,6 +133,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathEtherCATSlaveDispatch:   batch.Route(l.EtherCATSlave.Dispatch),
 		PathMQTTBrokerDispatch:      batch.Route(l.MQTTBroker.Dispatch),
 		PathKafkaClusterDispatch:    batch.Route(l.KafkaCluster.Dispatch),
+		PathGitRemoteDispatch:       batch.Route(l.GitRemote.Dispatch),
 		PathSiftEnvironmentDispatch: batch.Route(l.SiftEnvironment.Dispatch),
 		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),
 		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),

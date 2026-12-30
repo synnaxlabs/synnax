@@ -11,7 +11,6 @@ package testutil
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"sync"
 
@@ -108,7 +107,7 @@ func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
 	_, err = u.MiddlewareCollector.Exec(
 		freighter.Context{
 			Context:  ctx,
-			Target:   fmt.Sprintf("%s.%s", target, u.ServiceDesc.ServiceName),
+			Target:   target + "." + u.ServiceDesc.ServiceName,
 			Role:     freighter.RoleClient,
 			Protocol: "grpc",
 			Params:   make(freighter.Params),

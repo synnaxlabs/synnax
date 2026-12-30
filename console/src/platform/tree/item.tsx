@@ -14,7 +14,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as Base } from "@synnaxlabs/lyra/tree";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import type { color as xcolor } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
@@ -25,7 +25,7 @@ import type { ContextMenu, Resource } from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its
 // own icon and double-click behavior, so neither is threaded through here.
-export interface ItemProps extends Omit<Base.ItemProps<string>, "id" | "resource"> {
+export interface ItemProps extends Omit<Tree.ItemProps<string>, "id" | "resource"> {
   resource: Resource;
   loading: boolean;
 }
@@ -133,7 +133,7 @@ export interface Item extends FC<ItemProps> {
   /** Renders its children with the handler that a double click on the item runs. */
   OnSelect: FC<OnSelectProps>;
   /** Whether the item renames its resource in place. */
-  renamable: boolean;
+  renameable: boolean;
   /** Renders its children with the handler that renames the resource in place. */
   OnRename: FC<OnRenameProps>;
 }
@@ -161,7 +161,7 @@ const DefaultRow = ({
 }: ContentProps): ReactElement => {
   const highlight = useHighlight();
   return (
-    <Base.Item {...rest} onDoubleClick={onDoubleClick}>
+    <Tree.Item {...rest} onDoubleClick={onDoubleClick}>
       {icon}
       <Text.MaybeEditable
         id={List.itemNameID(resource.key)}
@@ -173,7 +173,7 @@ const DefaultRow = ({
         highlight={highlight}
       />
       <MatchGroup id={resource.id} />
-    </Base.Item>
+    </Tree.Item>
   );
 };
 
@@ -262,7 +262,7 @@ export const createItem = ({
   item.icon = resolveIcon;
   item.OnSelect = OnSelect;
   item.OnRename = OnRename;
-  item.renamable = useRename != null;
+  item.renameable = useRename != null;
   item.hasChildren = hasChildren;
   item.folder = folder;
   item.children = children;

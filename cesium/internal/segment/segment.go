@@ -53,10 +53,14 @@ const (
 	// type with keyframes. It is the raw format with the stream offset of the last
 	// keyframe in the trailer of each block. The type is of variable density.
 	KeyframeVersion uint16 = 4
-	// lengthSize is the size of the length that starts each variable-density sample.
-	lengthSize = 4
-	// stampSize is the size of a stamp of a clock segment.
-	stampSize = 8
+	// PackedVersion is the format version of a sealed segment that holds each block of
+	// its samples packed. The pointers into it keep the offsets of its raw samples. A
+	// sample takes 1, 2, 4, or 8 bytes.
+	PackedVersion uint16 = 5
+	// LengthSize is the size of the length that starts each variable-density sample.
+	LengthSize = 4
+	// StampSize is the size of a stamp of a clock segment.
+	StampSize = 8
 	// maxLength is the default and the largest Config.MaxLength. A log record and the
 	// state hold a stream length in 32 bits.
 	maxLength = math.MaxUint32
@@ -119,6 +123,12 @@ func (c Config) place(offset int64) place.Place {
 		c.DataType,
 		c.Clock,
 	)
+}
+
+// Encoded reports whether a segment of c holds its samples encoded, so that a read of
+// them needs a Reader. The pointers into it keep the offsets of its raw samples.
+func (c Config) Encoded() bool {
+	return c.Version == ProgressionVersion || c.Version == PackedVersion
 }
 
 func (c Config) trailer() int64 {
@@ -296,15 +306,15 @@ func (s *Committed) Cut(
 		return uint32(count), off + int64(density.Size(count)), nil
 	}
 	rd := NewReader(nil)
-	var length [lengthSize]byte
+	var length [LengthSize]byte
 	for i := range k {
-		if off+lengthSize > limit {
+		if off+LengthSize > limit {
 			return i, off, nil
 		}
 		if err := rd.Read(r, *s, length[:], off); err != nil {
 			return 0, 0, err
 		}
-		end := off + lengthSize + int64(binary.LittleEndian.Uint32(length[:]))
+		end := off + LengthSize + int64(binary.LittleEndian.Uint32(length[:]))
 		if end > limit {
 			return i, off, nil
 		}
@@ -348,7 +358,7 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 	tail := at.length - at.length%BlockSize
 	// head is the bytes at the start of a sample that the walk reads: its length, and
 	// the byte that tells a keyframe.
-	head := int64(lengthSize)
+	head := int64(LengthSize)
 	if s.Version == KeyframeVersion {
 		head++
 	}
@@ -367,16 +377,16 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 			if s.keyframeAt(data[next-start:]) {
 				at.lastKey = uint32(next)
 			}
-			next += lengthSize + int64(binary.LittleEndian.Uint32(data[next-start:]))
+			next += LengthSize + int64(binary.LittleEndian.Uint32(data[next-start:]))
 			total++
 		}
 		if next < end {
-			if next+lengthSize > at.length {
+			if next+LengthSize > at.length {
 				return errors.Wrapf(place.ErrCorrupt,
 					"length at %d crosses the end of segment %d", next, s.ID)
 			}
 			// A split head belongs to this block. Read replaces the held bytes.
-			var b [lengthSize + 1]byte
+			var b [LengthSize + 1]byte
 			split := b[:min(head, at.length-next)]
 			if err := rd.Read(h, *s, split, next); err != nil {
 				return err
@@ -384,7 +394,7 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 			if s.keyframeAt(split) {
 				at.lastKey = uint32(next)
 			}
-			next += lengthSize + int64(binary.LittleEndian.Uint32(split))
+			next += LengthSize + int64(binary.LittleEndian.Uint32(split))
 			total++
 		}
 		if start < tail {
@@ -518,7 +528,7 @@ func (w *Writer) countStarts(p []byte, next, i, n int) int {
 		if w.cfg.keyframeAt(p[next:]) {
 			w.at.lastKey = uint32(w.at.length) + uint32(next-i)
 		}
-		next += lengthSize + int(binary.LittleEndian.Uint32(p[next:]))
+		next += LengthSize + int(binary.LittleEndian.Uint32(p[next:]))
 	}
 	return next
 }
@@ -548,17 +558,17 @@ func (w *Writer) appendTrailer(dst []byte) []byte {
 // keyframeAt reports whether c is of KeyframeVersion and p starts with a keyframe. p
 // starts with the length of a sample.
 func (c Config) keyframeAt(p []byte) bool {
-	return c.Version == KeyframeVersion && len(p) > lengthSize &&
+	return c.Version == KeyframeVersion && len(p) > LengthSize &&
 		binary.LittleEndian.Uint32(p) > 0 &&
 		telem.IsKeyframe(
 			telem.DataTypeCode(c.DataType).DataType(),
-			p[lengthSize:lengthSize+1],
+			p[LengthSize:LengthSize+1],
 		)
 }
 
 func wholeSamples(p []byte) error {
 	for i := 0; i < len(p); {
-		if len(p)-i < lengthSize {
+		if len(p)-i < LengthSize {
 			return errors.Wrapf(
 				validate.ErrValidation,
 				"variable-density write of %d bytes ends inside the length at %d",
@@ -566,7 +576,7 @@ func wholeSamples(p []byte) error {
 				i,
 			)
 		}
-		i += lengthSize + int(binary.LittleEndian.Uint32(p[i:]))
+		i += LengthSize + int(binary.LittleEndian.Uint32(p[i:]))
 		if i > len(p) {
 			return errors.Wrapf(
 				validate.ErrValidation,

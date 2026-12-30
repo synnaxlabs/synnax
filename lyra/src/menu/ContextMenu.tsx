@@ -114,6 +114,15 @@ const PREFERENCES: position.LocationPreference[] = [
   { targetCorner: location.TOP_LEFT, dialogCorner: location.BOTTOM_RIGHT },
 ];
 
+/** Props for {@link useContextMenu}. */
+export interface UseContextMenuProps {
+  /**
+   * Reads the keys of every selected item, for a list that draws only the items near
+   * the screen. A menu that opens over one of them acts on all of them.
+   */
+  getSelected?: () => string[];
+}
+
 /**
  * Menu.useContextMenu extracts the logic for toggling a context menu, allowing
  * the caller to control the menu's visibility and position.
@@ -124,7 +133,9 @@ const PREFERENCES: position.LocationPreference[] = [
  * an event, the menu reads its keys from the right-clicked target, as the
  * documentation for {@link Menu.ContextMenu} explains.
  */
-export const useContextMenu = (): UseContextMenuReturn => {
+export const useContextMenu = ({
+  getSelected,
+}: UseContextMenuProps = {}): UseContextMenuReturn => {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [state, setMenuState] = useState<ContextMenuState>(INITIAL_STATE);
   // Where the focus was when the menu opened. The menu takes the focus from there, and
@@ -161,6 +172,8 @@ export const useContextMenu = (): UseContextMenuReturn => {
           .map((el) => el.dataset.menuKey ?? el.id)
           .filter((key) => key.length > 0),
       );
+      const all = getSelected?.() ?? [];
+      if (keys.some((key) => all.includes(key))) keys = all;
       if (target.classList.contains(CONTEXT_TARGET)) opened = target;
     }
     const active = document.activeElement;

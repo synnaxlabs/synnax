@@ -101,6 +101,7 @@ func flip(fs xfs.FS, name string, off int64) {
 
 var _ = Describe("Part cache", func() {
 	var (
+		files   *fstestutil.FaultyFS
 		fs      *opFS
 		c       *checkpoint.Owner
 		mu      sync.Mutex
@@ -136,7 +137,8 @@ var _ = Describe("Part cache", func() {
 		start(c)
 	}
 	BeforeEach(func() {
-		fs, tags, dropped = newOpFS(xfs.NewMem()), nil, nil
+		files = fstestutil.WrapFaultyFS(xfs.NewMem())
+		fs, tags, dropped = newOpFS(files), nil, nil
 		heads = map[uint64][]state.Part{}
 	})
 	switchTo := func(generation uint64, s *state.Snapshot) {
@@ -629,6 +631,7 @@ var _ = Describe("Part cache", func() {
 					Not(MatchError(place.ErrCorrupt)),
 				))
 				Expect(reads(0)).To(Equal(2))
+				Eventually(files.OpenFiles).Should(BeZero())
 			},
 			Entry("a packed part", wide(2, 1), reached, errRead),
 			Entry("a part that spans chunks", wide(300, 10), reached, errRead),

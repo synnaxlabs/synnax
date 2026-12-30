@@ -132,7 +132,7 @@ public:
         const std::vector<std::shared_ptr<stl::Module>> stl_modules{
             std::make_shared<stl::channels::Module>(this->channel_state, str_st),
             std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),
-            std::make_shared<stl::series::Module>(series_st),
+            std::make_shared<stl::series::Module>(series_st, str_st),
             std::make_shared<stl::strings::Module>(str_st),
             std::make_shared<stl::math::Module>(),
             time_mod,

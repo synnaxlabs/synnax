@@ -12,6 +12,8 @@ package cesium
 import (
 	"context"
 
+	"github.com/synnaxlabs/cesium/internal/upgrade"
+	"github.com/synnaxlabs/cesium/internal/write"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
@@ -26,8 +28,8 @@ func (db *DB) UnusedStamps(
 	ctx context.Context,
 	clocks []ChannelKey,
 ) (map[ChannelKey]int64, error) {
-	db.guard.check()
-	return unusedStamps(ctx, db.engine, clocks)
+	db.guard.Check()
+	return write.UnusedStamps(ctx, db.engine, clocks)
 }
 
 // CopyUnusedStamps writes each stamp of clock that UnusedStamps counts to the key to,
@@ -48,15 +50,15 @@ func (db *DB) CopyUnusedStamps(
 	ctx context.Context,
 	clock, to ChannelKey,
 ) (int64, error) {
-	db.guard.check()
-	return copyUnusedStamps(ctx, db.writers, clock, to)
+	db.guard.Check()
+	return write.CopyUnusedStamps(ctx, db.writers, clock, to)
 }
 
 // MetaFiles returns the paths in fs of the metadata files of every channel of the
 // database in fs. A copy of these files is a backup of the old layout without
 // telemetry. No DB may be open on fs.
 func MetaFiles(fs xfs.FS) ([]string, error) {
-	return metaFiles(fs)
+	return upgrade.MetaFiles(fs)
 }
 
 // HoldsPointerLog reports whether fs holds a database of the pointer log: a head, also
@@ -64,7 +66,7 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 // other root is on the old layout: a backup of a root on the pointer log holds no file
 // of fs, and its restore leaves fs as it is. No DB may be open on fs.
 func HoldsPointerLog(fs xfs.FS) (bool, error) {
-	return holdsPointerLog(fs)
+	return upgrade.HoldsPointerLog(fs)
 }
 
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
@@ -83,7 +85,7 @@ func RestoreMeta(
 	orphans string,
 	opts ...UndoOption,
 ) (err error) {
-	return restoreMeta(fs, backup, orphans, opts...)
+	return upgrade.RestoreMeta(fs, backup, orphans, opts...)
 }
 
 // UndoPointerLog renames each file of the pointer log layout in fs, also of a kind that
@@ -96,7 +98,7 @@ func RestoreMeta(
 // cuts short reads the same identity again from that file, and takes the same suffix
 // again. No DB may be open on fs.
 func UndoPointerLog(fs xfs.FS) (string, error) {
-	return undoPointerLog(fs, func(int, int) {})
+	return upgrade.UndoPointerLog(fs, func(int, int) {})
 }
 
 // RemoveConversion removes the files that an UndoPointerLog of fs would rename, when a
@@ -115,7 +117,7 @@ func UndoPointerLog(fs xfs.FS) (string, error) {
 // UndoPointerLog, so a RemoveConversion that a crash cuts short can run again. No DB
 // may be open on fs.
 func RemoveConversion(fs xfs.FS, id uint64, opts ...UndoOption) (bool, error) {
-	return removeConversion(fs, id, opts...)
+	return upgrade.RemoveConversion(fs, id, opts...)
 }
 
 // RootIdentity returns the identity of the database whose files the root of fs holds:
@@ -124,24 +126,38 @@ func RemoveConversion(fs xfs.FS, id uint64, opts ...UndoOption) (bool, error) {
 // head passes. cut is true when an UndoPointerLog of that database stopped before it
 // renamed each file, so an Open finds only a part of the files.
 func RootIdentity(fs xfs.FS) (id uint64, cut bool, err error) {
-	return rootIdentity(fs)
+	return upgrade.RootIdentity(fs)
 }
 
 // UndoneSuffixes returns the suffix of each set of files that an UndoPointerLog moved
 // aside in fs, in its root or in a channel directory, in rising order. It returns no
 // suffix for a root that holds none of them.
 func UndoneSuffixes(fs xfs.FS) ([]string, error) {
-	return undoneSuffixes(fs)
+	return upgrade.UndoneSuffixes(fs)
 }
 
 // ClearDeletes clears each delete that has not finished in the database in fs, so the
 // next Open drops none of their channels. No DB may be open on fs.
 func ClearDeletes(fs xfs.FS) (err error) {
-	return clearDeletes(fs)
+	return upgrade.ClearDeletes(fs)
 }
 
 // HoldsChannels reports whether the database in fs has the directory of a channel, also
 // an empty one. No DB may be open on fs.
 func HoldsChannels(fs xfs.FS) (bool, error) {
-	return holdsChannels(fs)
+	return upgrade.HoldsChannels(fs)
 }
+
+// UndoOption is an option of RestoreMeta and RemoveConversion.
+type UndoOption = upgrade.UndoOption
+
+// WithUndoProgress sets the function that receives the progress of an undo. Each pass
+// over the channel directories calls it after each one, with the count of directories
+// done and their total. A RestoreMeta can make two passes.
+func WithUndoProgress(progress func(done, total int)) UndoOption {
+	return upgrade.WithUndoProgress(progress)
+}
+
+// OrphansDir is the name of a directory in the root that holds channels which a caller
+// of RestoreMeta set aside.
+const OrphansDir = upgrade.OrphansDir

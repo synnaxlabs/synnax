@@ -12,6 +12,7 @@
 package macos_test
 
 import (
+	"bufio"
 	"io"
 	"net"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -164,6 +166,22 @@ var _ = Describe("Control job", func() {
 			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
 		})
 
+		It("Should start no Core that a move of its data needs stopped", func() {
+			move := installation.Move{
+				From:  "/old",
+				To:    "/new",
+				Phase: installation.MovePhaseSwitching,
+			}
+			Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
+			Expect(ask("start\n")).To(Equal(
+				"a move of the data to /new is in progress\n",
+			))
+			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
+			move.Phase = installation.MovePhaseCopying
+			Expect(installation.WriteMove(host.StateDir(), move)).To(Succeed())
+			Expect(ask("start\n")).To(Equal("ok\n"))
+		})
+
 		It("Should tell why the start failed, in one line", func() {
 			Expect(host.TurnOff()).To(Succeed())
 			answer := MustSucceed(ask("start\n"))
@@ -182,9 +200,9 @@ var _ = Describe("Control job", func() {
 			Entry("an uninstall with a path", "uninstall /tmp/evil\n"),
 			Entry("an argument", "start /tmp/evil\n"),
 			Entry("an argument of an administrator", "stop /tmp/evil\n"),
-			Entry("a path for the log", "log /tmp/evil\n"),
-			Entry("a path for the support file", "support-file /tmp/evil\n"),
+			Entry("the log", "log\n"),
 			Entry("a setting with no value", "set port\n"),
+			Entry("a move with a path", "move /tmp/evil\n"),
 			Entry("a setting with two values", "set port 9091 9092\n"),
 			Entry("an update with no version", "update\n"),
 			Entry("an update to a path", "update /tmp/evil\n"),
@@ -231,6 +249,16 @@ var _ = Describe("Control job", func() {
 		})
 	})
 
+	It("Should detach a process that goes on without this one", func() {
+		core := newCore(host.Binary())
+		Expect(host.Detach("service", "move", "--resume")).To(Succeed())
+		Expect(core.args()).To(Equal("service move --resume"))
+		Expect(core.read("group")).To(Equal("own group\n"))
+		Expect(os.Remove(host.Binary())).To(Succeed())
+		Expect(host.Detach("service")).
+			To(MatchError(HavePrefix("failed to start synnax service: ")))
+	})
+
 	Describe("RequestStart", func() {
 		// serve answers one connection to the socket, as launchd makes the job do.
 		serve := func(answer func(net.Conn)) {
@@ -271,7 +299,9 @@ var _ = Describe("Control job", func() {
 		})
 
 		It("Should fail when the job gives no answer", func() {
-			serve(func(net.Conn) {})
+			serve(func(conn net.Conn) {
+				Expect(bufio.NewReader(conn).ReadString('\n')).To(Equal("start\n"))
+			})
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring("gave no answer")))
 		})
@@ -285,6 +315,39 @@ var _ = Describe("Control job", func() {
 			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring("is not installed")))
+		})
+	})
+
+	Describe("RequestRestart", func() {
+		// answer answers one connection to the socket with the error of a restart.
+		answer := func(restart error) {
+			GinkgoHelper()
+			listener := MustSucceed(net.Listen("unix", socket))
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				conn := MustSucceed(listener.Accept())
+				Expect(host.Answer(conn, macos.Actions{
+					Restart: func() error { return restart },
+				})).To(Succeed())
+				Expect(conn.Close()).To(Succeed())
+			}()
+			DeferCleanup(func() {
+				Eventually(done).Should(BeClosed())
+				Expect(listener.Close()).To(Succeed())
+			})
+		}
+
+		It("Should restart the Core", func() {
+			answer(nil)
+			Expect(host.RequestRestart()).To(Succeed())
+		})
+
+		It("Should return why the Core did not restart", func() {
+			answer(errors.New("the Core did not start: a problem"))
+			Expect(host.RequestRestart()).
+				To(MatchError("the Core did not start: a problem"))
 		})
 	})
 
@@ -319,7 +382,8 @@ var _ = Describe("Control job", func() {
 		}
 		resumeNow := func() (uint32, error) { return host.RequestResumeNow() }
 
-		longest := "0.64.0-" + strings.Repeat("a", installation.MaxVersion-7)
+		// A client can ask for a version of 40 characters.
+		longest := "0.64.0-" + strings.Repeat("a", 33)
 
 		DescribeTable("Should start the update only for root",
 			func(request func() (uint32, error), args string) {

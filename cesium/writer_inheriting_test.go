@@ -493,22 +493,6 @@ var _ = Describe("An inheriting writer", func() {
 		Expect(series[0].Len()).To(Equal(int64(5)))
 	})
 
-	It("Should claim a channel from the end of the last commit of the holder that "+
-		"closed", func(ctx SpecContext) {
-		first := committedFirst(ctx, clock)
-		w := MustSucceed(db.OpenWriter(ctx, next(clock)))
-		mustWrite(ctx, first, telem.UnaryFrame(
-			clock,
-			telem.NewSeriesSecondsTSV(14, 25),
-		))
-		MustSucceed2(first.Commit(ctx, nil))
-		Expect(first.Close(ctx)).To(Succeed())
-		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(26)))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(stored(ctx, clock)).To(Equal(int64(7)))
-	})
-
 	It("Should skip, and not refuse, a channel that another writer claims when skip "+
 		"skips it", func(ctx SpecContext) {
 		other := newOther()
@@ -533,6 +517,35 @@ var _ = Describe("An inheriting writer", func() {
 		Expect(holder.Close(ctx)).To(Succeed())
 		Expect(stored(ctx, data)).To(Equal(int64(5)))
 		Expect(stored(ctx, other)).To(BeZero())
+	})
+
+	It("Should end a domain beside a channel that another writer claims", func(
+		ctx SpecContext,
+	) {
+		other := newOther()
+		Expect(committedFirst(ctx, clock, data).Close(ctx)).To(Succeed())
+		holder := openOther(ctx, other)
+		w := MustSucceed(db.OpenWriter(ctx, next(clock, data, other)))
+		// domain writes a sample at second at, and returns its alignment domain.
+		domain := func(at telem.TimeStamp) uint32 {
+			GinkgoHelper()
+			fr, skipped := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{clock, data, other},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(at),
+					telem.NewSeriesV[int64](5),
+					telem.NewSeriesV[int64](5),
+				},
+			), func(k cesium.ChannelKey) bool { return k == other }))
+			Expect(skipped).To(BeTrue())
+			return fr.Get(data).Series[0].Alignment.DomainIndex()
+		}
+		first := domain(14)
+		Expect(domain(15)).To(Equal(first))
+		Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+		Expect(domain(16)).To(BeNumerically(">", first))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(holder.Close(ctx)).To(Succeed())
 	})
 
 	It("Should allocate nothing for a write that skips a channel that another writer "+
@@ -609,6 +622,8 @@ var _ = Describe("An inheriting writer", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(stored(ctx, clock)).To(Equal(int64(7)))
 		},
+		Entry("with a start right after the data stored before the open",
+			13*telem.SecondTS+1),
 		Entry("with a start inside data stored after the open", 20*telem.SecondTS),
 		Entry("with a start before the segment of the writer", 5*telem.SecondTS),
 	)
