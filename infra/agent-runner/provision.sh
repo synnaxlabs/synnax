@@ -111,10 +111,12 @@ tar -C /usr/local/bin --strip-components=1 --no-same-owner -xzf "$DOWNLOADS/lint
 RAW_URL=https://raw.githubusercontent.com/$REPO/main
 curl -fsSL "$RAW_URL/scripts/install_clang_format.sh" \
     | env UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin bash
-# The global agent CLIs sign the seat in. Each agent job installs the pinned versions
-# in infra/agent-cli with pnpm.
-npm install -g "pnpm@$PNPM_VERSION" @anthropic-ai/claude-code@latest \
-    @openai/codex@latest
+# The global agent CLIs sign the seat in, at the versions that infra/agent-cli pins.
+# Each agent job installs those versions again for itself.
+CLIS=$(curl -fsSL "$RAW_URL/infra/agent-cli/package.json" \
+    | jq -r '.dependencies | to_entries[] | .key + "@" + .value')
+# shellcheck disable=SC2086
+npm install -g "pnpm@$PNPM_VERSION" $CLIS
 
 # The agent builds, installs packages, and runs Docker, so the user is an admin of
 # this single-purpose machine.

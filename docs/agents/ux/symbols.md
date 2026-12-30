@@ -435,7 +435,8 @@
   entry shows as its number. With no data it shows the dashes of a readout, and so does
   the state beside a setpoint or a select.
 - A table cell shows the stale badge as a 14 px tab in its top left corner, on a solid
-  background, and the text keeps its color and place. It is smaller than the badge of a
+  background, and the text keeps its color and place. The badge moves to the top right
+  corner in a cell whose reading starts at the left. It is smaller than the badge of a
   symbol and stays inside the cell, because the cell beside it is another value. A cell
   with a deleted channel says so and has no stale badge. Rejected: a staleness color,
   because it looks the same as a color that a person picks or a redline.

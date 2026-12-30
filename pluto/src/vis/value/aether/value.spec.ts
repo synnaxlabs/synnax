@@ -671,15 +671,26 @@ describe("value/aether/Value", () => {
         notation: n = "standard",
         precision = 2,
         level = "p",
+        x: at = "center",
+        side,
       }: {
         notation?: notation.Notation;
         precision?: number;
         level?: text.Level;
+        x?: location.XY["x"];
+        side?: number;
       } = {},
     ) => {
       const s = setup({
         value: initial,
-        state: { notation: n, precision, level, group },
+        state: {
+          notation: n,
+          precision,
+          level,
+          group,
+          location: { x: at, y: "center" },
+          side,
+        },
       });
       const frame = () => {
         s.recorder.clear();
@@ -814,11 +825,65 @@ describe("value/aether/Value", () => {
     it("should center the placeholder", () => {
       const { recorder, draw } = setup({
         value: NaN,
-        state: { placeholder: "--", group: { width: 200 } },
+        state: {
+          placeholder: "--",
+          group: { width: 200 },
+          location: location.CENTER,
+        },
       });
       recorder.clear();
       draw();
       expect(fillTextAt(recorder, "--")?.x).toBe(100 - GLYPH_WIDTH);
+    });
+
+    describe("at a side", () => {
+      const UNITS = 3 * GLYPH_WIDTH + BASE;
+      const group = { width: 200, units: "psi" };
+
+      it("should end the units that far from the right", () => {
+        const { x, state } = show(1.5, group, { x: "right", side: 9 }).frame();
+        expect(x + 4 * GLYPH_WIDTH + UNITS).toBe(200 - 9);
+        expect(state.width).toBe(Math.ceil(x + 4 * GLYPH_WIDTH));
+        expect(state.groupWidth).toBe(200);
+      });
+
+      it("should end every number at one place on the right", () => {
+        const { frame, set } = show(1.5, group, { x: "right", side: 9 });
+        const { x } = frame();
+        expect(set(-123.45).x).toBe(x - 2 * GLYPH_WIDTH);
+        expect(set(1.5).x).toBe(x);
+      });
+
+      it("should start the number that far from the left", () => {
+        const { x } = show(1.5, group, { x: "left", side: 18 }).frame();
+        expect(x).toBe(18);
+      });
+
+      it("should start a number with units where one with none starts", () => {
+        const { recorder, draw } = setup({ value: 1.5 });
+        draw();
+        const alone = fillTextAt(recorder, "1.5")?.x;
+        expect(show(1.5, group, { x: "left", precision: 1 }).frame().x).toBe(alone);
+      });
+
+      it("should hold the decimal point still on the left", () => {
+        const { frame, set } = show(100, group, { x: "left" });
+        const { point } = frame();
+        expect(set(1).point).toBe(point);
+      });
+
+      it.each(["left", "right"] as const)(
+        "should drop the decimals that do not fit on the %s",
+        (x) => {
+          // Holds five characters between its side and the far edge.
+          const width = 5 * GLYPH_WIDTH + EDGE + 9;
+          const { frame, set } = show(12.34, { width }, { x, side: 9 });
+          expect(frame().shown).toBe("12.34");
+          const { shown, state } = set(123.45);
+          expect(shown).toBe("123.5");
+          expect(state.groupWidth).toBe(width);
+        },
+      );
     });
 
     describe("a set width", () => {
