@@ -10,6 +10,7 @@
 package password_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/cipher"
 	"crypto/pbkdf2"
@@ -68,12 +69,12 @@ func pbkdf2SHA256(plaintext string) []byte {
 	)
 }
 
-// pbkdf2SHA512 returns the PBKDF2 hash with HMAC-SHA-512 of plaintext.
-func pbkdf2SHA512(plaintext string, iterations int) []byte {
+// pbkdf2SHA512 returns the PBKDF2 hash with HMAC-SHA-512 of "p".
+func pbkdf2SHA512(iterations int) []byte {
 	GinkgoHelper()
 	salt := []byte("0123456789abcdef")
 	key := MustSucceed(
-		pbkdf2.Key(sha512.New, plaintext, salt, iterations, sha512.Size),
+		pbkdf2.Key(sha512.New, "p", salt, iterations, sha512.Size),
 	)
 	return fmt.Appendf(nil,
 		"$pbkdf2-sha512$i=%d$%s$%s",
@@ -327,6 +328,91 @@ var _ = Describe("Service", func() {
 			Entry("pbkdf2 with bad parameters", "$pbkdf2-sha256$i=x$AAAA$AAAA"),
 			Entry("bcrypt with a bad body", "$2a$garbage"),
 		)
+		// Each entry is one step outside its bound, so a check that ignores the bound
+		// fails the spec and does not exhaust the machine.
+		DescribeTable("Should refuse a hash with parameters outside the bounds",
+			func(ctx SpecContext, prefix string, keyLen int) {
+				name := uuid.New().String()
+				createHash(ctx, db, subject(), name, fmt.Appendf(nil,
+					"%s$%s$%s",
+					prefix,
+					base64.RawStdEncoding.EncodeToString(make([]byte, 16)),
+					base64.RawStdEncoding.EncodeToString(make([]byte, keyLen)),
+				))
+				Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
+					MatchError(ContainSubstring("malformed")),
+					Not(MatchError(auth.ErrInvalidCredentials)),
+				))
+			},
+			Entry("argon2id with no memory", "$argon2id$v=19$m=0,t=1,p=1", 32),
+			Entry(
+				"argon2id with too little memory for its threads",
+				"$argon2id$v=19$m=15,t=1,p=2",
+				32,
+			),
+			Entry(
+				"argon2id with too much memory",
+				"$argon2id$v=19$m=65537,t=1,p=1",
+				32,
+			),
+			Entry("argon2id with no passes", "$argon2id$v=19$m=8,t=0,p=1", 32),
+			Entry("argon2id with too many passes", "$argon2id$v=19$m=8,t=5,p=1", 32),
+			Entry("argon2id with no threads", "$argon2id$v=19$m=8,t=1,p=0", 32),
+			Entry("argon2id with too many threads", "$argon2id$v=19$m=64,t=1,p=5", 32),
+			Entry("argon2id with an empty key", "$argon2id$v=19$m=8,t=1,p=1", 0),
+			Entry("argon2id with a short key", "$argon2id$v=19$m=8,t=1,p=1", 31),
+			Entry("argon2id with a long key", "$argon2id$v=19$m=8,t=1,p=1", 65),
+			Entry("pbkdf2 with no iterations", "$pbkdf2-sha512$i=0", 64),
+			Entry("pbkdf2 with negative iterations", "$pbkdf2-sha512$i=-1", 64),
+			Entry("pbkdf2 with too many iterations", "$pbkdf2-sha512$i=1000001", 64),
+			Entry("pbkdf2 with an empty key", "$pbkdf2-sha256$i=1", 0),
+			Entry("pbkdf2 with a short key", "$pbkdf2-sha256$i=1", 31),
+			Entry("pbkdf2 with a long key", "$pbkdf2-sha256$i=1", 65),
+		)
+		It("Should refuse a bcrypt hash with too high a cost", func(ctx SpecContext) {
+			name := uuid.New().String()
+			hash := MustSucceed(
+				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+			)
+			createHash(ctx, db, subject(), name, bytes.Replace(
+				hash,
+				[]byte("$04$"),
+				[]byte("$13$"),
+				1,
+			))
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
+				MatchError(ContainSubstring("malformed")),
+				Not(MatchError(auth.ErrInvalidCredentials)),
+			))
+		})
+		DescribeTable("Should accept the parameters that each version stores",
+			func(ctx SpecContext, stored func() []byte) {
+				name := uuid.New().String()
+				createHash(ctx, db, subject(), name, stored())
+				MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+			},
+			Entry("bcrypt, before 0.60", func() []byte {
+				return MustSucceed(
+					bcrypt.GenerateFromPassword([]byte("p"), bcrypt.DefaultCost),
+				)
+			}),
+			Entry("Argon2id, from 0.60", func() []byte {
+				return argon2idHash(19*1024, 2)
+			}),
+			Entry("PBKDF2 with HMAC-SHA-256, from 0.60 with FIPS", func() []byte {
+				salt := []byte("0123456789abcdef")
+				return fmt.Appendf(nil,
+					"$pbkdf2-sha256$i=600000$%s$%s",
+					base64.RawStdEncoding.EncodeToString(salt),
+					base64.RawStdEncoding.EncodeToString(MustSucceed(
+						pbkdf2.Key(sha256.New, "p", salt, 600_000, sha256.Size),
+					)),
+				)
+			}),
+			Entry("PBKDF2 with HMAC-SHA-512, now", func() []byte {
+				return pbkdf2SHA512(220_000)
+			}),
+		)
 		DescribeTable(
 			"Should reject the plaintext of the dummy hashes as a wrong password",
 			func(ctx SpecContext, user func(context.Context) string) {
@@ -371,7 +457,7 @@ var _ = Describe("Service", func() {
 				Expect(storedHash(ctx, svc, bob)).To(Equal(hash))
 			},
 			Entry("PBKDF2 with HMAC-SHA-512", func() []byte {
-				return pbkdf2SHA512("p", 1)
+				return pbkdf2SHA512(1)
 			}),
 			Entry(
 				"PBKDF2 with HMAC-SHA-256",
@@ -621,7 +707,7 @@ var _ = Describe("Service", func() {
 				createHash(ctx, ownDB, owner(), name, hash())
 				Expect(ownSvc.Unapproved(ctx, ownDB)).ToNot(ContainElement(name))
 			},
-			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512("p", 1) }),
+			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512(1) }),
 			Entry("HMAC-SHA-256", func() []byte { return pbkdf2SHA256("p") }),
 		)
 		It("Should skip a cleared hash without an error", func(ctx SpecContext) {
@@ -880,7 +966,7 @@ var _ = Describe("Weak hashes", func() {
 			}))
 			alice := subject()
 			name := uuid.New().String()
-			createHash(ctx, db, alice, name, pbkdf2SHA512("p", 210_000))
+			createHash(ctx, db, alice, name, pbkdf2SHA512(210_000))
 			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
 			Expect(storedHash(ctx, svc, alice)).
 				To(HavePrefix("$pbkdf2-sha512$i=220000$"))
