@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net/netip"
 
+	"github.com/spf13/cast"
 	"github.com/spf13/viper"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -395,11 +396,20 @@ func parseList(v *viper.Viper, items []any) (Configs, error) {
 				Cert:   asString(c, "cert"),
 				Key:    asString(c, "key"),
 			},
-			Advertise:     asBool(m, "advertise"),
-			Name:          asString(m, "name"),
-			Loopback:      asBool(m, "loopback"),
-			PlainLoopback: asBool(m, "plain-loopback"),
-			Networks:      networks,
+			Name:     asString(m, "name"),
+			Networks: networks,
+		}
+		for _, field := range []struct {
+			key string
+			dst *bool
+		}{
+			{"advertise", &configs[i].Advertise},
+			{"loopback", &configs[i].Loopback},
+			{"plain-loopback", &configs[i].PlainLoopback},
+		} {
+			if *field.dst, err = asBool(m, field.key); err != nil {
+				return nil, errors.Wrapf(err, "invalid listen[%d].%s", i, field.key)
+			}
 		}
 	}
 	return configs, nil
@@ -473,9 +483,18 @@ func asString(m map[string]any, key string) string {
 	return ""
 }
 
-func asBool(m map[string]any, key string) bool {
-	b, ok := m[key].(bool)
-	return ok && b
+// asBool returns the boolean at key, which can also be text or a number, as for the
+// other settings. It returns false for no value and for empty text.
+func asBool(m map[string]any, key string) (bool, error) {
+	value := m[key]
+	if value == "" {
+		return false, nil
+	}
+	b, err := cast.ToBoolE(value)
+	if err != nil {
+		return false, errors.Newf("%q is not true or false", fmt.Sprint(value))
+	}
+	return b, nil
 }
 
 func asMap(m map[string]any, key string) map[string]any {

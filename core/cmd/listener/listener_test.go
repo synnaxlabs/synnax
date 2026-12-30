@@ -139,6 +139,38 @@ var _ = Describe("Listener", func() {
 				func(c listener.Config) bool { return c.PlainLoopback }),
 		)
 
+		DescribeTable("Should convert a value to a boolean",
+			func(value any, expected bool) {
+				l := listenerObj("localhost:9090", "file")
+				l["loopback"] = value
+				viper.Set(listener.FlagListen, []any{l})
+				configs := MustSucceed(listener.Parse(viper.GetViper()))
+				Expect(configs[0].Loopback).To(Equal(expected))
+			},
+			Entry("true as text", "true", true),
+			Entry("false as text", "false", false),
+			Entry("a number", 1, true),
+			Entry("empty text", "", false),
+			Entry("no value", nil, false),
+		)
+
+		DescribeTable("Should refuse a value that is not a boolean",
+			func(key string, value any, message string) {
+				l := listenerObj("localhost:9090", "file")
+				l[key] = value
+				viper.Set(listener.FlagListen, []any{l})
+				Expect(listener.Parse(viper.GetViper())).
+					Error().
+					To(MatchError("invalid listen[0]." + message))
+			},
+			Entry("advertise", "advertise", "yes",
+				`advertise: "yes" is not true or false`),
+			Entry("loopback", "loopback", "plenty",
+				`loopback: "plenty" is not true or false`),
+			Entry("plain-loopback", "plain-loopback", []any{true},
+				`plain-loopback: "[true]" is not true or false`),
+		)
+
 		It("Should parse the networks of a listener", func() {
 			limited := listenerObj("localhost:9090", "auto")
 			limited["networks"] = []any{"192.168.1.20/24", "fd00::/8"}
