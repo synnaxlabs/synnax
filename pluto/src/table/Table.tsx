@@ -9,6 +9,7 @@
 
 import "@/table/Table.css";
 
+import { compareDeps, useMemoEach } from "@synnaxlabs/lyra/memo";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -57,6 +58,7 @@ import {
   useRedo,
   useRows,
   useUndo,
+  useValues,
 } from "@/table/queries";
 import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
@@ -64,8 +66,8 @@ import { cellAt, useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
 import { type Sized, type Sizes, totalOf } from "@/table/sizing";
 import { useShown, useSurface, type UseSurfaceProps } from "@/table/surface";
-import { isWhole, type Lane, useLanes } from "@/table/window";
 import { useTexts } from "@/table/texts";
+import { isWhole, type Lane, useLanes } from "@/table/window";
 
 // These are hooks because the compiler caches a hook's result. Each axis keeps its own,
 // so a row that changes size renders no other row.
@@ -98,13 +100,30 @@ const usePinned = (
     return cell == null ? [] : [cell];
   });
 
-const useKeptByRow = (kept: xy.XY[]): Map<number, Set<number>> => {
-  const byRow = new Map<number, Set<number>>();
-  for (const { x, y } of kept) {
-    const row = byRow.get(y) ?? new Set();
-    byRow.set(y, row.add(x));
-  }
-  return byRow;
+// How many values a copy can read in a windowed table. Each one has to be on the page
+// before the copy: a clipboard write after the event loses the cells for a table.
+const MAX_READ = 500;
+const NO_CELLS: string[] = [];
+
+interface KeptRow {
+  y: number;
+  columns: ReadonlySet<number>;
+}
+
+// A row keeps its set until the columns in it change, so it does not render for the
+// kept cells of another.
+const useKeptByRow = (kept: xy.XY[]): Map<number, ReadonlySet<number>> => {
+  const groups = [...Map.groupBy(kept, ({ y }) => y)].map(([y, cells]) => ({
+    y,
+    columns: cells.map(({ x }) => x),
+  }));
+  const rows = useMemoEach(
+    groups,
+    ({ y }) => y.toString(),
+    (prev, next) => compareDeps(prev.columns, next.columns),
+    ({ y, columns }): KeptRow => ({ y, columns: new Set(columns) }),
+  );
+  return new Map(rows.map(({ y, columns }) => [y, columns]));
 };
 
 const INDICATOR_WIDTH = { width: Indicator.SIZE };
@@ -274,8 +293,11 @@ export const Table = ({
     onDropVariant: onChangeVariant,
     confirmLosses,
   });
+  const isWindowed = !isWhole(rows);
+  const values = useValues({ selected });
+  const read = isWindowed && values.length > MAX_READ ? NO_CELLS : values;
   const { publish, textOf } = useTexts({
-    cells: selected,
+    cells: read,
     visible,
     request: requestTexts,
   });
@@ -317,7 +339,6 @@ export const Table = ({
   const hidden = Move.displaced(rows, movedRows?.shifts, movedColumns?.shifts);
   // The cell that holds the focus stays on the page, so a scroll never ends an edit. A
   // lone selected cell stays too, for the keys that edit it.
-  const isWindowed = !isWhole(rows);
   const [focused, setFocused] = useState<string | null>(null);
   const handleFocus = ({ target }: React.FocusEvent) =>
     setFocused(cellAt(rows, target));
@@ -331,7 +352,7 @@ export const Table = ({
   const handleHold = ({ target }: React.PointerEvent) =>
     setHeld(target instanceof Element ? (target.closest("td")?.id ?? null) : null);
   const pinned = usePinned(rows, columns, focused, lone, held);
-  const kept = useKept({ editable, selected });
+  const kept = useKept({ editable, read });
   const keptByRow = useKeptByRow(kept);
   const lanes = useLanes({
     rows,

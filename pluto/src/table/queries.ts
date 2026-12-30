@@ -71,20 +71,41 @@ export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns
 // or a size, so they redraw no line.
 export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
+export interface SelectedParams extends KeyParams {
+  selected: string[];
+}
+
+const valuesIn = (
+  { rows }: table.Table,
+  { selected }: Pick<SelectedParams, "selected">,
+): string[] => {
+  const keys = new Set(selected);
+  return rows.flatMap(({ cells }) =>
+    cells.flatMap(({ key, config }) =>
+      keys.has(key) && Cell.textOf(config) == null ? [key] : [],
+    ),
+  );
+};
+
+/** @returns the selected cells that show a value, which their configs do not hold. */
+export const useValues = Scope.bindHook(
+  createSelector<string[], SelectedParams>(valuesIn, deep.equal),
+);
+
 export interface KeptParams extends KeyParams {
   editable: boolean;
-  /** The cells that a copy can take. */
-  selected: string[];
+  /** The cells whose values a copy reads. */
+  read: string[];
 }
 
 const keptIn = (
   { rows }: table.Table,
-  { editable, selected }: Omit<KeptParams, "key">,
+  { editable, read }: Omit<KeptParams, "key">,
 ): xy.XY[] => {
-  const picked = new Set(selected);
+  const keys = new Set(read);
   return rows.flatMap(({ cells }, y) =>
     cells.flatMap(({ key, config }, x) =>
-      Cell.staysMounted(config, !editable || picked.has(key)) ? [{ x, y }] : [],
+      Cell.staysMounted(config, !editable || keys.has(key)) ? [{ x, y }] : [],
     ),
   );
 };

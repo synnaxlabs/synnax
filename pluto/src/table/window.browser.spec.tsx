@@ -10,6 +10,7 @@
 import { DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, id, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
@@ -52,6 +53,12 @@ const ADD = [
   }),
 ];
 const REMOVE = [table.removeCol({ key: "added" })];
+
+const Messages = (): ReactElement => (
+  <div id="messages" hidden>
+    {Status.useNotifications().statuses.map(({ message }) => message)}
+  </div>
+);
 
 interface SetupOptions
   extends
@@ -117,6 +124,7 @@ const setup = async ({
   };
   await renderThemed(
     <Synnax>
+      <Messages />
       <Shortcut.Provider bindings={{ [Shortcut.UNDO_COMMAND]: ["Mod+Z"] }} os="Windows">
         <Suspense>
           <div style={REGION}>
@@ -420,6 +428,15 @@ describe("Table window", () => {
     const LAST = 59;
 
     const tableEl = (): Element => document.querySelector("table.pluto-table")!;
+    const createChannel = async (): Promise<number> => {
+      const name = `window_${id.create()}`;
+      const { key } = await client.channels.create({
+        name,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      return key;
+    };
     const send = (event: string, clipboardData: DataTransfer): void => {
       const init = { clipboardData, bubbles: true, cancelable: true };
       act(() => void tableEl().dispatchEvent(new ClipboardEvent(event, init)));
@@ -486,11 +503,7 @@ describe("Table window", () => {
     });
 
     it("should copy the live values of selected cells out of view", async () => {
-      const { key: channel } = await client.channels.create({
-        name: `window_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+      const channel = await createChannel();
       const readout = table.cellConfigZ.parse({ variant: "readout", channel });
       const { view } = await setup({
         configs: { [cellKey(1, 1)]: readout, [cellKey(50, 45)]: readout },
@@ -504,6 +517,29 @@ describe("Table window", () => {
       await userEvent.click(cellAt(2, 2)!);
       await expect.poll(() => cellAt(50, 45)).toBeNull();
       expect(view.scrollTop).toBe(0);
+    });
+
+    it("should keep the page small and warn when it copies too many live values", async () => {
+      const channel = await createChannel();
+      const readout = table.cellConfigZ.parse({ variant: "readout", channel });
+      const configs = Object.fromEntries(
+        Array.from({ length: 600 }, (_, i) => [
+          cellKey(i % 60, 20 + Math.floor(i / 60)),
+          readout,
+        ]),
+      );
+      await setup({ configs, values: { [channel]: 12.5 } });
+      const before = cells().length;
+      await selectAll();
+      expect(cells()).toHaveLength(before);
+      const data = take("copy");
+      expect(cells()).toHaveLength(before);
+      expect(payloadOf(data)).toHaveLength(3600);
+      expect(gridOf(data)[45][45]).toBe("45 45");
+      expect(gridOf(data)[25][5]).toBe("");
+      await expect
+        .poll(() => document.querySelector("#messages")!.textContent)
+        .toBe("Some values were not copied");
     });
 
     it("should paste a block that ends out of view", async () => {

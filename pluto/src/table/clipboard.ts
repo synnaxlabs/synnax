@@ -42,8 +42,8 @@ export interface UseClipboardParams extends Paste.UseTextParams {
   selected: string[];
   /**
    * @returns the value that a cell shows, for a cell whose config holds none, or null
-   * until the table has read it. A copy gives it to other programs. Without it, these
-   * cells are empty there.
+   * while the table has not read it. A copy gives it to other programs. Without it,
+   * these cells are empty there.
    */
   textOf?: (cellKey: string) => string | null;
   /** Receives the cells that a cut copied, to erase them. Without it, a cut copies. */
@@ -161,7 +161,8 @@ const useClipboardBase = ({
       addStatus({
         variant: "warning",
         message: "Some values were not copied",
-        description: "The table had not read them yet. Copy the cells again.",
+        description:
+          "The table had not read them. Copy the cells again, or fewer at a time.",
       });
     return keys;
   };

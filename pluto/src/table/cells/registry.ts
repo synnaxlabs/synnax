@@ -124,8 +124,8 @@ export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
  * holds the control of its channel for the table, and a value that waits to be sent. A
  * sparkline and an average hold the samples that they are made of.
  * @param isRead - Whether the table reads the value of the cell wherever it is. While
- * nobody edits, each readout tells when its reading is no good. A copy takes the value
- * of each selected one.
+ * nobody edits, each readout tells when its reading is no good. A copy takes the values
+ * of a small selection.
  */
 export const staysMounted = (config: Config, isRead: boolean): boolean => {
   if (config.variant === "text") return false;

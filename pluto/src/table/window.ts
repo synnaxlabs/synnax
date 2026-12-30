@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { box, type direction, type xy } from "@synnaxlabs/x";
 
 import type { Frozen } from "@/table/frozen";
@@ -118,11 +119,13 @@ const useAxis = (
   places: Frozen.Places | undefined,
   kept: xy.XY[],
 ): Lane[] =>
-  lanesAlong(
-    sizes,
-    shifts,
-    [from, to],
-    pinned.flatMap((p) => p[dir] ?? []),
-    places,
-    kept.map((k) => k[dir]),
+  useMemoDeepEqual(
+    lanesAlong(
+      sizes,
+      shifts,
+      [from, to],
+      pinned.flatMap((p) => p[dir] ?? []),
+      places,
+      kept.map((k) => k[dir]),
+    ),
   );
