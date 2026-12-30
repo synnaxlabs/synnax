@@ -1,0 +1,20 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": "../manager/src-tauri/icons/icon.ico"
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "info": {
+          "0409": {
+            "CompanyName": "Synnax Labs",
+            "FileDescription": "Synnax Core",
+            "ProductName": "Synnax Core"
+          }
+        }
+      }
+    }
+  }
+}
