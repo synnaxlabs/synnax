@@ -70,11 +70,12 @@ Channel struct {
   whose entries, key 0 included, all have one text, since the lost data can have had no
   other.
 - **Entries stay**: A new key is the highest one, plus one, and the Core refuses a unit
-  when that is 65535. Key 0 counts even when `units` is empty, so the first unit of a
-  channel from v0.62 gets key 1, and its old data stays unlabeled. It never deletes an
-  entry and never uses a key again, since stored data points at it. Each path that adds
-  an entry reads and writes the channel in one Gorp transaction, which holds the write
-  lock, so no two get one key.
+  when that is 65534, which stands for a unit that a reader names by text and the
+  channel never had (§3.3). Key 0 counts even when `units` is empty, so the first unit
+  of a channel from v0.62 gets key 1, and its old data stays unlabeled. It never deletes
+  an entry and never uses a key again, since stored data points at it. Each path that
+  adds an entry reads and writes the channel in one Gorp transaction, which holds the
+  write lock, so no two get one key.
 - **Text**: The Core trims it and stores the symbol of a unit that the list knows
   (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit. The Core takes one
   line of at most 128 characters, because each read of the channel sends the text.
@@ -86,7 +87,8 @@ Channel struct {
 - **Size**: A channel that never had a unit stores one empty map.
 - **Clients**: `APIChannel` gets `unit` as text, and `units` and `unit_key`, the entry
   of new samples, for the channel page. Only `set_unit` and `label_unit` (§3.4) write
-  the two fields, never a patch action.
+  the two fields, never a patch action, and a writer that names a new unit adds its
+  entry with a `label_unit` action (§3.3).
 - **Numbers only**: A unit on a channel that holds no numbers, such as text, does
   nothing. The Core accepts it, a change of the data type leaves both fields alone, and
   `APIChannel` gives the text as stored. Every reader ignores the unit of a series with
@@ -214,10 +216,11 @@ These rules hold for every reader and writer:
 
 - **The unit of a reader is fixed when it opens**: It is the channel's unit at that
   time, or one that the reader names by text or by key. The Core answers with its key,
-  and a reader that opens again by itself names that key. The Driver and the TypeScript
-  client open again after a restart of the Core, and would get bar without this. A key
-  also survives a label fix (§3.4): the reader keeps the numbers that it had. A reader
-  in a unit that the channel never had names its text.
+  in the ack of the open or, when the reader asks, in the first record of a one-shot
+  read, and a reader that opens again by itself names that key. The Driver and the
+  TypeScript client open again after a restart of the Core, and would get bar without
+  this. A key also survives a label fix (§3.4): the reader keeps the numbers that it
+  had. A reader in a unit that the channel never had names its text, and gets key 65534.
 - **The Console follows the channel**: When a unit or its label changes, the Core sends
   a `HistoryChange` for the whole channel, which drops its cached samples today. The
   feed then opens its stream of the channel again. Until the new stream answers, it
@@ -232,27 +235,27 @@ These rules hold for every reader and writer:
   `core/pkg/service/framer/writer`. It does not change the channel's unit.
 - **An integer channel in another unit gives `float64`**: The codec sends the type of a
   series that differs from its channel's, also on a live stream, and every client reads
-  it. An automation or calculation that reads such a channel compiles it as `float64`.
-  One that runs during the change drops the fractions until its next deploy, and an
-  automation warns once, as after a type change (RFC 0120 §4.6).
+  it. From phase 6 on, an automation or calculation that reads such a channel compiles
+  it as `float64`. One that runs during the change drops the fractions until its next
+  deploy, and an automation warns once, as after a type change (RFC 0120 §4.6).
 - **A unit that cannot convert**: After a person adds a scale, a channel holds volts and
   then psi. A series that cannot convert comes back as stored, with its unit, and the
   codec never joins it to one in another unit (`mergeable`). A read of the whole array
-  is an error that names both units, as for text against numbers, and so is an array of
-  the stored numbers over two units. A plot breaks its line there. A readout shows the
-  number in its own unit, with no redline. An automation or calculation never gets the
-  sample: its node fails with a warning that names both units, and the automation goes
-  on, as it does for text in a channel that it reads as a number. An abort at 50 psi
-  then watches nothing, so the plan of §3.5 lists it before the change.
+  is an error that names both units, as for text against numbers, and so are an array of
+  the stored numbers over two units and a CSV or TDMS file of such samples. A plot
+  breaks its line there. A readout shows the number in its own unit, with no redline. An
+  automation or calculation never gets the sample: its node fails with a warning that
+  names both units, and the automation goes on, as it does for text in a channel that it
+  reads as a number. An abort at 50 psi then watches nothing, so the plan of §3.5 lists
+  it before the change.
 - **No unit against a unit**: The numbers come back as stored, with no error, as today.
   Two known units still never mix. A channel that went from psi to bar and then to no
   unit has both under a reader with none, and that is the case above.
-- **Wire**: `IteratorRequest`, `WriterConfig`, and `StreamerRequest` in `framer.proto`
-  get a map from channel to a unit, as `WriterConfig` has for data types. The codec
-  sends the unit of a series only when it is not the reader's, with an extension flag. A
-  decoder refuses a flag that it does not know, so a reader asks for it at the open. A
-  reader that did not ask gets an error that names both units in place of a series that
-  cannot convert.
+- **Wire**: `IteratorRequest` and `StreamerRequest` in `framer.proto` get the units of
+  the reader: a text or a key for each channel, or all as stored. `WriterConfig` gets a
+  map from channel to text. The codec sends the unit of a series as it sends its clock:
+  once, and again only when it changes. A client from before this phase refuses a frame
+  that holds a unit.
 
 ```python
 client.read(tr, "ox_tank_pressure")                # all in the channel's unit, bar
