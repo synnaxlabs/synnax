@@ -577,7 +577,7 @@ describe("a group and its child selected in flat search results", () => {
   it("should offer to group and ungroup the selection", async () => {
     await openMenu();
     expect(await screen.findByText("Move to new folder")).toBeTruthy();
-    expect(screen.getByText("Delete folder only")).toBeTruthy();
+    expect(screen.getByText("Delete folders only")).toBeTruthy();
   });
 
   it("should move the group alone into a new group", async () => {
@@ -602,7 +602,7 @@ describe("a group and its child selected in flat search results", () => {
 
   it("should move what is left of the group to its parent", async () => {
     const { root, sibling } = await openMenu();
-    fireEvent.click(await screen.findByText("Delete folder only"));
+    fireEvent.click(await screen.findByText("Delete folders only"));
     await waitFor(async () =>
       expect(await childKeysOf(root.key)).toEqual([sibling.key]),
     );
