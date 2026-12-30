@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/credentials"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
@@ -51,22 +52,22 @@ var _ = Describe("Reset", func() {
 
 	It("Should replace the password", func(ctx SpecContext) {
 		_, token := MustSucceed2(
-			authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)),
+			openSession(ctx, passwordProof(bob.Name, oldPassword)),
 		)
 		resetBob(ctx)
 		Expect(authSvc.Authenticate(ctx, token)).Error().
 			To(MatchError(auth.ErrPasswordChanged))
-		Expect(authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword))).Error().
+		Expect(openSession(ctx, passwordProof(bob.Name, oldPassword))).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
-		MustSucceed2(authSvc.LogIn(ctx, passwordProof(bob.Name, newPassword)))
+		MustSucceed2(openSession(ctx, passwordProof(bob.Name, newPassword)))
 	})
 	It("Should delete the API keys", func(ctx SpecContext) {
 		key := services.CreateKey(ctx, bob.ResourceID())
-		_, token := MustSucceed2(authSvc.LogIn(ctx, keyProof(key)))
+		_, token := MustSucceed2(openSession(ctx, keyProof(key)))
 		resetBob(ctx)
 		Expect(authSvc.Authenticate(ctx, token)).Error().
 			To(MatchError(auth.ErrSessionRevoked))
-		Expect(authSvc.LogIn(ctx, keyProof(key))).Error().
+		Expect(openSession(ctx, keyProof(key))).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
 	It(
@@ -79,7 +80,7 @@ var _ = Describe("Reset", func() {
 				return err
 			})).To(Succeed())
 			logIn := func() (auth.Session, string, error) {
-				return authSvc.LogIn(ctx, auth.Proof{
+				return openSession(ctx, auth.Proof{
 					Variant: auth.OIDCProof{OIDCCredentials: theirs.proof()},
 				})
 			}
@@ -105,7 +106,7 @@ var _ = Describe("Reset", func() {
 	})
 	It("Should end the open streams", func(ctx SpecContext) {
 		session, _ := MustSucceed2(
-			authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)),
+			openSession(ctx, passwordProof(bob.Name, oldPassword)),
 		)
 		ended, release := MustSucceed2(authSvc.Hold(ctx, session.Key))
 		defer release()
@@ -116,11 +117,11 @@ var _ = Describe("Reset", func() {
 	It("Should leave the credentials of other users", func(ctx SpecContext) {
 		alice := services.CreateUser(ctx, "alice-"+uuid.New().String(), oldPassword)
 		key := services.CreateKey(ctx, alice.ResourceID())
-		_, token := MustSucceed2(authSvc.LogIn(ctx, keyProof(key)))
+		_, token := MustSucceed2(openSession(ctx, keyProof(key)))
 		resetBob(ctx)
 		MustSucceed(authSvc.Authenticate(ctx, token))
-		MustSucceed2(authSvc.LogIn(ctx, keyProof(key)))
-		MustSucceed2(authSvc.LogIn(ctx, passwordProof(alice.Name, oldPassword)))
+		MustSucceed2(openSession(ctx, keyProof(key)))
+		MustSucceed2(openSession(ctx, passwordProof(alice.Name, oldPassword)))
 	})
 	It("Should reset a user with no password", func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -135,7 +136,7 @@ var _ = Describe("Reset", func() {
 			User: bob.Key, Password: newPassword,
 		})).Error().To(MatchError(ContainSubstring("has no password to replace")))
 		MustSucceed(reset(root, credentials.ResetRequest{User: bob.Key}))
-		Expect(authSvc.LogIn(ctx, keyProof(key))).Error().
+		Expect(openSession(ctx, keyProof(key))).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 		var passwords []password.Password
 		Expect(services.Password.NewRetrieve().
@@ -185,7 +186,7 @@ var _ = Describe("Reset", func() {
 			})).To(Succeed())
 			Expect(run(ctx, req, hash)).
 				To(MatchError(ContainSubstring("the user has a password")))
-			MustSucceed2(authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)))
+			MustSucceed2(openSession(ctx, passwordProof(bob.Name, oldPassword)))
 		})
 	})
 
@@ -201,8 +202,8 @@ var _ = Describe("Reset", func() {
 				MatchError(expected),
 				MatchError(ContainSubstring(message)),
 			))
-			MustSucceed2(authSvc.LogIn(ctx, keyProof(key)))
-			MustSucceed2(authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)))
+			MustSucceed2(openSession(ctx, keyProof(key)))
+			MustSucceed2(openSession(ctx, passwordProof(bob.Name, oldPassword)))
 		},
 		Entry("with no new password", func() credentials.ResetRequest {
 			return credentials.ResetRequest{User: bob.Key}
@@ -226,7 +227,7 @@ var _ = Describe("Reset", func() {
 			Expect(reset(as(ctx, eve), credentials.ResetRequest{
 				User: bob.Key, Password: newPassword,
 			})).Error().To(MatchError(access.ErrDenied))
-			MustSucceed2(authSvc.LogIn(ctx, passwordProof(bob.Name, oldPassword)))
+			MustSucceed2(openSession(ctx, passwordProof(bob.Name, oldPassword)))
 		},
 		Entry("update on the user", access.ActionUpdate),
 		Entry("delete on the user", access.ActionDelete),

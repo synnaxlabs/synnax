@@ -142,6 +142,17 @@ var _ = Describe("Create", func() {
 		Expect(res.Session.Credential).To(Equal(opened.Credential))
 		Expect(res.User.Key).To(Equal(root.Key))
 	})
+	It("Should keep where the login came from", func(ctx SpecContext) {
+		fctx := requestCtx(ctx)
+		fctx.Remote = "192.0.2.7:51000"
+		res := MustSucceed(apiSvc.Create(fctx, session.CreateRequest{
+			Proof:  passwordProof(creds.Username, creds.Password),
+			Client: "Console on macOS",
+		}))
+		Expect(res.Session.Client).To(Equal("Console on macOS"))
+		Expect(res.Session.Address).To(Equal("192.0.2.7"))
+		Expect(res.Session.Created).ToNot(BeZero())
+	})
 	It("Should send the user fields that 0.60 clients require", func(ctx SpecContext) {
 		res := MustSucceed(apiSvc.Create(
 			requestCtx(ctx),
@@ -225,7 +236,8 @@ var _ = Describe("Respond", func() {
 			token string
 		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			ses, token, err = authSvc.NewWriter(tx).Open(ctx, subject, credential)
+			ses, token, err = authSvc.NewWriter(tx).
+				Open(ctx, subject, credential, auth.Origin{})
 			return err
 		})).To(Succeed())
 		return ses, token

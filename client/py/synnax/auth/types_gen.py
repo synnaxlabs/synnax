@@ -81,6 +81,14 @@ class Session(BaseModel):
         credential: Is the key of the credential record the login matched.
         last_active: Is the last time a request used the session, to the nearest quarter
             of the idle timeout.
+        created: Is when the session opened. It is zero for a session that an earlier
+            release opened.
+        client: Is the name the client gave at login, or else its user agent. The Core
+            does not check it, so it can be false. It is empty for a session that an
+            earlier release opened.
+        address: Is the IP address the login came from, as the Core saw the connection.
+            Behind a proxy, it is the address of the proxy. It is empty for a session
+            that an earlier release opened.
     """
 
     key: SessionKey = Field(default_factory=uuid4)
@@ -89,6 +97,11 @@ class Session(BaseModel):
     last_active: telem.Timestamp = Field(
         ge=-9223372036854775808, le=9223372036854775807
     )
+    created: telem.Timestamp = Field(
+        default=telem.Timestamp(0), ge=-9223372036854775808, le=9223372036854775807
+    )
+    client: str = ""
+    address: str = ""
 
     @_override
     def __hash__(self) -> int:

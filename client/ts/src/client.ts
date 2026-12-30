@@ -117,6 +117,8 @@ export const synnaxParamsZ = z.object({
   sessionCookie: z.boolean().default(false),
   /** Whether the session outlives the client, for a caller that saves its token. */
   sessionPersistent: z.boolean().default(false),
+  /** The name of this client in the user's list of sessions. */
+  clientName: z.string().default(`TypeScript client ${__VERSION__}`),
   connectivityPollFrequency: TimeSpan.z.default(TimeSpan.seconds(30)),
   clockSkewThreshold: TimeSpan.z.default(TimeSpan.seconds(1)),
   /** Whether to connect without TLS, to a Core that runs with --insecure. */
@@ -294,6 +296,7 @@ const authorityOf = ({
   token,
   sessionCookie,
   sessionPersistent,
+  clientName,
 }: ParsedSynnaxParams): auth.Authority => ({
   credentials:
     username != null && password != null ? { username, password } : undefined,
@@ -302,6 +305,7 @@ const authorityOf = ({
   token,
   cookie: sessionCookie,
   persistent: sessionPersistent,
+  clientName,
 });
 
 const changes = (set: string, del: string): resource.Channels => ({ set, delete: del });

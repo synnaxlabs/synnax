@@ -429,6 +429,46 @@ await client.auth.passwords.set({
 
 When you set your own password, the client goes on in a new session.
 
+List your sessions, or those of other users, and end the ones that you do not want:
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Open **Profile** in Settings to see your sessions. Click <Icon.Logout /> (**Log out
+session**) to end one, or **Log out other sessions** to end all but the current one. For
+another user, open their **Sign-in** dialog on the **Users** page.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+sessions = client.auth.sessions.retrieve([sy.user.resource_id(user.key)])
+for s in sessions:
+    print(s.key, s.client, s.address, s.created, s.last_active)
+client.auth.sessions.delete(*[s.key for s in sessions])
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const sessions = await client.auth.sessions.retrieve([user.resourceID(jane.key)]);
+for (const s of sessions) console.log(s.key, s.client, s.address, s.created);
+await client.auth.sessions.delete(...sessions.map((s) => s.key));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+`client` is the name that the client gave at login, or its user agent. The Core does not
+check it. `address` is the IP address of the connection. Behind a proxy, each session
+has the address of the proxy, because the Core does not read headers such as
+`X-Forwarded-For`, which any caller can set.
+
 To create an API key, call `client.auth.api_keys.create(name, subject)` in Python or
 `client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
 the Core allows unless you pass an expiry: a lifetime, such as

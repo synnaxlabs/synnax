@@ -24,6 +24,7 @@ import { APIKey } from "@/platform/credential/apikey";
 import { OIDC } from "@/platform/credential/oidc";
 import { Password } from "@/platform/credential/password";
 import { Reset } from "@/platform/credential/Reset";
+import { Session } from "@/platform/credential/session";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 
@@ -78,6 +79,9 @@ const Credentials = ({
           )}
           {subject.type === "user" && password && !oidc && (
             <PasswordInvite subject={subject} onMessage={setMessage} />
+          )}
+          {subject.type === "user" && (
+            <Session.Section subject={subject} onMessage={setMessage} />
           )}
           {subject.type === "user" && (
             <Reset subject={subject} onMessage={setMessage} />

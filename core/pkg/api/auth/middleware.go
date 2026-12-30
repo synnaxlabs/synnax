@@ -12,6 +12,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 	"uuid"
@@ -165,6 +166,27 @@ func ResolveUser(ctx context.Context, requested resource.ID) (resource.ID, error
 		return resource.ID{}, err
 	}
 	return user.ResourceID(key), nil
+}
+
+// OriginOf returns where the login request came from. Client is the name the request
+// gives, or its user agent when it gives none. The address comes from the connection
+// alone: a caller can set X-Forwarded-For to any value, so the Core never reads it, and
+// each login through a proxy has the address of the proxy.
+func OriginOf(ctx context.Context, client string) auth.Origin {
+	md := freighter.MDFromContext(ctx)
+	origin := auth.Origin{Client: client}
+	if origin.Client == "" {
+		agent, ok := md.Get("User-Agent")
+		if !ok {
+			// gRPC sends a lowercase header
+			agent, _ = md.Get("user-agent")
+		}
+		origin.Client, _ = agent.(string)
+	}
+	if addr, err := netip.ParseAddrPort(string(md.Remote)); err == nil {
+		origin.Address = addr.Addr().Unmap().String()
+	}
+	return origin
 }
 
 // Deliver returns token, or with cookie set hands it to the transport through

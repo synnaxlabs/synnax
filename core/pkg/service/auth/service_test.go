@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -167,7 +168,9 @@ var _ = Describe("Service", func() {
 	)
 	logIn := func(ctx SpecContext) (auth.Session, string) {
 		GinkgoHelper()
-		return MustSucceed2(svc.LogIn(ctx, proof(username, "synnax-password")))
+		return MustSucceed2(
+			svc.LogIn(ctx, proof(username, "synnax-password"), auth.Origin{}),
+		)
 	}
 	endSessions := func(ctx context.Context, keys ...auth.SessionKey) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -226,6 +229,35 @@ var _ = Describe("Service", func() {
 				Expect(session.Credential).To(Equal(p.Key))
 			},
 		)
+		It("Should keep when and where the login came from", func(ctx SpecContext) {
+			session, token := MustSucceed2(svc.LogIn(
+				ctx,
+				proof(username, "synnax-password"),
+				auth.Origin{Client: "Console on macOS", Address: "192.0.2.7"},
+			))
+			opened := telem.NewTimeStamp(clock.Now())
+			clock.Advance(idle / 2)
+			Expect(MustSucceed(svc.Authenticate(ctx, token))).To(SatisfyAll(
+				HaveField("Key", session.Key),
+				HaveField("Created", opened),
+				HaveField("LastActive", BeNumerically(">", opened)),
+				HaveField("Client", "Console on macOS"),
+				HaveField("Address", "192.0.2.7"),
+			))
+		})
+		DescribeTable("Should clean the name that a client gives",
+			func(ctx SpecContext, name, expected string) {
+				session, _ := MustSucceed2(svc.LogIn(
+					ctx,
+					proof(username, "synnax-password"),
+					auth.Origin{Client: name},
+				))
+				Expect(session.Client).To(Equal(expected))
+			},
+			Entry("control characters", "a\x1b[31m\nb\u202e", "a[31mb"),
+			Entry("invalid UTF-8", "a\xffb", "ab"),
+			Entry("a long name", strings.Repeat("é", 200), strings.Repeat("é", 128)),
+		)
 		It("Should store the token's hash, never the token", func(ctx SpecContext) {
 			session, token := logIn(ctx)
 			var stored auth.Session
@@ -238,11 +270,11 @@ var _ = Describe("Service", func() {
 			Expect(string(stored.Hash)).ToNot(ContainSubstring(token))
 		})
 		It("Should return the authenticator's error", func(ctx SpecContext) {
-			Expect(svc.LogIn(ctx, proof(username, "wrong"))).Error().
+			Expect(svc.LogIn(ctx, proof(username, "wrong"), auth.Origin{})).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should reject a proof with no method", func(ctx SpecContext) {
-			Expect(svc.LogIn(ctx, auth.Proof{})).Error().
+			Expect(svc.LogIn(ctx, auth.Proof{}, auth.Origin{})).Error().
 				To(MatchError(validate.ErrValidation))
 		})
 		Describe("With no authenticator for the method", func() {
@@ -250,7 +282,9 @@ var _ = Describe("Service", func() {
 				authenticators = auth.Authenticators{APIKey: pw}
 			})
 			It("Should reject the proof", func(ctx SpecContext) {
-				Expect(svc.LogIn(ctx, proof(username, "synnax-password"))).Error().
+				Expect(
+					svc.LogIn(ctx, proof(username, "synnax-password"), auth.Origin{}),
+				).Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("not accepted")),
@@ -369,7 +403,7 @@ var _ = Describe("Service", func() {
 				},
 			}))
 			session, token := MustSucceed2(
-				on.LogIn(ctx, proof(username, "synnax-password")),
+				on.LogIn(ctx, proof(username, "synnax-password"), auth.Origin{}),
 			)
 			Expect(on.Close()).To(Succeed())
 			off := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
@@ -448,7 +482,7 @@ var _ = Describe("Service", func() {
 				"Should open no session",
 				func(ctx SpecContext, change func(context.Context) auth.Proof) {
 					p := change(ctx)
-					Expect(svc.LogIn(ctx, p)).Error().
+					Expect(svc.LogIn(ctx, p, auth.Origin{})).Error().
 						To(MatchError(auth.ErrInvalidCredentials))
 					Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
 						Exists(ctx, db)).To(BeFalse())
@@ -662,6 +696,7 @@ var _ = Describe("Service", func() {
 		It("Should keep the reason across a restart", func(ctx SpecContext) {
 			session, token := logIn(ctx)
 			revoke(ctx, auth.EndReasonRevoked, session.Key)
+			Expect(svc.Close()).To(Succeed())
 			restarted := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB:             db,
 				Authenticators: authenticators,
@@ -704,8 +739,8 @@ var _ = Describe("Service", func() {
 		It("Should tell a stream that opens as it ends", func(ctx SpecContext) {
 			session, _ := logIn(ctx)
 			revoke(ctx, auth.EndReasonRevoked, session.Key)
-			_, _, err := svc.Hold(ctx, session.Key)
-			Expect(err).To(MatchError(auth.ErrSessionRevoked))
+			Expect(svc.Hold(ctx, session.Key)).Error().
+				To(MatchError(auth.ErrSessionRevoked))
 		})
 		It("Should ignore an unknown key", func(ctx SpecContext) {
 			_, token := logIn(ctx)
@@ -779,7 +814,7 @@ var _ = Describe("Service", func() {
 					Variant: auth.APIKeyProof{
 						APIKeyCredentials: auth.APIKeyCredentials{Key: token},
 					},
-				}))
+				}, auth.Origin{}))
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				clock.Advance(idle / 2)
@@ -1017,7 +1052,11 @@ var _ = Describe("Service", func() {
 							Set(ctx, bob, bobName, hash(pw, "synnax-password"))
 					})).To(Succeed())
 					_, bobToken := MustSucceed2(
-						svc.LogIn(ctx, proof(bobName, "synnax-password")),
+						svc.LogIn(
+							ctx,
+							proof(bobName, "synnax-password"),
+							auth.Origin{},
+						),
 					)
 					deleteSubject(ctx, alice)
 					Expect(svc.Authenticate(ctx, token)).Error().
@@ -1069,7 +1108,7 @@ var _ = Describe("Service", func() {
 						Set(ctx, bob, bobName, hash(pw, "synnax-password"))
 				})).To(Succeed())
 				b, bToken := MustSucceed2(
-					svc.LogIn(ctx, proof(bobName, "synnax-password")),
+					svc.LogIn(ctx, proof(bobName, "synnax-password"), auth.Origin{}),
 				)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).RevokeCredential(
@@ -1159,7 +1198,12 @@ var _ = Describe("Service", func() {
 							return err
 						}
 						var err error
-						session, token, err = w.Open(ctx, alice, old.Credential)
+						session, token, err = w.Open(
+							ctx,
+							alice,
+							old.Credential,
+							auth.Origin{},
+						)
 						return err
 					})).To(Succeed())
 					Expect(session.Subject).To(Equal(alice))
@@ -1171,7 +1215,8 @@ var _ = Describe("Service", func() {
 			)
 			It("Should reject an unknown credential", func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, _, err := svc.NewWriter(tx).Open(ctx, alice, uuid.New())
+					_, _, err := svc.NewWriter(tx).
+						Open(ctx, alice, uuid.New(), auth.Origin{})
 					return err
 				})).
 					To(MatchError(query.ErrNotFound))
