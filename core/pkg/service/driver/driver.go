@@ -704,7 +704,7 @@ func (d *Driver) refuseCommand(
 	}
 	description := "The task is not running on this Driver. Start the task first."
 	if deployErr != nil {
-		description = deployErr.Error()
+		description = task.ErrorText(deployErr)
 	}
 	if err := d.answer(ctx, tsk, cmd.Key, func(stat *task.Status) bool {
 		// The task moved here while another driver still runs it.

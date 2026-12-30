@@ -152,7 +152,7 @@ func (t *streamTask) open(
 func leftOut(dropped []error) string {
 	reasons := make([]string, len(dropped))
 	for i, err := range dropped {
-		reasons[i] = task.ErrorText(err)
+		reasons[i] = err.Error()
 	}
 	return "Sift did not get these channels: " + strings.Join(reasons, "; ") + "."
 }

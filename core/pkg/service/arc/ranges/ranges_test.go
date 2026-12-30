@@ -464,6 +464,20 @@ var _ = Describe("createNode.Next", func() {
 		},
 	)
 
+	It("Should warn when the parent does not exist", func(ctx SpecContext) {
+		missing := uuid.New().String()
+		n, state := build("orphan_"+uuid.New().String(), missing, "")
+		n.Next(nodeCtx(ctx))
+
+		Expect(state.Output(0).Unmarshal[string]()).To(Equal([]string{""}))
+		calls := rep.get()
+		Expect(calls).To(HaveLen(1))
+		Expect(calls[0].message).To(Equal("Failed to create range"))
+		Expect(calls[0].description).To(Equal(
+			"parent: range " + missing + " does not exist",
+		))
+	})
+
 	It("Should read a var-bound parent at fire time", func(ctx SpecContext) {
 		// The configured "" would succeed parentless; only the live slot value
 		// can produce this warning.
