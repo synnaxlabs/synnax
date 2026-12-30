@@ -147,6 +147,11 @@ describe("trimSpace", () => {
   ])("should trim %j to %j", (value, expected) =>
     expect(strings.trimSpace(value)).toBe(expected),
   );
+
+  it("should keep a long run of tabs before the last letter", () => {
+    const value = `a${"\t".repeat(100_000)}b`;
+    expect(strings.trimSpace(` ${value} `)).toBe(value);
+  });
 });
 
 describe("escapeHTML", () => {
