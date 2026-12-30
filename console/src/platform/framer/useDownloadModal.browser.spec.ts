@@ -41,6 +41,7 @@ import { Framer } from "@/platform/framer";
 import {
   chooseTime,
   clickRange,
+  createTestClientWithOldList,
   drag,
   findDownloadDialog,
   findSurface,
@@ -605,6 +606,45 @@ describe("useDownloadModal", () => {
       const [header, ...lines] = await downloadLines();
       expect(header).toEqual(`time,${kept.ch.name}`);
       expect(lines).toHaveLength(10);
+    });
+
+    it("should start with every channel of a folder when its list of channels is old", async () => {
+      await createTestSavedData(client);
+      const late = await createTestClientWithOldList({
+        not: { dataType: { eq: DataType.VIDEO } },
+        or: [{ virtual: false }, { calculated: true }],
+      });
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      const { ch } = await createTestSavedData(client, { group: folder.key });
+      await open({ folders: [folder.key] }, { client: late });
+      expect(await screen.findByText("1 selected")).toBeTruthy();
+      expect((await downloadLines())[0]).toEqual(`time,${ch.name}`);
+    });
+
+    it("should say that the channels of a folder did not load, and load them again", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await createTestSavedData(client, { group: folder.key });
+      let fails = true;
+      failRequests(
+        client,
+        (target, req) =>
+          fails &&
+          target === "/channel/retrieve" &&
+          JSON.stringify(req).includes(folder.key),
+        new Error("the channels are gone"),
+      );
+      await open({ folders: [folder.key] });
+      expect(await screen.findByText("Failed to load the channels")).toBeTruthy();
+      expect(isEnabled()).toBe(false);
+      fails = false;
+      fireEvent.click(findButton("Try again"));
+      expect(await screen.findByText("1 selected")).toBeTruthy();
     });
 
     it("should start with no channels for an empty folder", async () => {

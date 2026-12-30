@@ -296,14 +296,6 @@ export const toNodes = (
   return nodes;
 };
 
-/** @returns the keys of the channels in the folders, at any depth. */
-export const keysIn = (root: Branch, folders: readonly group.Key[]): channel.Key[] => {
-  const keys = new Set(folders.map(branchKey));
-  const visit = (branch: Branch): channel.Key[] =>
-    keys.has(branch.key) ? keysOf(branch) : branch.branches.flatMap(visit);
-  return visit(root);
-};
-
 /** Names a selection by its folder or its channel, or else by its count. */
 export const nameChoices = (root: Branch, keys: readonly channel.Key[]): string => {
   const selected = new Set(keys);

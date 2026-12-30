@@ -46,6 +46,7 @@ import { TimeFields } from "@/platform/framer/download/TimeFields";
 import type { Edge } from "@/platform/framer/time/edges";
 import { Timeline } from "@/platform/framer/time/Timeline";
 import { useDrawnRanges } from "@/platform/framer/time/useDrawnRanges";
+import { useStart } from "@/platform/framer/useStart";
 import { Modals } from "@/platform/modals";
 import { Runtime } from "@/platform/runtime";
 import { SavedData } from "@/platform/saved-data";
@@ -84,12 +85,11 @@ export const isDownloadable = ({
   (!virtual || calculated) && !dataType.equals(DataType.VIDEO);
 
 // Matches the channels that isDownloadable accepts.
-const CHANNEL_QUERY: PChannel.ListQuery = {
-  where: {
-    not: { dataType: { eq: DataType.VIDEO } },
-    or: [{ virtual: false }, { calculated: true }],
-  },
+const DOWNLOADABLE: channel.Where = {
+  not: { dataType: { eq: DataType.VIDEO } },
+  or: [{ virtual: false }, { calculated: true }],
 };
+const CHANNEL_QUERY: PChannel.ListQuery = { where: DOWNLOADABLE };
 
 const NO_KEYS: channel.Key[] = [];
 const NO_SIZES: ReadonlyMap<ranger.Key, Size> = new Map();
@@ -107,7 +107,12 @@ const Download = ({
   const clock = useClock();
   const handleError = Status.useErrorHandler();
   const download = Runtime.useDownload();
-  const choices = Channel.useChoices(CHANNEL_QUERY);
+  const start = useStart(
+    folders ?? null,
+    DOWNLOADABLE,
+    Channel.useChoices(CHANNEL_QUERY),
+  );
+  const { choices } = start;
   const { root } = choices;
   const diskSizes = Channel.useSizes();
   const [now] = useState(() => clock());
@@ -123,12 +128,9 @@ const Download = ({
   const [lit, setLit] = useState<Edge>();
   const [hovered, setHovered] = useState<ranger.Key>();
 
-  let channels = picked ?? given ?? NO_KEYS;
-  if (picked == null && root != null) {
-    if (folders != null) channels = Channel.keysIn(root, folders);
-    // A download is of a fixed list of channels, so one that joins a folder stays out.
-    setPicked(channels);
-  }
+  // A download is of a fixed list of channels, so one that joins a folder stays out.
+  if (picked == null && start.keys != null) setPicked(start.keys);
+  const channels = picked ?? given ?? NO_KEYS;
   const selection = client == null || channels.length === 0 ? null : channels.join();
   const source = SavedData.useLoaded(
     selection,
@@ -267,7 +269,16 @@ const Download = ({
         }
         timeline={
           <>
-            {root != null && channels.length === 0 && (
+            {start.error != null && channels.length === 0 && (
+              <SavedData.Blank>
+                <SavedData.Failure
+                  message="Failed to load the channels"
+                  error={start.error}
+                  retry={start.retry}
+                />
+              </SavedData.Blank>
+            )}
+            {root != null && start.error == null && channels.length === 0 && (
               <SavedData.Blank>Select channels to see their saved data</SavedData.Blank>
             )}
             {source.error != null && (

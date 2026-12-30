@@ -27,6 +27,7 @@ import {
   chooseTime,
   click,
   clickRange,
+  createTestClientWithOldList,
   drag,
   findSurface,
   type PointerAt,
@@ -319,6 +320,31 @@ describe("useDeleteDataModal", () => {
     ]);
     await open({ folders: [outer.key] });
     expect(await screen.findByText("2 selected")).toBeTruthy();
+  });
+
+  it("should start with every channel of a folder when its list of channels is old", async () => {
+    await createWritten();
+    const late = await createTestClientWithOldList({ virtual: false });
+    const folder = await client.groups.create({
+      name: uniqueName("folder"),
+      scope: "channel",
+    });
+    await createWritten({ group: folder.key });
+    await open({ folders: [folder.key] }, { client: late });
+    expect(await screen.findByText("1 selected")).toBeTruthy();
+  });
+
+  it("should start with every channel for a range when its list of channels is old", async () => {
+    await createWritten();
+    const late = await createTestClientWithOldList({ virtual: false });
+    const { ch, between } = await createWritten();
+    const range = await createTestRange(client, { timeRange: between(3, 5) });
+    await open({ range: range.key }, { client: late });
+    await searchChooser(ch.name);
+    const match = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "Select 1 match",
+    });
+    await waitFor(() => expect(match.checked).toBe(true));
   });
 
   it("should leave out a channel that joins the folder later", async () => {

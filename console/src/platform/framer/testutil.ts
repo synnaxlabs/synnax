@@ -7,9 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel, Synnax } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { TimeStamp } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect } from "vitest";
+
+/**
+ * Creates a client that holds an old list of the channels that match the filter, as
+ * when a dialog closed some time ago. Later channels and folders are not in it.
+ */
+export const createTestClientWithOldList = async (
+  where: channel.Where,
+): Promise<Synnax> => {
+  const client = createTestClient();
+  // Nothing subscribes to these lists, so no change reaches them.
+  await Promise.all([
+    client.channels.watch({ where: { builtin: { eq: false }, ...where } }).retrieve(),
+    client.groups.watch({ where: { scope: { eq: "channel" } } }).retrieve(),
+  ]);
+  return client;
+};
 
 /** @returns the open download dialog. */
 export const findDownloadDialog = async (): Promise<HTMLElement> => {
