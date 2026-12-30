@@ -47,7 +47,7 @@ import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Panel } from "@/feature/panel";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
@@ -63,6 +63,8 @@ import { Panel as PlatformPanel } from "@/platform/panel";
 import { createServerPanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
 import {
+  CaptureStatuses,
+  type CaptureStatusesProps,
   type ConsolePreloadedState,
   createConsoleWrapper,
   getBySelector,
@@ -831,7 +833,11 @@ describe("Panel.Mosaic channel drop", () => {
   const renderWithSource = async (
     keys: channel.Key[],
     { selected, as = client, granted = true }: RenderOptions = {},
-  ): Promise<{ store: TestStore; drop: (target: Element, at?: Point) => void }> => {
+  ): Promise<{
+    store: TestStore;
+    drop: (target: Element, at?: Point) => void;
+    onStatuses: Mock<CaptureStatusesProps["onStatuses"]>;
+  }> => {
     const proj =
       selected?.project ??
       (await client.projects.create({ name: uniqueName("proj") })).key;
@@ -839,10 +845,12 @@ describe("Panel.Mosaic channel drop", () => {
       withSelectedProject(proj, selected == null ? undefined : hydrated(selected.key)),
       as,
     );
+    const onStatuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
     render(
       <Haul.Provider>
         <ChannelSource keys={keys} />
         <Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />
+        <CaptureStatuses onStatuses={onStatuses} />
       </Haul.Provider>,
       { wrapper },
     );
@@ -851,7 +859,11 @@ describe("Panel.Mosaic channel drop", () => {
     if (granted) await screen.findByText(/plot granted/);
     fireEvent.dragStart(source, drag);
     await screen.findByText(/hauling [1-9]/);
-    return { store, drop: (target, at) => fireEvent.drop(target, { ...drag, ...at }) };
+    return {
+      store,
+      drop: (target, at) => fireEvent.drop(target, { ...drag, ...at }),
+      onStatuses,
+    };
   };
 
   const center = (el: Element): Point => {
@@ -959,6 +971,60 @@ describe("Panel.Mosaic channel drop", () => {
         { timeout: 300 },
       ),
     ).rejects.toThrow();
+  });
+
+  describe("channels that one plot of the project cannot show", () => {
+    const createProject = async (): Promise<project.Key> =>
+      await createPanelProject(client);
+
+    it.each([
+      {
+        name: "channels of another project",
+        reason: PlatformPanel.OTHER_PROJECT,
+        create: async () => {
+          const project = await createProject();
+          return [await createChannel(DataType.FLOAT32, { project })];
+        },
+      },
+      {
+        name: "channels of several projects",
+        reason: "Select channels of one project to show them",
+        create: async () => [
+          await createChannel(DataType.FLOAT32, { project: await createProject() }),
+          await createChannel(DataType.FLOAT32, { project: await createProject() }),
+        ],
+      },
+      {
+        name: "more channels than one plot shows",
+        reason: LinePlot.TOO_MANY,
+        create: async () =>
+          await client.channels.create(
+            Array.from({ length: LinePlot.MAX_LINES + 1 }, () => ({
+              name: uniqueName("many"),
+              dataType: DataType.FLOAT64,
+            })),
+          ),
+      },
+    ])("should refuse $name and say why", async ({ reason, create }) => {
+      const channels = await create();
+      const pan = await createServerPanel(client, { variant: "leaf", tabs: [] });
+      const { drop, onStatuses } = await renderWithSource(
+        channels.map(({ key }) => key),
+        { selected: pan },
+      );
+      await screen.findByText("No components open");
+      drop(getBySelector<HTMLElement>(document, ".console-mosaic__empty-content"));
+      await waitFor(() => expect(onStatuses.mock.lastCall?.[0]).toHaveLength(1));
+      expect(onStatuses.mock.lastCall?.[0][0]).toMatchObject({
+        message: "Failed to open tab",
+        description: reason,
+      });
+      expect(panel.tabs((await client.panels.retrieve(pan.key)).root)).toEqual([]);
+      const plots = await client.linePlots.retrieve({
+        where: { projects: [pan.project!] },
+      });
+      expect(plots).toEqual([]);
+    });
   });
 
   // A refusal shows no highlight. The grants load after the drag renders, so the
