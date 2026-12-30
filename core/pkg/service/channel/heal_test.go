@@ -120,6 +120,7 @@ var _ = Describe("Heal", func() {
 	})
 
 	createFolder := func(ctx SpecContext) group.Group {
+		GinkgoHelper()
 		return CreateFolder(ctx, db, groupSvc, UniqueChannelName())
 	}
 	create := func(ctx SpecContext, name string, g group.Group) channel.Channel {

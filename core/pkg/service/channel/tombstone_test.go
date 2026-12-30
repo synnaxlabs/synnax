@@ -74,6 +74,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 	})
 
 	createFolder := func(ctx SpecContext) group.Group {
+		GinkgoHelper()
 		return CreateFolder(ctx, db, groupSvc, UniqueChannelName())
 	}
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
