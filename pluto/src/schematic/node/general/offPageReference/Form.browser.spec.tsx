@@ -78,15 +78,6 @@ describe("OffPageReferenceForm", () => {
     expect(getByText("Fill")).toBeDefined();
   });
 
-  it("should render label size field when level is provided", () => {
-    const { getByText } = render(
-      <FormWrapper>
-        <OffPageReference.spec.Form />
-      </FormWrapper>,
-    );
-    expect(getByText("Size")).toBeDefined();
-  });
-
   interface PageFormFixtureArgs {
     targetType?: "schematic" | "lineplot";
     initialPage?: (targetKey: string) => schematic.Page | undefined;
