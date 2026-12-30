@@ -84,7 +84,7 @@ func fixLines[T antlr.Tree](
 	)
 	if slices.ContainsFunc(
 		left,
-		func(v violation) bool { return v.rule != ruleValue },
+		func(v violation) bool { return v.rule != ruleValue && !v.path },
 	) {
 		return source, false
 	}
