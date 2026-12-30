@@ -311,6 +311,8 @@ describe("Input.Item", () => {
       };
       const border = (el: Element): string => computed(el, "border-top-color");
       const statusColor = (): string => resolve(`var(--pluto-${status}-z)`);
+      const colors = (root: Element): string[] =>
+        [...root.querySelectorAll("*")].map((e) => computed(e, "color"));
 
       const CONTROLS: [string, ReactElement, string][] = [
         ["a text input", input(), "lyra-input"],
@@ -366,8 +368,6 @@ describe("Input.Item", () => {
             </>,
           );
           const [plain, el] = container.querySelectorAll(`.${className}`);
-          const colors = (root: Element): string[] =>
-            [...root.querySelectorAll("*")].map((e) => computed(e, "color"));
           expect(border(el)).toBe(statusColor());
           expect(colors(el)).toEqual(colors(plain));
         },
@@ -383,10 +383,12 @@ describe("Input.Item", () => {
             </>,
           );
           const [plain, el] = container.querySelectorAll<HTMLElement>(`.${className}`);
-          const look = (root: Element): string[] =>
-            ["border-top-color", "box-shadow", "outline-style", "color"].map((p) =>
-              computed(root, p),
-            );
+          const look = (root: Element): string[] => [
+            computed(root, "border-top-color"),
+            computed(root, "box-shadow"),
+            computed(root, "outline-style"),
+            ...colors(root),
+          ];
           const target = (root: HTMLElement): HTMLElement =>
             root.querySelector<HTMLElement>("input, textarea") ?? root;
           act(() => target(plain).focus());
