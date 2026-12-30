@@ -26,7 +26,7 @@ export interface GroupProps extends Omit<
   open: boolean;
   /** Called with the next open state when the user clicks the heading. */
   onOpenChange: (open: boolean) => void;
-  /** Buttons at the end of the heading. A click on one does not open or close the group. */
+  /** Buttons at the end of the heading. A click on one leaves the group as it is. */
   actions?: ReactNode;
   /** The title, then an optional count and badge. A plain string or span title takes
    * the weight of a button label. A click inside a {@link Text.Editable} title while

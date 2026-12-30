@@ -21,9 +21,9 @@ export interface DisclosureProps extends Icon.IconProps {
 }
 
 /**
- * The caret of a part that opens and closes in place, such as a folder or the heading of
- * a group. It goes before the title. A control that opens a menu, such as a select, uses
- * {@link Animated} at its end instead.
+ * The caret of a part that opens and closes in place, such as a folder or the heading
+ * of a group. It goes before the title. A control that opens a menu, such as a select,
+ * uses {@link Animated} at its end instead.
  */
 export const Disclosure = ({
   open,

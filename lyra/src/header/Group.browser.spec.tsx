@@ -95,22 +95,20 @@ describe("Header.Group", () => {
 
   it("should start its title over the names of a list with checkboxes", async () => {
     const r = await renderThemed(
-      <>
-        <Select.Frame<string> multiple data={["Blue"]} value={[]} onChange={() => {}}>
-          <List.Scroll>
-            <Header.Group open onOpenChange={() => {}}>
-              <span>Series</span>
-            </Header.Group>
-            <List.Items<string>>
-              {({ key, ...rest }) => (
-                <Select.Item key={key} {...rest} checkable>
-                  <span>{key}</span>
-                </Select.Item>
-              )}
-            </List.Items>
-          </List.Scroll>
-        </Select.Frame>
-      </>,
+      <Select.Frame<string> multiple data={["Blue"]} value={[]} onChange={() => {}}>
+        <List.Scroll>
+          <Header.Group open onOpenChange={() => {}}>
+            <span>Series</span>
+          </Header.Group>
+          <List.Items<string>>
+            {({ key, ...rest }) => (
+              <Select.Item key={key} {...rest} checkable>
+                <span>{key}</span>
+              </Select.Item>
+            )}
+          </List.Items>
+        </List.Scroll>
+      </Select.Frame>,
     );
     const left = (name: string): number =>
       r.getByText(name, { exact: true }).element().getBoundingClientRect().left;
