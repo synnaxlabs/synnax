@@ -8,13 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { arc, channel, task } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, type Flux, Synnax, Task } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { UnitEffects } from "@/platform/arc/UnitEffects";
 import { Modals } from "@/platform/modals";
 
 /** An automation to deploy again. */
@@ -35,28 +34,6 @@ interface ConfirmParams {
 
 /** What to do with the units that an automation ignores. */
 type Choice = "use" | "keep";
-
-const lineOf = ({ line, message }: channel.UnitChange): string =>
-  line === 0 ? message : `Line ${line}: ${message}`;
-
-const Effect = ({ name, changes }: channel.UnitEffect): ReactElement => (
-  <Flex.Box y gap="tiny">
-    <Text.Text weight={500}>{name}</Text.Text>
-    {changes.map((change) => {
-      const line = lineOf(change);
-      return (
-        <Text.Text
-          key={line}
-          level="small"
-          color={9}
-          status={change.refused ? "error" : undefined}
-        >
-          {line}
-        </Text.Text>
-      );
-    })}
-  </Flex.Box>
-);
 
 const Confirm = ({
   close,
@@ -83,11 +60,7 @@ const Confirm = ({
       onConfirm={() => close("use")}
       onCancel={() => close()}
     >
-      <Flex.Box y gap="medium">
-        {effects.map((effect) => (
-          <Effect key={effect.record.key} {...effect} />
-        ))}
-      </Flex.Box>
+      <UnitEffects effects={effects} />
     </Modals.ConfirmLayout>
   );
 };

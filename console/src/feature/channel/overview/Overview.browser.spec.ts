@@ -731,6 +731,25 @@ describe("Channel.Overview", () => {
       );
     });
 
+    it("should list the automations that a correction changes", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const high = await client.channels.create({
+        name: uniqueName("high"),
+        dataType: DataType.BOOLEAN,
+        virtual: true,
+      });
+      const a = await client.arcs.create({
+        name: uniqueName("arc"),
+        type: "automation",
+        source: { mode: "text", text: { raw: `${ch.name} > 50psi -> ${high.name}` } },
+      });
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "bar");
+      await screen.findByText(/These automations and calculations change:$/);
+      await screen.findByText(a.name);
+      await screen.findByText("Line 1: 50psi is 3.44738 bar");
+    });
+
     it("should leave samples in another unit out of a first unit", async () => {
       const ch = await createWithUnit({ virtual: false });
       await client.channels.dispatch(ch.key, [

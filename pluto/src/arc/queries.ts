@@ -286,6 +286,18 @@ const { useResult: useResultChanges } = Flux.createRetrieve<
 export const useChanges = (query: RetrieveChangesQuery): arc.Change[] =>
   useResultChanges(query).data ?? [];
 
+/**
+ * What a new unit changes in the programs that read the channel, or in an Arc that
+ * ignores the units of its channels. Reads nothing while the query is null.
+ */
+export const { useResult: useResultUnitChanges } = Flux.createRetrieve<
+  arc.UnitChangesParams,
+  arc.UnitChanges
+>({
+  name: "Unit changes",
+  retrieve: async ({ client, query }) => await client.arcs.retrieveUnitChanges(query),
+});
+
 const notDeployed = (name: string) =>
   status.create({ name, variant: "disabled", message: "Task not deployed" });
 

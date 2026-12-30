@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"context"
+	"crypto/rand"
 	"slices"
 	"strings"
 	"uuid"
@@ -18,19 +19,25 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/arc/lsp"
+	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/lsp/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.lsp.dev/protocol"
+	"go.lsp.dev/uri"
 )
 
 var _ = Describe("Units", func() {
@@ -510,6 +517,137 @@ var _ = Describe("Units", func() {
 		It("Should fail for an Arc that does not exist", func(ctx SpecContext) {
 			Expect(svc.BuildWithUnits(ctx, uuid.New())).Error().
 				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("NewLSP", func() {
+		// open opens raw as the document at doc.
+		open := func(
+			ctx SpecContext, doc uri.URI, raw string,
+		) (*lsp.Server, *MockClient) {
+			GinkgoHelper()
+			server := MustSucceed(svc.NewLSP(lspConfig))
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(server.Shutdown(ctx)).To(Succeed())
+			})
+			client := &MockClient{}
+			server.SetClient(client)
+			OpenArcDocument(server, ctx, doc, raw)
+			return server, client
+		}
+		// document returns the URI of an editor of kind for the record with id.
+		document := func(kind string, id resource.ID) uri.URI {
+			escaped := strings.ReplaceAll(id.String(), ":", "%3A")
+			return uri.URI("arc://" + kind + "/" + escaped + "/" + rand.Text())
+		}
+		// edit opens raw as the text of the Arc with key.
+		edit := func(
+			ctx SpecContext, key arc.Key, raw string,
+		) (*lsp.Server, *MockClient, uri.URI) {
+			GinkgoHelper()
+			doc := document("text", arc.ResourceID(key))
+			server, client := open(ctx, doc, raw)
+			return server, client, doc
+		}
+		warning := func(message string) types.GomegaMatcher {
+			return SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				WithTransform(DiagnosticMessage, Equal(message)),
+			)
+		}
+
+		It("Should warn of each number that the units of the channels change", func(
+			ctx SpecContext,
+		) {
+			key, _ := ignoring(
+				ctx, arc.TypeAutomation, "ed_warn", "%s > 50psi -> au_out",
+			)
+			server, client, doc := edit(ctx, key, "ed_warn > 60psi -> au_out")
+			Expect(client.Diagnostics()).To(ConsistOf(
+				warning("with the units of the channels, 60psi is 4.13685 bar"),
+			))
+			By("Offering to keep the number, or to convert it")
+			actions := MustSucceed(server.CodeAction(ctx, &protocol.CodeActionParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: doc},
+				Context: protocol.CodeActionContext{
+					Diagnostics: client.Diagnostics(),
+				},
+			}))
+			Expect(actions).To(HaveLen(2))
+		})
+
+		It("Should warn of a line that does not compile with the units", func(
+			ctx SpecContext,
+		) {
+			const raw = "ed_refused > 50s -> au_out"
+			key, _ := ignoring(ctx, arc.TypeAutomation, "ed_refused", raw)
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				WithTransform(DiagnosticMessage, SatisfyAll(
+					HavePrefix("with the units of the channels, "),
+					ContainSubstring("incompatible dimensions"),
+				)),
+			)))
+		})
+
+		It("Should stop warning once the Arc uses the units", func(ctx SpecContext) {
+			const raw = "ed_used > 50psi -> au_out"
+			key, _ := ignoring(ctx, arc.TypeAutomation, "ed_used", raw)
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			build := MustSucceed(svc.BuildWithUnits(ctx, key))
+			Expect(write(ctx, func(w arc.Writer) error {
+				_, err := w.UpdateTask(
+					ctx, key, arc.TaskUpdate{Rack: new(testRack.Key), Build: build},
+				)
+				return err
+			})).To(Succeed())
+			Eventually(client.Diagnostics).Should(BeEmpty())
+		})
+
+		It("Should warn once the Arc starts to ignore a unit", func(ctx SpecContext) {
+			const raw = "ed_late > 50psi -> au_out"
+			ch := late(ctx, "ed_late")
+			key := create(ctx, arc.TypeAutomation, "ed_late_arc", raw)
+			used(ctx, key, ch.Key())
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(BeEmpty())
+			label(ctx, &ch, "bar")
+			adopt(ctx, first(ch), nil)
+			Eventually(client.Diagnostics).Should(ConsistOf(
+				warning("with the units of the channels, 50psi is 3.44738 bar"),
+			))
+		})
+
+		It("Should warn in the editor of a calculation", func(ctx SpecContext) {
+			ch := late(ctx, "ed_calc")
+			calculations := calctestutil.Creator{
+				DB: db, Channel: channelSvc, Calculation: calculationSvc,
+			}
+			const raw = "return ed_calc + 1psi"
+			output := MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
+				Name: "ed_calc_out", Expression: raw,
+			}))
+			label(ctx, &ch, "bar")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return calculationSvc.AdoptUnits(ctx, tx, first(ch), nil)
+			})).To(Succeed())
+			// The fragment says that the document is the body of a function.
+			doc := document("block", output.ResourceID()) + "#eyJpc19ibG9jayI6dHJ1ZX0"
+			_, client := open(ctx, doc, raw)
+			Expect(client.Diagnostics()).To(ConsistOf(
+				warning("with the units of the channels, 1psi is 0.0689476 bar"),
+			))
+		})
+
+		It("Should not warn for an Arc that follows its channels", func(
+			ctx SpecContext,
+		) {
+			const raw = "au_bar > 50psi -> au_out"
+			key := create(ctx, arc.TypeAutomation, "ed_follows", raw)
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(BeEmpty())
 		})
 	})
 

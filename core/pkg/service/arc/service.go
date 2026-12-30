@@ -50,6 +50,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/debounce"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
@@ -415,6 +416,10 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 				Observable: s.cfg.DB.Observe(),
 				Translate:  projectChanged,
 			},
+			observe.Translator[gorp.Commit, struct{}]{
+				Observable: s.cfg.DB.Observe(),
+				Translate:  unitsChanged,
+			},
 		),
 	})
 }
@@ -442,6 +447,23 @@ func moduleChanged(_ context.Context, r gorp.TxReader[Key, *Arc]) (struct{}, boo
 		}
 	}
 	return struct{}{}, false
+}
+
+// unitsChanged reports whether c makes an Arc or a calculation ignore the unit of a
+// channel, or stop ignoring it.
+func unitsChanged(_ context.Context, c gorp.Commit) (struct{}, bool) {
+	// The links to the channels that a program reads and writes have a tag.
+	isUnit := func(l gorp.Link) bool {
+		return l.Target.Table == string(resource.TypeChannel) && l.Tag == 0
+	}
+	changed := slices.ContainsFunc(c.Changes, func(chg gorp.Change) bool {
+		return (chg.Record.Table == tableName ||
+			chg.Record.Table == string(resource.TypeCalculation)) &&
+			chg.Kind == gorp.ChangeUpdate &&
+			(slices.ContainsFunc(chg.Added, isUnit) ||
+				slices.ContainsFunc(chg.Removed, isUnit))
+	})
+	return struct{}{}, changed
 }
 
 // projectChanged reports whether c moves an Arc into or out of a project, which changes
@@ -491,20 +513,23 @@ func (s *Service) lspRoot(
 	channels symbol.Resolver,
 	modules unitChannels,
 	reader *project.Key,
+	opts ...symbol.RootOption,
 ) *symbol.Symbol {
 	return s.newRoot(
 		channels,
 		s.moduleSource(s.cfg.DB, reader, modules, access.readable()),
 		s.modulePaths(reader, access.allows),
 		false,
+		opts...,
 	)
 }
 
 // newDocumentRoot builds the root and the check of each analysis of the document at
 // doc. When doc names a stored Arc, or the output channel of a calculation, that the
 // subject can retrieve, the check refuses what the stored compile refuses
-// (resolver.BareGuard), and the root sees the channels and modules that the record
-// sees. When doc names a project or a channel folder that the subject can retrieve, the
+// (resolver.BareGuard) and warns of each place that the units it ignores would change,
+// and the root sees the channels and modules that the record sees. When doc names a
+// project or a channel folder that the subject can retrieve, the
 // root sees what a new record there sees. Any other document gets the root of
 // newLSPRoot and no check.
 func (s *Service) newDocumentRoot(
@@ -520,6 +545,15 @@ func (s *Service) newDocumentRoot(
 	channels := s.lspChannels(access, edited.project)
 	if !ok {
 		return s.lspRoot(access, channels(nil), channels, nil), nil, nil
+	}
+	reported := func(units []channel.UnitUse) *symbol.Symbol {
+		return s.lspRoot(
+			access,
+			channels(units),
+			channels,
+			edited.project,
+			symbol.WithConversionsReported(),
+		)
 	}
 	predicate, err := access.predicate(ctx)
 	if err != nil {
@@ -539,7 +573,17 @@ func (s *Service) newDocumentRoot(
 	}
 	root := s.lspRoot(access, guard, channels, edited.project)
 	guard.Bind(root)
-	return root, guard.Check, nil
+	return root, func(ctx context.Context, a lsp.Analysis) error {
+		if err := guard.Check(ctx, a.Locate); err != nil {
+			return err
+		}
+		return unitWarnings(
+			edited.units,
+			func(units []channel.UnitUse) diagnostics.Diagnostics {
+				return a.Analyze(reported(units))
+			},
+		)
+	}, nil
 }
 
 // edited is what the analysis of a document reads from the stored record that the

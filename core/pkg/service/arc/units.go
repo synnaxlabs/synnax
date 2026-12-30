@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/graph"
@@ -198,12 +199,8 @@ func unitChanges(before, after diagnostics.Diagnostics) []channel.UnitChange {
 			Refused: d.Severity == protocol.DiagnosticSeverityError,
 		})
 	}
-	for _, d := range after {
-		if !slices.ContainsFunc(before, func(b diagnostics.Diagnostic) bool {
-			return b.Code == d.Code && b.Range == d.Range && b.Message == d.Message
-		}) && (d.Severity == protocol.DiagnosticSeverityError || isConversion(d)) {
-			add(d, "")
-		}
+	for _, d := range newUnitDiagnostics(before, after) {
+		add(d, "")
 	}
 	for _, b := range before {
 		if b.Code == codes.UnitConverted.Code &&
@@ -218,6 +215,40 @@ func unitChanges(before, after diagnostics.Diagnostics) []channel.UnitChange {
 		return cmp.Compare(a.Line, b.Line)
 	})
 	return changes
+}
+
+// newUnitDiagnostics returns each error and each conversion between units of after that
+// before does not have.
+func newUnitDiagnostics(before, after diagnostics.Diagnostics) diagnostics.Diagnostics {
+	return lo.Filter(after, func(d diagnostics.Diagnostic, _ int) bool {
+		return (d.Severity == protocol.DiagnosticSeverityError || isConversion(d)) &&
+			!slices.ContainsFunc(before, func(b diagnostics.Diagnostic) bool {
+				return b.Code == d.Code && b.Range == d.Range && b.Message == d.Message
+			})
+	})
+}
+
+// unitWarnings returns a warning at each place of a document that changes once the
+// record reads its channels in their units. analyze analyzes the document with the
+// units that a record names. It returns nil when units ignores no unit.
+func unitWarnings(
+	units []channel.UnitUse,
+	analyze func([]channel.UnitUse) diagnostics.Diagnostics,
+) error {
+	following := channel.FollowUnits(units)
+	if len(following) == len(units) {
+		return nil
+	}
+	warnings := newUnitDiagnostics(analyze(units), analyze(following))
+	if len(warnings) == 0 {
+		return nil
+	}
+	for i := range warnings {
+		warnings[i].Severity = protocol.DiagnosticSeverityWarning
+		warnings[i].Message = "with the units of the channels, " +
+			strings.TrimPrefix(warnings[i].Message, codes.UnitConverted.Message+": ")
+	}
+	return &warnings
 }
 
 // isConversion returns whether d reports a conversion between units.

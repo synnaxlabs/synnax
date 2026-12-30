@@ -534,6 +534,29 @@ class TestArcTask:
         with pytest.raises(sy.NotFoundError):
             client.tasks.retrieve(key=task.key)
 
+    def test_update_task_uses_units(self, client: sy.Synnax) -> None:
+        """Should make an automation from before a unit read its channel in the unit."""
+        pressure = client.channels.create(
+            name=f"p_{uuid4().hex}", data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        high = client.channels.create(
+            name=f"high_{uuid4().hex}", data_type=sy.DataType.BOOLEAN, virtual=True
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-units-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{pressure.name} > 50psi -> {high.name}"),
+        )
+        rack = client.racks.create(name=f"test-arc-units-{uuid4()}")
+        client.arcs.update_task(arc.key, rack=rack.key)
+        client.channels.dispatch(
+            pressure.key,
+            [sy.channel.label_unit(sy.channel.LabelUnitPayload(key=0, unit="bar"))],
+        )
+        assert len(client.arcs.retrieve(key=arc.key).units) == 1
+        client.arcs.update_task(arc.key, use_units=True)
+        assert client.arcs.retrieve(key=arc.key).units == []
+
     def test_update_task_sets_auto_start(self, client: sy.Synnax) -> None:
         """Should turn on auto start and keep the performance level."""
         arc = client.arcs.create(name=f"test-arc-auto-start-{uuid4()}", mode="text")
