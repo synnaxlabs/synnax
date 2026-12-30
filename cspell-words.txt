@@ -458,6 +458,7 @@ nohup
 nolint
 nolintnextline
 nonroot
+noownercopy
 norecursedirs
 noservice
 nosniff

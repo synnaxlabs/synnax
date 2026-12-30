@@ -266,8 +266,8 @@ A Core that you start in a terminal reads its settings from
 `/usr/local/synnax/config.yaml` when that file exists. The installer then gives the
 service those settings and a copy of the data. Stop the old Core with **Ctrl+C** before
 you open the installer. When it cannot copy the data, for example because `data` in the
-file is not a full path, it installs nothing and tells you why. The old folder does not
-change.
+file is not a full path or the folder is on another disk, it installs nothing and tells
+you what to do. The old folder does not change.
 
 Without that file, the service starts with no channels and none of your users. The old
 data is in the `synnax-data` folder of the folder where you started the Core, or in the

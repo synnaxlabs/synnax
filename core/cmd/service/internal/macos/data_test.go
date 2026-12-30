@@ -71,6 +71,6 @@ var _ = Describe("CopyData", func() {
 			hdiutil("attach", "-quiet", "-nobrowse", "-mountpoint", mount, image)
 			DeferCleanup(hdiutil, "detach", "-quiet", "-force", mount)
 			return mount
-		}, unix.EXDEV, "on another disk than the service"),
+		}, unix.EXDEV, "copy the folder to the disk of macOS"),
 	)
 })

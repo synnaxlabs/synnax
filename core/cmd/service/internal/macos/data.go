@@ -44,7 +44,8 @@ func (h Host) CopyData(from string) (string, error) {
 			"another Core uses the data in %s. Stop it, then try again", from,
 		), storage.ErrLocked)
 	case errors.Is(err, unix.EXDEV):
-		err = errors.Wrap(err, "the folder is on another disk than the service")
+		err = errors.Wrap(err, "copy the folder to the disk of macOS, and correct "+
+			"its path in the config file")
 	case errors.Is(err, fs.ErrPermission):
 		err = errors.Wrap(err, "move the folder out of Desktop, Documents, and "+
 			"Downloads, and correct its path in the config file")
