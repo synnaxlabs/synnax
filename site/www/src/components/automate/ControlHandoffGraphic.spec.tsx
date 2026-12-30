@@ -155,6 +155,12 @@ describe("ControlHandoffGraphic", () => {
       expect(highlight(container)).toBeCloseTo(50, 0);
     });
 
+    it("should keep the labels readable before the animation starts", () => {
+      const { container } = setup();
+      const colors = labels(container).map((label) => label.style.color);
+      expect(colors).toEqual([UNLIT, UNLIT, UNLIT]);
+    });
+
     it("should keep the unlit labels readable", () => {
       const { container, scroll, frame } = setup();
       scroll(true);
