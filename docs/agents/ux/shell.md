@@ -33,16 +33,20 @@
 
 ## Tab widths
 
-- Panel tabs and component tabs share one rule, the `fixed` sizing of `Tabs.Selector`.
-  Each tab is 150 px wide, whatever its name, and a few tabs leave the strip partly
-  empty.
-- The tabs of a full strip shrink together to 120 px, then the strip scrolls. At 120 px,
-  a tab still shows its icon and the start of its name, also beside a "Draft" badge.
-- A click changes no width: not of a tab, and not of a name. So the selected tab has the
-  floor and the text weight of the others, and the close button lies over the icon.
-  Rejected: a wider floor or a bolder name for the selected tab.
-- Rejected: component tabs that fit their names. A long name in the selected tab pushed
-  the other tabs out of view.
+- Panel tabs and component tabs have different rules. A panel tab is a filled box in the
+  one strip of the window, so equal widths look tidy. A component tab has no box until
+  it is selected, and each pane has its own strip, so equal widths leave gaps beside
+  short names and cut long ones.
+- Each panel tab is 180 px wide, whatever its name. The tabs of a full strip shrink
+  together to 120 px, then the strip scrolls. At 120 px, a tab still shows its icon and
+  the start of its name, also beside a "Draft" badge.
+- Each component tab fits its name, from 100 to 200 px. A full strip cuts the longest
+  names first, down to 100 px, then the strip scrolls. Rejected: one width for every
+  component tab, and tabs that all shrink in proportion, which cuts short names too.
+- A click changes no width: not of a tab, and not of a name. The start of a rename
+  changes none either. So the selected tab has the limits and the text weight of the
+  others, and the close button lies over the icon. Rejected: a wider floor or a bolder
+  name for the selected tab.
 
 ## Window controls
 

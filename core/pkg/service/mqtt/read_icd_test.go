@@ -740,7 +740,7 @@ var _ = Describe("Read task ICD messages", func() {
 			Expect(configureErr(ctx, cfg)).To(MatchError(ContainSubstring(fmt.Sprintf(
 				"entries.1.messages.0.bindings.0.channel: field temp of message "+
 					"Status (topic \"plant/a\") and field temp of message Status "+
-					"(topic \"plant/b\") both use channel %s. Give each its own channel",
+					"(topic \"plant/b\") both use channel %s. Give each its own channel.",
 				f.data[0].Name,
 			))))
 		})

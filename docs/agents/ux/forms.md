@@ -96,6 +96,8 @@ keeps the select.
   validation message teaches a strict format ("Must be host:port, for example
   localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
   their placeholders.
+- The description of a status, such as a notification, keeps its period, also after one
+  sentence. See `../status.md`.
 - Fields that belong together share a row: host and port, username and password, the
   timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
   `Form.Sections`. Its first label stays in the label column, and its later fields line
@@ -135,7 +137,7 @@ keeps the select.
   header row of a task form, with its rates and other numbers. A message under one of
   these numbers leaves out the name that the label shows: "Must be at least 0".
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
-  (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
+  (value − offset) ÷ scale" under the Scale and Offset of a commanded write field. It
   starts at the first control.
 - An error about the whole form, such as a refused login, shows in an error note under
   the submit button. The note keeps its space while empty, so nothing moves when it

@@ -292,7 +292,7 @@ var _ = Describe("Writer time groups", func() {
 		}, func() string {
 			return fmt.Sprintf(
 				"time_groups: channel %q: is in no time group. Each stored channel "+
-					"of the writer is in exactly one time group",
+					"of the writer is in exactly one time group.",
 				b.Name,
 			)
 		}),
@@ -454,7 +454,7 @@ var _ = Describe("Writer time groups", func() {
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(
 					"time_of: channel %q: has no stored sample at the start. A writer "+
-						"with time_of starts at a stored sample of that channel",
+						"with time_of starts at a stored sample of that channel.",
 					c.Name,
 				)),
 			)))

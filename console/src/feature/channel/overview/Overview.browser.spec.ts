@@ -624,7 +624,7 @@ describe("Channel.Overview", () => {
     it("should lock the data type of a calculated channel and say why", async () => {
       const ch = await createTestCalculatedChannel(client);
       await renderOverview(ch.key);
-      await screen.findByText("The calculation sets the data type.");
+      await screen.findByText("The calculation sets the data type");
       expect(typeTrigger("int64")).toHaveAttribute("aria-disabled", "true");
     });
 
@@ -635,7 +635,7 @@ describe("Channel.Overview", () => {
         channel.isCalculationReadable((await as.channels.retrieve(key)).payload),
       ).toBe(false);
       await renderOverview(key, { as });
-      await screen.findByText("The calculation sets the data type.");
+      await screen.findByText("The calculation sets the data type");
       expect(typeTrigger("int64")).toHaveAttribute("aria-disabled", "true");
       expect(querySection("Calculation")).toBeNull();
     });
