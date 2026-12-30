@@ -65,7 +65,7 @@ export const pickMessageFormat = async (
 
 /**
  * Opens the message format field that shows current, and clicks its create item named
- * text, such as "New text message".
+ * text, such as "Create text message".
  */
 export const pickNewMessage = async (current: string, text: string): Promise<void> => {
   fireEvent.click(await findDialogTriggerByText(current));
@@ -75,7 +75,7 @@ export const pickNewMessage = async (current: string, text: string): Promise<voi
 };
 
 /**
- * Picks option, such as "New message", in the select of the held message that the
+ * Picks option, such as "Create message", in the select of the held message that the
  * fields of a shape read or send.
  * @param name - The name of the select. It ends with the message that the select shows,
  * so match its start, such as `/^Message of plant\/oven /`.

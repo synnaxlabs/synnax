@@ -626,7 +626,7 @@ describe("MQTT Write form", () => {
           { command: { type: "channel", channel: ch.key } },
         ]),
       );
-      await selectFromDropdown(ch.name, "New channel");
+      await selectFromDropdown(ch.name, "Create channel");
       await waitFor(async () =>
         expect(await retrieveTargets(draft.key)).toMatchObject([
           { command: { type: "none" } },
@@ -2765,7 +2765,7 @@ describe("MQTT Write form", () => {
         expect(dialog.queryByText(/^Adds to /)).toBeNull();
       });
 
-      it("should keep the add on for a held message that fits, and turn it off for New message, when the user cannot update its ICD", async () => {
+      it("should keep the add on for a held message that fits, and turn it off for Create message, when the user cannot update its ICD", async () => {
         const { ic, target } = await createFormatTarget([
           createField("setpoint", "float"),
           createField("mode", "string"),
@@ -2775,7 +2775,7 @@ describe("MQTT Write form", () => {
         });
         await findMessageSelect();
         expect(addOf(dialog).getAttribute("aria-disabled")).toBeNull();
-        await pickMessage(MESSAGE_SELECT.name, "New message");
+        await pickMessage(MESSAGE_SELECT.name, "Create message");
         await waitFor(() =>
           expect(addOf(dialog).getAttribute("aria-disabled")).toBe("true"),
         );
@@ -2785,13 +2785,13 @@ describe("MQTT Write form", () => {
         );
       });
 
-      it("should make a new message for a topic when the user picks New message", async () => {
+      it("should make a new message for a topic when the user picks Create message", async () => {
         const { ic, message, target } = await createFormatTarget([
           createField("setpoint", "float"),
           createField("mode", "string"),
         ]);
         const { dialog, draft } = await openOnPickedTopic([target], PUMP);
-        await pickMessage(MESSAGE_SELECT.name, "New message");
+        await pickMessage(MESSAGE_SELECT.name, "Create message");
         await waitFor(() =>
           expect(screen.getByRole("button", MESSAGE_SELECT).textContent).toBe(
             "New message",

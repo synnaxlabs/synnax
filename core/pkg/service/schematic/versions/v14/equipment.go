@@ -23,6 +23,7 @@ import (
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -64,7 +65,7 @@ func SymbolNode(
 			return SymbolNodeConfig{}, false, err
 		}
 		n.Spec = builtin(string(v13.LightNodeConfigType))
-		n.StalenessTimeout = v.StalenessTimeout
+		n.StalenessTimeout = vis.MigrateStalenessTimeout(v.StalenessTimeout)
 		n.States = []StateBinding{{
 			Key:    activeState,
 			Source: &Source{Variant: ChannelSource{Key: channelKey(v.Channel)}},
@@ -206,7 +207,7 @@ func toggle(
 	if err != nil {
 		return SymbolNodeConfig{}, err
 	}
-	n.StalenessTimeout = c.StalenessTimeout
+	n.StalenessTimeout = vis.MigrateStalenessTimeout(c.StalenessTimeout)
 	n.OnClickDelay = c.OnClickDelay
 	control, err := MigrateControlStateConfig(ctx, c.Control)
 	if err != nil {

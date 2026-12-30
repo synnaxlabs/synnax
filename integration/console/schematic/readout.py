@@ -39,7 +39,7 @@ class Readout(Symbol):
         :param notation: Number notation format (optional)
         :param precision: Decimal precision (optional)
         :param averaging_window: Averaging window size (optional)
-        :param stale_timeout: Timeout for stale data in milliseconds (optional)
+        :param stale_timeout: Timeout for stale data in seconds (optional)
         :param enumeration: Name of the enumeration whose entries name the number. The
             symbol then has no notation, precision, or averaging window.
         """

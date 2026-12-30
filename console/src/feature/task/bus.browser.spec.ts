@@ -362,7 +362,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, createDevice }) => {
   it("should remove the empty message that a new target made when it sends a new message of another format", async () => {
     const { key } = await renderWrite();
     await addTarget();
-    await pickNewMessage("Message 1", "New text message");
+    await pickNewMessage("Message 1", "Create text message");
     await waitFor(async () => {
       const [target] = await retrieveTargets(key);
       const { messages } = await client.icds.retrieve(target.icd);

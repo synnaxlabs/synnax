@@ -24,7 +24,7 @@ const STALE_CHANNEL_HELP =
   "This field no longer fits the data type of its channel. Deploy changes the data type.";
 
 const OTHER_KIND_HELP =
-  "This field no longer fits the data type of its channel. Pick another channel or New channel.";
+  "This field no longer fits the data type of its channel. Pick another channel or Create channel.";
 
 const STALE_DATA_TYPE_HELP =
   "This field no longer fits this data type. Deploy uses the default data type.";
@@ -33,7 +33,7 @@ const STALE_SCALE_HELP =
   "This field no longer holds numbers, so it cannot take a scale.";
 
 const VIRTUAL_HELP =
-  "This is a virtual channel, so its values are not saved. Pick New channel to save them.";
+  "This is a virtual channel, so its values are not saved. Pick Create channel to save them.";
 
 /** @returns the scale that a task reads the field through, if the field takes one. */
 const scaleOf = (

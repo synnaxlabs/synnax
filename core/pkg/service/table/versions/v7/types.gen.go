@@ -669,6 +669,13 @@ type Table struct {
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Gridlines is when the table shows the thin lines between its cells.
 	Gridlines Gridlines `json:"gridlines" msgpack:"gridlines"`
+	// FrozenRow is the key of the last row that stays in view while the other rows
+	// scroll. The rows above it stay too. Absent, or the key of no row, keeps none.
+	FrozenRow *string `json:"frozen_row,omitzero" msgpack:"frozen_row,omitempty"`
+	// FrozenColumn is the key of the last column that stays in view while the other
+	// columns scroll. The columns to the left of it stay too. Absent, or the key of no
+	// column, keeps none.
+	FrozenColumn *string `json:"frozen_column,omitzero" msgpack:"frozen_column,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -701,6 +708,12 @@ func (t Table) Validate() error {
 	v := validate.New()
 	v.Ternaryf("gridlines", !t.Gridlines.IsValid(), "invalid gridlines: %v", t.Gridlines)
 	v.NotEmptyString("name", t.Name)
+	if t.FrozenRow != nil {
+		v.NotEmptyString("frozen_row", *t.FrozenRow)
+	}
+	if t.FrozenColumn != nil {
+		v.NotEmptyString("frozen_column", *t.FrozenColumn)
+	}
 	for i := range t.Rows {
 		v.Exec(func() error { return validate.PathedError(t.Rows[i].Validate(), "rows", strconv.Itoa(i)) })
 	}

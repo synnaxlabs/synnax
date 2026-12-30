@@ -1315,7 +1315,7 @@ describe("MQTT read form", () => {
         screen.queryByRole("button", { name: selectOf("Messages that have /alarm") }),
       ).toBeNull();
       fireEvent.click(select);
-      await screen.findByRole("option", { name: "New message" });
+      await screen.findByRole("option", { name: "Create message" });
       expect(
         screen.queryByRole("option", { name: `any code of ${ic.name}` }),
       ).toBeNull();
@@ -1368,7 +1368,7 @@ describe("MQTT read form", () => {
       });
       expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
       fireEvent.click(select);
-      await screen.findByRole("option", { name: "New message" });
+      await screen.findByRole("option", { name: "Create message" });
       expect(screen.queryByRole("option", { name: `type x of ${ic.name}` })).toBeNull();
     });
 
@@ -1418,7 +1418,7 @@ describe("MQTT read form", () => {
       });
       expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
       fireEvent.click(select);
-      await screen.findByRole("option", { name: "New message" });
+      await screen.findByRole("option", { name: "Create message" });
       expect(
         screen.queryByRole("option", { name: `string time of ${ic.name}` }),
       ).toBeNull();
@@ -1749,14 +1749,14 @@ describe("MQTT read form", () => {
       await expectOnePressure(entry, draft.key);
     });
 
-    it("should make a new message for a new topic when the user picks New message", async () => {
+    it("should make a new message for a new topic when the user picks Create message", async () => {
       const { entry } = await createHeld();
       const { dev, draft } = await renderRead({ entries: [entry] });
       const dialog = await openPump(dev.rack, createPumpShape("temperature"));
       fireEvent.click(
         await dialog.findByRole("checkbox", { name: "Record temperature" }),
       );
-      await pickMessage(SELECT, "New message");
+      await pickMessage(SELECT, "Create message");
       await waitFor(() =>
         expect(screen.getByRole("button", { name: SELECT }).textContent).toBe(
           "New message",
@@ -4258,7 +4258,7 @@ describe("MQTT read form", () => {
       });
       const { draft } = await renderRead({ entries: [entry] });
       await openTopic();
-      await pickNewMessage(TOPIC, "New JSON message");
+      await pickNewMessage(TOPIC, "Create JSON message");
       const created = await waitFor(async () => {
         const { messages } = await client.icds.retrieve({ key: entry.icd });
         expect(messages).toHaveLength(2);
@@ -4277,8 +4277,11 @@ describe("MQTT read form", () => {
     });
 
     it.each([
-      ["New text message", { format: "text", delimiter: ",", prefix: "", fields: [] }],
-      ["New binary message", { format: "binary", fields: [] }],
+      [
+        "Create text message",
+        { format: "text", delimiter: ",", prefix: "", fields: [] },
+      ],
+      ["Create binary message", { format: "binary", fields: [] }],
     ] as const)("should read an empty message from %s", async (item, payload) => {
       const entry = await createEntry({
         fields: [createField("temperature", "float")],
@@ -4296,7 +4299,7 @@ describe("MQTT read form", () => {
     it("should delete a message with no fields that the task made when a new message replaces it", async () => {
       const { draft } = await renderRead();
       const entry = await addTopic(draft.key, TOPIC);
-      await pickNewMessage(TOPIC, "New JSON message");
+      await pickNewMessage(TOPIC, "Create JSON message");
       await waitFor(async () => {
         const keys = await messageKeys(entry.icd);
         expect(keys).toHaveLength(1);

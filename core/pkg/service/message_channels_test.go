@@ -595,7 +595,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
 			return err
 		})).To(MatchError("config.entries.0.channel: channel " + held.Name +
-			" holds boolean, but tag flow needs float64. Pick another channel or New " +
+			" holds boolean, but tag flow needs float64. Pick another channel or Create " +
 			"channel, then deploy the task: validation error"))
 		held.DataType = telem.BooleanT
 		Expect(retrieve(ctx, held.Key())).To(Equal(held))
@@ -666,7 +666,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 			})).To(MatchError(And(
 				HavePrefix("config.targets.0.message.bindings.0.channel: "),
 				ContainSubstring("holds int64, but field level of message Set"),
-				ContainSubstring("needs float64. Pick another channel or New channel"),
+				ContainSubstring("needs float64. Pick another channel or Create channel"),
 			)))
 			Expect(retrieve(ctx, held.Key())).To(Equal(held))
 		},

@@ -154,6 +154,9 @@ Type enum {
     retention_rule   = "retention_rule" {
         @doc value "identifies a retention rule."
     }
+    text_style       = "text_style" {
+        @doc value "identifies a text style."
+    }
 
     @doc value           "is the type of the resource."
     @pb legacy_numbers

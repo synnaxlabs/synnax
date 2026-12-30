@@ -302,7 +302,7 @@ describe("ICD.Entries", () => {
   it("should make an entry read a new message of another format", async () => {
     const { key, device } = await renderEntries();
     const item = await addEntry(device);
-    await pickNewMessage("Message 1", "New text message");
+    await pickNewMessage("Message 1", "Create text message");
     await within(item).findByText("TEXT");
     await waitFor(async () => {
       const [entry] = await retrieveEntries(key);
@@ -376,9 +376,9 @@ describe("ICD.Entries", () => {
     fireEvent.click(await findDialogTriggerByText("Message 1"));
     const dialogs = await screen.findAllByRole("dialog");
     const dialog = within(dialogs[dialogs.length - 1]);
-    await dialog.findByRole("option", { name: "New binary message" });
-    expect(dialog.queryByRole("option", { name: "New text message" })).toBeNull();
-    expect(dialog.queryByRole("option", { name: "New JSON message" })).toBeNull();
+    await dialog.findByRole("option", { name: "Create binary message" });
+    expect(dialog.queryByRole("option", { name: "Create text message" })).toBeNull();
+    expect(dialog.queryByRole("option", { name: "Create JSON message" })).toBeNull();
   });
 
   it("should offer every format to an entry when the other entries are off", async () => {
@@ -393,7 +393,7 @@ describe("ICD.Entries", () => {
     fireEvent.click(await findDialogTriggerByText("Message 1"));
     const dialogs = await screen.findAllByRole("dialog");
     await within(dialogs[dialogs.length - 1]).findByRole("option", {
-      name: "New text message",
+      name: "Create text message",
     });
   });
 
