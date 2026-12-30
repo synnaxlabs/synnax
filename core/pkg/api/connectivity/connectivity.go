@@ -44,7 +44,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Identity cluster.Identity
-	// Core reads the name of the Core.
+	// Core reads the name of the Core and the key of its store.
 	//
 	// [REQUIRED]
 	Core *core.Service
@@ -134,6 +134,10 @@ type CheckResponse struct {
 	// Name is the name of the Core. It is left out when nobody has given it one, and
 	// when the Core cannot read it.
 	Name string `json:"name,omitempty"`
+	// Store is the key of the store that holds the samples of the Core. A Core that
+	// starts without its samples, such as one that was rebuilt from a backup, has a new
+	// one.
+	Store string `json:"store"`
 	// License is the state of the Core's license.
 	License license.State `json:"license"`
 	// ReplayableRoutes are the routes that a client can safely send again after a
@@ -161,6 +165,7 @@ func (s *Service) Check(ctx context.Context, req CheckRequest) (CheckResponse, e
 		NodeKey:        s.identity.HostKey,
 		NodeTime:       telem.Now(),
 		Name:           name,
+		Store:          s.core.Store(),
 		License:        s.license.Retrieve().State,
 		ReplayableHash: s.replay.hash,
 	}

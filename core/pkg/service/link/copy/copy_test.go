@@ -339,6 +339,47 @@ var _ = Describe("Copy", func() {
 	})
 	everything := func() linkcopy.Config { return wholeCore(line) }
 
+	It("Should copy again what the other Core lost when it was rebuilt", func(
+		ctx SpecContext,
+	) {
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		cfg := wholeCore(through)
+		keys := here.channels(ctx, nil, "p_01", "p_02", "p_03")
+		here.store(ctx, keys, 1, 2)
+		t := here.newTask(ctx, "Copy", cfg)
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 2)
+		deleteThere := func(key channel.Key, message string) {
+			GinkgoHelper()
+			// The other Core refuses the delete while the task writes to the copy.
+			stop()
+			deleteChannel(ctx, other, MustSucceed(here.copyOf(ctx, other, key)).Key())
+			stop = here.start(ctx, t)
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Message", message))
+		}
+		deleteThere(keys[0], "1 channel was deleted on Lab")
+		backup := other.Backup(ctx)
+		deleteThere(keys[1], "2 channels were deleted on Lab")
+		added := here.channels(ctx, nil, "p_04")
+		here.store(ctx, added, 3)
+		here.arrive(ctx, other, added, 3)
+
+		proxy.Cut()
+		other = testutil.ServeRebuilt(ctx, "Lab", backup)
+		proxy.LeadTo(other)
+		proxy.Restore()
+		here.arrive(ctx, other, keys[1:], 1, 2)
+		here.arrive(ctx, other, added, 3)
+		Expect(here.copyOf(ctx, other, keys[0])).Error().
+			To(MatchError(query.ErrNotFound))
+		Eventually(here.statusOf).WithArguments(ctx, t).
+			WithTimeout(10 * time.Second).
+			Should(HaveField("Message", "1 channel was deleted on Lab"))
+		stop()
+	})
+
 	It("Should write no channel there when nothing changed here", func(
 		ctx SpecContext,
 	) {

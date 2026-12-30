@@ -338,11 +338,11 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 		Core: remote.NewCore(f.cfg.Link, cfg.Link), here: f.cfg.ClusterKey,
 	}
 	defer there.Close()
-	cluster, err := there.ClusterKey(ctx)
+	id, err := there.Identity(ctx)
 	if err != nil {
 		return Plan{}, err
 	}
-	if cluster == there.here {
+	if id.ClusterKey == there.here {
 		return Plan{}, errSelf
 	}
 	copies, err := there.copies(ctx)
@@ -357,8 +357,10 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 		return Plan{}, err
 	}
 	unknown := p.here
-	if known, ok := f.progress.find(cluster); ok {
-		if p.paired, unknown, err = known.next(ctx, cfg.Link, p.here); err != nil {
+	if known, ok := f.progress.find(id.ClusterKey); ok {
+		if p.paired, unknown, err = known.next(
+			ctx, cfg.Link, p.here, id.Store, copies,
+		); err != nil {
 			return Plan{}, err
 		}
 	}

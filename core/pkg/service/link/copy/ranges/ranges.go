@@ -212,8 +212,8 @@ func (r *Registry) load(ctx context.Context, key status.Key) error {
 type Target struct {
 	// Core calls the other Core. The caller of Start closes it.
 	Core *remote.Core
-	// ClusterKey is the cluster key of the other Core.
-	ClusterKey uuid.UUID
+	// Identity is that of the other Core.
+	Identity remote.Identity
 	// Name is the name of the other Core.
 	Name string
 	// Task is the task that copies.
@@ -228,7 +228,7 @@ type Target struct {
 // left. A Core must have one Start at a time. What fails goes in the status of the
 // progress, and Start tries again by itself.
 func (r *Registry) Start(ctx context.Context, t Target) (stop func()) {
-	p := r.at(t.ClusterKey)
+	p := r.at(t.Identity.ClusterKey)
 	for _, other := range r.all() {
 		if other != p {
 			other.end(t.Task.Key)

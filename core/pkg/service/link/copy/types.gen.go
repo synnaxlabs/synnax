@@ -84,6 +84,10 @@ type Details struct {
 	Task task.Key `json:"task" msgpack:"task"`
 	// Link is the key of the link by which the task reached that Core.
 	Link link.Key `json:"link" msgpack:"link"`
+	// Store is the key of the store that held the samples of the other Core. That Core
+	// has a new one, without the samples of the progress, after it was rebuilt from a
+	// backup.
+	Store string `json:"store" msgpack:"store"`
 	// Start is the time from which on every sample to copy is sent or in the fills.
 	Start telem.TimeStamp `json:"start" msgpack:"start"`
 	// Positions holds how far each channel is copied. A channel that the task no longer

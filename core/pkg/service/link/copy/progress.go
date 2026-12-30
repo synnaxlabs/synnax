@@ -399,34 +399,56 @@ func (p *progress) release(ctx context.Context, key task.Key) error {
 	return nil
 }
 
-// know drops the channels that this Core no longer has, and returns those of here that
-// the progress does not hold.
-func (p *progress) know(here []copied, stored set.Set[channel.Key]) []copied {
+// know drops the channels that this Core no longer has, and those that the other Core
+// lost, which now has store and copies. It returns the channels of here that the
+// progress does not hold.
+func (p *progress) know(
+	here []copied,
+	stored set.Set[channel.Key],
+	store string,
+	copies map[channel.Key]thereChannel,
+) []copied {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	maps.DeleteFunc(p.positions, func(key channel.Key, _ telem.TimeStamp) bool {
-		return !stored.Contains(key)
+		return !stored.Contains(key) || p.isLostLocked(key, store, copies)
 	})
+	p.status.Details.Store = store
 	p.trackLocked()
-	copies := set.New(lo.Map(here, func(c copied, _ int) channel.Key {
+	copied := set.New(lo.Map(here, func(c copied, _ int) channel.Key {
 		return c.Key()
 	})...)
 	clear(p.left)
 	for key := range p.positions {
-		if !copies.Contains(key) {
+		if !copied.Contains(key) {
 			p.left.Add(key)
 		}
 	}
-	return p.unknownLocked(here)
+	return p.unknownLocked(here, store, copies)
+}
+
+// isLostLocked reports whether the other Core, which now has store and copies, lost the
+// samples of the channel with key, and maybe its copy, when it was rebuilt. A copy that
+// a person deleted there before is not lost. p.mu must be held.
+func (p *progress) isLostLocked(
+	key channel.Key,
+	store string,
+	copies map[channel.Key]thereChannel,
+) bool {
+	return p.status.Details.Store != store &&
+		(!p.deleted.Contains(key) || lo.HasKey(copies, key))
 }
 
 // next returns the pairs of projects, and the channels of here that the progress does
-// not hold, as the next start of a task that uses the link with key finds them. A start
-// forgets a progress whose status is gone, and that of a task that copies no more.
+// not hold, as the next start of a task that uses the link with key finds them. The
+// other Core now has store and copies. A start forgets a progress whose status is gone,
+// and that of a task that copies no more.
 func (p *progress) next(
 	ctx context.Context,
 	key link.Key,
 	here []copied,
+	store string,
+	copies map[channel.Key]thereChannel,
 ) (map[project.Key]project.Key, []copied, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -434,22 +456,27 @@ func (p *progress) next(
 	if err != nil {
 		return nil, nil, err
 	}
-	_, cfg, copies, err := p.taskLocked(ctx, p.cfg.DB)
+	_, cfg, works, err := p.taskLocked(ctx, p.cfg.DB)
 	if err != nil {
 		return nil, nil, err
 	}
-	if p.stored && !held || !copies && cfg.Link != key {
+	if p.stored && !held || !works && cfg.Link != key {
 		return nil, here, nil
 	}
-	return toPairs(p.status.Details.Projects), p.unknownLocked(here), nil
+	return toPairs(p.status.Details.Projects),
+		p.unknownLocked(here, store, copies), nil
 }
 
-// unknownLocked returns the channels of here that the progress does not hold. p.mu must
-// be held.
-func (p *progress) unknownLocked(here []copied) []copied {
-	return lo.Reject(here, func(c copied, _ int) bool {
-		_, ok := p.positions[c.Key()]
-		return ok
+// unknownLocked returns the channels of here that the progress does not hold, or that
+// the other Core lost, which now has store and copies. p.mu must be held.
+func (p *progress) unknownLocked(
+	here []copied,
+	store string,
+	copies map[channel.Key]thereChannel,
+) []copied {
+	return lo.Filter(here, func(c copied, _ int) bool {
+		return !lo.HasKey(p.positions, c.Key()) ||
+			p.isLostLocked(c.Key(), store, copies)
 	})
 }
 

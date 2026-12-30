@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"sync/atomic"
 	"time"
-	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -44,7 +43,7 @@ const (
 
 var (
 	// errChanged ends the copy when it must start again: the link leads to another Core
-	// than before, or the sources name other channels.
+	// than before, that Core was rebuilt, or the sources name other channels.
 	errChanged = errors.New("the target or the channels of the copy changed")
 	errSelf    = refuse(
 		"The link leads back to this Core, so the task copies nothing. " +
@@ -169,7 +168,7 @@ func (t *copyTask) onCommit(_ context.Context, c gorp.Commit) {
 // target is the Core that a copyTask copies to.
 type target struct {
 	name     string
-	cluster  uuid.UUID
+	id       remote.Identity
 	progress *progress
 	// placement is what the start did on the other Core. Its layout is not kept.
 	*placement
@@ -244,7 +243,7 @@ func (t *copyTask) copyRanges(
 	to target,
 ) (stop func()) {
 	return t.ranges.Start(ctx, ranges.Target{
-		Core: there.Core, ClusterKey: to.cluster, Name: to.name, Task: t.task,
+		Core: there.Core, Identity: to.id, Name: to.name, Task: t.task,
 		Link: t.cfg.Link, From: t.cfg.From,
 	})
 }
@@ -283,16 +282,16 @@ func (t *copyTask) prepare(
 	there *there,
 	name string,
 ) (target, error) {
-	cluster, err := there.ClusterKey(ctx)
+	id, err := there.Identity(ctx)
 	if err != nil {
 		return target{}, err
 	}
-	if cluster == there.here {
+	if id.ClusterKey == there.here {
 		return target{}, errSelf
 	}
-	to := target{name: name, cluster: cluster}
+	to := target{name: name, id: id}
 	if to.progress, err = t.progress.claim(
-		ctx, cluster, t.task, t.cfg, name,
+		ctx, id.ClusterKey, t.task, t.cfg, name,
 	); err != nil {
 		return target{}, err
 	}
@@ -305,7 +304,7 @@ func (t *copyTask) prepare(
 		return target{}, err
 	}
 	p.paired = to.progress.pairs()
-	unknown := to.progress.know(p.here, p.stored)
+	unknown := to.progress.know(p.here, p.stored, id.Store, copies)
 	if err = there.plan(ctx, p, copies, unknown); err != nil {
 		return target{}, err
 	}
@@ -329,17 +328,17 @@ func (t *copyTask) prepare(
 }
 
 // copiesOf returns the copies that the Core of to holds now. It returns errChanged when
-// the link leads to another Core.
+// the link leads to another Core, or that Core was rebuilt.
 func (t *copyTask) copiesOf(
 	ctx context.Context,
 	there *there,
 	to target,
 ) (map[channel.Key]writer.Copy, error) {
-	cluster, err := there.ClusterKey(ctx)
+	id, err := there.Identity(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if cluster != to.cluster {
+	if id != to.id {
 		return nil, errChanged
 	}
 	held, err := there.copies(ctx)
@@ -455,7 +454,7 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 			Message: message, Description: description,
 		}.Degraded())
 	}
-	refused := t.ranges.Refused(to.cluster)
+	refused := t.ranges.Refused(to.id.ClusterKey)
 	switch deleted := to.progress.deletedThere(); {
 	case s.Err != nil:
 		t.reportFailure(ctx, to.name, s.Err)

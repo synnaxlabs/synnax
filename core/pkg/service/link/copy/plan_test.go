@@ -249,6 +249,26 @@ var _ = Describe("Plan", func() {
 		Expect(pathOf(ctx, p01)).To(Equal("Engine 1.2.Tanks.p_01"))
 	})
 
+	It("Should plan the copies that a Core lost when it was rebuilt", func(
+		ctx SpecContext,
+	) {
+		backup := other.Backup(ctx)
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		cfg := wholeCore(through)
+		first := MustSucceed(here.factory.Plan(ctx, cfg))
+		stop := here.start(ctx, here.newTask(ctx, "Copy", cfg))
+		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+		stop()
+		Expect(here.factory.Plan(ctx, cfg)).ToNot(Equal(first))
+		proxy.Cut()
+		other = testutil.ServeRebuilt(ctx, "Lab", backup)
+		proxy.LeadTo(other)
+		proxy.Restore()
+		Eventually(here.factory.Plan).WithArguments(ctx, cfg).
+			WithTimeout(20 * time.Second).
+			Should(Equal(first))
+	})
+
 	It("Should refuse a second pair of one project", func(ctx SpecContext) {
 		cfg := wholeCore(line)
 		cfg.Projects = []linkcopy.ProjectPair{

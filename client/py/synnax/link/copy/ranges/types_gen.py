@@ -24,6 +24,9 @@ class Details(BaseModel):
     Attributes:
         task: Is the key of the task that copies to the other Core.
         link: Is the key of the link by which the task reached that Core.
+        store: Is the key of the store that held the samples of the other Core. That
+            Core has a new one, and can lack ranges of the progress, after it was
+            rebuilt from a backup.
         start: Is the time before which a range must have ended to stay here.
         walked: Is the last range of the first walk, which goes in the order of the
             keys. Each range up to it that ends after start is on the other Core or in
@@ -39,6 +42,7 @@ class Details(BaseModel):
 
     task: task_.Key
     link: types_gen.Key
+    store: str
     start: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     walked: ranger.Key | None = None
     sent: list[ranger.Key] = Field(default_factory=list)

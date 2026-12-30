@@ -160,6 +160,12 @@ const detailsZSchema = z.object({
   task: task.keyZ,
   /** link is the key of the link by which the task reached that Core. */
   link: link.keyZ,
+  /**
+   * store is the key of the store that held the samples of the other Core. That Core
+   * has a new one, without the samples of the progress, after it was rebuilt from a
+   * backup.
+   */
+  store: z.string(),
   /** start is the time from which on every sample to copy is sent or in the fills. */
   start: telem.timeStampZ,
   /**

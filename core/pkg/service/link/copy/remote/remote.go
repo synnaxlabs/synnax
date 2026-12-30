@@ -101,11 +101,20 @@ func (c *Core) Stream[RQ, RS freighter.Payload](
 	return stream, err
 }
 
-// ClusterKey returns the cluster key of the Core. A new route of the link can lead to
-// another Core, so ask again after each failed call.
-func (c *Core) ClusterKey(ctx context.Context) (uuid.UUID, error) {
-	res, err := c.Send[struct{}, struct {
-		ClusterKey uuid.UUID `json:"cluster_key"`
-	}](ctx, "/api/v1/connectivity/check", struct{}{})
-	return res.ClusterKey, err
+// Identity tells a Core from every other one, and from itself without its samples.
+type Identity struct {
+	// ClusterKey is the cluster key of the Core. A Core that is rebuilt from a backup
+	// keeps it.
+	ClusterKey uuid.UUID `json:"cluster_key"`
+	// Store is the key of the store that holds the samples of the Core. A Core that is
+	// rebuilt from a backup has a new one.
+	Store string `json:"store"`
+}
+
+// Identity returns the identity of the Core. A new route of the link can lead to
+// another Core, and a Core can be rebuilt, so ask again after each failed call.
+func (c *Core) Identity(ctx context.Context) (Identity, error) {
+	return c.Send[struct{}, Identity](
+		ctx, "/api/v1/connectivity/check", struct{}{},
+	)
 }

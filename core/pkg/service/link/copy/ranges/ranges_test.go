@@ -108,19 +108,21 @@ func (b *bench) deleteTask(ctx context.Context) {
 // start copies the ranges that ended after from until stop.
 func (b *bench) start(ctx context.Context, from telem.TimeStamp) (stop func()) {
 	GinkgoHelper()
-	return b.startTo(ctx, b.there.ClusterKey, from)
+	return b.startTo(ctx, remote.Identity{
+		ClusterKey: b.there.ClusterKey, Store: b.there.Core.Store(),
+	}, from)
 }
 
 func (b *bench) startTo(
 	ctx context.Context,
-	cluster uuid.UUID,
+	id remote.Identity,
 	from telem.TimeStamp,
 ) (stop func()) {
 	GinkgoHelper()
 	core := remote.NewCore(b.here.Link, b.link)
 	// The ctx of a spec ends before its cleanups, and a task outlives neither.
 	end := b.registry.Start(context.WithoutCancel(ctx), ranges.Target{
-		Core: core, ClusterKey: cluster, Name: "Lab", Task: b.task, Link: b.link,
+		Core: core, Identity: id, Name: "Lab", Task: b.task, Link: b.link,
 		From: from,
 	})
 	stop = sync.OnceFunc(func() {
@@ -856,6 +858,42 @@ var _ = Describe("Ranges", func() {
 				b.forgotten(ctx)
 			},
 		)
+		It("Should make again what a Core lost that was rebuilt from a backup", func(
+			ctx SpecContext,
+		) {
+			kept := createRange(ctx, b.here, ranger.Range{Name: "Kept"})
+			b.settled(ctx)
+			b.held(ctx, kept.Key)
+			backup := b.there.Backup(ctx)
+			lost := createRange(ctx, b.here, ranger.Range{Name: "Lost"})
+			edit(ctx, b.here, kept.Key, "name", "Renamed")
+			b.held(ctx, lost.Key)
+			b.settled(ctx)
+			b.proxy.Cut()
+			b.there = testutil.ServeRebuilt(ctx, "Lab", backup)
+			b.proxy.LeadTo(b.there)
+			b.proxy.Restore()
+
+			By("Sending nothing to it before the task starts again")
+			late := createRange(ctx, b.here, ranger.Range{Name: "Late"})
+			Eventually(func() (string, error) {
+				s, err := b.progress(ctx)
+				return s.Description, err
+			}).WithTimeout(arrival).
+				Should(ContainSubstring("the Core that answers this link changed"))
+			Expect(find(ctx, b.there, late.Key)).
+				Error().To(MatchError(query.ErrNotFound))
+
+			By("Making the ranges after")
+			stop()
+			b.start(ctx, 0)
+			b.held(ctx, lost.Key)
+			b.held(ctx, late.Key)
+			b.settled(ctx)
+			Expect(find(ctx, b.there, kept.Key)).To(HaveField("Name", "Renamed"))
+			Expect(b.progress(ctx)).
+				To(HaveField("Details.Store", b.there.Core.Store()))
+		})
 		It("Should start again for another task, with what was deleted there", func(
 			ctx SpecContext,
 		) {
@@ -881,7 +919,7 @@ var _ = Describe("Ranges", func() {
 		)
 		It("Should end when its task copies to another Core", func(ctx SpecContext) {
 			stop()
-			b.startTo(ctx, uuid.New(), 0)
+			b.startTo(ctx, remote.Identity{ClusterKey: uuid.New()}, 0)
 			b.forgotten(ctx)
 		})
 		It("Should save many changes about once a second", func(ctx SpecContext) {
@@ -1052,7 +1090,7 @@ var _ = Describe("Ranges", func() {
 			func(ctx SpecContext) {
 				r := createRange(ctx, b.here, ranger.Range{Name: "Hot fire"})
 				expected := uuid.New()
-				b.startTo(ctx, expected, 0)
+				b.startTo(ctx, remote.Identity{ClusterKey: expected}, 0)
 				Eventually(func() (string, error) {
 					var s status.Status[ranges.Details]
 					err := b.here.Status.NewRetrieve[ranges.Details]().
@@ -1061,7 +1099,7 @@ var _ = Describe("Ranges", func() {
 						Exec(ctx, b.here.DB)
 					return s.Description, err
 				}).WithTimeout(arrival).
-					Should(ContainSubstring("another Core answers this link now"))
+					Should(ContainSubstring("the Core that answers this link changed"))
 				Expect(find(ctx, b.there, r.Key)).
 					Error().To(MatchError(query.ErrNotFound))
 			},

@@ -58,6 +58,7 @@ type progress struct {
 	// task is the zero key while no task copies to the other Core.
 	task           task.Key
 	link           link.Key
+	store          string
 	start          telem.TimeStamp
 	walked         *ranger.Key
 	sent           set.Set[ranger.Key]
@@ -92,7 +93,8 @@ func newProgress(cfg Config, there uuid.UUID, saves chan struct{}) *progress {
 // load replaces the progress with the saved one.
 func (p *progress) load(s status.Status[Details]) {
 	d := s.Details
-	p.task, p.link, p.start, p.walked = d.Task, d.Link, d.Start, d.Walked
+	p.task, p.link, p.store = d.Task, d.Link, d.Store
+	p.start, p.walked = d.Start, d.Walked
 	p.sent, p.added = set.New(d.Sent...), set.New(d.Added...)
 	p.changed = set.New(d.Changed...)
 	p.taskName, p.name = s.Name, strings.TrimPrefix(s.Message, messagePrefix)
@@ -103,7 +105,8 @@ func (p *progress) load(s status.Status[Details]) {
 
 // forgetLocked makes the progress hold nothing. p.mu must be held.
 func (p *progress) forgetLocked() {
-	p.task, p.link, p.start, p.walked = task.Key{}, link.Key{}, 0, nil
+	p.task, p.link, p.store = task.Key{}, link.Key{}, ""
+	p.start, p.walked = 0, nil
 	p.sent, p.added = make(set.Set[ranger.Key]), make(set.Set[ranger.Key])
 	p.changed = make(set.Set[ranger.Key])
 	p.doubted, p.refused = make(set.Set[ranger.Key]), make(map[ranger.Key]refusal)
@@ -187,7 +190,8 @@ func (p *progress) drop(key ranger.Key) {
 }
 
 // claim makes the task of t that of the progress. The progress starts again from
-// nothing when a person deleted its status, and when it is that of another task.
+// nothing when a person deleted its status, when it is that of another task, and when
+// the other Core was rebuilt.
 func (p *progress) claim(ctx context.Context, t Target) error {
 	p.saveMu.Lock()
 	defer p.saveMu.Unlock()
@@ -214,7 +218,7 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !held || p.task != t.Task.Key {
+	if !held || p.task != t.Task.Key || p.store != t.Identity.Store {
 		p.forgetLocked()
 		p.stored = p.stored && held
 	}
@@ -228,7 +232,8 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	}
 	clear(p.refused)
 	clear(p.doubted)
-	p.task, p.link, p.start = t.Task.Key, t.Link, t.From
+	p.task, p.link, p.store = t.Task.Key, t.Link, t.Identity.Store
+	p.start = t.From
 	p.taskName, p.name, p.problem = t.Task.Name, t.Name, ""
 	p.working = true
 	p.markLocked()
@@ -548,8 +553,14 @@ func (p *progress) statusLocked() status.Status[Details] {
 		Description: p.describeLocked(len(added), len(changed)),
 		Time:        telem.Now(),
 		Details: Details{
-			Task: p.task, Link: p.link, Start: p.start, Walked: p.walked,
-			Sent: p.sent.Slice(), Added: added.Slice(), Changed: changed.Slice(),
+			Task:    p.task,
+			Link:    p.link,
+			Store:   p.store,
+			Start:   p.start,
+			Walked:  p.walked,
+			Sent:    p.sent.Slice(),
+			Added:   added.Slice(),
+			Changed: changed.Slice(),
 		},
 	}
 	if p.problem != "" || len(p.refused) > 0 {
