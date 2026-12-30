@@ -11,7 +11,6 @@ import type { icd, scale } from "@synnaxlabs/client";
 import { DataType, payload } from "@synnaxlabs/x";
 
 import type { Field } from "@/platform/icd/read";
-import { Scale } from "@/platform/scale";
 
 /** The data type of the channel that a field of each kind takes by default. */
 const DEFAULT_DATA_TYPES: Record<payload.Kind, string> = {
@@ -81,16 +80,16 @@ export const takesScale = (field: Field): boolean => {
  * value writes to a channel of its kind. A number or a boolean also writes to a float,
  * and an unsigned number or a boolean to any integer. A scaled field writes only to a
  * float, and a binary field only to an integer that holds its bits.
- * @param through - The scale that the read puts the values through, if any. It gives a
- * number, which writes to a channel of any number type.
+ * @param through - The scale that the read puts the values through, if any. Such a
+ * value writes only to a float.
  */
 export const converts = (
   field: Field,
   dataType: string,
   through?: scale.Key,
 ): boolean => {
-  if (through != null) return takesScale(field) && Scale.holdsScaled(dataType);
   const to = payload.kindOf(dataType);
+  if (through != null) return takesScale(field) && to === "float";
   if (to == null || (isScaled(field) && to !== "float")) return false;
   const kind = valueKind(field);
   if (to !== kind && !widens(kind, to)) return false;
@@ -124,12 +123,3 @@ export const defaultDataType = (field: Field, through?: scale.Key): string =>
   through != null || isScaled(field)
     ? DataType.FLOAT64.toString()
     : DEFAULT_DATA_TYPES[valueKind(field)];
-
-/**
- * @returns the data type of the channel that deploying creates for a binding of field.
- * A binding with an empty or absent data type takes the default of field.
- */
-export const bindingDataType = (
-  { dataType = "", scale: through }: { dataType?: string; scale?: scale.Key },
-  field: Field,
-): string => (dataType === "" ? defaultDataType(field, through) : dataType);

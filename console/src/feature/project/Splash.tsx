@@ -158,7 +158,7 @@ export const Splash = (props: SplashProps): ReactElement => {
           )}
           {hasCreatePermission && (
             <Button.CreateListItem size="large" onClick={() => openCreate()}>
-              New project
+              Create project
             </Button.CreateListItem>
           )}
         </Flex.Box>

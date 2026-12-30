@@ -30,6 +30,7 @@ from console.scales import ScaleClient
 from console.secrets import CertificateClient, SecretClient
 from console.statuses import StatusesClient
 from console.tasks import TaskClient
+from console.text_styles import TextStyleClient
 
 
 class Console:
@@ -58,6 +59,7 @@ class Console:
     secrets: SecretClient
     statuses: StatusesClient
     tasks: TaskClient
+    text_styles: TextStyleClient
     project: ProjectClient
     pages: PagesClient
     panels: PanelsClient
@@ -85,6 +87,7 @@ class Console:
         self.ranges = RangesClient(self.layout)
         self.statuses = StatusesClient(self.layout)
         self.tasks = TaskClient(self.layout)
+        self.text_styles = TextStyleClient(layout=self.layout, client=self.client)
 
     def screenshot(self, name: str | None = None) -> None:
         """Take a screenshot of the entire console page."""

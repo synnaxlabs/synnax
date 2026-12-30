@@ -134,15 +134,11 @@ static int32_t get_rtd_type(const std::string &type) {
 struct ExcitationConfig {
     const int32_t source;
     const double val;
-    const double min_val_for_excitation; // optional
-    const double max_val_for_excitation; // optional
-    const bool32 use_excit_for_scaling; // optional
+    const bool32 use_excit_for_scaling;
 
     explicit ExcitationConfig(const ::synnax::ni::CurrentExcitation &e):
         source(get_excitation_src(e.current_excit_source)),
         val(e.current_excit_val),
-        min_val_for_excitation(0),
-        max_val_for_excitation(0),
         use_excit_for_scaling(0) {}
 
     explicit ExcitationConfig(
@@ -151,8 +147,6 @@ struct ExcitationConfig {
     ):
         source(get_excitation_src(e.voltage_excit_source)),
         val(e.voltage_excit_val),
-        min_val_for_excitation(0),
-        max_val_for_excitation(0),
         use_excit_for_scaling(use_excit_for_scaling ? 1 : 0) {}
 };
 
@@ -833,13 +827,24 @@ inline x::errors::Error apply(
     );
 }
 
+/// @returns the physical channel of an analog output on its device, such as "ao0".
+inline std::string location(const ::synnax::ni::BaseAOChannel &ch) {
+    return "ao" + std::to_string(ch.port);
+}
+
+/// @returns the physical channel of a digital output on its device, such as
+/// "port0/line3".
+inline std::string location(const ::synnax::ni::DOChannel &ch) {
+    return "port" + std::to_string(ch.port) + "/line" + std::to_string(ch.line);
+}
+
 inline x::errors::Error apply(
     const ::synnax::ni::AOCurrentChannel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     return dmx->CreateAOCurrentChan(
@@ -859,7 +864,7 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     const auto amplitude = ch.amplitude;
     const auto frequency = ch.frequency;
     const auto offset = ch.offset;
@@ -881,7 +886,7 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     return dmx->CreateAOVoltageChan(
@@ -928,13 +933,14 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_AInputTerm, terminal_a);
-    if (err) return err;
-
-    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_BInputTerm, terminal_b);
-    if (err) return err;
-
-    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_ZInputTerm, terminal_z);
+    return set_terminals(
+        dmx,
+        task_handle,
+        ctx,
+        {{DAQmx_CI_Encoder_AInputTerm, terminal_a},
+         {DAQmx_CI_Encoder_BInputTerm, terminal_b},
+         {DAQmx_CI_Encoder_ZInputTerm, terminal_z}}
+    );
 }
 
 inline x::errors::Error apply(
@@ -1090,13 +1096,14 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_AInputTerm, terminal_a);
-    if (err) return err;
-
-    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_BInputTerm, terminal_b);
-    if (err) return err;
-
-    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_ZInputTerm, terminal_z);
+    return set_terminals(
+        dmx,
+        task_handle,
+        ctx,
+        {{DAQmx_CI_Encoder_AInputTerm, terminal_a},
+         {DAQmx_CI_Encoder_BInputTerm, terminal_b},
+         {DAQmx_CI_Encoder_ZInputTerm, terminal_z}}
+    );
 }
 
 inline x::errors::Error apply(
@@ -1283,8 +1290,7 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/port" + std::to_string(ch.port) + "/line" +
-                     std::to_string(ch.line);
+    const auto loc = ctx.dev_loc + "/" + location(ch);
     return dmx->CreateDOChan(
         task_handle,
         loc.c_str(),
@@ -1466,6 +1472,14 @@ struct Output {
     [[nodiscard]] bool has(const std::string &field) const {
         return visit_leaf(
             [&](const auto &cfg) { return has_field(cfg, field); },
+            this->channel
+        );
+    }
+
+    /// @returns the physical channel of the output on its device, such as "ao0".
+    [[nodiscard]] std::string port_name() const {
+        return visit_leaf(
+            [](const auto &cfg) { return channel::location(cfg); },
             this->channel
         );
     }

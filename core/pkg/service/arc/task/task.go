@@ -197,8 +197,10 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		return nil, err
 	}
 	closers := make(xio.MultiCloser, 0, 4)
+	// A panic leaves err nil, so opened tells the defers what to close.
+	opened := false
 	defer func() {
-		if err != nil {
+		if !opened {
 			err = errors.Join(err, closers.Close())
 		}
 	}()
@@ -224,7 +226,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 	)
 	defer func() {
-		if err != nil {
+		if !opened {
 			err = errors.Join(err, signal.NewHardShutdown(sCtx, cancel).Close())
 		}
 	}()
@@ -243,7 +245,8 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	// writer stops after the runtime has ended.
 	stopRuntime := signal.NewGracefulShutdown(sCtx, cancel)
 	closers = append(closers, stopRuntime, in.closeSignal, statuses)
-	t.closer, closers = closers, nil
+	t.closer = closers
+	opened = true
 	return func() {
 		if drt.blocked != nil {
 			drt.blocked.start()
@@ -844,7 +847,7 @@ func (t *impl) exit(run int, e program.Exit) {
 
 // describe returns the text of err for a status, with the channels of err named.
 func (t *impl) describe(ctx context.Context, err error) string {
-	return t.factoryCfg.Channel.NameErrors(ctx, err, nil).Error()
+	return task.ErrorText(t.factoryCfg.Channel.NameErrors(ctx, err, nil))
 }
 
 func (t *impl) reporter() taskreporter.Reporter {
@@ -1082,7 +1085,9 @@ func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 		))
 		return
 	}
-	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, err))
+	t.warn(ctx, "Node failed", fmt.Sprintf(
+		"The %s node failed: %s", nodeType, task.ErrorText(err),
+	))
 }
 
 func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {

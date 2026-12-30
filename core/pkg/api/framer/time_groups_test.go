@@ -252,7 +252,7 @@ var _ = Describe("Writer time groups", func() {
 		)
 		Expect(MustSucceed(client.Receive()).Err.Data).To(ContainSubstring(
 			"channel %q: is in the write: channel %q: is not in the write. A "+
-				"write holds all or none of the channels of a time group",
+				"write holds all or none of the channels of a time group.",
 			a.Name, b.Name,
 		))
 		Expect(client.CloseSend()).To(Succeed())
@@ -361,6 +361,55 @@ var _ = Describe("Writer time groups", func() {
 					(11 * telem.SecondTS).Range(12*telem.SecondTS + 1),
 				))
 			})
+	})
+
+	Describe("Writes over stored data", func() {
+		BeforeEach(func(ctx SpecContext) { writeSource(ctx, 10, 12) })
+
+		It("Should name the channel and the dates in the error of a write", func(
+			ctx SpecContext,
+		) {
+			client, done := open(ctx, apiframer.WriterConfig{
+				Keys:             channel.Keys{c.Key()},
+				Start:            5 * telem.SecondTS,
+				EnableAutoCommit: true,
+			}, []channel.Channel{c})
+			write(
+				client,
+				channel.Keys{opened(client).Clocks[0], c.Key()},
+				telem.NewSeriesSecondsTSV(9, 11),
+				telem.NewSeriesV[int64](1, 2),
+			)
+			Expect(MustSucceed(client.Receive()).Err.Data).To(HavePrefix(
+				"channel %q: commit from 1970-01-01T00:00:09Z to 1970-01-01T00:00:11Z "+
+					"overlaps its stored data from 1970-01-01T00:00:10Z to "+
+					"1970-01-01T00:00:12Z: write conflict",
+				c.Name,
+			))
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).
+				Should(Receive(MatchError(validate.ErrValidation)))
+		})
+
+		It("Should name the channel and the dates in the error of an open", func(
+			ctx SpecContext,
+		) {
+			_, done := open(ctx, apiframer.WriterConfig{
+				Keys:  channel.Keys{c.Key()},
+				Start: 11 * telem.SecondTS,
+			}, []channel.Channel{c})
+			var err error
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(&err))
+			// The API layer names the channels of the error that ends a stream.
+			Expect(l.Channel.NameErrors(ctx, err, nil)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix(
+					"channel %q: writer starts at 1970-01-01T00:00:11Z, inside its "+
+						"stored data from 1970-01-01T00:00:10Z to 1970-01-01T00:00:12Z",
+					c.Name,
+				)),
+			))
+		})
 	})
 
 	Describe("Kinds of time", func() {

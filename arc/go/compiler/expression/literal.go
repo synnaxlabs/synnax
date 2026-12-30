@@ -193,20 +193,6 @@ func emitNumericValue(
 	return nil
 }
 
-// inferredLiteralType returns the type the analyzer gave the literal that wraps a
-// numeric literal.
-func inferredLiteralType(
-	parent antlr.Tree,
-	typeMap map[antlr.ParserRuleContext]types.Type,
-) (types.Type, bool) {
-	litCtx, ok := parent.(parser.ILiteralContext)
-	if !ok {
-		return types.Type{}, false
-	}
-	t, ok := typeMap[litCtx]
-	return t, ok
-}
-
 // int64Value returns the int64 that WASM stores an i64 literal or a time span in.
 func int64Value(v any) (int64, bool) {
 	switch v := v.(type) {
@@ -244,7 +230,11 @@ func int32Value(v any) (int32, bool) {
 // analyzer's inferred type when the hint is not a concrete number.
 func numericLiteralType(ctx context.Context[parser.INumericLiteralContext]) types.Type {
 	targetType := ctx.Hint
-	inferred, _ := inferredLiteralType(ctx.AST.GetParent(), ctx.TypeMap)
+	// The analyzer types the literal that wraps a numeric literal.
+	var inferred types.Type
+	if lit, ok := ctx.AST.GetParent().(parser.ILiteralContext); ok {
+		inferred = ctx.TypeMap[lit]
+	}
 	if !targetType.IsValid() || !targetType.IsNumeric() ||
 		targetType.Kind == types.KindVariable {
 		targetType = inferred

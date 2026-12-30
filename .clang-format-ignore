@@ -10,6 +10,3 @@
 **/nisyscfg_errors.h
 **/nidaqmx.h
 **/LabJackM.h
-**/LabJackMModbusMap.h
-**/LJM_Utilities.h
-**/LJM_StreamUtilities.h
