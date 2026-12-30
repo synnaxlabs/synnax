@@ -66,22 +66,21 @@ export const useField = (<I, O = I>(
   // The form state lives in memory, so a server render reads it like the client does.
   const getSnapshot = () => get(path, { optional });
   const state = useSyncExternalStore(bind, getSnapshot, getSnapshot);
-  const key = String(path);
   const drafting = state?.draft != null;
   useEffect(() => {
     if (!drafting) return;
     // An input that sends its text on blur has already lost the focus.
     if (document.activeElement === document.body) {
-      clearDraft(key);
+      clearDraft(path);
       return;
     }
     const handleFocusOut = ({ target }: FocusEvent): void => {
       // A window that loses focus keeps its active element, and the user can type on.
-      if (target !== document.activeElement) clearDraft(key);
+      if (target !== document.activeElement) clearDraft(path);
     };
     document.addEventListener("focusout", handleFocusOut);
     return () => document.removeEventListener("focusout", handleFocusOut);
-  }, [drafting, clearDraft, key]);
+  }, [drafting, clearDraft, path]);
   if (state == null) {
     if (!optional) throw new Error(`Field state is null: ${String(path)}`);
     return null;
