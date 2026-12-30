@@ -12,7 +12,9 @@ export const components = mdxOverrides;
 
 With OpenID Connect (OIDC), users log in to a Synnax Core with their company account.
 You register the Core at your identity provider, add the provider to the configuration
-file of the Core, and then give each person access.
+file of the Core, and then give each person access. To let everyone at your company in
+through a link, see
+[let your company log in from a link](#let-your-company-log-in-from-a-link).
 
 Before you start, make sure that:
 
@@ -163,6 +165,39 @@ links an account because its name or email matches a user.
   data of the Core. Never set it for a provider where anyone can make an account.
 </Note.Note>
 
+### Let your company log in from a link
+
+A few people at your company use Synnax, and they send a link to a colleague who has no
+Synnax user. To let the colleague log in with a company Google account:
+
+1. Give the Core a public domain name and [TLS](/reference/enterprise/tls), with a
+   certificate that the browsers of your colleagues trust. Its address is then, for
+   example, `https://core.example.com:9090`.
+2. At Google, set the user type to **Internal**, so that only accounts of your company
+   can log in. Then create the browser client. See [Google](#google).
+3. Add the provider to the configuration file of the Core, with `user-creation-enabled`,
+   and restart the Core:
+
+   ```yaml
+   oidc-providers:
+     - name: google
+       issuer: https://accounts.google.com
+       client-id: your-client-id
+       client-secret: your-client-secret
+       user-creation-enabled: true
+   ```
+
+4. Send the address of the Core, or a link that you copied in the Console. The colleague
+   opens it in a browser and clicks **Log in with Google**.
+
+The first login creates a user with the **Viewer** role. A Viewer can read all the data
+of the Core and changes nothing. This is true for every account of your company, not
+only for the people who get a link. To let a person do more, an Owner
+[changes the role](/reference/enterprise/users#change-a-role).
+
+With another provider, do the same steps, and let only the accounts of your company use
+the client.
+
 <Divider.Divider x />
 
 ## Require a second factor
@@ -174,7 +209,11 @@ the provider and turn password login off:
    The Core does not check that the provider used one.
 2. Make sure that an Owner has logged in through the provider, and that each other
    person has a linked account.
-3. In the configuration file of the Core, leave `password` out of
+3. Make sure that each Driver and script logs in with an API key. With password login
+   off, one that uses a password cannot connect to the Core. A Driver that logs
+   `Failed to enroll Driver` can still use a password: to fix it, see
+   [install the Driver](/reference/enterprise/driver/install).
+4. In the configuration file of the Core, leave `password` out of
    [`auth-methods`](/reference/enterprise/cli-reference#auth-methods), so that no one
    can go around the provider:
 
@@ -184,10 +223,14 @@ the provider and turn password login off:
      - api_key
    ```
 
-4. Restart the Core. Sessions opened with a password end.
+5. Restart the Core. Sessions opened with a password end.
 
 API keys do not pass through the provider, so they have no second factor. Drivers need
 them, so keep `api_key` on, and delete each key that no Driver or script uses.
+
+The command `synnax-driver login` needs a password. To add a Driver on Windows, turn
+password login on for that time. On other systems, create the Driver in the Console and
+give it the API key.
 
 A site with no internet connection can run its own provider, such as Keycloak, on its
 own network.
