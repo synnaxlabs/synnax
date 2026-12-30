@@ -19,7 +19,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Scale } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { useDeleteModal } from "@/feature/scale/Delete";
 import { Collection } from "@/platform/collection";
@@ -93,7 +93,7 @@ interface CreateFormProps {
 
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   const { close, creating, created } = Collection.useCreate();
-  const { form, save, variant } = Scale.useCreateForm({
+  const { form, saveAsync, variant } = Scale.useCreateForm({
     query: null,
     beforeSave: async ({ set }) => {
       const key = uuid.create();
@@ -110,9 +110,14 @@ const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
       onCreated(key);
     },
   });
-  const handleSave = (): void => {
-    if (variant !== "loading") save();
+  // A second save would create a second scale, because the Core numbers a taken name.
+  const savedRef = useRef(false);
+  const save = async (): Promise<void> => {
+    if (savedRef.current) return;
+    savedRef.current = true;
+    savedRef.current = await saveAsync();
   };
+  const handleSave = (): void => void save();
   const onKeyDown = Collection.useCreateKeyDown(handleSave);
   return (
     <Collection.CreateFrame>

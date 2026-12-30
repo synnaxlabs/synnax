@@ -120,6 +120,29 @@ describe("Scale.Settings", () => {
       .toBe(1);
   });
 
+  it("should create one scale from a double click", async () => {
+    await renderScales();
+    await clickAndSettle("Create scale");
+    const name = uniqueName("scale");
+    onTestFinished(async () => {
+      const names = [name, `${name} (1)`];
+      const made = await client.scales.retrieve({ name: names });
+      await client.scales.delete(made.map((s) => s.key));
+    });
+    const send = vi.spyOn(client.scales, "create");
+    onTestFinished(() => send.mockRestore());
+    fireEvent.change(await screen.findByLabelText("Scale name"), {
+      target: { value: name },
+    });
+    const create = screen.getByRole("button", { name: "Create" });
+    await act(async () => {
+      fireEvent.click(create);
+      fireEvent.click(create);
+    });
+    await screen.findByRole("region", { name: `${name} fields` });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it("should say under the name field that a scale needs a name", async () => {
     await renderScales();
     await clickAndSettle("Create scale");

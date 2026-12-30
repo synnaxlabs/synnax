@@ -16,7 +16,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { Flux } from "@/flux";
 import { Scale } from "@/scale";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  createSynnaxWrapper,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 const remote = createTestClient();
@@ -155,11 +159,11 @@ describe("queries", () => {
   });
 
   describe("useCreateForm", () => {
-    const renderCreateForm = (name: string) => {
+    const renderCreateForm = (name: string, as = wrapper) => {
       const draft = Scale.createDraft(name, "V", { lower: 0, upper: 10 });
       const { result } = renderHook(
         () => Scale.useCreateForm({ query: null, initialValues: draft }),
-        { wrapper },
+        { wrapper: as },
       );
       return result;
     };
@@ -185,7 +189,7 @@ describe("queries", () => {
     });
 
     it("should refuse a name of only spaces", () => {
-      const result = renderCreateForm("  ");
+      const result = renderCreateForm("  ", createSynnaxWrapper({ client: null }));
       act(() => {
         expect(result.current.form.validate()).toBe(false);
       });
