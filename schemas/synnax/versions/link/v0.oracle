@@ -75,6 +75,12 @@ State enum {
             since the route or the secret of the link is new.
         """
     }
+    other_release = "other_release" {
+        @doc value """
+            is a link that is up, but whose other Core runs another minor release. Only
+            an update of the other Core works over it.
+        """
+    }
 
     @doc value "is whether the two Cores of a link are connected."
 }

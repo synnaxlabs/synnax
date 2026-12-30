@@ -184,28 +184,36 @@ func (c linkedCore) linkTo(ctx SpecContext, other linkedCore) link.Key {
 		)
 		return err
 	})
-	store := func(c linkedCore, name, key string, v link.RouteVariant) link.Key {
-		GinkgoHelper()
-		l := link.Link{Name: name, Route: link.Route{Variant: v}}
-		c.write(ctx, func(tx gorp.Tx) error {
-			s := secret.Secret{Variant: secret.StoredSecret{
-				Base: secret.Base{Name: name},
-			}}
-			if err := c.Secret.NewWriter(tx).Create(ctx, &s, []byte(key)); err != nil {
-				return err
-			}
-			l.Secret = s.Base().Key
-			return c.Link.NewWriter(tx).Create(ctx, &l)
-		})
-		return l.Key
-	}
-	store(other, "Core B", "unused", link.AnswerRoute{User: root.Key})
-	return store(c, "Core A", apiKey, link.DialRoute{
-		Address: MustSucceed(xnet.Parse(
-			strings.TrimPrefix(other.server.URL, "http://"),
-		)),
-		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+	other.storeLink(ctx, "Core B", "unused", link.AnswerRoute{User: root.Key})
+	return c.storeLink(ctx, "Core A", apiKey, dialRoute(other.server.URL))
+}
+
+// storeLink stores a link of c with an API key, and returns its key.
+func (c linkedCore) storeLink(
+	ctx SpecContext,
+	name, apiKey string,
+	v link.RouteVariant,
+) link.Key {
+	GinkgoHelper()
+	l := link.Link{Name: name, Route: link.Route{Variant: v}}
+	c.write(ctx, func(tx gorp.Tx) error {
+		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: name}}}
+		if err := c.Secret.NewWriter(tx).Create(ctx, &s, []byte(apiKey)); err != nil {
+			return err
+		}
+		l.Secret = s.Base().Key
+		return c.Link.NewWriter(tx).Create(ctx, &l)
 	})
+	return l.Key
+}
+
+// dialRoute returns the route to the Core at url, without TLS.
+func dialRoute(url string) link.DialRoute {
+	GinkgoHelper()
+	return link.DialRoute{
+		Address:   MustSucceed(xnet.Parse(strings.TrimPrefix(url, "http://"))),
+		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+	}
 }
 
 var _ = Describe("Link backup", func() {
