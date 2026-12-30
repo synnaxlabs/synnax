@@ -34,7 +34,7 @@ const labelZSchema = z.object({
   /** key is the unique identifier for this label. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the label. */
-  name: resource.nameZ.min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * color is the display color for visual identification of the label, a named color or
    * a fixed color.
