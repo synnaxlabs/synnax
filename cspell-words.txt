@@ -717,6 +717,7 @@ testonly
 testpackage
 testpass
 testpaths
+testuser
 testutil
 testuuidentry
 textutil
