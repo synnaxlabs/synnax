@@ -57,6 +57,15 @@ def _join(renewer: sy.auth.APIKeyRenewer) -> None:
     assert not renewer._thread.is_alive()
 
 
+def _own_renewer(client: sy.Synnax) -> sy.auth.APIKeyRenewer:
+    """Returns the renewer that an open client stops when it closes."""
+    finalizer = client._finalizer.peek()
+    assert finalizer is not None
+    renewer = finalizer[2][0]
+    assert isinstance(renewer, sy.auth.APIKeyRenewer)
+    return renewer
+
+
 @pytest.mark.auth
 class TestAPIKeyRenewer:
     """Renewal against a live Core."""
@@ -159,7 +168,7 @@ class TestAPIKeyRenewer:
         token, key = create_key(sy.TimeSpan.DAY)
         keyed = _connect(token)
         # The renewer of the client itself would also find the key deleted.
-        keyed._finalizer.peek()[2][0].stop()  # type: ignore[index]
+        _own_renewer(keyed).stop()
         client.auth.api_keys.delete(key.key)
         renewer = sy.auth.APIKeyRenewer(keyed.auth, save=lambda _: None)
         renewer.start()
@@ -173,7 +182,8 @@ class TestAPIKeyRenewer:
         """Should end the renewal thread when the client closes."""
         token, _ = create_key(sy.TimeSpan.DAY)
         keyed = _connect(token, save_api_key=lambda _: None)
-        renewer = keyed._finalizer.peek()[2][0]  # type: ignore[index]
+        renewer = _own_renewer(keyed)
+        assert renewer._thread is not None
         assert renewer._thread.is_alive()
         keyed.close()
         assert not renewer._thread.is_alive()

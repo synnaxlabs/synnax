@@ -27,6 +27,7 @@ from freighter.mock import MockUnaryClient
 from synnax.auth import oidc
 from synnax.auth.apikey.client import _MethodsResponse
 from synnax.auth.client import (
+    _APIKeyRotateRequest,
     _APIKeyRotateResponse,
     _SessionCreateRequest,
     _SessionCreateResponse,
@@ -697,7 +698,10 @@ class TestAPIKeys:
 
         auth.rotate_api_key(save)
         other.join()
-        assert [r.token for r in transport.requests] == ["first", "second"]  # type: ignore[attr-defined]
+        assert transport.requests == [
+            _APIKeyRotateRequest(token="first"),
+            _APIKeyRotateRequest(token="second"),
+        ]
         assert auth.proof == sy.auth.APIKeyProof(key="third")
 
     def test_rotate_password_session(
