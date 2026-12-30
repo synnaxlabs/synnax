@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { Channel } from "@/channel";
@@ -66,9 +65,7 @@ export const Live = ({
   const stale = Bind.stale(readings);
   const unreadable = loaded === "error" && !deleted;
   const valueOf = (state: string): number => readings.get(state)?.value ?? NaN;
-  // A line draws again on each live value, so its report stays the same until a problem
-  // changes.
-  const report = useMemoDeepEqual<Problem.Report>({
+  Problem.useReport(line.key, {
     name: "",
     group: line.pipeGroup,
     stale: Bind.channelsWhere(states, (s) => readings.get(s)?.stale === true),
@@ -90,7 +87,6 @@ export const Live = ({
     unreadable: unreadable && channel != null ? [channel] : [],
     deleted,
   });
-  Problem.useReport(line.key, Problem.isShown(report) || deleted ? report : null);
   const { draw } = line;
   const vacuum = draw === "vacuum";
   const empty = contents === 0;

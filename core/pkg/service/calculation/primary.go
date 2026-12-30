@@ -86,9 +86,10 @@ func FirstStamp(
 // need from the store, when the stream brings the samples from before on. It can also
 // return samples from before those. Each part is one stretch of the store, on the clock
 // and with the alignment that it has there, and the stamps of the parts rise. The
-// samples have the data type of ch, and SamplesFrom returns only those after the last
-// one that does not convert to it. It reads back from before, and stops after 65,536
-// samples or 64 MiB. A virtual channel stores none.
+// samples have the data type of ch and the units that they are stored in, and
+// SamplesFrom returns only those after the last one that does not convert to the type.
+// It reads back from before, and stops after 65,536 samples or 64 MiB. A virtual
+// channel stores none.
 func SamplesFrom(
 	ctx context.Context,
 	frm *framer.Service,
@@ -152,6 +153,7 @@ func storedSamples(
 		Keys:      channel.Keys{ch.Key()},
 		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
 		ChunkSize: chunk,
+		Units:     framer.UnitSelection{Stored: true},
 	})
 	if err != nil {
 		return nil, err

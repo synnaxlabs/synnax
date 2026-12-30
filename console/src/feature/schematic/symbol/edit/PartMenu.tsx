@@ -35,7 +35,7 @@ export const PartMenu = ({ part, actions }: PartMenuProps): ReactElement => (
     >
       <Icon.KebabMenu />
     </Dialog.Trigger>
-    <Menu.Dialog>
+    <Menu.Dialog aria-label="Part actions">
       <Menu.Menu>
         <ContextMenu.RenameItem onClick={() => Text.edit(List.itemNameID(part))} />
         <Menu.Divider />

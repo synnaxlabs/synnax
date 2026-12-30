@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export { nameAdapter } from "@/feature/can/bus/adapter";
-export * from "@/feature/can/bus/channels";
 export * from "@/feature/can/bus/commands";
 export * from "@/feature/can/bus/Connect";
 export * from "@/feature/can/bus/link";

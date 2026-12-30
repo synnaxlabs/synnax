@@ -59,7 +59,8 @@ protected:
     synnax::channel::Channel cmd_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch"),
         .data_type = x::telem::FLOAT64_T,
-        .is_virtual = true
+        .is_virtual = true,
+        .unit = "psi"
     };
     synnax::channel::Channel state_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("state_ch_2"),
@@ -125,8 +126,8 @@ protected:
     }
 };
 
-/// @brief it should give each output its command channel, the name of the channel, a
-/// float64 data type, and its state channel.
+/// @brief it should give each output its command channel, the name and the unit of the
+/// channel, a float64 data type, and its state channel.
 TEST_F(SinkClaimTest, testOutputsNameTheirCommandChannels) {
     parse_config();
     const auto outs = cfg->output_channels();
@@ -136,6 +137,8 @@ TEST_F(SinkClaimTest, testOutputsNameTheirCommandChannels) {
     });
     ASSERT_NE(it, outs.end());
     EXPECT_EQ(it->name, cmd_ch.name);
+    EXPECT_EQ(it->unit.text, "psi");
+    EXPECT_EQ(it->unit.key, cmd_ch.unit_key);
     EXPECT_EQ(it->data_type, x::telem::FLOAT64_T);
     ASSERT_TRUE(it->state.has_value());
     EXPECT_EQ(it->state.value().key, state_ch.key);
@@ -169,7 +172,7 @@ TEST_F(SinkClaimTest, testSinkRefusesAnOutputOfAnotherTask) {
     devs = std::make_shared<device::MockManager>(mock);
     const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
     auto held = ASSERT_NIL_P(
-        this->outputs.claim(press, this->serial, "rig", {{"1002", "TDAC1"}})
+        this->outputs.claim(press, {{this->serial, "rig", "1002", "TDAC1"}})
     );
     const auto device_name = this->cfg->device_name;
     WriteSink sink(devs, std::move(*cfg), this->task, this->outputs);
@@ -193,17 +196,19 @@ TEST_F(SinkClaimTest, testSinkHoldsItsOutputsUntilItStops) {
     mock->addresses = {{"DAC0", 1000}, {"DAC1", 1002}};
     devs = std::make_shared<device::MockManager>(mock);
     const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
-    const std::vector<common::OutputClaims::Output> dac0 = {{"1000", "DAC0"}};
+    const std::vector<common::OutputClaims::Output> dac0 = {
+        {this->serial, "rig", "1000", "DAC0"}
+    };
     WriteSink sink(devs, std::move(*cfg), this->task, this->outputs);
-    ASSERT_NIL_P(this->outputs.claim(press, this->serial, "rig", dac0));
+    ASSERT_NIL_P(this->outputs.claim(press, dac0));
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     ASSERT_OCCURRED_AS_P(
-        this->outputs.claim(press, this->serial, "rig", dac0),
+        this->outputs.claim(press, dac0),
         driver::errors::CONFIGURATION_ERROR
     );
-    ASSERT_NIL_P(this->outputs.claim(this->task, this->serial, "rig", dac0));
+    ASSERT_NIL_P(this->outputs.claim(this->task, dac0));
     ASSERT_NIL(sink.stop());
-    ASSERT_NIL_P(this->outputs.claim(press, this->serial, "rig", dac0));
+    ASSERT_NIL_P(this->outputs.claim(press, dac0));
 }
 
 /// @brief it should surface an acquire failure on start and retry the acquisition

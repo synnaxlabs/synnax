@@ -20,8 +20,6 @@ LocalKey = v0.LocalKey
 
 Name = v0.Name
 
-CommandStatePair = v1.CommandStatePair
-
 Channel struct extends v1.Channel {
     -internal
     -operations

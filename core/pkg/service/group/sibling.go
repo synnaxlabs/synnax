@@ -90,16 +90,24 @@ func SiblingError(err error) error {
 	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
 		where = " in Global"
 	}
-	return validate.PathedError(siblingText(err, clash, s, where), "name")
+	field := "name"
+	if isHandleSpace(clash.Space) {
+		field = "handle"
+	}
+	return validate.PathedError(siblingText(err, clash, s, where), field)
 }
 
 // siblingText returns the validation error of cause, the clash of s, whose holder is at
 // where.
 func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) error {
+	format := "%s named %s already exists%s"
+	if isHandleSpace(clash.Space) {
+		format = "%s with the handle %s already exists%s"
+	}
 	return validate.WithCause(
 		cause,
-		"%s named %s already exists%s",
-		kindOf(resource.Type(clash.Holder.Table)),
+		format,
+		holderKind(clash),
 		s.Name,
 		where,
 	)
@@ -145,6 +153,16 @@ var vowelTypes = set.New(
 	resource.TypeOPCUAServer,
 	resource.TypeRTSPCamera,
 )
+
+// holderKind returns the words for the holder of the clashing name, with their article.
+// A group of named colors is a palette.
+func holderKind(clash gorp.UniqueError) string {
+	t := resource.Type(clash.Holder.Table)
+	if t == resource.TypeGroup && clash.Space == siblingSpace(resource.TypeColor) {
+		return "a palette"
+	}
+	return kindOf(t)
+}
 
 // kindOf returns the words for a record of type t, with their article.
 func kindOf(t resource.Type) string {

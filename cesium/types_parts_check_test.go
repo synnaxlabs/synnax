@@ -43,7 +43,7 @@ var _ = Describe("Check: the data types of segments that parts hold", func() {
 		mu.Unlock()
 		r.db = MustSucceed(partDelOpen(
 			ctx,
-			partLoadFS{FS: r.disk, hook: r.hook},
+			r.fs,
 			r.clock,
 			r.sizeCap,
 			r.watch,

@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -504,7 +505,7 @@ func (r *reader) convert(now time.Time, msg message, b *batch) {
 	// reason is why the message lost a group, and the message counts as one skip.
 	var reason string
 	if err != nil {
-		reason = err.Error()
+		reason = task.ErrorText(err)
 	}
 	// Storage takes timestamps in rising order only. A stale stamp marks a repeat of a
 	// message, such as a QoS 1 redelivery, so none of its groups write. A retained

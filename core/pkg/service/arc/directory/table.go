@@ -174,7 +174,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 			}
 			if len(deps) > 0 {
 				return errors.Wrapf(
-					validate.ErrValidation, "directory %q is not empty", d.Name,
+					validate.ErrValidation, "folder %q is not empty", d.Name,
 				)
 			}
 			return nil

@@ -225,6 +225,12 @@ timeout = 1s * 2 // holds 2000
 timeout = 1s + 5 // holds 6000
 ```
 
+An integer that converts to a unit in which it does not fit its type wraps, as integer
+math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
+units uses the values before they wrap, and its arithmetic result wraps. A factor above
+the `i32` range, such as `min` to `ns`, converts an integer of 32 bits or less through a
+float, so the value stops at the limit of the type.
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.
@@ -263,6 +269,10 @@ A variable's kind is inferred from its initializer:
 - **Stage or sequence**: the name or a call of a top-level sequence or stage
   (`fill_a := fill(10, valve_a)`). The variable
   [names one copy of it](#members-of-a-stage-or-sequence).
+
+When more than one flow writes a variable in one cycle, the variable takes the write
+that runs last and drops the others. Items of a stage in the same stratum run in source
+order.
 
 ```arc
 count := 0 // local
@@ -311,6 +321,9 @@ LogicalOp ::= 'and' | 'or'
    runs)
 8. `or` (short-circuit on `bool` operands; with a `series bool` operand, every operand
    runs)
+
+`%` takes integers and floats, and its result has the sign of the left operand. A float
+`%` by zero is NaN. An integer `%` by zero is a runtime error.
 
 Comparisons do not chain. `1.0 < x < 3.0` and `a == 1 == 5` fail to compile: join each
 comparison with `and`, as in `1.0 < x and x < 3.0`.
@@ -737,6 +750,9 @@ sequence with no name. The routed output feeds a sink or a func at the head of a
 and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
 entry.
 
+A node of a flow cannot give a series. A func that returns a series runs only in the
+body of another func.
+
 ### Simple pipelines
 
 ```arc
@@ -1140,10 +1156,11 @@ These simplify implementation while maintaining expressiveness:
 
 A runtime error traps the node. The runtime reports the error and ends that node's
 cycle: the node emits no samples and marks no output changed, so nodes downstream of it
-do not run. A node processing a series discards the samples before the trap along with
-the rest, so output never depends on where in the series the trap occurred. Stateful
-variables keep what the body wrote before the trap, and the node runs again from that
-state on the next cycle.
+do not run. That includes a call that takes the result of the node as an argument: it
+does not run on an earlier value. A node processing a series discards the samples before
+the trap along with the rest, so output never depends on where in the series the trap
+occurred. Stateful variables keep what the body wrote before the trap, and the node runs
+again from that state on the next cycle.
 
 ## Compilation target
 

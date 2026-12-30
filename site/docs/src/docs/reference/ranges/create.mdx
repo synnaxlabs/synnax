@@ -151,6 +151,12 @@ Set the **Parent range** in the create dialog. You can also do one of these step
   child range**. In the ranges toolbar, the child range of a running range starts now:
   enter its name and press **Enter**. For another range, the create dialog opens.
 
+When one of these steps opens the create dialog, the child of a running range starts
+now. The child of any other range starts at the end of the last child range and ends
+with its parent. If a child range already reaches the end of the parent, the new child
+fills the longest gap. If there is no gap, or no other child range, it has the time of
+its parent. You can change the time in the dialog.
+
 <Video
   id="client/ranges/create-child"
   label="Create a child range on the range overview"

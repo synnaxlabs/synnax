@@ -19,6 +19,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "agent_gate.sh"
 
 AGENT = "synnax-claude-code[bot]"
 MARKER = "<!-- agent:fix -->"
+UNREAD = "skip a person must read it and add agent/autofix first"
 
 
 class Harness:
@@ -65,6 +66,24 @@ class Harness:
         ]
         self.gh.serve("api */events*", body)
 
+    def labeled(self, *actors: tuple[str, str]) -> None:
+        """Serves one event per (login, type) that added agent/autofix, oldest first."""
+        body = [
+            {
+                "event": "labeled",
+                "label": {"name": "agent/autofix"},
+                "actor": {"login": login, "type": kind},
+                "created_at": "2026-01-01T00:00:00Z",
+            }
+            for login, kind in actors
+        ]
+        self.gh.serve("api */events*", body)
+
+    def permission(self, login: str, permission: str) -> None:
+        self.gh.serve(
+            f"api */collaborators/{login}/permission", {"permission": permission}
+        )
+
     def run(self, sha: str = "", cap: str = "2") -> str:
         args = [str(SCRIPT), "7", "fix", cap] + ([sha] if sha else [])
         result = subprocess.run(
@@ -104,9 +123,43 @@ class TestAgentGate:
         self, gh: Harness
     ) -> None:
         gh.pull(ref="agent/issue-5-7-ab")
-        assert gh.run() == "skip a person must read it and add agent/autofix first"
+        assert gh.run() == UNREAD
+
+    def test_should_run_on_an_issue_branch_that_a_writer_labeled(
+        self, gh: Harness
+    ) -> None:
         gh.pull(ref="agent/issue-5-7-ab", labels=("agent/autofix",))
+        gh.labeled(("github-actions[bot]", "Bot"), ("maintainer", "User"))
+        gh.permission("maintainer", "write")
         assert gh.run() == "run 1"
+
+    @pytest.mark.parametrize(
+        "actors",
+        [
+            [("github-actions[bot]", "Bot")],
+            [("maintainer", "User"), ("github-actions[bot]", "Bot")],
+            [("reader", "User")],
+            [],
+        ],
+        ids=["a bot", "a bot after a writer", "a reader", "nobody"],
+    )
+    def test_should_not_count_the_label_from_anyone_but_a_writer(
+        self, gh: Harness, actors: list[tuple[str, str]]
+    ) -> None:
+        gh.pull(ref="agent/issue-5-7-ab", labels=("agent/autofix",))
+        gh.labeled(*actors)
+        gh.permission("maintainer", "write")
+        gh.permission("reader", "read")
+        gh.permission("github-actions[bot]", "write")
+        assert gh.run() == gh.run(cap="-") == UNREAD
+
+    def test_should_fail_when_the_label_events_cannot_be_read(
+        self, gh: Harness
+    ) -> None:
+        gh.pull(ref="agent/issue-5-7-ab", labels=("agent/autofix",))
+        gh.gh.fail("api */events*", "HTTP 404")
+        with pytest.raises(subprocess.CalledProcessError):
+            gh.run()
 
     def test_should_skip_a_fork(self, gh: Harness) -> None:
         gh.pull(repo="someone/synnax")

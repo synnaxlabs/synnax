@@ -11,7 +11,7 @@ import { capture } from "@/index";
 
 /** The projects screen, which a Desktop build opens on in place of the login form. */
 const newProject = (session: capture.CaptureSession) =>
-  session.page.getByText("New project").first();
+  session.page.getByText("Create project").first();
 
 /**
  * openProject opens the named project from the projects screen of Synnax Desktop, or

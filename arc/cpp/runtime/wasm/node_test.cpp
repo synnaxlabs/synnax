@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -14,17 +15,20 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "nlohmann/json.hpp"
 
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/compile.h"
+#include "arc/cpp/runtime/testutil/harness.h"
 #include "arc/cpp/runtime/testutil/stamps.h"
 #include "arc/cpp/runtime/wasm/factory.h"
 #include "arc/cpp/runtime/wasm/module.h"
@@ -3073,6 +3077,41 @@ func labeler() {x i64} (label str, value i64) {
     ASSERT_EQ(held_time->size(), 1);
 }
 
+/// @brief it should not change a string output that a reader copied when later cycles
+/// reuse its buffer.
+TEST(NodeTest, LaterCyclesKeepACopiedStringOutput) {
+    const auto client = new_test_client();
+    auto input_ch = create_stored_channel(client, "input");
+    const auto mod = testutil::compile_text(
+        client,
+        "func text() {x i64} str {\n    return f\"v{x}\"\n}\n" + input_ch.name +
+            " -> text()"
+    );
+    const auto wasm_mod = open_with_stl(mod);
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto *func_node = find_node_by_type(mod, "text");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(state::State::open(mod));
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto node = open_node(mod, *wasm_mod, *state, *func_node);
+    auto ctx = make_context();
+
+    write_output(on_state, x::telem::Series(int64_t{1}), {x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    const auto held = node_state.output(0)->shallow_copy();
+    for (const int64_t v: {2, 3}) {
+        write_output(on_state, x::telem::Series(v), {v * x::telem::SECOND});
+        ASSERT_NIL(node.next(ctx));
+        EXPECT_EQ(
+            node_state.output(0)->strings(),
+            std::vector{"v" + std::to_string(v)}
+        );
+        EXPECT_EQ(held.strings(), std::vector<std::string>{"v1"});
+    }
+}
+
 /// @brief it should keep the values and stamps of each output when a call traps on a
 /// sample after the first.
 TEST(NodeTest, TrapAfterFirstSampleKeepsOutputs) {
@@ -3205,5 +3244,77 @@ func reciprocal() {x i64} i64 {
             (2 * x::telem::SECOND).nanoseconds()
         })
     );
+}
+
+/// @returns the lines of source as one text.
+std::string join_lines(const nlohmann::json &source) {
+    std::string text;
+    for (const auto &line: source)
+        text += line.get<std::string>() + "\n";
+    return text;
+}
+
+/// @brief it should not run a function whose argument has a runtime error, as the Go
+/// runtime does not. A Go spec runs the same programs.
+TEST(NodeTest, RuntimeErrorsGiveTheResultsOfTheGoRuntime) {
+    const std::string path = "arc/testdata/runtime_errors.json";
+    std::ifstream file(path);
+    ASSERT_TRUE(file.is_open()) << path;
+    const auto data = nlohmann::json::parse(file);
+    const auto prelude = join_lines(data["prelude"]);
+    ASSERT_FALSE(data["programs"].empty());
+
+    const auto client = new_test_client();
+    const testutil::Channels channels(
+        client,
+        {{"x", x::telem::FLOAT64_T}, {"out", x::telem::FLOAT64_T}}
+    );
+    for (const auto &program: data["programs"]) {
+        SCOPED_TRACE(program["name"].get<std::string>());
+        testutil::Harness harness(
+            client,
+            channels.substitute(prelude + join_lines(program["source"]))
+        );
+        const auto &inputs = program["inputs"];
+        for (size_t i = 0; i < inputs.size(); i++) {
+            SCOPED_TRACE("step " + std::to_string(i));
+            harness.ingest(
+                channels.key("x"),
+                x::telem::Series(inputs[i].get<std::vector<double>>())
+            );
+            harness.tick(static_cast<int64_t>(i + 1) * x::telem::MILLISECOND);
+            const auto frame = harness.flush();
+            std::vector<double> written;
+            for (const auto &[key, series]: frame)
+                if (key == channels.key("out"))
+                    for (const auto sample: series.values<double>())
+                        written.push_back(sample);
+            EXPECT_EQ(written, program["expected"][i].get<std::vector<double>>());
+        }
+    }
+}
+
+/// @brief it should not change the authority when the argument has a runtime error.
+TEST(NodeTest, KeepsTheAuthorityOnAnArgumentWithAnError) {
+    const auto client = new_test_client();
+    const testutil::Channels channels(
+        client,
+        {{"x", x::telem::FLOAT64_T}, {"out", x::telem::FLOAT64_T}}
+    );
+    testutil::Harness harness(
+        client,
+        channels.substitute(
+            "u8(%x%) -> set_authority(value=100 / u8(%x%), channel=%out%)"
+        )
+    );
+    harness.ingest(channels.key("x"), x::telem::Series(0.0));
+    harness.tick(x::telem::MILLISECOND);
+    EXPECT_TRUE(harness.flush_authority().empty());
+    harness.drain();
+    harness.ingest(channels.key("x"), x::telem::Series(5.0));
+    harness.tick(2 * x::telem::MILLISECOND);
+    const auto changes = harness.flush_authority();
+    ASSERT_EQ(changes.size(), 1);
+    EXPECT_EQ(changes[0].authority, 20);
 }
 }

@@ -240,7 +240,7 @@ export const Endpoints = ({ onSelect }: EndpointsProps): ReactElement => {
       </Flex.Box>
       {current?.variant === "error" && <Status.Summary status={current.status} />}
       {options?.length === 0 && (
-        <Input.HelpText>The server lists no endpoints.</Input.HelpText>
+        <Input.HelpText>The server lists no endpoints</Input.HelpText>
       )}
     </Flex.Box>
   );

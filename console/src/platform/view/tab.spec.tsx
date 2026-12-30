@@ -73,11 +73,16 @@ describe("View.createTab", () => {
     expect(await screen.findByText("status explorer")).toBeTruthy();
   });
 
-  it("names the tab after the type and the name of its view", async () => {
+  it("names the tab after its view alone", async () => {
     const saved = await createView("status");
-    await renderShowing(saved, <TAB.Name />);
-    expect(await screen.findByText(saved.name)).toBeTruthy();
-    expect(screen.getByText("Statuses ›")).toBeTruthy();
+    await renderShowing(
+      saved,
+      <div data-testid="name">
+        <TAB.Name />
+      </div>,
+    );
+    await screen.findByText(saved.name);
+    expect(screen.getByTestId("name").textContent).toBe(saved.name);
   });
 
   it("follows a rename of its view", async () => {

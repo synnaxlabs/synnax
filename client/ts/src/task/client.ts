@@ -48,11 +48,11 @@ import {
 } from "@/task/actions.gen";
 import {
   isStarting,
+  type MismatchFinder,
   type RackOf,
   type StartCall,
   StartHolds,
   type StatusOpener,
-  takesCommands,
 } from "@/task/hold";
 import {
   type ChannelSlot,
@@ -327,7 +327,8 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
    * @returns the key of the command.
    * @throws {StartSupersededError} if a newer command for the task replaced a start
    * before it was sent.
-   * @throws {Error} if the Driver did not start in time. The start is not sent then.
+   * @throws {Error} if the Driver of a start that waits did not start in time, or runs
+   * on another minor version than the Core. The start is not sent then.
    */
   async executeCommand(params: TaskExecuteCommandParams): Promise<string> {
     const command = { ...params, task: this.key, configHash: this.configHash };
@@ -338,8 +339,9 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops. When that
-   * Driver is starting, a start waits for it as in {@link executeCommand}, and any
+   * that runs the task goes down, or once that Driver runs on another minor version
+   * than the Core, or once the connection to the Core drops. When that Driver is
+   * starting, a start waits for it as in {@link executeCommand}, and any
    * other command throws the status of the rack and is not sent.
    */
   async executeCommandSync(
@@ -501,17 +503,42 @@ export interface ClientConfig {
   unary: UnaryClient;
   framer: framer.Client;
   cache: query.Cache;
+  channels: query.Table<channel.Key, channel.Channel>;
   statuses: status.Client;
   /** Aborts once the client closes, which drops each start that waits for a Driver. */
   closing?: AbortSignal;
+  /** Finds a Driver on another minor than the Core. Without it, none is found. */
+  findMismatch?: MismatchFinder;
   /** Receives the keys of tasks whose config changed on the Core. */
   onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
+
+/**
+ * @returns each text in the config, which holds the keys of the records that it names.
+ * A number key is unique only within its type, so it is left out.
+ */
+const textsIn = (config: unknown): string[] => {
+  if (typeof config === "string") return [config];
+  if (typeof config !== "object" || config === null) return [];
+  return Object.values(config).flatMap(textsIn);
+};
 
 interface Parsed {
   schema: z.ZodType;
   tasks: WeakMap<Task, Task | undefined>;
   deleted: WeakMap<query.Deleted<Task>, query.Deleted<Task>>;
+}
+
+/**
+ * The last answer of the Core about the channel slots of a task.
+ * @internal
+ */
+export interface ChannelSlots {
+  key: Key;
+  /** The config that the answer is about. */
+  config: unknown;
+  /** The slots by path, with its segments joined as {@link deep.get} takes them. */
+  slots: Record<string, ChannelSlot>;
 }
 
 /**
@@ -528,6 +555,18 @@ export class Client extends query.Retriever<
 > {
   /** The task record table; injected into sibling clients at wiring. */
   readonly store: query.Table<Key, Omit<Task, "status">>;
+  /**
+   * The places in the config of a stored task that hold the key of a channel, or null
+   * when the config does not name its device yet. Each slot carries the name of the
+   * channel that a deploy makes for it, the data type of its channel after the next
+   * deploy, and the data types that its channel can have. The path of a slot is the
+   * path of the {@link set} that changes it. The Core computes the slots. An answer
+   * stays until the next one that has slots, and a delete of the task drops it. An
+   * answer follows the edits of a task that the client holds.
+   * @internal
+   */
+  readonly channelSlots: query.Retrieves<Key, ChannelSlots | null>;
+  private readonly slotAnswers: query.Table<Key, ChannelSlots>;
   private readonly cfg: ClientConfig;
   private readonly dispatcher: actions.Controller<Key, Omit<Task, "status">, Action>;
   private readonly pendingCommands = new Map<Key, PendingCommand>();
@@ -547,6 +586,11 @@ export class Client extends query.Retriever<
       equal: (a, b) => deep.equal(a.payload, b.payload),
       fetch: async (keys) => await this.fetchThrough(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+    });
+    // The slots show in forms of the tasks, so a failure names the tasks.
+    const slotAnswers = cache.createTable<Key, ChannelSlots>({ name: store.name });
+    store.subscribe((event) => {
+      if (event.variant === "delete") slotAnswers.evict(event.key);
     });
     // Every write to a task reaches the client as actions, the config hash included.
     const dispatcher = new actions.Controller<Key, Omit<Task, "status">, Action>({
@@ -657,10 +701,20 @@ export class Client extends query.Retriever<
     });
     this.cfg = cfg;
     this.store = store;
+    this.slotAnswers = slotAnswers;
+    this.channelSlots = cache.queries<Key, ChannelSlots | null, Key, ChannelSlots>({
+      name: "channel slots",
+      table: slotAnswers,
+      keyOf: (key) => key,
+      fetch: async (key) => await this.fetchChannelSlots(key),
+      compose: (records) => records[0] ?? null,
+      triggers: [this.createSlotTrigger()],
+    });
     this.dispatcher = dispatcher;
     this.holds = new StartHolds({
       openStatuses: this.openStatuses,
       retrieveOwned: this.retrieveOwned,
+      findMismatch: cfg.findMismatch ?? (async () => undefined),
       show: (task) => this.showHeldStart(task),
       isLive: () => cache.live,
       closing: cfg.closing,
@@ -777,29 +831,6 @@ export class Client extends query.Retriever<
     );
     await this.store.retrieve([task.key], { refresh: true });
     return task.key;
-  }
-
-  /**
-   * Reads the places in the config of a stored task that hold the key of a channel.
-   * Each slot carries the name of the channel that the next deploy makes for it, and
-   * the data types that its channel can have. The path of a slot is the path of the
-   * {@link set} that changes it. The Core computes the slots at each call.
-   * @returns the slots, or none when the config is not ready to deploy.
-   * @throws {NotFoundError} if no task has the key.
-   */
-  async retrieveChannelSlots(key: Key): Promise<ChannelSlot[]> {
-    const { tasks } = await this.cfg.unary.send(
-      "/task/retrieve",
-      { where: { key: { eq: key } }, includeChannelSlots: true },
-      retrieveRequestZ,
-      retrieveResZ(),
-    );
-    if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
-    const [task] = tasks as Payload[];
-    return (task.channelSlots ?? []).map((slot) => ({
-      ...slot,
-      path: decodePath(task, slot.path),
-    }));
   }
 
   /**
@@ -1260,6 +1291,72 @@ export class Client extends query.Retriever<
       this.cfg.statuses.store.ingest(task.status, { since: statusSince });
   }
 
+  /**
+   * @returns a trigger that reads the channel slots of a task again after each change
+   * that can give a slot another name or data type: to the stored task, to a channel,
+   * which can take or free a name, or to a record that the config names, such as a
+   * device or an ICD.
+   */
+  private createSlotTrigger(): query.Trigger<Key, Key> {
+    const { cache, channels } = this.cfg;
+    const attach: query.Trigger<Key, Key>["attach"] = (key, onEvent) => {
+      // The config holds the key of its task, which is the key of each answer too.
+      const namedIn = (config: unknown): ReadonlySet<record.Key> =>
+        new Set(textsIn(config).filter((text) => text !== key));
+      let stored = this.store.get(key);
+      let named = namedIn(stored?.config);
+      const stops = [
+        this.store.subscribe((event) => {
+          const value = event.variant === "set" ? event.value : undefined;
+          // The Core gives the hash, so a config edit counts once the Core stores it.
+          const isSame =
+            value?.configHash === stored?.configHash &&
+            value?.channelGroup === stored?.channelGroup;
+          stored = value;
+          if (isSame || value == null) return;
+          named = namedIn(value.config);
+          onEvent("refetch");
+        }, key),
+        channels.subscribeBatch((events) => {
+          if (events.some(query.isChange)) onEvent("refetch");
+        }),
+        cache.onRecordChange((changed) => {
+          if (named.has(changed)) onEvent("refetch");
+        }),
+      ];
+      // An answer from before the subscription is served with no read, and can be old.
+      if (this.slotAnswers.has(key)) onEvent("refetch");
+      return () => stops.forEach((stop) => stop());
+    };
+    return { attach, version: () => this.store.version() };
+  }
+
+  /** @returns the key when slotAnswers holds an answer after the read. */
+  private async fetchChannelSlots(key: Key): Promise<Key[]> {
+    return await this.slotAnswers.track(async (since) => {
+      const { tasks } = await this.cfg.unary.send(
+        "/task/retrieve",
+        { where: { key: { eq: key } }, includeChannelSlots: true },
+        retrieveRequestZ,
+        retrieveResZ(),
+      );
+      if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
+      const [task] = tasks as Payload[];
+      const slots = (task.channelSlots ?? []).map((slot) => {
+        const path = decodePath(task, slot.path);
+        return [path.join(deep.SEPARATOR), { ...slot, path }] as const;
+      });
+      // The answer can come after the task is deleted.
+      if (slots.length > 0 && this.store.status(key) !== "tombstoned")
+        this.slotAnswers.ingest(
+          key,
+          { key, config: task.config, slots: Object.fromEntries(slots) },
+          { since },
+        );
+      return this.slotAnswers.has(key) ? [key] : [];
+    });
+  }
+
   private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Task>> {
     const { store: statuses } = this.cfg.statuses;
     // A status that streams in during the fetch is newer than the fetched one.
@@ -1380,7 +1477,8 @@ export class Client extends query.Retriever<
    * @returns the key of the command.
    * @throws {StartSupersededError} if a newer command for the task replaced a start
    * before it was sent.
-   * @throws {Error} if the Driver did not start in time. The start is not sent then.
+   * @throws {Error} if the Driver of a start that waits did not start in time, or runs
+   * on another minor version than the Core. The start is not sent then.
    */
   async executeCommand(params: ExecuteCommandParams): Promise<string>;
 
@@ -1388,8 +1486,9 @@ export class Client extends query.Retriever<
    * Sends commands. While a Driver is starting, the starts of its tasks wait for it,
    * for at most five seconds from the call. The other commands do not wait.
    * @returns the key of each command, in the order of the commands.
-   * @throws once each command is sent or dropped, if a start was not sent. It throws a
-   * {@link StartSupersededError} only when that is the one reason.
+   * @throws once each command is sent or dropped, if a start was not sent, for a reason
+   * that the call with one command gives. It throws a {@link StartSupersededError} only
+   * when that is the one reason.
    */
   async executeCommand(params: ExecuteCommandsParams): Promise<string[]>;
 
@@ -1408,7 +1507,8 @@ export class Client extends query.Retriever<
    * Sends commands and waits for the reply of each task.
    * @returns the final status of each command, in the order of the commands.
    * @throws once the timeout passes, or with the status of a rack once the Driver
-   * that runs one of the tasks goes down, or once the connection to the Core drops.
+   * that runs one of the tasks goes down, or once such a Driver runs on another minor
+   * version than the Core, or once the connection to the Core drops.
    * While the Driver of a start is starting, every command waits for it, as in
    * {@link executeCommand}. When the Driver of any other command is starting, it throws
    * the status of the rack and sends nothing.
@@ -1420,8 +1520,9 @@ export class Client extends query.Retriever<
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops. When that
-   * Driver is starting, a start waits for it as in {@link executeCommand}, and any
+   * that runs the task goes down, or once that Driver runs on another minor version
+   * than the Core, or once the connection to the Core drops. When that Driver is
+   * starting, a start waits for it as in {@link executeCommand}, and any
    * other command throws the status of the rack and is not sent.
    */
   async executeCommandSync<StatusData extends z.ZodType = z.ZodNever>(
@@ -1652,8 +1753,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   // No reply would ever end the wait, and no timeout would start.
   if (commands.length === 0) return [];
   const rackKeys = racksOf(commands, rackOf);
-  const rackOwners = new Set(
-    rackKeys.map((r) => resource.idToString(rack.resourceID(r))),
+  const rackOwners = new Map(
+    rackKeys.map((r) => [resource.idToString(rack.resourceID(r)), r]),
   );
   const cmds = keyCommands(commands);
   const cmdKeys = cmds.map((c) => c.key);
@@ -1686,18 +1787,28 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     timeOutAfter(finalTimeout);
   };
   const replies = new Map<string, Status<StatusData>>();
+  const checked = new Set<rack.Key>();
+  // The versions of the Driver and the Core do not change in one wait: a restart of
+  // the Driver sets a status that ends it, and one of the Core drops the connection.
+  const checkVersion = (key: rack.Key): void => {
+    if (checked.has(key)) return;
+    checked.add(key);
+    holds?.cfg.findMismatch(key).then((error) => {
+      if (error != null) reject(error);
+    }, reject);
+  };
   // Statuses for other tasks and racks arrive too. Rack details parse as task details,
   // so the owner tells a rack status apart.
   const onStatus = (decoded: unknown): void => {
     const rackRes = rack.statusZ.safeParse(decoded);
-    if (
-      rackRes.success &&
-      rackRes.data.owner != null &&
-      rackOwners.has(resource.idToString(rackRes.data.owner))
-    ) {
-      // A Driver that takes no commands never replies, so its rack's problem ends the
-      // wait. Most errors of a Driver that runs leave it able to reply.
-      if (!takesCommands(rackRes.data)) reject(status.toError(rackRes.data));
+    const owner = rackRes.data?.owner;
+    const rackKey =
+      owner == null ? undefined : rackOwners.get(resource.idToString(owner));
+    if (rackRes.success && rackKey != null) {
+      // A Driver that is down or on another minor runs no command, so it ends the wait.
+      // Most errors of a Driver that runs leave it able to reply.
+      if (rackRes.data.details.running) checkVersion(rackKey);
+      else reject(status.toError(rackRes.data));
       return;
     }
     const res = statusZ(statusDataZ).safeParse(decoded);
