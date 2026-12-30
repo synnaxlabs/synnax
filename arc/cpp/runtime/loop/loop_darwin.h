@@ -50,6 +50,9 @@ public:
     ):
         config(config), rt_handle(std::move(rt_handle)), arm(arm) {}
 
+    Darwin(const Darwin &) = delete;
+    Darwin &operator=(const Darwin &) = delete;
+
     ~Darwin() override { this->close_fds(); }
 
     WakeReason wait(

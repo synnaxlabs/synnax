@@ -346,6 +346,9 @@ public:
         this->buf = this->written;
     }
 
+    WriteTaskSink(const WriteTaskSink &) = delete;
+    WriteTaskSink &operator=(const WriteTaskSink &) = delete;
+
     ~WriteTaskSink() override { this->stop_loop(); }
 
 private:
