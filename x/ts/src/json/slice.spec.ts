@@ -54,6 +54,12 @@ describe("parseSliced", () => {
   it.each([
     ["a comma before the close", `[${big},]`],
     ["two commas", `[${big},,1]`],
+    ["a comma before a large item", `[,${big}]`],
+    ["two commas before a large item", `[${big},,${big}]`],
+    ["a comma before a large field", `{,"a":${big}}`],
+    ["a number as the name of a large field", `{1:${big}}`],
+    ["null as the name of a large field", `{null:${big}}`],
+    ["a list as the name of a large field", `{[1]:${big}}`],
     ["a field with no value", `{"a":${big},"b"}`],
     ["a large field with no name", `{${big}}`],
     ["a wrong bracket", `[${big},{"a":1]]`],
@@ -62,6 +68,20 @@ describe("parseSliced", () => {
   ])("throws for %s", async (_, text) => {
     expect(() => JSON.parse(text)).toThrow(SyntaxError);
     await expect(parse(text)).rejects.toThrow(SyntaxError);
+  });
+
+  it.each([
+    ["list", "[", "]", []],
+    ["object", "{", "}", {}],
+  ])("parses an empty %s with many spaces", async (_, open, close, want) => {
+    expect(await parse(open + " ".repeat(100_000) + close)).toEqual(want);
+  });
+
+  it("does not ask to pause for each small item", async () => {
+    const slicer = new scheduler.Slicer(0);
+    const pause = vi.spyOn(slicer, "pause");
+    await json.parseSliced(encode(JSON.stringify(LARGE["a list of numbers"])), slicer);
+    expect(pause.mock.calls.length).toBeLessThan(20);
   });
 
   it("pauses between the parts of a large value", async () => {

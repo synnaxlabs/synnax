@@ -97,7 +97,8 @@ export const parseSliced = async (
     for (let i = groupStart; i <= last; i++) {
       if (i >= nextPause) {
         // The scan of a large member takes time too.
-        await slicer.pause();
+        const paused = slicer.pause();
+        if (paused != null) await paused;
         nextPause = i + STEP;
       }
       const byte = bytes[i];
@@ -110,25 +111,31 @@ export const parseSliced = async (
         else if (byte === CLOSE_ARRAY || byte === CLOSE_OBJECT) depth--;
         else if (byte === COLON && depth === 0 && colon === -1) colon = i;
         if (byte !== COMMA || depth !== 0) continue;
-      } else {
+      } else if (isBlank(memberStart, i)) {
         // A comma before the close is not valid.
-        if (memberStart > start + 1 && isBlank(memberStart, i)) break;
-        closed = depth === 0;
+        if (memberStart > start + 1) break;
+        return isArray ? [] : {};
       }
       // A member ends here.
       if (i - memberStart > STEP) {
-        if (memberStart > groupStart) parseGroup(groupStart, memberStart - 1);
+        if (memberStart > groupStart) {
+          if (isBlank(groupStart, memberStart - 1)) break;
+          parseGroup(groupStart, memberStart - 1);
+        }
         if (isArray) list.push(await parseValue(memberStart, i));
         else {
-          if (colon === -1) return parse(start, end);
-          setField(parse(memberStart, colon) as string, await parseValue(colon + 1, i));
+          const key = colon === -1 ? undefined : parse(memberStart, colon);
+          if (typeof key !== "string") break;
+          setField(key, await parseValue(colon + 1, i));
         }
         groupStart = i + 1;
+        nextPause = i;
       } else if (i - groupStart > STEP || i === last) {
         parseGroup(groupStart, i);
         groupStart = i + 1;
+        nextPause = i;
       }
-      nextPause = i;
+      closed = i === last && depth === 0;
       memberStart = i + 1;
       colon = -1;
     }
