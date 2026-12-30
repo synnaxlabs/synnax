@@ -121,7 +121,9 @@ type found struct {
 	here []copied
 	// stored holds the key of each channel of this Core.
 	stored channelSet
-	// refused says, for each channel that a source names and no task can copy, why not.
+	// refused says why no task can copy what a source names. The text for the metrics
+	// of
+	// this Core comes first, and each other one is for one channel.
 	refused []string
 }
 

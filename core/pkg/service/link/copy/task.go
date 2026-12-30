@@ -477,7 +477,7 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 		if more := len(to.refused) - 1; more > 0 {
 			description += " " + count(more, "more channel") + " cannot be copied."
 		}
-		warn(count(len(to.refused), "channel")+" left out", description+" "+takeOut)
+		warn("Cannot copy everything in the task", description+" "+takeOut)
 	case to.unlicensed > 0:
 		warn(count(to.unlicensed, "channel")+" not copied to "+to.name,
 			"The license of "+to.name+" allows no more channels. Copy fewer channels, "+
