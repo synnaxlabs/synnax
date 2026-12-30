@@ -4258,8 +4258,8 @@ public:
     /// frames, each with whole time groups. A single group over it still goes alone.
     /// @param routed tells which channels of fr the task held at the write, when the
     /// control state could tell. The spool then keeps those instead of filtering fr.
-    /// @returns the Core error that stopped the forwarder, if any. fr then holds what
-    /// the forwarder did not take.
+    /// @returns the Core error that stopped the forwarder, if any. fr then holds only
+    /// what the forwarder did not take.
     x::errors::Error write(x::telem::Frame &fr, control::Routed routed = {}) {
         if (auto err = this->write_frame(fr, std::move(routed))) return err;
         if (fr.channels == nullptr) fr = this->take_spent();
@@ -4299,6 +4299,19 @@ private:
             }
         }
         auto bytes = frame_bytes(fr);
+        if (bytes <= this->max_frame_size)
+            return this->enqueue(fr, bytes, filtered, held, dropped);
+        const bool grouped = fr.groups != nullptr;
+        if (!grouped) {
+            const auto writer = fr.writer;
+            this->origin.group(fr);
+            fr.writer = writer;
+        }
+        // The caller can keep fr, on an error or when the queue is full. Groups left on
+        // it would give each series that the caller emplaces next no group.
+        x::defer::defer ungroup([&fr, grouped] {
+            if (!grouped) fr.groups.reset();
+        });
         while (bytes > this->max_frame_size) {
             const auto first = this->first_part(fr);
             if (first.empty()) break;
@@ -4330,15 +4343,11 @@ private:
     /// @brief finds the first time groups of fr that fit in max_frame_size together, or
     /// the first group alone when it does not fit. The Core stores each group under its
     /// own clock, so groups can go in separate frames. The series in no group stay
-    /// together. Sets the group of each series of fr when fr holds none.
+    /// together.
+    /// @param fr holds the group of each of its series.
     /// @returns the channels of those groups, or none when they are all of fr.
     [[nodiscard]] std::unordered_set<std::uint32_t>
-    first_part(x::telem::Frame &fr) const {
-        if (fr.groups == nullptr) {
-            const auto writer = fr.writer;
-            this->origin.group(fr);
-            fr.writer = writer;
-        }
+    first_part(const x::telem::Frame &fr) const {
         std::vector<std::uint32_t> order;
         std::unordered_map<std::uint32_t, size_t> sizes;
         for (size_t i = 0; i < fr.size(); i++) {
