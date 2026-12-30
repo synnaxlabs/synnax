@@ -47,6 +47,8 @@ var _ = Describe("Negations", func() {
 			"func f(x u8) {\n    y := (0 - x) * 2\n}"),
 		Entry("a power", "func f(x u8) {\n    y := -x ^ 2\n}",
 			"func f(x u8) {\n    y := (0 - x ^ 2)\n}"),
+		Entry("a term with a unit", "func f(x u32 s) {\n    y := x + -5s\n}",
+			"func f(x u32 s) {\n    y := x + (0 - 5s)\n}"),
 		Entry("an exponent", "func f(x u8) {\n    y := x ^ -x\n}",
 			"func f(x u8) {\n    y := x ^ (0 - x)\n}"),
 		Entry("a double negation", "func f(x u8) {\n    y := --x\n}",
@@ -74,6 +76,8 @@ var _ = Describe("Negations", func() {
 		Entry("a series, which never compiled",
 			"func f(x series u8) {\n    y := -x\n}"),
 		Entry("a cast of a literal", "func f() {\n    y := u8(-5)\n}"),
+		Entry("a literal that converts to the unit of its variable",
+			"func f() {\n    y u16 s := -5000ms\n}"),
 	)
 
 	It("Should rewrite a calculation, whose first line moves", func(ctx SpecContext) {
