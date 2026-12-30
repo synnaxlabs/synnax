@@ -416,7 +416,7 @@ std::pair<Series, bool> Node::last_changed() {
         best_rev = rev;
     }
     if (best == nullptr) return {Series(), false};
-    this->consume(*best);
+    this->absorb_inputs();
     return {best->taken.data, true};
 }
 

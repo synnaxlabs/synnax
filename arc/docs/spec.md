@@ -266,6 +266,10 @@ A variable's kind is inferred from its initializer:
   (`fill_a := fill(10, valve_a)`). The variable
   [names one copy of it](#members-of-a-stage-or-sequence).
 
+When more than one flow writes a variable in one cycle, the variable takes the write
+that runs last and drops the others. Items of a stage in the same stratum run in source
+order.
+
 ```arc
 count := 0 // local
 total $= 0 // stateful (persists across invocations)
