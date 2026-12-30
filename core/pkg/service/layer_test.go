@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -417,7 +418,7 @@ var _ = Describe("Layer", func() {
 				HaveField("Message", "Channels exceed the license limit"),
 				HaveField(
 					"Description",
-					ContainSubstring(fmt.Sprintf("limit is %d channels", limit)),
+					ContainSubstring(fmt.Sprintf("Limit is %d channels", limit)),
 				),
 			)))
 		})
@@ -787,23 +788,27 @@ var _ = Describe("Layer", func() {
 		})
 	})
 
-	It("Should refuse a framer writer on a change channel", func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		var ch channel.Channel
-		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchNames("sy_range_set")).
-			Entry(&ch).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-			Keys:           channel.Keys{ch.Key()},
-			Start:          telem.SecondTS,
-			ControlSubject: testSubject,
-		})).Error().To(MatchError(fmt.Sprintf(
-			"channel %d holds changes that only the Core writes: validation error",
-			ch.Key(),
-		)))
-	})
+	DescribeTable("Should refuse a framer writer on a channel that the Core publishes",
+		func(ctx SpecContext, name string) {
+			node := testutil.NewNode(ctx)
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			var ch channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchNames(name)).
+				Entry(&ch).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.SecondTS,
+				ControlSubject: testSubject,
+			})).Error().To(MatchError(fmt.Sprintf(
+				"channel %d holds changes that only the Core writes: validation error",
+				ch.Key(),
+			)))
+		},
+		Entry("of a table", "sy_range_set"),
+		Entry("of an observable", "sy_control"),
+	)
 
 	It("Should delete a stored snapshot task", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
@@ -1765,7 +1770,7 @@ var _ = Describe("Layer", func() {
 			Expect(second.Close(ctx)).To(Succeed())
 			third := open("second-password-2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.password_changed"))
 			Expect(third.Close(ctx)).To(Succeed())
 		},
 	)

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -327,7 +328,7 @@ func (r ConfigReporter) Report(
 			Name:        t.Name,
 			Variant:     status.VariantError,
 			Message:     "Failed to configure task",
-			Description: describe(err),
+			Description: stringer.Sentence(describe(err)),
 			Details:     task.StatusDetails{Rack: t.Rack},
 		}
 		var prev task.Status
