@@ -14,6 +14,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -36,6 +38,32 @@ func isPathSegment(s string) bool {
 		}
 	}
 	return true
+}
+
+// checkSegment returns a validation error when a path cannot hold name, the name of a
+// channel or a folder. It leaves an empty name to its caller.
+func checkSegment(name string) error {
+	if name == "" || isPathSegment(name) {
+		return nil
+	}
+	return validate.Errorf(
+		"'%s' must hold a visible character, and no '.' or invisible character", name,
+	)
+}
+
+// reservedPath is the path that a write gives the time of its channels under.
+const reservedPath = "time"
+
+// checkPath returns a validation error when a channel cannot take name in the folder g,
+// or at the top level when g is nil. A stored channel keeps a path that it refuses.
+func checkPath(g *group.Key, name string) error {
+	if g != nil || name != reservedPath {
+		return nil
+	}
+	return validate.Errorf(
+		"'%s' is the time of the samples in a write, so no channel can have that path",
+		reservedPath,
+	)
 }
 
 // asciiPathSegment reports whether s is all ASCII, and if so whether it passes the rule

@@ -75,21 +75,11 @@ var _ = Describe("EtherCAT cut", func() {
 	It("Should move the policies on a legacy slave onto the typed slave", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			device.Device{Key: "ethercat_slave_1"}.ResourceID(),
-		)
-		every := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			resource.ID{Type: resource.TypeDevice},
-		)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
+		one, every := cutPolicies(ctx, node, "ethercat_slave_1")
+		Expect(one).To(Equal([]resource.ID{
 			slave.ResourceID(device.TypedKey("ethercat_slave_1")),
 		}))
-		Expect(policyObjects(ctx, layer, node.DB, every)).To(ContainElements(
+		Expect(every).To(ContainElements(
 			resource.ID{Type: resource.TypeDevice},
 			resource.ID{Type: resource.TypeEtherCATMaster},
 			resource.ID{Type: resource.TypeEtherCATSlave},

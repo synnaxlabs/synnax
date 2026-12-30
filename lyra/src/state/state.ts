@@ -23,9 +23,6 @@ export type PureUseReturn<NextState extends state.State> = [
   NextState,
   state.PureSetter<NextState>,
 ];
-export type PureUse<NextState extends state.State> = (
-  initial: NextState,
-) => PureUseReturn<NextState>;
 
 /** Props for {@link usePassthrough}. */
 export interface UsePassthroughProps<NextState extends state.State> {

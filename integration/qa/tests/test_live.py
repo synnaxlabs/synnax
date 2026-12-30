@@ -19,9 +19,9 @@ class TestFrame:
     def test_should_hold_one_sample_per_stamp_on_each_channel(self) -> None:
         stamps = np.arange(5, dtype=np.int64) * STEP
         f = frame(stamps)
-        assert list(f) == ["qa_time", "qa_sine", "qa_noise", "qa_square"]
+        assert list(f) == ["time", "qa_sine", "qa_noise", "qa_square"]
         assert all(series.size == 5 for series in f.values())
-        assert f["qa_time"] is stamps
+        assert f["time"] is stamps
 
     def test_should_keep_each_signal_in_its_range(self) -> None:
         f = frame(np.arange(10_000, dtype=np.int64) * STEP)

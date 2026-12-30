@@ -86,13 +86,13 @@ std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
             hardware::daqmx::AnalogWriter,
             WriteTaskConfig,
             WriteTaskSink<double>,
-            common::WriteTask>(ctx, task, this->rt_manager);
+            common::WriteTask>(ctx, task, this->rt_manager, task, this->outputs);
     else if (task.type == DIGITAL_WRITE_TASK_TYPE)
         res = configure<
             hardware::daqmx::DigitalWriter,
             WriteTaskConfig,
             WriteTaskSink<uint8_t>,
-            common::WriteTask>(ctx, task, this->rt_manager);
+            common::WriteTask>(ctx, task, this->rt_manager, task, this->outputs);
     return common::handle_config_err(ctx, task, std::move(res), cmd_key, cancel);
 }
 
@@ -126,7 +126,7 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
             std::make_unique<Resources>(
                 std::make_unique<ChassisStore>(ctx->client),
                 std::make_unique<DeviceStore>(ctx->client),
-                task.rack
+                task.rack.value()
             )
         );
     });

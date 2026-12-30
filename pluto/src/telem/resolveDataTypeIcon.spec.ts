@@ -14,51 +14,28 @@ import { describe, expect, it } from "vitest";
 import { Telem } from "@/telem";
 
 describe("resolveDataTypeIcon", () => {
-  it("should return the Boolean icon for BOOLEAN data type", () => {
-    expect(Telem.resolveDataTypeIcon(DataType.BOOLEAN)).toBe(Icon.Boolean);
-  });
-
-  it("should return the JSON icon for JSON data type", () => {
-    expect(Telem.resolveDataTypeIcon(DataType.JSON)).toBe(Icon.JSON);
-  });
-
-  it("should return the Binary icon for BYTES data type", () => {
-    expect(Telem.resolveDataTypeIcon(DataType.BYTES)).toBe(Icon.Binary);
-  });
-
-  it("should return the Binary icon for integer data types", () => {
-    expect(Telem.resolveDataTypeIcon(DataType.INT8)).toBe(Icon.Binary);
-    expect(Telem.resolveDataTypeIcon(DataType.INT16)).toBe(Icon.Binary);
-    expect(Telem.resolveDataTypeIcon(DataType.INT32)).toBe(Icon.Binary);
-    expect(Telem.resolveDataTypeIcon(DataType.INT64)).toBe(Icon.Binary);
-    expect(Telem.resolveDataTypeIcon(DataType.UINT8)).toBe(Icon.Binary);
-    expect(Telem.resolveDataTypeIcon(DataType.UINT16)).toBe(Icon.Binary);
-    expect(Telem.resolveDataTypeIcon(DataType.UINT32)).toBe(Icon.Binary);
-    expect(Telem.resolveDataTypeIcon(DataType.UINT64)).toBe(Icon.Binary);
-  });
-
-  it("should return the Decimal icon for float data types", () => {
-    expect(Telem.resolveDataTypeIcon(DataType.FLOAT32)).toBe(Icon.Decimal);
-    expect(Telem.resolveDataTypeIcon(DataType.FLOAT64)).toBe(Icon.Decimal);
-  });
-
-  it("should return the String icon for STRING data type", () => {
-    expect(Telem.resolveDataTypeIcon(DataType.STRING)).toBe(Icon.String);
-  });
-
-  it("should return the String icon for UUID data type", () => {
-    expect(Telem.resolveDataTypeIcon(DataType.UUID)).toBe(Icon.String);
-  });
-
-  it("should return the Time icon for TIMESTAMP data type", () => {
-    expect(Telem.resolveDataTypeIcon(DataType.TIMESTAMP)).toBe(Icon.Time);
-  });
-
-  it("should return undefined for the empty data type", () => {
-    expect(Telem.resolveDataTypeIcon(new DataType(""))).toBeUndefined();
-  });
-
-  it("should accept a data type as a string", () => {
-    expect(Telem.resolveDataTypeIcon("float64")).toBe(Icon.Decimal);
+  it.each([
+    [DataType.BOOLEAN, Icon.Boolean],
+    [DataType.JSON, Icon.JSON],
+    [DataType.BYTES, Icon.Binary],
+    [DataType.VIDEO, Icon.Video],
+    [DataType.INT8, Icon.Binary],
+    [DataType.INT16, Icon.Binary],
+    [DataType.INT32, Icon.Binary],
+    [DataType.INT64, Icon.Binary],
+    [DataType.UINT8, Icon.Binary],
+    [DataType.UINT16, Icon.Binary],
+    [DataType.UINT32, Icon.Binary],
+    [DataType.UINT64, Icon.Binary],
+    [DataType.FLOAT32, Icon.Decimal],
+    [DataType.FLOAT64, Icon.Decimal],
+    [DataType.STRING, Icon.String],
+    [DataType.UUID, Icon.String],
+    [DataType.TIMESTAMP, Icon.Time],
+    // A data type as a string.
+    ["float64", Icon.Decimal],
+    [new DataType(""), undefined],
+  ])("should give the icon of %s", (dataType, icon) => {
+    expect(Telem.resolveDataTypeIcon(dataType)).toBe(icon);
   });
 });

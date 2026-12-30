@@ -22,6 +22,8 @@ export interface ContextMenus {
 
 interface ContextValue {
   items: Items;
+  /** The items that take drops on the root of a tree, by the type of the root. */
+  rootItems: Items;
   contextMenus: ContextMenus;
 }
 
@@ -33,6 +35,8 @@ const [Context, useContext] = context.create<ContextValue>({
 export { Context };
 
 export const useItems = (): Items => useContext("Tree.useItems").items;
+
+export const useRootItems = (): Items => useContext("Tree.useRootItems").rootItems;
 
 export const useContextMenus = (): ContextMenus =>
   useContext("Tree.useContextMenus").contextMenus;

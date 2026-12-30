@@ -11,8 +11,8 @@
 # requests the other relays cannot reach: a fork or Dependabot gets a token that cannot
 # dispatch or write. It skips a pull request that has not changed for an hour, or for a
 # day when it is a fork without review/human, because a fork's reports can arrive late.
-# It also reruns, one time, the failed CI run of an open pull request in which no job
-# other than OK failed: a GitHub outage fails such a run before OK can wake the shepherd.
+# After a GitHub outage it also reruns, one time, each run of an open pull request that
+# failed only because of the outage. rerun_outage.py holds the rules and the workflows.
 # It starts the review gate, whatever the age, for each review/human pull request of
 # Dependabot that waits for its first review request.
 # It runs from the default branch and reads pull requests only through the API.
@@ -36,6 +36,7 @@ jobs:
     runs-on: [self-hosted, control]
     permissions:
       actions: write
+      checks: read
       contents: read
       pull-requests: read
     outputs:
@@ -46,6 +47,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}

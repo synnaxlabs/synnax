@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, type rack, type Synnax as Client } from "@synnaxlabs/client";
+import { certificate, type rack, type Synnax, task } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -56,7 +56,6 @@ import {
   getIconButton,
   interceptFilePicker,
   queryIconButton,
-  readBlob,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -139,7 +138,7 @@ interface RenderedField {
 }
 
 interface RenderOptions {
-  as?: Client;
+  as?: Synnax;
   mode?: Form.Mode;
   rack?: rack.Key;
   allowNone?: boolean;
@@ -187,7 +186,7 @@ const open = async (shown: string): Promise<void> => {
 
 const openCreate = async (): Promise<void> => {
   await open("Select a certificate");
-  fireEvent.click(await screen.findByText("New certificate"));
+  fireEvent.click(await screen.findByText("Create certificate"));
   await screen.findByLabelText("Certificate name");
 };
 
@@ -335,7 +334,7 @@ describe("Certificate.Field", () => {
     fireEvent.click(await screen.findByText("Download as PEM"));
     await waitFor(() => expect(downloads.anchors).toHaveLength(1));
     expect(downloads.anchors[0].download).toBe(`${c.name}.pem`);
-    expect(await readBlob(downloads.blobs[0])).toBe(c.pem);
+    expect(await downloads.blobs[0].text()).toBe(c.pem);
   });
 
   it("downloads the leaf as DER", async () => {
@@ -404,7 +403,22 @@ describe("Certificate.Field", () => {
     await renderField("", { as: reader });
     await open("Select a certificate");
     await findOption("certificate", c.name);
-    expect(screen.queryByText("New certificate")).toBeNull();
+    expect(screen.queryByText("Create certificate")).toBeNull();
+  });
+
+  it("offers no file browser to a user who can update only tasks", async () => {
+    const creator = await createTestClientWithGrants(client, {
+      retrieve: [certificate.TYPE_RESOURCE_ID, task.TYPE_RESOURCE_ID],
+      create: [certificate.TYPE_RESOURCE_ID],
+      update: [task.TYPE_RESOURCE_ID],
+    });
+    await awaitGranted(creator, certificate.TYPE_RESOURCE_ID);
+    const files = await createFileRack(client);
+    await renderField("", { as: creator, rack: files.rack.key });
+    await openCreate();
+    fireEvent.click(await screen.findByText("File on Driver"));
+    expect(await screen.findByLabelText(/^Certificate file/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Browse" })).toBeNull();
   });
 
   it("opens the create dialog with the default name and focuses the certificate", async () => {
@@ -598,7 +612,7 @@ describe("Certificate.Field", () => {
     const c = await createStored();
     const { onChange } = await renderField(c.key);
     await open(c.name);
-    fireEvent.click(await screen.findByText("New certificate"));
+    fireEvent.click(await screen.findByText("Create certificate"));
     fireEvent.click(findButton("Cancel"));
     await waitFor(() => expect(screen.queryByLabelText("Certificate name")).toBeNull());
     await act(async () => {});
@@ -667,7 +681,7 @@ describe("Certificate.Field", () => {
     const { defaultName, onChange } = await renderField("", { rack: files.rack.key });
     await openCreate();
     fireEvent.click(await screen.findByText("File on Driver"));
-    fireEvent.click(screen.getByRole("button", { name: "Browse" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Browse" }));
     fireEvent.doubleClick(await screen.findByText("/"));
     fireEvent.doubleClick(await screen.findByText("client.crt"));
     await screen.findByText(new RegExp(`^${stored.details.subject} · Expires `));

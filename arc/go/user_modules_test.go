@@ -789,7 +789,8 @@ export sequence s() {
 import m as mm
 
 sequence main() {
-    stage go { trig == 1 => mm.s() }
+    stage go { trig == 1 => s }
+    s := mm.s()
 }
 
 true => main()
@@ -800,6 +801,28 @@ export sequence s() { stage a { 1 -> seq_out } }
 		// The first pulse is in the cycle that starts main, so the second leaves go.
 		out := run(ctx, h, 2)
 		Expect(last(out, seqOut).Unmarshal[uint8]()).To(Equal([]uint8{1}))
+	})
+
+	It("Should go to a variable of an exported sequence by its path", func(
+		ctx SpecContext,
+	) {
+		h := newModuleRuntimeHarness(ctx, `
+import m
+
+trig == 1 => m.run
+trig == 2 => m.run.abort
+`, map[string]string{"m": `
+stage vent() { 2 -> seq_out }
+sequence main() {
+    stage hold { 1 -> seq_out }
+    abort := vent()
+}
+export run := main()
+`}, resolver, digests...)
+		defer h.Close(ctx)
+		frames := pulses(ctx, h, 1, 2)
+		Expect(last(frames[0], seqOut).Unmarshal[uint8]()).To(Equal([]uint8{1}))
+		Expect(last(frames[1], seqOut).Unmarshal[uint8]()).To(Equal([]uint8{2}))
 	})
 
 	Describe("Sequences and stages with parameters", func() {
@@ -933,8 +956,9 @@ sequence set(out chan i64, value i64) {
 
 export sequence arm(out chan i64) {
     stage wait {
-        trig2 == 1 => set(out, 9)
+        trig2 == 1 => s
     }
+    s := set(out, 9)
 }
 `}, resolver, digests...)
 			defer h.Close(ctx)
@@ -958,14 +982,79 @@ sequence set(out chan i64, value i64) {
 
 export sequence s() {
     stage wait {
-        trig2 == 1 => set(fn_out, 3)
+        trig2 == 1 => c
     }
+    c := set(fn_out, 3)
 }
 `}, resolver, digests...)
 			defer h.Close(ctx)
 			send(ctx, h, trig, 1)
 			out := send(ctx, h, trig2, 1)
 			Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{3}))
+		})
+
+		DescribeTable(
+			"Should start the sequence that a call passes to an exported stage",
+			func(ctx SpecContext, source string, value int64) {
+				modules := map[string]string{"m": `
+offset i64 := 5
+
+export sequence fill(out chan i64, value i64) {
+    stage open {
+        value + offset -> out
+    }
+    stage close {
+        value + offset + 10 -> out
+    }
+}
+
+export stage monitor(run sequence) {
+    trig2 == 1 => run.close
+}
+
+export a := fill(fn_out, 1)
+`}
+				h := newModuleRuntimeHarness(
+					ctx, "import m\n"+source, modules, resolver, digests...,
+				)
+				defer h.Close(ctx)
+				out := send(ctx, h, trig, 1)
+				Expect(written(out, fnOut)).To(BeFalse())
+				out = send(ctx, h, trig2, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{value}))
+			},
+			Entry("as a variable that the module exports",
+				"trig == 1 => m.monitor(m.a)", int64(16)),
+			Entry("as a variable of the program",
+				"b := m.fill(fn_out, 2)\ntrig == 1 => m.monitor(b)", int64(17)),
+		)
+
+		It("Should go to the step an exported stage gets from a call", func(
+			ctx SpecContext,
+		) {
+			h := newModuleRuntimeHarness(ctx, `
+import m
+
+sequence main() {
+    stage press {
+        m.watch(vent)
+    }
+    stage vent {
+        9 -> fn_out
+    }
+}
+
+trig == 1 => main()
+`, map[string]string{"m": `
+export stage watch(target stage) {
+    trig2 == 1 => target
+}
+`}, resolver, digests...)
+			defer h.Close(ctx)
+			out := send(ctx, h, trig, 1)
+			Expect(written(out, fnOut)).To(BeFalse())
+			out = send(ctx, h, trig2, 1)
+			Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{9}))
 		})
 
 		Describe("An exported variable that names a copy of a body", func() {
@@ -1105,13 +1194,11 @@ import m
 trig == 1 => `+starter+`
 trig == 1 => m.a
 `, map[string]string{"m": modules["m"] + `
-export sequence starter() {
-    stage wait {
-        trig2 == 1 => a.close
-    }
+export stage starter(run sequence) {
+    trig2 == 1 => run.close
 }
 
-export waiter := starter()
+export waiter := starter(a)
 `}, resolver, digests...)
 					defer h.Close(ctx)
 					out := send(ctx, h, trig, 1)
@@ -1119,50 +1206,17 @@ export waiter := starter()
 					out = send(ctx, h, trig2, 1)
 					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
 				},
-				Entry("in a sequence that the program starts", "m.starter()"),
+				Entry("in a stage that the program calls", "m.starter(m.a)"),
 				Entry("in a variable that the module declares", "m.waiter"),
-			)
-
-			It(
-				"Should start the copy of the body again from a body that it exited to",
-				func(
-					ctx SpecContext,
-				) {
-					h := newModuleRuntimeHarness(ctx, `
-import m
-
-trig == 1 => m.b
-`, map[string]string{"m": modules["m"] + `
-sequence run() {
-    stage go {
-        1 -> fn_out
-        trig2 == 1 => stop()
-    }
-}
-
-stage stop() {
-    2 -> fn_out
-}
-
-export b := run()
-`}, resolver, digests...)
-					defer h.Close(ctx)
-					out := send(ctx, h, trig, 1)
-					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{1}))
-					out = send(ctx, h, trig2, 1)
-					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{2}))
-					out = send(ctx, h, trig, 1)
-					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{1}))
-				},
 			)
 
 			DescribeTable("Should start the copy of the body from a stage",
 				func(ctx SpecContext, target string, value int64) {
 					h := open(ctx, `
-stage wait() {
+stage wait(run sequence) {
     trig2 == 1 => `+target+`
 }
-trig == 1 => wait()`)
+trig == 1 => wait(m.a)`)
 					out := send(ctx, h, trig, 1)
 					Expect(written(out, fnOut)).To(BeFalse())
 					out = send(ctx, h, trig2, 1)
@@ -1170,50 +1224,33 @@ trig == 1 => wait()`)
 						last(out, fnOut).Unmarshal[int64](),
 					).To(Equal([]int64{value}))
 				},
-				Entry("at the top", "m.a", int64(6)),
-				Entry("at a stage", "m.a.close", int64(16)),
+				Entry("at the top", "run", int64(6)),
+				Entry("at a stage", "run.close", int64(16)),
 			)
 
 			DescribeTable(
 				"Should start the copy of the body from a module that imports it",
 				func(ctx SpecContext, starter string) {
 					h := newModuleRuntimeHarness(ctx, `
-import outer
+import (m outer)
 
 trig == 1 => `+starter+`
 `, map[string]string{"m": modules["m"], "outer": `
 import m
 
-export sequence starter() {
-    stage wait {
-        trig2 == 1 => m.a.close
-    }
+export stage starter(run sequence) {
+    trig2 == 1 => run.close
 }
 
-export waiter := starter()
+export waiter := starter(m.a)
 `}, resolver, digests...)
 					defer h.Close(ctx)
 					send(ctx, h, trig, 1)
 					out := send(ctx, h, trig2, 1)
 					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
 				},
-				Entry("in a sequence that the program starts", "outer.starter()"),
+				Entry("in a stage that the program calls", "outer.starter(m.a)"),
 				Entry("in a variable that the module declares", "outer.waiter"),
-			)
-
-			DescribeTable("Should run a new copy of the body after inline",
-				func(ctx SpecContext, use string, key uint32, value int64) {
-					h := open(
-						ctx,
-						"stage holder() {\n"+use+"\n}\ntrig == 1 => holder()",
-					)
-					out := send(ctx, h, trig, 1)
-					Expect(last(out, key).Unmarshal[int64]()).To(Equal([]int64{value}))
-				},
-				Entry("from the top", "inline m.a", fnOut, int64(6)),
-				Entry("from a stage", "inline m.a.close", fnOut, int64(16)),
-				Entry("with an argument that reads a variable the module keeps",
-					"inline m.scaled.close", fnOut2, int64(21)),
 			)
 		})
 	})

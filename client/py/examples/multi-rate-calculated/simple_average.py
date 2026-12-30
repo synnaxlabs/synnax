@@ -24,22 +24,14 @@ import synnax as sy
 # credentials here. See https://docs.synnaxlabs.com/reference/client/quick-start.
 client = sy.Synnax()
 
-# We create a separate index channel to store the timestamps for the calculated values.
-# These will store the same timestamps as the raw time channel, but will be used to
-# index the calculated values.
-time_channel = client.channels.create(
-    name="simple_average_time", is_index=True, retrieve_if_name_exists=True
-)
-
 # We'll store the average in this channel
 data_channel = client.channels.create(
     name="simple_average_data",
-    index=time_channel.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
-TO_READ = ["time_ch_1", "time_ch_2", "data_ch_1", "data_ch_2"]
+TO_READ = ["data_ch_1", "data_ch_2"]
 
 # Create a dictionary to store the latest values of each channel.
 current_values: dict[int | str, float] = {}
@@ -47,21 +39,21 @@ current_values: dict[int | str, float] = {}
 with (
     client.open_writer(
         start=sy.Timestamp.now(),
-        channels=["simple_average_time", "simple_average_data"],
+        channels=["simple_average_data"],
     ) as writer,
     client.open_streamer(TO_READ) as streamer,
 ):
     for frame in streamer:
-        time = frame["time_ch_1"].to_numpy()[-1]
-
         # Store the latest values in state.
         for k, series in frame.items():
             current_values[k] = float(series.to_numpy()[-1])
 
-        # If we don't have values for all channels, skip this iteration.
-        if len(current_values.items()) < 4:
+        # Write one average for each update of the first channel, once both channels
+        # have a value.
+        if len(current_values) < 2 or "data_ch_1" not in frame:
             continue
 
-        # Caluclate and write the average.
+        # Calculate the average, and write it at the time of the first channel.
+        time = frame.time("data_ch_1").to_numpy()[-1]
         avg = (current_values["data_ch_1"] + current_values["data_ch_2"]) / 2
-        writer.write({"simple_average_time": time, "simple_average_data": avg})
+        writer.write({"time": time, "simple_average_data": avg})

@@ -179,6 +179,9 @@ Integration enum {
     labjack   = "labjack" {
         @doc value "reads and writes LabJack devices."
     }
+    logix     = "logix" {
+        @doc value "reads and writes Allen-Bradley Logix controllers."
+    }
     modbus    = "modbus" {
         @doc value "reads and writes Modbus devices."
     }
@@ -193,6 +196,9 @@ Integration enum {
     }
     pagerduty = "pagerduty" {
         @doc value "sends alerts to PagerDuty."
+    }
+    rtsp      = "rtsp" {
+        @doc value "reads RTSP cameras."
     }
     serial    = "serial" {
         @doc value "reads and writes serial ports."

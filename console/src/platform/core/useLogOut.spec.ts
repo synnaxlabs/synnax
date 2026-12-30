@@ -49,7 +49,8 @@ describe("Core.useLogOut", () => {
     const state = store.getState();
     expect(Session.Core.selectSelectedKey(state)).toBeUndefined();
     expect(Session.Core.selectState(state, core.key)?.password).toBe("");
-    expect(Session.Core.selectState(state, core.key)?.user).toBe("Pat");
+    expect(Session.Core.selectState(state, core.key)?.user).toBeUndefined();
+    expect(Session.Core.selectState(state, core.key)?.username).toBe("");
     expect(Session.Core.selectState(state, core.key)?.token).toBeUndefined();
     await waitFor(() => expect(client.auth.authenticated).toBe(false));
     await waitFor(() => expect(deleted).toEqual([{ account: keychainAccount(core) }]));

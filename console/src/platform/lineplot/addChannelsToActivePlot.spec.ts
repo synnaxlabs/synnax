@@ -24,28 +24,25 @@ describe("LinePlot.addChannelsToActivePlot", () => {
   const name = (prefix: string): string => `${prefix}_${id.create().replace(/-/g, "")}`;
 
   beforeAll(async () => {
-    const idx = await client.channels.create({
-      name: name("idx"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    ch1 = await client.channels.create({
-      name: name("ch1"),
-      dataType: DataType.FLOAT32,
-      index: idx.key,
-    });
-    ch2 = await client.channels.create({
-      name: name("ch2"),
-      dataType: DataType.FLOAT32,
-      index: idx.key,
-    });
+    [ch1] = await client.channels.create([
+      {
+        name: name("ch1"),
+        dataType: DataType.FLOAT32,
+      },
+    ]);
+    [ch2] = await client.channels.create([
+      {
+        name: name("ch2"),
+        dataType: DataType.FLOAT32,
+      },
+    ]);
   });
 
   const createPlot = async (): Promise<lineplot.Key> => {
     const proj = await client.projects.create({
       name: `proj-${id.create()}`,
     });
-    const plot = await client.lineplots.create({ project: proj.key, name: "Plot" });
+    const plot = await client.linePlots.create({ project: proj.key, name: "Plot" });
     return plot.key;
   };
 
@@ -53,7 +50,7 @@ describe("LinePlot.addChannelsToActivePlot", () => {
     const key = await createPlot();
     await LinePlot.addChannelsToActivePlot(client, key, [ch1.key, ch2.key]);
     await waitFor(async () => {
-      const { channels } = await client.lineplots.retrieve(key);
+      const { channels } = await client.linePlots.retrieve(key);
       expect(channels.y1).toContain(ch1.key);
       expect(channels.y1).toContain(ch2.key);
     });
@@ -63,11 +60,11 @@ describe("LinePlot.addChannelsToActivePlot", () => {
     const key = await createPlot();
     await LinePlot.addChannelsToActivePlot(client, key, [ch1.key]);
     await waitFor(async () => {
-      const { channels } = await client.lineplots.retrieve(key);
+      const { channels } = await client.linePlots.retrieve(key);
       expect(channels.y1).toContain(ch1.key);
     });
 
-    const dispatchSpy = vi.spyOn(client.lineplots, "dispatch");
+    const dispatchSpy = vi.spyOn(client.linePlots, "dispatch");
     await LinePlot.addChannelsToActivePlot(client, key, [ch1.key]);
     expect(dispatchSpy).not.toHaveBeenCalled();
     dispatchSpy.mockRestore();

@@ -58,7 +58,14 @@ const renderPart = async (
   });
   const nodeTypes: NodeTypes = {
     part: ({ id }) => (
-      <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+      <Symbol
+        nodeKey={id}
+        selected={false}
+        config={config}
+        name=""
+        onNameChange={NOOP}
+        onConfigChange={NOOP}
+      />
     ),
   };
   const nodes: RFNode[] = [
@@ -382,7 +389,14 @@ describe("Line parts", () => {
     });
     const nodeTypes: NodeTypes = {
       part: ({ id }) => (
-        <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        <Symbol
+          nodeKey={id}
+          selected={false}
+          config={config}
+          name=""
+          onNameChange={NOOP}
+          onConfigChange={NOOP}
+        />
       ),
     };
     const nodes: RFNode[] = [

@@ -58,7 +58,10 @@ std::pair<std::vector<Entry>, x::errors::Error> list() {
     if (match == nullptr)
         return {
             {},
-            x::errors::Error(transport::CRITICAL_ERROR, "failed to list serial ports")
+            x::errors::Error(
+                transport::CRITICAL_ERROR,
+                "IOKit failed to match serial ports"
+            )
         };
     CFDictionarySetValue(
         match,
@@ -72,7 +75,7 @@ std::pair<std::vector<Entry>, x::errors::Error> list() {
             {},
             x::errors::Error(
                 transport::CRITICAL_ERROR,
-                "failed to list serial ports: IOKit error " + std::to_string(status)
+                "IOKit failed to match serial ports: error " + std::to_string(status)
             )
         };
     std::vector<Entry> entries;

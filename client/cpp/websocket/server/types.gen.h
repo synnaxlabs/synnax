@@ -31,8 +31,18 @@
 #include "x/cpp/net/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/websocket/server/pb/websocket_server.pb.h"
-#include "core/pkg/service/websocket/server/pb/websocket_server.pb.h"
+namespace api::websocket_server::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::websocket_server::pb {
+class Server;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::websocket::server {
 

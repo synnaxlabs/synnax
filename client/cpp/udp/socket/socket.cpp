@@ -15,6 +15,9 @@
 #include "client/cpp/udp/socket/proto.gen.h"
 #include "client/cpp/udp/socket/socket.h"
 
+#include "core/pkg/api/udp/socket/pb/udp_socket.pb.h"
+#include "core/pkg/transport/grpc/udp/socket/socket.pb.h"
+
 namespace synnax::udp::socket {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,

@@ -28,14 +28,13 @@
 #include "grpcpp/security/tls_certificate_provider.h"
 #include "grpcpp/security/tls_certificate_verifier.h"
 #include "grpcpp/security/tls_credentials_options.h"
+#include "openssl/err.h"
+#include "openssl/pem.h"
+#include "openssl/x509.h"
 
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/fs/fs.h"
-
-#include "openssl/err.h"
-#include "openssl/pem.h"
-#include "openssl/x509.h"
 
 namespace freighter::grpc {
 namespace priv {
@@ -259,6 +258,9 @@ public:
             GRPC_ARG_MAX_RECONNECT_BACKOFF_MS,
             static_cast<int>(MAX_RECONNECT_BACKOFF.count())
         );
+        // The server bounds its messages. With the default of 4 MiB, a call that reads
+        // a longer sample fails each time.
+        args.SetMaxReceiveMessageSize(-1);
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
         return {channel, x::errors::NIL};
@@ -279,8 +281,12 @@ class UnaryClient final : public freighter::UnaryClient<RQ, RS>, Finalizer<RQ, R
     const x::url::URL base_target;
 
 public:
+    UnaryClient(const std::shared_ptr<Pool> &pool, x::url::URL base_target):
+        pool(pool), base_target(std::move(base_target)) {}
+
+    /// @throws std::invalid_argument if base_target is not a valid address.
     UnaryClient(const std::shared_ptr<Pool> &pool, const std::string &base_target):
-        pool(pool), base_target(x::url::URL(base_target)) {}
+        UnaryClient(pool, x::url::URL(base_target)) {}
 
     explicit UnaryClient(const std::shared_ptr<Pool> &pool): pool(pool) {}
 
@@ -296,7 +302,9 @@ public:
         RQ &request,
         const SendOptions &opts
     ) override {
-        Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        auto [url, err] = this->base_target.child(target);
+        if (err) return {RS(), err};
+        Context ctx(priv::PROTOCOL, url, UNARY);
         ctx.deadline = opts.deadline;
         ctx.canceler = opts.canceler != nullptr ? opts.canceler : this->pool->canceler;
         for (const auto &[k, v]: opts.params)
@@ -473,8 +481,12 @@ class StreamClient final
     MiddlewareCollector<std::nullptr_t, std::unique_ptr<freighter::Stream<RQ, RS>>> mw;
 
 public:
+    StreamClient(const std::shared_ptr<Pool> &pool, x::url::URL base_target):
+        pool(pool), base_target(std::move(base_target)) {}
+
+    /// @throws std::invalid_argument if base_target is not a valid address.
     StreamClient(const std::shared_ptr<Pool> &pool, const std::string &base_target):
-        pool(pool), base_target(x::url::URL(base_target)) {}
+        StreamClient(pool, x::url::URL(base_target)) {}
 
     explicit StreamClient(const std::shared_ptr<Pool> &pool): pool(pool) {}
 
@@ -500,7 +512,9 @@ public:
         const std::string &target,
         const std::shared_ptr<Canceler> &canceler
     ) override {
-        auto ctx = Context(priv::PROTOCOL, this->base_target.child(target), STREAM);
+        auto [url, url_err] = this->base_target.child(target);
+        if (url_err) return {nullptr, url_err};
+        auto ctx = Context(priv::PROTOCOL, url, STREAM);
         ctx.canceler = canceler != nullptr ? canceler : this->pool->canceler;
         auto v = nullptr;
         auto [stream, err] = this->mw.exec(ctx, this, v);

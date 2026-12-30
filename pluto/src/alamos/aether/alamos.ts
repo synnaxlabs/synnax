@@ -19,7 +19,7 @@ export const providerStateZ = z.object({
 });
 export type ProviderState = z.input<typeof providerStateZ>;
 
-const CONTEXT_KEY = "alamos-provider";
+const CONTEXT_KEY = aether.createContextKey<alamos.Instrumentation>("alamos-provider");
 
 export interface InternalState {
   ins: alamos.Instrumentation;
@@ -30,7 +30,7 @@ export class Provider extends aether.Composite<typeof providerStateZ, InternalSt
   override schema = providerStateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    const v = ctx.getOptional<alamos.Instrumentation>(CONTEXT_KEY);
+    const v = ctx.getOptional(CONTEXT_KEY);
     if (v != null) return;
 
     const filters: alamos.LogLevelFilter[] = [];
@@ -52,7 +52,7 @@ export const useInstrumentation = (
   ctx: aether.Context,
   name?: string,
 ): alamos.Instrumentation => {
-  const ins = ctx.get<alamos.Instrumentation>(CONTEXT_KEY);
+  const ins = ctx.get(CONTEXT_KEY);
   if (ins == null) throw new Error("No instrumentation provider");
   return name == null ? ins : ins.child(name);
 };

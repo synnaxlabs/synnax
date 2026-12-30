@@ -66,9 +66,9 @@ export const list = (
   const height = length * itemHeight + padding.y * 2 + spacing * (length - 1);
   const outerWidth = width + padding.x * 2;
   const pos = { ...position };
-  if (root.x === "right") pos.x -= width + offset.x * 2;
+  if (root.x === "right") pos.x -= outerWidth + offset.x;
   else pos.x += offset.x;
-  if (root.y === "top") pos.y -= height + offset.y * 2;
+  if (root.y === "top") pos.y -= height + offset.y;
   else pos.y += offset.y;
   if (bound != null) {
     pos.x = Math.max(box.left(bound), Math.min(pos.x, box.right(bound) - outerWidth));

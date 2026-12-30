@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // tableName names the Status table for references. Pass it as
@@ -31,10 +32,12 @@ const tableName = "status"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Status[any], string]
-	labels *gorp.KeyReference[Key, *Status[any], label.Key]
-	owner  *gorp.TargetReference[Key, *Status[any]]
-	search *gorp.SearchIndex[Key, *Status[any]]
+	name    *gorp.SortedIndex[Key, *Status[any], string]
+	variant *gorp.SortedIndex[Key, *Status[any], string]
+	time    *gorp.SortedIndex[Key, *Status[any], telem.TimeStamp]
+	labels  *gorp.KeyReference[Key, *Status[any], label.Key]
+	owner   *gorp.TargetReference[Key, *Status[any]]
+	search  *gorp.SearchIndex[Key, *Status[any]]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -45,6 +48,16 @@ func newIndexes() indexes {
 		name: gorp.NewSortedIndex[Key, *Status[any], string](
 			"name",
 			func(e *Status[any]) string { return compare.TextKey(string(e.Name)) },
+		),
+		variant: gorp.NewSortedIndex[Key, *Status[any], string](
+			"variant",
+			func(e *Status[any]) string {
+				return variantKey(e.Variant, e.Name)
+			},
+		),
+		time: gorp.NewSortedIndex[Key, *Status[any], telem.TimeStamp](
+			"time",
+			func(e *Status[any]) telem.TimeStamp { return e.Time },
 		),
 		labels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Status[any], label.Key]{
 			Name:     "labels",
@@ -88,7 +101,7 @@ func newIndexes() indexes {
 		}),
 		owner: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, *Status[any]]{
 			Name:     "owner",
-			Tables:   []string{"rack", "task", "channel", "calculation", "arc", "ni_device", "ni_chassis", "opcua_server", "labjack_device", "http_server", "ethercat_master", "ethercat_slave", "mqtt_broker", "sift_environment", "kafka_cluster", "modbus_server", "tcp_server", "udp_socket", "serial_port", "can_bus", "websocket_server", "certificate"},
+			Tables:   []string{"rack", "task", "channel", "calculation", "arc", "ni_device", "ni_chassis", "opcua_server", "labjack_device", "http_server", "ethercat_master", "ethercat_slave", "mqtt_broker", "sift_environment", "kafka_cluster", "modbus_server", "tcp_server", "udp_socket", "serial_port", "can_bus", "websocket_server", "rtsp_camera", "logix_controller", "certificate", "git_remote", "retention_rule"},
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
 			Unique:   true,
@@ -126,6 +139,8 @@ func newIndexes() indexes {
 func (i indexes) all() []gorp.Index[Key, *Status[any]] {
 	return []gorp.Index[Key, *Status[any]]{
 		i.name,
+		i.variant,
+		i.time,
 		i.search,
 	}
 }
@@ -180,5 +195,69 @@ func OrderByNameAfter(
 			compare.TextKey(string(value)),
 			key,
 		)
+	}
+}
+
+// variantKey returns the key that orders by variant, then by name in lower case. A
+// value that is not a member comes last.
+func variantKey(value Variant, name string) string {
+	rank := "\x06"
+	switch value {
+	case VariantError:
+		rank = "\x00"
+	case VariantWarning:
+		rank = "\x01"
+	case VariantLoading:
+		rank = "\x02"
+	case VariantInfo:
+		rank = "\x03"
+	case VariantSuccess:
+		rank = "\x04"
+	case VariantDisabled:
+		rank = "\x05"
+	}
+	return rank + compare.TextKey(string(name))
+}
+
+// OrderByVariant returns an Order by variant, then by name in lower case, then in
+// storage order.
+func OrderByVariant(dir gorp.Direction) Order[any] {
+	return func(r Retrieve[any]) gorp.OrderQuery[Key, *Status[any]] {
+		return r.indexes.variant.Ordered(dir)
+	}
+}
+
+// OrderByVariantAfter returns an Order like OrderByVariant that starts strictly past
+// the position of value, name, and key.
+func OrderByVariantAfter(
+	dir gorp.Direction,
+	value Variant,
+	name string,
+	key Key,
+) Order[any] {
+	return func(r Retrieve[any]) gorp.OrderQuery[Key, *Status[any]] {
+		return r.indexes.variant.Ordered(dir).After(
+			variantKey(value, name),
+			key,
+		)
+	}
+}
+
+// OrderByTime returns an Order by time, then in storage order.
+func OrderByTime(dir gorp.Direction) Order[any] {
+	return func(r Retrieve[any]) gorp.OrderQuery[Key, *Status[any]] {
+		return r.indexes.time.Ordered(dir)
+	}
+}
+
+// OrderByTimeAfter returns an Order like OrderByTime that starts strictly past the
+// position of value and key.
+func OrderByTimeAfter(
+	dir gorp.Direction,
+	value telem.TimeStamp,
+	key Key,
+) Order[any] {
+	return func(r Retrieve[any]) gorp.OrderQuery[Key, *Status[any]] {
+		return r.indexes.time.Ordered(dir).After(value, key)
 	}
 }

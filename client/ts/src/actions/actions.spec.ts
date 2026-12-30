@@ -266,6 +266,22 @@ describe("applyPath", () => {
       expect(next.fields[1].default).toEqual(TimeStamp.seconds(2));
     });
 
+    it("should place a string that an insert adds to a list of strings", () => {
+      const tagsZ = z.object({ tags: z.string().array() });
+      const next = produce({ tags: ["a"] }, (draft) => {
+        actions.applyPath(
+          draft,
+          {
+            type: "insert",
+            insert: { path: ["tags"], value: "b", after: "a", guards: [] },
+          },
+          tagsZ,
+        );
+      });
+      expect(next.tags).toEqual(["a", "b"]);
+      expect(Object.keys(next.tags)).toEqual(["0", "1"]);
+    });
+
     it("should decode a nested time span that a set places", () => {
       const { next } = applyTo(
         DOC,
@@ -709,13 +725,13 @@ describe("scopedZ", () => {
   it("Should reject negative seq", () => {
     expect(() =>
       schema.parse({ key: "abc", dispatchKey: "dk", seq: -1, actions: [] }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("Should reject non-integer seq", () => {
     expect(() =>
       schema.parse({ key: "abc", dispatchKey: "dk", seq: 1.5, actions: [] }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("Should reject envelopes whose actions fail the inner schema", () => {
@@ -725,7 +741,7 @@ describe("scopedZ", () => {
         dispatchKey: "dk",
         actions: [{ kind: 7 }],
       }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 });
 
@@ -743,7 +759,7 @@ describe("dispatchReqZ", () => {
   });
 
   it("Should reject a body missing dispatchKey", () => {
-    expect(() => schema.parse({ key: "abc", actions: [] })).toThrow();
+    expect(() => schema.parse({ key: "abc", actions: [] })).toThrow(z.ZodError);
   });
 });
 

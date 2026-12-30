@@ -23,10 +23,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await openSample(session);
   const tank = await watchTank();
   try {
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
     await session.zoom([symbol(page, "Start"), symbol(page, "Abort")], 1.6);
     await session.hold(800);
     await session.click(button(page, "Start"));

@@ -78,8 +78,8 @@ export const isZero = <V extends Value>(value: V): value is V & ZeroValue => {
     case "undefined":
       return true;
     case "object":
-      if (isStringer(value)) return value.toString().length === 0;
-      return value == null;
+      if (value === null) return true;
+      return isStringer(value) && value.toString().length === 0;
     default:
       return false;
   }

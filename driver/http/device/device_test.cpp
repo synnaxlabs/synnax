@@ -75,6 +75,7 @@ secret::Reader store_on_rack(synnax::Synnax &client, srv::Server server) {
     };
     EXPECT_NIL(client.racks.create(rack));
     server.rack = rack.key;
+    server.name = make_unique_name("http device");
     EXPECT_NIL(client.http.servers.create(server));
     return secret::Reader(
         std::make_shared<synnax::Synnax>(rack_client_config(client, rack.key)),

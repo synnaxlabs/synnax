@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/release/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 var file = release.File{
@@ -143,6 +144,7 @@ var _ = Describe("Config", func() {
 			func(c *release.Config) { c.StallTimeout = 0 },
 			"stall_timeout",
 		),
+		Entry("no clock", func(c *release.Config) { c.Clock = nil }, "clock"),
 	)
 })
 
@@ -366,11 +368,18 @@ var _ = Describe("Download", func() {
 	})
 
 	Describe("Stall", func() {
+		const stall = time.Minute
 		data := []byte("0123456789ab")
 
-		// statementDelay is how long the server waits before it sends a statement.
-		var statementDelay time.Duration
-		BeforeEach(func() { statementDelay = 0 })
+		var (
+			clock *timetestutil.Clock
+			// statementDelay is how long the server takes to send each statement.
+			statementDelay time.Duration
+		)
+		BeforeEach(func() {
+			clock = timetestutil.NewClock(time.Unix(0, 0))
+			statementDelay = 0
+		})
 
 		// serve points cfg at a server that sends the signatures of data and runs file
 		// for the file.
@@ -378,33 +387,37 @@ var _ = Describe("Download", func() {
 			server := httptest.NewServer(http.HandlerFunc(
 				func(w http.ResponseWriter, r *http.Request) {
 					defer GinkgoRecover()
-					if !strings.HasSuffix(r.URL.Path, name) {
-						time.Sleep(statementDelay)
-					}
-					if strings.HasSuffix(r.URL.Path, ".ed25519") {
-						MustSucceed(
-							w.Write(signer.SignEd25519("1", name, "0.61.0", data)),
-						)
+					if strings.HasSuffix(r.URL.Path, name) {
+						file(w, r)
 						return
 					}
+					// Only the request for this statement can stall.
+					Expect(clock.Pending()).To(Equal(1))
+					clock.Advance(statementDelay)
+					sign := signer.SignEd25519
 					if strings.HasSuffix(r.URL.Path, ".mldsa") {
-						MustSucceed(
-							w.Write(signer.SignMLDSA("1", name, "0.61.0", data)),
-						)
-						return
+						sign = signer.SignMLDSA
 					}
-					file(w, r)
+					MustSucceed(w.Write(sign("1", name, "0.61.0", data)))
 				},
 			))
 			DeferCleanup(server.Close)
 			cfg.URL = server.URL
-			cfg.StallTimeout = 500 * time.Millisecond
+			cfg.StallTimeout = stall
+			cfg.Clock = clock
+		}
+
+		// send sends b to the client now.
+		send := func(w http.ResponseWriter, b []byte) {
+			GinkgoHelper()
+			MustSucceed(w.Write(b))
+			Expect(http.NewResponseController(w).Flush()).To(Succeed())
 		}
 
 		It(
 			"Should not count the wait for the statements against the file",
 			func(ctx SpecContext) {
-				statementDelay = 400 * time.Millisecond
+				statementDelay = stall - time.Second
 				serve(func(w http.ResponseWriter, _ *http.Request) {
 					MustSucceed(w.Write(data))
 				})
@@ -413,40 +426,50 @@ var _ = Describe("Download", func() {
 			},
 		)
 
-		It("Should keep a download that receives data slowly", func(ctx SpecContext) {
-			serve(func(w http.ResponseWriter, _ *http.Request) {
-				for _, b := range data {
-					MustSucceed(w.Write([]byte{b}))
-					flusher, ok := w.(http.Flusher)
-					Expect(ok).To(BeTrue())
-					flusher.Flush()
-					time.Sleep(50 * time.Millisecond)
-				}
-			})
-			Expect(download(ctx)).To(Succeed())
-			Expect(os.ReadFile(filepath.Clean(dst))).To(Equal(data))
-		})
+		It(
+			"Should keep a download that receives data slowly",
+			func(ctx SpecContext) {
+				serve(func(w http.ResponseWriter, r *http.Request) {
+					for _, b := range data {
+						send(w, []byte{b})
+						// The client waits the full timeout again after each byte.
+						Eventually(r.Context(), clock.Deadlines).
+							Should(HaveExactElements(clock.Now().Add(stall)))
+						clock.Advance(stall - time.Second)
+					}
+				})
+				Expect(download(ctx)).To(Succeed())
+				Expect(os.ReadFile(filepath.Clean(dst))).To(Equal(data))
+			},
+			SpecTimeout(time.Minute),
+		)
 
 		It("Should fail when the file sends no response", func(ctx SpecContext) {
-			serve(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
-			Expect(download(ctx)).To(MatchError(ContainSubstring("no data for 500ms")))
-		})
+			serve(func(_ http.ResponseWriter, r *http.Request) {
+				clock.Advance(stall)
+				<-r.Context().Done()
+			})
+			Expect(download(ctx)).To(MatchError(ContainSubstring("no data for 1m0s")))
+		}, SpecTimeout(time.Minute))
 
 		It(
 			"Should fail and remove the file when its data stops",
 			func(ctx SpecContext) {
 				serve(func(w http.ResponseWriter, r *http.Request) {
-					MustSucceed(w.Write(data[:1]))
-					flusher, ok := w.(http.Flusher)
-					Expect(ok).To(BeTrue())
-					flusher.Flush()
+					send(w, data[:1])
+					Eventually(r.Context(), os.ReadFile).
+						WithArguments(filepath.Clean(dst)).
+						Should(Equal(data[:1]))
+					Eventually(r.Context(), clock.Pending).Should(Equal(1))
+					clock.Advance(stall)
 					<-r.Context().Done()
 				})
 				Expect(
 					download(ctx),
-				).To(MatchError(ContainSubstring("no data for 500ms")))
+				).To(MatchError(ContainSubstring("no data for 1m0s")))
 				Expect(dst).ToNot(BeAnExistingFile())
 			},
+			SpecTimeout(time.Minute),
 		)
 	})
 })

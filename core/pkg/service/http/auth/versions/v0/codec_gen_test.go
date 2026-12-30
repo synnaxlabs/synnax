@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
+	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -38,7 +39,7 @@ var _ = Describe("Codec", func() {
 			Entry("bearer variant", v0.Auth{Variant: v0.BearerAuth{Token: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}}),
 			Entry("basic variant", v0.Auth{Variant: v0.BasicAuth{
 				Username: "test_1",
-				Password: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Password: new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 			}}),
 			Entry("api_key_header variant", v0.Auth{Variant: v0.APIKeyHeaderAuth{
 				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -89,7 +90,7 @@ func FuzzDecodeAuth(f *testing.F) {
 	{
 		seed := v0.Auth{Variant: v0.BasicAuth{
 			Username: "test_1",
-			Password: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Password: new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

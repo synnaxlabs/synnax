@@ -116,6 +116,20 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		return openFresh(ctx, oidc.ServiceConfig{Providers: providers})
 	}
+	// freshIDP returns the config of a service on a new DB with the provider idp.
+	freshIDP := func(ctx SpecContext) oidc.ServiceConfig {
+		GinkgoHelper()
+		cfg := oidc.ServiceConfig{
+			DB: DeferClose(gorp.Wrap(memkv.New())),
+			Providers: []oidc.Provider{{
+				Name:     "idp",
+				Issuer:   provider.Issuer(),
+				ClientID: testutil.ClientID,
+			}},
+		}
+		cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
+		return cfg
+	}
 	BeforeEach(func(ctx SpecContext) {
 		svc = open(
 			ctx,
@@ -233,12 +247,13 @@ var _ = Describe("Service", func() {
 			})
 			Expect(
 				svc.Verify(ctx, credentials("idp", "verify", "v")),
-			).To(Equal(oidc.Account{
-				Provider: "idp", Issuer: provider.Issuer(),
-				ID:    "ada",
-				Name:  "Ada Lovelace",
-				Label: "Ada Lovelace",
-			}))
+			).To(SatisfyAll(
+				HaveField("Provider", "idp"),
+				HaveField("Issuer", provider.Issuer()),
+				HaveField("ID", "ada"),
+				HaveField("Name", "Ada Lovelace"),
+				HaveField("Label", "Ada Lovelace"),
+			))
 		})
 		DescribeTable(
 			"Should label the account by its first claim present",
@@ -495,10 +510,13 @@ var _ = Describe("Service", func() {
 				Expect(user.ResourceID(link.User)).To(Equal(identity.Subject))
 			},
 		)
-		It("Should name a user without a name claim", func(ctx SpecContext) {
+		DescribeTable("Should name a user whose name claim is", func(
+			ctx SpecContext, name, expected string,
+		) {
 			code := uuid.New().String()
 			provider.Grant(code, testutil.Grant{
 				Subject: uuid.New().String(), Verifier: "v", RedirectURI: redirect,
+				Name: name,
 			})
 			identity := MustSucceed(
 				svc.Authenticate(ctx, proof(credentials("idp", code, "v"))),
@@ -508,27 +526,19 @@ var _ = Describe("Service", func() {
 				Where(user.MatchKeys(uuid.MustParse(identity.Subject.Key))).
 				Entry(&u).
 				Exec(ctx, db)).To(Succeed())
-			Expect(u.Name).To(Equal("Unnamed user"))
-		})
+			Expect(u.Name).To(Equal(expected))
+		},
+			Entry("missing", "", "Unnamed user"),
+			Entry("blank", " ", "Unnamed user"),
+			Entry("padded", " Ada Lovelace ", "Ada Lovelace"),
+		)
 		It(
 			"Should keep the same account ID at two issuers apart",
 			func(ctx SpecContext) {
-				other := DeferClose(gorp.Wrap(memkv.New()))
-				otherUsers, otherViewer := openUsers(ctx, other)
+				cfg := freshIDP(ctx)
+				other := cfg.DB
 				moved := testutil.NewProvider()
 				DeferCleanup(moved.Close)
-				cfg := oidc.ServiceConfig{
-					DB:          other,
-					User:        otherUsers,
-					NewUserRole: otherViewer,
-					Providers: []oidc.Provider{
-						{
-							Name:     "idp",
-							Issuer:   provider.Issuer(),
-							ClientID: testutil.ClientID,
-						},
-					},
-				}
 				before := MustSucceed(oidc.OpenService(ctx, cfg))
 				stop := StartRun(before.Run)
 				sub := uuid.New().String()
@@ -549,20 +559,8 @@ var _ = Describe("Service", func() {
 			},
 		)
 		It("Should keep the links of a renamed provider", func(ctx SpecContext) {
-			other := DeferClose(gorp.Wrap(memkv.New()))
-			otherUsers, otherViewer := openUsers(ctx, other)
-			cfg := oidc.ServiceConfig{
-				DB:          other,
-				User:        otherUsers,
-				NewUserRole: otherViewer,
-				Providers: []oidc.Provider{
-					{
-						Name:     "idp",
-						Issuer:   provider.Issuer(),
-						ClientID: testutil.ClientID,
-					},
-				},
-			}
+			cfg := freshIDP(ctx)
+			other := cfg.DB
 			before := MustSucceed(oidc.OpenService(ctx, cfg))
 			stop := StartRun(before.Run)
 			sub := uuid.New().String()
@@ -795,18 +793,9 @@ var _ = Describe("Service", func() {
 		It("Should end a session of an unlinked account that links again", func(
 			ctx SpecContext,
 		) {
-			other := DeferClose(gorp.Wrap(memkv.New()))
-			otherUsers, otherViewer := openUsers(ctx, other)
-			linked := run(MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
-				DB:          other,
-				User:        otherUsers,
-				NewUserRole: otherViewer,
-				Providers: []oidc.Provider{{
-					Name:     "idp",
-					Issuer:   provider.Issuer(),
-					ClientID: testutil.ClientID,
-				}},
-			})))
+			cfg := freshIDP(ctx)
+			other := cfg.DB
+			linked := run(MustOpen(oidc.OpenService(ctx, cfg)))
 			authSvc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
 				Authenticators: auth.Authenticators{
@@ -844,20 +833,8 @@ var _ = Describe("Service", func() {
 				To(MatchError(query.ErrNotFound))
 		})
 		It("Should end the sessions of a removed provider", func(ctx SpecContext) {
-			other := DeferClose(gorp.Wrap(memkv.New()))
-			otherUsers, otherViewer := openUsers(ctx, other)
-			cfg := oidc.ServiceConfig{
-				DB:          other,
-				User:        otherUsers,
-				NewUserRole: otherViewer,
-				Providers: []oidc.Provider{
-					{
-						Name:     "idp",
-						Issuer:   provider.Issuer(),
-						ClientID: testutil.ClientID,
-					},
-				},
-			}
+			cfg := freshIDP(ctx)
+			other := cfg.DB
 			withIDP := MustSucceed(oidc.OpenService(ctx, cfg))
 			stop := StartRun(withIDP.Run)
 			on := MustSucceed(auth.OpenService(ctx, auth.ServiceConfig{

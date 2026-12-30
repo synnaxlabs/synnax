@@ -85,6 +85,21 @@ export interface AuthoritiesZ extends AuthoritiesZSchema {}
 /** Authorities holds the static authority declarations from an Arc program. */
 export const authoritiesZ: AuthoritiesZ = authoritiesZSchema;
 export interface Authorities extends z.infer<typeof authoritiesZ> {}
+const timeGroupZSchema = z.object({
+  /** channels are the keys of the channels of the group, in ascending order. */
+  channels: z
+    .uint32()
+    .array()
+    .default(() => []),
+});
+type TimeGroupZSchema = typeof timeGroupZSchema;
+export interface TimeGroupZ extends TimeGroupZSchema {}
+/**
+ * TimeGroup is a set of two or more channels that a program always writes together, so
+ * they share one time series.
+ */
+export const timeGroupZ: TimeGroupZ = timeGroupZSchema;
+export interface TimeGroup extends z.infer<typeof timeGroupZ> {}
 
 const exitTargetZSchema = z.object({
   type: z.literal("exit"),
@@ -316,6 +331,12 @@ const irZSchema = z.object({
    * Scope whose strata mix module-scope reactive flow with top-level gated scopes.
    */
   root: scopeZ,
+  /**
+   * timeGroups contains the groups of channels that the program always writes together,
+   * in ascending order of their first channel. A channel in no group has a group of its
+   * own.
+   */
+  timeGroups: zod.nullToUndefined(timeGroupZ.array()),
 });
 type IRZSchema = typeof irZSchema;
 export interface IRZ extends IRZSchema {}

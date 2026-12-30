@@ -11,13 +11,14 @@ import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { color } from "@synnaxlabs/x";
 import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
-import { asNode, center, draw, find, renderOnPipe } from "@/schematic/node/symboltest";
+import { asNode, center, draw, find, MEDIUM } from "@/schematic/node/symboltest";
 import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -81,13 +82,20 @@ describe("Sensors", () => {
   });
 
   describe("position switch", () => {
-    it("should light its light only while made", async () => {
-      const quiet = resolve("var(--pluto-gray-l7)", "fill");
-      const made = await draw("position_switch", new Map([["active", 1]]));
-      const lit = await find(made, ".pluto-sensor__light");
-      await vi.waitFor(() => expect(computed(lit, "fill")).not.toBe(quiet));
-      const open = await draw("position_switch", new Map([["active", 0]]));
-      expect(computed(await find(open, ".pluto-sensor__light"), "fill")).toBe(quiet);
+    it.each([
+      [0, "empty"],
+      [1, "filled"],
+    ])("should outline its light in its color at %d, %s", async (value, inside) => {
+      const container = await draw("position_switch", new Map([["active", value]]));
+      const light = await find(container, ".pluto-sensor__light");
+      const [stroke, fill] = [
+        resolve(color.hex(MEDIUM), "stroke"),
+        resolve(color.hex(MEDIUM), "fill"),
+      ];
+      await vi.waitFor(() => {
+        expect(computed(light, "stroke")).toBe(stroke);
+        expect(computed(light, "fill")).toBe(inside === "filled" ? fill : "none");
+      });
     });
   });
 
@@ -171,7 +179,10 @@ describe("Sensors", () => {
     it.each([0.35, 0.6, 1, 2])(
       "should draw a single bend and meet the other handle at scale %d",
       async (scale) => {
-        const node = await renderOnPipe("differential_pressure_transmitter", 20, scale);
+        const node = await asNode("differential_pressure_transmitter", {
+          tube: 20,
+          scale,
+        });
         const tube = await vi.waitUntil(() =>
           node.querySelector<SVGPathElement>(".pluto-sensor__tube"),
         );
@@ -193,7 +204,7 @@ describe("Sensors", () => {
     );
 
     it("should move the reading of a sensor placed on the canvas", async () => {
-      const node = await renderOnPipe("pressure_transmitter", 10);
+      const node = await asNode("pressure_transmitter", { tube: 10 });
       const bar = await find(node, ".pluto-sensor__reading");
       await vi.waitFor(() =>
         expect(computed(bar, "clip-path")).toBe("inset(0px 100% 0px 0px)"),
@@ -219,7 +230,7 @@ describe("Sensors", () => {
       "should fit the level transmitter flange to the pipe at scale %d",
       async (scale) => {
         for (const width of Tube.WIDTHS) {
-          const node = await renderOnPipe("level_transmitter", width, scale);
+          const node = await asNode("level_transmitter", { tube: width, scale });
           const ring = await vi.waitUntil(() =>
             node.querySelector("svg .pluto--solid"),
           );
@@ -239,7 +250,7 @@ describe("Sensors", () => {
         for (const scale of [0.6, 1, 2]) {
           const heights: number[] = [];
           for (const tube of [6, 20]) {
-            const node = await renderOnPipe(name, tube, scale);
+            const node = await asNode(name, { tube, scale });
             const fitting = await vi.waitUntil(() =>
               node.querySelector<SVGGraphicsElement>(
                 name === "humidity_transmitter"
@@ -299,7 +310,7 @@ describe("Sensors", () => {
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "instrument_bubble" },
-        label: { label: "PT 101", orientation: "center" },
+        label: { text: "PT 101" },
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (
@@ -307,6 +318,8 @@ describe("Sensors", () => {
             nodeKey={id}
             selected={false}
             config={config}
+            name=""
+            onNameChange={NOOP}
             onConfigChange={NOOP}
           />
         ),

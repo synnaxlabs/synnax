@@ -88,7 +88,7 @@ class Project(ConsoleCase):
         self._cleanup_projects.append("ProjectA")
         self.console.project.create("ProjectB")
         self._cleanup_projects.append("ProjectB")
-        self.test_switch_projects_in_resources()
+        self.test_switch_projects()
         self.test_rename_project()
         self.test_delete_project()
 
@@ -105,9 +105,9 @@ class Project(ConsoleCase):
         self.test_export_project()
         self.test_import_project()
 
-    def test_switch_projects_in_resources(self) -> None:
-        """Test switching between projects by double-clicking in resources toolbar."""
-        self.log("Testing switch projects in resources view")
+    def test_switch_projects(self) -> None:
+        """Test switching between projects in the project switcher."""
+        self.log("Testing switch projects in the project switcher")
 
         self.console.project.select("ProjectA")
         self.console.project.wait_for_active("ProjectA")
@@ -122,7 +122,7 @@ class Project(ConsoleCase):
         self.console.project.rename(old_name="ProjectA", new_name="RenamedProject")
 
         assert self.console.project.exists("RenamedProject"), (
-            "Project should be renamed in Resources Toolbar"
+            "Project should be renamed in the project switcher"
         )
 
         # The rename must also sync into the selector dialog's project list.
@@ -310,24 +310,21 @@ class Project(ConsoleCase):
                 collect_references(_NODE.validate_python(envelope["root"]), referenced)
 
         expected = {
-            "Metrics Plot": "lineplot",
-            "Metrics Schematic": "schematic",
-            "Metrics Log": "log",
-            "Metrics Table": "table",
+            "metrics plot.json": "lineplot",
+            "metrics schematic.json": "schematic",
+            "metrics log.json": "log",
+            "metrics table.json": "table",
         }
-        for page_name, page_type in expected.items():
-            member_path = os.path.join(self._export_dir, f"{page_name}.json")
-            assert os.path.exists(member_path), (
-                f"Export should contain {page_name}.json"
-            )
+        for filename, page_type in expected.items():
+            member_path = os.path.join(self._export_dir, filename)
+            assert os.path.exists(member_path), f"Export should contain {filename}"
             with open(member_path, encoding="utf-8") as f:
                 member = json.load(f)
             assert member["type"] == page_type, (
-                f"{page_name}.json should have type {page_type}, "
-                f"got {member.get('type')}"
+                f"{filename} should have type {page_type}, got {member.get('type')}"
             )
-            assert f"{page_name}.json" in referenced, (
-                f"A panel should reference {page_name}.json, got {referenced}"
+            assert filename in referenced, (
+                f"A panel should reference {filename}, got {referenced}"
             )
 
     def test_import_project(self) -> None:

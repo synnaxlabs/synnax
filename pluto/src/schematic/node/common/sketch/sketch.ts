@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { direction, location } from "@synnaxlabs/x";
+import type { dimensions, direction, location, xy as spatial } from "@synnaxlabs/x";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Tube } from "@/schematic/tube";
@@ -24,6 +25,26 @@ export const FILLET = 3;
 /** VESSEL_FILLET is the radius where a vessel's wall turns into the wall of a pipe that
  * enters it, as a tank's does. */
 export const VESSEL_FILLET = 5;
+/** NECK is the length of pipe between a nozzle's fillets and its face. */
+export const NECK = 2.5;
+/** STUB is how far a blind nozzle stands out of its wall, to the seam of its blind
+ * flange. */
+export const STUB = 12;
+/** TAPER is the length over which a passage widens to the width of its pipe. */
+export const TAPER = 6;
+/**
+ * LAP is how far a body that its pipe runs through draws on past each port, in pixels
+ * on the screen at any width and scale. A pipe ends half a pixel out of the port, and
+ * its ends look starts a pixel further on, so the body draws over the end of its pipe
+ * with no seam and covers none of the look.
+ */
+export const LAP = 1;
+
+/** LIQUID and GAS are how strongly a liquid and a gas tint what holds them. */
+export const LIQUID = 0.3;
+export const GAS = 0.1;
+/** FROST is how strongly ice, or gas frozen on a cold surface, whitens it. */
+export const FROST = 0.2;
 
 /** GROUND is the color of the canvas, which a drawing paints where it clears a space,
  * such as the inside of a body or a bore. */
@@ -40,9 +61,6 @@ export const REST = "var(--pluto-gray-l9)";
 export const QUIET = "var(--pluto-gray-l7)";
 /** HOLLOW paints the walls and flanges of a vacuum space. */
 export const HOLLOW = "var(--pluto-gray-l7)";
-/** DEAD is the gray of a path that carries nothing: a conductor with no power, or a
- * passage with no gas. */
-export const DEAD = "var(--pluto-gray-l6)";
 /** WHITE is white in both themes, as light is. */
 export const WHITE = "var(--pluto-white)";
 
@@ -50,6 +68,8 @@ export const SANS = "var(--pluto-font-family)";
 export const MONO = "var(--pluto-code-font-family)";
 
 export const round = (v: number): number => Math.round(v * 100) / 100;
+/** rad converts degrees to radians. */
+export const rad = (degrees: number): number => (degrees * Math.PI) / 180;
 export const xy = ([x, y]: Point): string => `${round(x)} ${round(y)}`;
 
 /** polyline is a path through pts. */
@@ -92,6 +112,15 @@ export const rounded = (
   r: number,
 ): string => rectangle(cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2, r);
 
+/** rect is a rectangle with its top left at (x, y) and corners of radius r. */
+export const rect = (
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number = 0,
+): string => rounded(x + w / 2, y + h / 2, w, h, Math.min(r, w / 2, h / 2));
+
 const rectangle = (
   x0: number,
   x1: number,
@@ -133,8 +162,45 @@ export const fill = (d: string, c: string, className?: string, extra = ""): stri
   `<path${className == null ? "" : ` class="${className}"`} d="${d}" fill="${c}" ` +
   `stroke="none"${extra} />`;
 
+/** tint fills d with the medium that a drawing holds, at opacity: by default as a pipe
+ * at rest tints its bore. className marks the medium. */
+export const tint = (
+  d: string,
+  opacity: number = Flow.TINT.rest,
+  className: string = Custom.SOLID,
+): string => fill(d, COLOR, className, ` fill-opacity="${opacity}"`);
+
+/** ACTIVE_FILL is how strongly a body fills while it is active, as an open valve or a
+ * running pump, so it stands out from a line at rest. */
+export const ACTIVE_FILL = 0.4;
+
+/** overTint is the opacity of a fill over the medium's tint that brings the two to
+ * strength together. */
+export const overTint = (strength: number): number =>
+  round(1 - (1 - strength) / (1 - Flow.TINT.rest));
+
+/** inside paints the inside d of a body: the ground, then the medium, as tint does. */
+export const inside = (d: string, opacity?: number, className?: string): string =>
+  fill(d, GROUND) + tint(d, opacity, className);
+
+/** bore paints the inside of a tube along d, w wide: the ground, then the medium at
+ * opacity. className marks the tube's walls, whose color the medium takes. */
+export const bore = (
+  d: string,
+  w: number,
+  className: string,
+  opacity: number = Flow.TINT.rest,
+  cap: StrokeOptions["cap"] = "butt",
+): string =>
+  stroke(d, GROUND, w, { cap }) +
+  stroke(d, COLOR, w, { cap, className, extra: ` stroke-opacity="${opacity}"` });
+
 /** group wraps body in a group with attrs, each with a leading space. */
 export const group = (attrs: string, body: string): string => `<g${attrs}>${body}</g>`;
+
+/** marked wraps body in a group of the class, so a look can show or move it whole. */
+export const marked = (className: string, body: string): string =>
+  group(` class="${className}"`, body);
 
 /**
  * curve draws a polyline through pts that bends at each inner point on a curve of
@@ -430,6 +496,11 @@ export const cut = (
   });
 };
 
+/** surfaceOf is the height of the surface of a liquid that fills the share level of a
+ * body from y0 to y1. */
+export const surfaceOf = (y0: number, y1: number, level: number): number =>
+  y1 - level * (y1 - y0);
+
 /** chord is the line across the closed outline pts at y. */
 export const chord = (pts: Point[], y: number): string => {
   const xs = pts.flatMap((p, i) => {
@@ -475,7 +546,7 @@ export const plate = (
   h: number,
   r: number = 1,
 ): Shape => ({
-  d: rounded(x + w / 2, y + h / 2, w, h, Math.min(r, h / 2, w / 2)),
+  d: rect(x, y, w, h, r),
   lit: `M${round(x + 1.2)} ${round(y + 0.6)}H${round(x + w - 1.2)}`,
 });
 
@@ -564,6 +635,14 @@ export interface Box {
   y1: number;
 }
 
+/** union is the box around two boxes. */
+export const union = (a: Box, b: Box): Box => ({
+  x0: Math.min(a.x0, b.x0),
+  x1: Math.max(a.x1, b.x1),
+  y0: Math.min(a.y0, b.y0),
+  y1: Math.max(a.y1, b.y1),
+});
+
 /** Handle places where a line meets a body, and the side the line leaves from. */
 export type Handle = [key: string, side: location.Outer, at: Point];
 
@@ -575,20 +654,55 @@ export interface Sketch extends Box, Pick<Custom.BuiltinParams, "padding"> {
   handles?: Handle[];
 }
 
+/** MARGIN is the room around a drawing for half its widest stroke. */
+const MARGIN = 1;
+
+/** create sketches the shapes in their bounds, with room around them for strokes. */
+export const create = (
+  shapes: string,
+  [x0, y0, x1, y1]: [number, number, number, number],
+  handles: Handle[],
+): Sketch => ({
+  shapes,
+  x0: x0 - MARGIN,
+  y0: y0 - MARGIN,
+  x1: x1 + MARGIN,
+  y1: y1 + MARGIN,
+  handles,
+});
+
 /** Port places a handle of a body on a line on one side of its drawing. */
 export type Port = [key: string, side: location.Outer];
 
-/** Layout is a sketch laid out in its box: the markup of its drawing, the width of the
+/** Layout is a sketch laid out in its box: the markup of its drawing, the size of the
  * drawing, and its handles. */
-export interface Layout extends Pick<Custom.BuiltinParams, "padding"> {
+export interface Layout
+  extends dimensions.Dimensions, Pick<Custom.BuiltinParams, "padding"> {
   svg: string;
-  width: number;
   handles: schematic.symbol.Handle[];
 }
 
-const svgOf = (w: number, h: number, x: number, y: number, shapes: string): string =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">` +
-  `<g transform="translate(${x} ${y})">${shapes}</g></svg>`;
+/** svgOf returns the markup of a drawing in box, with its shapes drawn at scale times
+ * their size. */
+export const svgOf = (
+  { x0, x1, y0, y1 }: Box,
+  shapes: string,
+  scale: number = 1,
+): string => {
+  const scaled = scale === 1 ? "" : ` scale(${round(scale * 1e4) / 1e4})`;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" ` +
+    `viewBox="0 0 ${round(x1 - x0)} ${round(y1 - y0)}">` +
+    `<g transform="translate(${round(-x0)} ${round(-y0)})${scaled}">${shapes}</g></svg>`
+  );
+};
+
+/** shareOf returns a point in box as a share of the size of the box from its top
+ * left. */
+export const shareOf = ({ x0, x1, y0, y1 }: Box, [x, y]: Point): spatial.XY => ({
+  x: round(((x - x0) / (x1 - x0)) * 1e6) / 1e6,
+  y: round(((y - y0) / (y1 - y0)) * 1e6) / 1e6,
+});
 
 /** layout lays out a sketch that keeps one size in its own box, with a handle at each
  * point that the sketch places one. */
@@ -602,20 +716,30 @@ export const layout = ({
   padding,
 }: Sketch): Layout => {
   const [w, h] = [round(x1 - x0), round(y1 - y0)];
+  const box: Box = { x0, x1: x0 + w, y0, y1: y0 + h };
   return {
     padding,
-    svg: svgOf(w, h, round(-x0), round(-y0), shapes),
+    svg: svgOf(box, shapes),
     width: w,
-    handles: handles.map(([key, side, [x, y]]) => ({
+    height: h,
+    handles: handles.map(([key, side, at]) => ({
       key,
-      position: {
-        x: round(((x - x0) / w) * 1e6) / 1e6,
-        y: round(((y - y0) / h) * 1e6) / 1e6,
-      },
+      position: shareOf(box, at),
       orientation: side,
     })),
   };
 };
+
+/** snap rounds the box and the handles of a sketch alike, so a handle on the edge of
+ * the box stays on it. */
+export const snap = ({ x0, x1, y0, y1, handles, ...rest }: Sketch): Sketch => ({
+  ...rest,
+  x0: round(x0),
+  x1: round(x1),
+  y0: round(y0),
+  y1: round(y1),
+  handles: handles?.map(([key, side, [x, y]]) => [key, side, [round(x), round(y)]]),
+});
 
 /** POSITIONS place the handles of a body on a line, on the sides of its box. */
 const POSITIONS: Record<location.Outer, { x: number; y: number }> = {
@@ -654,8 +778,9 @@ export const layoutOnLine = (
   const X = Math.max(-x0, x1) + margin;
   const Y = Math.max(-y0, y1) + margin;
   return {
-    svg: svgOf(round(2 * X), round(2 * Y), round(X), round(Y), shapes),
+    svg: svgOf({ x0: -X, x1: X, y0: -Y, y1: Y }, shapes),
     width: 2 * X,
+    height: 2 * Y,
     padding: padding ?? paddingOf({ x0, x1, y0, y1 }),
     handles: ports.map(([key, side]) => ({
       key,
@@ -739,19 +864,21 @@ export const expand = (e: Sketch, factor: number): Sketch & { handles: Handle[] 
  * original drawing size. */
 export type Width = (key: string, fallback?: number) => number;
 
-const natural: Width = (_, fallback = Tube.DEFAULT_WIDTH) => fallback;
+/** natural draws every port at its original size. */
+export const natural: Width = (_, fallback = Tube.DEFAULT_WIDTH) => fallback;
 
 /** sized keeps the original frame while fitting each opening to its own pipe. */
 export const sized = (
   draw: (width: Width, px: number, tubes?: Custom.Tubes) => Sketch,
-  build: (layout: Layout, shapes: string) => schematic.symbol.Spec,
+  build: (layout: Layout) => schematic.symbol.Spec,
   frame?: Custom.Frame,
 ): Custom.Sized => {
   const initial = draw(natural, 1);
-  const base = build(layout(initial), initial.shapes);
+  const base = build(layout(initial));
   const handles = initial.handles ?? [];
-  const cache = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   return {
+    spec: base,
     frame: frame ?? {
       dimensions: {
         width: round(initial.x1 - initial.x0),
@@ -763,27 +890,23 @@ export const sized = (
       const px = Primitive.resolveScale(scale);
       const widths = handles.map(([key]) => tubes.get(key));
       const id = `${px}:${widths.join(",")}`;
-      const cached = cache.get(id);
-      if (cached != null) return cached;
-      const factor = clearance(handles, widths, px);
-      const sketch = draw(
-        (key, fallback) => {
-          const width = tubes.get(key);
-          // The wall stroke stays constant on screen. Scale the distance between
-          // wall centers, then restore the stroke that open subtracts.
-          return width == null
-            ? natural(key, fallback)
-            : (width - WALL) / factor + WALL;
-        },
-        factor,
-        tubes,
-      );
-      const artwork = factor === px ? sketch : expand(sketch, factor / px);
-      const spec = build(layout(artwork), artwork.shapes);
-      const oldest = cache.keys().next();
-      if (cache.size >= 32 && !oldest.done) cache.delete(oldest.value);
-      cache.set(id, spec);
-      return spec;
+      return cached(id, () => {
+        const factor = clearance(handles, widths, px);
+        const sketch = draw(
+          (key, fallback) => {
+            const width = tubes.get(key);
+            // The wall stroke stays constant on screen. Scale the distance between
+            // wall centers, then restore the stroke that open subtracts.
+            return width == null
+              ? natural(key, fallback)
+              : (width - WALL) / factor + WALL;
+          },
+          factor,
+          tubes,
+        );
+        const artwork = factor === px ? sketch : expand(sketch, factor / px);
+        return build(layout(artwork));
+      });
     },
   };
 };
@@ -799,12 +922,11 @@ export const fit = (
     ? { size, fillet }
     : { size, portSize, fillet: fillet / 2, reach: fillet };
 
-/** taper joins a constant-width stroke inside a drawing to a pipe at the port.
- * Overlap both ends by a pixel and the bore by one more to hide the join. */
+/** taper joins a constant-width stroke inside a drawing to a pipe at the port, TAPER
+ * long. Overlap both ends by a pixel and the bore by one more to hide the join. */
 export const taper = (
   at: Point,
   side: location.Outer,
-  length: number,
   bore: number,
   width: number,
   px: number,
@@ -813,12 +935,12 @@ export const taper = (
   const path = (inset: number): string => {
     const a = (bore / 2 - inset) / px;
     const b = (width / 2 - inset) / px;
-    const start = -length - (inset === 0 ? 1 : 2) / px;
+    const start = -TAPER - (inset === 0 ? 1 : 2) / px;
     const pt = (u: number, v: number): string =>
       xy([at[0] + dx * v + Math.abs(dy) * u, at[1] + dy * v + Math.abs(dx) * u]);
     return (
-      `M${pt(-a, start)}L${pt(a, start)}L${pt(a, -length)}L${pt(b, 0)}` +
-      `L${pt(b, 1 / px)}L${pt(-b, 1 / px)}L${pt(-b, 0)}L${pt(-a, -length)}Z`
+      `M${pt(-a, start)}L${pt(a, start)}L${pt(a, -TAPER)}L${pt(b, 0)}` +
+      `L${pt(b, 1 / px)}L${pt(-b, 1 / px)}L${pt(-b, 0)}L${pt(-a, -TAPER)}Z`
     );
   };
   return { outer: path(0), inner: path(WALL) };

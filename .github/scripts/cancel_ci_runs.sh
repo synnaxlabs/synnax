@@ -10,42 +10,55 @@
 # included in the file licenses/APL.txt.
 
 # Cancels each CI run of the commit HEAD_SHA that is not complete. A run that finishes
-# between the listing and the cancel needs no cancel. A rerun that GitHub has not
-# queued yet cannot be cancelled, so the cancel tries it again for about a minute.
-# Every other error fails at once.
+# between the listing and the cancel needs no cancel. GitHub cannot cancel a run or a
+# rerun that it has not queued yet, so the cancel tries such a run again until GitHub
+# takes the cancel or the time runs out. A failed cancel does not stop the cancel of the
+# other runs, but the script fails at the end.
 # Environment: GH_REPO, GH_TOKEN, and HEAD_SHA. CANCEL_RETRY_DELAY sets the seconds
-# between the tries of a rerun that is not queued.
+# between the tries of a run that is not queued, and CANCEL_WAIT_SECONDS the time after
+# which the script stops trying.
 
 set -uo pipefail
 
-ATTEMPTS=6
 # GitHub gives one of these two 409 responses for a run that finished.
 FINISHED='Cannot cancel a workflow run that is (completed|not in progress)\. '
 FINISHED+='\(HTTP 409\)'
-NOT_QUEUED='Cannot cancel a workflow re-run that has not yet queued\. \(HTTP 409\)'
+NOT_QUEUED='Cannot cancel a workflow (re-run that has not yet queued|run that has '
+NOT_QUEUED+='not been queued yet)\. \(HTTP 409\)'
 
 api="$(dirname "$0")/gh_api.sh"
 delay=${CANCEL_RETRY_DELAY:-10}
+deadline=$((SECONDS + ${CANCEL_WAIT_SECONDS:-120}))
 
 runs=$("$api" "repos/${GH_REPO:?}/actions/workflows/ci.yaml/runs?head_sha=${HEAD_SHA:?}" \
     --jq '.workflow_runs[] | select(.status != "completed") | .id') || exit
-for run in $runs; do
-    for ((attempt = 1; ; attempt++)); do
+failed=false
+pending=$runs
+while [ -n "$pending" ]; do
+    waiting=""
+    for run in $pending; do
         if err=$("$api" -X POST "repos/$GH_REPO/actions/runs/$run/cancel" 2>&1 \
             > /dev/null); then
             echo "Cancelled run $run."
-            break
-        fi
-        if grep -qE "$FINISHED" <<< "$err"; then
+        elif grep -qE "$FINISHED" <<< "$err"; then
             echo "Run $run finished before the cancel."
-            break
+        elif grep -qE "$NOT_QUEUED" <<< "$err"; then
+            waiting+=" $run"
+        else
+            echo "$err" >&2
+            failed=true
         fi
-        if ((attempt < ATTEMPTS)) && grep -qE "$NOT_QUEUED" <<< "$err"; then
-            echo "Run $run is not queued yet, so the cancel tries again in ${delay}s."
-            sleep "$delay"
-            continue
-        fi
-        echo "$err" >&2
-        exit 1
     done
+    pending=${waiting# }
+    if [ -z "$pending" ]; then
+        break
+    fi
+    if ((SECONDS >= deadline)); then
+        echo "Runs $pending did not queue in time, so they were not cancelled." >&2
+        failed=true
+        break
+    fi
+    echo "Runs $pending are not queued yet, so the cancel tries again in ${delay}s."
+    sleep "$delay"
 done
+[ "$failed" = false ]

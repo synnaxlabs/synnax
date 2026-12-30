@@ -15,6 +15,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -40,6 +41,9 @@ using ::testing::Pair;
 // test that wants a timeout sets a short one itself.
 const auto TIMEOUT = 5 * x::telem::SECOND;
 const std::string CERT_PATH = "driver/http/testutil/test_cert.pem";
+/// Names localhost in its Common Name only. It has the key of CERT_PATH.
+const std::string COMMON_NAME_CERT_PATH = "driver/http/testutil/"
+                                          "test_common_name_cert.pem";
 const std::string KEY_PATH = "driver/http/testutil/test_key.pem";
 
 std::string read_file(const std::string &path) {
@@ -195,6 +199,49 @@ TEST(ProcessorTest, UnreachableError) {
     ASSERT_OCCURRED_AS_P(proc.execute(req), errors::UNREACHABLE_ERROR);
 }
 
+/// @brief it should fail a sent request that gets an empty reply as temporary, not as
+/// unreachable.
+TEST(ProcessorTest, EmptyReplyIsTemporary) {
+    testutil::HangupServer server(testutil::Hangup::CLOSE);
+    ASSERT_NIL(server.start());
+    Processor proc;
+    const auto [resp, err] = proc.execute(make_request(server.base_url(), "/"));
+    ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+    EXPECT_FALSE(err.matches(errors::UNREACHABLE_ERROR));
+    EXPECT_TRUE(resp.sent);
+}
+
+/// @brief it should fail a sent request whose connection resets as temporary, not as
+/// unreachable.
+TEST(ProcessorTest, ConnectionResetIsTemporary) {
+    testutil::HangupServer server(testutil::Hangup::RESET);
+    ASSERT_NIL(server.start());
+    Processor proc;
+    const auto [resp, err] = proc.execute(make_request(server.base_url(), "/"));
+    ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+    EXPECT_FALSE(err.matches(errors::UNREACHABLE_ERROR));
+    EXPECT_TRUE(resp.sent);
+}
+
+/// @brief it should still send the queued requests to a device that reset an earlier
+/// connection, since the device was reached.
+TEST(ProcessorTest, ConnectionResetDoesNotSkipQueue) {
+    testutil::HangupServer server(testutil::Hangup::RESET);
+    ASSERT_NIL(server.start());
+    const std::vector reqs{
+        make_gated_request(server.base_url(), "/a", 1),
+        make_gated_request(server.base_url(), "/b", 1),
+    };
+    Processor proc;
+    const auto results = proc.execute(reqs);
+    ASSERT_EQ(results.size(), 2);
+    for (const auto &[resp, err]: results) {
+        ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+        EXPECT_FALSE(err.matches(errors::SKIPPED_ERROR));
+    }
+    EXPECT_EQ(server.requests(), 2);
+}
+
 /// @brief it should mark a request that times out after it reached the server as sent.
 TEST(ProcessorTest, TimeoutAfterSendIsSent) {
     const auto server = serve({route("/slow", 2 * x::telem::SECOND)});
@@ -311,6 +358,62 @@ TEST(ProcessorTest, SerialRequestsAfterServerError) {
         EXPECT_EQ(received[i].body, bodies[i]);
 }
 
+/// @brief longer than the one second after which curl may close an idle connection
+/// when the pool holds more connections than it guesses it needs.
+const auto POLL_PERIOD = 1500 * x::telem::MILLISECOND;
+
+class ConnectionReuseTest : public ::testing::TestWithParam<bool> {};
+
+/// @brief it should send the next poll on the connection of the last one.
+TEST_P(ConnectionReuseTest, ReusesConnectionBetweenPolls) {
+    const bool secure = GetParam();
+    const auto server = secure ? serve_tls() : serve({route("/r")});
+    auto req = make_request(server->base_url(), "/r");
+    req.tls.verification_disabled = true;
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(req));
+    std::this_thread::sleep_for(POLL_PERIOD.chrono());
+    ASSERT_NIL_P(proc.execute(req));
+    const auto received = server->received_requests();
+    ASSERT_EQ(received.size(), 2);
+    EXPECT_EQ(received[0].remote_port, received[1].remote_port);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ProcessorTest,
+    ConnectionReuseTest,
+    ::testing::Bool(),
+    [](const ::testing::TestParamInfo<bool> &info) {
+        return info.param ? "HTTPS" : "HTTP";
+    }
+);
+
+/// @brief it should keep the idle connection of each device while it polls another
+/// device.
+TEST(ProcessorTest, KeepsIdleConnectionsWhilePollingAnotherDevice) {
+    std::vector<std::unique_ptr<testutil::Server>> servers;
+    std::vector<Request> reqs;
+    for (int i = 0; i < 3; i++) {
+        servers.push_back(serve({route("/r")}));
+        reqs.push_back(make_request(servers.back()->base_url(), "/r"));
+    }
+
+    Processor proc;
+    for (const auto &result: proc.execute(reqs))
+        ASSERT_NIL_P(result);
+    std::this_thread::sleep_for(POLL_PERIOD.chrono());
+    ASSERT_NIL_P(proc.execute(reqs[0]));
+    for (const auto &result: proc.execute(reqs))
+        ASSERT_NIL_P(result);
+    for (std::size_t i = 0; i < servers.size(); i++) {
+        const auto received = servers[i]->received_requests();
+        ASSERT_EQ(received.size(), i == 0 ? 3U : 2U);
+        EXPECT_EQ(received.front().remote_port, received.back().remote_port)
+            << "device " << i;
+    }
+}
+
 /// @brief it should refuse a self-signed certificate unless verification is disabled.
 TEST(ProcessorTest, VerificationDisabled) {
     const auto server = serve_tls();
@@ -330,6 +433,29 @@ TEST(ProcessorTest, CertificateAuthority) {
     auto req = make_request(server->base_url(), "/r");
     req.tls.certificate_authority = read_file(CERT_PATH);
     Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.body, "ok");
+}
+
+/// @brief it should refuse a trusted server certificate that names the host only in its
+/// Common Name, unless verification is disabled.
+TEST(ProcessorTest, CommonNameIgnored) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/r")},
+            .secure = true,
+            .cert_path = COMMON_NAME_CERT_PATH,
+            .key_path = KEY_PATH,
+        }
+    );
+    ASSERT_NIL(server.start());
+    const auto port = server.base_url().substr(server.base_url().rfind(':'));
+    auto req = make_request("https://localhost" + port, "/r");
+    req.tls.certificate_authority = read_file(COMMON_NAME_CERT_PATH);
+
+    Processor proc;
+    ASSERT_OCCURRED_AS_P(proc.execute(req), errors::CRITICAL_ERROR);
+    req.tls.verification_disabled = true;
     const auto resp = ASSERT_NIL_P(proc.execute(req));
     EXPECT_EQ(resp.body, "ok");
 }
@@ -438,6 +564,231 @@ TEST(ProcessorTest, RedirectFollowsSameOrigin) {
     for (std::size_t i = 0; i < reqs.size(); i++) {
         EXPECT_EQ(reqs[i].path, "/hop" + std::to_string(i + 1));
         EXPECT_THAT(reqs[i].headers, Contains(Pair("X-API-Key", "secret")));
+    }
+}
+
+struct RedirectCase {
+    /// @brief method of the request.
+    Method method;
+    /// @brief body of the request.
+    std::string body;
+    /// @brief status code of the redirect.
+    int status_code;
+    /// @brief method that the redirect target receives.
+    Method received_method;
+    /// @brief body that the redirect target receives.
+    std::string received_body;
+    /// @brief whether the request is marked idempotent.
+    bool idempotent = false;
+};
+
+void PrintTo(const RedirectCase &c, std::ostream *os) {
+    *os << to_string(c.method) << " " << c.status_code << " body=" << c.body
+        << " idempotent=" << c.idempotent;
+}
+
+class RedirectTest : public ::testing::TestWithParam<RedirectCase> {};
+
+/// @brief it should send the method and body again to the redirect target, except
+/// that a 303, or a 302 after a request that is not idempotent, sends a GET with no
+/// body.
+TEST_P(RedirectTest, SendsMethodAndBodyToTarget) {
+    const auto
+        &[method,
+          body,
+          status_code,
+          received_method,
+          received_body,
+          idempotent] = GetParam();
+    const auto server = serve({
+        {
+            .method = method,
+            .path = "/old",
+            .status_code = status_code,
+            .redirect_to = "/new",
+        },
+        {
+            .method = received_method,
+            .path = "/new",
+            .response_body = "ok",
+        },
+    });
+    auto req = make_request(server->base_url(), "/old", method);
+    req.body = body;
+    req.idempotent = idempotent;
+
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.status_code, 200);
+    const auto reqs = server->received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    EXPECT_EQ(reqs[0].body, body);
+    EXPECT_EQ(reqs[1].path, "/new");
+    EXPECT_EQ(reqs[1].method, received_method);
+    EXPECT_EQ(reqs[1].body, received_body);
+}
+
+std::vector<RedirectCase> redirect_cases() {
+    std::vector<RedirectCase> cases;
+    for (const std::string body: {R"({"on":1})", ""}) {
+        for (const auto code: {301, 302, 307, 308}) {
+            cases.push_back({Method::PUT, body, code, Method::PUT, body});
+            for (const auto method: {Method::POST, Method::PATCH}) {
+                cases.push_back({method, body, code, method, body, true});
+                // A 301 fails a request that is not idempotent: see
+                // RedirectMovedFailsRequestThatIsNotIdempotent.
+                if (code == 302)
+                    cases.push_back({method, body, code, Method::GET, ""});
+                else if (code != 301)
+                    cases.push_back({method, body, code, method, body});
+            }
+        }
+        for (const auto method: {Method::POST, Method::PUT, Method::PATCH}) {
+            cases.push_back({method, body, 303, Method::GET, ""});
+            cases.push_back({method, body, 303, Method::GET, "", true});
+        }
+    }
+    for (const auto code: {301, 302, 307, 308})
+        cases.push_back({Method::DEL, "", code, Method::DEL, ""});
+    cases.push_back({Method::DEL, "", 303, Method::GET, ""});
+    cases.push_back(
+        {Method::OPTIONS, R"({"on":1})", 302, Method::OPTIONS, R"({"on":1})"}
+    );
+    return cases;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Redirects,
+    RedirectTest,
+    ::testing::ValuesIn(redirect_cases())
+);
+
+/// @brief it should send a command once to a device that answers a POST with a 302
+/// to a status page.
+TEST(ProcessorTest, RedirectPostRedirectGetSendsCommandOnce) {
+    const auto server = serve({
+        {
+            .method = Method::POST,
+            .path = "/command",
+            .status_code = 302,
+            .redirect_to = "/status",
+        },
+        route("/status"),
+    });
+    auto req = make_request(server->base_url(), "/command", Method::POST);
+    req.body = R"({"on":1})";
+
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.status_code, 200);
+    EXPECT_EQ(resp.body, "ok");
+    const auto reqs = server->received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    EXPECT_EQ(reqs[0].path, "/command");
+    EXPECT_EQ(reqs[0].method, Method::POST);
+    EXPECT_EQ(reqs[0].body, R"({"on":1})");
+    EXPECT_EQ(reqs[1].path, "/status");
+    EXPECT_EQ(reqs[1].method, Method::GET);
+    EXPECT_EQ(reqs[1].body, "");
+}
+
+/// @brief it should follow a 301 of the status page after a 302 turned a command into
+/// a GET, and send the command once.
+TEST(ProcessorTest, RedirectMovedStatusPageAfterPostRedirectGet) {
+    for (const auto method: {Method::POST, Method::PATCH}) {
+        const auto server = serve({
+            {
+                .method = method,
+                .path = "/command",
+                .status_code = 302,
+                .redirect_to = "/status",
+            },
+            {
+                .path = "/status",
+                .status_code = 301,
+                .redirect_to = "/status/",
+            },
+            route("/status/"),
+        });
+        auto req = make_request(server->base_url(), "/command", method);
+        req.body = R"({"on":1})";
+
+        Processor proc;
+        const auto resp = ASSERT_NIL_P(proc.execute(req));
+        EXPECT_EQ(resp.status_code, 200);
+        EXPECT_EQ(resp.body, "ok");
+        const auto reqs = server->received_requests();
+        ASSERT_EQ(reqs.size(), 3);
+        EXPECT_EQ(reqs[0].method, method);
+        EXPECT_EQ(reqs[0].body, R"({"on":1})");
+        for (std::size_t i = 1; i < reqs.size(); i++) {
+            EXPECT_EQ(reqs[i].method, Method::GET);
+            EXPECT_EQ(reqs[i].body, "");
+        }
+        EXPECT_EQ(reqs[2].path, "/status/");
+    }
+}
+
+/// @brief it should fail a command that a 307 kept as a POST when a later hop answers
+/// 301.
+TEST(ProcessorTest, RedirectMovedAfterTemporaryRedirectFails) {
+    const auto server = serve({
+        {
+            .method = Method::POST,
+            .path = "/old",
+            .status_code = 307,
+            .redirect_to = "/mid",
+        },
+        {
+            .method = Method::POST,
+            .path = "/mid",
+            .status_code = 301,
+            .redirect_to = "/new",
+        },
+        {.method = Method::POST, .path = "/new"},
+        route("/new"),
+    });
+    auto req = make_request(server->base_url(), "/old", Method::POST);
+    req.body = R"({"on":1})";
+
+    Processor proc;
+    ASSERT_OCCURRED_AS_P(proc.execute(req), errors::CRITICAL_ERROR);
+    const auto reqs = server->received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    EXPECT_EQ(reqs[1].path, "/mid");
+}
+
+/// @brief it should fail a request that is not idempotent on a 301, name the new path
+/// without its query, and send nothing to it.
+TEST(ProcessorTest, RedirectMovedFailsRequestThatIsNotIdempotent) {
+    for (const auto method: {Method::POST, Method::PATCH}) {
+        for (const std::string body: {R"({"on":1})", ""}) {
+            const auto server = serve({
+                {
+                    .method = method,
+                    .path = "/old",
+                    .status_code = 301,
+                    .redirect_to = "/new?api_key=secret",
+                },
+                {.method = method, .path = "/new"},
+                route("/new"),
+            });
+            auto req = make_request(server->base_url(), "/old", method);
+            req.body = body;
+
+            Processor proc;
+            const auto [resp, err] = proc.execute(req);
+            ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+            EXPECT_EQ(
+                err.data(),
+                "the device moved the endpoint to /new (301 Moved Permanently). Set "
+                "the endpoint path to it."
+            );
+            EXPECT_TRUE(resp.sent);
+            const auto reqs = server->received_requests();
+            ASSERT_EQ(reqs.size(), 1);
+            EXPECT_EQ(reqs[0].path, "/old");
+        }
     }
 }
 

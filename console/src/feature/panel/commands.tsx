@@ -71,7 +71,8 @@ export const OVERLAY_COMMAND = "panel_toggle_overlay";
 const CloseTabCommand = Command.create({
   key: CLOSE_TAB_COMMAND,
   name: "Close tab",
-  icon: <Icon.Close />,
+  aliases: ["exit"],
+  icon: <Icon.CloseTab />,
   keys: ["Mod+W"],
 });
 
@@ -85,6 +86,7 @@ const RenameTabCommand = Command.create({
 const OverlayCommand = Command.create({
   key: OVERLAY_COMMAND,
   name: "Toggle tab focus",
+  aliases: ["fullscreen", "maximize", "expand"],
   icon: <Icon.Focus />,
   keys: ["Mod+L"],
 });

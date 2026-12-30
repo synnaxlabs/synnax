@@ -21,8 +21,10 @@
 #include "nlohmann/json.hpp"
 #include "open62541/types.h"
 
+#include "client/cpp/certificate/certificate.h"
 #include "client/cpp/opcua/server/server.h"
 #include "client/cpp/secret/secret.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -94,6 +96,26 @@ const std::string REGENERATE_CERTIFICATE_CMD_TYPE = "regenerate_certificate";
 /// @brief how often the Scanner offers the next Driver certificate to each server.
 inline const x::telem::TimeSpan RENEWAL_ATTEMPT_INTERVAL = x::telem::DAY;
 
+/// @brief the server certificates that one scan saves in the Core. It reads the
+/// certificates of the Core once, on the first save.
+class ServerCertificates {
+    std::shared_ptr<synnax::Synnax> client;
+    bool read = false;
+    x::errors::Error read_err;
+    /// @brief the key of each stored certificate without a private key, by PEM.
+    std::unordered_map<std::string, synnax::certificate::Key> keys;
+
+public:
+    explicit ServerCertificates(std::shared_ptr<synnax::Synnax> client):
+        client(std::move(client)) {}
+
+    /// @brief finds the stored certificate with pem and no private key, or creates one
+    /// with name.
+    /// @returns the key of the certificate.
+    [[nodiscard]] std::pair<synnax::certificate::Key, x::errors::Error>
+    save(const std::string &name, const std::string &pem);
+};
+
 /// @brief checks the health of OPC UA servers, browses their nodes, pins their
 /// certificates, and renews the Driver certificate.
 class Scanner final : public common::Scanner {
@@ -149,14 +171,14 @@ private:
     /// @returns the connection that a browse command names, with its password: the
     /// stored connection of its server, or the connection in its arguments, whose
     /// password only a grant may give.
-    std::pair<connection::Config, x::errors::Error> connection_of(
+    [[nodiscard]] std::pair<connection::Config, x::errors::Error> connection_of(
         const ScanCommandArgs &args,
         const std::optional<synnax::secret::Grant> &grant
     ) const;
 
     /// @brief runs cmd with the grant that it carried, if any.
     /// @returns false when the scanner does not handle the type of cmd.
-    bool
+    [[nodiscard]] bool
     run(const synnax::task::Command &cmd,
         const std::optional<synnax::secret::Grant> &grant) const;
 
@@ -217,22 +239,15 @@ private:
     set_statuses(std::vector<::synnax::opcua::server::Status> &statuses) const;
 
     /// @brief checks the health of a server and sets its status. Connects only when
-    /// no task received a reply from the server since the last check, to pin the server
-    /// certificate of a secured server that trusts the first one, or to resolve its
-    /// parked bindings.
+    /// no task received a reply from the server since the last check, or to pin the
+    /// server certificate of a secured server that trusts the first one.
+    /// @param certificates saves the certificate to pin.
     /// @returns the error that the status reports, for the log.
     [[nodiscard]] x::errors::Error check_health(
         const ::synnax::opcua::server::Server &server,
+        ServerCertificates &certificates,
         ::synnax::opcua::server::Status &status
     );
-
-    /// @brief moves each parked binding of server to the node ID that names its
-    /// namespace by URI, one dispatch per binding.
-    /// @returns a description of each binding that stays parked, or an empty string.
-    [[nodiscard]] std::string resolve(
-        const ::synnax::opcua::server::Server &server,
-        connection::Pool::Connection &conn
-    ) const;
 
     /// @brief issues the next Driver certificate when renewal is due, offers it to
     /// each server once a day, and switches to it when every server accepts it.

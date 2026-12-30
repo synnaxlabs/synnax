@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/status/pb"
 	svcstatus "github.com/synnaxlabs/synnax/pkg/service/status"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
@@ -60,24 +61,12 @@ type (
 )
 
 var (
-	_ grpc.Translator[status.SetRequest, *SetRequest] = (*setRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.SetResponse, *SetResponse] = (*setResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.SetByKeyOrNameRequest, *SetByKeyOrNameRequest] = (*setByKeyOrNameRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.SetByKeyOrNameResponse, *SetByKeyOrNameResponse] = (*setByKeyOrNameResponseTranslator)(
-		nil,
-	)
+	_ grpc.Translator[status.SetRequest, *SetRequest]                         = setRequestTranslator{}
+	_ grpc.Translator[status.SetResponse, *SetResponse]                       = setResponseTranslator{}
+	_ grpc.Translator[status.RetrieveRequest, *RetrieveRequest]               = retrieveRequestTranslator{}
+	_ grpc.Translator[status.DeleteRequest, *DeleteRequest]                   = deleteRequestTranslator{}
+	_ grpc.Translator[status.SetByKeyOrNameRequest, *SetByKeyOrNameRequest]   = setByKeyOrNameRequestTranslator{}
+	_ grpc.Translator[status.SetByKeyOrNameResponse, *SetByKeyOrNameResponse] = setByKeyOrNameResponseTranslator{}
 )
 
 func (setRequestTranslator) Forward(
@@ -97,7 +86,7 @@ func (setRequestTranslator) Backward(
 ) (status.SetRequest, error) {
 	statuses, err := statuspb.StatusesFromPB(msg.Statuses, xpb.AnyFromPBAny)
 	if err != nil {
-		return status.SetRequest{}, err
+		return status.SetRequest{}, common.Invalid(err, "statuses")
 	}
 	return status.SetRequest{Statuses: statuses}, nil
 }

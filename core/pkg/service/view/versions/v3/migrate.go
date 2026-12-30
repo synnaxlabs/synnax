@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package v3 holds the version 3 format of a view, the latest one. The view package
-// aliases its types, and migrations upgrade older stored views to it.
+// Package v3 holds the version 3 format of a view. Migrations upgrade views stored in
+// it to the latest format.
 package v3
 
 import (

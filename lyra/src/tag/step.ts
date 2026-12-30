@@ -46,8 +46,10 @@ interface Measure {
 const px = (value: string): number => parseFloat(value) || 0;
 
 // An element's border-box width in its own CSS pixels. Unlike a bounding box, it does
-// not change with the page's zoom.
+// not change with the page's zoom. An element with no box, such as one under a hidden
+// parent, keeps its declared width, such as 100%, in its computed style, so it reads 0.
 const cssWidth = (el: Element): number => {
+  if (el.getClientRects().length === 0) return 0;
   const cs = getComputedStyle(el);
   const w = px(cs.width);
   if (cs.boxSizing === "border-box") return w;
@@ -398,6 +400,7 @@ export class Steps {
     unseen.forEach((el) => {
       // A hidden group measures once it shows, and its resize refits it.
       if (cssWidth(el) > 0) this.fits.set(el, fit(el));
+      else this.fits.delete(el);
     });
     changed.forEach((el) => el.removeAttribute(MEASURING));
     unseen.forEach((el) => {
@@ -413,8 +416,7 @@ export class Steps {
       learn(this.template, el, f);
     });
     const fitted = els.filter(
-      (el) =>
-        (this.widths.get(el) ?? 0) > 0 && (this.fits.get(el)?.measures.length ?? 0) > 0,
+      (el) => (this.widths.get(el) ?? 0) > 0 && this.fits.has(el),
     );
     if (fitted.length === 0) return;
     const rem =
@@ -422,8 +424,8 @@ export class Steps {
     const count = COUNT * rem;
     const fits = fitted.map((el) => this.fits.get(el) as Fit);
     const widths = fitted.map((el) => (this.widths.get(el) ?? 0) + 0.5);
-    // The narrowest group sets the room every group shares.
-    const room = Math.min(...widths);
+    // The narrowest group with tags sets the room every group shares.
+    const room = Math.min(...widths.filter((_, i) => fits[i].measures.length > 0));
     const most = Math.max(...fits.map((f) => f.measures.length));
     let shown = most;
     while (
@@ -446,7 +448,8 @@ export class Steps {
   // never change its size. In the resize callback, a new width would reach the observer
   // a frame late with a loop error, so it waits for the next frame and returns false.
   private size(el: HTMLElement, f: Fit, resizing: boolean): boolean {
-    const size = `${full(f, f.measures.length, 0)}px`;
+    // With no tags, the group takes the width of its other parts.
+    const size = f.measures.length === 0 ? "" : `${full(f, f.measures.length, 0)}px`;
     if (!resizing) set(el, FULL, size);
     else if (el.style.getPropertyValue(FULL) !== size) {
       this.request();

@@ -15,8 +15,6 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channelpb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -32,10 +30,6 @@ import (
 
 // DeviceToPB converts Device to Device.
 func DeviceToPB(r device.Device) (*Device, error) {
-	analogInputVal, err := AnalogInputPortsToPB(r.AnalogInput)
-	if err != nil {
-		return nil, err
-	}
 	pb := &Device{
 		Rack:         uint32(r.Rack),
 		Name:         r.Name,
@@ -43,7 +37,6 @@ func DeviceToPB(r device.Device) (*Device, error) {
 		Alias:        r.Alias,
 		Model:        r.Model,
 		Key:          r.Key.String(),
-		AnalogInput:  analogInputVal,
 	}
 	if r.Serial != nil {
 		pb.Serial = r.Serial
@@ -61,46 +54,6 @@ func DeviceToPB(r device.Device) (*Device, error) {
 	}
 	if r.Identifier != nil {
 		pb.Identifier = r.Identifier
-	}
-	if r.AnalogOutput != nil {
-		pb.AnalogOutput = make(map[uint32]*AnalogOutputChannels, len(r.AnalogOutput))
-		for k, v := range r.AnalogOutput {
-			converted, err := AnalogOutputChannelsToPB(v)
-			if err != nil {
-				return nil, err
-			}
-			pb.AnalogOutput[uint32(k)] = converted
-		}
-	}
-	if r.CounterInput != nil {
-		pb.CounterInput = make(map[uint32]*CounterInputChannels, len(r.CounterInput))
-		for k, v := range r.CounterInput {
-			converted, err := CounterInputChannelsToPB(v)
-			if err != nil {
-				return nil, err
-			}
-			pb.CounterInput[uint32(k)] = converted
-		}
-	}
-	if r.DigitalInput != nil {
-		pb.DigitalInput = make(map[uint32]*DigitalInputChannels, len(r.DigitalInput))
-		for k, v := range r.DigitalInput {
-			converted, err := DigitalInputChannelsToPB(v)
-			if err != nil {
-				return nil, err
-			}
-			pb.DigitalInput[uint32(k)] = converted
-		}
-	}
-	if r.DigitalOutput != nil {
-		pb.DigitalOutput = make(map[uint32]*DigitalOutputChannels, len(r.DigitalOutput))
-		for k, v := range r.DigitalOutput {
-			converted, err := DigitalOutputChannelsToPB(v)
-			if err != nil {
-				return nil, err
-			}
-			pb.DigitalOutput[uint32(k)] = converted
-		}
 	}
 	if r.Status != nil {
 		var err error
@@ -131,12 +84,6 @@ func DeviceFromPB(pb *Device) (device.Device, error) {
 	if err != nil {
 		return device.Device{}, err
 	}
-	if pb.AnalogInput != nil {
-		r.AnalogInput, err = AnalogInputPortsFromPB(pb.AnalogInput)
-		if err != nil {
-			return device.Device{}, err
-		}
-	}
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.ResourceName = pb.ResourceName
@@ -161,62 +108,6 @@ func DeviceFromPB(pb *Device) (device.Device, error) {
 	}
 	if pb.Identifier != nil {
 		r.Identifier = pb.Identifier
-	}
-	if pb.AnalogOutput != nil {
-		r.AnalogOutput = make(map[uint16]device.AnalogOutputChannels, len(pb.AnalogOutput))
-		for k, v := range pb.AnalogOutput {
-			key, err := xpb.Narrow[uint16](k)
-			if err != nil {
-				return device.Device{}, err
-			}
-			converted, err := AnalogOutputChannelsFromPB(v)
-			if err != nil {
-				return device.Device{}, err
-			}
-			r.AnalogOutput[key] = converted
-		}
-	}
-	if pb.CounterInput != nil {
-		r.CounterInput = make(map[uint16]device.CounterInputChannels, len(pb.CounterInput))
-		for k, v := range pb.CounterInput {
-			key, err := xpb.Narrow[uint16](k)
-			if err != nil {
-				return device.Device{}, err
-			}
-			converted, err := CounterInputChannelsFromPB(v)
-			if err != nil {
-				return device.Device{}, err
-			}
-			r.CounterInput[key] = converted
-		}
-	}
-	if pb.DigitalInput != nil {
-		r.DigitalInput = make(map[uint16]device.DigitalInputChannels, len(pb.DigitalInput))
-		for k, v := range pb.DigitalInput {
-			key, err := xpb.Narrow[uint16](k)
-			if err != nil {
-				return device.Device{}, err
-			}
-			converted, err := DigitalInputChannelsFromPB(v)
-			if err != nil {
-				return device.Device{}, err
-			}
-			r.DigitalInput[key] = converted
-		}
-	}
-	if pb.DigitalOutput != nil {
-		r.DigitalOutput = make(map[uint16]device.DigitalOutputChannels, len(pb.DigitalOutput))
-		for k, v := range pb.DigitalOutput {
-			key, err := xpb.Narrow[uint16](k)
-			if err != nil {
-				return device.Device{}, err
-			}
-			converted, err := DigitalOutputChannelsFromPB(v)
-			if err != nil {
-				return device.Device{}, err
-			}
-			r.DigitalOutput[key] = converted
-		}
 	}
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.FromAny[device.StatusDetails])
@@ -616,354 +507,6 @@ func WheresFromPB(pbs []*Where) ([]device.Where, error) {
 	return result, nil
 }
 
-// AnalogInputPortsToPB converts AnalogInputPorts to AnalogInputPorts.
-func AnalogInputPortsToPB(r device.AnalogInputPorts) (*AnalogInputPorts, error) {
-	pb := &AnalogInputPorts{}
-	if r.Index != nil {
-		v := uint32(*r.Index)
-		pb.Index = &v
-	}
-	if r.Temperature != nil {
-		v := uint32(*r.Temperature)
-		pb.Temperature = &v
-	}
-	if r.Channels != nil {
-		pb.Channels = make(map[uint32]uint32, len(r.Channels))
-		for k, v := range r.Channels {
-			pb.Channels[uint32(k)] = uint32(v)
-		}
-	}
-	return pb, nil
-}
-
-// AnalogInputPortsFromPB converts AnalogInputPorts to AnalogInputPorts.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func AnalogInputPortsFromPB(pb *AnalogInputPorts) (device.AnalogInputPorts, error) {
-	var r device.AnalogInputPorts
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	if pb.Index != nil {
-		v := channel.Key(*pb.Index)
-		r.Index = &v
-	}
-	if pb.Temperature != nil {
-		v := channel.Key(*pb.Temperature)
-		r.Temperature = &v
-	}
-	if pb.Channels != nil {
-		r.Channels = make(map[uint16]channel.Key, len(pb.Channels))
-		for k, v := range pb.Channels {
-			key, err := xpb.Narrow[uint16](k)
-			if err != nil {
-				return device.AnalogInputPorts{}, err
-			}
-			r.Channels[key] = channel.Key(v)
-		}
-	}
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// AnalogInputPortsListToPB converts a slice of AnalogInputPorts to AnalogInputPorts.
-func AnalogInputPortsListToPB(rs []device.AnalogInputPorts) ([]*AnalogInputPorts, error) {
-	result := make([]*AnalogInputPorts, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = AnalogInputPortsToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// AnalogInputPortsListFromPB converts a slice of AnalogInputPorts to AnalogInputPorts.
-func AnalogInputPortsListFromPB(pbs []*AnalogInputPorts) ([]device.AnalogInputPorts, error) {
-	result := make([]device.AnalogInputPorts, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = AnalogInputPortsFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// AnalogOutputChannelsToPB converts AnalogOutputChannels to AnalogOutputChannels.
-func AnalogOutputChannelsToPB(r device.AnalogOutputChannels) (*AnalogOutputChannels, error) {
-	pb := &AnalogOutputChannels{}
-	if r.StateIndex != nil {
-		v := uint32(*r.StateIndex)
-		pb.StateIndex = &v
-	}
-	if r.Command != nil {
-		v := uint32(*r.Command)
-		pb.Command = &v
-	}
-	if r.State != nil {
-		v := uint32(*r.State)
-		pb.State = &v
-	}
-	return pb, nil
-}
-
-// AnalogOutputChannelsFromPB converts AnalogOutputChannels to AnalogOutputChannels.
-func AnalogOutputChannelsFromPB(pb *AnalogOutputChannels) (device.AnalogOutputChannels, error) {
-	var r device.AnalogOutputChannels
-	if pb == nil {
-		return r, nil
-	}
-	if pb.StateIndex != nil {
-		v := channel.Key(*pb.StateIndex)
-		r.StateIndex = &v
-	}
-	if pb.Command != nil {
-		v := channel.Key(*pb.Command)
-		r.Command = &v
-	}
-	if pb.State != nil {
-		v := channel.Key(*pb.State)
-		r.State = &v
-	}
-	return r, nil
-}
-
-// AnalogOutputChannelsListToPB converts a slice of AnalogOutputChannels to AnalogOutputChannels.
-func AnalogOutputChannelsListToPB(rs []device.AnalogOutputChannels) ([]*AnalogOutputChannels, error) {
-	result := make([]*AnalogOutputChannels, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = AnalogOutputChannelsToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// AnalogOutputChannelsListFromPB converts a slice of AnalogOutputChannels to AnalogOutputChannels.
-func AnalogOutputChannelsListFromPB(pbs []*AnalogOutputChannels) ([]device.AnalogOutputChannels, error) {
-	result := make([]device.AnalogOutputChannels, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = AnalogOutputChannelsFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CounterInputChannelsToPB converts CounterInputChannels to CounterInputChannels.
-func CounterInputChannelsToPB(r device.CounterInputChannels) (*CounterInputChannels, error) {
-	pb := &CounterInputChannels{}
-	if r.Index != nil {
-		v := uint32(*r.Index)
-		pb.Index = &v
-	}
-	if r.Channel != nil {
-		v := uint32(*r.Channel)
-		pb.Channel = &v
-	}
-	return pb, nil
-}
-
-// CounterInputChannelsFromPB converts CounterInputChannels to CounterInputChannels.
-func CounterInputChannelsFromPB(pb *CounterInputChannels) (device.CounterInputChannels, error) {
-	var r device.CounterInputChannels
-	if pb == nil {
-		return r, nil
-	}
-	if pb.Index != nil {
-		v := channel.Key(*pb.Index)
-		r.Index = &v
-	}
-	if pb.Channel != nil {
-		v := channel.Key(*pb.Channel)
-		r.Channel = &v
-	}
-	return r, nil
-}
-
-// CounterInputChannelsListToPB converts a slice of CounterInputChannels to CounterInputChannels.
-func CounterInputChannelsListToPB(rs []device.CounterInputChannels) ([]*CounterInputChannels, error) {
-	result := make([]*CounterInputChannels, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = CounterInputChannelsToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CounterInputChannelsListFromPB converts a slice of CounterInputChannels to CounterInputChannels.
-func CounterInputChannelsListFromPB(pbs []*CounterInputChannels) ([]device.CounterInputChannels, error) {
-	result := make([]device.CounterInputChannels, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = CounterInputChannelsFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// DigitalInputChannelsToPB converts DigitalInputChannels to DigitalInputChannels.
-func DigitalInputChannelsToPB(r device.DigitalInputChannels) (*DigitalInputChannels, error) {
-	pb := &DigitalInputChannels{}
-	if r.Index != nil {
-		v := uint32(*r.Index)
-		pb.Index = &v
-	}
-	if r.Lines != nil {
-		pb.Lines = make(map[uint32]uint32, len(r.Lines))
-		for k, v := range r.Lines {
-			pb.Lines[uint32(k)] = uint32(v)
-		}
-	}
-	return pb, nil
-}
-
-// DigitalInputChannelsFromPB converts DigitalInputChannels to DigitalInputChannels.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func DigitalInputChannelsFromPB(pb *DigitalInputChannels) (device.DigitalInputChannels, error) {
-	var r device.DigitalInputChannels
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	if pb.Index != nil {
-		v := channel.Key(*pb.Index)
-		r.Index = &v
-	}
-	if pb.Lines != nil {
-		r.Lines = make(map[uint8]channel.Key, len(pb.Lines))
-		for k, v := range pb.Lines {
-			key, err := xpb.Narrow[uint8](k)
-			if err != nil {
-				return device.DigitalInputChannels{}, err
-			}
-			r.Lines[key] = channel.Key(v)
-		}
-	}
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// DigitalInputChannelsListToPB converts a slice of DigitalInputChannels to DigitalInputChannels.
-func DigitalInputChannelsListToPB(rs []device.DigitalInputChannels) ([]*DigitalInputChannels, error) {
-	result := make([]*DigitalInputChannels, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = DigitalInputChannelsToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// DigitalInputChannelsListFromPB converts a slice of DigitalInputChannels to DigitalInputChannels.
-func DigitalInputChannelsListFromPB(pbs []*DigitalInputChannels) ([]device.DigitalInputChannels, error) {
-	result := make([]device.DigitalInputChannels, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = DigitalInputChannelsFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// DigitalOutputChannelsToPB converts DigitalOutputChannels to DigitalOutputChannels.
-func DigitalOutputChannelsToPB(r device.DigitalOutputChannels) (*DigitalOutputChannels, error) {
-	pb := &DigitalOutputChannels{}
-	if r.StateIndex != nil {
-		v := uint32(*r.StateIndex)
-		pb.StateIndex = &v
-	}
-	if r.Lines != nil {
-		pb.Lines = make(map[uint32]*channelpb.CommandStatePair, len(r.Lines))
-		for k, v := range r.Lines {
-			converted, err := channelpb.CommandStatePairToPB(v)
-			if err != nil {
-				return nil, err
-			}
-			pb.Lines[uint32(k)] = converted
-		}
-	}
-	return pb, nil
-}
-
-// DigitalOutputChannelsFromPB converts DigitalOutputChannels to DigitalOutputChannels.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func DigitalOutputChannelsFromPB(pb *DigitalOutputChannels) (device.DigitalOutputChannels, error) {
-	var r device.DigitalOutputChannels
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	if pb.StateIndex != nil {
-		v := channel.Key(*pb.StateIndex)
-		r.StateIndex = &v
-	}
-	if pb.Lines != nil {
-		r.Lines = make(map[uint8]channel.CommandStatePair, len(pb.Lines))
-		for k, v := range pb.Lines {
-			key, err := xpb.Narrow[uint8](k)
-			if err != nil {
-				return device.DigitalOutputChannels{}, err
-			}
-			converted, err := channelpb.CommandStatePairFromPB(v)
-			if err != nil {
-				return device.DigitalOutputChannels{}, err
-			}
-			r.Lines[key] = converted
-		}
-	}
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// DigitalOutputChannelsListToPB converts a slice of DigitalOutputChannels to DigitalOutputChannels.
-func DigitalOutputChannelsListToPB(rs []device.DigitalOutputChannels) ([]*DigitalOutputChannels, error) {
-	result := make([]*DigitalOutputChannels, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = DigitalOutputChannelsToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// DigitalOutputChannelsListFromPB converts a slice of DigitalOutputChannels to DigitalOutputChannels.
-func DigitalOutputChannelsListFromPB(pbs []*DigitalOutputChannels) ([]device.DigitalOutputChannels, error) {
-	result := make([]device.DigitalOutputChannels, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = DigitalOutputChannelsFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r device.StatusDetails) (*StatusDetails, error) {
 	pb := &StatusDetails{
@@ -1109,138 +652,25 @@ func IdentitiesFromPB(pbs []*Identity) ([]device.Identity, error) {
 
 // ConfigurationToPB converts Configuration to Configuration.
 func ConfigurationToPB(r device.Configuration) (*Configuration, error) {
-	analogInputVal, err := AnalogInputPortsToPB(r.AnalogInput)
-	if err != nil {
-		return nil, err
-	}
 	pb := &Configuration{
-		Name:        r.Name,
-		AnalogInput: analogInputVal,
+		Name: r.Name,
 	}
 	if r.Identifier != nil {
 		pb.Identifier = r.Identifier
-	}
-	if r.AnalogOutput != nil {
-		pb.AnalogOutput = make(map[uint32]*AnalogOutputChannels, len(r.AnalogOutput))
-		for k, v := range r.AnalogOutput {
-			converted, err := AnalogOutputChannelsToPB(v)
-			if err != nil {
-				return nil, err
-			}
-			pb.AnalogOutput[uint32(k)] = converted
-		}
-	}
-	if r.CounterInput != nil {
-		pb.CounterInput = make(map[uint32]*CounterInputChannels, len(r.CounterInput))
-		for k, v := range r.CounterInput {
-			converted, err := CounterInputChannelsToPB(v)
-			if err != nil {
-				return nil, err
-			}
-			pb.CounterInput[uint32(k)] = converted
-		}
-	}
-	if r.DigitalInput != nil {
-		pb.DigitalInput = make(map[uint32]*DigitalInputChannels, len(r.DigitalInput))
-		for k, v := range r.DigitalInput {
-			converted, err := DigitalInputChannelsToPB(v)
-			if err != nil {
-				return nil, err
-			}
-			pb.DigitalInput[uint32(k)] = converted
-		}
-	}
-	if r.DigitalOutput != nil {
-		pb.DigitalOutput = make(map[uint32]*DigitalOutputChannels, len(r.DigitalOutput))
-		for k, v := range r.DigitalOutput {
-			converted, err := DigitalOutputChannelsToPB(v)
-			if err != nil {
-				return nil, err
-			}
-			pb.DigitalOutput[uint32(k)] = converted
-		}
 	}
 	return pb, nil
 }
 
 // ConfigurationFromPB converts Configuration to Configuration.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
 func ConfigurationFromPB(pb *Configuration) (device.Configuration, error) {
 	var r device.Configuration
 	if pb == nil {
 		return r, nil
 	}
-	defaults.Prefill(&r)
-	var err error
-	if pb.AnalogInput != nil {
-		r.AnalogInput, err = AnalogInputPortsFromPB(pb.AnalogInput)
-		if err != nil {
-			return device.Configuration{}, err
-		}
-	}
 	r.Name = pb.Name
 	if pb.Identifier != nil {
 		r.Identifier = pb.Identifier
 	}
-	if pb.AnalogOutput != nil {
-		r.AnalogOutput = make(map[uint16]device.AnalogOutputChannels, len(pb.AnalogOutput))
-		for k, v := range pb.AnalogOutput {
-			key, err := xpb.Narrow[uint16](k)
-			if err != nil {
-				return device.Configuration{}, err
-			}
-			converted, err := AnalogOutputChannelsFromPB(v)
-			if err != nil {
-				return device.Configuration{}, err
-			}
-			r.AnalogOutput[key] = converted
-		}
-	}
-	if pb.CounterInput != nil {
-		r.CounterInput = make(map[uint16]device.CounterInputChannels, len(pb.CounterInput))
-		for k, v := range pb.CounterInput {
-			key, err := xpb.Narrow[uint16](k)
-			if err != nil {
-				return device.Configuration{}, err
-			}
-			converted, err := CounterInputChannelsFromPB(v)
-			if err != nil {
-				return device.Configuration{}, err
-			}
-			r.CounterInput[key] = converted
-		}
-	}
-	if pb.DigitalInput != nil {
-		r.DigitalInput = make(map[uint16]device.DigitalInputChannels, len(pb.DigitalInput))
-		for k, v := range pb.DigitalInput {
-			key, err := xpb.Narrow[uint16](k)
-			if err != nil {
-				return device.Configuration{}, err
-			}
-			converted, err := DigitalInputChannelsFromPB(v)
-			if err != nil {
-				return device.Configuration{}, err
-			}
-			r.DigitalInput[key] = converted
-		}
-	}
-	if pb.DigitalOutput != nil {
-		r.DigitalOutput = make(map[uint16]device.DigitalOutputChannels, len(pb.DigitalOutput))
-		for k, v := range pb.DigitalOutput {
-			key, err := xpb.Narrow[uint16](k)
-			if err != nil {
-				return device.Configuration{}, err
-			}
-			converted, err := DigitalOutputChannelsFromPB(v)
-			if err != nil {
-				return device.Configuration{}, err
-			}
-			r.DigitalOutput[key] = converted
-		}
-	}
-	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -1340,8 +770,8 @@ func AnalogInputPortFromPB(pb *AnalogInputPort) (device.AnalogInputPort, error) 
 	return r, nil
 }
 
-// AnalogInputPortListToPB converts a slice of AnalogInputPort to AnalogInputPort.
-func AnalogInputPortListToPB(rs []device.AnalogInputPort) ([]*AnalogInputPort, error) {
+// AnalogInputPortsToPB converts a slice of AnalogInputPort to AnalogInputPort.
+func AnalogInputPortsToPB(rs []device.AnalogInputPort) ([]*AnalogInputPort, error) {
 	result := make([]*AnalogInputPort, len(rs))
 	for i := range rs {
 		var err error
@@ -1353,8 +783,8 @@ func AnalogInputPortListToPB(rs []device.AnalogInputPort) ([]*AnalogInputPort, e
 	return result, nil
 }
 
-// AnalogInputPortListFromPB converts a slice of AnalogInputPort to AnalogInputPort.
-func AnalogInputPortListFromPB(pbs []*AnalogInputPort) ([]device.AnalogInputPort, error) {
+// AnalogInputPortsFromPB converts a slice of AnalogInputPort to AnalogInputPort.
+func AnalogInputPortsFromPB(pbs []*AnalogInputPort) ([]device.AnalogInputPort, error) {
 	result := make([]device.AnalogInputPort, len(pbs))
 	for i, pb := range pbs {
 		var err error
@@ -1563,7 +993,7 @@ func DigitalPortsFromPB(pbs []*DigitalPort) ([]device.DigitalPort, error) {
 
 // HardwareToPB converts Hardware to Hardware.
 func HardwareToPB(r device.Hardware) (*Hardware, error) {
-	analogInputsVal, err := AnalogInputPortListToPB(r.AnalogInputs)
+	analogInputsVal, err := AnalogInputPortsToPB(r.AnalogInputs)
 	if err != nil {
 		return nil, err
 	}
@@ -1641,7 +1071,7 @@ func HardwareFromPB(pb *Hardware) (device.Hardware, error) {
 	}
 	defaults.Prefill(&r)
 	var err error
-	r.AnalogInputs, err = AnalogInputPortListFromPB(pb.AnalogInputs)
+	r.AnalogInputs, err = AnalogInputPortsFromPB(pb.AnalogInputs)
 	if err != nil {
 		return device.Hardware{}, err
 	}
@@ -1735,18 +1165,10 @@ func AIChannelTypeToPB(v device.AIChannelType) (AIChannelType, error) {
 		return AIChannelType_AI_CHANNEL_TYPE_AI_BRIDGE, nil
 	case device.AIChannelTypeAICurrent:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT, nil
-	case device.AIChannelTypeAIForceBridgeTable:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE, nil
-	case device.AIChannelTypeAIForceBridgeTwoPointLin:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN, nil
 	case device.AIChannelTypeAIForceIEPE:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE, nil
 	case device.AIChannelTypeAIMicrophone:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE, nil
-	case device.AIChannelTypeAIPressureBridgeTable:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE, nil
-	case device.AIChannelTypeAIPressureBridgeTwoPointLin:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN, nil
 	case device.AIChannelTypeAIResistance:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE, nil
 	case device.AIChannelTypeAIRTD:
@@ -1757,10 +1179,6 @@ func AIChannelTypeToPB(v device.AIChannelType) (AIChannelType, error) {
 		return AIChannelType_AI_CHANNEL_TYPE_AI_TEMP_BUILTIN, nil
 	case device.AIChannelTypeAIThermocouple:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE, nil
-	case device.AIChannelTypeAITorqueBridgeTable:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE, nil
-	case device.AIChannelTypeAITorqueBridgeTwoPointLin:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN, nil
 	case device.AIChannelTypeAIVelocityIEPE:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE, nil
 	case device.AIChannelTypeAIAccel4WireDCVoltage:
@@ -1771,18 +1189,12 @@ func AIChannelTypeToPB(v device.AIChannelType) (AIChannelType, error) {
 		return AIChannelType_AI_CHANNEL_TYPE_AI_CHARGE, nil
 	case device.AIChannelTypeAICurrentRMS:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS, nil
-	case device.AIChannelTypeAIForceBridgePolynomial:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL, nil
 	case device.AIChannelTypeAIFreqVoltage:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE, nil
-	case device.AIChannelTypeAIPressureBridgePolynomial:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL, nil
 	case device.AIChannelTypeAIThermistorIEx:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX, nil
 	case device.AIChannelTypeAIThermistorVEx:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX, nil
-	case device.AIChannelTypeAITorqueBridgePolynomial:
-		return AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL, nil
 	case device.AIChannelTypeAIVoltageRMS:
 		return AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS, nil
 	case device.AIChannelTypeAIVoltageWithExcit:
@@ -1803,18 +1215,10 @@ func AIChannelTypeFromPB(v AIChannelType) (device.AIChannelType, error) {
 		return device.AIChannelTypeAIBridge, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT:
 		return device.AIChannelTypeAICurrent, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE:
-		return device.AIChannelTypeAIForceBridgeTable, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN:
-		return device.AIChannelTypeAIForceBridgeTwoPointLin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE:
 		return device.AIChannelTypeAIForceIEPE, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE:
 		return device.AIChannelTypeAIMicrophone, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE:
-		return device.AIChannelTypeAIPressureBridgeTable, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN:
-		return device.AIChannelTypeAIPressureBridgeTwoPointLin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE:
 		return device.AIChannelTypeAIResistance, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_RTD:
@@ -1825,10 +1229,6 @@ func AIChannelTypeFromPB(v AIChannelType) (device.AIChannelType, error) {
 		return device.AIChannelTypeAITempBuiltin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE:
 		return device.AIChannelTypeAIThermocouple, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE:
-		return device.AIChannelTypeAITorqueBridgeTable, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN:
-		return device.AIChannelTypeAITorqueBridgeTwoPointLin, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE:
 		return device.AIChannelTypeAIVelocityIEPE, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE:
@@ -1839,18 +1239,12 @@ func AIChannelTypeFromPB(v AIChannelType) (device.AIChannelType, error) {
 		return device.AIChannelTypeAICharge, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS:
 		return device.AIChannelTypeAICurrentRMS, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL:
-		return device.AIChannelTypeAIForceBridgePolynomial, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE:
 		return device.AIChannelTypeAIFreqVoltage, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL:
-		return device.AIChannelTypeAIPressureBridgePolynomial, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX:
 		return device.AIChannelTypeAIThermistorIEx, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX:
 		return device.AIChannelTypeAIThermistorVEx, nil
-	case AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL:
-		return device.AIChannelTypeAITorqueBridgePolynomial, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS:
 		return device.AIChannelTypeAIVoltageRMS, nil
 	case AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT:

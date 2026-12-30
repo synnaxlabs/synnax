@@ -23,7 +23,6 @@ import (
 	svcserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	serverpb "github.com/synnaxlabs/synnax/pkg/service/opcua/server/pb"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -44,8 +43,8 @@ type (
 	dispatchServer = grpc.UnaryServer[
 		server.DispatchRequest,
 		*DispatchRequest,
-		server.DispatchResponse,
-		*DispatchResponse,
+		struct{},
+		*emptypb.Empty,
 	]
 	deleteServer = grpc.UnaryServer[
 		server.DeleteRequest,
@@ -56,19 +55,17 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	dispatchRequestTranslator  struct{}
-	dispatchResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	dispatchRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[server.CreateRequest, *CreateRequest]      = createRequestTranslator{}
-	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]     = createResponseTranslator{}
-	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest]  = dispatchRequestTranslator{}
-	_ grpc.ForwardTranslator[server.DispatchResponse, *DispatchResponse] = dispatchResponseTranslator{}
-	_ grpc.BackwardTranslator[server.DeleteRequest, *DeleteRequest]      = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[server.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]    = createResponseTranslator{}
+	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
+	_ grpc.BackwardTranslator[server.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
 )
 
 func (createRequestTranslator) Backward(
@@ -112,21 +109,6 @@ func (dispatchRequestTranslator) Backward(
 	}, nil
 }
 
-func (dispatchResponseTranslator) Forward(
-	_ context.Context,
-	res server.DispatchResponse,
-) (*DispatchResponse, error) {
-	acts := make([][]byte, len(res.Actions))
-	for i, a := range res.Actions {
-		b, err := json.Codec.Encode(a)
-		if err != nil {
-			return nil, err
-		}
-		acts[i] = b
-	}
-	return &DispatchResponse{Actions: acts}, nil
-}
-
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
@@ -165,7 +147,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	t.OPCUAServerRetrieve = retrieve
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: dispatchResponseTranslator{},
+		ResponseTranslator: grpc.EmptyTranslator{},
 		ServiceDesc:        &OPCUAServerDispatchService_ServiceDesc,
 		Errors:             errs,
 	}

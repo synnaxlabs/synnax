@@ -14,9 +14,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { capture } from "@synnaxlabs/site-common/analytics";
-import { send } from "@synnaxlabs/site-common/contact";
+import { EMAIL, send } from "@synnaxlabs/site-common/contact";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, type SubmitEvent, useState } from "react";
 import * as z from "zod";
 
 const path = deep.path<z.infer<typeof formSchema>>();
@@ -34,14 +34,16 @@ const formSchema = z.object({
 export const ContactForm = (): ReactElement => {
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const methods = Form.use({
     schema: formSchema,
     values: { name: "", email: "", phone: "", message: "" },
   });
 
-  const handleSubmit = (): void => {
-    void (async () => {
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
+    e.preventDefault();
+    const post = async (): Promise<void> => {
       if (!methods.validate()) return;
       const value = methods.value();
       const data = new FormData();
@@ -49,13 +51,15 @@ export const ContactForm = (): ReactElement => {
       data.append("email", value.email);
       data.append("phone", value.phone);
       data.append("message", value.message);
+      setFailed(false);
       setLoading(true);
       if (await send(data)) {
         setSuccess(true);
         capture("contact_form_submitted");
-      } else window.alert("Something went wrong. Please try again later.");
+      } else setFailed(true);
       setLoading(false);
-    })();
+    };
+    post().catch(console.error);
   };
 
   return (
@@ -67,31 +71,54 @@ export const ContactForm = (): ReactElement => {
           direction="y"
           style={{ width: "100%" }}
           gap="large"
+          onSubmit={handleSubmit}
         >
           <div className="contact-form-row">
             <Form.Field path={path.name} label="Name" align="stretch">
-              {(p) => <Input.Text {...p} size="medium" placeholder="Gaal Dornik" />}
+              {(p) => (
+                <Input.Text
+                  {...p}
+                  size="medium"
+                  placeholder="Gaal Dornik"
+                  autoComplete="name"
+                  autoCapitalize="words"
+                />
+              )}
             </Form.Field>
             <Form.Field path={path.email} label="Email" align="stretch">
               {(p) => (
-                <Input.Text {...p} size="medium" placeholder="gaal@streeling.edu" />
+                <Input.Text
+                  {...p}
+                  size="medium"
+                  placeholder="gaal@streeling.edu"
+                  autoComplete="email"
+                  inputMode="email"
+                />
               )}
             </Form.Field>
           </div>
           <Form.Field path={path.phone} label="Phone" align="stretch">
-            {(p) => <Input.Text {...p} size="medium" placeholder="555-555-5555" />}
+            {(p) => (
+              <Input.Text
+                {...p}
+                size="medium"
+                placeholder="555-555-5555"
+                autoComplete="tel"
+                inputMode="tel"
+              />
+            )}
           </Form.Field>
           <Form.Field
             path={path.message}
-            label="Tell us about your project"
+            label="What are you building, and how can we help?"
             align="stretch"
           >
             {(p) => (
-              <textarea
+              <Input.Text
+                {...p}
+                area
+                autoCapitalize="sentences"
                 className="contact-message-input"
-                value={p.value}
-                onChange={(e) => p.onChange(e.target.value)}
-                rows={10}
               />
             )}
           </Form.Field>
@@ -100,16 +127,20 @@ export const ContactForm = (): ReactElement => {
             size="large"
             variant="filled"
             style={{ alignSelf: "flex-end" }}
-            onClick={(e) => {
-              e.preventDefault();
-              handleSubmit();
-            }}
             status={loading ? "loading" : undefined}
             disabled={loading || success}
           >
             {success && <Icon.Check />}
-            Submit →
+            Send message
           </Button.Button>
+          <Text.Text
+            level="p"
+            status="error"
+            role="alert"
+            className="contact-form-error"
+          >
+            {failed && `Your message did not send. Try again, or email ${EMAIL}.`}
+          </Text.Text>
         </Flex.Box>
         <Flex.Box
           className="contact-success-message"
@@ -118,8 +149,10 @@ export const ContactForm = (): ReactElement => {
           direction="y"
           gap="large"
         >
-          <Text.Text level="h3">Thanks for reaching out!</Text.Text>
-          <Text.Text level="h5" className="contact-success-sub">
+          <Text.Text level="h3" el="p">
+            Thanks for reaching out!
+          </Text.Text>
+          <Text.Text level="h5" el="p" className="contact-success-sub">
             We'll be in contact within 24 hours.
           </Text.Text>
           <Button.Button

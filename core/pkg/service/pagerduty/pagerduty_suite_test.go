@@ -108,7 +108,7 @@ func createTask(ctx context.Context, t task.Task) task.Task {
 func createRoutingKey(ctx context.Context, value string) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Routing key"},
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
@@ -121,7 +121,7 @@ func createRoutingKey(ctx context.Context, value string) secret.Key {
 func createFileRoutingKey(ctx context.Context, r rack.Key) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
-		Base:     secret.Base{Name: "Routing key file"},
+		Base:     secret.Base{Name: uuid.New().String()},
 		Filename: "routing.key",
 		Rack:     r,
 	}}
@@ -259,4 +259,26 @@ func (m *mockEventSender) setError(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.err = err
+}
+
+// createUnchecked creates an alert task named "test" with cfg as its config, without
+// the validation that a save runs.
+func createUnchecked(ctx context.Context, cfg pd.TaskConfig) task.Task {
+	GinkgoHelper()
+	return createTask(ctx, task.Task{
+		Key:    uuid.New(),
+		Name:   uuid.New().String(),
+		Type:   pd.AlertTaskType,
+		Config: encodeConfig(cfg),
+	})
+}
+
+// statusOf returns the status of t.
+func statusOf(ctx context.Context, t task.Task) task.Status {
+	GinkgoHelper()
+	var stat task.Status
+	Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+		Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+		Entry(&stat).Exec(ctx, db)).To(Succeed())
+	return stat
 }

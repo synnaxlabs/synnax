@@ -251,6 +251,11 @@ var _ = Describe("Format", func() {
 			Expect(result).To(ContainSubstring("LONG_NAME = 2"))
 		})
 
+		It("should format a member that has a keyword as its name", func() {
+			Expect(format("Kind enum {\n  chan = 1\n  struct = 2\n}\n")).
+				To(Equal("Kind enum {\n    chan   = 1\n    struct = 2\n}\n"))
+		})
+
 		It("should format an enum that extends others", func() {
 			result := format("AxisKey enum extends XAxisKey, YAxisKey {}\n")
 			Expect(
@@ -396,7 +401,7 @@ var _ = Describe("Format", func() {
 				loader := testutil.NewMockFileLoader().Add("t", source)
 				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				expr := MustBeOk(
+				expr := MustBeOK(
 					table.MustGet("t.A").Domains["go"].Expressions.Find("output"),
 				)
 				return expr.Values[0].StringValue
@@ -419,7 +424,7 @@ var _ = Describe("Format", func() {
 				names := []string{"output", "name"}
 				out := make([]string, 0, len(names))
 				for _, name := range names {
-					expr := MustBeOk(dom.Expressions.Find(name))
+					expr := MustBeOK(dom.Expressions.Find(name))
 					out = append(out, expr.Values[0].StringValue)
 				}
 				return out
@@ -525,14 +530,103 @@ var _ = Describe("Format", func() {
 			Expect(format(source)).To(ContainSubstring("/* g */"))
 		})
 
-		It("should not move a trailing field comment onto the next field", func() {
-			source := "User struct {\n    name string // the name\n    age int32\n}\n"
-			Expect(format(source)).ToNot(ContainSubstring("// the name\n    age"))
-		})
+		DescribeTable(
+			"should keep a comment at the end of a line",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry(
+				"field",
+				"User struct {\n    name string // the name\n    age  int32\n}\n",
+			),
+			Entry("definition", "A struct {} // deprecated\n\nB struct {}\n"),
+			Entry("import", "import \"a\" // a\nimport \"b\"\n"),
+			Entry("file domain", "@go output \"x\" // c\n"),
+			Entry("opening brace", "A struct { // c\n    x int32\n}\n"),
+			Entry("closing brace", "A struct {\n    x int32\n} // c\n"),
+			Entry("field omission", "A struct extends B {\n    -x // c\n}\n"),
+			Entry("field domain", "A struct {\n    x int32 @go omit // c\n}\n"),
+			Entry(
+				"field body domain",
+				"A struct {\n    x int32 {\n        @doc value \"x\" // c\n    }\n}\n",
+			),
+			Entry("struct domain", "A struct {\n    @go omit // c\n}\n"),
+			Entry(
+				"domain block expression",
+				"A struct {\n    @go {\n        output \"x\" // c\n        omit\n    }\n}\n",
+			),
+			Entry("enum value", "E enum {\n    a = 1 // c\n    b = 2\n}\n"),
+			Entry("named variant", "U union on type {\n    a A // c\n    b B\n}\n"),
+			Entry("variant omission", "U union on type extends V {\n    -a // c\n}\n"),
+			Entry("type definition", "Key uint32 // c\n"),
+			Entry("alias", "A = B // c\n"),
+			Entry("action", "A struct {\n    action Run = B // c\n}\n"),
+			Entry(
+				"type parameter",
+				"A struct<\n    K, // k\n    V\n> {}\n",
+			),
+			Entry(
+				"struct extends",
+				"A struct extends B, // b\n    C { // c\n    x int32\n}\n",
+			),
+			Entry(
+				"array default element",
+				"A struct {\n    x int32[] = [\n        1, // one\n        2\n    ]\n}\n",
+			),
+			Entry(
+				"struct default field",
+				"A struct {\n    p P = {\n        x = 1, // x\n        y = 2\n    }\n}\n",
+			),
+		)
 
-		It("should not move a trailing definition comment onto the next one", func() {
-			source := "A struct {} // deprecated\n\nB struct {}\n"
-			Expect(format(source)).ToNot(ContainSubstring("// deprecated\nB"))
+		DescribeTable(
+			"should keep a comment after an opening bracket",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry(
+				"array default",
+				"A struct {\n    x int32[] = [ // c\n        1,\n        2\n    ]\n}\n",
+			),
+			Entry(
+				"struct default",
+				"A struct {\n    p P = { // c\n        x = 1,\n        y = 2\n    }\n}\n",
+			),
+			Entry("type parameters", "A struct< // c\n    K,\n    V\n> {}\n"),
+			Entry(
+				"domain block",
+				"A struct {\n    @go { // c\n        output \"x\"\n        omit\n    }\n}\n",
+			),
+			Entry(
+				"field body",
+				"A struct {\n    x int32 { // c\n        @doc value \"x\"\n    }\n}\n",
+			),
+			Entry(
+				"enum value",
+				"A enum {\n    a = 1 { // c\n        @go name \"x\"\n    }\n}\n",
+			),
+			Entry("enum", "A enum { // c\n    a = 1\n}\n"),
+			Entry(
+				"named variant",
+				"A union on type {\n    b B { // c\n        @go omit\n    }\n}\n",
+			),
+			Entry("alias", "A = B { // c\n    @go omit\n}\n"),
+			Entry("type definition", "A int32 { // c\n    @go omit\n}\n"),
+			Entry(
+				"action",
+				"A struct {\n    action Run { // c\n        x int32\n    }\n}\n",
+			),
+			Entry("union", "A union on type { // c\n    b B\n}\n"),
+			Entry("filter", "A filter B { // c\n    x int32\n}\n"),
+			Entry(
+				"inline variant",
+				"A union on type {\n    b { // c\n        x int32\n    }\n}\n",
+			),
+		)
+
+		It("should move a comment inside a line to the end of the line", func() {
+			Expect(format("A struct {\n    x /* c */ int32\n}\n")).
+				To(Equal("A struct {\n    x int32 /* c */\n}\n"))
 		})
 
 		It("should keep the comment of an import with that import", func() {
@@ -1077,6 +1171,41 @@ var _ = Describe("Format", func() {
 				"    @doc value \"matches labels.\"\n  }\n}\n"
 			once := format(source)
 			Expect(format(once)).To(Equal(once))
+		})
+	})
+
+	Describe("Constant Definitions", func() {
+		It("should format an empty list", func() {
+			Expect(format("Units   const   Unit[]  = [ ]\n")).
+				To(Equal("Units const Unit[] = []\n"))
+		})
+
+		It("should keep a short list on one line", func() {
+			Expect(format("Names const string[]=[\"a\",\"b\"]\n")).
+				To(Equal("Names const string[] = [\"a\", \"b\"]\n"))
+		})
+
+		It("should put each value of a long list on its own line", func() {
+			source := "Units const Unit[] = [{ symbol = \"psi\", " +
+				"factor = 6894.757293168362 }, { symbol = \"bar\", " +
+				"factor = 100000.0 }]\n"
+			formatted := "Units const Unit[] = [\n" +
+				"    { symbol = \"psi\", factor = 6894.757293168362 },\n" +
+				"    { symbol = \"bar\", factor = 100000.0 }\n" +
+				"]\n"
+			Expect(format(source)).To(Equal(formatted))
+			Expect(format(formatted)).To(Equal(formatted))
+		})
+
+		It("should keep comments and domains", func() {
+			source := "Key uint8\n\n// Pressures\nUnits const Unit[] = [\n  // gauge\n" +
+				"  { symbol = \"psig\" } // US\n] {\n" +
+				"  @doc value \"holds each unit.\"\n}\n"
+			formatted := "Key uint8\n\n// Pressures\nUnits const Unit[] = [\n    // gauge\n" +
+				"    { symbol = \"psig\" } // US\n] {\n" +
+				"    @doc value \"holds each unit.\"\n}\n"
+			Expect(format(source)).To(Equal(formatted))
+			Expect(format(formatted)).To(Equal(formatted))
 		})
 	})
 

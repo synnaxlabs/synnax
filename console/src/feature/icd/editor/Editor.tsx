@@ -44,6 +44,7 @@ const createMessage = (messages: icd.Message[]): icd.Message => ({
   key: uuid.create(),
   name: uniqueName(messages),
   payload: { format: "binary", fields: [] },
+  replies: [],
 });
 
 interface TitleProps {

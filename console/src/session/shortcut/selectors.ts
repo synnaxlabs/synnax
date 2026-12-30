@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Select } from "@/session/select";
+import { useSelector } from "react-redux";
+
 import { SLICE_NAME, type SliceState, type StoreState } from "@/session/shortcut/slice";
 
 const selectState = (state: StoreState): SliceState => state[SLICE_NAME];
 
 /** @returns the keys a person set and the single-key switch. */
-export const useSelect = (): SliceState => Select.useMemo(selectState, []);
+export const useSelect = (): SliceState => useSelector(selectState);

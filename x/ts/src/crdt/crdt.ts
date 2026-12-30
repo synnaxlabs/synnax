@@ -64,10 +64,17 @@ const kill = (e: Element, off: number): boolean => {
   return true;
 };
 
-/** hasRight reports whether the character at offset off anchors anything on its right:
- * a successor within the run, or, for the last character, a right child. */
-const hasRight = (e: Element, off: number): boolean =>
-  off < e.chars.length - 1 || e.right.length > 0;
+/** liveAfter reports whether a live character follows offset off in the subtree of e:
+ * later in the run, or in a right child's subtree. */
+const liveAfter = (e: Element, off: number): boolean => {
+  for (let i = off + 1; i < e.chars.length; i++)
+    if (e.deleted?.[i] !== true) return true;
+  return e.right.some(subtreeLive);
+};
+
+/** subtreeLive reports whether the subtree of e holds a live character. */
+const subtreeLive = (e: Element): boolean =>
+  e.dead < e.chars.length || e.left.some(subtreeLive) || e.right.some(subtreeLive);
 
 const sortedInsert = (children: Element[], e: Element): void => {
   // partitionPoint only probes indexes below children.length.
@@ -328,7 +335,10 @@ export class Text {
     for (const ch of chars) {
       let origin: ID;
       let side: location.X;
-      if (rightID != null && hasRight(left, leftOff)) {
+      // The origin is always live, so the tombstone sweeper never drops it. When R is
+      // not in L's right subtree, R is an ancestor of L, and L's right subtree holds
+      // only tombstones.
+      if (rightID != null && liveAfter(left, leftOff)) {
         origin = rightID;
         side = "left";
       } else {

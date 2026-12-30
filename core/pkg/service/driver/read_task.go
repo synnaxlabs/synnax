@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -42,9 +43,9 @@ type Source interface {
 type Batch struct {
 	// Frame holds the samples to write.
 	Frame framer.Frame
-	// EndDomains holds index channels of the task. The task ends their domains after
-	// it writes Frame, which frees the time before their next samples for a writer in
-	// persist mode.
+	// EndDomains holds clocks of the time groups of the task. The task ends their
+	// domains after it writes Frame, which frees the time before their next samples for
+	// a writer in persist mode.
 	EndDomains channel.Keys
 }
 
@@ -53,6 +54,10 @@ func (b Batch) Empty() bool { return b.Frame.Empty() && len(b.EndDomains) == 0 }
 
 // Reader produces the batches of one run of a ReadTask.
 type Reader interface {
+	// Start gives the reader the clock that storage picked for each channel in the time
+	// groups of the task. A frame holds the times of a group under its clock. The task
+	// calls Start once, before the first Read, and not when its writer fails to open.
+	Start(clocks framer.PickedClocks)
 	// Read blocks until the next batch is ready or ctx is cancelled. An empty batch
 	// with a nil error writes nothing and reports the source as healthy. An error
 	// that matches ErrTemporary makes the task warn, back off, and call Read again.
@@ -85,15 +90,28 @@ type ReadTaskConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Channels are the keys of every channel the source writes to.
 	//
 	// [REQUIRED]
 	Channels channel.Keys
+	// TimeGroups holds the stored channels in Channels. The channels of one group take
+	// their times together, and a frame holds all of them or none.
+	//
+	// [OPTIONAL]
+	TimeGroups []channel.Keys
 	// Task is the stored task this instance runs.
 	//
 	// [REQUIRED]
 	Task task.Task
+	// Scaler holds the scales that Source applies. The task shows its warning, and
+	// resets it at each start.
+	//
+	// [OPTIONAL]
+	Scaler *scale.Scaler
 	// Breaker sets the backoff between reads that fail with ErrTemporary.
 	//
 	// [OPTIONAL] - Defaults to retrying forever, from 1s up to 30s between reads.
@@ -127,9 +145,11 @@ func (c ReadTaskConfig) Override(other ReadTaskConfig) ReadTaskConfig {
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Channels = override.Slice(c.Channels, other.Channels)
+	c.TimeGroups = override.Slice(c.TimeGroups, other.TimeGroups)
 	if other.Task.Key != uuid.Nil() {
 		c.Task = other.Task
 	}
+	c.Scaler = override.Nil(c.Scaler, other.Scaler)
 	c.Breaker = c.Breaker.Override(other.Breaker)
 	c.Mode = override.Numeric(c.Mode, other.Mode)
 	return c
@@ -185,6 +205,9 @@ func (t *ReadTask) open(ctx context.Context) (func(context.Context) error, error
 	if err != nil {
 		return nil, err
 	}
+	if t.cfg.Scaler != nil {
+		t.cfg.Scaler.Reset()
+	}
 	return func(ctx context.Context) error { return t.run(ctx, r) }, nil
 }
 
@@ -219,6 +242,8 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 	if w, err = t.openWriter(ctx, fail); err != nil {
 		return err
 	}
+	r.Start(w.clocks)
+	t.showScaling(ctx)
 	for {
 		b, err := r.Read(readCtx)
 		if b.Empty() && readCtx.Err() != nil {
@@ -239,14 +264,23 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 		}
 		brk.Reset()
 		t.Report(ctx, "Failed to read some data", err)
+		t.showScaling(ctx)
 		if !w.write(b) {
 			return stopped()
 		}
 	}
 }
 
+func (t *ReadTask) showScaling(ctx context.Context) {
+	if t.cfg.Scaler != nil {
+		t.ShowScaling(ctx, t.cfg.Scaler)
+	}
+}
+
 // frameWriter streams the frames of one run to the Core.
 type frameWriter struct {
+	// clocks holds the clock that storage picked for each channel of the time groups.
+	clocks   framer.PickedClocks
 	requests confluence.Inlet[framer.WriterRequest]
 	sCtx     signal.Context
 	cancel   context.CancelFunc
@@ -259,12 +293,13 @@ func (t *ReadTask) openWriter(
 ) (*frameWriter, error) {
 	// A stop cancels ctx, but the writer must still write its last frames and commit.
 	ctx = context.WithoutCancel(ctx)
-	sw, err := t.cfg.Framer.NewStreamWriter(ctx, framer.WriterConfig{
+	sw, opened, err := t.cfg.Framer.NewTimedStreamWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
-			Key:  t.cfg.Task.Key.String(),
-			Name: t.cfg.Task.Name,
+			Name:   t.cfg.Task.Name,
+			Source: framer.SubjectReference(t.cfg.Task.ResourceID()),
 		},
 		Keys:              t.cfg.Channels,
+		TimeGroups:        t.cfg.TimeGroups,
 		Mode:              t.cfg.Mode,
 		ErrOnUnauthorized: new(true),
 	})
@@ -291,7 +326,12 @@ func (t *ReadTask) openWriter(
 		fail(errWriterClosed)
 		return nil
 	}, signal.RecoverWithErrOnPanic())
-	return &frameWriter{requests: requests, sCtx: sCtx, cancel: cancel}, nil
+	return &frameWriter{
+		clocks:   opened.Clocks,
+		requests: requests,
+		sCtx:     sCtx,
+		cancel:   cancel,
+	}, nil
 }
 
 // write sends b to the writer, also during a stop, so that a stop drops no frame that

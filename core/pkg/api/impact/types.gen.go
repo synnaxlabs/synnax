@@ -21,6 +21,7 @@ import (
 	serviceimpact "github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -39,7 +40,8 @@ const (
 	// tombstone at a new path.
 	MoveChannelsChangeType ChangeType = "move_channels"
 	// RenameChannelChangeType renames a channel, and heals the tombstone at its new
-	// path.
+	// path. In the same write, it can set the description and the data type of the
+	// channel. When the Core refuses one of the three, none changes.
 	RenameChannelChangeType ChangeType = "rename_channel"
 	// RenameGroupChangeType renames a channel folder.
 	RenameGroupChangeType ChangeType = "rename_group"
@@ -92,19 +94,26 @@ func (UngroupGroupsChange) isChangeVariant() {}
 type MoveChannelsChange struct {
 	// Channels are the channels to move.
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
-	// Group is the channel folder to move the channels to. Absent moves them out of any
-	// folder.
+	// Group is the channel folder to move the channels to. Absent moves each to the top
+	// of the project that holds it, or of the Global tier.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 func (MoveChannelsChange) isChangeVariant() {}
 
-// RenameChannelChange renames a channel, and heals the tombstone at its new path.
+// RenameChannelChange renames a channel, and heals the tombstone at its new path. In
+// the same write, it can set the description and the data type of the channel. When the
+// Core refuses one of the three, none changes.
 type RenameChannelChange struct {
 	// Channel is the channel to rename.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Name is the new name of the channel.
 	Name string `json:"name" msgpack:"name"`
+	// Description is the new description of the channel. An empty one removes it.
+	// Absent leaves it as it is.
+	Description *string `json:"description,omitzero" msgpack:"description,omitempty"`
+	// DataType is the new data type of the channel. Absent leaves it as it is.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 }
 
 func (RenameChannelChange) isChangeVariant() {}
@@ -123,8 +132,8 @@ func (RenameGroupChange) isChangeVariant() {}
 type MoveGroupsChange struct {
 	// Groups are the channel folders to move.
 	Groups []group.Key `json:"groups" msgpack:"groups"`
-	// Parent is the channel folder to move the folders into. Absent moves them to the
-	// top.
+	// Parent is the channel folder to move the folders into. Absent moves each to the
+	// top of the project that holds it, or of the Global tier.
 	Parent *group.Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
 }
 
@@ -712,6 +721,9 @@ type ImportPlanParams struct {
 	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
 	// Group is the group to put the imported record in.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// RenameIfTaken gives the imported record the first free number, such as "Overview
+	// (1)", when its name is taken. Without it, a taken name fails the import.
+	RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	// Picks maps the text form of the record of an entry to the pick for it.
 	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
 }

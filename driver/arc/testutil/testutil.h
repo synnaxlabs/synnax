@@ -9,14 +9,19 @@
 
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 
+#include "gtest/gtest.h"
+
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/testutil/testutil.h"
 
 #include "driver/arc/reporter.h"
+#include "driver/outbox/outbox.h"
 
 namespace driver::arc::testutil {
 
@@ -57,4 +62,16 @@ inline std::string unique_name(const std::string &prefix) {
                     );
 }
 
+/// @brief waits until outbox holds no calls, for at most the default send_timeout. The
+/// outbox gives a busy Core that long to answer, so a shorter wait fails a good send.
+inline void wait_sent(const ::driver::outbox::Outbox &outbox) {
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        outbox.size(),
+        0,
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            ::driver::outbox::Config{}.send_timeout.chrono()
+        ),
+        x::testutil::DEFAULT_INTERVAL
+    );
+}
 }

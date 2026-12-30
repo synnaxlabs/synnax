@@ -35,7 +35,6 @@
         font-size: var(--pluto-p-size);
     }
 
-    /* The colors of the code blocks of the docs site. */
     .console-code-snippet__token--keyword {
         color: var(--editor-token-keyword);
     }

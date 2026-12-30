@@ -53,19 +53,21 @@ export class Batcher<Req, Res = void> {
         this.timer = null;
         if (batch == null) return;
         this.running.add(batch);
-        void (async () => {
-          try {
-            await this.exec(batch);
-          } catch (exc) {
-            batch.forEach(({ reject }) => reject(exc));
-          } finally {
-            this.running.delete(batch);
-          }
-        })();
+        this.run(batch).catch(console.error);
       }, this.interval.milliseconds);
     }
     this.pending.push({ req, resolve, reject });
     return promise;
+  }
+
+  private async run(batch: Array<BatcherEntry<Req, Res>>): Promise<void> {
+    try {
+      await this.exec(batch);
+    } catch (exc) {
+      batch.forEach(({ reject }) => reject(exc));
+    } finally {
+      this.running.delete(batch);
+    }
   }
 
   /**

@@ -27,7 +27,7 @@ import { Labels } from "@/platform/range/menu/Labels";
 import { Parent } from "@/platform/range/menu/Parent";
 import { NextIcon, useStart, useStop } from "@/platform/range/stage";
 import { useAddToNewPlot } from "@/platform/range/useAddToNewPlot";
-import { useCreateModal } from "@/platform/range/useCreateModal";
+import { useCreateChildModal } from "@/platform/range/useCreateModal";
 import { useOpen } from "@/platform/range/useOpen";
 import { Session } from "@/session";
 
@@ -47,8 +47,8 @@ export interface ContextMenuProps {
   onStartChild?: (range: ranger.Range) => void;
   /** Stops a running range and starts the one after it. Without it, Next is absent. */
   onNext?: (range: ranger.Range) => void;
-  /** Downloads the data of the ranges. Without it, the CSV download form opens. */
-  onDownloadCSV?: (ranges: ranger.Range[]) => void;
+  /** Downloads the data of the ranges. Without it, the download form opens. */
+  onDownload?: (ranges: ranger.Range[]) => void;
   /** Items the surface adds among the exports, such as an upload. */
   extraMenuItems?: ReactNode;
 }
@@ -63,7 +63,7 @@ export const ContextMenu = ({
   onRename,
   onStartChild,
   onNext,
-  onDownloadCSV,
+  onDownload,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const ranges = Ranger.useResultMultiple({ keys }).data ?? [];
@@ -79,8 +79,8 @@ export const ContextMenu = ({
   const plot = useAddToNewPlot();
   const start = useStart();
   const stop = useStop();
-  const openCreate = useCreateModal();
-  const openCSV = Framer.useDownloadCSVModal();
+  const openCreateChild = useCreateChildModal();
+  const openDownload = Framer.useDownloadModal();
   const handleError = Status.useErrorHandler();
   const confirm = Modals.useConfirmDelete({
     type: "Range",
@@ -98,10 +98,10 @@ export const ContextMenu = ({
       dispatch(Session.Range.remove({ keys }));
       del(keys);
     }, "Failed to delete range");
-  const handleCSV = () => {
-    if (onDownloadCSV != null) return onDownloadCSV(ranges);
-    openCSV({
-      timeRanges: ranges.map((r) => r.timeRange),
+  const handleDownload = () => {
+    if (onDownload != null) return onDownload(ranges);
+    openDownload({
+      ranges: ranges.map((r) => r.key),
       name: single?.name ?? `${ranges.length} ranges`,
       channels: [],
       icon: <Icon.Range />,
@@ -189,9 +189,7 @@ export const ContextMenu = ({
         <Menu.Item
           itemKey="startChild"
           onClick={() =>
-            onStartChild == null
-              ? void openCreate({ parent: single.key })
-              : onStartChild(single)
+            onStartChild == null ? void openCreateChild(single) : onStartChild(single)
           }
         >
           <Ranger.CreateIcon />
@@ -200,10 +198,11 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       <Copy ranges={ranges} />
-      <Menu.Item itemKey="csv" onClick={handleCSV}>
-        <Icon.CSV />
-        Download as CSV
+      <Menu.Item itemKey="download" onClick={handleDownload}>
+        <Icon.DownloadData />
+        Download data
       </Menu.Item>
+      {single != null && <Framer.DeleteDataMenuItem range={single.key} />}
       {extraMenuItems}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={handleDelete} />}

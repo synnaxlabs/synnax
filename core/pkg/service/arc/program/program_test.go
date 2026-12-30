@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -90,22 +91,26 @@ var _ = Describe("program", func() {
 			return diags
 		}
 
-		DescribeTable("Should accept program.exit as a flow sink",
+		DescribeTable(
+			"Should accept program.exit as a flow sink",
 			func(ctx SpecContext, src string) {
-				Expect(analyze(ctx, "import program\n"+src).Ok()).To(BeTrue())
+				Expect(analyze(ctx, "import program\n"+src)).To(HaveNoDiagnostics())
 			},
-			Entry("top-level flow", `done => program.exit()`),
-			Entry("empty variant", `done => program.exit(message="x", variant="")`),
-			Entry("empty positional variant", `done => program.exit("x", "")`),
+			Entry("top-level flow", `done != 0 => program.exit()`),
+			Entry(
+				"empty variant",
+				`done != 0 => program.exit(message="x", variant="")`,
+			),
+			Entry("empty positional variant", `done != 0 => program.exit("x", "")`),
 			Entry(
 				"named arguments",
-				`done => program.exit(message="Burn complete", variant="error")`,
+				`done != 0 => program.exit(message="Burn complete", variant="error")`,
 			),
-			Entry("stage", `sequence main() { stage s { done => program.exit() } }
-done => main()`),
-			Entry("sequence step", `sequence main() { stage s { done => next }
+			Entry("stage", `sequence main() { stage s { done != 0 => program.exit() } }
+done != 0 => main()`),
+			Entry("sequence step", `sequence main() { stage s { done != 0 => next }
 program.exit(message="Done") }
-done => main()`),
+done != 0 => main()`),
 		)
 
 		It("Should reject program.exit without an import", func(ctx SpecContext) {
@@ -190,7 +195,7 @@ done => program.exit(message="x", variant="bogus")`,
 				newExitModule(exit).Create(exitSpec.Config("Done", "info")),
 			)
 			n.Next(node.Context{Context: ctx})
-			Expect(MustBeOk(exit.Requested())).To(Equal(program.Exit{
+			Expect(MustBeOK(exit.Requested())).To(Equal(program.Exit{
 				Message: "Done",
 				Variant: status.VariantInfo,
 			}))
@@ -203,7 +208,7 @@ done => program.exit(message="x", variant="bogus")`,
 			second := MustSucceed(mod.Create(exitSpec.Config("second", "")))
 			first.Next(node.Context{Context: ctx})
 			second.Next(node.Context{Context: ctx})
-			Expect(MustBeOk(exit.Requested()).Message).To(Equal("first"))
+			Expect(MustBeOK(exit.Requested()).Message).To(Equal("first"))
 		})
 
 		It("Should name its module program", func() {

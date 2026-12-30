@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/label/Settings.css";
+
 import { type color, label, UnexpectedError } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -29,7 +31,14 @@ const COLUMNS: List.Column[] = [{ name: "Name", width: "minmax(24rem, 1fr)" }];
 
 const path = Label.createFormPath;
 
-const Item = (props: List.ItemProps<label.Key>): ReactElement => {
+// The list drops a deleted label only at its next frame, and a render before then
+// must not mount the form of that label.
+const Item = (props: List.ItemProps<label.Key>): ReactElement | null =>
+  Label.useTombstone({ key: props.itemKey }) == null ? (
+    <ItemContent {...props} />
+  ) : null;
+
+const ItemContent = (props: List.ItemProps<label.Key>): ReactElement => {
   const { itemKey } = props;
   const { form } = Label.useForm({ query: { key: itemKey } });
   const name = Form.useField<string>(path.name, { ctx: form });
@@ -91,10 +100,12 @@ const CreateLabel = (): ReactElement => {
     <Collection.CreateFrame>
       <List.Cell>
         <Form.Form<typeof Label.createFormSchema> {...form}>
-          <Flex.Box x align="center" gap="medium">
-            <Form.Field path={path.color} showLabel={false} padHelpText={false}>
-              {(p) => <Color.Swatch aria-label="Label color" size="small" {...p} />}
-            </Form.Field>
+          <Flex.Box x align="start" gap="medium">
+            <Flex.Box x align="center" className={CSS.BE("label-settings", "color")}>
+              <Form.Field path={path.color} showLabel={false} showHelpText={false}>
+                {(p) => <Color.Swatch aria-label="Label color" size="small" {...p} />}
+              </Form.Field>
+            </Flex.Box>
             <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text

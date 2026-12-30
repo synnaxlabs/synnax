@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "update_behind.sh"
 BRANCH = "release/0.62"
@@ -42,12 +41,9 @@ def gh(tmp_path: Path) -> FakeGH:
 
 @pytest.fixture
 def env(gh: FakeGH) -> dict[str, str]:
-    return {
-        **os.environ,
-        "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
-        "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        "GH_API_RETRY_DELAY": "0",
-    }
+    return stub_env(
+        gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax", GH_API_RETRY_DELAY="0"
+    )
 
 
 def run(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:

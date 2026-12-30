@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { control, DataType, id } from "@synnaxlabs/x";
+import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
@@ -65,16 +65,12 @@ describe("description", () => {
       type: "create",
       create: {
         channel: {
+          key: channel.MIN_KEY + 5,
           name: "pt_01",
-          leaseholder: 1,
           dataType: "float32",
-          isIndex: false,
-          localKey: 5,
-          localIndex: 0,
           virtual: true,
-          concurrency: control.Concurrency.exclusive,
-          group: null,
           description: "Inlet pressure",
+          group: null,
         },
       },
     });

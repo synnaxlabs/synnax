@@ -7,59 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { DataType } from "@synnaxlabs/x";
 
+import { Channel as BaseChannel } from "@/channel";
 import { Node } from "@/schematic/node";
 
-/** Channel is what a drop reads from each channel it takes. */
-export type Channel = Pick<channel.Channel, "key" | "name" | "dataType" | "isIndex">;
+/** What a drop reads from each channel it takes. */
+export type Channel = BaseChannel.Dropped;
 
-const COMMAND = "_cmd";
-const STATE = "_state";
 const VALVE = "gate_valve";
 
-// The slots of each variant that read or write text. Every other slot takes numbers.
-const TEXT_SLOTS: Partial<Record<Node.Variant, readonly Node.Slot[]>> = {
-  string_display: ["state"],
-  input: ["state", "command"],
+// The kinds of channel that each variant takes. A variant not here takes numbers.
+const SLOT_KINDS: Partial<Record<Node.Variant, readonly BaseChannel.ValueKind[]>> = {
+  input: ["text"],
+  readout: ["number", "text"],
 };
-
-type Kind = "number" | "text";
-
-// Index channels and channels of a type that no symbol shows make no symbol.
-const kindOf = ({ dataType, isIndex }: Channel): Kind | null => {
-  if (isIndex) return null;
-  if (dataType.isVariable) return "text";
-  return dataType.isNumeric ? "number" : null;
-};
-
-interface Pair {
-  base: string;
-  state: Channel;
-  command: Channel;
-}
-
-const baseOf = (name: string, suffix: string): string | null =>
-  name.length > suffix.length && name.endsWith(suffix)
-    ? name.slice(0, -suffix.length)
-    : null;
-
-// A pair is a <base>_cmd and a <base>_state channel of the same numeric data type.
-const pairOf = (ch: Channel, channels: Channel[]): Pair | null => {
-  if (kindOf(ch) !== "number") return null;
-  const asCommand = baseOf(ch.name, COMMAND);
-  const base = asCommand ?? baseOf(ch.name, STATE);
-  if (base == null) return null;
-  const name = `${base}${asCommand == null ? COMMAND : STATE}`;
-  const other = channels.find(
-    (c) => c.name === name && c.dataType.equals(ch.dataType) && !c.isIndex,
-  );
-  if (other == null) return null;
-  return asCommand == null
-    ? { base, state: ch, command: other }
-    : { base, state: other, command: ch };
-};
+const NUMBERS: readonly BaseChannel.ValueKind[] = ["number"];
 
 const valveSpec = (): schematic.symbol.Spec => {
   const spec = Node.BUILTINS.get(VALVE);
@@ -67,54 +31,41 @@ const valveSpec = (): schematic.symbol.Spec => {
   return spec;
 };
 
-const configOfPair = ({ base, state, command }: Pair): Node.Config => {
+const configOf = ({ state, command }: BaseChannel.DropEntry): Node.Config => {
+  if (state == null || command == null) {
+    const readout = Node.createConfig({ variant: "readout" });
+    return Node.bind(readout, { state: (state ?? command)?.key });
+  }
   const slots = { state: state.key, command: command.key };
-  const label = { label: base };
   if (!state.dataType.equals(DataType.UINT8))
-    return Node.bind(Node.createConfig({ variant: "setpoint", label }), slots);
-  const config = Node.createConfig({
+    return Node.bind(Node.createConfig({ variant: "setpoint" }), slots);
+  const valve = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name: VALVE },
-    label,
   });
-  return Node.bind(config, slots, valveSpec());
+  return Node.bind(valve, slots, valveSpec());
 };
 
+/** Dropped is the name and config of a symbol that a drop makes. */
+export type Dropped = Pick<schematic.Node, "name" | "config">;
+
 /**
- * @returns the config of each symbol that a drop of the channels makes, in their
- * order. A numeric channel makes a value, and a string, JSON, or bytes channel makes a
- * string display. A <base>_cmd and a <base>_state channel of one numeric data type make
- * one symbol, at the place of the first of the two: a valve for uint8, else a setpoint.
- * Index channels and UUID channels make none. Each symbol takes the channel name as its
- * label, and a pair takes its base.
+ * @returns the name and config of each symbol that a drop of the channels makes, in
+ * their order. A numeric, string, JSON, or bytes channel makes a readout. A command and
+ * its state make one symbol: a valve for uint8, else a setpoint. Timestamp, UUID, and
+ * video channels make none. Each symbol takes the name of its channel, or the name that
+ * a command and its state share.
  */
-export const configsOf = (channels: Channel[]): Node.Config[] => {
-  const used = new Set<channel.Key>();
-  const configs: Node.Config[] = [];
-  for (const ch of channels) {
-    const kind = kindOf(ch);
-    if (used.has(ch.key) || kind == null) continue;
-    const pair = pairOf(ch, channels);
-    if (pair != null && !used.has(pair.state.key) && !used.has(pair.command.key)) {
-      used.add(pair.state.key).add(pair.command.key);
-      configs.push(configOfPair(pair));
-      continue;
-    }
-    used.add(ch.key);
-    const label = { label: ch.name };
-    const config =
-      kind === "text"
-        ? Node.createConfig({ variant: "string_display", label })
-        : Node.createConfig({ variant: "value", label });
-    configs.push(Node.bind(config, { state: ch.key }));
-  }
-  return configs;
-};
+export const symbolsOf = (channels: Channel[]): Dropped[] =>
+  BaseChannel.dropEntriesOf(channels).map((entry) => ({
+    name: entry.name,
+    config: configOf(entry),
+  }));
 
 /**
  * @returns the config with the channels bound to its slots, or null when they do not
  * fit it. One channel fills the command slot when its name ends in _cmd, and the state
- * slot when not. A pair fills both. A full slot takes the new channel.
+ * slot when not. A command and its state fill both. A full slot takes the new channel.
  * @param spec - The symbol of a symbol node.
  */
 export const fill = (
@@ -122,24 +73,14 @@ export const fill = (
   channels: Channel[],
   spec?: Node.Bindable,
 ): Node.Config | null => {
-  const [first] = channels;
-  let slots: Node.Slots;
-  if (channels.length === 1)
-    slots =
-      baseOf(first.name, COMMAND) == null
-        ? { state: first.key }
-        : { command: first.key };
-  else if (channels.length === 2) {
-    const pair = pairOf(first, channels);
-    if (pair == null) return null;
-    slots = { state: pair.state.key, command: pair.command.key };
-  } else return null;
+  const [entry, ...rest] = BaseChannel.dropEntriesOf(channels);
+  if (entry == null || rest.length > 0) return null;
+  const { state, command, kind } = entry;
+  // A channel that makes no entry does not fit any symbol.
+  if (channels.length !== (state != null && command != null ? 2 : 1)) return null;
+  if (!(SLOT_KINDS[config.variant] ?? NUMBERS).includes(kind)) return null;
   const room = new Set(Node.slotsIn(config, spec));
-  for (const ch of channels) {
-    const slot: Node.Slot = slots.state === ch.key ? "state" : "command";
-    const kind: Kind =
-      TEXT_SLOTS[config.variant]?.includes(slot) === true ? "text" : "number";
-    if (!room.has(slot) || kindOf(ch) !== kind) return null;
-  }
-  return Node.bind(config, slots, spec);
+  if (state != null && !room.has("state")) return null;
+  if (command != null && !room.has("command")) return null;
+  return Node.bind(config, { state: state?.key, command: command?.key }, spec);
 };

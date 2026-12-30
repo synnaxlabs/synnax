@@ -31,8 +31,7 @@ func Options(fs vfs.FS, cache *pebble.Cache, logger pebble.Logger) *pebble.Optio
 		Logger:             logger,
 		Cache:              cache,
 		// 128 MB (up from 4 MB default)
-		MemTableSize: uint64(128 * telem.Megabyte),
-		// Allow more mem-tables in memory
+		MemTableSize:                uint64(128 * telem.Megabyte),
 		MemTableStopWritesThreshold: 4,
 		// Trigger compaction earlier for better read performance
 		L0CompactionThreshold:     2,
@@ -45,7 +44,6 @@ func Options(fs vfs.FS, cache *pebble.Cache, logger pebble.Logger) *pebble.Optio
 		WALBytesPerSync: 0,
 	}
 
-	// Configure per-level options for optimal read performance
 	for i := range opts.Levels {
 		opts.Levels[i].BlockSize = 32 << 10                  // 32 KB blocks (up from 4 KB)
 		opts.Levels[i].IndexBlockSize = 256 << 10            // 256 KB index blocks
@@ -53,7 +51,6 @@ func Options(fs vfs.FS, cache *pebble.Cache, logger pebble.Logger) *pebble.Optio
 		opts.Levels[i].FilterType = pebble.TableFilter
 	}
 
-	// Set target file sizes for each level
 	opts.TargetFileSizes[0] = int64(telem.Megabyte * 64)
 	for i := 1; i < len(opts.TargetFileSizes); i++ {
 		opts.TargetFileSizes[i] = opts.TargetFileSizes[i-1] * 10 // 10x growth per level

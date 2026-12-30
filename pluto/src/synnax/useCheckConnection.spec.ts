@@ -71,6 +71,7 @@ describe("useCheckConnection", () => {
     const { insecure: _, ...address } = LIVE_PARAMS;
     const { result } = renderHook(() =>
       Synnax.useCheckConnection(
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
         { ...address, secure: false },
         TimeSpan.milliseconds(10),
       ),

@@ -10,6 +10,7 @@
 package text
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -20,27 +21,29 @@ import (
 )
 
 // Path is a dotted name in a token stream: an identifier, then one or more pairs of a
-// dot and an identifier.
+// dot and an identifier. A quoted channel path is one too, in one token.
 type Path struct {
-	// Idents holds the index of each identifier of the path in the token stream.
+	// Idents holds the index of each identifier of the path in the token stream, or the
+	// index of the token of a quoted path.
 	Idents []int
 	// Name is the name that the path holds.
 	Name parser.Name
 }
 
-// Paths returns the dotted names of tokens in order, skipping the identifiers in skip.
+// Paths returns the dotted and the quoted names of tokens in order, skipping the
+// identifiers in skip.
 func Paths(tokens []antlr.Token, skip set.Set[int]) []Path {
 	var paths []Path
 	for _, n := range names(tokens, skip) {
-		if len(n.Idents) > 1 {
+		if n.Name.Quoted || len(n.Idents) > 1 {
 			paths = append(paths, n)
 		}
 	}
 	return paths
 }
 
-// names returns the bare and dotted names of tokens in order, skipping the identifiers
-// in skip.
+// names returns the bare, dotted, and quoted names of tokens in order, skipping the
+// identifiers in skip.
 func names(tokens []antlr.Token, skip set.Set[int]) []Path {
 	var (
 		out []Path
@@ -66,8 +69,13 @@ func names(tokens []antlr.Token, skip set.Set[int]) []Path {
 			// A dot that no identifier follows ends the name before it.
 			end()
 			expectDot = false
-			if tt == parser.ArcLexerIDENTIFIER && !skip.Contains(i) {
+			switch {
+			case tt == parser.ArcLexerIDENTIFIER && !skip.Contains(i):
 				cur, expectDot = []int{i}, true
+			case tt == parser.ArcLexerCHANNEL_PATH:
+				n := parser.QuotedName(t.GetText())
+				n.Callee = callFollows(tokens, i)
+				out = append(out, Path{Idents: []int{i}, Name: n})
 			}
 		}
 	}
@@ -105,6 +113,80 @@ func CalleeAt(tokens []antlr.Token, i int) bool {
 		i += 2
 	}
 	return callFollows(tokens, i)
+}
+
+// ArgumentCallee reports whether the identifier at i names an argument of a call, as
+// `period` in `interval(period=1s)`, and returns the name that the call calls. The path
+// is empty when the call calls no plain name, as in `tour().three(a=1)`.
+func ArgumentCallee(tokens []antlr.Token, i int) (Path, bool) {
+	if tokens[i].GetTokenType() != parser.ArcLexerIDENTIFIER {
+		return Path{}, false
+	}
+	next, ok := visible(tokens, i, 1)
+	if !ok || next.GetTokenType() != parser.ArcLexerASSIGN {
+		return Path{}, false
+	}
+	prev, ok := visible(tokens, i, -1)
+	if !ok || (prev.GetTokenType() != parser.ArcLexerLPAREN &&
+		prev.GetTokenType() != parser.ArcLexerCOMMA) {
+		return Path{}, false
+	}
+	// A comma also splits the items of a stage body, where the name is the target of an
+	// assignment.
+	open := opener(tokens, i)
+	if open < 0 || tokens[open].GetTokenType() != parser.ArcLexerLPAREN {
+		return Path{}, false
+	}
+	return nameBefore(tokens, open), true
+}
+
+// nameBefore returns the bare or dotted name that ends before the token at end, or an
+// empty path when none does.
+func nameBefore(tokens []antlr.Token, end int) Path {
+	var (
+		idents    []int
+		wantIdent = true
+	)
+	for i := end - 1; i >= 0; i-- {
+		if tokens[i].GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		want := parser.ArcLexerDOT
+		if wantIdent {
+			want = parser.ArcLexerIDENTIFIER
+		}
+		if tokens[i].GetTokenType() != want {
+			break
+		}
+		if wantIdent {
+			idents = append(idents, i)
+		}
+		wantIdent = !wantIdent
+	}
+	// A dot that no identifier comes before continues an expression, not a name.
+	if wantIdent {
+		return Path{}
+	}
+	slices.Reverse(idents)
+	return Path{Idents: idents, Name: name(tokens, idents)}
+}
+
+// opener returns the index of the innermost bracket that is open at i, or -1 when none
+// is.
+func opener(tokens []antlr.Token, i int) int {
+	depth := 0
+	for j := i - 1; j >= 0; j-- {
+		switch tokens[j].GetTokenType() {
+		case parser.ArcLexerRPAREN, parser.ArcLexerRBRACE, parser.ArcLexerRBRACKET:
+			depth++
+		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACE, parser.ArcLexerLBRACKET:
+			if depth == 0 {
+				return j
+			}
+			depth--
+		}
+	}
+	return -1
 }
 
 // visible returns the nearest token that the parser reads from i in the direction step,
@@ -221,12 +303,20 @@ func addBareImportNames(shown []indexedToken, vi int, out set.Set[int]) int {
 	return vi
 }
 
-// Placeholders returns the tokens of each placeholder of the format strings in tokens,
-// lexed with cfg. Each token holds its line, its column, and its offsets in runes in
-// the text that tokens come from, so that a token of a placeholder never shares an
-// offset with a token of code.
-func Placeholders(tokens []antlr.Token, cfg parser.Config) [][]antlr.Token {
-	var out [][]antlr.Token
+// Placeholder is a placeholder of a format string.
+type Placeholder struct {
+	// Tokens holds the tokens of the expression.
+	Tokens []antlr.Token
+	// Literal holds the flags of the format string.
+	Literal literal.StringFlags
+}
+
+// Placeholders returns each placeholder of the format strings in tokens, lexed with
+// cfg. Each token holds its line, its column, and its offsets in runes in the text that
+// tokens come from, so that a token of a placeholder never shares an offset with a
+// token of code.
+func Placeholders(tokens []antlr.Token, cfg parser.Config) []Placeholder {
+	var out []Placeholder
 	for _, t := range tokens {
 		tt := t.GetTokenType()
 		if tt != parser.ArcLexerSTR_LITERAL && tt != parser.ArcLexerSTR_LITERAL_MULTI {
@@ -247,7 +337,10 @@ func Placeholders(tokens []antlr.Token, cfg parser.Config) [][]antlr.Token {
 		bodyOff := len(lit) - len(body) - 1
 		for _, seg := range segs {
 			if seg.IsPlaceholder {
-				out = append(out, placed(seg, at, bodyOff, cfg))
+				out = append(out, Placeholder{
+					Tokens:  placed(seg, at, bodyOff, cfg),
+					Literal: flags,
+				})
 			}
 		}
 	}

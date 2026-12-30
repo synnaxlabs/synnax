@@ -17,12 +17,12 @@ export const client = createTestClient();
 export const retrieveRootDirectoryID = async (client: Synnax): Promise<resource.ID> =>
   arc.directory.resourceID((await client.arcs.directories.retrieveRoot()).key);
 
-/** Creates an empty graph Arc with a unique name. */
+/** Creates an empty text Arc with a unique name. */
 export const createArc = async (c: Synnax = client): Promise<arc.Arc> =>
   await c.arcs.create({
     name: uniqueName("arc"),
     type: "automation",
-    source: { mode: "graph", graph: { nodes: [], edges: [] } },
+    source: { mode: "text" },
   });
 
 /** Creates an Arc and binds it to a new rack, which gives the Arc a task. */

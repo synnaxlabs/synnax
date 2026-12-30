@@ -33,7 +33,12 @@ const renderAdder = () => {
     act(() => {
       hook.result.current.add(spec);
     });
-  return { ...hook, add };
+  const silenceFirst = () =>
+    act(() => {
+      const { statuses } = hook.result.current;
+      statuses.silence(statuses.statuses[0].key);
+    });
+  return { ...hook, add, silenceFirst };
 };
 
 describe("Aggregator", () => {
@@ -213,22 +218,19 @@ describe("Aggregator", () => {
 
   describe("silence", () => {
     it("should silence a notification", () => {
-      const { result, add } = renderAdder();
+      const { result, add, silenceFirst } = renderAdder();
       add({
         variant: "success",
         message: "Test",
         description: "Test",
       });
       expect(result.current.statuses.statuses).toHaveLength(1);
-      const key = result.current.statuses.statuses[0].key;
-      act(() => {
-        result.current.statuses.silence(key);
-      });
+      silenceFirst();
       expect(result.current.statuses.statuses).toHaveLength(0);
     });
 
     it("should silence all identical notifications at once", () => {
-      const { result, add } = renderAdder();
+      const { result, add, silenceFirst } = renderAdder();
       add({
         variant: "success",
         message: "Test",
@@ -242,28 +244,22 @@ describe("Aggregator", () => {
       expect(result.current.statuses.statuses).toHaveLength(1);
       expect(result.current.statuses.statuses[0].count).toBe(2);
 
-      const key = result.current.statuses.statuses[0].key;
-      act(() => {
-        result.current.statuses.silence(key);
-      });
+      silenceFirst();
       expect(result.current.statuses.statuses).toHaveLength(0);
     });
 
     it("should not silence a notification with a different name", () => {
-      const { result, add } = renderAdder();
+      const { result, add, silenceFirst } = renderAdder();
       add({ variant: "error", message: "Discrepancy", name: "1" });
       add({ variant: "error", message: "Discrepancy", name: "2" });
       expect(result.current.statuses.statuses).toHaveLength(2);
-      const key = result.current.statuses.statuses[0].key;
-      act(() => {
-        result.current.statuses.silence(key);
-      });
+      silenceFirst();
       expect(result.current.statuses.statuses).toHaveLength(1);
       expect(result.current.statuses.statuses[0].name).toEqual("1");
     });
 
     it("should not silence a notification with a different description", () => {
-      const { result, add } = renderAdder();
+      const { result, add, silenceFirst } = renderAdder();
       add({
         variant: "error",
         message: "Failed to start task",
@@ -274,10 +270,7 @@ describe("Aggregator", () => {
         message: "Failed to start task",
         description: "The channel no longer exists.",
       });
-      const key = result.current.statuses.statuses[0].key;
-      act(() => {
-        result.current.statuses.silence(key);
-      });
+      silenceFirst();
       expect(result.current.statuses.statuses).toHaveLength(1);
       expect(result.current.statuses.statuses[0].description).toEqual(
         "The device is unreachable.",

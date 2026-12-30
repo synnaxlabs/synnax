@@ -24,8 +24,15 @@
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/net/json.gen.h"
 
-#include "core/pkg/api/websocket/server/pb/websocket_server.pb.h"
-#include "core/pkg/transport/grpc/websocket/server/server.pb.h"
+namespace api::websocket_server::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace grpc::websocket_server {
+class CreateRequest;
+class CreateResponse;
+}
 
 namespace synnax::websocket::server {
 /// @brief the transport that creates WebSocket servers.

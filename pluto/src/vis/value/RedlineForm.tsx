@@ -18,13 +18,12 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, type compare, deep, id } from "@synnaxlabs/x";
+import { color, type compare, type deep, id } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
-
-const root = deep.path<{ units?: string }>();
+import { bandStrip } from "@/vis/bandStrip/aether";
 
 const ascending: compare.Comparator<color.Band> = (a, b) => a.threshold - b.threshold;
 
@@ -86,6 +85,19 @@ const BandItem = ({
         }}
       />
       <Flex.Box x gap="small" className={CSS.BE("redline-form", "actions")}>
+        <Form.Field path={bandPath.normal} showLabel={false} showHelpText={false}>
+          {({ value, onChange }) => (
+            <Button.Toggle
+              value={value}
+              onChange={onChange}
+              size="small"
+              tooltip="Values in this band are normal"
+              aria-label="Normal"
+            >
+              <Icon.Check />
+            </Button.Toggle>
+          )}
+        </Form.Field>
         <Form.Field path={bandPath.flashing} showLabel={false} showHelpText={false}>
           {({ value, onChange }) => (
             <Button.Toggle
@@ -93,6 +105,7 @@ const BandItem = ({
               onChange={onChange}
               size="small"
               tooltip="Flash while the value is in this band"
+              aria-label="Flash"
             >
               <Icon.Bolt />
             </Button.Toggle>
@@ -111,45 +124,6 @@ const BandItem = ({
     </List.Item>
   );
 };
-
-interface FloorItemProps {
-  background?: color.Color;
-  /** The lowest band threshold, or undefined when there are no bands. */
-  threshold?: number;
-  units: string;
-}
-
-// Values below every threshold show the value's background, set in the style tab. The
-// item mirrors a band's columns so the two line up.
-const FloorItem = ({ background, threshold, units }: FloorItemProps): ReactElement => (
-  <Flex.Box x align="center" gap="small" className={CSS.BE("redline-form", "floor")}>
-    <Bar on={color.cssString(background ?? color.TRANSPARENT)} />
-    <Base.Swatch
-      value={background ?? color.TRANSPARENT}
-      size="small"
-      bordered
-      tooltip="Set the background in the style tab"
-    />
-    {threshold != null && (
-      <Text.Text level="small" color={9} className={CSS.BE("redline-form", "relation")}>
-        &lt;
-      </Text.Text>
-    )}
-    <Text.Text
-      level="small"
-      grow
-      square={false}
-      className={CSS.BE("redline-form", "floor-value")}
-    >
-      {threshold == null ? "All values" : `${threshold} ${units}`.trimEnd()}
-    </Text.Text>
-    <Flex.Box x className={CSS.BE("redline-form", "actions")}>
-      <Text.Text level="small" color={9}>
-        {background == null ? "No fill" : "Fill"}
-      </Text.Text>
-    </Flex.Box>
-  </Flex.Box>
-);
 
 interface TransitionFieldProps {
   path: deep.Path<color.Scale>;
@@ -172,24 +146,20 @@ const TransitionField = ({ path }: TransitionFieldProps): ReactElement => (
 export interface RedlineFormProps {
   /** The path of the redline. */
   path: deep.Path<color.Scale>;
-  /** The fill behind the value where no band paints. Absent paints no fill. */
-  background?: color.Color;
 }
 
 /**
  * Edits a redline as a list of threshold bands, lowest first. Rows sort by threshold
- * as thresholds change. Reads the value's units from the form root.
+ * as thresholds change.
  */
-export const RedlineForm = ({ path, background }: RedlineFormProps): ReactElement => {
+export const RedlineForm = ({ path }: RedlineFormProps): ReactElement => {
   const redline = Form.useFieldValue(path);
-  const units = Form.useFieldValue(root.units, { optional: true }) ?? "";
   const { push, remove } = Form.useFieldListUtils(path.bands);
   const theme = Theming.use();
   const seriesColors = Color.useSeriesValues();
   const { bands, smooth } = redline;
   const sorted = bands.toSorted(ascending);
   const keys = sorted.map(({ key }) => key);
-  const backgroundCSS = color.cssString(background ?? color.TRANSPARENT);
   const items = new Map(
     sorted.map(({ key, threshold, color: c, flashing }, i) => {
       const css = color.cssString(c);
@@ -198,12 +168,14 @@ export const RedlineForm = ({ path, background }: RedlineFormProps): ReactElemen
         smooth && next != null
           ? `linear-gradient(to bottom, ${css}, ${color.cssString(next.color)})`
           : css;
-      const bar: BarProps = { on, off: flashing ? backgroundCSS : undefined };
+      const off = color.cssString(
+        color.setOpacity(c, color.opacity(c) * bandStrip.FLASH_OPACITY),
+      );
+      const bar: BarProps = { on, off: flashing ? off : undefined };
       const duplicate = sorted.some((b, j) => j !== i && b.threshold === threshold);
       return [key, { bar, duplicate }];
     }),
   );
-  const lowest = sorted.at(0);
 
   const handleAdd = (): void => {
     const [highest, second] = sorted.toReversed();
@@ -219,6 +191,7 @@ export const RedlineForm = ({ path, background }: RedlineFormProps): ReactElemen
         threshold,
         color: color.construct(palette[bands.length % palette.length]),
         flashing: false,
+        normal: false,
       },
       ascending,
     );
@@ -228,11 +201,6 @@ export const RedlineForm = ({ path, background }: RedlineFormProps): ReactElemen
     <Form.Sections x className={CSS.B("redline-form")}>
       <Form.Section title="Bands">
         <Flex.Box y empty className={CSS.BE("redline-form", "bands")}>
-          <FloorItem
-            background={background}
-            threshold={lowest?.threshold}
-            units={units}
-          />
           <List.Frame data={keys}>
             <List.Scroll>
               <List.Items<string>>

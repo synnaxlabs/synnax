@@ -59,12 +59,14 @@ class Scanner final : public common::Scanner {
     /// @brief keys of devices whose last hardware read failed or was incomplete, so the
     /// warning logs once per run of failures.
     std::unordered_set<std::string> unread_keys;
+    /// @brief keys of devices whose last alias read was empty, so the warning logs once
+    /// until the alias reads again.
+    std::unordered_set<std::string> unaliased_keys;
 
     /// @brief parses the device located at the specified resource handle.
     /// @returns the parsed device and x::errors::NIL error if successful.
-    /// @returns the device and an SKIP_DEVICE_ERR error if the device should be
-    /// skipped.
-    /// @returns an empty device and an error if the device could not be parsed.
+    /// @returns SKIP_DEVICE_ERR if the device should be skipped, with the parsed device
+    /// when its model matches an ignored pattern and an empty device otherwise.
     std::pair<Device, x::errors::Error> parse_device(NISysCfgResourceHandle resource);
 
     /// @brief returns the NI hardware that the System Configuration library finds.
@@ -74,7 +76,7 @@ class Scanner final : public common::Scanner {
     /// @brief reads the hardware of the device unless its stored record holds complete
     /// hardware. A failed read leaves the hardware absent, and an incomplete read keeps
     /// what it read. The next scan reads both again.
-    void read_hardware(Device &dev);
+    void read_hardware(daqmx::SugaredAPI &dmx, Device &dev);
 
     /// @brief loads the library, then opens the session and the device filter.
     x::errors::Error open();
@@ -104,6 +106,8 @@ public:
 
     /// @brief finds the NI hardware and saves it as the chassis and devices of the
     /// rack.
+    /// @returns PARTIAL_SCAN_ERROR, after it saves the devices, when the NI-DAQmx
+    /// library does not load. Read and write tasks cannot start without it.
     x::errors::Error scan(const common::ScannerContext &ctx) override;
 
     void on_signal(

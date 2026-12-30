@@ -114,9 +114,7 @@ func (p *Plugin) generateFile(
 		data.Actions = append(data.Actions, ad)
 	}
 
-	if len(data.Actions) > 0 {
-		mgr.AddExternal("github.com/synnaxlabs/x/union")
-	}
+	mgr.AddExternal("github.com/synnaxlabs/x/union")
 
 	var buf bytes.Buffer
 	if err := fileTemplate.Execute(&buf, &data); err != nil {
@@ -136,8 +134,8 @@ func targetType(typ resolution.Type) string {
 	return name + "[" + strings.Repeat("any, ", len(params)-1) + "any]"
 }
 
-// processField mirrors gotypes' optionality handling: optional values get a
-// pointer prefix only when the underlying type is not already a slice, map, or
+// processField handles optional fields as the Go types plugin does: optional values
+// get a pointer prefix only when the underlying type is not already a slice, map, or
 // msgpack.EncodedJSON (which carry their own nil semantics).
 func processField(
 	field resolution.Field,
@@ -194,7 +192,7 @@ func (f fieldData) JSONTagSuffix() string {
 	return ""
 }
 
-// MsgpackTagSuffix returns the msgpack tag suffix for the field. vmihailenco/msgpack
+// MsgpackTagSuffix returns the msgpack tag suffix for the field. The msgpack library
 // honors only `,omitempty`, which also omits an allocated empty collection.
 func (f fieldData) MsgpackTagSuffix() string {
 	if f.IsOptional {

@@ -28,9 +28,6 @@ import { useTrace } from "@/schematic/node/groupBox/trace";
 import { Symbol } from "@/schematic/symbol";
 import { Backdrop } from "@/vis/backdrop";
 
-/** NO_VALUES reads every state of an outline with no source, so it draws its rest. */
-const NO_VALUES: Custom.StateValues = new Map();
-
 interface Drawn {
   spec?: schematic.symbol.Spec;
   builtin: boolean;
@@ -102,11 +99,13 @@ const inkOf = (fill: string, t: baseTheme.Theme): color.Color => {
 };
 
 // fillOf returns the fill that el paints as the page resolves it, or null for none. A
-// gradient or pattern fill is none, so it stays in the wall.
+// gradient, a pattern, or a color that color cannot read, such as an oklch() color, is
+// none, so it stays in the wall.
 const fillOf = (el: SVGGeometryElement): color.Color | null => {
   const style = getComputedStyle(el);
-  if (style.fill === "none" || style.fill.startsWith("url(")) return null;
-  const [r, g, b, a] = color.construct(style.fill);
+  const parsed = color.colorZ.safeParse(style.fill);
+  if (!parsed.success) return null;
+  const [r, g, b, a] = parsed.data;
   const alpha = Math.round(a * Number(style.fillOpacity) * Number(style.opacity));
   return alpha > 0 ? [r, g, b, alpha] : null;
 };
@@ -175,7 +174,7 @@ const Face = ({ nodeKey, box: b, shapes }: FaceProps): null => {
 export const Wall = ({ wall, nodeKey, position }: WallProps): ReactElement => {
   const backed = nodeKey != null && position != null;
   const { spec, builtin, face } = useDrawn(wall, backed);
-  const paints = Custom.usePaints(builtin ? undefined : spec, NO_VALUES);
+  const paints = Custom.usePaints(builtin ? undefined : spec, Custom.NO_READINGS);
   const setDrawing = Custom.useRender({ spec, paints, builtin });
   const theme = Theming.use();
   const svgRef = useRef<SVGSVGElement>(null);

@@ -20,6 +20,7 @@
 #include "driver/file/file.h"
 #include "driver/http/http.h"
 #include "driver/labjack/names.h"
+#include "driver/logix/logix.h"
 #include "driver/modbus/names.h"
 #include "driver/rack/factories.h"
 #include "driver/rack/rack.h"
@@ -231,6 +232,12 @@ void configure_http(
     });
 }
 
+void configure_logix(const Config &config, FactoryList &factories) {
+    configure_integration(config, factories, logix::INTEGRATION_NAME, []() {
+        return std::make_unique<logix::Factory>();
+    });
+}
+
 void configure_serial(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, serial::INTEGRATION_NAME, []() {
         return serial::create_factory();
@@ -277,6 +284,7 @@ std::unique_ptr<task::Factory> Config::new_factory(
     configure_http(*this, factories, reader);
     configure_file(*this, factories);
     configure_modbus(*this, factories);
+    configure_logix(*this, factories);
     configure_serial(*this, factories);
     configure_tcp(*this, factories);
     configure_udp(*this, factories);

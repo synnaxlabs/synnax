@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
@@ -47,15 +48,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 				},
 			}}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := createScoped(ctx, &a)
 		return key
 	}
 	// createText creates a text Arc named name with raw, and waits until its lists hold
@@ -69,15 +62,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		b := textArc(raw)
 		b.Name = name
 		a := newAutomation(b)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := createScoped(ctx, &a)
 		Eventually(func(g Gomega) {
 			var stored arc.Arc
 			g.Expect(svc.NewRetrieve().
@@ -136,10 +121,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return migration.Run(ctx, tx, alamos.Instrumentation{})
 		})).To(Succeed())
-		var a arc.Arc
-		Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-			To(Succeed())
-		src, ok := a.Base().Source.Variant.(arc.GraphSource)
+		src, ok := retrieveArc(ctx, key).Base().Source.Variant.(arc.GraphSource)
 		Expect(ok).To(BeTrue())
 		Expect(src.Graph.Inputs["source"]["channel"]).To(Equal(digits(in)))
 		// The control: the clear removes a number input of an unissued channel.
@@ -158,10 +140,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return migration.Run(ctx, tx, alamos.Instrumentation{})
 		})).To(Succeed())
-		var a arc.Arc
-		Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-			To(Succeed())
-		src, ok := a.Base().Source.Variant.(arc.GraphSource)
+		src, ok := retrieveArc(ctx, key).Base().Source.Variant.(arc.GraphSource)
 		Expect(ok).To(BeTrue())
 		Expect(src.Graph.Inputs["source"]).ToNot(HaveKey("channel"))
 		Expect(src.Graph.Inputs["sink"]).ToNot(HaveKey("channel"))
@@ -174,9 +153,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 			Virtual:  true,
 			DataType: telem.Float64T,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &gone)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &gone)
 		key := createGraph(ctx, "kc5_gone", float64(gone.Key()), float64(gone.Key()))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Delete(ctx, gone.Key(), false)
@@ -202,9 +179,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		ctx SpecContext,
 	) {
 		w := channel.Channel{Name: "kc5_w", Virtual: true, DataType: telem.Float64T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &w)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &w)
 		key := createText(
 			ctx,
 			"kc5_w",

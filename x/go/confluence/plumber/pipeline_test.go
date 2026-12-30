@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	. "github.com/synnaxlabs/x/confluence/plumber"
+	"github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
@@ -67,7 +68,7 @@ var _ = Describe("Pipeline", func() {
 	BeforeEach(func() { pipe = New() })
 	Describe("Basic Usage", func() {
 		It("Should set and get a source", func() {
-			emitter := &confluence.Emitter[int]{}
+			emitter := &testutil.Emitter[int]{}
 			pipe.SetSource("source", emitter)
 			source := MustSucceed(pipe.GetSource[int]("source"))
 			Expect(source).To(Equal(emitter))
@@ -190,7 +191,7 @@ var _ = Describe("Pipeline", func() {
 				To(MatchError(ContainSubstring("at address source not found")))
 		})
 		It("Should return an error if the source is of the wrong type", func() {
-			pipe.SetSource[int]("source", &confluence.Emitter[int]{})
+			pipe.SetSource[int]("source", &testutil.Emitter[int]{})
 			Expect(pipe.GetSource[[]int]("source")).Error().
 				To(MatchError(ContainSubstring("at address source to have")))
 		})
@@ -198,7 +199,7 @@ var _ = Describe("Pipeline", func() {
 
 	Describe("Complex Pipeline", func() {
 		It("Should construct and operate the pipe correctly", func() {
-			emitterOne := &confluence.Emitter[int]{Interval: 1 * time.Millisecond}
+			emitterOne := &testutil.Emitter[int]{Interval: 1 * time.Millisecond}
 			c1 := 0
 			emitterOne.Emit = func(ctx context.Context) (int, error) {
 				c1++
@@ -209,7 +210,7 @@ var _ = Describe("Pipeline", func() {
 			}
 			pipe.SetSource[int]("emitterOne", emitterOne)
 
-			emitterTwo := &confluence.Emitter[int]{Interval: 1 * time.Millisecond}
+			emitterTwo := &testutil.Emitter[int]{Interval: 1 * time.Millisecond}
 			c2 := 0
 			emitterTwo.Emit = func(ctx context.Context) (int, error) {
 				c2++
@@ -248,7 +249,7 @@ var _ = Describe("Pipeline", func() {
 			}
 			pipe.SetSink[int]("odd", oddSink)
 
-			sw := &confluence.Switch[int]{}
+			sw := &testutil.Switch[int]{}
 			sw.Switch = func(ctx context.Context, v int) (address.Address, bool, error) {
 				if v%2 == 0 {
 					return "even", true, nil

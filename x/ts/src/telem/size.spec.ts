@@ -43,6 +43,24 @@ describe("Size", () => {
     });
   });
 
+  it.each([
+    [Size.ZERO, "0 B"],
+    [Size.bytes(999), "999 B"],
+    [Size.bytes(1000), "1 KB"],
+    [Size.bytes(17_900), "17.9 KB"],
+    [Size.bytes(99_940), "99.9 KB"],
+    [Size.bytes(99_960), "100 KB"],
+    [Size.bytes(999_400), "999 KB"],
+    [Size.bytes(999_600), "1 MB"],
+    [Size.megabytes(268.4), "268 MB"],
+    [Size.megabytes(1212.75), "1.2 GB"],
+    [Size.terabytes(2), "2 TB"],
+    [Size.terabytes(12_345), "12345 TB"],
+    [Size.megabytes(-1.5), "-1.5 MB"],
+  ])("should print %s in semantic format", (size, expected) => {
+    expect(size.toString("semantic")).toEqual(expected);
+  });
+
   const TRUNCATE_TESTS: Array<[Size, Size, Size]> = [
     [Size.bytes(1).add(Size.kilobytes(1)), Size.KILOBYTE, Size.kilobytes(1)],
     [Size.megabytes(100).add(Size.kilobytes(500)), Size.MEGABYTE, Size.megabytes(100)],

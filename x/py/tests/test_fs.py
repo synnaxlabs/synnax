@@ -60,12 +60,16 @@ class TestStreamToFile:
         assert not dest.exists()
         assert list(tmp_path.glob("*.part")) == []
 
+    @pytest.mark.parametrize("read_only", [False, True])
     def test_empty_stream_disallowed_preserves_existing_dest(
-        self, tmp_path: Path
+        self, tmp_path: Path, read_only: bool
     ) -> None:
-        """Rejecting an empty stream leaves an existing dest untouched."""
+        """Rejecting an empty stream leaves an existing dest, also a read-only one,
+        untouched and no temp file."""
         dest = tmp_path / "out.json"
         dest.write_bytes(b'{"old": true}')
+        if read_only:
+            dest.chmod(stat.S_IREAD)
         with pytest.raises(ValueError, match="empty stream"):
             stream_to_file([], dest, allow_empty=False)
         assert dest.read_bytes() == b'{"old": true}'
@@ -121,16 +125,6 @@ class TestStreamToFile:
         stream_to_file(chunks(), dest)
         assert modes == [0o600]
         assert _mode(dest) == 0o600
-
-    def test_empty_stream_over_read_only_dest(self, tmp_path: Path) -> None:
-        """Should leave a read-only dest and no temp file after an empty stream."""
-        dest = tmp_path / "out.json"
-        dest.write_bytes(b'{"old": true}')
-        dest.chmod(stat.S_IREAD)
-        with pytest.raises(ValueError, match="empty stream"):
-            stream_to_file([], dest, allow_empty=False)
-        assert dest.read_bytes() == b'{"old": true}'
-        assert list(tmp_path.glob("*.part")) == []
 
     def test_long_dest_name(self, tmp_path: Path) -> None:
         """Should write a dest whose name is at the filename length limit."""

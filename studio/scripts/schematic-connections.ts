@@ -45,10 +45,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   );
   await capture.deselect(session, { x: 100, y: 290 });
   await capture.fitView(session);
-  await session.moveTo({ x: 800, y: 620 });
-
-  session.startRecording();
-  await session.hold(1800);
+  await capture.startShot(session, { at: { x: 800, y: 620 }, hold: 1800 });
 
   await session.zoom([tank, valve], 1.6);
 

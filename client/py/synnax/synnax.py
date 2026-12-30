@@ -27,6 +27,7 @@ from synnax import (
     access as access_,
     arc,
     auth,
+    avatar,
     calculation,
     can as can_,
     certificate,
@@ -38,6 +39,7 @@ from synnax import (
     ethercat as ethercat_,
     exceptions,
     framer,
+    git as git_,
     group,
     http as http_,
     icd,
@@ -49,6 +51,7 @@ from synnax import (
     license as license_,
     lineplot,
     log,
+    logix as logix_,
     modbus as modbus_,
     mqtt as mqtt_,
     ni as ni_,
@@ -58,6 +61,9 @@ from synnax import (
     rack,
     ranger,
     resource,
+    retention,
+    rtsp as rtsp_,
+    scale,
     schematic,
     secret,
     serial as serial_,
@@ -67,8 +73,10 @@ from synnax import (
     table,
     task,
     tcp as tcp_,
+    text,
     udp as udp_,
     user,
+    video,
     view,
     websocket as websocket_,
 )
@@ -198,7 +206,7 @@ class Synnax(framer.Client):
             host="synnax.example.com",
             port=9090,
             username="synnax",
-            password="seldon",
+            password="your-password",
             ca_cert="/path/to/ca.crt",
         )
 
@@ -272,12 +280,14 @@ class Synnax(framer.Client):
             A bare number is seconds.
         :param keep_alive_timeout: The time after the Core sent its last keep-alive at
             which a stream read raises Unreachable. None is three keep-alive intervals,
-            and zero sets no limit. A keep-alive waits behind the data sent before it,
-            so a slow link that carries large frames needs a longer timeout. A bare
+            and zero sets no limit. The timeout must cover one message part (1 MiB by
+            default), and the data that the link buffers, on the slowest link. A bare
             number is seconds.
         :param max_retries: How many times to retry a request that fails to reach the
             Core, such as the login of a new client. When the connection does not open,
-            the client waits one second before each retry. Zero turns retries off.
+            the client waits one second before each retry. It also limits the retries
+            of a request that the Core can have received, when the Core lists the call
+            as safe to send again. Zero turns retries off.
         :param clock_skew_threshold: The maximum allowable clock skew between this
             host and Synnax Core before a warning is issued. Defaults to 1 second. A
             slow connection raises it by half the round trip.
@@ -422,6 +432,10 @@ class Synnax(framer.Client):
         return user.Client(self._transport.unary, self.auth.passwords.change_username)
 
     @_Lazy
+    def avatars(self) -> avatar.Client:
+        return avatar.Client(self._transport.unary)
+
+    @_Lazy
     def ranges(self) -> ranger.Client:
         return ranger.Client(
             unary_client=self._transport.unary,
@@ -461,6 +475,11 @@ class Synnax(framer.Client):
         return ethercat_.Client(client=self._transport.unary)
 
     @_Lazy
+    def git(self) -> git_.Client:
+        """The clients of the Git resources in the Core."""
+        return git_.Client(client=self._transport.unary)
+
+    @_Lazy
     def http(self) -> http_.Client:
         """The clients of the HTTP resources in the Core."""
         return http_.Client(client=self._transport.unary)
@@ -476,6 +495,11 @@ class Synnax(framer.Client):
         return mqtt_.Client(client=self._transport.unary)
 
     @_Lazy
+    def rtsp(self) -> rtsp_.Client:
+        """The clients of the RTSP resources in the Core."""
+        return rtsp_.Client(client=self._transport.unary)
+
+    @_Lazy
     def ni(self) -> ni_.Client:
         """The clients of the NI resources in the Core."""
         return ni_.Client(client=self._transport.unary)
@@ -486,6 +510,7 @@ class Synnax(framer.Client):
             client=self._transport.unary,
             frame_client=self._frames,
             rack_client=self.racks,
+            status_client=self.statuses,
         )
 
     @_Lazy
@@ -517,12 +542,24 @@ class Synnax(framer.Client):
         return label.Client(self._transport.unary)
 
     @_Lazy
+    def retention_rules(self) -> retention.Client:
+        return retention.Client(self._transport.unary)
+
+    @_Lazy
     def colors(self) -> color.Client:
         return color.Client(self._transport.unary)
 
     @_Lazy
     def enumerations(self) -> enumeration.Client:
         return enumeration.Client(self._transport.unary)
+
+    @_Lazy
+    def scales(self) -> scale.Client:
+        return scale.Client(self._transport.unary)
+
+    @_Lazy
+    def text_styles(self) -> text.Client:
+        return text.Client(self._transport.unary)
 
     @_Lazy
     def calculations(self) -> calculation.Client:
@@ -545,6 +582,11 @@ class Synnax(framer.Client):
         return labjack_.Client(client=self._transport.unary)
 
     @_Lazy
+    def logix(self) -> logix_.Client:
+        """The clients of the Allen-Bradley Logix resources in the Core."""
+        return logix_.Client(client=self._transport.unary)
+
+    @_Lazy
     def modbus(self) -> modbus_.Client:
         """The clients of the Modbus resources in the Core."""
         return modbus_.Client(client=self._transport.unary)
@@ -557,12 +599,12 @@ class Synnax(framer.Client):
     @_Lazy
     def can(self) -> can_.Client:
         """The clients of the CAN resources in the Core."""
-        return can_.Client(client=self._transport.unary)
+        return can_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def serial(self) -> serial_.Client:
         """The clients of the serial resources in the Core."""
-        return serial_.Client(client=self._transport.unary)
+        return serial_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def sift(self) -> sift_.Client:
@@ -616,6 +658,10 @@ class Synnax(framer.Client):
     @_Lazy
     def logs(self) -> log.Client:
         return log.Client(self._transport.unary)
+
+    @_Lazy
+    def videos(self) -> video.Client:
+        return video.Client(self._transport.unary)
 
     @_Lazy
     def schematics(self) -> schematic.Client:
@@ -703,10 +749,8 @@ def _configure_transport(
     keep_alive_timeout: CrudeTimeSpan | None,
     max_retries: int,
     registry: Registry,
-    instrumentation: Instrumentation = NOOP,
-    replayable: Callable[[str, dict[str, str] | None], bool] = (
-        lambda _target, _params: False
-    ),
+    instrumentation: Instrumentation,
+    replayable: Callable[[str, dict[str, str] | None], bool],
 ) -> Transport:
     return Transport(
         instrumentation=instrumentation,

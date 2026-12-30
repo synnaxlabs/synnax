@@ -15,13 +15,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/graph"
-	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -41,32 +38,6 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	graphBase := func(name string, source, sink channel.Key) arc.Base {
-		return arc.Base{
-			Name: name,
-			Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
-				Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
-				Edges: graph.Edges{{
-					Key:    "edge",
-					Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
-					Target: ir.Handle{Node: "sink", Param: ir.DefaultInputParam},
-				}},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"source": {"type": "on", "channel": float64(source)},
-					"sink":   {"type": "write", "channel": float64(sink)},
-				},
-			}}},
-		}
-	}
-	retrieveArc := func(ctx context.Context, key arc.Key) arc.Arc {
-		GinkgoHelper()
-		var a arc.Arc
-		Expect(svc.NewRetrieve().
-			Where(arc.MatchKeys(key)).
-			Entry(&a).
-			Exec(ctx, db)).To(Succeed())
-		return a
-	}
 	lists := func(ctx context.Context, key arc.Key) func() [2][]channel.Key {
 		return func() [2][]channel.Key {
 			b := retrieveArc(ctx, key).Base()
@@ -77,26 +48,8 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 	// overwrite replaces the text of the Arc with key by raw.
 	overwrite := func(ctx context.Context, key arc.Key, raw string) {
 		GinkgoHelper()
-		src, ok := retrieveArc(ctx, key).Base().Source.Variant.(arc.TextSource)
-		Expect(ok).To(BeTrue())
 		editor++
-		client := crdt.New(editor)
-		client.Load(src.Text.Doc.Inserts, src.Text.Doc.Deletes)
-		deletes := client.Delete(0, client.Len())
-		inserts := client.Insert(0, raw)
-		acts := make([]arc.Action, 0, len(deletes)+len(inserts))
-		for _, op := range deletes {
-			acts = append(
-				acts,
-				arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID}),
-			)
-		}
-		for _, op := range inserts {
-			acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
-				ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-			}))
-		}
-		Expect(dispatch(ctx, key, "kb2", acts)).To(Succeed())
+		replaceText(ctx, retrieveArc(ctx, key).Base(), editor, "kb2", raw)
 	}
 
 	BeforeAll(func(ctx SpecContext) {
@@ -108,7 +61,7 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 
 	It("Should name the task of a deployed graph as a use of the channels that its "+
 		"nodes read and write", func(ctx SpecContext) {
-		key := createArc(ctx, graphBase("kb2_graph", in.Key(), out.Key())).Base().Key
+		key := createArc(ctx, pipeBase("kb2_graph", in.Key(), out.Key())).Base().Key
 		tk := deploy(ctx, key)
 		run(ctx, tk)
 		drifted := gorp.NewTarget(arc.DriftTable, tk)
@@ -118,7 +71,7 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 
 	It("Should keep the task as a use of the channel that its running graph reads "+
 		"after an edit moves the node to another channel", func(ctx SpecContext) {
-		key := createArc(ctx, graphBase("kb2_graph_edit", in.Key(), out.Key())).
+		key := createArc(ctx, pipeBase("kb2_graph_edit", in.Key(), out.Key())).
 			Base().Key
 		tk := deploy(ctx, key)
 		run(ctx, tk)

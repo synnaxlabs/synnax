@@ -52,6 +52,7 @@ func triggered(
 	sink msgpack.EncodedJSON,
 	param string,
 ) (ir.IR, *diagnostics.Diagnostics) {
+	GinkgoHelper()
 	g := graph.Graph{
 		Nodes: graph.Nodes{{Key: "start"}, {Key: "sink"}},
 		Inputs: map[string]msgpack.EncodedJSON{

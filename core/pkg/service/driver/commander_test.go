@@ -41,7 +41,12 @@ var _ = Describe("Commander", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackService.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
-		t = task.Task{Key: uuid.New(), Name: "commander", Type: "mock", Rack: r.Key}
+		t = task.Task{
+			Key:  uuid.New(),
+			Name: "commander",
+			Type: "mock",
+			Rack: new(r.Key),
+		}
 		createTask(ctx, t)
 		handler = driver.NewStatusHandler(db, statusSvc, t)
 		Expect(handler.Ack(ctx, driver.NoCommand, true)).To(Succeed())

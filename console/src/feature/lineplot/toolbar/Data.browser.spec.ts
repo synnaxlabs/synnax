@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, type lineplot, ranger } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  holdRequests,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Ranger } from "@synnaxlabs/pluto";
 import {
@@ -105,7 +110,7 @@ const optionsShowing = async (...ranges: ranger.Range[]): Promise<string[]> =>
 
 const expectRanges = async (key: string, ranges: ranger.Ref[]): Promise<void> =>
   await waitFor(async () =>
-    expect((await reader.lineplots.retrieve(key)).ranges).toEqual(
+    expect((await reader.linePlots.retrieve(key)).ranges).toEqual(
       ranges.map((r) => expect.objectContaining(r)),
     ),
   );
@@ -125,7 +130,7 @@ describe("lineplot/toolbar/Data", () => {
   describe("time mode", () => {
     const expectTimeMode = async (key: string, mode: lineplot.TimeMode) =>
       await waitFor(async () =>
-        expect((await reader.lineplots.retrieve(key)).axes.x1.kind).toEqual({
+        expect((await reader.linePlots.retrieve(key)).axes.x1.kind).toEqual({
           type: "time",
           mode,
         }),
@@ -248,6 +253,51 @@ describe("lineplot/toolbar/Data", () => {
       await expectRanges(key, [rolling(FORTY_FIVE_MIN)]);
     });
 
+    it("picks the range of the text on an Enter before it arrives", async () => {
+      const [first, second] = await Promise.all(
+        ["first", "second"].map(
+          async (name) =>
+            await createTestRange(client, { name: `${name}${uniqueToken()}` }),
+        ),
+      );
+      const { key } = await renderData([]);
+      const input = openSearch();
+      fireEvent.change(input, { target: { value: first.name } });
+      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+      const held = holdRequests(client, "/range/retrieve");
+      fireEvent.change(input, { target: { value: second.name } });
+      await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.getByRole("option", { name: new RegExp(first.name) })).toBeTruthy();
+      held.release();
+      await expectRanges(key, [{ variant: "key", key: second.key }]);
+    });
+
+    it("picks nothing for a failed search, and the range of the next text", async () => {
+      const { name, key: range } = await createTestRange(client, {
+        name: `range${uniqueToken()}`,
+      });
+      const { key } = await renderData([]);
+      const input = openSearch();
+      let fails = true;
+      failRequests(
+        client,
+        (target) => fails && target === "/range/retrieve",
+        new Error("no answer"),
+      );
+      const enter = (value: string): void => {
+        fireEvent.change(input, { target: { value } });
+        fireEvent.keyDown(input, { key: "Enter" });
+        fireEvent.keyUp(input, { key: "Enter" });
+      };
+      enter(`failing${uniqueToken()}`);
+      await screen.findByText("no answer");
+      await expectRanges(key, []);
+      fails = false;
+      enter(name);
+      await expectRanges(key, [{ variant: "key", key: range }]);
+    });
+
     it("lists a live option for a duration typed into the search", async () => {
       await renderData([]);
       search("45m");
@@ -263,6 +313,19 @@ describe("lineplot/toolbar/Data", () => {
       fireEvent.change(input, { target: { value: "last 2 hours" } });
       expect(within(liveOption()).getByText(label(TimeSpan.hours(2)))).toBeDefined();
       fireEvent.change(input, { target: { value: "the past hour" } });
+      expect(within(liveOption()).getByText(label(TimeSpan.HOUR))).toBeDefined();
+      fireEvent.change(input, { target: { value: "last min" } });
+      expect(within(liveOption()).getByText(label(TimeSpan.MINUTE))).toBeDefined();
+    });
+
+    it.each([
+      "previous hour",
+      "this past hour",
+      "in the last hour",
+      "within the past hour",
+    ])("lists a live option for %s", async (term) => {
+      await renderData([]);
+      search(term);
       expect(within(liveOption()).getByText(label(TimeSpan.HOUR))).toBeDefined();
     });
 
@@ -305,7 +368,7 @@ describe("lineplot/toolbar/Data", () => {
       expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER)).toBe(input);
       // Enter still clicks the first range the list shows, and the ranges of other
       // specs can lead it, so only the windows are read.
-      const { ranges } = await reader.lineplots.retrieve(key);
+      const { ranges } = await reader.linePlots.retrieve(key);
       expect(ranges.filter(({ variant }) => variant === "window")).toEqual([
         expect.objectContaining(rolling(FIVE_MIN)),
       ]);
@@ -463,9 +526,10 @@ describe("lineplot/toolbar/Data", () => {
         await create(TimeSpan.hours(-1), TimeSpan.hours(1)),
         await create(TimeSpan.hours(1), TimeSpan.hours(2)),
       ]);
+      // Each tag reads its range on its own, so each icon arrives on its own.
       expect(await screen.findByLabelText("Completed")).toBeDefined();
-      expect(screen.getByLabelText("In progress")).toBeDefined();
-      expect(screen.getByLabelText("To do")).toBeDefined();
+      expect(await screen.findByLabelText("In progress")).toBeDefined();
+      expect(await screen.findByLabelText("To do")).toBeDefined();
     });
 
     it("names a key reference's tag after the Core range", async () => {
@@ -555,6 +619,13 @@ describe("lineplot/toolbar/Data", () => {
       await expectRanges(key, [{ variant: "key", key: range.key }]);
     });
 
+    it("lists the clock hour for this hour", async () => {
+      await renderAtNow([]);
+      search("this hour");
+      const option = await fixedOption();
+      expect(within(option).getByText("15:00 → 16:00")).toBeDefined();
+    });
+
     it("keeps last week a fixed calendar week", async () => {
       await renderAtNow([]);
       search("last week");
@@ -634,20 +705,16 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   it("clears the X channel with the clear button on its icon", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("x_index"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const x = await newStoredChannel(client, DataType.TIMESTAMP);
     const { key } = await renderLinePlot(Toolbar, {
-      linePlot: { channels: { x1: index.key } },
+      linePlot: { channels: { x1: x.key } },
     });
-    fireEvent.click(await screen.findByLabelText(`Clear ${index.name}`));
+    fireEvent.click(await screen.findByLabelText(`Clear ${x.name}`));
     await waitFor(async () => {
-      const plot = await reader.lineplots.retrieve(key);
+      const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBeUndefined();
     });
-    expect(screen.queryByLabelText(`Clear ${index.name}`)).toBeNull();
+    expect(screen.queryByLabelText(`Clear ${x.name}`)).toBeNull();
   });
 
   it("shows an empty X channel as time with an auto chip", async () => {
@@ -659,14 +726,9 @@ describe("lineplot/toolbar/Data", () => {
 
   it("leaves the bytes channels out of the Y axis channel list", async () => {
     const prefix = uniqueName("plottable");
-    const index = await client.channels.create({
-      name: `${prefix}_time`,
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
     const [numeric, bytes] = await client.channels.create([
-      { name: `${prefix}_numeric`, dataType: DataType.FLOAT32, index: index.key },
-      { name: `${prefix}_bytes`, dataType: DataType.BYTES, index: index.key },
+      { name: `${prefix}_numeric`, dataType: DataType.FLOAT32 },
+      { name: `${prefix}_bytes`, dataType: DataType.BYTES },
     ]);
     await renderData();
     fireEvent.click(within(getInputItem("Y1")).getByRole("button"));
@@ -680,16 +742,12 @@ describe("lineplot/toolbar/Data", () => {
 
   it("plots against the values of a channel picked for X", async () => {
     const prefix = uniqueName("x_pick");
-    const index = await client.channels.create({
-      name: `${prefix}_time`,
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await client.channels.create({
-      name: `${prefix}_data`,
-      dataType: DataType.FLOAT32,
-      index: index.key,
-    });
+    const [data] = await client.channels.create([
+      {
+        name: `${prefix}_data`,
+        dataType: DataType.FLOAT32,
+      },
+    ]);
     const { key } = await renderData();
     fireEvent.click(within(getInputItem("X1")).getByRole("button"));
     fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
@@ -697,29 +755,25 @@ describe("lineplot/toolbar/Data", () => {
     });
     fireEvent.click(await screen.findByText(data.name));
     await waitFor(async () => {
-      const plot = await reader.lineplots.retrieve(key);
+      const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBe(data.key);
       expect(plot.axes.x1.kind).toEqual({ type: "value" });
     });
   });
 
   it("returns the X channel to time with the pinned time option", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("x_index"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const x = await newStoredChannel(client, DataType.TIMESTAMP);
     const { key } = await renderLinePlot(Toolbar, {
-      linePlot: { channels: { x1: index.key } },
+      linePlot: { channels: { x1: x.key } },
     });
-    fireEvent.click(await findDialogTriggerByText(index.name));
+    fireEvent.click(await findDialogTriggerByText(x.name));
     fireEvent.click(
       await screen.findByText(
         "Automatically uses each channel's time. Best for most needs.",
       ),
     );
     await waitFor(async () => {
-      const plot = await reader.lineplots.retrieve(key);
+      const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBeUndefined();
     });
   });

@@ -411,7 +411,16 @@ import {
   id = "EC2-SSM-Role:DenyRunnerSecrets"
 }
 
-# Runners run pull request content, so they must not read the secrets under /runners.
+# The agent on a runner reads its API key and its deployed commit from these, through
+# us-east-1 in every region.
+locals {
+  runner_parameters = [
+    for name in ["api-key", "commit"] :
+    "arn:aws:ssm:us-east-1:${local.account}:parameter/runner-agents/${name}"
+  ]
+}
+
+# Runners run pull request content, so they must read no parameter but their own.
 resource "aws_iam_role_policy" "deny_runner_secrets" {
   name = "DenyRunnerSecrets"
   role = aws_iam_role.runner.id
@@ -426,10 +435,7 @@ resource "aws_iam_role_policy" "deny_runner_secrets" {
         "ssm:GetParametersByPath",
         "ssm:GetParameterHistory",
       ]
-      Resource = [
-        "arn:aws:ssm:*:${local.account}:parameter/runners",
-        "arn:aws:ssm:*:${local.account}:parameter/runners/*",
-      ]
+      NotResource = local.runner_parameters
     }]
   })
 }
@@ -439,7 +445,6 @@ import {
   id = "EC2-SSM-Role:RunnerAgentRead"
 }
 
-# The agent on a runner reads its API key and its deployed commit from this path.
 resource "aws_iam_role_policy" "runner_agent_read" {
   name = "RunnerAgentRead"
   role = aws_iam_role.runner.id
@@ -448,7 +453,7 @@ resource "aws_iam_role_policy" "runner_agent_read" {
     Statement = [{
       Effect   = "Allow"
       Action   = "ssm:GetParameter"
-      Resource = "arn:aws:ssm:${var.region}:${local.account}:parameter/runner-agents/*"
+      Resource = local.runner_parameters
     }]
   })
 }

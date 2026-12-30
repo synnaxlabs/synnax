@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, strings, zod } from "@synnaxlabs/x";
+import { deep, record, strings, zod } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -83,12 +83,8 @@ const parseThemes = (
     );
     return { synnaxLight, synnaxDark };
   }
-  return Object.entries(themes).reduce<Record<string, baseTheme.Theme>>(
-    (acc, [key, value]) => ({
-      ...acc,
-      [key]: zod.parse(baseTheme.themeZ, value, { label: "theme" }),
-    }),
-    {},
+  return record.map(themes, (value) =>
+    zod.parse(baseTheme.themeZ, value, { label: "theme" }),
   );
 };
 

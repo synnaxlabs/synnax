@@ -18,6 +18,11 @@ TEST(TimestampTests, testConstructor) {
     ASSERT_EQ(ts.nanoseconds(), 5);
 }
 
+/// @brief it should make a timestamp from a timespan at compile time.
+TEST(TimestampTests, testConstant) {
+    static_assert((Timestamp(SECOND) + MILLISECOND).nanoseconds() == 1'001'000'000);
+}
+
 /// @brief it should add two timestamps together.
 TEST(TimestampTests, testAddition) {
     const auto ts = Timestamp(5);

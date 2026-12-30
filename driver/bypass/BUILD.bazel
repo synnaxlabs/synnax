@@ -21,6 +21,7 @@ cc_library(
     deps = [
         "//client/cpp:synnax",
         "//x/cpp/control",
+        "//x/cpp/errors",
         "//x/cpp/log",
         "//x/cpp/telem",
     ],
@@ -44,7 +45,7 @@ cc_test(
     ],
     deps = [
         "//driver/bypass",
-        "//driver/pipeline/testutil",
+        "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

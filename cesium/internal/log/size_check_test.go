@@ -47,6 +47,7 @@ var _ = Describe("Log size check", func() {
 	}
 	// startWith starts a log of size bytes at deleteReserve, runs it, and closes it.
 	startWith := func(size, deleteReserve int64) error {
+		GinkgoHelper()
 		fs := xfs.NewMem()
 		Expect(log.Prepare(fs, generation, size)).To(Succeed())
 		return run(log.Start(config(fs, deleteReserve)))
@@ -54,6 +55,7 @@ var _ = Describe("Log size check", func() {
 	start := func(size int64) error { return startWith(size, 0) }
 	// resume resumes a log of size bytes at deleteReserve, runs it, and closes it.
 	resume := func(size, deleteReserve int64) error {
+		GinkgoHelper()
 		fs := xfs.NewMem()
 		Expect(log.Prepare(fs, generation, size)).To(Succeed())
 		return run(log.Resume(

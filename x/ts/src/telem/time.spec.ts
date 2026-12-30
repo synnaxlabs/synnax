@@ -1498,6 +1498,7 @@ describe("TimeSpan", () => {
   });
 
   const TO_STRING_TESTS: Array<[TimeSpan, string]> = [
+    [TimeSpan.ZERO, "0s"],
     [TimeSpan.nanoseconds(1), "1ns"],
     [TimeSpan.microseconds(1), "1μs"],
     [TimeSpan.milliseconds(1), "1ms"],
@@ -1722,7 +1723,7 @@ describe("TimeSpan", () => {
         "1h 1:30",
         "45",
         "2h and 5m",
-        "5 minutesx",
+        "5 minutely",
         "1.h",
       ])
         expect(TimeSpan.parse(text), text).toBeNull();
@@ -1746,6 +1747,15 @@ describe("TimeSpan", () => {
       const ts = TimeSpan.z.parse("123456789000");
       expect(ts).toBeInstanceOf(TimeSpan);
       expect(ts.valueOf()).toBe(123456789000n);
+    });
+
+    it("should parse a signed string of nanoseconds", () => {
+      expect(TimeSpan.z.parse("-42").valueOf()).toBe(-42n);
+    });
+
+    it("should fail on a string that is not a count of nanoseconds", () => {
+      for (const text of ["abc", "1.5", "", "1s"])
+        expect(TimeSpan.z.safeParse(text).success, text).toBe(false);
     });
 
     it("should parse object with value property", () => {

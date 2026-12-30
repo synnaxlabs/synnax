@@ -50,7 +50,7 @@ func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Type AuthType `msgpack:"type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err := msgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Type {
@@ -58,7 +58,7 @@ func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
 		u.Variant = NoneAuth{}
 	case UsernameAuthType:
 		var v UsernameAuth
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
@@ -103,7 +103,7 @@ func (u *SparkplugMode) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Type SparkplugModeType `msgpack:"type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err := msgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Type {
@@ -111,7 +111,7 @@ func (u *SparkplugMode) DecodeMsgpack(dec *msgpack.Decoder) error {
 		u.Variant = PassiveSparkplugMode{}
 	case PrimarySparkplugModeType:
 		var v PrimarySparkplugMode
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
@@ -121,122 +121,6 @@ func (u *SparkplugMode) DecodeMsgpack(dec *msgpack.Decoder) error {
 			"unknown Sparkplug mode type %q",
 			disc.Type,
 		)
-	}
-	return nil
-}
-
-var (
-	_ msgpack.CustomEncoder = Read{}
-	_ msgpack.CustomDecoder = (*Read)(nil)
-)
-
-// EncodeMsgpack implements msgpack.CustomEncoder. It writes the active variant's fields
-// with its type under "type", the same shape as the JSON encoding.
-func (u Read) EncodeMsgpack(enc *msgpack.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.EncodeNil()
-	case PlainRead:
-		return enc.Encode(struct {
-			Type ReadType `msgpack:"type"`
-			PlainRead
-		}{Type: PlainReadType, PlainRead: v})
-	case SparkplugRead:
-		return enc.Encode(struct {
-			Type ReadType `msgpack:"type"`
-			SparkplugRead
-		}{Type: SparkplugReadType, SparkplugRead: v})
-	default:
-		return errors.Newf("Read: unknown variant %T", v)
-	}
-}
-
-// DecodeMsgpack implements msgpack.CustomDecoder. An omitted field takes its default,
-// as in the JSON encoding. It returns a validation error for an unknown type.
-func (u *Read) DecodeMsgpack(dec *msgpack.Decoder) error {
-	raw, err := dec.DecodeRaw()
-	if err != nil {
-		return err
-	}
-	var disc struct {
-		Type ReadType `msgpack:"type"`
-	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case PlainReadType:
-		var v PlainRead
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
-			return err
-		}
-		u.Variant = v
-	case SparkplugReadType:
-		var v SparkplugRead
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
-			return err
-		}
-		u.Variant = v
-	default:
-		return errors.Wrapf(validate.ErrValidation, "unknown read type %q", disc.Type)
-	}
-	return nil
-}
-
-var (
-	_ msgpack.CustomEncoder = Write{}
-	_ msgpack.CustomDecoder = (*Write)(nil)
-)
-
-// EncodeMsgpack implements msgpack.CustomEncoder. It writes the active variant's fields
-// with its type under "type", the same shape as the JSON encoding.
-func (u Write) EncodeMsgpack(enc *msgpack.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.EncodeNil()
-	case PlainWrite:
-		return enc.Encode(struct {
-			Type WriteType `msgpack:"type"`
-			PlainWrite
-		}{Type: PlainWriteType, PlainWrite: v})
-	case SparkplugWrite:
-		return enc.Encode(struct {
-			Type WriteType `msgpack:"type"`
-			SparkplugWrite
-		}{Type: SparkplugWriteType, SparkplugWrite: v})
-	default:
-		return errors.Newf("Write: unknown variant %T", v)
-	}
-}
-
-// DecodeMsgpack implements msgpack.CustomDecoder. An omitted field takes its default,
-// as in the JSON encoding. It returns a validation error for an unknown type.
-func (u *Write) DecodeMsgpack(dec *msgpack.Decoder) error {
-	raw, err := dec.DecodeRaw()
-	if err != nil {
-		return err
-	}
-	var disc struct {
-		Type WriteType `msgpack:"type"`
-	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case PlainWriteType:
-		var v PlainWrite
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
-			return err
-		}
-		u.Variant = v
-	case SparkplugWriteType:
-		var v SparkplugWrite
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
-			return err
-		}
-		u.Variant = v
-	default:
-		return errors.Wrapf(validate.ErrValidation, "unknown write type %q", disc.Type)
 	}
 	return nil
 }

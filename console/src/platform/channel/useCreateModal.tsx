@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, type group } from "@synnaxlabs/client";
+import type { group } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -28,9 +28,7 @@ import { Modals } from "@/platform/modals";
 
 const path = Channel.formPath;
 
-const INDEX_QUERY: Channel.ListQuery = { where: { isIndex: { eq: true } } };
-
-type Kind = "data" | "index" | "virtual";
+type Kind = "data" | "virtual";
 
 export interface CreateParams {
   /** The folder that the new channel sits in. Absent, it sits at the top. */
@@ -52,17 +50,8 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
     },
   });
   Modals.useBusy(variant === "loading");
-  const isIndex = Form.useFieldValue(path.isIndex, { ctx: form });
   const isVirtual = Form.useFieldValue(path.virtual, { ctx: form });
-  const kind: Kind = isIndex ? "index" : isVirtual ? "virtual" : "data";
-
-  const handleKindChange = (next: Kind) => {
-    form.set(path.isIndex, next === "index");
-    form.set(path.virtual, next === "virtual");
-    if (next !== "data") form.set(path.index, 0);
-    if (next === "index") form.set(path.dataType, DataType.TIMESTAMP.toString());
-    else if (isIndex) form.set(path.dataType, Channel.ZERO_FORM_VALUES.dataType);
-  };
+  const handleKindChange = (kind: Kind) => form.set(path.virtual, kind === "virtual");
   return (
     <Modal.Frame>
       <Modal.Header icon={<Icon.Channel />}>Channel.Create</Modal.Header>
@@ -85,17 +74,13 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
               {/* Tab reaches each kind and Enter picks it, so the row takes no keys of
                   its own, and the keys of an open picker stay with the picker. */}
               <Select.Buttons<Kind>
-                value={kind}
+                value={isVirtual ? "virtual" : "data"}
                 onChange={handleKindChange}
                 keysActive={false}
               >
                 <Select.Item itemKey="data">
                   <Icon.Channel />
                   Data
-                </Select.Item>
-                <Select.Item itemKey="index">
-                  <Icon.Time />
-                  Index
                 </Select.Item>
                 <Select.Item itemKey="virtual">
                   <Icon.Virtual />
@@ -104,22 +89,12 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
               </Select.Buttons>
             </Input.Item>
             <Form.Field path={path.dataType} label="Data type" grow>
-              {(p) => <Telem.SelectDataType {...p} disabled={isIndex} full="x" />}
+              {(p) => <Telem.SelectDataType {...p} hideDataTypes={[]} full="x" />}
             </Form.Field>
           </Flex.Box>
           <Form.Field path={path.group} label="Folder">
             {({ value, onChange }) => (
               <FolderSelect value={value} onChange={onChange} />
-            )}
-          </Form.Field>
-          <Form.Field path={path.index} label="Index" visible={kind === "data"}>
-            {({ value, onChange }) => (
-              <Channel.SelectSingle
-                value={value}
-                onChange={onChange}
-                query={INDEX_QUERY}
-                allowNone={false}
-              />
             )}
           </Form.Field>
           <DescriptionField />

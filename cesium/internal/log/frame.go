@@ -49,6 +49,9 @@ const (
 	flagClean     uint32 = 1
 )
 
+// NextBlock returns the start of the first log block at or after off.
+func NextBlock(off int64) int64 { return (off + BlockSize - 1) &^ (BlockSize - 1) }
+
 var (
 	fileMagic  = []byte("CSPTRLOG")
 	frameBytes = binary.LittleEndian.AppendUint32(nil, frameMagic)
@@ -282,6 +285,23 @@ func DecodeFrame(b []byte, db, generation, offset uint64) (Frame, error) {
 		)
 	}
 	return f, nil
+}
+
+// DecodeUnchecked returns the entry count and the entries of the frame at the start of
+// b, a frame that fails its checks, so that a repair can list what it held. It checks
+// the magic and the bounds, and no checksum. It bounds the count by the entries that
+// the bytes can hold. It returns false when b holds no frame magic or a frame longer
+// than b.
+func DecodeUnchecked(b []byte) (count uint32, entries []byte, ok bool) {
+	size, ok := FrameSize(b)
+	if !ok || size > len(b) {
+		return 0, nil, false
+	}
+	entries = b[FrameHeaderSize:size]
+	count = binary.LittleEndian.Uint32(b[12:])
+	return uint32(
+		min(uint64(count), uint64(len(entries))/entryHeaderSize),
+	), entries, true
 }
 
 func allZero(b []byte) bool {

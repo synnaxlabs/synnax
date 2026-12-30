@@ -106,7 +106,7 @@ const PaletteOnClick = (): ReactElement => {
 // focused.
 const renderPlot = async (extra?: ReactElement) => {
   const proj = await client.projects.create({ name: uniqueName("project") });
-  const plot = await client.lineplots.create({
+  const plot = await client.linePlots.create({
     project: proj.key,
     name: uniqueName("plot"),
   });
@@ -150,7 +150,7 @@ describe.each([
     const renamed = uniqueName("renamed");
     act(() => commitTextEdit(editor, renamed));
     await waitFor(async () =>
-      expect((await client.lineplots.retrieve(plot.key)).name).toBe(renamed),
+      expect((await client.linePlots.retrieve(plot.key)).name).toBe(renamed),
     );
   });
 

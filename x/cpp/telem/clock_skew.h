@@ -39,15 +39,13 @@ public:
     /// @brief starts a new clock skew measurement
     void start() { this->local_start_t = this->now(); }
 
-    /// @brief completes a clock skew measurement
-    /// @param remote_midpoint_t The timestamp from the remote system to compare
-    /// against Uses the midpoint method: local_midpoint = start + (end - start)/2
-    /// The skew is then calculated as: local_midpoint - remote_midpoint
+    /// @brief completes a clock skew measurement. The skew is the local midpoint of the
+    /// measurement minus the remote midpoint.
+    /// @param remote_midpoint_t the timestamp of the remote system at its midpoint.
     void end(const Timestamp &remote_midpoint_t) {
         const auto local_end_t = this->now();
-        const auto this_midpoint_t = this->local_start_t +
-                                     (local_end_t - this->local_start_t) / 2;
-        this->last_skew = this_midpoint_t - remote_midpoint_t;
+        this->last_skew = Timestamp::midpoint(this->local_start_t, local_end_t) -
+                          remote_midpoint_t;
         this->last_round_trip = local_end_t - this->local_start_t;
     }
 
@@ -59,8 +57,8 @@ public:
     /// @return TimeSpan representing the clock skew
     [[nodiscard]] TimeSpan skew() const { return this->last_skew; }
 
-    /// @brief checks if the absolute value of the average clock skew exceeds a
-    /// threshold
+    /// @brief checks if the absolute value of the most recently measured clock skew
+    /// exceeds a threshold
     /// @param threshold The maximum acceptable clock skew
     /// @return true if the absolute skew exceeds the threshold, false otherwise
     [[nodiscard]] bool exceeds(const TimeSpan &threshold) const {

@@ -53,6 +53,7 @@ var _ = Describe("Sweeper", func() {
 	var interval time.Duration
 
 	open := func(ttl time.Duration) *idempotency.Sweeper {
+		GinkgoHelper()
 		return MustSucceed(idempotency.NewSweeper(idempotency.SweeperConfig{
 			DB:  db,
 			TTL: ttl,

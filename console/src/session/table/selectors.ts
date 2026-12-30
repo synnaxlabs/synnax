@@ -10,13 +10,16 @@
 import type { table } from "@synnaxlabs/client";
 import { type Properties, Table } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
+import { useSelector, useStore } from "react-redux";
 
-import { Select } from "@/session/select";
 import {
+  type CopiedCell,
+  type Position,
   SLICE_NAME,
   type SliceState,
   type State,
   type StoreState,
+  type ToolbarTab,
   ZERO_STATE,
 } from "@/session/table/slice";
 import { Window } from "@/session/window";
@@ -28,9 +31,9 @@ export interface KeyedSelectorParams extends record.Keyed<table.Key> {
 }
 
 const createSelector = <R>(selector: (params: KeyedSelectorParams) => R) => {
-  const useSelector = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
-    Select.useMemo((state: StoreState) => selector({ state, key }), [key]);
-  return Table.Scope.bindHook(useSelector);
+  const useSelect = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
+    useSelector((state: StoreState) => selector({ state, key }));
+  return Table.Scope.bindHook(useSelect);
 };
 
 const selectState = ({ state, key }: KeyedSelectorParams): State =>
@@ -41,15 +44,20 @@ const selectEditable = (params: KeyedSelectorParams): boolean =>
 
 export const useSelectEditable = createSelector(selectEditable);
 
-const selectHideIndicators = (params: KeyedSelectorParams): boolean =>
-  selectState(params).hideIndicators;
+const selectIndicatorsVisible = (params: KeyedSelectorParams): boolean =>
+  selectState(params).indicatorsVisible;
 
-export const useSelectHideIndicators = createSelector(selectHideIndicators);
+export const useSelectIndicatorsVisible = createSelector(selectIndicatorsVisible);
 
-const selectCentered = (params: KeyedSelectorParams): boolean =>
-  selectState(params).centered;
+const selectPosition = (params: KeyedSelectorParams): Position =>
+  selectState(params).position;
 
-export const useSelectCentered = createSelector(selectCentered);
+export const useSelectPosition = createSelector(selectPosition);
+
+const selectToolbarTab = (params: KeyedSelectorParams): ToolbarTab =>
+  selectState(params).toolbarTab;
+
+export const useSelectToolbarTab = createSelector(selectToolbarTab);
 
 const selectPropertiesTab = (
   params: KeyedSelectorParams,
@@ -57,7 +65,27 @@ const selectPropertiesTab = (
 
 export const useSelectPropertiesTab = createSelector(selectPropertiesTab);
 
+const selectControlIsAcquired = (params: KeyedSelectorParams): boolean =>
+  selectState(params).controlStatus === "acquired";
+
+export const useSelectControlIsAcquired = createSelector(selectControlIsAcquired);
+
 const selectSelectedCellKeys = (params: KeyedSelectorParams): string[] =>
   selectState(params).selectedCells;
 
 export const useSelectSelectedCellKeys = createSelector(selectSelectedCellKeys);
+
+const selectCopied = (state: StoreState): CopiedCell[][] | null =>
+  selectSliceState(state).copied;
+
+/** @returns the cells whose properties were copied last, by row, or null. */
+export const useSelectCopied = (): CopiedCell[][] | null => useSelector(selectCopied);
+
+/**
+ * @returns a function that reads the cells whose properties were copied last, by row,
+ * or null, when it runs.
+ */
+export const useGetCopied = (): (() => CopiedCell[][] | null) => {
+  const store = useStore<StoreState>();
+  return () => selectCopied(store.getState());
+};

@@ -7,37 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { location } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { Portal } from "@/portal";
+import { createRect } from "@/testutil";
 import { Tooltip } from "@/tooltip";
 
-const ANCHOR_RECT = {
-  left: 100,
-  top: 100,
-  right: 200,
-  bottom: 140,
-  width: 100,
-  height: 40,
-  x: 100,
-  y: 100,
-  toJSON: () => ({}),
-} as DOMRect;
+const ANCHOR_RECT = createRect(100, 100, 100, 40);
 
-const MOVED_RECT = { ...ANCHOR_RECT, left: 300, right: 400, x: 300 } as DOMRect;
+const MOVED_RECT = createRect(300, 100, 100, 40);
 
-const ZERO_RECT = {
-  left: 0,
-  top: 0,
-  right: 0,
-  bottom: 0,
-  width: 0,
-  height: 0,
-  x: 0,
-  y: 0,
-  toJSON: () => ({}),
-} as DOMRect;
+const ZERO_RECT = createRect(0, 0, 0, 0);
 
 const getFrame = (): HTMLElement | null =>
   document.querySelector<HTMLElement>(".lyra-tooltip");
@@ -76,6 +58,34 @@ describe("Tooltip.Frame", () => {
     assert(frame != null);
     expect(frame.style.left).toBe(centeredLeft(frame, 150));
     expect(frame.style.top).toBe("146px");
+  });
+
+  describe("prefer", () => {
+    const PREFER = [
+      { targetCorner: location.BOTTOM_CENTER, dialogCorner: location.TOP_CENTER },
+      { targetCorner: location.TOP_CENTER, dialogCorner: location.BOTTOM_CENTER },
+    ];
+    const renderAt = (top: number): HTMLElement => {
+      const anchor = createAnchor(createRect(100, top, 100, 40));
+      render(
+        <Tooltip.Frame anchor={anchor} prefer={PREFER}>
+          <div style={{ height: 120 }}>Tip</div>
+        </Tooltip.Frame>,
+      );
+      const frame = getFrame();
+      assert(frame != null);
+      return frame;
+    };
+
+    it("should open at the first place that fits", () => {
+      expect(renderAt(100).style.top).toBe("146px");
+    });
+
+    it("should open at the next place when the first has no room", () => {
+      const top = window.innerHeight - 60;
+      const frame = renderAt(top);
+      expect(frame.style.top).toBe(`${top - 6 - frame.offsetHeight}px`);
+    });
   });
 
   it("should apply the id and class name", () => {

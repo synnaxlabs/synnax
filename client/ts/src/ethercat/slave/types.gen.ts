@@ -12,18 +12,11 @@
 import { filter, telem, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { channel } from "@/channel";
 import { etherCATMaster } from "@/ethercat/master";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
-
-export const SAMPLES = ["raw", "calibrated", "scaled", "calibrated_scaled"] as const;
-const samplesZSchema = z.enum(SAMPLES);
-type SamplesZSchema = typeof samplesZSchema;
-export interface SamplesZ extends SamplesZSchema {}
-export const samplesZ: SamplesZ = samplesZSchema;
-export type Samples = z.infer<typeof samplesZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
@@ -99,21 +92,6 @@ export interface PDOEntryZ extends PDOEntryZSchema {}
 /** PDOEntry holds the fields of a PDO entry that a scan found on a slave. */
 export const pdoEntryZ: PDOEntryZ = pdoEntryZSchema;
 export interface PDOEntry extends z.infer<typeof pdoEntryZ> {}
-const readBindingZSchema = z.object({
-  /** index is the CoE object dictionary index of the input entry. */
-  index: zod.uint16,
-  /** subIndex is the CoE object dictionary sub-index of the input entry. */
-  subIndex: zod.uint8,
-  /** samples is which samples of the entry the channel holds. */
-  samples: samplesZ.default("raw"),
-  /** channel is the channel that holds the samples of the entry. */
-  channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
-});
-type ReadBindingZSchema = typeof readBindingZSchema;
-export interface ReadBindingZ extends ReadBindingZSchema {}
-/** ReadBinding is the channel that a slave maps for one input entry. */
-export const readBindingZ: ReadBindingZ = readBindingZSchema;
-export interface ReadBinding extends z.infer<typeof readBindingZ> {}
 const startupParameterBaseZSchema = z.object({
   /** index is the CoE object dictionary index of the object. */
   index: zod.uint16,
@@ -127,21 +105,6 @@ export interface StartupParameterBaseZ extends StartupParameterBaseZSchema {}
 /** StartupParameterBase carries the fields that every startup parameter shares. */
 export const startupParameterBaseZ: StartupParameterBaseZ = startupParameterBaseZSchema;
 export interface StartupParameterBase extends z.infer<typeof startupParameterBaseZ> {}
-const writeBindingZSchema = z.object({
-  /** index is the CoE object dictionary index of the output entry. */
-  index: zod.uint16,
-  /** subIndex is the CoE object dictionary sub-index of the output entry. */
-  subIndex: zod.uint8,
-  /** command is the channel that commands the entry. */
-  command: channel.keyZ.refine((v) => v !== 0, "Command is required"),
-  /** state is the channel that holds the state of the entry. */
-  state: zod.nullToUndefined(channel.keyZ),
-});
-type WriteBindingZSchema = typeof writeBindingZSchema;
-export interface WriteBindingZ extends WriteBindingZSchema {}
-/** WriteBinding is the pair of channels that a slave maps for one output entry. */
-export const writeBindingZ: WriteBindingZ = writeBindingZSchema;
-export interface WriteBinding extends z.infer<typeof writeBindingZ> {}
 const addressZSchema = z.object({
   /** index is the CoE object dictionary index of the object. */
   index: zod.uint16,
@@ -448,6 +411,7 @@ export type Where = {
   productCode?: filter.Ordered<z.ZodNumber>;
   master?: filter.Set<typeof etherCATMaster.keyZ>;
   rack?: filter.Set<typeof rack.keyZ>;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -465,6 +429,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     master: filter.setZ(etherCATMaster.keyZ).optional(),
     /** rack selects by rack. */
     rack: filter.setZ(rack.keyZ).optional(),
+    /** projects matches the slaves in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -626,18 +592,13 @@ const slaveZSchema = z.object({
   opMode: zod.nullToUndefined(opModeChoiceZ),
   /** startupParameters are the CoE objects the Driver writes to the slave in PRE-OP. */
   startupParameters: startupParameterZ.array().default(() => []),
-  /** readIndex is the index channel of the channels that the slave reads into. */
-  readIndex: zod.nullToUndefined(channel.keyZ),
-  /**
-   * writeStateIndex is the index channel of the state channels of the slave's outputs.
-   */
-  writeStateIndex: zod.nullToUndefined(channel.keyZ),
-  /** readBindings are the channels of the input entries. */
-  readBindings: readBindingZ.array().default(() => []),
-  /** writeBindings are the channels of the output entries. */
-  writeBindings: writeBindingZ.array().default(() => []),
   /** status is the current operational status of the slave. */
   status: statusZ.optional(),
+  /**
+   * project is the project that holds the slave. Absent when the slave is global. A
+   * slave of a master in a project is always in that project.
+   */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type SlaveZSchema = typeof slaveZSchema;
 export interface SlaveZ extends SlaveZSchema {}

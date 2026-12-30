@@ -77,10 +77,30 @@ func FDSFromPB(pbs []*FD) ([]bus.FD, error) {
 
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r bus.StatusDetails) (*StatusDetails, error) {
+	stateVal, err := StateToPB(r.State)
+	if err != nil {
+		return nil, err
+	}
 	pb := &StatusDetails{
-		Rack:      uint32(r.Rack),
-		Connected: r.Connected,
-		Bus:       r.Bus.String(),
+		Rack:        uint32(r.Rack),
+		Connected:   r.Connected,
+		ErrorFrames: r.ErrorFrames,
+		Dropped:     r.Dropped,
+		Overruns:    r.Overruns,
+		Bus:         r.Bus.String(),
+		State:       stateVal,
+	}
+	if r.TxErrors != nil {
+		v := uint32(*r.TxErrors)
+		pb.TxErrors = &v
+	}
+	if r.RxErrors != nil {
+		v := uint32(*r.RxErrors)
+		pb.RxErrors = &v
+	}
+	if r.BusLoad != nil {
+		v := uint32(*r.BusLoad)
+		pb.BusLoad = &v
 	}
 	return pb, nil
 }
@@ -100,8 +120,36 @@ func StatusDetailsFromPB(pb *StatusDetails) (bus.StatusDetails, error) {
 	if err != nil {
 		return bus.StatusDetails{}, err
 	}
+	r.State, err = StateFromPB(pb.State)
+	if err != nil {
+		return bus.StatusDetails{}, err
+	}
 	r.Rack = rack.Key(pb.Rack)
 	r.Connected = pb.Connected
+	r.ErrorFrames = pb.ErrorFrames
+	r.Dropped = pb.Dropped
+	r.Overruns = pb.Overruns
+	if pb.TxErrors != nil {
+		v, err := xpb.Narrow[uint16](*pb.TxErrors)
+		if err != nil {
+			return bus.StatusDetails{}, err
+		}
+		r.TxErrors = &v
+	}
+	if pb.RxErrors != nil {
+		v, err := xpb.Narrow[uint16](*pb.RxErrors)
+		if err != nil {
+			return bus.StatusDetails{}, err
+		}
+		r.RxErrors = &v
+	}
+	if pb.BusLoad != nil {
+		v, err := xpb.Narrow[uint8](*pb.BusLoad)
+		if err != nil {
+			return bus.StatusDetails{}, err
+		}
+		r.BusLoad = &v
+	}
 	defaults.FillGroups(&r)
 	return r, nil
 }
@@ -528,6 +576,108 @@ func SocketcanAdaptersFromPB(pbs []*AdapterSocketcanPayload) ([]bus.SocketcanAda
 	return result, nil
 }
 
+// KvaserAdapterToPB converts KvaserAdapter to AdapterKvaserPayload.
+func KvaserAdapterToPB(r bus.KvaserAdapter) (*AdapterKvaserPayload, error) {
+	pb := &AdapterKvaserPayload{
+		Ean:       r.Ean,
+		Serial:    r.Serial,
+		Interface: uint32(r.Interface),
+	}
+	return pb, nil
+}
+
+// KvaserAdapterFromPB converts AdapterKvaserPayload to KvaserAdapter.
+func KvaserAdapterFromPB(pb *AdapterKvaserPayload) (bus.KvaserAdapter, error) {
+	var r bus.KvaserAdapter
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Interface, err = xpb.Narrow[uint8](pb.Interface)
+	if err != nil {
+		return bus.KvaserAdapter{}, err
+	}
+	r.Ean = pb.Ean
+	r.Serial = pb.Serial
+	return r, nil
+}
+
+// KvaserAdaptersToPB converts a slice of KvaserAdapter to AdapterKvaserPayload.
+func KvaserAdaptersToPB(rs []bus.KvaserAdapter) ([]*AdapterKvaserPayload, error) {
+	result := make([]*AdapterKvaserPayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = KvaserAdapterToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// KvaserAdaptersFromPB converts a slice of AdapterKvaserPayload to KvaserAdapter.
+func KvaserAdaptersFromPB(pbs []*AdapterKvaserPayload) ([]bus.KvaserAdapter, error) {
+	result := make([]bus.KvaserAdapter, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = KvaserAdapterFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// GsUSBAdapterToPB converts GsUSBAdapter to AdapterGsUsbPayload.
+func GsUSBAdapterToPB(r bus.GsUSBAdapter) (*AdapterGsUsbPayload, error) {
+	pb := &AdapterGsUsbPayload{
+		Serial:    r.Serial,
+		Interface: uint32(r.Interface),
+	}
+	return pb, nil
+}
+
+// GsUSBAdapterFromPB converts AdapterGsUsbPayload to GsUSBAdapter.
+func GsUSBAdapterFromPB(pb *AdapterGsUsbPayload) (bus.GsUSBAdapter, error) {
+	var r bus.GsUSBAdapter
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Interface, err = xpb.Narrow[uint8](pb.Interface)
+	if err != nil {
+		return bus.GsUSBAdapter{}, err
+	}
+	r.Serial = pb.Serial
+	return r, nil
+}
+
+// GsUSBAdaptersToPB converts a slice of GsUSBAdapter to AdapterGsUsbPayload.
+func GsUSBAdaptersToPB(rs []bus.GsUSBAdapter) ([]*AdapterGsUsbPayload, error) {
+	result := make([]*AdapterGsUsbPayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = GsUSBAdapterToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// GsUSBAdaptersFromPB converts a slice of AdapterGsUsbPayload to GsUSBAdapter.
+func GsUSBAdaptersFromPB(pbs []*AdapterGsUsbPayload) ([]bus.GsUSBAdapter, error) {
+	result := make([]bus.GsUSBAdapter, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = GsUSBAdapterFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // AdapterToPB converts Adapter to Adapter.
 func AdapterToPB(r bus.Adapter) (*Adapter, error) {
 	if r.Variant == nil {
@@ -541,6 +691,18 @@ func AdapterToPB(r bus.Adapter) (*Adapter, error) {
 			return nil, err
 		}
 		pb.Variant = &Adapter_Socketcan{Socketcan: inner}
+	case bus.KvaserAdapter:
+		inner, err := KvaserAdapterToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Adapter_Kvaser{Kvaser: inner}
+	case bus.GsUSBAdapter:
+		inner, err := GsUSBAdapterToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Adapter_GsUsb{GsUsb: inner}
 	default:
 		return nil, errors.Newf("Adapter: unknown variant %T", r.Variant)
 	}
@@ -556,6 +718,20 @@ func AdapterFromPB(pb *Adapter) (bus.Adapter, error) {
 	switch v := pb.Variant.(type) {
 	case *Adapter_Socketcan:
 		inner, err := SocketcanAdapterFromPB(v.Socketcan)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	case *Adapter_Kvaser:
+		inner, err := KvaserAdapterFromPB(v.Kvaser)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	case *Adapter_GsUsb:
+		inner, err := GsUSBAdapterFromPB(v.GsUsb)
 		if err != nil {
 			return r, err
 		}
@@ -598,6 +774,10 @@ func BackendToPB(v bus.Backend) (Backend, error) {
 	switch v {
 	case bus.BackendSocketcan:
 		return Backend_BACKEND_SOCKETCAN, nil
+	case bus.BackendKvaser:
+		return Backend_BACKEND_KVASER, nil
+	case bus.BackendGsUSB:
+		return Backend_BACKEND_GS_USB, nil
 	default:
 		return 0, errors.Newf("unrecognized bus.Backend value: %v", v)
 	}
@@ -608,7 +788,51 @@ func BackendFromPB(v Backend) (bus.Backend, error) {
 	switch v {
 	case Backend_BACKEND_SOCKETCAN:
 		return bus.BackendSocketcan, nil
+	case Backend_BACKEND_KVASER:
+		return bus.BackendKvaser, nil
+	case Backend_BACKEND_GS_USB:
+		return bus.BackendGsUSB, nil
 	default:
 		return bus.Backend(""), errors.Newf("unrecognized Backend value: %v", v)
+	}
+}
+
+// StateToPB converts bus.State to State.
+func StateToPB(v bus.State) (State, error) {
+	switch v {
+	case bus.StateErrorActive:
+		return State_STATE_ERROR_ACTIVE, nil
+	case bus.StateErrorWarning:
+		return State_STATE_ERROR_WARNING, nil
+	case bus.StateErrorPassive:
+		return State_STATE_ERROR_PASSIVE, nil
+	case bus.StateBusOff:
+		return State_STATE_BUS_OFF, nil
+	case bus.StateAdapterMissing:
+		return State_STATE_ADAPTER_MISSING, nil
+	case bus.StateClosed:
+		return State_STATE_CLOSED, nil
+	default:
+		return 0, errors.Newf("unrecognized bus.State value: %v", v)
+	}
+}
+
+// StateFromPB converts State to bus.State.
+func StateFromPB(v State) (bus.State, error) {
+	switch v {
+	case State_STATE_ERROR_ACTIVE:
+		return bus.StateErrorActive, nil
+	case State_STATE_ERROR_WARNING:
+		return bus.StateErrorWarning, nil
+	case State_STATE_ERROR_PASSIVE:
+		return bus.StateErrorPassive, nil
+	case State_STATE_BUS_OFF:
+		return bus.StateBusOff, nil
+	case State_STATE_ADAPTER_MISSING:
+		return bus.StateAdapterMissing, nil
+	case State_STATE_CLOSED:
+		return bus.StateClosed, nil
+	default:
+		return bus.State(""), errors.Newf("unrecognized State value: %v", v)
 	}
 }

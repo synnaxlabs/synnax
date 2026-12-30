@@ -10,7 +10,6 @@
 import type { schematic } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
-import { expect } from "vitest";
 
 import { Menu as SchematicMenu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
@@ -51,12 +50,28 @@ export const specOf = (name: string): schematic.symbol.Spec => {
   return spec;
 };
 
-/** Expects each handle of spec on the edge of its box or inside it. */
-export const expectHandlesInBox = (spec: schematic.symbol.Spec): void => {
-  for (const { position } of spec.handles) {
-    expect(position.x).toBeGreaterThanOrEqual(0);
-    expect(position.x).toBeLessThanOrEqual(1);
-    expect(position.y).toBeGreaterThanOrEqual(0);
-    expect(position.y).toBeLessThanOrEqual(1);
-  }
+/** @returns the definition of the built-in, or undefined for a name with none. */
+export const definitionOf = (name: string): Node.Custom.Definition | undefined =>
+  Node.definitionOf({ type: "builtin", name });
+
+/** @returns how the built-in draws in the box that it keeps. */
+export const sizedOf = (name: string): Node.Custom.Sized => {
+  const { spec, draw, frame, ...rest } = definitionOf(name) ?? {};
+  if (spec == null || draw == null || frame == null)
+    throw new Error(`expected ${name} to keep its box`);
+  return { ...rest, spec, draw, frame };
 };
+
+/** @returns the handle of spec with the key. */
+export const handleOf = (
+  spec: schematic.symbol.Spec,
+  key: string,
+): schematic.symbol.Handle => {
+  const handle = spec.handles.find((h) => h.key === key);
+  if (handle == null) throw new Error(`expected handle ${key}`);
+  return handle;
+};
+
+/** @returns the drawing of spec as an SVG document. */
+export const parseDrawing = (spec: schematic.symbol.Spec): Document =>
+  new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");

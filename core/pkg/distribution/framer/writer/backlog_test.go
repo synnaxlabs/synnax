@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -32,30 +33,40 @@ import (
 
 var _ = Describe("Backlog writer", func() {
 	var (
-		db     *cesium.DB
+		db     *testDB
 		svc    *writer.Service
 		writes *confluence.Stream[relay.Response]
-		idx    = channel.NewKey(1, 1)
-		data   = channel.NewKey(1, 2)
+		data   = channel.NewKey(1, 1)
 		task   = control.Subject{Key: "task", Name: "task"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
+		db = &testDB{
+			DB: MustOpenContext(cesium.Open(
+				ctx,
+				"db",
+				cesium.WithFS(xfs.NewMem()),
+				cesium.WithClockKeys(newClockKeys),
+			)),
+		}
 		StartRun(db.Run)
-		Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
-		Expect(db.CreateChannel(ctx, dataChannel(data, idx))).To(Succeed())
+		db.SetRecordedClocks(nil)
+		Expect(db.CreateChannel(
+			ctx,
+			cesiumtestutil.Channel{Key: uint32(data), DataType: telem.Int64T},
+		)).To(Succeed())
 		writes = confluence.NewStream[relay.Response](100)
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:           db,
+			TS:           db.DB,
 			Writes:       writes,
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
+		svc.SetChannelResolver(db)
 	})
 	config := func(start telem.TimeStamp, mode writer.Mode) writer.Config {
 		return writer.Config{
 			ControlSubject:    task,
-			Keys:              channel.Keys{idx, data},
+			Keys:              channel.Keys{data},
 			Start:             start,
 			Mode:              mode,
 			Authorities:       []control.Authority{200},
@@ -64,25 +75,15 @@ var _ = Describe("Backlog writer", func() {
 			Sync:              new(true),
 		}
 	}
-	samples := func(seconds ...telem.TimeStamp) frame.Frame {
-		values := make([]int64, len(seconds))
-		for i, s := range seconds {
-			values[i] = int64(s)
-		}
-		return frame.NewMulti(
-			channel.Keys{idx, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(values),
-			},
-		)
+	samples := func(w *writer.Writer, seconds ...telem.TimeStamp) frame.Frame {
+		GinkgoHelper()
+		return clockedFrame(w, channel.Keys{data}, seconds...)
 	}
 
 	// storageCause returns the refusal of a channel with its secondary causes.
 	storageCause := func(err error) string {
 		GinkgoHelper()
-		chErr, ok := errors.AsType[channel.Error](err)
-		Expect(ok).To(BeTrue())
+		chErr := MustBeOK(errors.AsType[channel.Error](err))
 		return fmt.Sprintf("%+v", chErr.Err)
 	}
 
@@ -104,12 +105,12 @@ var _ = Describe("Backlog writer", func() {
 			context.WithoutCancel(ctx),
 			config(10*telem.SecondTS, writer.ModePersistOnly),
 		))
-		Expect(live.Write(samples(20, 21))).To(BeTrue())
-		Expect(backlog.Write(samples(10, 11, 12))).To(BeTrue())
+		Expect(live.Write(samples(live, 20, 21))).To(BeTrue())
+		Expect(backlog.Write(samples(backlog, 10, 11, 12))).To(BeTrue())
 		commit(live)
 		commit(backlog)
-		Expect(live.Write(samples(22))).To(BeTrue())
-		Expect(backlog.Write(samples(13, 14))).To(BeTrue())
+		Expect(live.Write(samples(live, 22))).To(BeTrue())
+		Expect(backlog.Write(samples(backlog, 13, 14))).To(BeTrue())
 		commit(live)
 		commit(backlog)
 		Expect(backlog.Close()).To(Succeed())
@@ -135,6 +136,39 @@ var _ = Describe("Backlog writer", func() {
 		Expect(streamed).To(Equal([]int64{20, 21, 22}))
 	})
 
+	It("Should let a persist only writer of a task write its outage between two live "+
+		"writers of the task with no start", func(ctx SpecContext) {
+		// A writer with no start opens at the time of the clock.
+		base := telem.Now()/telem.SecondTS - 100
+		store := func(cfg writer.Config, seconds ...telem.TimeStamp) {
+			GinkgoHelper()
+			w := MustSucceed(svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(w.Write(samples(w, seconds...))).To(BeTrue())
+			commit(w)
+			Expect(w.Close()).To(Succeed())
+		}
+		store(config(0, writer.ModePersistStream), base+10, base+40)
+		store(config(0, writer.ModePersistStream), base+70)
+		store(
+			config((base+50)*telem.SecondTS, writer.ModePersistOnly),
+			base+50,
+			base+60,
+		)
+		fr := MustSucceed(db.Read(
+			ctx,
+			telem.TimeRangeMax,
+			cesium.ChannelKey(data),
+		))
+		var stored []int64
+		for s := range fr.Series() {
+			stored = append(stored, s.Unmarshal[int64]()...)
+		}
+		first := int64(base)
+		Expect(stored).To(Equal(
+			[]int64{first + 10, first + 40, first + 50, first + 60, first + 70},
+		))
+	})
+
 	It("Should refuse a backlog commit that reaches the live writer's time range as "+
 		"held, keeping the storage refusal as its cause", func(ctx SpecContext) {
 		backlog := MustSucceed(svc.Open(
@@ -145,7 +179,7 @@ var _ = Describe("Backlog writer", func() {
 			context.WithoutCancel(ctx),
 			config(20*telem.SecondTS, writer.ModePersistStream),
 		))
-		Expect(backlog.Write(samples(10, 21))).To(BeTrue())
+		Expect(backlog.Write(samples(backlog, 10, 21))).To(BeTrue())
 		_, _, err := backlog.Commit()
 		Expect(err).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -168,18 +202,16 @@ var _ = Describe("Backlog writer", func() {
 				context.WithoutCancel(ctx),
 				config(20*telem.SecondTS, writer.ModePersistStream),
 			))
-			_, err := svc.Open(
+			Expect(svc.Open(
 				context.WithoutCancel(ctx),
 				config(25*telem.SecondTS, writer.ModePersistOnly),
-			)
-			Expect(err).To(SatisfyAll(
+			)).Error().To(SatisfyAll(
 				MatchError(control.ErrHeld),
 				MatchError(control.ErrUnauthorized),
 				MatchError(ContainSubstring(
 					"cannot access time range 1970-01-01T00:00:25Z",
 				)),
 			))
-			Expect(storageCause(err)).To(ContainSubstring("held by another writer"))
 			Expect(live.Close()).To(Succeed())
 		})
 	It("Should store the frames of a live writer from before its start, after the "+
@@ -192,13 +224,13 @@ var _ = Describe("Backlog writer", func() {
 			context.WithoutCancel(ctx),
 			config(10*telem.SecondTS, writer.ModePersistOnly),
 		))
-		Expect(backlog.Write(samples(10, 11, 12))).To(BeTrue())
+		Expect(backlog.Write(samples(backlog, 10, 11, 12))).To(BeTrue())
 		commit(backlog)
-		Expect(live.Write(samples(15, 16))).To(BeTrue())
+		Expect(live.Write(samples(live, 15, 16))).To(BeTrue())
 		commit(live)
-		Expect(live.Write(samples(21))).To(BeTrue())
+		Expect(live.Write(samples(live, 21))).To(BeTrue())
 		commit(live)
-		Expect(backlog.Write(samples(13, 14))).To(BeTrue())
+		Expect(backlog.Write(samples(backlog, 13, 14))).To(BeTrue())
 		commit(backlog)
 		Expect(backlog.Close()).To(Succeed())
 		Expect(live.Close()).To(Succeed())

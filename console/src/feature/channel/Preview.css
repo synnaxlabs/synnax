@@ -1,0 +1,28 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The height follows the pane and never what the channel holds, so every channel has its
+   plot in one place. A line closes the plot off from the facts. */
+.console-channel-preview {
+    flex-shrink: 0;
+    height: max(26rem, 44%);
+    border-bottom: var(--pluto-border-width) solid var(--console-palette-line-color);
+}
+
+/* The pane under the list is wide and short, so the facts go beside the plot. */
+@container palette (width < 140rem) {
+    .console-channel-preview {
+        width: 50%;
+        height: auto;
+        border-right: var(--pluto-border-width) solid var(--console-palette-line-color);
+        border-bottom: none;
+    }
+}

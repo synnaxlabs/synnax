@@ -14,6 +14,7 @@ package server
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 )
@@ -126,38 +127,8 @@ type SignAndEncryptSecurity = versions.SignAndEncryptSecurity
 // Connection holds the settings that the Driver connects to a server with.
 type Connection = versions.Connection
 
-// Read binds a node, or a member of its structure value, to a channel.
-type Read = versions.Read
-
-// Write binds a node to the channel that commands it.
-type Write = versions.Write
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
-
-// Unresolved is a binding whose node ID names its namespace by index, as
-// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
-// it connects to the server.
-type Unresolved = versions.Unresolved
-
-// UnresolvedVariant is implemented by every Unresolved variant.
-type UnresolvedVariant = versions.UnresolvedVariant
-
-// UnresolvedType is the "kind" value that selects a variant of Unresolved.
-type UnresolvedType = versions.UnresolvedType
-
-const (
-	// ReadUnresolvedType is a read binding.
-	ReadUnresolvedType UnresolvedType = versions.ReadUnresolvedType
-	// WriteUnresolvedType is a write binding.
-	WriteUnresolvedType UnresolvedType = versions.WriteUnresolvedType
-)
-
-// ReadUnresolved is a read binding.
-type ReadUnresolved = versions.ReadUnresolved
-
-// WriteUnresolved is a write binding.
-type WriteUnresolved = versions.WriteUnresolved
 
 // Status is the connection status of a server.
 type Status = versions.Status
@@ -183,4 +154,6 @@ type Where struct {
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the servers in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the servers in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

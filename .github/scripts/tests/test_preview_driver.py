@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "preview_driver.sh"
 
@@ -60,14 +60,13 @@ class Checkout:
         (path / "cache").touch()
         self.output = path / "output"
         self.output.touch()
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "GITHUB_OUTPUT": str(self.output),
-            "GITHUB_HEAD_SHA": "abc",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            GITHUB_OUTPUT=str(self.output),
+            GITHUB_HEAD_SHA="abc",
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+        )
 
     def run(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

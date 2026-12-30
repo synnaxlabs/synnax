@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
+import type { channel, schematic, text } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
 
@@ -23,7 +23,10 @@ type Config = NonNullable<schematic.New["nodes"]>[number]["config"];
 /** Symbols draw this much larger than their default size, to read on camera. */
 const SCALE = 1.4;
 
-const label = (text: string) => ({ label: text, level: "h5" as const });
+const label = (text: string): { text: string; textStyle: text.Ref } => ({
+  text,
+  textStyle: { type: "fixed", size: 14, weight: 450 },
+});
 
 /**
  * feed draws the TPC stand's pressurant feed: the supply bottle, the Gas Booster ISO
@@ -40,12 +43,12 @@ const feed = (key: (name: string) => channel.Key): schematic.New => {
     levelHidden: true,
   };
   const value = (text: string, ch: string, units: string, inlineSize = 90): Config => ({
-    variant: "value",
+    variant: "readout",
     label: label(text),
     channel: key(ch),
     units,
     strokeColor: FIXED_PURPLE,
-    level: "h4",
+    textStyle: { type: "fixed", size: 16, weight: 400 },
     inlineSize,
   });
   const valve = (
@@ -204,7 +207,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     await session.click(change, { text: true });
     const group = drawer
-      .locator(".lyra-tabs__tab")
+      .locator(".console-schematic__symbols-groups-item")
       .filter({ hasText: "Valves" })
       .first();
     await session.waitFor(group);

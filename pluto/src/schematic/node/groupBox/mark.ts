@@ -65,7 +65,6 @@ export interface MarkShape {
   d: string;
   fill?: string;
   stroke?: string;
-  /** width is the width of the stroke. */
   width?: number;
   /** cap is the cap of the stroke, butt when absent. */
   cap?: "round";

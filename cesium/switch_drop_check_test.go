@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"path"
 	"reflect"
 	"runtime"
 	"strings"
@@ -22,35 +21,14 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
-
-// holdDirSyncFS holds each sync of the directory dir of the file system that it wraps
-// with h.
-type holdDirSyncFS struct {
-	xfs.FS
-	dir string
-	h   *syncHold
-}
-
-func (f holdDirSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || path.Clean(name) != "." {
-		return sub, err
-	}
-	return holdDirSyncFS{FS: sub, dir: f.dir, h: f.h}, nil
-}
-
-func (f holdDirSyncFS) SyncDir(name string) error {
-	if path.Clean(name) == f.dir {
-		f.h.wait()
-	}
-	return f.FS.SyncDir(name)
-}
 
 // stateStepHold is an executor that holds each step of the owner of the state from its
 // arm until its release, and runs every other function at once.
@@ -80,12 +58,8 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 		var (
 			idx, data = cesium.ChannelKey(1), cesium.ChannelKey(2)
 			mem       = xfs.NewMem()
-			frames    = &holdFS{FS: mem}
-			dirSync   = &syncHold{
-				held:    make(chan struct{}),
-				release: make(chan struct{}),
-			}
-			steps = &stateStepHold{
+			disk      = fstestutil.Intercept(mem)
+			steps     = &stateStepHold{
 				held:    make(chan struct{}),
 				release: make(chan struct{}),
 			}
@@ -97,8 +71,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 		open := func(fs xfs.FS, opts ...cesium.Option) (*cesium.DB, func() error) {
 			GinkgoHelper()
 			db := MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithClock(clock),
 			}, opts...)...))
@@ -107,10 +80,11 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 				return errors.Join(stop(), db.Close(ctx))
 			})
 			DeferCleanup(func() { Expect(shut()).To(Succeed()) })
+			awaitSwitchArmed(clock)
 			return db, shut
 		}
 		db, shut := open(
-			holdDirSyncFS{FS: frames, dir: channelKeyToPath(data), h: dirSync},
+			disk,
 			cesium.WithExecutor(steps.exec),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
@@ -118,43 +92,32 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 				reported = append(reported, err)
 			}),
 		)
-		releaseDir := sync.OnceFunc(func() { close(dirSync.release) })
 		releaseSteps := sync.OnceFunc(func() { close(steps.release) })
-		DeferCleanup(func() {
-			releaseDir()
-			releaseSteps()
-			frames.unhold()
-		})
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		DeferCleanup(releaseSteps)
+		Expect(commitOn(
+			ctx, db, idx, telem.SecondTS,
+			testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[int64](1, 2, 3),
+				},
+			),
 		)).To(Succeed())
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{idx, data},
-			Clock:    idx,
-			Start:    telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{idx, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-				telem.NewSeriesV[int64](1, 2, 3),
-			},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
 
 		// The removal of data asks the state for the claims, then waits in the sync of
 		// the directory, before it logs the Drop.
-		dirSync.armed.Store(true)
+		dirSync := disk.Hold(func(c *fstestutil.Call) bool {
+			return c.Op == fstestutil.OpSyncDir && c.Path == channelKeyToPath(data)
+		})
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Eventually(dirSync.held).Should(BeClosed())
+		Eventually(dirSync.Held).Should(BeClosed())
 
 		// The log switches to log 2 while the state waits to take the switch.
 		var drop log.Entry
 		drop.Add(&log.Drop{Key: data})
-		frames.hold(drop.Bytes())
+		held := disk.Hold(logWriteOf(drop.Bytes()))
 		steps.armed.Store(true)
 		clock.Advance(25 * time.Hour)
 		Eventually(steps.held).Should(BeClosed())
@@ -162,10 +125,10 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 			Should(BeTrue())
 
 		// The log takes the Drop into log 2, and only then the state takes the switch.
-		releaseDir()
-		Eventually(frames.waiting).Should(Receive())
+		dirSync.Release()
+		Eventually(held.Held).Should(BeClosed())
 		releaseSteps()
-		frames.unhold()
+		held.Release()
 		Eventually(func() (bool, error) {
 			mu.Lock()
 			defer mu.Unlock()

@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice } from "@reduxjs/toolkit";
+import { useSelector } from "react-redux";
 
 import { beginSwap, endSwap, hydrate, storeUnavailable } from "@/session/persist/state";
-import { Select } from "@/session/select";
 
 export const SLICE_NAME = "persist";
 
@@ -60,10 +60,10 @@ export const { reducer } = slice;
 export const selectSwapping = (state: StoreState): boolean =>
   state[SLICE_NAME].swapping;
 
-export const useSelectSwapping = (): boolean => Select.useMemo(selectSwapping, []);
+export const useSelectSwapping = (): boolean => useSelector(selectSwapping);
 
 const selectStoreUnavailable = (state: StoreState): boolean =>
   state[SLICE_NAME].storeUnavailable;
 
 export const useSelectStoreUnavailable = (): boolean =>
-  Select.useMemo(selectStoreUnavailable, []);
+  useSelector(selectStoreUnavailable);

@@ -11,10 +11,12 @@
   with no label, and a placeholder that names the object ("Channel name"). It sits 24 px
   (4 rem) above the other fields.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
-  edge holds only Back, a mode switch ("Create more"), or a status summary. Under a
-  body, the footer lines up with the content edge of the body: a leading summary starts
-  on it, with its description under its message, not centered, and the last button ends
-  on it.
+  edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
+  that creates an item, a text button that imports the item instead (Import folder in
+  Create folder, Import symbol in the editor of a new symbol). A dialog that deletes for
+  good says "This cannot be undone." there. Under a body, the footer lines up with the
+  content edge of the body: a leading summary starts on it, with its description under
+  its message, not centered, and the last button ends on it.
 - A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
   exception: a gray step 6 divider sits above the bar and above the footer, so the side
   list ends on a line. Its hint sits under each pane title, above the values it
@@ -25,6 +27,47 @@
   (`PlatformDevice.ConnectFrame`), so the modal keeps its size between steps.
 - A confirmation is narrow. Its title names the action and the object ("Delete
   channel"), its body states the result once, and its button is the verb ("Delete").
+
+## Dialogs of cards
+
+A large dialog whose parts work on each other, such as Delete data, Retention rule,
+Download data, and Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
+
+- One card for each question or answer: the channels, the time, what the delete takes.
+  The control of a value and the picture of it share a card, such as the time fields and
+  the timeline. No divider crosses the dialog; a card can hold one under its controls.
+- A card has a 1 px gray step 5 border, the large radius, and the l1 fill. The gaps
+  between the cards are equal, 12 px (2 rem), and the outer cards line up with the
+  header and the footer.
+- The channels, or the form, stand at the side, over the full height. The rest stacks
+  beside them, and the result comes last, above the button.
+- Below 900 px, the cards stack, and the body scrolls. The footer stays.
+- Delete data and Download data set the time in the same way: fields above a timeline of
+  the saved data. Red shows what a delete takes, and blue shows what a file holds.
+- Download data opens on the last hour that has saved data, with its real dates. From a
+  range or a plot, it opens on that time.
+- Several ranges show by name, each with a button that leaves it out. The other ranges
+  on the timeline fade, and a Shift click adds one.
+
+## Choosing many channels
+
+`Channel.Chooser` is the list for a dialog or a task that acts on many channels at once,
+such as Delete data, Download data, and a Sift stream task. In a form it is
+`Channel.ChooserField`. A plot, a table cell, or a task field that takes a few channels
+keeps the select.
+
+- The channels sit in their folders, with a checkbox on each line. The first line takes
+  everything shown: "All channels", "12 matches", or "Selected".
+- A folder with some channels chosen shows the minus mark and "2 of 16". Its checkbox
+  takes the rest, and a second click clears them. A click on its line opens it.
+- Enter in the search adds every match to the choice. A pasted list searches for each
+  name and gives the ones with no channel under "Not found". `*` stands for any text.
+- A Shift click takes every line from the last one clicked.
+- The foot shows the count, a button that clears the choice, and "Show selected". A line
+  keeps its place when its check goes, so a wrong click is easy to undo.
+- Chosen channels that are not in the list show as a count at the top, with "Remove".
+- A user who cannot edit sees only the chosen channels, with no checkboxes.
+- A dialog about disk space shows the size of each line and sorts by name or by size.
 
 ## Forms
 
@@ -37,13 +80,13 @@
 - A checkbox in a form has its label above it or in the label column, like every other
   field. Its box starts at the edge of the label.
 - When flags pick one of a few kinds, show one button selector with an icon per kind,
-  never a checkbox per flag. The Create channel dialog uses Data, Index, and Virtual.
+  never a checkbox per flag. The Create channel dialog uses Data and Virtual.
 - Flags that depend on each other, such as TLS and CNSA 2.0, are one select of the modes
   they make, never a checkbox that shows another. The Connect a Core dialog has
   Security: None, TLS, and TLS (CNSA 2.0). A select of a few modes hides its search, and
   its trigger fits the longest value, so the row does not move when the value changes.
 - A label is a noun phrase in sentence case. It is never a question, and it never
-  changes with state: "Index channel", not "Is index".
+  changes with state: "Virtual channel", not "Is virtual".
 - An error message is a sentence about its field ("Name is required"), never a raw
   schema message.
 - A placeholder shows what an empty field gets: the default of an optional field
@@ -62,7 +105,9 @@
 - A number or a duration field is 144 px (24 rem) wide wherever it sits. A form can set
   another width when its values need one.
 - A port field is as wide as its top value, 65535, and the input padding
-  (`Address.PortInput`). It takes only whole numbers from 1 to 65535.
+  (`Address.PortInput`). It takes whole numbers from 1 to 65535. A port where 0 means
+  any port (`any`), such as the local port of a UDP socket, also takes 0 and shows it
+  empty.
 - A row of three fits the dialog with no overflow into its padding, so its labels are
   short ("Channel lifetime", not "Secure channel lifetime").
 - Two text fields on one line, such as a username and a password, are equally wide. The
@@ -82,7 +127,9 @@
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field in a row, or beside another field, has no help text. Its control shows the
   error, and the message shows on hover. A control with a border gets a red border. A
-  control with no border, such as a text select or a button group, gets red text.
+  control with no border, such as a text select or a button group, gets red text. But a
+  row that creates a record, such as a secret, shows its errors under its fields; grid
+  cells and field rows in dialogs keep the hover.
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
   (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
   starts at the first control.
@@ -148,7 +195,8 @@ bound, a log precision, or the line plot X channel.
   frees it, the cell shows the stored value again. A pasted item with such a value saves
   with a free value, and its cell shows the value it repeats, marked.
 - Paste keeps the values that parse. A cell whose text does not parse keeps its value
-  and shows the error until an edit. A first row in which no number or boolean parses is
-  a heading, and paste drops it. A single value pasted into a text cell goes to that
-  cell. Into a checkbox, a custom cell, or a cell whose column has its own reader, it
-  parses like a block. Elsewhere, such as on a select, paste ignores it.
+  and shows the error until an edit. A blank number or boolean cell does not parse. A
+  first row with words in its number or boolean cells, and none that parse, is a
+  heading, and paste drops it. A single value pasted into a text cell goes to that cell.
+  Into a checkbox, a custom cell, or a cell whose column has its own reader, it parses
+  like a block. Elsewhere, such as on a select, paste ignores it.

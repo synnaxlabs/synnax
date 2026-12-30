@@ -27,6 +27,7 @@ _DATA_TYPES: dict[int, DataType] = {
     DataTypeCode.bytes: DataType.BYTES,
     DataTypeCode.json: DataType.JSON,
     DataTypeCode.boolean: DataType.BOOLEAN,
+    DataTypeCode.video: DataType.VIDEO,
 }
 
 _CODES: dict[DataType, DataTypeCode] = {

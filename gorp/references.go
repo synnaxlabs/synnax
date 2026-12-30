@@ -27,6 +27,8 @@ type ReferenceInfo struct {
 	Kind LinkKind
 	// Retargets is true when Table.Retarget can move the reference's holders.
 	Retargets bool
+	// Owner is true when each target owns its holders (KeyReferenceConfig.Owner).
+	Owner bool
 }
 
 // References returns each reference that points at the table named table, in the order
@@ -40,6 +42,7 @@ func (db *DB) References(table string) []ReferenceInfo {
 			OnDelete:  r.onDeletePolicy(),
 			Kind:      r.linkKind(),
 			Retargets: r.canRetarget(),
+			Owner:     r.ownerReference(),
 		}
 	}
 	return out

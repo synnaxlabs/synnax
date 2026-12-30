@@ -144,6 +144,83 @@ TEST_F(ScopeTest, LeavesAScopeWithNoLabelOutOfThePath) {
     EXPECT_EQ(this->reports.back(), (std::vector<Path>{{"first"}}));
 }
 
+/// @brief holds holder, a triggered stage with the node gate and gated scopes. The
+/// truthy output of gate starts each of those scopes.
+class StageScopeTest : public SchedulerTest {
+protected:
+    std::vector<std::vector<Path>> reports;
+    MockNode *gate = nullptr;
+    std::unique_ptr<Scheduler> sched;
+
+    /// @brief returns a gated scope with no member, where the label is the key.
+    static ir::Scope labeled(const std::string &key) {
+        auto scope = parallel_scope(key, {});
+        scope.label = key;
+        return scope;
+    }
+
+    /// @brief builds the scheduler of a program whose only top-level scope is holder,
+    /// which holds members.
+    void start(std::vector<ir::Scope> members) {
+        this->mock("trigger", {true});
+        this->gate = &this->mock("gate");
+        this->gate->on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
+        std::vector<ir::Member> scopes;
+        for (auto &member: members) {
+            member.activations = {
+                {.on = ir::Handle{"gate", "output"}, .kind = ir::EdgeKind::Conditional}
+            };
+            scopes.push_back(ir::scope_member(std::move(member)));
+        }
+        auto holder = parallel_scope(
+            "holder",
+            {stratum_of({ir::node_member("gate")}), stratum_of(std::move(scopes))}
+        );
+        holder.label = "holder";
+        holder.activations = {
+            {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
+        };
+        this->sched = std::make_unique<Scheduler>(
+            program_of(
+                {ir_node("trigger", {"output"}), ir_node("gate", {"output"})},
+                {},
+                root_scope(
+                    {ir::node_member("trigger"), ir::scope_member(std::move(holder))}
+                )
+            ),
+            this->nodes,
+            noop_handler,
+            [this](const std::vector<Path> &paths) { this->reports.push_back(paths); }
+        );
+    }
+
+    void tick() { this->sched->next(testutil::tick(x::telem::MILLISECOND)); }
+};
+
+/// @brief it should report a path for each active scope in a stage.
+TEST_F(StageScopeTest, ReportsAPathForEachActiveScopeInAStage) {
+    this->start({labeled("first"), labeled("second")});
+    this->tick();
+    this->gate->set_truthy(0);
+    this->tick();
+    EXPECT_EQ(
+        this->reports,
+        (std::vector<std::vector<Path>>{
+            {{"holder"}},
+            {{"holder", "first"}, {"holder", "second"}},
+        })
+    );
+}
+
+/// @brief it should leave a scope with no label in a stage out of the paths.
+TEST_F(StageScopeTest, LeavesAScopeWithNoLabelInAStageOutOfThePaths) {
+    this->start({parallel_scope("first", {})});
+    this->tick();
+    this->gate->set_truthy(0);
+    this->tick();
+    EXPECT_EQ(this->reports, (std::vector<std::vector<Path>>{{{"holder"}}}));
+}
+
 /// @brief it should not report a program with no top-level scope.
 TEST_F(SchedulerTest, DoesNotReportAProgramWithNoTopLevelScope) {
     mock("A");
