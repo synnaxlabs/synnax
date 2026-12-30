@@ -93,7 +93,7 @@ export interface ServeOIDCParams {
   /** The type of the validation error that every link is refused with. */
   linkRefusal?: string;
   invites?: LocalInvite[];
-  /** The type of the auth error that every provider login and redeem is refused with. */
+  /** The type of the auth error that refuses every provider login and redeem. */
   loginRefusal?: string;
   /** Refuses every invite code, as for an unknown, expired, or used one. */
   inviteRefused?: boolean;

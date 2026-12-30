@@ -97,8 +97,8 @@ export class UnfinishedLoginError extends errors.createTyped(
 export class RefusedLoginError extends errors.createTyped("console.oidc.refused") {}
 
 /**
- * @returns why the provider or the Core refused a provider login, and what to do now, or
- * undefined for any other error.
+ * @returns why the provider or the Core refused a provider login, and what to do now.
+ * Undefined for any other error.
  */
 export const providerRefusal = (error: unknown): string | undefined => {
   if (RefusedLoginError.matches(error))

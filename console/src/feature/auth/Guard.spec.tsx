@@ -370,7 +370,7 @@ describe("auth guard", () => {
       returnFromProvider("/?error=access_denied&error_description=Denied&state=state");
       const { unfinished } = await renderReturn(server);
       await waitFor(() =>
-        expect(unfinished()).toMatchObject({ variant: "info", description: "Denied" }),
+        expect(unfinished()).toMatchObject({ variant: "info", description: "Denied." }),
       );
     });
 
