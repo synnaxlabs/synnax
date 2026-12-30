@@ -204,10 +204,11 @@ var _ = Describe("Create", func() {
 			clock := newClock()
 			svc := newService(authSvc, clock)
 			attempt := func() error {
-				_, err := svc.Create(
+				res, err := svc.Create(
 					requestCtx(ctx),
 					session.CreateRequest{Proof: passwordProof(username, "wrong")},
 				)
+				Expect(res).To(BeZero())
 				return err
 			}
 			for range 3 {
@@ -232,7 +233,7 @@ var _ = Describe("Create", func() {
 			Expect(svc.Create(
 				requestCtx(ctx),
 				session.CreateRequest{Proof: keyProof("syk_wrong")},
-			)).Error().To(HaveOccurred())
+			)).Error().To(MatchError(auth.ErrInvalidCredentials))
 		}
 	})
 	It("Should reject a proof with no method", func(ctx SpecContext) {

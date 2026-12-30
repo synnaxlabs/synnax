@@ -260,10 +260,11 @@ var _ = Describe("Set", func() {
 		clock := newClock()
 		svc := newService(authSvc, clock)
 		attempt := func() error {
-			_, err := svc.PrepareSet(authed(ctx, bobToken), apipassword.SetRequest{
+			hash, err := svc.PrepareSet(authed(ctx, bobToken), apipassword.SetRequest{
 				Password:        "the-new-password",
 				CurrentPassword: "wrong",
 			})
+			Expect(hash).To(BeZero())
 			return err
 		}
 		for range 3 {

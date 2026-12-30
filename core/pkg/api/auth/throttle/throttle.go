@@ -13,15 +13,16 @@
 package throttle
 
 import (
+	"cmp"
 	"context"
 	"hash/maphash"
 	"net/netip"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -129,7 +130,8 @@ func (t *Throttle) Check(
 	check func() error,
 ) error {
 	start := t.clock.Now()
-	name := t.of(t.usernames, strings.ToLower(username))
+	// a name that the fold refuses matches only itself
+	name := t.of(t.usernames, cmp.Or(password.FoldUsername(username), username))
 	err := check()
 	if err == nil {
 		t.mu.Lock()

@@ -104,10 +104,16 @@ var _ = Describe("Throttle", func() {
 			0, 0, 0, time.Second, 2 * time.Second, 4 * time.Second, 4 * time.Second,
 		}))
 	})
-	It("Should count every letter case of a username as one", func(ctx SpecContext) {
-		failures(ctx, 3, "alice", local+":1")
-		Expect(fail(ctx, "ALICE", "10.0.0.2:1")).To(Equal(time.Second))
-	})
+	DescribeTable("Should count each spelling that logs in to one user as one",
+		func(ctx SpecContext, username, other string) {
+			failures(ctx, 3, username, local+":1")
+			Expect(fail(ctx, other, "10.0.0.2:1")).To(Equal(time.Second))
+		},
+		Entry("another letter case", "alice", "ALICE"),
+		Entry("full-width letters", "alice", "\uff41lice"),
+		Entry("a decomposed accent", "ren\u00e9", "rene\u0301"),
+		Entry("a name that no user can have", "not a name", "not a name"),
+	)
 	It("Should answer a correct password at once and clear the failures", func(
 		ctx SpecContext,
 	) {
