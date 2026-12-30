@@ -1035,7 +1035,8 @@ error.
 ## Naming and scoping
 
 **Global namespace**: All functions, sequences, and external channels must have unique
-names.
+names. A function can take the name of a built-in function, such as `write` or `select`,
+and then hides it.
 
 **Variable scoping**: Variables are function-scoped. Cannot shadow global names.
 
