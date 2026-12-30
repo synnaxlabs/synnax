@@ -826,6 +826,47 @@ TEST(ProcessorTest, RedirectToAnotherOriginDoesNotSendAPIKey) {
     EXPECT_TRUE(target->received_requests().empty());
 }
 
+/// @brief it should refuse a redirect to another origin before it connects, so a target
+/// that does not listen gives the same error.
+TEST(ProcessorTest, RedirectToAnotherOriginDoesNotConnect) {
+    auto target = serve({route("/")});
+    const auto target_url = target->base_url();
+    target.reset();
+    const auto server = serve({{
+        .path = "/old",
+        .status_code = 302,
+        .redirect_to = target_url + "/new",
+    }});
+
+    Processor proc;
+    const auto err = proc.execute(make_request(server->base_url(), "/old")).second;
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "refused redirect to " + target_url +
+            ", a different scheme, host, or port than " + server->base_url()
+    );
+}
+
+/// @brief it should refuse a redirect to another origin that it has an open connection
+/// to.
+TEST(ProcessorTest, RedirectToAnotherOriginDoesNotReuseConnection) {
+    const auto target = serve({route("/ok"), route("/new")});
+    const auto server = serve({{
+        .path = "/old",
+        .status_code = 302,
+        .redirect_to = target->base_url() + "/new",
+    }});
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(make_request(target->base_url(), "/ok")));
+    ASSERT_OCCURRED_AS_P(
+        proc.execute(make_request(server->base_url(), "/old")),
+        errors::CRITICAL_ERROR
+    );
+    EXPECT_EQ(target->received_requests().size(), 1);
+}
+
 /// @brief it should serve single and batch calls from many threads at once.
 TEST(ProcessorTest, ConcurrentExecuteFromManyThreads) {
     const auto server = serve({
