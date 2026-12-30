@@ -93,10 +93,15 @@ export interface CopySources {
   reads: CopyRead[];
 }
 
-const copySourcesIn = (
+/**
+ * @returns where a copy gets the values that the configs of the selected cells do not
+ * hold. It reads no cell when nothing is selected.
+ */
+export const copySourcesIn = (
   { rows }: table.Table,
   { editable, selected }: Omit<CopyParams, "key">,
 ): CopySources => {
+  if (selected.length === 0) return { drawn: [], reads: [] };
   const keys = new Set(selected);
   const isAllDrawn = isWhole(rows);
   const drawn: string[] = [];
