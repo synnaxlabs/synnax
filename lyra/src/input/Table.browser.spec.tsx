@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { xy } from "@synnaxlabs/x";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -1517,7 +1517,8 @@ describe("Input.Table", () => {
       };
       expect(inView()).toBe(true);
       cell("Raw", "40").focus();
-      expect(scroller.scrollTop).toBeGreaterThan(0);
+      // WebKit scrolls to a focused cell after the call returns.
+      await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0));
       expect(inView()).toBe(true);
       expect(cell("Raw", "40").getBoundingClientRect().bottom).toBeLessThanOrEqual(
         status.getBoundingClientRect().top,
