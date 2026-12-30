@@ -15,7 +15,8 @@ import {
   type user,
 } from "@synnaxlabs/client";
 import { Access, type Flux, Panel, Synnax } from "@synnaxlabs/pluto";
-import type { location } from "@synnaxlabs/x";
+import { type location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { useRef } from "react";
 
 import { useGetIconKey } from "@/platform/panel/tab";
 import { Session } from "@/session";
@@ -71,12 +72,16 @@ const focusedTabKey = (
   return panel.findTab(root, tab.key)?.key;
 };
 
+// The default time that macOS and Windows allow between the clicks of a double click.
+const DOUBLE_CLICK = TimeSpan.milliseconds(500);
+
 /**
  * Returns a callback that opens tabs in the scoped panel, the session-selected panel,
  * or a panel it creates when neither exists. A created panel takes the icon registered
  * for the type of the first tab. Every tab lands in one dispatch, so a batch is a
  * single request and a single undo entry. A placement splits once: the first tab takes
- * the new half and the rest join it.
+ * the new half and the rest join it. An open that lands on the tab in focus changes
+ * nothing on screen, so that tab flashes.
  */
 export const useOpenTabs = (): OpenTabs => {
   const dispatchSession = Session.useDispatch();
@@ -84,26 +89,32 @@ export const useOpenTabs = (): OpenTabs => {
   const selectTab = Session.Panel.useSelectTab();
   const parentPanelKey = Panel.useOptionalKey();
   const getSelected = Session.Panel.useGetSelected();
+  const getFocusedTab = Session.Panel.useGetFocusedTab();
+  const openedRef = useRef(TimeStamp.ZERO);
   const getSelectedProject = Session.Project.useGetSelected();
   const parentTabKey = Panel.useOptionalTabKey();
   const client = Synnax.use();
   const getIconKey = useGetIconKey();
   // insertIntoExisting adds the tabs to a panel that is already on the Core (the scoped
-  // parent or the selected panel), so a remote dispatch is correct.
+  // parent or the selected panel), so a remote dispatch is correct. It returns the tab
+  // that the open landed on when the panel already had that tab.
   const insertIntoExisting = (
     panelKey: panel.Key,
     params: panel.NewTab[],
     options?: OpenTabOptions,
-  ) => {
+  ): panel.TabKey | undefined => {
     const current = client?.panels.watch(panelKey).getCached();
     if (!query.isLive(current))
       throw new NotFoundError(`Panel with key ${panelKey} not found`);
     const { singleton, placement, focus } = options ?? {};
     const existing = focus == null ? undefined : panel.tabs(current.root).find(focus);
-    if (existing != null) return selectTab(existing.key, panelKey);
+    if (existing != null) {
+      selectTab(existing.key, panelKey);
+      return existing.key;
+    }
     const tabs = params.map((p): panel.Tab => panel.tabZ.parse({ ...p }));
     const last = tabs.at(-1);
-    if (last == null) return;
+    if (last == null) return undefined;
     // A keyless tab opens beside the current one. A keyed one is a reopen, so it
     // carries no placement and keeps wherever it already sits.
     const besideCurrent =
@@ -119,9 +130,12 @@ export const useOpenTabs = (): OpenTabs => {
       }),
     });
     const applied = client?.panels.watch(panelKey).getCached();
-    if (!query.isLive(applied)) return;
+    if (!query.isLive(applied)) return undefined;
     const focused = focusedTabKey(applied.root, last, singleton);
-    if (focused != null) selectTab(focused, panelKey);
+    if (focused == null) return undefined;
+    selectTab(focused, panelKey);
+    // The requested key means a new tab, or new content in the tab that has the key.
+    return focused === last.key ? undefined : focused;
   };
   const { update: createPanel } = Panel.useCreate({
     afterOptimistic: ({
@@ -174,6 +188,8 @@ export const useOpenTabs = (): OpenTabs => {
   };
   return (params: panel.NewTab[], options?: OpenTabOptions) => {
     if (params.length === 0) return;
+    const repeated = TimeStamp.since(openedRef.current).lessThan(DOUBLE_CLICK);
+    openedRef.current = TimeStamp.now();
     const draft = options?.draft;
     const owner = draft != null ? getUser() : undefined;
     const panelKey =
@@ -181,8 +197,14 @@ export const useOpenTabs = (): OpenTabs => {
         ? findDraft(owner, params, options?.singleton)
         : (parentPanelKey ?? getSelected());
     if (panelKey != null) {
+      const inFocus = panelKey === getSelected() ? getFocusedTab(panelKey) : undefined;
       if (owner != null) dispatchSession(Session.Panel.select({ key: panelKey }));
-      return insertIntoExisting(panelKey, params, options);
+      const existing = insertIntoExisting(panelKey, params, options);
+      // A double click on a control that opens on one click opens twice. The first open
+      // already changed the page or flashed the tab.
+      if (existing != null && existing === inFocus && !repeated)
+        dispatchSession(Session.Panel.flashTab({ tabKey: existing }));
+      return;
     }
     // No panel to insert into: seed the tabs into the new panel's initial root so the
     // create persists them in a single request. This avoids a second remote dispatch

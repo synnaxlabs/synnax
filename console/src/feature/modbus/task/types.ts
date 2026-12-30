@@ -53,7 +53,7 @@ export const isStringReadChannel = (channel: Channel): channel is StringReadChan
   "length" in channel;
 
 /** @returns the data type of the samples a channel reads, or undefined for a bit. */
-export const readDataType = (channel: ReadChannel): string | undefined => {
+const readDataType = (channel: ReadChannel): string | undefined => {
   if (isStringReadChannel(channel)) return DataType.STRING.toString();
   if (isVariableDensityReadChannel(channel)) return channel.dataType;
   return undefined;
