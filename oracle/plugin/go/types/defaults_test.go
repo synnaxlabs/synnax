@@ -640,6 +640,51 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should allocate an optional component before setting it", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Inner struct {
+					v int32
+				}
+
+				Axis struct {
+					tick  int32?
+					inner Inner?
+				}
+
+				Axes struct {
+					x1 Axis = { tick = 5, inner = { v = 3 } }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (a *Axes) SetDefaults() {\n" +
+					"\t{\n\t\tvar v0 *int32\n\t\tv0 = new(int32(5))\n" +
+					"\t\ta.X1.Tick = v0\n\t}\n" +
+					"\t{\n\t\tvar v0 *Inner\n\t\tv0 = &Inner{}\n\t\tv0.V = 3\n" +
+					"\t\ta.X1.Inner = v0\n\t}\n}",
+			)
+		})
+
+		It("Should allocate an optional fixed-size array component", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Axis struct {
+					pts int32[2]?
+				}
+
+				Axes struct {
+					x1 Axis = { pts = [1, 2] }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var v0 *[2]int32\n\t\tv0 = &[2]int32{1, 2}\n\t\ta.X1.Pts = v0",
+			).ToBeValidGoSource()
+		})
+
 		It("Should ignore an all-zero struct default", func() {
 			source := `
 				@go output "core/pkg/service/x"
@@ -3566,7 +3611,7 @@ var _ = Describe("Decode-time default generation", func() {
 				x int32
 				y int32
 			}
-			Parent struct { pos XY = { x = 5 } }
+			Parent struct { pos XY = { x = 5, y = 0 } }
 			Child struct extends Parent { pos XY = { x = 0, y = 3 } }
 		`
 			resp := MustGenerate(source, "x", loader, goPlugin)

@@ -10682,6 +10682,231 @@ TEST(ForwarderTest, GoesOnWithNoSpoolAfterFramesThatAreTooLarge) {
     }
 }
 
+/// @brief adds channels 1 to 4 to fr, each with samples samples. Channels 1 and 2 are
+/// time group 0, and channels 3 and 4 are groups 1 and 2. The time of a group is its
+/// position plus 1.
+void fill_three_groups(x::telem::Frame &fr, const size_t samples) {
+    for (const synnax::channel::Key key: {1, 2, 3, 4})
+        fr.emplace(
+            key,
+            x::telem::Series(std::vector<float>(samples, static_cast<float>(key)))
+        );
+    for (std::uint32_t group = 0; group < 3; group++)
+        fr.emplace_time(group, x::telem::Series(x::telem::Timestamp(group + 1)));
+}
+
+/// @returns a new frame that fill_three_groups filled.
+x::telem::Frame three_groups(const size_t samples) {
+    x::telem::Frame fr(4);
+    fill_three_groups(fr, samples);
+    return fr;
+}
+
+/// @brief the config of a writer of three_groups.
+const synnax::framer::WriterConfig THREE_GROUPS{
+    .channels = {1, 2, 3, 4},
+    .time_groups = {{1, 2}, {3}, {4}},
+};
+
+/// @brief it should split a frame over the limit between its time groups, with as many
+/// whole groups in each frame as fit, and the time of each group in its frame.
+TEST(ForwarderTest, SplitsAFrameOverTheLimitBetweenItsTimeGroups) {
+    using Channels = std::vector<std::vector<synnax::channel::Key>>;
+    struct Case {
+        std::string name;
+        /// @brief the limit less the bytes of the samples that it has room for.
+        size_t samples;
+        Channels want;
+    };
+    // Each channel holds 1,000 samples of 4 bytes.
+    const std::vector<Case> cases{
+        {"every group fits", 4, {{1, 2, 3, 4}}},
+        {"two groups fit", 3, {{1, 2, 3}, {4}}},
+        {"one group fits", 2, {{1, 2}, {3, 4}}},
+        {"the first group does not fit", 1, {{1, 2}, {3}, {4}}},
+    };
+    for (const auto &c: cases) {
+        SCOPED_TRACE(c.name);
+        const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+        const auto
+            server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+                writes
+            );
+        Forwarder forwarder(
+            server,
+            THREE_GROUPS,
+            {.max_frame_size = c.samples * 4000 + 2000}
+        );
+        ASSERT_NIL(forwarder.write(three_groups(1000)));
+        ASSERT_NIL(forwarder.close());
+        EXPECT_EQ(forwarder.dropped().total(), 0);
+        Channels got;
+        for (const auto &fr: writes->snapshot()) {
+            got.push_back(*fr.channels);
+            for (const auto &[key, series]: fr) {
+                EXPECT_EQ(series.size(), 1000);
+                EXPECT_EQ(series.at<float>(0), static_cast<float>(key));
+                const std::uint32_t group = key < 3 ? 0 : key - 2;
+                const auto *time = fr.time(group);
+                ASSERT_NE(time, nullptr);
+                EXPECT_EQ(time->at<std::int64_t>(0), group + 1);
+            }
+            size_t groups = 0;
+            for (std::uint32_t group = 0; group < 3; group++)
+                if (fr.time(group) != nullptr) groups++;
+            EXPECT_EQ(fr.times->size(), groups);
+        }
+        EXPECT_EQ(got, c.want);
+    }
+}
+
+/// @brief writes fr to a new forwarder that splits it into single groups.
+/// @returns the channels and the time positions of each frame that the Core got.
+std::vector<std::pair<std::vector<synnax::channel::Key>, std::vector<std::uint32_t>>>
+split_write(x::telem::Frame &fr) {
+    const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        writes
+    );
+    Forwarder forwarder(server, THREE_GROUPS, {.max_frame_size = 1});
+    EXPECT_NIL(forwarder.write(fr));
+    EXPECT_NIL(forwarder.close());
+    EXPECT_EQ(forwarder.dropped().total(), 0);
+    std::vector<
+        std::pair<std::vector<synnax::channel::Key>, std::vector<std::uint32_t>>>
+        got;
+    for (const auto &w: writes->snapshot()) {
+        std::vector<std::uint32_t> times;
+        if (w.times != nullptr)
+            for (const auto &t: *w.times)
+                times.push_back(t.group);
+        got.emplace_back(*w.channels, times);
+    }
+    return got;
+}
+
+/// @brief it should leave only the groups that it did not take in a frame when a Core
+/// error stops it in the middle of a split, so a later writer loses and repeats none.
+/// The frame should then keep its group times when the caller fills it again.
+TEST(ForwarderTest, LeavesTheGroupsItDidNotTakeWhenItStopsInASplit) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto fr = three_groups(1);
+    {
+        // The write reads the clock when the first group in the queue paces the second.
+        Forwarder *stopping = nullptr;
+        const auto writer = std::this_thread::get_id();
+        Forwarder forwarder(
+            server,
+            THREE_GROUPS,
+            {.max_frame_size = 1, .clock = [&stopping, &server, writer] {
+                 if (std::this_thread::get_id() == writer && stopping != nullptr) {
+                     server->await_started(1);
+                     server->lose(x::errors::NOT_SUPPORTED);
+                     while (stopping->retry())
+                         std::this_thread::yield();
+                     stopping = nullptr;
+                 }
+                 return std::chrono::steady_clock::now();
+             }}
+        );
+        ASSERT_NIL(forwarder.opened());
+        stopping = &forwarder;
+        ASSERT_OCCURRED_AS(forwarder.write(fr), x::errors::NOT_SUPPORTED);
+        ASSERT_EQ(stopping, nullptr);
+        ASSERT_OCCURRED_AS(forwarder.close(), x::errors::NOT_SUPPORTED);
+        EXPECT_EQ(forwarder.dropped().total(), 1);
+    }
+    using Got = decltype(split_write(fr));
+    auto left = fr.shallow_copy();
+    EXPECT_EQ(split_write(left), (Got{{{3}, {1}}, {{4}, {2}}}));
+    fr.clear();
+    fill_three_groups(fr, 1);
+    EXPECT_EQ(split_write(fr), (Got{{{1, 2}, {0}}, {{3}, {1}}, {{4}, {2}}}));
+}
+
+/// @brief it should leave no groups in a frame that it split and then dropped, so the
+/// frame keeps its group times when the caller fills it again.
+TEST(ForwarderTest, KeepsTheTimesOfAFrameFilledAgainAfterItDropsASplit) {
+    const auto server = factory(
+        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
+    );
+    Forwarder forwarder(
+        server,
+        THREE_GROUPS,
+        {.budget = std::make_shared<Budget>(1),
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .max_frame_size = 1}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    auto fr = three_groups(1);
+    ASSERT_NIL(forwarder.write(fr));
+    EXPECT_EQ(forwarder.dropped().full, 3);
+    fr.clear();
+    fill_three_groups(fr, 1);
+    using Got = decltype(split_write(fr));
+    EXPECT_EQ(split_write(fr), (Got{{{1, 2}, {0}}, {{3}, {1}}, {{4}, {2}}}));
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should send a frame over the limit whole when its writer has no time
+/// groups, as nothing tells which channels share a time.
+TEST(ForwarderTest, KeepsAFrameOverTheLimitWithNoTimeGroupsWhole) {
+    const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        writes
+    );
+    Forwarder forwarder(server, {.channels = {1, 2}}, {.max_frame_size = 1});
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(1.0f));
+    fr.emplace(2, x::telem::Series(2.0f));
+    ASSERT_NIL(forwarder.write(fr));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(writes->size(), 1);
+    EXPECT_EQ(writes->snapshot()[0].size(), 2);
+}
+
+/// @brief it should split the channels that the task held along with the frame, so the
+/// spool keeps only those when the Core goes away before it takes the frame.
+TEST_F(ForwarderSpoolTest, SpoolsOnlyTheHeldChannelsOfASplitFrame) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto fr = three_groups(1);
+    const auto held = [](const std::uint32_t key) { return key != 2 && key != 4; };
+    {
+        Forwarder forwarder(
+            server,
+            THREE_GROUPS,
+            {.spool = this->spool,
+             .segment_header =
+                 [] {
+                     return std::pair<spool::Header, x::errors::Error>{
+                         {
+                             .cluster = x::uuid::create(),
+                             .channels = {1, 2, 3, 4},
+                             .data_types = std::vector(4, x::telem::FLOAT32_T),
+                             .time_groups = {{1, 2}, {3}, {4}},
+                         },
+                         x::errors::NIL,
+                     };
+                 },
+             .max_frame_size = 1}
+        );
+        ASSERT_NIL(forwarder.opened());
+        ASSERT_NIL(forwarder.write(fr, {.checked = true, .kept = fr.keep(held)}));
+        server->await_started(1);
+        server->lose();
+        ASSERT_NIL(forwarder.close());
+        EXPECT_EQ(forwarder.dropped().total(), 0);
+    }
+    std::vector<std::vector<synnax::channel::Key>> got;
+    for (const auto key: this->spool->segments()) {
+        const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
+        while (const auto next = ASSERT_NIL_P(reader->read()))
+            got.push_back(*next->channels);
+    }
+    EXPECT_EQ(got, (std::vector<std::vector<synnax::channel::Key>>{{1}, {3}}));
+}
+
 /// @brief it should drop only the frames that are too large for the Core from a run of
 /// frames that lack channels, which go to the Core together.
 TEST(ForwarderTest, DropsOnlyTheTooLargeFramesOfARunThatLacksChannels) {

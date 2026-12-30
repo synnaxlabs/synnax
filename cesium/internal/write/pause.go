@@ -465,13 +465,10 @@ func (w *groupWriter) pauseGroup(keys []*groupKey) opening {
 		Holder:     w.adapt.holder,
 	}
 	for _, lk := range keys {
-		moved := &groupKey{ch: lk.ch, code: lk.code}
+		moved := &groupKey{ch: lk.ch, code: lk.code, unit: lk.unit}
 		p.byKey[lk.ch.Key] = moved
 		p.keys = append(p.keys, moved)
-		cfg.Keys = append(cfg.Keys, state.WriterKey{
-			Key:      lk.ch.Key,
-			DataType: uint8(lk.code),
-		})
+		cfg.Keys = append(cfg.Keys, moved.stateKey())
 	}
 	return opening{w: p, cfg: cfg}
 }

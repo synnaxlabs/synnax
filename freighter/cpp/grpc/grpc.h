@@ -28,14 +28,13 @@
 #include "grpcpp/security/tls_certificate_provider.h"
 #include "grpcpp/security/tls_certificate_verifier.h"
 #include "grpcpp/security/tls_credentials_options.h"
+#include "openssl/err.h"
+#include "openssl/pem.h"
+#include "openssl/x509.h"
 
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/fs/fs.h"
-
-#include "openssl/err.h"
-#include "openssl/pem.h"
-#include "openssl/x509.h"
 
 namespace freighter::grpc {
 namespace priv {

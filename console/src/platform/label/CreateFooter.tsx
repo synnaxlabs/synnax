@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { label } from "@synnaxlabs/client";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { ReactElement } from "react";
 
@@ -20,8 +19,8 @@ export interface CreateFooterProps {
 }
 
 /**
- * The create option of a label select, under a divider. It opens the create modal with
- * the search text as the name, so the user picks the color.
+ * The create option of a label select. It opens the create modal with the search text
+ * as the name, so the user picks the color.
  */
 export const CreateFooter = ({ onCreate }: CreateFooterProps): ReactElement => {
   const openCreate = useCreateModal();
@@ -30,13 +29,10 @@ export const CreateFooter = ({ onCreate }: CreateFooterProps): ReactElement => {
       if (key != null) onCreate(key);
     });
   return (
-    <>
-      <Menu.Divider />
-      <Select.CreateItem<label.Key, label.Label>
-        resourceName="label"
-        modal
-        onCreate={handleCreate}
-      />
-    </>
+    <Select.CreateItem<label.Key, label.Label>
+      resourceName="label"
+      modal
+      onCreate={handleCreate}
+    />
   );
 };

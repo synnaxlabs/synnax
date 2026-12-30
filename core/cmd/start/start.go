@@ -92,6 +92,7 @@ type CoreConfig struct {
 	noDriver             *bool
 	updateBackupDisabled *bool
 	readsChecked         *bool
+	compressionDisabled  *bool
 	// secretsKeyResetAllowed lets the start clear the secrets that a lost key
 	// encrypted.
 	secretsKeyResetAllowed bool
@@ -119,6 +120,7 @@ type CoreConfig struct {
 	slowConsumerTimeout  time.Duration
 	streamPartSize       int
 	diskReserve          *telem.Size
+	backgroundDiskRate   *telem.Size
 	sessionIdleTimeout   time.Duration
 	idempotencyTTL       time.Duration
 	apiKeyMaxLifetime    time.Duration
@@ -183,10 +185,16 @@ func (c CoreConfig) Validate() error {
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotNil("reads_checked", c.readsChecked)
+	v.NotNil("compression_disabled", c.compressionDisabled)
 	v.Ternary(
 		"disk_reserve",
 		c.diskReserve != nil && *c.diskReserve < 0,
 		"must not be negative",
+	)
+	v.Ternary(
+		"background_disk_rate",
+		c.backgroundDiskRate != nil && *c.backgroundDiskRate <= 0,
+		"must be positive",
 	)
 	v.NotEmptySlice("auth_methods", c.authMethods)
 	for _, m := range c.authMethods {
@@ -284,7 +292,15 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.updateBackupDisabled,
 		),
 		readsChecked: override.Nil(c.readsChecked, other.readsChecked),
-		diskReserve:  override.Nil(c.diskReserve, other.diskReserve),
+		compressionDisabled: override.Nil(
+			c.compressionDisabled,
+			other.compressionDisabled,
+		),
+		diskReserve: override.Nil(c.diskReserve, other.diskReserve),
+		backgroundDiskRate: override.Nil(
+			c.backgroundDiskRate,
+			other.backgroundDiskRate,
+		),
 		// An explicit empty list is kept so that Validate rejects it.
 		authMethods: override.If(
 			c.authMethods,
@@ -656,6 +672,8 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
 		ReadsChecked:         b.cfg.readsChecked,
 		DiskReserve:          b.cfg.diskReserve,
+		CompressionDisabled:  b.cfg.compressionDisabled,
+		BackgroundDiskRate:   b.cfg.backgroundDiskRate,
 		ErrorHandler:         b.faults.Handle,
 		ClearHandler:         b.faults.Clear,
 		SpaceHandler: func(telemetry telem.Size, disk storage.DiskSpace) {
