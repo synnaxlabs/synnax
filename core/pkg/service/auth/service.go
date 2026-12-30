@@ -167,7 +167,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 			Instrumentation: cfg.Instrumentation,
 		},
 	); err != nil {
-		return nil, errors.Combine(err, s.ended.Close(), s.table.Close())
+		return nil, errors.Join(err, s.ended.Close(), s.table.Close())
 	}
 	s.disconnect = s.table.Observe().OnChange(s.endDeletedHolds)
 	return s, nil
@@ -231,7 +231,7 @@ func (s *Service) Close() error {
 		return err
 	}
 	s.disconnect()
-	return errors.Combine(s.origins.Close(), s.ended.Close(), s.table.Close())
+	return errors.Join(s.origins.Close(), s.ended.Close(), s.table.Close())
 }
 
 // Hold marks the session as kept open by a stream. A held session counts as active, so
