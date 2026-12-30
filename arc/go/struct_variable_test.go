@@ -1,0 +1,413 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/telem"
+)
+
+var _ = Describe("Struct variables below the top level", func() {
+	// A key above the count of local symbols is never the ID of a variable.
+	const (
+		trig uint32 = 1048577
+		aPt  uint32 = 1048578
+		aOut uint32 = 1048579
+		bPt  uint32 = 1048580
+		bOut uint32 = 1048581
+	)
+	resolver := channelSymbols(map[string]channelDef{
+		"trig":  {types.U8(), int(trig)},
+		"a_pt":  {types.F32(), int(aPt)},
+		"a_out": {types.I64(), int(aOut)},
+		"b_pt":  {types.F32(), int(bPt)},
+		"b_out": {types.I64(), int(bOut)},
+	})
+	digests := []channels.Digest{
+		{Key: trig, DataType: telem.Uint8T},
+		{Key: aPt, DataType: telem.Float32T},
+		{Key: aOut, DataType: telem.Int64T},
+		{Key: bPt, DataType: telem.Float32T},
+		{Key: bOut, DataType: telem.Int64T},
+	}
+	const program = `
+struct tank {
+    pt    chan f32,
+    out   chan i64,
+    limit f32,
+}
+
+func report(t tank) {
+    t.out = i64(t.pt + t.limit)
+}
+
+sequence fill(t tank) {
+    stage open {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+`
+	// run triggers the program with a pressure of 5 and 7 and returns what it wrote.
+	run := func(ctx SpecContext, source string) telem.Frame[uint32] {
+		GinkgoHelper()
+		h := newRuntimeHarness(ctx, program+source, resolver, digests...)
+		defer h.Close(ctx)
+		h.Ingest(trig, telem.NewSeriesV[uint8](1))
+		for i := range 4 {
+			h.Ingest(aPt, telem.NewSeriesV[float32](5))
+			h.Ingest(bPt, telem.NewSeriesV[float32](7))
+			h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
+			h.channelState.ClearReads()
+		}
+		out, _ := h.Flush()
+		return out
+	}
+
+	DescribeTable("Should hold a struct",
+		func(ctx SpecContext, source string, want int64) {
+			Expect(lastI64(run(ctx, source), aOut)).To(Equal(want))
+		},
+		Entry("in a function", `
+func f() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    t.out = i64(t.pt + t.limit)
+}
+
+trig -> f()
+`, int64(305)),
+		Entry("in a function that takes the channels", `
+func f(pt chan f32, out chan i64) {
+    unused := 1
+    t := tank{pt = pt, out = out, limit = 300}
+    t.out = i64(t.pt + t.limit)
+}
+
+trig -> f(pt=a_pt, out=a_out)
+`, int64(305)),
+		Entry("in a function that aliases a channel", `
+func f() {
+    pt := a_pt
+    t := tank{pt = pt, out = a_out, limit = 300}
+    t.out = i64(t.pt + t.limit)
+}
+
+trig -> f()
+`, int64(305)),
+		Entry("in a block of a function", `
+func f() {
+    before := 10
+    if before > 1 {
+        t := tank{pt = a_pt, out = a_out, limit = 300}
+        after := 20
+        t.out = i64(t.pt + t.limit) + i64(before) + i64(after)
+    }
+}
+
+trig -> f()
+`, int64(335)),
+		Entry("in an else block of a function", `
+func f() {
+    if a_pt > 100 {
+        a_out = 1
+    } else {
+        t := tank{pt = a_pt, out = a_out, limit = 300}
+        t.out = i64(t.pt + t.limit)
+    }
+}
+
+trig -> f()
+`, int64(305)),
+		Entry("in a loop", `
+func f() {
+    total := i64(0)
+    for i := range(3) {
+        t := tank{pt = a_pt, out = a_out, limit = 10}
+        total = total + i64(t.pt + t.limit)
+        t.out = total
+    }
+}
+
+trig -> f()
+`, int64(45)),
+		Entry("in a sequence", `
+sequence main() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    stage hold {
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+
+trig => main()
+`, int64(305)),
+		Entry("in a nested sequence", `
+sequence main() {
+    sequence inner {
+        t := tank{pt = a_pt, out = a_out, limit = 300}
+        stage hold {
+            i64(t.pt + t.limit) -> t.out
+        }
+    }
+}
+
+trig => main()
+`, int64(305)),
+		Entry("in a stage of a sequence", `
+sequence main() {
+    stage hold {
+        t := tank{pt = a_pt, out = a_out, limit = 300}
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+
+trig => main()
+`, int64(305)),
+		Entry("in a top-level stage", `
+stage hold() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    i64(t.pt + t.limit) -> t.out
+}
+
+trig => hold()
+`, int64(305)),
+		Entry("in a stage in a flow", `
+trig => stage {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    i64(t.pt + t.limit) -> t.out
+}
+`, int64(305)),
+	)
+
+	DescribeTable("Should pass a struct variable",
+		func(ctx SpecContext, source string) {
+			Expect(lastI64(run(ctx, source), aOut)).To(Equal(int64(305)))
+		},
+		Entry("from a function to a function", `
+func f() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    report(t)
+}
+
+trig -> f()
+`),
+		Entry("from a stage to a function", `
+stage hold() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    report(t)
+}
+
+trig => hold()
+`),
+		Entry("from a stage to a function in an expression", `
+func level(t tank) f32 {
+    return t.pt + t.limit
+}
+
+stage hold() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    i64(level(t)) -> t.out
+}
+
+trig => hold()
+`),
+		Entry("from a stage to a sequence", `
+stage hold() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    fill(t)
+}
+
+trig => hold()
+`),
+		Entry("from a sequence to a copy that it declares", `
+sequence main() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    run_a := fill(t)
+}
+
+trig => main()
+`),
+		Entry("from a sequence to a stage", `
+stage watch(t tank) {
+    i64(t.pt + t.limit) -> t.out
+}
+
+sequence main() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    watch(t)
+}
+
+trig => main()
+`),
+	)
+
+	It("Should make a value of the struct that a module exports", func(
+		ctx SpecContext,
+	) {
+		h := newModuleRuntimeHarness(ctx, `
+import lib
+
+func f() {
+    t := lib.tank{pt = a_pt, limit = 300}
+    a_out = i64(t.pt + t.limit)
+}
+
+trig -> f()
+`, map[string]string{
+			"lib": "export struct tank {\n    pt chan f32,\n    limit f32,\n}",
+		}, resolver, digests...)
+		defer h.Close(ctx)
+		h.Ingest(aPt, telem.NewSeriesV[float32](5))
+		h.Step(ctx, trig, telem.NewSeriesV[uint8](1))
+		out, _ := h.Flush()
+		Expect(lastI64(out, aOut)).To(Equal(int64(305)))
+	})
+
+	It("Should keep the structs of two scopes with one name apart", func(
+		ctx SpecContext,
+	) {
+		out := run(ctx, `
+func f() {
+    if a_pt > 1 {
+        t := tank{pt = a_pt, out = a_out, limit = 300}
+        t.out = i64(t.pt + t.limit)
+    }
+    if b_pt > 1 {
+        t := tank{pt = b_pt, out = b_out, limit = 400}
+        t.out = i64(t.pt + t.limit)
+    }
+}
+
+trig -> f()
+`)
+		Expect(lastI64(out, aOut)).To(Equal(int64(305)))
+		Expect(lastI64(out, bOut)).To(Equal(int64(407)))
+	})
+
+	It("Should keep the structs of two stages with one name apart", func(
+		ctx SpecContext,
+	) {
+		out := run(ctx, `
+sequence main() {
+    stage first {
+        t := tank{pt = a_pt, out = a_out, limit = 300}
+        i64(t.pt + t.limit) -> t.out
+        t.pt > 1 => next
+    }
+    stage second {
+        t := tank{pt = b_pt, out = b_out, limit = 400}
+        i64(t.pt + t.limit) -> t.out
+    }
+}
+
+trig => main()
+`)
+		Expect(lastI64(out, aOut)).To(Equal(int64(305)))
+		Expect(lastI64(out, bOut)).To(Equal(int64(407)))
+	})
+
+	It("Should run a function of a stage again on a new sample of its channel", func(
+		ctx SpecContext,
+	) {
+		h := newRuntimeHarness(ctx, program+`
+stage hold() {
+    t := tank{pt = a_pt, out = a_out, limit = 300}
+    report(t)
+}
+
+trig => hold()
+`, resolver, digests...)
+		defer h.Close(ctx)
+		h.Ingest(trig, telem.NewSeriesV[uint8](1))
+		for i, pressure := range []float32{5, 5, 9, 9} {
+			h.Ingest(aPt, telem.NewSeriesV(pressure))
+			h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
+			h.channelState.ClearReads()
+		}
+		out, _ := h.Flush()
+		Expect(lastI64(out, aOut)).To(Equal(int64(309)))
+	})
+
+	It("Should let a field read a channel that has the name of the variable", func(
+		ctx SpecContext,
+	) {
+		out := run(ctx, `
+func f() {
+    a_pt := tank{pt = a_pt, out = a_out, limit = 300}
+    a_pt.out = i64(a_pt.pt + a_pt.limit)
+}
+
+trig -> f()
+`)
+		Expect(lastI64(out, aOut)).To(Equal(int64(305)))
+	})
+
+	It("Should let a plain variable alias a channel of the same name", func(
+		ctx SpecContext,
+	) {
+		out := run(ctx, `
+func f() {
+    first := 1
+    a_pt := a_pt
+    a_out = i64(a_pt) + i64(first)
+}
+
+trig -> f()
+`)
+		Expect(lastI64(out, aOut)).To(Equal(int64(6)))
+	})
+
+	DescribeTable("Should reject",
+		func(ctx SpecContext, source, want string) {
+			root := moduleRoot(nil, resolver)
+			Expect(arc.CompileText(ctx, arc.Text{Raw: program + source}, root)).
+				Error().To(MatchError(ContainSubstring(want)))
+		},
+		Entry(
+			"a use after the block that declares the variable",
+			"func f() {\n    if a_pt > 1 {\n"+
+				"        t := tank{pt = a_pt, out = a_out, limit = 1}\n    }\n"+
+				"    t.out = 1\n}",
+			"t.out does not exist",
+		),
+		Entry(
+			"a use before the declaration",
+			"func f() {\n    t.out = 1\n"+
+				"    t := tank{pt = a_pt, out = a_out, limit = 1}\n}",
+			"t.out does not exist",
+		),
+		Entry(
+			"a name of an enclosing scope",
+			"func f() {\n    t := 1\n    if a_pt > 1 {\n"+
+				"        t := tank{pt = a_pt, out = a_out, limit = 1}\n    }\n}",
+			"name t conflicts with existing variable",
+		),
+		Entry(
+			"a name of a top-level struct variable below it",
+			"func f() {\n    t := 1\n}\n"+
+				"t := tank{pt = a_pt, out = a_out, limit = 1}",
+			"name t conflicts with existing variable",
+		),
+		Entry(
+			"a declaration after a step of a stage",
+			"stage hold() {\n    1 -> a_out\n"+
+				"    t := tank{pt = a_pt, out = a_out, limit = 1}\n}",
+			"declare 't' at the top of the stage",
+		),
+		Entry(
+			"a new channel for a field in a stage",
+			"stage hold() {\n    t := tank{pt = a_pt, out = a_out, limit = 1}\n"+
+				"    t.out = b_out\n}",
+			"use '<value> -> t.out' to write to 't.out'",
+		),
+	)
+})

@@ -111,7 +111,7 @@ func report(t tank) {
 		Entry(
 			"a struct value with an operator",
 			"x := tank{pt = a_pt, out = a_out, limit = 300} + 1",
-			"a struct value is valid only as the whole value of a top-level variable",
+			"a struct value is valid only as the whole value of a ':=' variable",
 		),
 	)
 })

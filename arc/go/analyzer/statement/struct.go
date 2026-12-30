@@ -36,29 +36,16 @@ func declareStruct(ctx context.Context[parser.IVariableDeclarationContext]) bool
 		ctx.Diagnostics.Add(diagnostics.Error(existing.NameConflict(), local))
 		return true
 	}
-	var (
-		fields   []structs.Field
-		topLevel = ctx.Scope == ctx.Scope.Root()
-	)
-	switch {
-	case !topLevel:
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			local, "struct variable '%s' is valid only at the top level", variable.Name,
-		))
-		variable.Struct, fields = structs.Bind(ctx, value)
-	case local.Type_() != nil:
+	var fields []structs.Field
+	if local.Type_() != nil {
 		ctx.Diagnostics.Add(codes.StructValue.Atf(
 			local.Type_(), "struct variable '%s' cannot have a type", variable.Name,
 		))
-	default:
+	} else {
 		variable.Struct, fields = structs.Bind(ctx, value)
 	}
 	// The value of a field can read a channel that has the name of the variable.
 	for _, field := range fields {
-		if !topLevel {
-			declarePlaceholder(ctx, variable, field)
-			continue
-		}
 		declareField(ctx, variable, field)
 	}
 	if _, err := ctx.Scope.Add(ctx, variable); err != nil {
@@ -82,7 +69,7 @@ func declarePlaceholder(
 	}
 }
 
-// declareField declares the top-level variable that holds field of variable.
+// declareField declares the variable that holds field of variable.
 func declareField(
 	ctx context.Context[parser.IVariableDeclarationContext],
 	variable symbol.Symbol,
@@ -98,9 +85,8 @@ func declareField(
 		expr     = field.Value.Expression()
 	)
 	declareLocal(fieldCtx, name, field.Type, expr)
-	// A function cannot read a value that the compiler does not fold.
-	if sym := ctx.Scope.FindChild(name); sym != nil && sym.IsComputed() &&
-		sym.Type.IsValid() {
+	if sym := ctx.Scope.FindChild(name); sym != nil && sym.IsLiteral() &&
+		sym.DefaultValue == nil && sym.Type.IsValid() {
 		ctx.Diagnostics.Add(codes.StructValue.Atf(
 			field.Value, "the value of field '%s' of struct '%s' must be a constant",
 			field.Param.Name, variable.Struct.Name,

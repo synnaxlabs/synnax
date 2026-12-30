@@ -1741,6 +1741,85 @@ var _ = Describe("Statement Compiler", func() {
 				},
 			)
 
+			It("Should set each field of a struct variable", func(bCtx SpecContext) {
+				bytecode := compileWithChannels(bCtx, `
+					t := tank{pt = sensor, limit = 1.5}
+					last := 2.5
+				`, []symbol.Symbol{
+					{
+						Name: "sensor",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   100,
+					},
+					{
+						Name: "tank",
+						Kind: symbol.KindStruct,
+						Type: types.Type{FunctionProperties: types.FunctionProperties{
+							Inputs: types.Params{
+								{Name: "pt", Type: types.Chan(types.F64())},
+								{Name: "limit", Type: types.F64()},
+							},
+						}},
+					},
+				})
+				Expect(bytecode).To(MatchOpcodes(
+					OpI32Const, int32(100),
+					OpLocalSet, 0,
+					OpF64Const, float64(1.5),
+					OpLocalSet, 1,
+					OpF64Const, float64(2.5),
+					OpLocalSet, 2,
+				))
+			})
+
+			DescribeTable("Should return the error of a field value",
+				func(bCtx SpecContext, value string) {
+					block := MustSucceed(parser.ParseBlock("{t := " + value + "}"))
+					aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil, symbol.Symbol{
+						Name: "sensor",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   100,
+					}, symbol.Symbol{
+						Name: "tank",
+						Kind: symbol.KindStruct,
+						Type: types.Type{FunctionProperties: types.FunctionProperties{
+							Inputs: types.Params{
+								{Name: "pt", Type: types.Chan(types.F64())},
+								{Name: "limit", Type: types.F64()},
+							},
+						}},
+					}))
+					analyzer.AnalyzeBlock(aCtx)
+					ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
+					Expect(statement.CompileBlock(ctx.Child(block))).Error().
+						To(MatchError(ContainSubstring("undefined symbol: missing")))
+				},
+				Entry("for a channel field", "tank{pt = missing, limit = 1.5}"),
+				Entry("for a value field", "tank{pt = sensor, limit = missing}"),
+			)
+
+			It("Should copy the key of a channel that has the name of its alias", func(
+				bCtx SpecContext,
+			) {
+				bytecode := compileWithChannels(bCtx, `
+					first := 1
+					sensor := sensor
+				`, []symbol.Symbol{{
+					Name: "sensor",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   100,
+				}})
+				Expect(bytecode).To(MatchOpcodes(
+					OpI64Const, int64(1),
+					OpLocalSet, 0,
+					OpI32Const, int32(100),
+					OpLocalSet, 1,
+				))
+			})
+
 			It(
 				"Should compile channel read/write read assigned to stateful f64 scalar",
 				func(bCtx SpecContext) {

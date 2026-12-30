@@ -218,6 +218,19 @@ func (c Context[AST]) RejectTopLevel(sym *symbol.Symbol, name string) bool {
 	return true
 }
 
+// RejectValueField reports a new value for sym, called name, and returns true when sym
+// is a value field of a struct.
+func (c Context[AST]) RejectValueField(sym *symbol.Symbol, name string) bool {
+	if !sym.IsField() || sym.Type.Kind == types.KindChan {
+		return false
+	}
+	if !c.RejectTopLevel(sym, name) {
+		c.Diagnostics.Add(codes.StructValue.Atf(c.AST,
+			"cannot assign to '%s': a value field can only be read", name))
+	}
+	return true
+}
+
 // RejectStruct reports a use of sym as a value when it is a struct or holds one.
 func (c Context[AST]) RejectStruct(sym *symbol.Symbol, name string) bool {
 	switch {

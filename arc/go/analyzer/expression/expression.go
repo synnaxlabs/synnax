@@ -992,7 +992,7 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 	}
 	if value := ctx.AST.StructValue(); value != nil {
 		ctx.Diagnostics.Add(codes.StructValue.Atf(value,
-			"a struct value is valid only as the whole value of a top-level variable "+
+			"a struct value is valid only as the whole value of a ':=' variable "+
 				"or as an argument for a struct parameter"))
 		return
 	}

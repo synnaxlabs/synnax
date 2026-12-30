@@ -77,6 +77,7 @@ func AnalyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
 	if declareStruct(ctx) {
+		reportShadowers(ctx)
 		return
 	}
 	switch {
@@ -1922,6 +1923,9 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	if !assignable(ctx, varScope, target) {
 		return
 	}
+	if ctx.RejectStruct(varScope, name) {
+		return
+	}
 
 	if compoundOp := ctx.AST.CompoundOp(); compoundOp != nil {
 		analyzeCompoundAssignment(ctx, varScope, compoundOp)
@@ -1957,18 +1961,13 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 }
 
 // assignable reports whether the assignment in ctx can write varScope, which target
-// names. When it cannot, assignable adds the error, unless the declaration has it.
+// names. When it cannot, assignable adds the error.
 func assignable(
 	ctx context.Context[parser.IAssignmentContext],
 	varScope *symbol.Symbol,
 	target parser.Name,
 ) bool {
 	name := target.String()
-	// The declaration of a struct variable below the top level has the error.
-	if varScope.IsField() && varScope.Kind == symbol.KindVariable &&
-		varScope.Parent != varScope.Root() {
-		return false
-	}
 	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
 		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
 		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
@@ -1976,13 +1975,7 @@ func assignable(
 		))
 		return false
 	}
-	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
-		if ctx.RejectTopLevel(varScope, name) {
-			return false
-		}
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
-		))
+	if ctx.RejectValueField(varScope, name) {
 		return false
 	}
 
