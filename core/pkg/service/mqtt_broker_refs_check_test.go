@@ -98,9 +98,7 @@ var _ = Describe(
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return l.Channel.NewWriter(tx).Create(ctx, &c)
-			})).To(Succeed())
+			Create(ctx, n.DB, l.Channel, &c)
 			return c.Key()
 		}
 		deleteChannel := func(ctx SpecContext, k channel.Key) error {
@@ -531,9 +529,7 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 			Virtual:  true,
 			Group:    &folder.Key,
 		}
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Channel.NewWriter(tx).Create(ctx, &live)
-		})).To(Succeed())
+		Create(ctx, n.DB, l.Channel, &live)
 		var healed schematic.Schematic
 		Expect(l.Schematic.NewRetrieve().
 			Where(schematic.MatchKeys(sch.Key)).

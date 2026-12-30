@@ -391,6 +391,91 @@ var _ = Describe("Writer groups", func() {
 			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 		})
 
+		It("Should name a channel of the first group that refuses a frame", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			mustWrite(ctx, w, frame(w, 10, 30))
+			Expect(w.Write(ctx, frame(w, 9, 29), nil)).Error().To(And(
+				MatchError(ContainSubstring("channel <%d>: time out of order", data)),
+				Not(MatchError(ContainSubstring("channel <%d>", data2))),
+			))
+			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should return the series of a channel of no group unwritten", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			other := telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10))
+			written, skipped := MustSucceed2(w.Write(ctx, other, nil))
+			Expect(skipped).To(BeFalse())
+			Expect(written).To(Equal(other))
+			written, skipped = MustSucceed2(w.Write(
+				ctx,
+				frame(w, 10, 30).Append(index, telem.NewSeriesSecondsTSV(10)),
+				nil,
+			))
+			Expect(skipped).To(BeFalse())
+			Expect(written.KeysSlice()).
+				To(ConsistOf(data, data2, w.Clocks()[0], w.Clocks()[1], index))
+			Expect(written.Get(index).Series[0].Alignment).To(BeZero())
+			Expect(w.Close(ctx)).To(Succeed())
+			empty(ctx, index)
+		})
+
+		It("Should refuse a frame with only the stamps of a group", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			Expect(w.Write(ctx, telem.UnaryFrame(
+				w.Clocks()[1],
+				telem.NewSeriesSecondsTSV(10),
+			), nil)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("%d", data2)),
+			))
+			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should auto commit held samples at a frame of another group", func(
+			ctx SpecContext,
+		) {
+			cfg := both()
+			cfg.EnableAutoCommit = new(true)
+			w := MustSucceed(db.OpenWriter(ctx, cfg))
+			// The write asks for the key first, and the commit after it.
+			asked := 0
+			written, skipped := MustSucceed2(w.Write(
+				ctx,
+				frame(w, 10, 30),
+				func(k cesium.ChannelKey) bool {
+					if k == data {
+						asked++
+					}
+					return k == data && asked > 1
+				},
+			))
+			Expect(written.KeysSlice()).To(ContainElement(data))
+			Expect(skipped).To(BeTrue())
+			second := func(at telem.TimeStamp) cesium.Frame {
+				return telem.MultiFrame(
+					[]cesium.ChannelKey{w.Clocks()[1], data2},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(at),
+						telem.NewSeriesV[int64](-2),
+					},
+				)
+			}
+			_, skipped = MustSucceed2(w.Write(ctx, second(31), skipping(data)))
+			Expect(skipped).To(BeTrue())
+			empty(ctx, data)
+			_, skipped = MustSucceed2(w.Write(ctx, second(32), nil))
+			Expect(skipped).To(BeFalse())
+			Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1).Data))
+			Expect(w.Close(ctx)).To(Succeed())
+		})
+
 		It("Should write each group on its own clock", func(ctx SpecContext) {
 			w := MustSucceed(db.OpenWriter(ctx, both()))
 			clock, clock2 := w.Clocks()[0], w.Clocks()[1]

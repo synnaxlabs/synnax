@@ -565,7 +565,7 @@ func expandStringToken(
 		cfg:     cfg,
 		text:    lit,
 		bodyOff: prefixLen + fmtStrDelimLen,
-		at:      tokenPositions(t),
+		at:      textPositions(diagnostics.TokenStart(t), lit),
 	}
 	e.emit(0, prefixLen, SemanticTokenTypeFunction)
 	e.emit(prefixLen, e.bodyOff, SemanticTokenTypeString)
@@ -611,11 +611,6 @@ func fmtStrSegments(text string) (int, []literal.FmtStrSegment, bool) {
 		return prefixLen, nil, false
 	}
 	return prefixLen, segs, true
-}
-
-// tokenPositions returns the position of each byte of the text of t, and of its end.
-func tokenPositions(t antlr.Token) []protocol.Position {
-	return textPositions(diagnostics.TokenStart(t), t.GetText())
 }
 
 // plainStringTokens colors the prefix of t as a function and the rest as a string.

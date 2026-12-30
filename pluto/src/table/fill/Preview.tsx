@@ -11,7 +11,7 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
-import { byName } from "@/table/fill/useFill";
+import { byName } from "@/table/names";
 import { Preview as Base } from "@/table/preview";
 import { useCurrent } from "@/table/queries";
 import { sizesOf } from "@/table/sizing";
