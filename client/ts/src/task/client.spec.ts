@@ -198,6 +198,7 @@ describe("task.Client", () => {
     const createSlots = async () => {
       let stored: task.Payload = {
         key: KEY,
+        handle: "read",
         name: "read",
         type: "test",
         configHash: "1",
