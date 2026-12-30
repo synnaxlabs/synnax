@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -68,12 +69,11 @@ func (f countFile) ReadAt(p []byte, off int64) (int, error) {
 // cacheIdx and cacheData are the clock and the data channel of a cacheCase.
 const cacheIdx, cacheData cesium.ChannelKey = 1, 2
 
-// samplesPerBlock is the number of samples in a segment block of 64 KiB.
-const samplesPerBlock = 8_192
+// samplesPerBlock is the number of samples of eight bytes in a block of a segment.
+const samplesPerBlock = segment.BlockSize / 8
 
 // cacheCase is a database with read checks, whose samples are one millisecond apart
-// from
-// 1s. It counts the reads of the segment files of one channel.
+// from 1s. It counts the reads of the segment files of one channel.
 type cacheCase struct {
 	db    *cesium.DB
 	fs    xfs.FS
@@ -131,7 +131,8 @@ func (c cacheCase) readsOf(ctx context.Context, from, to int) int64 {
 }
 
 // expectCached checks that the cache holds the blocks of the samples in, and not those
-// of the samples out. The read of a sample adds its block, so each lies in its own.
+// of the samples out. Each read adds the block of its sample, so no two samples of a
+// call may share a block.
 func (c cacheCase) expectCached(ctx context.Context, in, out []int) {
 	GinkgoHelper()
 	for _, i := range in {
@@ -167,6 +168,7 @@ var _ = Describe("Block cache", func() {
 		c := newCacheCase(ctx, cacheData)
 		// Full blocks 0 to 3 and an unfinished block 4.
 		c.write(ctx, 0, 400, 100)
+		// This point read adds block 3.
 		c.expectCached(ctx, nil, []int{28_672})
 		Expect(c.readsOf(ctx, 0, 20_000)).
 			To(Equal(int64(3)), "one read for each of blocks 0 to 2")
@@ -175,15 +177,15 @@ var _ = Describe("Block cache", func() {
 
 	It("Should add no block but its first in a scan forward over many segments",
 		func(ctx SpecContext) {
-			// The writes fill a segment each.
+			// Each write fills one segment.
 			c := newCacheCase(ctx, cacheData, cesium.WithFileSizeCap(80_000*telem.Byte))
 			c.write(ctx, 0, 100, 100)
 			c.write(ctx, 100, 200, 100)
 			c.write(ctx, 200, 300, 100)
 			Expect(segments(c.fs, cacheData)).To(HaveLen(3))
 			c.readsOf(ctx, 0, 30_000)
-			// Each is the first sample of a later segment.
-			c.expectCached(ctx, nil, []int{10_000, 20_000})
+			// Samples 10,000 and 20,000 are each the first of a later segment.
+			c.expectCached(ctx, []int{0}, []int{10_000, 20_000})
 		})
 
 	It("Should add no block but its first in a scan backward over many domains",
@@ -196,12 +198,15 @@ var _ = Describe("Block cache", func() {
 				n += it.Value().Get(cacheData).Len()
 			}
 			Expect(n).To(Equal(int64(40_000)))
-			// The first read of the scan is in block 4.
+			// The first read of the scan is in block 4. It is unfinished, so the cache
+			// never holds it.
 			c.expectCached(ctx, nil, []int{12_288, 18_000})
 		})
 
 	DescribeTable("Should add no block from a read that starts away from where the "+
 		"seek landed",
+		// move seeks and reads. Its last read gives the n samples from first, which lie
+		// in one block.
 		func(
 			ctx SpecContext,
 			domains, per int,
@@ -229,13 +234,13 @@ var _ = Describe("Block cache", func() {
 			func(ctx context.Context, c cacheCase, it *cesium.Iterator) bool {
 				return it.SeekGE(ctx, c.stamp(20_000)) && it.Prev(ctx, cesium.AutoSpan)
 			}, 19_900, 100),
-		Entry("the second automatic span back in one domain",
+		Entry("at the second automatic span back in one domain",
 			1, 12*samplesPerBlock, int64(samplesPerBlock),
 			func(ctx context.Context, _ cacheCase, it *cesium.Iterator) bool {
 				return it.SeekLast(ctx) && it.Prev(ctx, cesium.AutoSpan) &&
 					it.Prev(ctx, cesium.AutoSpan)
 			}, 10*samplesPerBlock, samplesPerBlock),
-		Entry("the second fixed span back in one domain",
+		Entry("at the second fixed span back in one domain",
 			1, 12*samplesPerBlock, int64(0),
 			func(ctx context.Context, _ cacheCase, it *cesium.Iterator) bool {
 				const span = samplesPerBlock * telem.Millisecond

@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -88,7 +89,8 @@ var _ = Describe("Reads on the pointer log between their calls", func() {
 		Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
 	}
 	// open writes the samples from 10 on to data, each perSegment of them to a segment
-	// of its own, and opens a read of five samples a call at the first one.
+	// of its own, and one sample to other. Then it opens a read of data at the first
+	// sample, with five samples a call.
 	open := func(ctx context.Context, samples, perSegment int) {
 		GinkgoHelper()
 		ins, observed := ObservedInstrumentation(zapcore.DebugLevel)
@@ -233,6 +235,9 @@ var _ = Describe("Reads on the pointer log between their calls", func() {
 			deleteKeys(db, data)
 			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
 			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
+			// SetBounds clears the error of a failed call, but not this one.
+			iter.SetBounds(telem.TimeRangeMax)
+			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
 			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 			Expect(takes()).To(Equal(1))
 		})
@@ -267,7 +272,8 @@ var _ = Describe("Reads on the pointer log between their calls", func() {
 			func(ctx SpecContext) {
 				// A rewrite frees whole blocks, so the segment holds three blocks of
 				// samples and the delete frees more than one.
-				open(ctx, 3<<13, 3<<13)
+				const n = 3 * samplesPerBlock
+				open(ctx, n, n)
 				put(ctx, idx, data, far, 1)
 				next(ctx, 10, 5)
 				sought, before := seeks(), segments(memFS, data)
@@ -327,6 +333,7 @@ var _ = Describe("Reads on the pointer log between their calls", func() {
 			}
 		}()
 		passes := 0
+		var read []int64
 		for writing := true; writing; passes++ {
 			select {
 			case <-done:
@@ -336,16 +343,22 @@ var _ = Describe("Reads on the pointer log between their calls", func() {
 			// The newest five samples stay, and the first ones stay until the first
 			// delete, so each pass finds data.
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			last := int64(-1)
+			read = read[:0]
 			for iter.Next(ctx, cesium.AutoSpan) {
-				for _, value := range int64s(iter.Value(), data) {
-					Expect(value).To(BeNumerically(">", last))
-					last = value
+				values := int64s(iter.Value(), data)
+				// The writer commits and deletes whole groups of five samples.
+				Expect(values).To(Equal(counting(values[0], 5)))
+				if len(read) > 0 {
+					Expect(values[0]).To(BeNumerically(">", read[len(read)-1]))
 				}
+				read = append(read, values...)
 			}
 			Expect(iter.Error()).To(Succeed())
 		}
-		Eventually(done).Should(BeClosed())
+		// The last pass starts after the last delete, which leaves three groups.
+		Expect(read).To(Equal(slices.Concat(
+			counting(670, 5), counting(680, 5), counting(690, 5),
+		)))
 		Expect(passes).To(BeNumerically(">", 1))
 		Expect(takes()).To(BeNumerically(">", 0))
 	})
