@@ -103,8 +103,8 @@ export const outline = (
 
 /**
  * @returns how much of the width lies above or to the left of an edge. A line inside
- * the table is centered on its edge, and an outer one stays inside the table. One at the
- * edge of the frozen cells stays inside them, so the cells beside them never hide it.
+ * the table is centered on its edge, and an outer one stays inside the table. One at
+ * the edge of the frozen cells stays inside them, so their part never cuts it.
  * @param frozen - How many rows or columns stay in view.
  */
 const leading = (

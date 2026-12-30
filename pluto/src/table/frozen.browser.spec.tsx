@@ -172,7 +172,7 @@ describe("Frozen rows and columns", () => {
         ...document.querySelectorAll(
           ".pluto-table-part--corner .pluto-table-borders__line--edge",
         ),
-      ].map(box.construct);
+      ].map((line) => box.construct(line));
       return {
         right: lines.some((b) => box.height(b) > box.width(b)),
         bottom: lines.some((b) => box.width(b) > box.height(b)),
@@ -264,7 +264,7 @@ describe("Frozen rows and columns", () => {
         ...document.querySelectorAll(
           ".pluto-table-part--corner .pluto-table-borders--selection line",
         ),
-      ].map(box.construct);
+      ].map((line) => box.construct(line));
       expect(lines).toHaveLength(4);
       // The right line is on the edge of the frozen column, which cuts what is past it.
       expect(Math.max(...lines.map(box.right))).toBeLessThanOrEqual(box.right(cell));
