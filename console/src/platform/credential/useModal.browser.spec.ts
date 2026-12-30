@@ -1009,7 +1009,7 @@ describe("useModal", () => {
       await screen.findByText("Logged out session");
       await waitFor(() => expect(screen.queryByText("Night shift")).toBeNull());
       const left = await client.auth.sessions.retrieve([id]);
-      expect(left.map((s) => s.client)).toEqual(["Bench script"]);
+      expect(left.map((s) => s.origin?.client)).toEqual(["Bench script"]);
     });
 
     it("should offer no log out to a caller who may not delete the user", async () => {

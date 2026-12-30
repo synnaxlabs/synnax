@@ -416,8 +416,8 @@ var _ = Describe("OIDC invites", func() {
 				Credentials: grantAccount(uuid.New().String()),
 				Client:      "Console on macOS",
 			}))
-			Expect(res.Session.Client).To(Equal("Console on macOS"))
-			Expect(res.Session.Address).To(Equal("192.0.2.7"))
+			Expect(res.Session.Origin.Client).To(Equal("Console on macOS"))
+			Expect(res.Session.Origin.Address).To(Equal("192.0.2.7"))
 		})
 		It("Should work once", func(ctx SpecContext) {
 			token := create(ctx).Token
@@ -527,8 +527,8 @@ var _ = Describe("OIDC invites", func() {
 					Client: "Console on macOS",
 				},
 			))
-			Expect(res.Session.Client).To(Equal("Console on macOS"))
-			Expect(res.Session.Address).To(Equal("192.0.2.7"))
+			Expect(res.Session.Origin.Client).To(Equal("Console on macOS"))
+			Expect(res.Session.Origin.Address).To(Equal("192.0.2.7"))
 		})
 		It("Should work once", func(ctx SpecContext) {
 			token := inviteDave(ctx)

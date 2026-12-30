@@ -54,11 +54,12 @@ func CredentialTables() []string {
 	}
 }
 
-// MirrorTables returns the tables of the records that an ended session and a reset
-// provider link leave behind, for bind.ServiceConfig.Mirrors.
+// MirrorTables returns the tables of the records that a session keeps beside it and a
+// reset provider link leaves behind, for bind.ServiceConfig.Mirrors.
 func MirrorTables() []string {
 	return []string{
 		types.Name[auth.EndedSession](),
+		types.Name[auth.SessionOrigin](),
 		types.Name[oidc.UnlinkedAccount](),
 	}
 }

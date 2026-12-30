@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
-	v4 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -108,6 +107,7 @@ type Service struct {
 	cfg        ServiceConfig
 	table      *gorp.Table[SessionKey, *Session]
 	ended      *gorp.Table[SessionKey, *EndedSession]
+	origins    *gorp.Table[SessionKey, *SessionOrigin]
 	indexes    indexes
 	disconnect observe.Disconnect
 	// guard orders Run against Close.
@@ -148,7 +148,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
-		Migrations:      []gorp.Migration{v3.NewMigration(s.version), v4.Migration},
+		Migrations:      []gorp.Migration{v3.NewMigration(s.version)},
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
@@ -158,6 +158,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, errors.Combine(err, s.table.Close())
+	}
+	if s.origins, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[SessionKey, *SessionOrigin]{
+			DB:              cfg.DB,
+			References:      sessionOriginReferences(),
+			Instrumentation: cfg.Instrumentation,
+		},
+	); err != nil {
+		return nil, errors.Combine(err, s.ended.Close(), s.table.Close())
 	}
 	s.disconnect = s.table.Observe().OnChange(s.endDeletedHolds)
 	return s, nil
@@ -221,7 +231,7 @@ func (s *Service) Close() error {
 		return err
 	}
 	s.disconnect()
-	return errors.Combine(s.ended.Close(), s.table.Close())
+	return errors.Combine(s.origins.Close(), s.ended.Close(), s.table.Close())
 }
 
 // Hold marks the session as kept open by a stream. A held session counts as active, so
@@ -455,16 +465,6 @@ func (s *Service) Accepts(method Method) error {
 	return nil
 }
 
-// Origin is where a login came from. A session keeps it to help a person recognize the
-// session, and nothing grants access by it.
-type Origin struct {
-	// Client is the name the client gave, or its user agent. The session keeps at most
-	// 128 characters of it, without control characters.
-	Client string
-	// Address is the IP address of the client's end of the connection.
-	Address string
-}
-
 const maxClientLength = 128
 
 // cleanClient returns name as a session stores it.
@@ -480,6 +480,9 @@ func cleanClient(name string) string {
 // shown once. A proof for a method with no authenticator is a validation error. It
 // returns [ErrInvalidCredentials] and opens nothing when the credential changes or
 // stops logging in after the check.
+//
+// The Core sets when the session opened, and keeps at most 128 characters of the client
+// name, without control characters.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
@@ -595,6 +598,33 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		session.LastActive = now
 	}
 	return session, nil
+}
+
+// LoadOrigins sets the origin of each session from snap. [Service.Authenticate] and
+// [Service.NewRetrieve] leave it out. A session that an earlier release opened has
+// none.
+func (s *Service) LoadOrigins(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	sessions ...*Session,
+) error {
+	if len(sessions) == 0 {
+		return nil
+	}
+	keys := lo.Map(sessions, func(e *Session, _ int) SessionKey { return e.Key })
+	var stored []SessionOrigin
+	if err := gorp.BindValues(s.origins.NewRetrieve().
+		Where(gorp.MatchKeys[SessionKey, *SessionOrigin](keys...)), &stored).
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+		return err
+	}
+	origins := lo.SliceToMap(stored, func(o SessionOrigin) (SessionKey, *Origin) {
+		return o.Key, &o.Origin
+	})
+	for _, e := range sessions {
+		e.Origin = origins[e.Key]
+	}
+	return nil
 }
 
 func (s *Service) lastSeen(key SessionKey) telem.TimeStamp {
@@ -771,6 +801,11 @@ type Writer struct {
 // Delete ends the sessions with the given keys, and keeps no reason. It is for a
 // session that its own holder ends or replaces. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...SessionKey) error {
+	if err := w.svc.origins.NewDelete().
+		Where(gorp.MatchKeys[SessionKey, *SessionOrigin](keys...)).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
 	return w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[SessionKey, *Session](keys...)).
 		Exec(ctx, w.tx)
@@ -871,9 +906,11 @@ func (w Writer) open(
 		Credential:        identity.Credential,
 		CredentialVersion: identity.Version,
 		LastActive:        now,
-		Created:           now,
-		Client:            cleanClient(origin.Client),
-		Address:           origin.Address,
+		Origin: &Origin{
+			Created: now,
+			Client:  cleanClient(origin.Client),
+			Address: origin.Address,
+		},
 	}
 	token, hash, err := NewToken(tokenPrefix, session.Key)
 	if err != nil {
@@ -881,6 +918,14 @@ func (w Writer) open(
 	}
 	session.Hash = hash
 	if err := w.svc.table.NewCreate().Entry(&session).Exec(ctx, w.tx); err != nil {
+		return Session{}, "", err
+	}
+	stored := SessionOrigin{
+		Key:     session.Key,
+		Subject: session.Subject,
+		Origin:  *session.Origin,
+	}
+	if err := w.svc.origins.NewCreate().Entry(&stored).Exec(ctx, w.tx); err != nil {
 		return Session{}, "", err
 	}
 	return session, token, nil
