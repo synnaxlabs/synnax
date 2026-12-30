@@ -1009,6 +1009,12 @@ func add() {a i32, b i32} i32 {
 				uint32(4),
 			),
 			Entry(
+				"a keyword at the end of a comment",
+				"// func\nfunc f() {}",
+				uint32(0),
+				uint32(7),
+			),
+			Entry(
 				"a keyword in a comment over lines",
 				"/* a\n   if */\nfunc f() {}",
 				uint32(1), uint32(4),
@@ -1036,6 +1042,17 @@ func add() {a i32, b i32} i32 {
 					server, ctx, uri, "func f() {\n    x := 1\n    s := f\"{x} x\"\n}",
 				)
 				hover := Hover(server, ctx, uri, 2, 12)
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(ContainSubstring("#### x"))
+			},
+		)
+
+		It("should hover a variable just after its name in a placeholder",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server, ctx, uri, "func f() {\n    x := 1\n    s := f\"{x} x\"\n}",
+				)
+				hover := Hover(server, ctx, uri, 2, 13)
 				Expect(hover).ToNot(BeNil())
 				Expect(HoverContents(hover)).To(ContainSubstring("#### x"))
 			},

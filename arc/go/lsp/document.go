@@ -115,26 +115,29 @@ func (d *document) inText(pos protocol.Position) bool {
 		default:
 			continue
 		}
-		if !spans(t, pos) {
+		// A caret at the end of a line comment is still in the comment.
+		if !spans(t, pos, t.GetTokenType() == parser.ArcLexerSINGLE_LINE_COMMENT) {
 			continue
 		}
+		// A caret just after the last name of a placeholder is still on that name.
 		return !slices.ContainsFunc(lexed.placeholders, func(p []antlr.Token) bool {
 			return slices.ContainsFunc(
 				p,
-				func(t antlr.Token) bool { return spans(t, pos) },
+				func(t antlr.Token) bool { return spans(t, pos, true) },
 			)
 		})
 	}
 	return false
 }
 
-// spans reports whether the text of t holds pos.
-func spans(t antlr.Token, pos protocol.Position) bool {
+// spans reports whether the text of t holds pos. When endHeld is true, a pos at the end
+// of t counts as held.
+func spans(t antlr.Token, pos protocol.Position, endHeld bool) bool {
 	start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
 	before := func(a, b protocol.Position) bool {
 		return a.Line < b.Line || (a.Line == b.Line && a.Character < b.Character)
 	}
-	return !before(pos, start) && before(pos, end)
+	return !before(pos, start) && (before(pos, end) || endHeld && pos == end)
 }
 
 // pathAt returns the dotted or quoted name whose text holds pos, in code or in a
