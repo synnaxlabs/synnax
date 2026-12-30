@@ -224,7 +224,7 @@ stand.trig -> f()
 				symbol.WithChannelNamesHidden(true),
 			)
 			_, err := arc.CompileText(ctx, text.Text{Raw: source}, root)
-			Expect(err).To(HaveOccurred())
+			Expect(err).To(MatchError(ContainSubstring("q.pt_01")))
 			return err.Error()
 		}
 

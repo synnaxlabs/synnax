@@ -44,7 +44,7 @@
   "E1008": {
     "severity": "error",
     "message": "this value has no effect",
-    "problem": "A line of a function is only a value, so it does nothing.",
+    "problem": "A line of a function or a stage is only a value, so it does nothing.",
     "example": "func f(a f64, b f64) {\n    a + b\n}"
   },
   "E2000": {
