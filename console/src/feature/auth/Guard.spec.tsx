@@ -81,8 +81,8 @@ import {
   expectProxyReason,
   pinLocationOrigin,
   renderSuspended,
-  renderWithStatus,
   renderWithConsole,
+  renderWithStatus,
   type TestStore,
   TLS_PROXY_ERROR,
 } from "@/testutil";
