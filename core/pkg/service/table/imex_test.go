@@ -298,7 +298,10 @@ var _ = Describe("ImEx", func() {
 							Variant: table.ReadoutCellConfig{TextStyle: ref},
 						})),
 					}}},
-					Columns: []table.Column{{Key: "c0", Size: 80}, {Key: "c1", Size: 80}},
+					Columns: []table.Column{
+						{Key: "c0", Size: 80},
+						{Key: "c1", Size: 80},
+					},
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &original)
