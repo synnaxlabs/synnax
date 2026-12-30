@@ -123,6 +123,19 @@ var _ = Describe("Setting types", func() {
 			"listen: [{address: 'localhost:9090', cert: {source: auto}}]"),
 	)
 
+	It("Should accept a config file with no flags, as a service reads it", func() {
+		viper.Reset()
+		setFile("listen: localhost:9090")
+		MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""))
+	})
+
+	It("Should use the default background disk rate for empty text", func() {
+		setFile(`background-disk-rate: ""`)
+		cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""))
+		Expect(cfg.Validate()).
+			ToNot(MatchError(ContainSubstring("background_disk_rate")))
+	})
+
 	DescribeTable("Should accept each environment variable that viper converts",
 		func(flag, value string) {
 			setEnv(flag, value)

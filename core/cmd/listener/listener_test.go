@@ -139,21 +139,6 @@ var _ = Describe("Listener", func() {
 				func(c listener.Config) bool { return c.PlainLoopback }),
 		)
 
-		DescribeTable("Should convert a value to a boolean",
-			func(value any, expected bool) {
-				l := listenerObj("localhost:9090", "file")
-				l["loopback"] = value
-				viper.Set(listener.FlagListen, []any{l})
-				configs := MustSucceed(listener.Parse(viper.GetViper()))
-				Expect(configs[0].Loopback).To(Equal(expected))
-			},
-			Entry("true as text", "true", true),
-			Entry("false as text", "false", false),
-			Entry("a number", 1, true),
-			Entry("empty text", "", false),
-			Entry("no value", nil, false),
-		)
-
 		DescribeTable("Should refuse a value that is not a boolean",
 			func(key string, value any, message string) {
 				l := listenerObj("localhost:9090", "file")
@@ -302,6 +287,27 @@ var _ = Describe("Listener", func() {
 					configs.AdvertiseAddress(),
 				).To(Equal(addr("localhost", 9091)))
 			},
+		)
+	})
+
+	Describe("ParseBool", func() {
+		DescribeTable("Should convert",
+			func(value any, expected bool) {
+				Expect(listener.ParseBool(value)).To(Equal(expected))
+			},
+			Entry("a boolean", true, true),
+			Entry("true as text", "true", true),
+			Entry("false as text", "false", false),
+			Entry("a number", 1, true),
+			Entry("empty text", "", false),
+			Entry("no value", nil, false),
+		)
+		DescribeTable("Should refuse",
+			func(value any, message string) {
+				Expect(listener.ParseBool(value)).Error().To(MatchError(message))
+			},
+			Entry("other text", "yes", `"yes" is not true or false`),
+			Entry("a list", []any{true}, `"[true]" is not true or false`),
 		)
 	})
 

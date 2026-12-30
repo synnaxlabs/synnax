@@ -300,13 +300,13 @@ func GetCoreConfigFromViper(
 	cfg.certFactoryConfig = factoryCfg
 	cfg.secretsKey = secretsKey
 	// The default depends on the size of the disk, so only a set flag counts.
-	if viper.IsSet(FlagDiskReserve) {
+	if isSet(FlagDiskReserve) {
 		cfg.diskReserve = new(
 			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
 		)
 	}
 	// The config file of a service has no line for the default.
-	if viper.IsSet(FlagBackgroundDiskRate) {
+	if isSet(FlagBackgroundDiskRate) {
 		cfg.backgroundDiskRate = new(
 			telem.Size(viper.GetInt64(FlagBackgroundDiskRate)) * telem.Megabyte,
 		)

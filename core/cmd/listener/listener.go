@@ -407,7 +407,7 @@ func parseList(v *viper.Viper, items []any) (Configs, error) {
 			{"loopback", &configs[i].Loopback},
 			{"plain-loopback", &configs[i].PlainLoopback},
 		} {
-			if *field.dst, err = asBool(m, field.key); err != nil {
+			if *field.dst, err = ParseBool(m[field.key]); err != nil {
 				return nil, errors.Wrapf(err, "invalid listen[%d].%s", i, field.key)
 			}
 		}
@@ -483,10 +483,10 @@ func asString(m map[string]any, key string) string {
 	return ""
 }
 
-// asBool returns the boolean at key, which can also be text or a number, as for the
-// other settings. It returns false for no value and for empty text.
-func asBool(m map[string]any, key string) (bool, error) {
-	value := m[key]
+// ParseBool returns the boolean that a value of a config file stands for. The value can
+// also be text such as "true", or a number. No value and empty text are false. It
+// returns an error for each other value.
+func ParseBool(value any) (bool, error) {
 	if value == "" {
 		return false, nil
 	}

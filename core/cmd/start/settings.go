@@ -46,7 +46,7 @@ var settingTypes = map[string]settingType{
 
 // checkSettings returns validate.ErrValidation when a flag, an environment variable, or
 // the config file gives a start setting a value of another type, which the getters of
-// viper read as zero with no error. Empty text is valid, and means zero.
+// viper read as zero with no error. No value and empty text are valid.
 func checkSettings() error {
 	cmd := &cobra.Command{}
 	AddFlags(cmd)
@@ -64,7 +64,7 @@ func checkSettings() error {
 func checkSetting(flag *pflag.Flag) error {
 	value := viper.Get(flag.Name)
 	text, isText := value.(string)
-	if isText && text == "" {
+	if value == nil || (isText && text == "") {
 		return nil
 	}
 	t := settingTypes[flag.Value.Type()]
@@ -77,3 +77,7 @@ func checkSetting(flag *pflag.Flag) error {
 	}
 	return validate.Errorf("invalid --%s: %q is not %s", flag.Name, text, t.name)
 }
+
+// isSet returns whether a flag, an environment variable, or the config file gives the
+// setting a value. Empty text is no value.
+func isSet(flag string) bool { return viper.IsSet(flag) && viper.Get(flag) != "" }
