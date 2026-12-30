@@ -10,7 +10,7 @@
 import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { id, location } from "@synnaxlabs/x";
+import { box, id, location, xy } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -51,7 +51,10 @@ const ADD = [
 ];
 const REMOVE = [table.removeCol({ key: "added" })];
 
-interface SetupOptions extends Partial<Table.TableProps> {
+interface SetupOptions
+  extends
+    Partial<Table.TableProps>,
+    Pick<Partial<table.New>, "frozenRow" | "frozenColumn"> {
   size?: number;
   configs?: Record<string, table.CellConfig>;
   align?: table.Cell["align"];
@@ -61,6 +64,8 @@ const setup = async ({
   size = 60,
   configs = {},
   align,
+  frozenRow,
+  frozenColumn,
   ...props
 }: SetupOptions = {}) => {
   const project = await client.projects.create({ name: id.create() });
@@ -78,6 +83,8 @@ const setup = async ({
       })),
     })),
     columns: indices.map((x) => ({ key: `k${x}`, size: WIDTH })),
+    frozenRow,
+    frozenColumn,
   });
   const Synnax = await createAsyncSynnaxWrapper({
     client,
@@ -375,5 +382,139 @@ describe("Table window", () => {
     await setup({ editable, configs: { [cellKey(50, 50)]: config } });
     expect(cellAt(50, 50) != null).toBe(stays);
     expect(cellAt(49, 50)).toBeNull();
+  });
+
+  describe("with frozen headings", () => {
+    const FROZEN = { frozenRow: "r1", frozenColumn: "k0" };
+    const POINTER = { pointerId: 1, button: 0, buttons: 1, isPrimary: true };
+
+    // Where a cell starts from the corner of the view.
+    const placeOf = (view: Element, x: number, y: number): xy.XY =>
+      xy.sub(
+        box.topLeft(box.construct(cellAt(x, y)!)),
+        box.topLeft(box.construct(view)),
+      );
+    const pointIn = (view: Element, x: number, y: number) => {
+      const { left, top } = view.getBoundingClientRect();
+      return { ...POINTER, clientX: left + x, clientY: top + y };
+    };
+    const isSelected = (x: number, y: number): boolean =>
+      cellAt(x, y)?.classList.contains("lyra--selected") === true;
+
+    it("should keep only the headings on the page past the cells round the view", async () => {
+      const { view } = await setup(FROZEN);
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => cellAt(33, 33)).not.toBeNull();
+      expect(placeOf(view, 0, 0)).toEqual({ x: INSET, y: INSET });
+      expect(placeOf(view, 33, 1)).toEqual({ x: INSET + 3 * WIDTH, y: INSET + HEIGHT });
+      expect(placeOf(view, 0, 33)).toEqual({ x: INSET, y: INSET + 3 * HEIGHT });
+      expect(placeOf(view, 33, 33)).toEqual({
+        x: INSET + 3 * WIDTH,
+        y: INSET + 3 * HEIGHT,
+      });
+      expect(cellAt(10, 0)).toBeNull();
+      expect(cellAt(0, 10)).toBeNull();
+      expect(cells().length).toBeLessThan(400);
+    });
+
+    it("should draw the lines of the headings wherever the view is", async () => {
+      const { view } = await setup(FROZEN);
+      await userEvent.click(cellAt(0, 0)!);
+      await expect.poll(() => isSelected(0, 0)).toBe(true);
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => cellAt(33, 33)).not.toBeNull();
+      const corner = ".pluto-table-part--corner .pluto-table-borders";
+      expect(linesOf(`${corner}:not(.pluto-table-borders--selection)`)).not.toEqual([]);
+      expect(linesOf(`${corner}--selection`)).toHaveLength(4);
+      // The one line that tells that cells are out of view, along the whole view.
+      const edges = linesOf(".pluto-table-part--frozen .pluto-table-borders").filter(
+        ({ y1, y2 }) => y1 === y2 && y1 === 2 * HEIGHT - 1,
+      );
+      expect(edges.some(({ x1, x2 }) => x1 <= 30 * WIDTH && x2 >= 36 * WIDTH)).toBe(
+        true,
+      );
+    });
+
+    it("should show a cell off the page that a key selects beside the headings", async () => {
+      const { view } = await setup(FROZEN);
+      await userEvent.click(cellAt(5, 5)!);
+      view.scrollTo(40 * WIDTH, 40 * HEIGHT);
+      await expect.poll(() => cellAt(43, 43)).not.toBeNull();
+      expect(cellAt(5, 4)).toBeNull();
+      await userEvent.keyboard("{ArrowUp}");
+      await expect.poll(() => isSelected(5, 4)).toBe(true);
+      await expect
+        .poll(() => placeOf(view, 5, 4))
+        .toEqual({ x: INSET + WIDTH, y: INSET + 2 * HEIGHT });
+    });
+
+    it("should scroll back in a drag from a cell onto the headings", async () => {
+      const { view } = await setup(FROZEN);
+      view.scrollTo(0, 20 * HEIGHT);
+      await expect.poll(() => cellAt(2, 25)).not.toBeNull();
+      const x = INSET + 2 * WIDTH + 10;
+      fireEvent.pointerDown(cellAt(2, 25)!, pointIn(view, x, INSET + 5 * HEIGHT + 10));
+      const end = pointIn(view, x, INSET + 10);
+      fireEvent.pointerMove(window, end);
+      await expect.poll(() => view.scrollTop, { timeout: 5000 }).toBe(0);
+      fireEvent.pointerMove(window, end);
+      fireEvent.pointerUp(window, { ...end, buttons: 0 });
+      await expect.poll(() => isSelected(2, 0)).toBe(true);
+      expect(isSelected(2, 5)).toBe(true);
+      expect(isSelected(3, 5)).toBe(false);
+      view.scrollTo(0, 20 * HEIGHT);
+      await expect.poll(() => isSelected(2, 25)).toBe(true);
+      expect(isSelected(2, 26)).toBe(false);
+    });
+
+    it("should show a row that a move takes among the headings", async () => {
+      const { key, view } = await setup(FROZEN);
+      view.scrollTo(0, 20 * HEIGHT);
+      await expect.poll(() => cellAt(2, 25)).not.toBeNull();
+      const label = document.querySelector("#resizer-y-r25 .pluto-table__label")!;
+      const end = pointIn(view, 5, INSET + 5);
+      fireEvent.pointerDown(label, pointIn(view, 5, INSET + 5 * HEIGHT + 10));
+      fireEvent.pointerMove(window, end);
+      await expect
+        .poll(() => cellAt(2, 25) != null && placeOf(view, 2, 25).y)
+        .toBeLessThan(INSET + HEIGHT);
+      fireEvent.pointerUp(window, { ...end, buttons: 0 });
+      await expect
+        .poll(async () => {
+          const { rows } = await client.tables.retrieve({ key });
+          return rows
+            .slice(0, 3)
+            .map(({ key }) => key)
+            .toSorted();
+        })
+        .toEqual(["r0", "r1", "r25"]);
+      await expect.poll(() => cellAt(2, 25)).not.toBeNull();
+    });
+
+    it("should fill into new rows at the end", async () => {
+      const { key, view } = await setup(FROZEN);
+      view.scrollTo(0, view.scrollHeight);
+      await expect.poll(() => cellAt(2, 59)).not.toBeNull();
+      await userEvent.click(cellAt(2, 59)!);
+      const selector = ".pluto-table-frame__fill-handle";
+      await expect.poll(() => document.querySelector(selector)).not.toBeNull();
+      const handle = document.querySelector(selector)!;
+      const { x: clientX, y: clientY } = box.center(box.construct(handle));
+      const end = { ...POINTER, clientX, clientY: clientY + HEIGHT };
+      fireEvent.pointerDown(handle, { ...POINTER, clientX, clientY });
+      fireEvent.pointerMove(window, end);
+      await expect
+        .poll(() => document.querySelectorAll(".pluto-table-preview__cell").length)
+        .toBeGreaterThan(0);
+      fireEvent.pointerUp(window, { ...end, buttons: 0 });
+      await expect
+        .poll(async () => (await client.tables.retrieve({ key })).rows.length)
+        .toBe(61);
+      const { rows } = await client.tables.retrieve({ key });
+      const added = rows[60].cells[2].key;
+      await expect.poll(() => document.getElementById(added)?.textContent).toBe("2 59");
+      expect(placeOf(view, 2, 0).y).toBe(INSET);
+      expect(holdsBelow(gridlines(), 2, 60)).toBe(true);
+    });
   });
 });
