@@ -65,9 +65,9 @@ func (w Writer) create(ctx context.Context, u User) (User, error) {
 // Apply applies the actions to the user with the given key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
 // returns a validation error when an action is a create, changes the role of a root
-// user
-// or disables one, or leaves the user invalid, and an error wrapping query.ErrNotFound
-// when no user has the key. The caller must end the sessions of a user it disables.
+// user or disables one, or leaves the user invalid, and an error wrapping
+// query.ErrNotFound when no user has the key. The caller must end the sessions of a
+// user it disables.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *User](key)).

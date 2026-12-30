@@ -136,9 +136,8 @@ func (s *Service) NewRetrieve() Retrieve {
 }
 
 // Disabled reports whether subject is a user that cannot log in. A subject that is not
-// a
-// user is not disabled. It returns an error wrapping query.ErrNotFound when no user has
-// the key of subject.
+// a user is not disabled. It returns an error wrapping query.ErrNotFound when no user
+// has the key of subject.
 func (s *Service) Disabled(
 	ctx context.Context,
 	tx gorp.Tx,
