@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -37,6 +38,20 @@ import (
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// reportingBody reports its first read on read.
+type reportingBody struct {
+	io.Reader
+	read chan<- struct{}
+	once sync.Once
+}
+
+func (b *reportingBody) Read(p []byte) (int, error) {
+	b.once.Do(func() { b.read <- struct{}{} })
+	return b.Reader.Read(p)
+}
+
+func (b *reportingBody) Close() error { return nil }
 
 var _ = Describe("Router", func() {
 	Describe("Config", func() {
@@ -438,6 +453,65 @@ var _ = Describe("Router", func() {
 				Eventually(started).Should(Receive())
 				release <- struct{}{}
 				Eventually(second).Should(Receive(Equal(http.StatusOK)))
+			})
+
+			It("should refuse a large body that declares no length", func(
+				ctx SpecContext,
+			) {
+				req := httptest.NewRequestWithContext(
+					ctx,
+					http.MethodPost,
+					"/large",
+					strings.NewReader(`{"id":1}`+strings.Repeat(" ", 100)),
+				)
+				req.ContentLength = -1
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				Expect(rec.Code).To(Equal(http.StatusRequestEntityTooLarge))
+			})
+
+			It("should hold at most four large bodies", func(ctx SpecContext) {
+				statuses := []<-chan int{start(ctx, "/hold", 128)}
+				Eventually(started).Should(Receive())
+				bodies := make(chan struct{}, 8)
+				// tracked posts a body that reports its first read.
+				tracked := func() <-chan int {
+					status := make(chan int, 1)
+					body := `{"id":1}` + strings.Repeat(" ", 120)
+					req := httptest.NewRequestWithContext(
+						ctx, http.MethodPost, "/hold", nil,
+					)
+					req.Body = &reportingBody{
+						Reader: strings.NewReader(body), read: bodies,
+					}
+					req.ContentLength = int64(len(body))
+					req.Header.Set("Content-Type", "application/json")
+					go func() {
+						rec := httptest.NewRecorder()
+						router.ServeHTTP(rec, req)
+						status <- rec.Code
+					}()
+					return status
+				}
+				for range 3 {
+					statuses = append(statuses, tracked())
+				}
+				for range 3 {
+					Eventually(bodies).Should(Receive())
+				}
+				gone, leave := context.WithCancel(ctx)
+				left := start(gone, "/hold", 128)
+				statuses = append(statuses, tracked())
+				Consistently(bodies, "50ms").ShouldNot(Receive())
+				leave()
+				Eventually(left).Should(Receive(Not(Equal(http.StatusOK))))
+				release <- struct{}{}
+				Eventually(bodies).Should(Receive())
+				close(release)
+				for _, status := range statuses {
+					Eventually(status).Should(Receive(Equal(http.StatusOK)))
+				}
 			})
 
 			It("should not hold a small request behind a large one", func(

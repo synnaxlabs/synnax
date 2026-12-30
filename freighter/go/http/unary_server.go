@@ -200,14 +200,20 @@ func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, 
 	oCtx := freighter.Context{Protocol: ctx.Protocol, Params: make(freighter.Params)}
 	limit := c.server.bodyLimit
 	large := c.server.large
-	if large != nil {
+	isLarge := large != nil && c.r.ContentLength > limit
+	if isLarge {
 		limit = max(limit, large.sizeLimit)
 	}
 	if c.r.ContentLength > limit {
 		return oCtx, &nethttp.MaxBytesError{Limit: limit}
 	}
-	if n := c.r.ContentLength; large != nil && (n < 0 || n > c.server.bodyLimit) {
-		if err := large.extendRead(c.w); err != nil {
+	if isLarge {
+		drop, err := acquire(ctx, large.bodies)
+		if err != nil {
+			return oCtx, err
+		}
+		defer drop()
+		if err = large.extendRead(c.w); err != nil {
 			return oCtx, err
 		}
 	}
@@ -217,8 +223,8 @@ func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, 
 		return oCtx, err
 	}
 	// The body is read first, so a slow client does not hold the turn of the others.
-	if int64(len(body)) > c.server.bodyLimit {
-		end, err := large.begin(ctx)
+	if isLarge {
+		end, err := acquire(ctx, large.turn)
 		if err != nil {
 			return oCtx, err
 		}

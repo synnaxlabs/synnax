@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1409,15 +1410,17 @@ var _ = Describe("HTTP", func() {
 		)
 
 		It("Should not decode a large request with no login", func() {
-			// The body is no JSON, so a decode would answer with another error.
+			// The body holds no JSON, so a decode would answer with another error.
 			req := httptest.NewRequest(
 				http.MethodPost,
 				"/api/v1/table/dispatch",
 				strings.NewReader(strings.Repeat(" ", 5<<20)),
 			)
 			req.Header.Set("Content-Type", "application/json")
-			Expect(httptestutil.Serve(app, req).StatusCode).
-				To(Equal(http.StatusUnauthorized))
+			res := httptestutil.Serve(app, req)
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(MustSucceed(io.ReadAll(res.Body))).
+				To(ContainSubstring("sy.auth.missing_credentials"))
 		})
 
 		It("Should leave out the routes for a client that holds their hash", func() {

@@ -21,17 +21,27 @@ import (
 // Core wait as long for a response by default.
 const largeReadTimeout = time.Minute
 
+// largeRequestBodies is the most large bodies that a LargeRequests holds in memory.
+const largeRequestBodies = 4
+
 // LargeRequests lets unary servers take request bodies larger than the limit of their
-// router. The servers that share one decode and handle one such request at a time, as
-// each can need many times its size in memory. Smaller requests do not wait.
+// router. A large body must declare its Content-Length. The servers that share one
+// LargeRequests decode and handle one large request at a time, as each can need many
+// times its size in memory, and hold at most four large bodies. The others wait unread.
+// Smaller requests do not wait.
 type LargeRequests struct {
 	sizeLimit int64
+	bodies    chan struct{}
 	turn      chan struct{}
 }
 
 // NewLargeRequests returns a LargeRequests for bodies of at most sizeLimit bytes.
 func NewLargeRequests(sizeLimit int64) *LargeRequests {
-	return &LargeRequests{sizeLimit: sizeLimit, turn: make(chan struct{}, 1)}
+	return &LargeRequests{
+		sizeLimit: sizeLimit,
+		bodies:    make(chan struct{}, largeRequestBodies),
+		turn:      make(chan struct{}, 1),
+	}
 }
 
 // SizeLimit returns the size in bytes of the largest body that the servers take.
@@ -48,12 +58,12 @@ func (l *LargeRequests) extendRead(w nethttp.ResponseWriter) error {
 	return err
 }
 
-// begin waits until no other large request runs. The caller must call the returned
-// function when its request ends.
-func (l *LargeRequests) begin(ctx context.Context) (func(), error) {
+// acquire takes a place in places, and waits while they are all taken. The caller must
+// call the returned function to give the place back.
+func acquire(ctx context.Context, places chan struct{}) (func(), error) {
 	select {
-	case l.turn <- struct{}{}:
-		return func() { <-l.turn }, nil
+	case places <- struct{}{}:
+		return func() { <-places }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
