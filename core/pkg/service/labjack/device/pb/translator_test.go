@@ -14,23 +14,16 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
-var outputs = map[device.AnalogOutputPort]channel.CommandStatePair{
-	device.AnalogOutputPortDac0: {Command: 5, State: new(channel.Key(6))},
-	device.AnalogOutputPortDac1: {Command: 7},
-}
-
 var _ = Describe("Translator", func() {
-	It("Should round trip a device with its ports and status", func() {
+	It("Should round trip a device with its status", func() {
 		key := uuid.New()
 		d := device.Device{
 			Key:        key,
@@ -40,19 +33,6 @@ var _ = Describe("Translator", func() {
 			Connection: device.ConnectionEthernet,
 			Identifier: "t7",
 			Model:      device.ModelT7,
-			Ports: device.Ports{Variant: device.T7Ports{
-				Mux80Attached: true,
-				AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-					device.T7AnalogInputPortAin127: 3,
-				},
-				AnalogOutput: outputs,
-				DigitalInput: map[device.T7DigitalPort]channel.Key{
-					device.T7DigitalPortDio0: 4,
-				},
-				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-					device.T7DigitalPortDio4: {Command: 8, State: new(channel.Key(9))},
-				},
-			}},
 			Status: &device.Status{
 				Key:     "status",
 				Owner:   new(device.ResourceID(key)),
@@ -64,48 +44,6 @@ var _ = Describe("Translator", func() {
 		}
 		translated := MustSucceed(pb.DeviceToPB(d))
 		Expect(pb.DeviceFromPB(translated)).To(Equal(d))
-	})
-
-	DescribeTable("Should round trip the ports of each model", func(p device.Ports) {
-		translated := MustSucceed(pb.PortsToPB(p))
-		Expect(pb.PortsFromPB(translated)).To(Equal(p))
-	},
-		Entry("T4", device.Ports{Variant: device.T4Ports{
-			AnalogInput: map[device.T4AnalogInputPort]channel.Key{
-				device.T4AnalogInputPortAin0: 1,
-			},
-			AnalogOutput: outputs,
-			DigitalInput: map[device.T4DigitalPort]channel.Key{
-				device.T4DigitalPortDio4: 2,
-			},
-			DigitalOutput: map[device.T4DigitalPort]channel.CommandStatePair{
-				device.T4DigitalPortDio5: {Command: 3},
-			},
-		}}),
-		Entry("T8", device.Ports{Variant: device.T8Ports{
-			AnalogInput: map[device.T8AnalogInputPort]channel.Key{
-				device.T8AnalogInputPortAin0: 1,
-			},
-			AnalogOutput: outputs,
-			DigitalInput: map[device.T8DigitalPort]channel.Key{
-				device.T8DigitalPortDio0: 2,
-			},
-			DigitalOutput: map[device.T8DigitalPort]channel.CommandStatePair{
-				device.T8DigitalPortDio4: {Command: 3},
-			},
-		}}),
-	)
-
-	It("Should reject a port that the model does not have", func() {
-		translated := MustSucceed(pb.T4PortsToPB(device.T4Ports{}))
-		translated.DigitalInput = map[string]uint32{"DIO0": 1}
-		Expect(pb.T4PortsFromPB(translated)).Error().
-			To(MatchError(validate.ErrValidation))
-	})
-
-	It("Should reject ports without a model variant", func() {
-		Expect(pb.PortsFromPB(&pb.Ports{})).Error().
-			To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should reject an unknown connection", func() {

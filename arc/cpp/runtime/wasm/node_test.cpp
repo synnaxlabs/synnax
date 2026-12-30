@@ -179,7 +179,7 @@ std::vector<std::shared_ptr<stl::Module>> build_stl_modules(
     return {
         std::make_shared<stl::channels::Module>(channel_st, str_st),
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),
-        std::make_shared<stl::series::Module>(series_st),
+        std::make_shared<stl::series::Module>(series_st, str_st),
         std::make_shared<stl::strings::Module>(str_st),
         std::make_shared<stl::math::Module>(),
         std::make_shared<stl::time::Module>(
@@ -2093,6 +2093,50 @@ func series_weighted() i32 {
     EXPECT_EQ(v, 140);
 }
 
+/// @brief it should run each operation of a str series in a compiled program.
+TEST(StrSeriesTest, RunsEachOperation) {
+    struct Case {
+        std::string name, body, want;
+    };
+    const std::vector<Case> cases{
+        {"literal", R"(s := ["a", "", "日本"])", "a;;日本;"},
+        {"write",
+         R"(s := ["a", "b", "c"]
+            s[0] = "long"
+            s[-1] += "d")",
+         "long;b;cd;"},
+        {"slice",
+         R"(s := ["a", "bb", "ccc"]
+            s = s[1:])",
+         "bb;ccc;"},
+        {"join of series", R"(s := ["a", "b"] + ["c", "d"])", "ac;bd;"},
+        {"join of scalars", R"(s := "<" + ["a", "b"] + ">")", "<a>;<b>;"},
+        {"equality of series",
+         R"(m := ["a", "b"] == ["a", "c"]
+            s := [str(m[0]), str(m[1])])",
+         "true;false;"},
+        {"inequality of a scalar",
+         R"(m := "a" != ["a", "b"]
+            s := [str(m[0]), str(m[1])])",
+         "false;true;"},
+        {"stateful write",
+         R"(s series str $= ["a", "b"]
+            s[1] = s[0] + "c")",
+         "a;ac;"},
+    };
+    const auto c = new_test_client();
+    for (const auto &[name, body, want]: cases)
+        EXPECT_EQ(
+            call_func<int64_t>(c, "func f() i64 {\n" + body + R"(
+            r := ""
+            for e := s { r = r + e + ";" }
+            if r == ")" + want + R"(" { return 1 }
+            return 0
+        })"),
+            1
+        ) << name;
+}
+
 /// @brief iterating an empty series produces zero iterations.
 TEST(ForLoopTest, EmptySeriesZeroIterations) {
     const auto c = new_test_client();
@@ -3027,6 +3071,41 @@ func labeler() {x i64} (label str, value i64) {
     ASSERT_EQ(held->size(), 1);
     EXPECT_EQ(held->at<std::string>(0), "high");
     ASSERT_EQ(held_time->size(), 1);
+}
+
+/// @brief it should not change a string output that a reader copied when later cycles
+/// reuse its buffer.
+TEST(NodeTest, LaterCyclesKeepACopiedStringOutput) {
+    const auto client = new_test_client();
+    auto input_ch = create_stored_channel(client, "input");
+    const auto mod = testutil::compile_text(
+        client,
+        "func text() {x i64} str {\n    return f\"v{x}\"\n}\n" + input_ch.name +
+            " -> text()"
+    );
+    const auto wasm_mod = open_with_stl(mod);
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto *func_node = find_node_by_type(mod, "text");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(state::State::open(mod));
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto node = open_node(mod, *wasm_mod, *state, *func_node);
+    auto ctx = make_context();
+
+    write_output(on_state, x::telem::Series(int64_t{1}), {x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    const auto held = node_state.output(0)->shallow_copy();
+    for (const int64_t v: {2, 3}) {
+        write_output(on_state, x::telem::Series(v), {v * x::telem::SECOND});
+        ASSERT_NIL(node.next(ctx));
+        EXPECT_EQ(
+            node_state.output(0)->strings(),
+            std::vector{"v" + std::to_string(v)}
+        );
+        EXPECT_EQ(held.strings(), std::vector<std::string>{"v1"});
+    }
 }
 
 /// @brief it should keep the values and stamps of each output when a call traps on a

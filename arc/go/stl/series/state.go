@@ -23,8 +23,8 @@ const (
 	HandleBytes = 64
 )
 
-// ErrLimit is the panic value of Store, StoreView, and Mutable when a series would pass
-// MaxBytes. A host function that panics traps the guest call that made it.
+// ErrLimit is the panic value of Store, StoreView, Mutable, and SetString when a series
+// would pass MaxBytes. A host function that panics traps the guest call that made it.
 var ErrLimit = errors.New("program made too many series in one cycle")
 
 // ProgramState manages transient series handles.
@@ -71,10 +71,15 @@ func (s *ProgramState) store(series telem.Series, cost int64) uint32 {
 }
 
 func (s *ProgramState) charge(cost int64) {
+	s.checkRoom(cost)
+	s.bytes += cost
+}
+
+// checkRoom panics with ErrLimit when cost more bytes would pass MaxBytes.
+func (s *ProgramState) checkRoom(cost int64) {
 	if s.bytes+cost > MaxBytes {
 		panic(ErrLimit)
 	}
-	s.bytes += cost
 }
 
 // Get retrieves a series by its handle.
@@ -94,6 +99,25 @@ func (s *ProgramState) Mutable(handle uint32) (telem.Series, bool) {
 		s.views.Remove(handle)
 	}
 	return series, ok
+}
+
+// SetString sets the sample at index of a str series, where a negative index counts
+// from the end. It does nothing for an unknown handle, and panics when index is outside
+// the series. The bytes that the series grows by count toward MaxBytes. The write does
+// not reach the memory that a view shares.
+func (s *ProgramState) SetString(handle, index uint32, value string) {
+	series, ok := s.series[handle]
+	if !ok {
+		return
+	}
+	replaced := ReplaceString(series, MustIndex(series, index), value)
+	cost := int64(replaced.Size())
+	if !s.views.Contains(handle) {
+		cost = max(cost-int64(series.Size()), 0)
+	}
+	s.charge(cost)
+	s.series[handle] = replaced
+	s.views.Remove(handle)
 }
 
 // Clear removes all stored series and resets the counter.

@@ -23,7 +23,6 @@ def new_device(rack: sy.Rack, name: str | None = None) -> labjack.device.Device:
         serial=random.randint(1, 2**32 - 1),
         connection=labjack.device.CONNECTION_USB,
         model=labjack.device.MODEL_T7,
-        ports=labjack.device.T7Ports(),
     )
 
 
@@ -83,6 +82,24 @@ class TestDeviceClient:
         with pytest.raises(sy.ValidationError, match="name: required"):
             client.labjack.devices.rename(created.key, "")
         assert client.labjack.devices.retrieve(created.key).name == created.name
+
+    def test_replace(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should move the hardware of a device into another and delete the first."""
+        old, new = client.labjack.devices.create([new_device(rack), new_device(rack)])
+        client.labjack.devices.replace(old.key, new.key)
+        got = client.labjack.devices.retrieve(old.key)
+        assert (got.name, got.serial) == (old.name, new.serial)
+        with pytest.raises(sy.NotFoundError):
+            client.labjack.devices.retrieve(new.key)
+
+    def test_replace_other_model(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should refuse a device of another model and keep both devices."""
+        old, t4 = new_device(rack), new_device(rack)
+        t4.model = labjack.device.MODEL_T4
+        old, t4 = client.labjack.devices.create([old, t4])
+        with pytest.raises(sy.ValidationError, match="is a T4, but"):
+            client.labjack.devices.replace(old.key, t4.key)
+        assert client.labjack.devices.retrieve(t4.key).serial == t4.serial
 
     def test_retrieve_by_model(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the devices of a model."""

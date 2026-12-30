@@ -51,6 +51,15 @@ const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string 
 };
 
 /**
+ * Turns the refusal of a request because of its size into a {@link TooLargeError}.
+ * @returns any other error as it is.
+ */
+export const asTooLarge = (e: unknown, subject: Subject): Error =>
+  e instanceof RequestTooLarge
+    ? new TooLargeError(tooLargeOf(subject, e), { cause: e })
+    : errors.fromUnknown(e);
+
+/**
  * Throws a {@link TooLargeError} if the client, the Core or a proxy refuses the
  * request because of its size.
  */
@@ -61,9 +70,7 @@ export const sizeChecked = async <T>(
   try {
     return await send();
   } catch (e) {
-    if (e instanceof RequestTooLarge)
-      throw new TooLargeError(tooLargeOf(subject, e), { cause: e });
-    throw errors.fromUnknown(e);
+    throw asTooLarge(e, subject);
   }
 };
 

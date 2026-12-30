@@ -574,7 +574,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 			// Storage takes the write, whose samples lie around the stored one.
 			overlap := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("commit of key")),
+				MatchError(ContainSubstring("commit from ")),
 				MatchError(ContainSubstring("overlaps its stored data")),
 			)
 			Expect(w.Write(clockAt(w, 10, 30).

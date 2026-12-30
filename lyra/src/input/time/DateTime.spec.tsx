@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeStamp } from "@synnaxlabs/x";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
@@ -78,6 +78,41 @@ describe("Input.DateTime near a clock change", () => {
     expect(screen.getByText(/^start of this hour/)).toBeDefined();
     fireEvent.click(screen.getByText(/^end of this hour/));
     expect(onChange).toHaveBeenCalledWith(at("2026-11-03T20:59:59.999Z"));
+  });
+
+  it.each([
+    ["monday", "2026-11-09T05:00:00Z"],
+    ["oct 31", "2027-10-31T04:00:00Z"],
+  ])("should read %s as the next one", (text, expected) => {
+    expect(commit(text)).toBe(at(expected));
+  });
+
+  it.each([
+    [
+      "monday 1pm to yesterday 4pm",
+      "2026-11-03T20:00:00Z",
+      "2026-11-02T18:00:00Z",
+      "2026-11-02T21:00:00Z",
+    ],
+    [
+      "start of monday to end of friday",
+      "2026-11-04T20:00:00Z",
+      "2026-11-09T05:00:00Z",
+      "2026-11-14T05:00:00Z",
+    ],
+    [
+      "monday dec 21 to end of friday dec 25",
+      "2026-11-03T20:00:00Z",
+      "2026-12-21T05:00:00Z",
+      "2026-12-26T05:00:00Z",
+    ],
+  ])("should offer both ends of %s", (text, now, start, end) => {
+    vi.setSystemTime(new Date(now));
+    expect(commit(text)).toBe(at(start));
+    cleanup();
+    const { field, onChange } = edit(text, "end");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith(at(end));
   });
 
   it("should count the last hour back from now", () => {

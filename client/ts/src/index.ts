@@ -114,6 +114,7 @@ export { status, type StatusZodObject } from "@/status";
 export { table } from "@/table";
 export { task } from "@/task";
 export { tcp } from "@/tcp";
+export { text } from "@/text";
 export { tls } from "@/tls";
 export { tree } from "@/tree";
 export { udp } from "@/udp";

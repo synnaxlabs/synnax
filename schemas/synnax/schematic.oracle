@@ -13,6 +13,7 @@ import "schemas/synnax/enumeration"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/symbol"
+import "schemas/synnax/text"
 import "schemas/synnax/vis"
 import "schemas/x/border"
 import "schemas/x/filter"
@@ -262,9 +263,6 @@ ComponentSize enum {
 }
 
 LabelConfig struct {
-    level           text.Level = text.LevelH5 {
-        @doc value "is the typography level of the label text."
-    }
     direction       spatial.Direction = spatial.DirectionX {
         @doc value "is the axis along which the label text flows."
     }
@@ -278,6 +276,18 @@ LabelConfig struct {
         @doc value """
             is the text that the label draws in place of the node's name. Empty draws
             the name.
+        """
+    }
+    text_style      text.Ref = {
+        type = "named",
+        key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+    } {
+        @doc value "is the size and weight of the label text."
+    }
+    text_color      color.Ref?        {
+        @doc value """
+            is the color of the label text, a named color or a fixed color. Absent uses
+            the color of the text style, or else the text color of the theme.
         """
     }
     hidden          bool = false {
@@ -470,7 +480,10 @@ NodeConfig union on variant {
     }
     text_box extends LabeledConfig {
         text_color        color.Ref?    {
-            @doc value "is the text color, a named color or a fixed color."
+            @doc value """
+                is the text color, a named color or a fixed color. Absent uses the color
+                of the text style, or else the text color of the theme.
+            """
         }
         inline_size       uint16 = 75 {
             @doc value "is the rendered inline size of the text box in pixels."
@@ -481,11 +494,14 @@ NodeConfig union on variant {
         auto_fit_disabled bool = false {
             @doc value "stops the box from resizing to fit its content."
         }
-        level             text.Level = text.LevelP {
-            @doc value "is the typography level of the text."
-        }
         value             string = "" {
             @doc value "is the text content of the box."
+        }
+        text_style        text.Ref = {
+            type = "named",
+            key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+        } {
+            @doc value "is the size and weight of the text."
         }
 
         @doc value "is the configuration for text box annotation symbols."
@@ -509,8 +525,11 @@ NodeConfig union on variant {
                 the width from the content and its format.
             """
         }
-        level        text.Level = text.LevelH4 {
-            @doc value "is the typography level of the displayed content."
+        text_style   text.Ref = {
+            type = "named",
+            key = "6872c917-96da-4ec1-9353-f997de10c101"
+        } {
+            @doc value "is the size and weight of the displayed content."
         }
 
         @doc value """
@@ -896,8 +915,11 @@ ScaleIndicatorConfig struct extends vis.NumericTelemConfig, vis.StalenessConfig 
     caret_side   spatial.OuterLocation = spatial.OuterLocationRight {
         @doc value "is the edge the value readout sits on."
     }
-    level        text.Level = text.LevelSmall {
-        @doc value "is the typography level of the tick labels."
+    text_style   text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the tick labels."
     }
 
     @doc value  """
@@ -1036,19 +1058,28 @@ CommandBinding struct {
 }
 
 EdgeLabel struct {
-    text      string = "" {
+    text       string = "" {
         @doc value """
             is the text that the label draws in place of the edge's name. Empty draws
             the name.
         """
     }
-    hidden    bool = false {
+    hidden     bool = false {
         @doc value "hides the label."
     }
-    level     text.Level = text.LevelSmall {
-        @doc value "is the typography level, and so the size, of the label text."
+    text_style text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label text."
     }
-    positions EdgeLabelPosition[] = [] {
+    text_color color.Ref?          {
+        @doc value """
+            is the color of the label text, a named color or a fixed color. Absent uses
+            the color of the text style, or else the color of the line.
+        """
+    }
+    positions  EdgeLabelPosition[] = [] {
         @doc value """
             are the copies of the label that a person placed. Empty places one copy
             automatically.

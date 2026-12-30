@@ -229,6 +229,55 @@ describe("http", () => {
       expect(fetched).toEqual([]);
     });
 
+    describe("checkSize", () => {
+      test("allows a body of exactly REQUEST_SIZE_LIMIT bytes and sends nothing", () => {
+        const { c, fetched } = counting();
+        const message = padded(REQUEST_SIZE_LIMIT);
+        expect(() => c.checkSize("/echo", { id: 1, message }, messageZ)).not.toThrow();
+        expect(fetched).toEqual([]);
+      });
+
+      test.each([
+        ["one byte larger", padded(REQUEST_SIZE_LIMIT + 1)],
+        ["larger only in bytes", "\u20ac".repeat(REQUEST_SIZE_LIMIT / 3)],
+      ])("refuses a body that is %s", (_, message) => {
+        const { c } = counting();
+        expect(() => c.checkSize("/echo", { id: 1, message }, messageZ)).toThrow(
+          RequestTooLarge,
+        );
+      });
+
+      test("adds up the parts of a nested body", () => {
+        const { c } = counting();
+        const partsZ = z.object({ parts: z.record(z.string(), messageZ).array() });
+        const part = { a: { message: "a".repeat(1000) }, b: { message: undefined } };
+        const partsOf = (n: number) => ({
+          parts: Array.from({ length: n }, () => part),
+        });
+        expect(() => c.checkSize("/echo", partsOf(4000), partsZ)).not.toThrow();
+        expect(() => c.checkSize("/echo", partsOf(4200), partsZ)).toThrow(
+          RequestTooLarge,
+        );
+      });
+
+      test("does not encode a small body", () => {
+        const codec = new binary.JSONCodec();
+        const encode = vi.spyOn(codec, "encode");
+        const c = new HTTPClient({ endpoint: ENDPOINT, codec });
+        c.checkSize("/echo", { id: 1, message: "hello" }, messageZ);
+        expect(encode).not.toHaveBeenCalled();
+      });
+
+      test("checks through the breaker", () => {
+        const { c } = counting();
+        const unary = unaryWithBreaker(c, { maxRetries: 0 });
+        const message = padded(REQUEST_SIZE_LIMIT + 1);
+        expect(() => unary.checkSize?.("/echo", { id: 1, message }, messageZ)).toThrow(
+          RequestTooLarge,
+        );
+      });
+    });
+
     test.each([
       ["no error", {}],
       ["an error", { type: "freighter.eof", data: "too big" }],

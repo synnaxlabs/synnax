@@ -42,7 +42,6 @@ const createLabJackDevice = async (rackKey: rack.Key) =>
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
   });
 
 describe("Device.useConnectModal", () => {
